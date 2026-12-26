@@ -214,7 +214,7 @@ impl Chat {
 }
 impl Page for Chat {
     fn working(&self) -> bool {
-        armed(&self.warm.c) && (self.missed || self.view.as_ref().and_then(saying).is_some())
+        armed(&self.warm.c) && (self.owed || self.view.as_ref().and_then(saying).is_some())
     }
     fn hidden(&mut self) {
         self.warm.fields.leave()

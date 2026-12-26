@@ -226,9 +226,17 @@ pub fn save(runtime: &dyn Context, alias: &Value, folder: &Value, asked: &Value)
             wording(&words, WordingKey::FleetAlias),
             wording(&words, WordingKey::FleetFolder),
         );
-        let proof = runtime
-            .state()
-            .stamped(&text(CAPABILITY), &text(OptionKey::FleetWroteAt.as_str()))?;
+        // What this PC wrote last, and when its last pass began: the file a pass wrote before the watcher took up what
+        // it came to is known by the second.
+        let mut proof = Vec::new();
+        for key in [OptionKey::FleetWroteAt, OptionKey::LastFleetWrite] {
+            proof.push(
+                runtime
+                    .state()
+                    .stamped(&text(CAPABILITY), &text(key.as_str()))?,
+            );
+        }
+        let proof = Value::Array(proof);
         runtime.faulted("set_wording")?;
         runtime.state().save_fleet(alias, folder, asked)?;
         if !car_machine::pyval::eq(&was_folder, folder) {
@@ -239,7 +247,7 @@ pub fn save(runtime: &dyn Context, alias: &Value, folder: &Value, asked: &Value)
     let (was_alias, was_folder, proof) = match wrote {
         Ok(found) => found,
         Err(error) if error.is_state() => {
-            return Ok(refused_here(Refusal::StateUnavailable, runtime));
+            return Ok(refused_here(super::kit::unwritten(&error), runtime));
         }
         Err(error) => return Err(error),
     };

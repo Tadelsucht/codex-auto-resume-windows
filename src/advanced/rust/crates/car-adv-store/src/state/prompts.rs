@@ -6,9 +6,10 @@ use car_machine::pyval;
 use rusqlite::Connection;
 
 use super::errors::{Error, Result};
+use super::occasion::occasion;
 use super::py;
 use super::resets::{gate_word, paced_wait};
-use super::schema::{PROMPT_SPAN, WORDS_MOST};
+use super::schema::WORDS_MOST;
 use super::session::AdvancedState;
 use super::sql::{self, Row, float, int, py_eq, string};
 use crate::vocabulary::{
@@ -86,87 +87,6 @@ pub(super) fn prompt_row(mut row: Row) -> Row {
     row
 }
 
-/// `not words.strip()`: whether a text holds only white space.
-fn blank(text: &car_machine::json::Str) -> bool {
-    text.code_points()
-        .all(|point| char::from_u32(point).is_some_and(car_machine::pytext::is_space))
-}
-
-/// What `_occasion` gives: (trigger, every, while_running, due, until).
-type Occasion = (
-    &'static str,
-    Option<&'static str>,
-    &'static str,
-    f64,
-    Option<f64>,
-);
-
-/// `_occasion(words, trigger, at, every, occurrences, until, while_running, current)`.
-#[allow(clippy::too_many_arguments)]
-fn occasion(
-    words: &Value,
-    trigger: &Value,
-    at: &Value,
-    every: &Value,
-    occurrences: &Value,
-    until: &Value,
-    running: &Value,
-    current: f64,
-) -> Result<Occasion> {
-    let fits = match words {
-        Value::Str(text) => !blank(text) && text.len() as i64 <= WORDS_LIMIT,
-        _ => false,
-    };
-    if !fits {
-        return Err(Error::refused(Refusal::PromptRefused.as_str()));
-    }
-    let invalid = || Error::refused(Refusal::OccasionInvalid.as_str());
-    let trigger = py::closed(trigger, PromptTrigger::ALL, "trigger").map_err(|_| invalid())?;
-    let every = py::closed_or_none(every, PromptEvery::ALL, "every").map_err(|_| invalid())?;
-    let running = py::closed(running, WhileRunning::ALL, "while_running").map_err(|_| invalid())?;
-    if trigger == PromptTrigger::AfterTurn.as_str() && running != WhileRunning::Queue.as_str() {
-        return Err(invalid());
-    }
-    let (shaped, due) = if trigger == PromptTrigger::AfterTurn.as_str() {
-        (
-            matches!(at, Value::Null)
-                && every.is_none()
-                && py_eq(occurrences, &int(1))
-                && matches!(until, Value::Null),
-            Value::Float(current),
-        )
-    } else {
-        let count = py::small(occurrences).filter(|count| (1..31).contains(count));
-        (
-            !matches!(at, Value::Null)
-                && every.is_some() == (trigger == PromptTrigger::Recurring.as_str())
-                && count.is_some()
-                && (count == Some(1) || trigger == PromptTrigger::Recurring.as_str()),
-            at.clone(),
-        )
-    };
-    let due = match py::timestamp(&due, "time") {
-        Ok(due) => due,
-        Err(Error::State { .. }) => return Err(invalid()),
-        Err(other) => return Err(other),
-    };
-    let until = match until {
-        Value::Null => None,
-        other => match py::timestamp(other, "until") {
-            Ok(until) => Some(until),
-            Err(Error::State { .. }) => return Err(invalid()),
-            Err(other) => return Err(other),
-        },
-    };
-    if !shaped
-        || (trigger != PromptTrigger::AfterTurn.as_str() && due < current - 60.0)
-        || until.is_some_and(|until| !(current < until && until <= current + PROMPT_SPAN as f64))
-    {
-        return Err(invalid());
-    }
-    Ok((trigger, every, running, due, until))
-}
-
 /// The keywords of `add_prompt` and `edit_prompt` beside the words and the trigger.
 #[derive(Clone, Debug)]
 pub struct When {
@@ -228,6 +148,7 @@ impl AdvancedState {
             &when.until,
             &when.while_running,
             current,
+            false,
         )?;
         self.writing(|connection| {
             if let Some(id)=when.duplicate(connection,thread_id,words,trigger)? {return Ok(id);}
@@ -307,8 +228,11 @@ impl AdvancedState {
             }
             let row = sql::one(
                 connection,
-                "SELECT thread_id, position, until, sent_count FROM prompts WHERE prompt_id=? AND state=? \
-                 AND record_id IS NULL AND launching_at IS NULL AND sent_at IS NULL",
+                &format!(
+                    "SELECT thread_id, position, until, sent_count, due_at, trigger FROM prompts WHERE prompt_id=? \
+                     AND (state=? OR {}) AND record_id IS NULL AND launching_at IS NULL AND sent_at IS NULL",
+                    super::prompt_save::PLACING
+                ),
                 &[prompt_id.clone(), string(PromptState::Waiting.as_str())],
             )?;
             let Some(row) = row else {
@@ -329,6 +253,7 @@ impl AdvancedState {
                 &until,
                 &when.while_running,
                 current,
+                py_eq(&when.at, sql::get(&row, "due_at")) && py_eq(&string(&py::py_str(trigger)), sql::get(&row, "trigger")),
             )?;
             let sent = sql::get(&row, "sent_count");
             let exhausted = pyval::less_or_equal(&when.occurrences, sent).map_err(|class| Error::python(class, "'<='"))?;
@@ -525,7 +450,7 @@ impl AdvancedState {
                 return Err(Error::refused(Refusal::InvalidRequest.as_str()));
             }
             let in_flight = py::is_word(sql::get(&row, "record_state"), &[RecordState::InFlight.as_str()]);
-            if in_flight && (!matches!(sql::get(&row, "sent_at"), Value::Null) || !matches!(sql::get(&row,"launching_at"),Value::Null)) {
+            if in_flight && !matches!(sql::get(&row, "sent_at"), Value::Null) {
                 // Codex may already have taken this one. The rest are cancelled either way.
                 sql::exec(connection, "UPDATE prompts SET occurrences=sent_count+1 WHERE prompt_id=? AND sent_count<occurrences",
                     std::slice::from_ref(prompt_id))?;

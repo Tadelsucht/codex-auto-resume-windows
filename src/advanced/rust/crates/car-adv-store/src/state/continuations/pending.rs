@@ -28,11 +28,12 @@ pub(super) fn allowed(
     thread: &Value,
 ) -> Result<bool> {
     if py::is_word(capability, &[KEEP_GOING]) {
-        return sql::exists(
+        // Stopped, or its count spent, since the answer was decided on.
+        return Ok(!sql::exists(
             db,
-            "SELECT 1 FROM keep_going WHERE thread_id=? AND state='on' AND used<count",
+            "SELECT 1 FROM keep_going WHERE thread_id=? AND NOT (state='on' AND used<count)",
             std::slice::from_ref(thread),
-        );
+        )?);
     }
     if kind == "after_reset" && py::is_word(capability, &["usage_wrap_up"]) {
         return Ok(!sql::exists(
@@ -51,14 +52,9 @@ pub(crate) fn option_changed(
     now: f64,
 ) -> Result<()> {
     if key == crate::vocabulary::OptionKey::WrapAfterReset && !sql::py_eq(value, &Value::from(1)) {
+        // Not usage_pause's: its turn after the reset looks at the choice before it starts, and with it off tells the
+        // person to press Resume (review6 A2) - which it can only while the stop still has its words.
         cancel_pending(db, "usage_wrap_up", &Value::Null, now)?;
-        // A stopped turn can still carry a separate reset message. Hold it without its own words.
-        sql::exec(
-            db,
-            "UPDATE continuations SET words=NULL WHERE capability='usage_pause'
-            AND kind='after_reset' AND finished_at IS NULL AND launching_at IS NULL",
-            &[],
-        )?;
     }
     Ok(())
 }

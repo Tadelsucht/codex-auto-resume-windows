@@ -36,6 +36,7 @@ pub mod freshness;
 pub mod journal;
 pub mod marks;
 pub mod meter;
+mod occasion;
 pub mod port;
 pub(crate) mod prompt_save;
 #[cfg(test)]

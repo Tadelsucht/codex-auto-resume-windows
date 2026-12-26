@@ -3,6 +3,77 @@ use super::{Result, prompts::When, sql};
 use car_machine::json::Value;
 use rusqlite::Connection;
 
+/// A prompt whose save stopped before its pictures were in place.
+pub(super) const PLACING: &str = "(state='held' AND reason IS NULL AND EXISTS \
+    (SELECT 1 FROM options WHERE capability='prompt_queue' AND choice='placing:'||prompt_id))";
+
+impl super::AdvancedState {
+    /// The list of pictures kept of a prompt, as it stands before an edit: for [`Self::undo_edit`].
+    pub fn pictures_kept(&self, id: &Value) -> Result<Value> {
+        self.read(|db| match db {
+            None => Ok(Value::Null),
+            Some(db) => Ok(sql::first(
+                db,
+                "SELECT choice FROM options WHERE capability='prompt_queue' AND choice GLOB 'pictures:'||?||':*'",
+                std::slice::from_ref(id),
+            )?
+            .map_or(Value::Null, |row| row[0].clone())),
+        })
+    }
+
+    /// An edit whose pictures could not be put in place, taken back: the prompt waits as `old` (its row before) says,
+    /// with the pictures `kept` lists. False where it is no longer the prompt that edit left.
+    pub fn undo_edit(&self, old: &sql::Row, kept: &Value) -> Result<bool> {
+        const FIELDS: [&str; 12] = [
+            "words",
+            "trigger",
+            "at",
+            "every",
+            "occurrences",
+            "until",
+            "depends",
+            "due_at",
+            "while_running",
+            "reason",
+            "gate",
+            "gate_reason",
+        ];
+        let id = sql::get(old, "prompt_id").clone();
+        self.writing(|db| {
+            let sets = FIELDS.map(|name| format!("{name}=?")).join(",");
+            let mut values: Vec<Value> = FIELDS
+                .iter()
+                .map(|name| match sql::get(old, name) {
+                    Value::Bool(flag) => sql::int(i64::from(*flag)),
+                    value => value.clone(),
+                })
+                .collect();
+            values.push(id.clone());
+            let put = sql::exec(
+                db,
+                &format!("UPDATE prompts SET {sets},state='waiting' WHERE prompt_id=? AND {PLACING}"),
+                &values,
+            )?;
+            if put == 0 {
+                return Ok(false);
+            }
+            sql::exec(
+                db,
+                "DELETE FROM options WHERE capability='prompt_queue' AND (choice='placing:'||?1 OR choice GLOB 'pictures:'||?1||':*')",
+                std::slice::from_ref(&id),
+            )?;
+            if *kept != Value::Null {
+                sql::exec(
+                    db,
+                    "INSERT INTO options(capability,choice,value) VALUES ('prompt_queue',?,?)",
+                    &[kept.clone(), id],
+                )?;
+            }
+            Ok(true)
+        })
+    }
+}
+
 impl When {
     pub(super) fn initial(&self) -> Value {
         sql::string(if sql::truthy(&self.held) {

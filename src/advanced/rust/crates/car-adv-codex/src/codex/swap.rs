@@ -1207,7 +1207,7 @@ fn recover_held(
         }
         if word(&step, VERIFY) && target.is_some() {
             let stamp = Value::from(clock(store).trunc() as i64);
-            store.update(&to, &pairs(vec![("failed_at", stamp)]))?;
+            let _ = store.update(&to, &pairs(vec![("failed_at", stamp)])); // unwritten, the put-back still goes on
         }
         let previous = previous_of(store, &intent)?;
         let tries = match get(&intent, "tries") {

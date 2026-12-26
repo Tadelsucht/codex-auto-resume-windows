@@ -85,7 +85,9 @@ pub struct Chat {
     /// What the page as it stands says of the snapshot.
     pub seen: Vec<String>,
     /// The last read of the conversation got no answer.
-    pub(crate) missed: bool,
+    missed: bool,
+    /// What was sent or cancelled was accepted and its conversation not shown yet: read once more, on another page too.
+    pub(crate) owed: bool,
 }
 impl Chat {
     pub fn update_saying(&self) {
@@ -190,7 +192,8 @@ impl Chat {
         }
         if !d.busy.waiting()
             && due(d.now, self.next, 2.)
-            && (self.missed
+            && (self.owed
+                || self.missed && d.page == "chat"
                 || self
                     .view
                     .as_ref()
@@ -270,6 +273,7 @@ impl Chat {
                     return;
                 }
                 let r = result(a);
+                self.owed = false;
                 self.missed = r.is_empty() || get(&r, "refusal") == "state_unavailable";
                 if !self.missed || self.view.is_none() {
                     let next = yes(&r, "done").then_some(r);
@@ -293,6 +297,7 @@ impl Chat {
                     if !self.missed {
                         self.view = Some(r);
                     } else {
+                        self.owed = true;
                         self.read(out);
                     }
                     self.next = d.now + 2.;

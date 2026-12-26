@@ -180,7 +180,7 @@ pub fn request(runtime: &dyn Context, argument: &Map) -> Result<Value> {
             };
             return Ok(refused_here(refusal, runtime));
         }
-        Err(_) => return Ok(refused_here(Refusal::StateUnavailable, runtime)),
+        Err(error) => return Ok(refused_here(super::kit::unwritten(&error), runtime)),
     };
     wake(runtime);
     Ok(with(

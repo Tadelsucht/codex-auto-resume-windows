@@ -173,9 +173,9 @@ pub fn api_view(
         return refusal(Refusal::UnknownCapability);
     }
     let on = armed(runtime, API);
-    let Ok(token) = secrets.read(API, &string(TOKEN)) else {
-        return refusal(Refusal::SecretUnavailable);
-    };
+    // A token that cannot be read now is shown as none, and the rest of the card stands. What must not follow from that
+    // - a new token in the place of the one a person has, unasked - is refused where it is written (save_token).
+    let token = secrets.read(API, &string(TOKEN)).ok().flatten();
     let alive = if on { (seams.running)() } else { false };
     let chosen = port(runtime);
     let lan = on && armed(runtime, API_LAN);
@@ -232,8 +232,10 @@ pub fn api_view(
 
 /// `api_token_new(runtime, ...)`: a new token kept, the old one gone; the address carrying it answered this once.
 pub fn api_token_new(runtime: &dyn Runtime, secrets: &Secrets<'_>, seams: &CardSeams<'_>) -> Value {
-    api_token_change(runtime, secrets, seams, false)
+    api_token_change(runtime, secrets, seams, true)
 }
+/// The same, and where the person was asked nothing (`replace` false) only while none is kept. The bridge takes only a
+/// `false` for that: a window of v0.6.26's shape says neither, and asks the person itself wherever a token is kept.
 pub fn api_token_change(
     runtime: &dyn Runtime,
     secrets: &Secrets<'_>,

@@ -27,6 +27,9 @@ use crate::control::fleet::peers::{
 };
 use crate::vocabulary::{OptionKey, WordingKey};
 
+mod own;
+pub use own::{ours, remove_if_owned, remove_old_name};
+
 pub const CAPABILITY: &str = crate::control::fleet::CAPABILITY;
 pub const FORMAT: &str = "codex-auto-resume/fleet/1";
 pub const EDITION: &str = "advanced";
@@ -745,43 +748,6 @@ fn read_limited(path: &Path, limit: u64) -> Result<(std::fs::File, Vec<u8>), Acc
     Ok((file, raw))
 }
 
-/// `_ours(target, alias, wrote_before)`: whether the file at `target` may be replaced.
-pub fn ours(target: &Path, alias: &str, wrote_before: &Value) -> Result<bool, Access> {
-    if linked(target) {
-        return Ok(false);
-    }
-    let calls = installed();
-    let text = path_text(target);
-    let found = calls.lstat(&text)?;
-    // a stat with no st_size (a test's stand-in) raises AttributeError there, as no OSError
-    let Some(size) = found.size else {
-        return Err(Access::Other);
-    };
-    if !found.is_reg() || size > LIMIT {
-        return Ok(false);
-    }
-    let raw = calls.read(&text, LIMIT)?;
-    let Some(held) = loads_strict(&raw, false) else {
-        return Ok(false);
-    };
-    if !matches!(held, Value::Object(_))
-        || *field(&held, "format") != word(FORMAT)
-        || *field(&held, "alias") != word(alias)
-    {
-        return Ok(false);
-    }
-    let Value::Int(before) = wrote_before else {
-        return Ok(false);
-    };
-    Ok(before.as_i64() == Some(proof(&raw)))
-}
-
-// The last exact publication, not just an alias and a time that another PC could share.
-fn proof(bytes: &[u8]) -> i64 {
-    let hash = car_machine::hash::sha256(bytes);
-    (i64::from_be_bytes(hash[..8].try_into().unwrap()) & i64::MAX).max(1)
-}
-
 /// The text written in text mode (CRLF line ends).
 fn fleet_text(value: &Value) -> Result<String, &'static str> {
     let cleaned = clean(value, None)?;
@@ -802,12 +768,12 @@ pub enum Wrote {
 /// replacement of `write` answers.
 pub fn write(folder: &str, alias: &str, value: &Value, wrote_before: &Value) -> Wrote {
     let calls = installed();
-    let args = [
-        said(folder),
-        said(alias),
-        value.clone(),
-        wrote_before.clone(),
-    ];
+    // A test's replacement is asked with what the last pass wrote, as the reference asks it.
+    let kept = match wrote_before {
+        Value::Array(kept) => kept.first().cloned().unwrap_or(Value::Null),
+        kept => kept.clone(),
+    };
+    let args = [said(folder), said(alias), value.clone(), kept];
     if let Some(found) = calls.replaced("write", &args) {
         return match found {
             Ok(Value::Str(found)) => Wrote::Word(word_said(&found)),
@@ -864,18 +830,6 @@ fn write_in(
         return Wrote::Access(found);
     }
     Wrote::Word(OK)
-}
-
-/// `remove_old_name(folder, alias)`: this PC's file under the name it had - only one that says it is that alias's.
-pub fn remove_old_name(folder: &str, alias: &str) -> bool {
-    remove_if_owned(folder, alias, &Value::Null)
-}
-pub fn remove_if_owned(folder: &str, alias: &str, before: &Value) -> bool {
-    let target = PathBuf::from(car_machine::winpath::join(folder, &format!("{alias}.json")));
-    match ours(&target, alias, before) {
-        Ok(true) => installed().unlink(&path_text(&target)).is_ok(),
-        _ => false,
-    }
 }
 
 /// `_read_one(path, stem)`: the file as `clean` keeps it, or None where it is to be ignored - or what a test's
@@ -1251,6 +1205,8 @@ impl FleetView {
             .clone()
             .ok_or_else(|| Raised::new("AttributeError"))?;
         let whole = super::anchor::whole(now).map_err(Raised::new)?;
+        let last =
+            bound.read(|scoped| scoped.stamped(&word(OptionKey::LastFleetWrite.as_str())))?;
         bound.read(|scoped| {
             scoped.stamp(
                 &word(OptionKey::LastFleetWrite.as_str()),
@@ -1259,6 +1215,7 @@ impl FleetView {
         })?;
         let wrote_before =
             bound.read(|scoped| scoped.stamped(&word(OptionKey::FleetWroteAt.as_str())))?;
+        let wrote_before = Value::Array(vec![wrote_before, last]);
         {
             let mut pass = lock(&self.inner.pass);
             pass.late = false;
@@ -1295,7 +1252,8 @@ impl FleetView {
                     Wrote::Refused(_) => return Err(Access::Other),
                 }
                 if word_found == OK {
-                    wrote = fleet_text(&value).ok().map(|text| proof(text.as_bytes()));
+                    let at = crate::control::meter::number(field(&value, "written_at"));
+                    wrote = Some((at.unwrap_or(1.0).trunc() as i64).max(1));
                 }
                 let mut step = || self.step();
                 let (kept, found_ignored, held) = read_peers(&folder, alias, &mut step)?;

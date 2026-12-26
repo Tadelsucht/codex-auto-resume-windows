@@ -310,10 +310,22 @@ fn an_unbound_agents_item_can_be_taken_back_without_blame() {
 
 #[test]
 fn paused_restart_takes_back_the_saved_queue_item() {
+    assert_eq!(paused_restart_deletes(false), 1);
+}
+
+/// The chat's own message stays in Codex's queue through a pause, also where the watcher was started during it and the
+/// three minutes a message may wait there are over: they are looked at when recovery goes on.
+#[test]
+fn a_pause_leaves_a_message_that_keeps_its_place_after_a_restart_too() {
+    assert_eq!(paused_restart_deletes(true), 0);
+}
+
+/// How often a watcher started while recovery is paused asks Codex to delete the one message the plug has in its queue.
+fn paused_restart_deletes(keeps: bool) -> usize {
     use car_machine::json::Value;
     use car_policy::plug::{Answer, Edition, Guarded, Hook, Plug, View};
     const QUEUE: &str = "0a1b2c3d-0001-7000-8000-000000000002";
-    struct Stored;
+    struct Stored(bool);
     impl Plug for Stored {
         fn edition(&self) -> Edition {
             Edition::Advanced
@@ -334,6 +346,8 @@ fn paused_restart_takes_back_the_saved_queue_item() {
                 ("words", Value::Null),
                 ("sent_at", Value::Float(NOW - 1.)),
                 ("queue_id", Value::from(QUEUE)),
+                ("pause_keeps", Value::Bool(self.0)),
+                ("withdraw", Value::Bool(self.0)),
             ]);
             Ok(Answer::Is(vec![Value::Object(record)]))
         }
@@ -344,15 +358,11 @@ fn paused_restart_takes_back_the_saved_queue_item() {
         ..World::default()
     };
     let mut engine = world.engine();
-    engine.plug = std::sync::Arc::new(Guarded::new(Box::new(Stored)));
+    engine.plug = std::sync::Arc::new(Guarded::new(Box::new(Stored(keeps))));
     engine.paused_records();
     let calls = world.calls.borrow();
-    assert_eq!(
-        calls.iter().filter(|s| *s == "delete_queue").count(),
-        1,
-        "{calls:?}"
-    );
     assert!(!calls.iter().any(|s| s == "send"));
+    calls.iter().filter(|s| *s == "delete_queue").count()
 }
 
 #[test]

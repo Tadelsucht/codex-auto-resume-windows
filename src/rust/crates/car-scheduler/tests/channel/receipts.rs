@@ -78,3 +78,37 @@ fn a_cancel_without_a_delete_receipt_still_follows_late_delivery() {
     core.at(1300.0);
     assert_eq!(core.state(), "turn_started");
 }
+
+/// v0.6.26's T02b and T02e: our words inside a later turn somebody else started are theirs from then on; inside the
+/// failed turn, or one before it, which no later turn is, they are no receipt that can be told.
+#[test]
+fn a_message_inside_somebody_elses_turn_is_handed_over_and_inside_the_failed_one_is_not_told() {
+    for (later, state, reason) in [
+        (true, "handed_over", "marker_not_turn_initiator"),
+        (false, "submission_unknown", "ambiguous_receipt"),
+    ] {
+        let mut core = Core::new(stub(false).0);
+        core.queued(&[]);
+        let turn = row_of(&[
+            ("ordinal", Value::from(if later { 2_i64 } else { 1 })),
+            ("turn_id", "theirs".into()),
+            ("starts_turn", Value::Bool(false)),
+            ("kind", "foreign".into()),
+        ]);
+        core.world
+            .history
+            .borrow_mut()
+            .push((MARKER.into(), turn.clone()));
+        if later {
+            core.world.later.borrow_mut().push(turn);
+        }
+        core.world.queue.borrow_mut().clear();
+        core.at(1.0);
+        assert_eq!(core.state(), state);
+        if later {
+            assert_eq!(core.world.correlated.borrow().len(), 1, "{reason}");
+        } else {
+            assert_eq!(text_of(&core.row(), "last_error"), Some(reason));
+        }
+    }
+}

@@ -209,7 +209,11 @@ impl Features {
                 c.w("api.new_token_yes"),
                 out,
             ),
-            "api.new_token" => self.act("advanced-api-token-new", Map::new(), out),
+            "api.new_token" => self.act(
+                "advanced-api-token-new",
+                fields([("replace", false.into())]),
+                out,
+            ),
             "api.copy" | "api.copy_token"
                 if kept && get(m, "state") == "running" && self.remote.private_copy.is_some() =>
             {
