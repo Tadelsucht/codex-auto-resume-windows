@@ -344,6 +344,14 @@ impl App {
         self.open_with("always", true)
     }
 
+    fn open_to_enable(&self) -> Result<Opened, CliError> {
+        let opened = self.open_state()?;
+        if matches!(opened, Opened::Legacy(_)) && self.watcher_running() != Some(false) {
+            return Err(CliError(car_store::open::UPGRADE_PENDING.to_owned()));
+        }
+        Ok(opened)
+    }
+
     /// `app.open_store()`: legacy "never", held while an installation runs.
     pub fn open_store(&self) -> Result<car_store::Store, CliError> {
         match self.open_with("never", true)? {
@@ -532,7 +540,7 @@ fn cmd_enable(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io)
         })?;
     }
     let now = app.host().now();
-    let opened = app.open_state()?;
+    let opened = app.open_to_enable()?;
     if let Some(thread) = thread {
         let thread = canonical_thread_id(&thread)?;
         match &opened {
@@ -927,46 +935,38 @@ fn cmd_activate(machine: &Machine, global: &Global, args: &Namespace, io: &mut I
 fn cancel_once(app: &App, id: &str, io: &mut Io) -> Result<Result<String, i32>, ()> {
     let now = app.host().now();
     let opened = app.open_state().map_err(|_| ())?;
-    match &opened {
-        Opened::Legacy(store) => {
-            let thread = store.thread_of(id).map_err(|_| ())?;
-            let Value::Str(thread) = thread else {
-                drop(opened);
-                app.info(io, "activation ignored: no record for that interruption");
-                return Ok(Err(EXIT_ERROR));
-            };
-            let thread = String::from_utf8_lossy(thread.as_bytes()).into_owned();
-            store.cancel_thread(&thread, now).map_err(|_| ())?;
-            Ok(Ok(thread))
-        }
-        Opened::Store(store) => {
-            let Some(record) = store.get(id).map_err(|_| ())? else {
-                drop(opened);
-                app.info(io, "activation ignored: no record for that interruption");
-                return Ok(Err(EXIT_ERROR));
-            };
-            let thread = text_of(Some(get(&record, "thread_id")));
-            let result = store
-                .cancel_interruption(id, now, "toast")
-                .map_err(|_| ())?;
-            if let Some(map) = &result
-                && map.get("changed") == Some(&Value::Bool(false))
-            {
-                drop(opened);
-                app.info(
-                    io,
-                    &format!(
-                        "thread {thread}: the notification's cancel changed nothing; it had already finished"
-                    ),
-                );
-                io.say(&format!(
-                    "thread {thread} had already finished; nothing changed"
-                ));
-                return Ok(Err(EXIT_OK));
+    let found = match &opened {
+        Opened::Legacy(store) => store.cancel_interruption(id, now).map_err(|_| ())?,
+        Opened::Store(store) => match store.get(id).map_err(|_| ())? {
+            Some(record) => {
+                let result = store
+                    .cancel_interruption(id, now, "toast")
+                    .map_err(|_| ())?;
+                let kept =
+                    result.is_some_and(|map| map.get("changed") == Some(&Value::Bool(false)));
+                Some((text_of(Some(get(&record, "thread_id"))), !kept))
             }
-            Ok(Ok(thread))
-        }
+            None => None,
+        },
+    };
+    drop(opened);
+    let Some((thread, changed)) = found else {
+        app.info(io, "activation ignored: no record for that interruption");
+        return Ok(Err(EXIT_ERROR));
+    };
+    if !changed {
+        app.info(
+            io,
+            &format!(
+                "thread {thread}: the notification's cancel changed nothing; it had already finished"
+            ),
+        );
+        io.say(&format!(
+            "thread {thread} had already finished; nothing changed"
+        ));
+        return Ok(Err(EXIT_OK));
     }
+    Ok(Ok(thread))
 }
 
 // ------------------------------------------------------------------------------------------------ status.py

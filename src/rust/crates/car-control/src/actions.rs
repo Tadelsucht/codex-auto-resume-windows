@@ -146,7 +146,7 @@ impl Control {
             );
         }
         let now = self.host.now();
-        let on = match self.open(true)? {
+        let on = match self.open_switch(enabled)? {
             State::Current(store) => {
                 store.set_enabled(enabled, now).map_err(from_store)?;
                 store.settings_facts().map_err(from_store)?.enabled
@@ -162,7 +162,7 @@ impl Control {
     /// `set_thread_enabled(thread_id, enabled, actor="gui")`: one conversation's recovery on or off.
     pub fn set_thread_enabled(&self, thread: &Value, enabled: bool, actor: &str) -> Res<Value> {
         let thread = thread_id(thread)?;
-        let on = match self.open(true)? {
+        let on = match self.open_switch(enabled)? {
             State::Current(store) => {
                 store
                     .set_thread_enabled(&thread, enabled, actor, None)
