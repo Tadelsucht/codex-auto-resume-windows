@@ -379,6 +379,58 @@ fn a_state_folder_that_is_a_junction_is_refused() {
     assert!(!home.join("state.sqlite").exists(), "nothing was written");
     std::fs::remove_dir_all(home).unwrap();
 }
+
+/// The receipts' file as a first answer that could not be written left it, one that is no database any more, and many
+/// answers: the next request is answered each time, and the file holds the newest alone.
+#[test]
+fn answered_requests_survive_a_broken_or_an_empty_receipts_file() {
+    let home = scratch("receipts");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    store.set_enabled(true, NOW).unwrap();
+    assert!(
+        store
+            .register(&record(0, "server_5xx"), NOW, &Register::default())
+            .unwrap()
+    );
+    let receipts = home.join("usage-answers.sqlite");
+    let id = key(0);
+    for (round, before) in [
+        &b""[..],
+        b"not a database, and long enough to be read as one",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        std::fs::write(&receipts, before).unwrap();
+        let at = NOW + round as f64;
+        assert!(store.ask_usage_check(&id, at, "retry").unwrap());
+        assert!(!store.usage_check_done(&id, at, at).unwrap_or(false));
+        store.usage_not_checked(&id, at, "busy").unwrap();
+        assert_eq!(store.usage_check_asked(&id), None, "round {round}");
+    }
+    let db = rusqlite::Connection::open(&receipts).unwrap();
+    db.execute_batch(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<3000)
+         INSERT INTO answers SELECT 'old-'||i, 'x' FROM n",
+    )
+    .unwrap();
+    assert!(store.ask_usage_check(&id, NOW + 9.0, "retry").unwrap());
+    store.usage_not_checked(&id, NOW + 9.0, "busy").unwrap();
+    let held: i64 = db
+        .query_row("SELECT count(*) FROM answers", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(held, 1000);
+    // A request's lock is there only while it is used: none is left, however many were asked.
+    let left: Vec<_> = std::fs::read_dir(home.join("usage-checks"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name())
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    drop((db, store));
+    std::fs::remove_dir_all(home).unwrap();
+}
+
 /// Which folder the default home was is written when it changes, and never at another start.
 #[test]
 fn the_default_homes_folder_is_noted_once() {

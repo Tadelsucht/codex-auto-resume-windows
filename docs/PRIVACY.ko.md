@@ -548,6 +548,14 @@ OpenTelemetry exporter(`otel.exporter`, `otel.trace_exporter`, `otel.metrics_exp
   파일은 아무것도 남지 않으면 지워집니다. 설정 파일에는 들어가지 않으며, 진단 번들에는 몇 개인지만 남습니다.
   `Uninstall.cmd -Purge`로 `config/`의 나머지와 함께 지워지고, 명령줄의 `uninstall`은 `--keep-state`를 주지
   않는 한 이것도 지웁니다;
+- `config/usage-answers.sqlite`(v0.6.29부터, *지금 다시 확인*이나 *다시 살펴보기*에 답한 뒤에만) — 물어본 복구 가운데 최근
+  1000개마다 이 제품 자신의 중단 id(대화의 id는 아닙니다)와 답한 요청의 다이제스트입니다. 요청 하나에 사용량을
+  한 번만 읽으려는 것입니다. 제목, 경로, 글, 사용량은 없습니다. `Uninstall.cmd -Purge`로 `config/`의 나머지와 함께
+  지워지고, 명령줄의 `uninstall`은 `--keep-state`를 주지 않는 한 이것도 지웁니다;
+- `config/default-home.txt`(v0.6.29부터) — 기본 Codex 홈이 어느 폴더였는지를 그 경로의 다이제스트(경로 자체는
+  아닙니다)로, 언제부터였는지와 함께 바뀔 때마다 한 줄씩 적습니다. 설정의 다른 Codex 홈이 되거나 기본 홈이 된 폴더의
+  실패를 다시 알아보고 두 번 이어서 하지 않으려는 것입니다. `Uninstall.cmd -Purge`로 `config/`의 나머지와 함께
+  지워지고, 명령줄의 `uninstall`은 `--keep-state`를 주지 않는 한 이것도 지웁니다;
 - `config/reopen-after-update-<프로세스 id>.txt`(v0.6.16부터, 업데이트(설치 마법사나 `-Silent`)가 열려 있는 대시보드에 닫아 달라고
   요청하는 순간에만) — 대시보드가 있던 페이지, 화면에서의 위치와 크기, 테마와 디자인, 어느 컨트롤에 초점이 있었는지이며, 대화나 경로나
   글은 없습니다. 설치 프로그램이 이를 한 번 읽어 새 버전을 있던 자리에서 열고 지웁니다;

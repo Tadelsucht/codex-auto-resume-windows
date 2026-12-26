@@ -95,11 +95,39 @@ impl Store {
         }
         let db = crate::session::connect(&path)?;
         db.execute_batch("PRAGMA trusted_schema=OFF")?;
+        // A file without the table was made by an answer that could not be written: no request has one yet.
+        let made =
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='answers')";
+        if !db.query_row(made, [], |row| row.get(0))? {
+            return Ok(false);
+        }
         Ok(db.query_row(
             "SELECT EXISTS(SELECT 1 FROM answers WHERE id=? AND token=?)",
             [&request.key, &request.fingerprint],
             |row| row.get(0),
         )?)
+    }
+
+    /// The receipts' file with its table, before the state's transaction asks for it. A receipt only says that one
+    /// request was answered, so a file that is no database any more is made again: Retry now goes on working.
+    fn receipts_made(path: &Path) -> Result<()> {
+        let make = || {
+            crate::session::connect(path)?.execute_batch(
+                "CREATE TABLE IF NOT EXISTS answers (id TEXT PRIMARY KEY, token TEXT NOT NULL)",
+            )
+        };
+        let damaged = [
+            rusqlite::ErrorCode::NotADatabase,
+            rusqlite::ErrorCode::DatabaseCorrupt,
+        ];
+        match make() {
+            Err(rusqlite::Error::SqliteFailure(why, _)) if damaged.contains(&why.code) => {
+                std::fs::remove_file(path)
+                    .map_err(|_| Error::store("Cannot replace the damaged receipts"))?;
+                Ok(make()?)
+            }
+            made => Ok(made?),
+        }
     }
 
     /// One receipt per recovery. The state and receipts use SQLite's rollback
@@ -113,9 +141,7 @@ impl Store {
             return self.transaction(write);
         };
         let path = self.receipts()?;
-        if !path.exists() {
-            crate::session::connect(&path)?;
-        }
+        Self::receipts_made(&path)?;
         let db = self.open_connection()?;
         let path = pyfile::extended(&path);
         let name = path
@@ -123,14 +149,17 @@ impl Store {
             .ok_or_else(|| Error::store("Invalid state path"))?;
         db.execute("ATTACH DATABASE ? AS receipts", [name])?;
         let result = self.transaction(|db| {
-            db.execute_batch("CREATE TABLE IF NOT EXISTS receipts.answers (id TEXT PRIMARY KEY, token TEXT NOT NULL)")?;
-            let changed = db.execute(
-                "INSERT INTO receipts.answers VALUES (?,?) ON CONFLICT(id) DO UPDATE SET token=excluded.token WHERE token<>excluded.token",
-                [&request.key, &request.fingerprint],
-            )?;
-            if changed == 0 {
+            let known = "SELECT EXISTS(SELECT 1 FROM receipts.answers WHERE id=? AND token=?)";
+            let request = [&request.key, &request.fingerprint];
+            if db.query_row(known, request, |row| row.get(0))? {
                 return Ok(T::default());
             }
+            db.execute("INSERT OR REPLACE INTO receipts.answers VALUES (?,?)", request)?;
+            // A receipt is asked for only while its request's file stands: the newest are enough.
+            db.execute(
+                "DELETE FROM receipts.answers WHERE rowid <= (SELECT max(rowid) FROM receipts.answers) - 1000",
+                [],
+            )?;
             write(db)
         });
         db.execute_batch("DETACH DATABASE receipts")?;
