@@ -16,7 +16,7 @@ use car_machine::compat::{LoadsError, loads};
 use car_machine::json::{Map, Str, Value};
 use car_machine::pytext::is_space;
 use car_machine::pyval::{self, Py};
-use car_platform::spawn::{Spawn, Stream, SystemStarter};
+use car_platform::spawn::{Spawn, Stream};
 
 use crate::transport::{Backend, FAIL, PASS, UNAVAILABLE};
 

@@ -286,8 +286,8 @@ impl Session {
                 car_platform::spawn::Stream::Piped,
                 car_platform::spawn::Stream::Null,
             );
-        let mut child = car_platform::spawn::SystemStarter
-            .start_listed(&spawn)
+        let system = self.backend.system.as_ref();
+        let mut child = car_codex::pairing::start_engine(system, &spawn, cfg!(test))
             .map_err(|_| SessionError::Raised("OSError"))?;
         let stdout = child.stdout.take();
         *self.input.lock().unwrap_or_else(PoisonError::into_inner) = child.stdin.take();

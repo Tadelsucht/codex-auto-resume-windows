@@ -82,7 +82,9 @@ pub fn takes_plugins(engine: &str) -> bool {
         Spawn::new(argv)
             .with_env(env)
             .with_streams(Stream::Null, Stream::Null, Stream::Null);
-    matches!(SystemStarter.run(&spawn, HELP_LIMIT), Ok(0))
+    let system = car_codex::system::Platform::new();
+    car_codex::pairing::hold_engine(&system, engine, cfg!(test))
+        .is_ok_and(|_held| matches!(SystemStarter.run(&spawn, HELP_LIMIT), Ok(0)))
 }
 
 #[cfg(test)]

@@ -18,7 +18,8 @@ use windows::Win32::Security::Authorization::{
 use windows::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
     DACL_SECURITY_INFORMATION, GetAce, GetAclInformation, GetSecurityDescriptorDacl,
-    LookupAccountSidW, PSECURITY_DESCRIPTOR, PSID, SID_NAME_USE,
+    LABEL_SECURITY_INFORMATION, LookupAccountSidW, OWNER_SECURITY_INFORMATION,
+    PSECURITY_DESCRIPTOR, PSID, SID_NAME_USE,
 };
 use windows::Win32::System::WindowsProgramming::GetComputerNameW;
 use windows::core::{PCWSTR, PWSTR};
@@ -27,8 +28,6 @@ use crate::kernel::{sid_text, user_sid};
 use crate::paths::{from_wide, wide_file};
 use car_machine::vocab_gen::domain_vocabulary::StateAccess;
 
-const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
-const ACCESS_DENIED_ACE_TYPE: u8 = 1;
 /// Windows itself, the administrators, and CREATOR OWNER - the three expected beside this account.
 pub const EXPECTED: [&str; 3] = ["S-1-5-18", "S-1-5-32-544", "S-1-3-0"];
 /// The prefix of an app sandbox's package and capability identifiers, which are not accounts.
@@ -47,20 +46,37 @@ pub type Account = (String, String, i32);
 /// (identifier as text, access mask).
 pub type Entry = (String, u32);
 
-/// (identifier, mask) for each entry of a DACL that lets someone in - or None when one cannot be read. A missing
-/// DACL (NULL) lets everyone in everything: Everyone's, every right.
-fn dacl_entries(dacl: *const ACL) -> Option<Vec<Entry>> {
-    if dacl.is_null() {
-        return Some(vec![("S-1-1-0".to_string(), EVERYTHING)]);
-    }
+/// What one entry of an access list says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Allows,
+    Refuses,
+    /// A mandatory level, of a system access list.
+    Level,
+}
+
+/// One entry of an access list, in its order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Ace {
+    pub kind: Kind,
+    /// It holds only where a condition does.
+    pub conditional: bool,
+    /// It says nothing of the folder itself, only of what is made in it.
+    pub inherit_only: bool,
+    pub sid: String,
+    pub mask: u32,
+}
+
+/// The entries of `list` - or None where one cannot be read or is of a kind this does not read.
+fn entries_of(list: *const ACL) -> Option<Vec<Ace>> {
     let mut size = ACL_SIZE_INFORMATION::default();
     let mut found = Vec::new();
-    // SAFETY: `dacl` is a live ACL (the caller's descriptor holds it); the size structure is this frame's, sized as
-    // passed; each index is below the ACL's own count; every ACE begins with a header, an access-allowed ACE is read
-    // as one, and its SID starts at SidStart.
+    // SAFETY: `list` is a live ACL (the caller's descriptor holds it); the size structure is this frame's, sized as
+    // passed; each index is below the ACL's own count; every ACE begins with a header, each kind read here has the
+    // access-allowed ACE's shape, and its SID starts at SidStart.
     unsafe {
         GetAclInformation(
-            dacl,
+            list,
             &mut size as *mut _ as *mut _,
             std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
             AclSizeInformation,
@@ -68,25 +84,108 @@ fn dacl_entries(dacl: *const ACL) -> Option<Vec<Entry>> {
         .ok()?;
         for index in 0..size.AceCount.min(1024) {
             let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
-            GetAce(dacl, index, &mut ace).ok()?;
+            GetAce(list, index, &mut ace).ok()?;
             let header = *(ace as *const ACE_HEADER);
-            if header.AceType == ACCESS_DENIED_ACE_TYPE {
-                continue; // a refusal lets no one in
-            }
-            if header.AceType != ACCESS_ALLOWED_ACE_TYPE {
-                return None; // a kind this does not read: unknown, never "only you"
-            }
-            let allowed = &*(ace as *const ACCESS_ALLOWED_ACE);
-            if allowed.Mask == 0 {
-                continue;
-            }
+            let (kind, conditional) = match header.AceType {
+                0 => (Kind::Allows, false),
+                1 => (Kind::Refuses, false),
+                9 => (Kind::Allows, true),
+                10 => (Kind::Refuses, true),
+                0x11 => (Kind::Level, false),
+                _ => return None,
+            };
+            let entry = &*(ace as *const ACCESS_ALLOWED_ACE);
             let sid = PSID(
                 (ace as *mut u8).add(std::mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart)) as *mut _,
             );
-            found.push((sid_text(sid)?, allowed.Mask));
+            found.push(Ace {
+                kind,
+                conditional,
+                inherit_only: header.AceFlags & 0x8 != 0,
+                sid: sid_text(sid)?,
+                mask: entry.Mask,
+            });
         }
     }
     Some(found)
+}
+
+/// (identifier, mask) for each entry of a DACL that lets someone in - or None when one cannot be read. A missing
+/// DACL (NULL) lets everyone in everything: Everyone's, every right.
+fn dacl_entries(dacl: *const ACL) -> Option<Vec<Entry>> {
+    if dacl.is_null() {
+        return Some(vec![("S-1-1-0".to_string(), EVERYTHING)]);
+    }
+    let entries = entries_of(dacl)?;
+    if entries.iter().any(|each| each.conditional) {
+        return None; // a kind this does not judge: unknown, never "only you"
+    }
+    let lets_in = |each: &Ace| each.kind == Kind::Allows && each.mask != 0; // a refusal lets no one in
+    let entries = entries.into_iter().filter(lets_in);
+    Some(entries.map(|each| (each.sid, each.mask)).collect())
+}
+
+/// Who owns a file or folder, what its access list says in its order, and its mandatory level.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Security {
+    pub owner: String,
+    pub level: u32,
+    pub entries: Vec<Ace>,
+}
+
+/// [`Security`] of the file or folder at `path`, or None where it cannot be read. A refusal under a condition is left out:
+/// whether it holds is not known here.
+pub(crate) fn security(path: &std::path::Path) -> Option<Security> {
+    let name = wide_file(path);
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    let (mut owner, mut dacl, mut sacl) =
+        (PSID::default(), std::ptr::null_mut(), std::ptr::null_mut());
+    // SAFETY: out pointers of this frame; the descriptor the call allocates is owned (freed when the block ends) and
+    // holds the owner and both lists, read before it goes.
+    unsafe {
+        let status = GetNamedSecurityInfoW(
+            PCWSTR(name.as_ptr()),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            Some(&mut dacl),
+            Some(&mut sacl),
+            &mut descriptor,
+        );
+        if status.0 != 0 {
+            return None;
+        }
+        let _descriptor = Local::new(descriptor.0);
+        let entries = if dacl.is_null() {
+            let everyone = |(sid, mask)| Ace {
+                kind: Kind::Allows,
+                conditional: false,
+                inherit_only: false,
+                sid,
+                mask,
+            };
+            dacl_entries(dacl)?.into_iter().map(everyone).collect()
+        } else {
+            let mut entries = entries_of(dacl)?;
+            entries.retain(|each| !(each.conditional && each.kind == Kind::Refuses));
+            entries
+        };
+        let labels = if sacl.is_null() {
+            Vec::new()
+        } else {
+            entries_of(sacl)?
+        };
+        let level = labels
+            .iter()
+            .find(|each| each.kind == Kind::Level && !each.inherit_only);
+        let level = level.and_then(|each| each.sid.rsplit('-').next()?.parse().ok());
+        Some(Security {
+            owner: sid_text(owner)?,
+            level: level.unwrap_or(crate::kernel::SECURITY_MANDATORY_MEDIUM_RID),
+            entries,
+        })
+    }
 }
 
 /// (identifier, access mask) for each entry of the folder's access list that lets someone in - or None when the list

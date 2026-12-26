@@ -796,6 +796,25 @@ INTERPRETER_NAMES = {
 }
 
 
+# Every start of an engine asks whether another account could change its file, and holds it then (car-codex pairing/held.rs):
+# the crates that talk to one start a process nowhere else. run_to_end is handed a program that is held, or PowerShell.
+ENGINE_CRATES = {"car-codex", "car-adv-codex"}
+ENGINE_STARTS = {"car-codex pairing/held.rs start_engine", "car-codex transport/mod.rs Backend::send_start",
+                 "car-codex transport/output.rs run_to_end"}
+
+
+def engine_start_findings(tree: Tree) -> list[str]:
+    starters = {"start_listed", "start_listed_guarded", "start_detached", "start_inheriting_nothing", "launch"}
+    sites = set()
+    for workspace in (STD, ADV):
+        for crate, rel, src in tree.product(workspace, containing=re.compile("|".join(sorted(starters)))):
+            if crate in ENGINE_CRATES:
+                sites |= {where(crate, rel, q) for _i, _name, _c, q in src.calls(starters)}
+    if sites == ENGINE_STARTS:
+        return []
+    return ["an engine is started in %s, expected only %s" % (sorted(sites), sorted(ENGINE_STARTS))]
+
+
 def f13_findings(tree: Tree) -> list[str]:
     found: list[str] = []
     for workspace in (STD, ADV):
@@ -1018,6 +1037,13 @@ class NoInterpreterTests(unittest.TestCase):
 
     def test_the_rule_holds_on_the_rust_tree(self):
         self.assertEqual(f13_findings(TREE), [])
+
+
+class EngineStartTests(unittest.TestCase):
+    """An engine another account could change is started in no way that does not ask first."""
+
+    def test_the_rule_holds_on_the_rust_tree(self):
+        self.assertEqual(engine_start_findings(TREE), [])
 
 
 class SafetyScansAndSizesTests(unittest.TestCase):
@@ -1262,6 +1288,11 @@ class ShownToFail(unittest.TestCase):
     def test_f6_a_new_pwsh_run_site(self):
         tree = appended("src/rust/crates/car-config/src/lib.rs", "fn go(s: &Starter) { let _ = pwsh::run(s, SCRIPT, &[], T); }")
         self.assertFinding(f6_findings(tree), "pwsh::run is called from car-config")
+
+    def test_an_engine_started_without_being_held(self):
+        tree = appended("src/advanced/rust/crates/car-adv-codex/src/autocheck.rs",
+                        "pub fn sneak(s: &Spawn) { let _ = SystemStarter.start_listed(s); }")
+        self.assertFinding(engine_start_findings(tree), "an engine is started in")
 
     def test_f13_an_interpreter_crate_in_a_manifest(self):
         tree = changed("src/rust/crates/car-bin/Cargo.toml", "[dependencies]\n", '[dependencies]\npyo3 = "0.22"\n')
