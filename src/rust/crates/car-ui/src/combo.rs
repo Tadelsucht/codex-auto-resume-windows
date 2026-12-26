@@ -466,7 +466,8 @@ impl Combo {
         }
         if let Some(d) = self.drop {
             let b = self.bar.get_mut();
-            b.jump(b.target() + b.extents().wheel(delta, wheel, d.pitch))
+            let by = b.turned(delta, wheel, d.pitch);
+            b.jump(b.target() + by)
         }
         true
     }

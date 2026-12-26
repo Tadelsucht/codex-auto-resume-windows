@@ -92,3 +92,32 @@ fn the_groove_is_a_step_deeper_than_the_ground_it_runs_over() {
         }
     }
 }
+
+#[test]
+fn a_fine_wheel_moves_as_far_as_one_notch_of_a_coarse_one() {
+    let clock = Clock::new(Motion::Nothing);
+    let mut bar = Scroller::default();
+    let rows = Extents {
+        viewport: 4,
+        extent: 100,
+    };
+    bar.set_extents(rows, 1.);
+    let mut turn = |deltas: &[i32]| -> i32 {
+        deltas
+            .iter()
+            .map(|&delta| bar.turned(delta, Wheel::Lines(3), 1))
+            .sum()
+    };
+    assert_eq!(turn(&[-15; 8]), 3);
+    assert_eq!(turn(&[15; 8]), -3);
+    // What was left of one way is nothing the other way.
+    assert_eq!(turn(&[-15, 120]), -3);
+    assert_eq!(turn(&[-120]), 3);
+    // Less than a pixel is the page's all the same, and at its end it is not.
+    let mut page = Scroller::default();
+    page.set_extents(rows, 1.);
+    assert!(page.wheel(&clock, -1, Wheel::Lines(1)));
+    assert_eq!(page.target(), 0);
+    page.jump(0);
+    assert!(!page.wheel(&clock, 1, Wheel::Lines(1)));
+}

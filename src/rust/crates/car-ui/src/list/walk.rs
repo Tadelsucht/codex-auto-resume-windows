@@ -125,7 +125,7 @@ impl List {
         } else {
             1
         };
-        let offset = b.extents().wheel(delta, wheel, unit);
+        let offset = b.turned(delta, wheel, unit);
         b.jump(b.target().saturating_add(offset));
         self.rehit(at);
         true
