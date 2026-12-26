@@ -33,6 +33,10 @@ pub struct Icon(HICON);
 
 impl Drop for Icon {
     fn drop(&mut self) {
+        #[cfg(feature = "soak-tray")]
+        if std::env::var_os("CAR_SOAK_KEEP_ICONS").is_some() {
+            return;
+        }
         // SAFETY: an icon this type made, destroyed once; whoever showed it has let go of it before.
         let _ = unsafe { DestroyIcon(self.0) };
     }

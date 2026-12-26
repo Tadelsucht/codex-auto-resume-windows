@@ -164,8 +164,9 @@ pub fn serve() -> bool {
         let answer = if let Some(window) = window("tree") {
             json!(client.tree(window))
         } else if let Some(window) = window("keep") {
-            let from = client.window(window).expect("a window with a tree");
-            kept.extend(client.walk(&from).into_iter().map(|(_, each)| each));
+            let from = client.window(window).ok();
+            let all = from.iter().flat_map(|from| client.walk(from));
+            kept.extend(all.map(|(_, each)| each));
             json!(kept.len())
         } else if asked["gone"].is_string() {
             // Those of `name` alone, or all: how many answer that they are gone, and of how many.
@@ -210,10 +211,10 @@ pub fn serve() -> bool {
                 Some(Err(code)) => json!(format!("{:08X}", code as u32)),
             }
         } else if let Some(window) = window("at") {
-            let from = client.window(window).expect("a window with a tree");
-            let all: Vec<Json> = client
-                .walk(&from)
-                .into_iter()
+            let from = client.window(window).ok();
+            let all: Vec<Json> = from
+                .iter()
+                .flat_map(|from| client.walk(from))
                 .map(|(_, each)| json!([each.name(), each.at()]))
                 .collect();
             json!(all)

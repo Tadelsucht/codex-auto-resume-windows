@@ -70,10 +70,13 @@ impl Client {
             .find(|each| each.name() == name)
     }
 
-    /// The tree as text: one line an element, two spaces for each that holds it.
+    /// The tree as text: one line an element, two spaces for each that holds it. Nothing of a window that is gone by the
+    /// time it is asked for, as a card can be.
     pub(super) fn tree(&self, window: isize) -> String {
         let mut text = String::new();
-        let from = self.window(window).expect("a window with a tree");
+        let Ok(from) = self.window(window) else {
+            return text;
+        };
         for (depth, each) in self.walk(&from).into_iter().skip(1) {
             let _ = writeln!(text, "{:1$}{2}", "", 2 * (depth - 1), each.said());
         }

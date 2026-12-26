@@ -17,6 +17,8 @@ is made of, and each difference is the same allowance the Python audit already m
     car-legacy (runtime/) has none: it names no edition. In a Rust binary - app/bin, car-legacy and, since D18, the
     MCP launcher (rust_release.RUST_BUILT) - (d) leaves out the window's literals that are one plain lowercase word,
     which the standard library's own messages carry (`plain_word`), by the rule edition_audit.one_word gives (c).
+  * (b), (c), (d) and (h) know the advanced Rust workspace too (`inventory`): the bytes of its every file, the names its
+    crates declare and their strings. The C# windows' trees are read as long as they are in the repository.
   * (d) reads a literal of the advanced window as a sign of the advanced edition only where the core does not declare
     it - edition_audit.Inventory's rule ("a literal the core's own contains" is the core's), with the core read where
     each executable is made from (`Core`):
@@ -47,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import hashlib
 import io
 import json
 import os
@@ -375,6 +378,72 @@ def core(root: Path = ROOT) -> Core:
     return _CORES[root]
 
 
+# ---------------------------------------------------------------------------------- what the advanced Rust declares
+ADVANCED_RUST = "src/advanced/rust"
+# The C# windows' trees: read while they are in the repository, and nothing the audit stops without.
+CSHARP_TREES = ("src/advanced/gui", "src/gui", "src/setup/window")
+# A Rust literal shorter than this is the standard library's or SQLite's own as often as it is ours ("cannot convert
+# float", "INSERT OR REPLACE INTO "), and neither one's source is among what `Core` reads.
+RUST_LITERAL = 24
+_DECLARES = ("fn", "struct", "enum", "trait", "type", "const", "static", "mod", "union")
+_PLACEHOLDER = re.compile(r"\{[^{}]*\}")
+
+
+def rust_declared(text: str) -> tuple[set, set]:
+    """(names, literals) of an advanced Rust file, its #[cfg(test)] items left out: what it declares, and its strings as a
+    binary holds them - a format's, the pieces between its placeholders."""
+    tokens = _without_tests(rust_tokens(text))
+    names = {value for (_, before), (kind, value) in zip(tokens, tokens[1:]) if kind == "word" and before in _DECLARES}
+    literals = {piece for kind, value in tokens if kind == "string" for piece in {value, *_PLACEHOLDER.split(value)}}
+    return names, literals
+
+
+def inventory(root: Path = ROOT) -> audit.Inventory:
+    """edition_audit.inventory, and the advanced workspace beside it: the bytes of its every file, for (b), the joined
+    names its crates declare and the standard product's sources never spell, for (c), and its crates' strings, for (d) and
+    (h), which leave out what the standard Rust declares. The C# trees are read as long as there are any."""
+    there = audit._git(root, "ls-files", "-z").decode("utf-8").split("\0")
+    gone = tuple(tree for tree in CSHARP_TREES if not any(name.startswith(tree + "/") for name in there))
+    tree = audit.inventory(root, without=gone)
+    core_files = [name for name in there if name and not name.startswith("src/advanced/")]
+    # A file both workspaces have (the toolchain pin, a licence) is no sign of either.
+    shared = {hashlib.sha256((root / name).read_bytes()).hexdigest() for name in core_files
+              if name.startswith(STANDARD_WORKSPACE + "/")}
+    spelled = set()
+    for name in core_files:
+        if name.endswith((".rs", ".py", ".ps1", ".cs", ".js", ".json")) and not name.startswith(("tests/", "scripts/build/")):
+            spelled |= set(_WORD.findall((root / name).read_text(encoding="utf-8-sig")))
+    digests, names, literals = set(), set(), set()
+    for name in audit.tracked(root, ADVANCED_RUST + "/crates", ADVANCED_RUST):
+        data = (root / name).read_bytes().replace(b"\r\n", b"\n")
+        forms = {hashlib.sha256(form).hexdigest() for form in (data, data.replace(b"\n", b"\r\n"))}
+        if data.strip() and not forms & shared:
+            digests |= forms
+        parts = name[len(ADVANCED_RUST) + 1:].split("/")
+        if parts[0] != "crates" or parts[2] in _SKIPPED or not name.endswith(".rs"):
+            continue
+        declared, held = rust_declared(data.decode("utf-8"))
+        names |= declared | {parts[1].replace("-", "_")}
+        literals |= held
+    return dataclasses.replace(
+        tree, digests=tree.digests | digests,
+        names=tree.names | {name for name in names - spelled if audit.distinctive(name)},
+        literals=tree.literals | {literal for literal in literals if len(literal.strip()) >= RUST_LITERAL})
+
+
+_EIGHT = re.compile(rb"[\t\n\r\x20-\x7e]{%d,}" % audit.MIN_LENGTH)
+_SIXTEEN = re.compile(rb"(?:[\t\n\r\x20-\x7e]\x00){%d,}" % audit.MIN_LENGTH)
+
+
+def held_literals(data: bytes, literals) -> list:
+    """Which of `literals` an executable holds, in UTF-8 or UTF-16, sorted: `audit._holds` for each, read from the
+    program's own runs of text, since thousands of searches through a whole program take minutes."""
+    eight, sixteen = b"\0".join(_EIGHT.findall(data)), b"\0\0".join(_SIXTEEN.findall(data))
+    return [literal for literal in sorted(literals)
+            if (literal.encode("ascii") in eight or literal.encode("utf-16-le") in sixteen
+                if re.fullmatch(r"[\t\n\r\x20-\x7e]{%d,}" % audit.MIN_LENGTH, literal) else audit._holds(data, literal, word=False))]
+
+
 def check_executables(standard: dict, tree: audit.Inventory, declared: Core | None = None) -> tuple[list, set]:
     """(d) over every executable of ours in the Rust payload; the findings and the allowances that were needed. A
     literal of the advanced window counts where the core does not declare it (`Core`), and in a Rust binary where it is
@@ -393,7 +462,7 @@ def check_executables(standard: dict, tree: audit.Inventory, declared: Core | No
                 used.add((entry, name))
             else:
                 found.append("(d) %s holds %s" % (entry, name))
-        held = [literal for literal in sorted(tree.literals) if audit._holds(data, literal, word=False)]
+        held = held_literals(data, tree.literals)
         if entry in rust_release.RUST_BUILT:
             held = [literal for literal in held if not plain_word(literal)]
             ours = declared.rust_all(held)
@@ -497,7 +566,7 @@ def check_setups(standard: Path, advanced: Path, setups: tuple, root: Path, tree
         outside = b""  # check_setups reports the invalid resource
     else:
         outside = image[:start] + image[end:]
-    literals = {word for word in tree.literals if not plain_word(word) and audit._holds(outside, word, word=False)}
+    literals = {word for word in held_literals(outside, tree.literals) if not plain_word(word)}
     exclusive = literals - core(root).rust_all(literals)
     return audit.check_setups(standard.read_bytes(), advanced.read_bytes(), image, setups[1].read_bytes(),
                               dataclasses.replace(tree, literals=frozenset(exclusive)))
@@ -507,7 +576,7 @@ def run(standard: Path, advanced: Path, release: str, rebuild: bool, root: Path 
         tree: audit.Inventory | None = None, setups: tuple | None = None) -> tuple[list, set]:
     """Every finding, and the allowances that were needed. `tree` is the repository's advanced inventory, when the
     caller has it already; `setups`, the standard and the advanced one-file Setup exe for (h)."""
-    tree = tree or audit.inventory(root)
+    tree = tree or inventory(root)
     ours, theirs = audit.entries(standard), audit.entries(advanced)
     opened = audit.expand(ours)
     found = audit.check_paths(opened) + audit.check_digests(opened, tree)

@@ -511,8 +511,8 @@ class ReleaseCallTests(unittest.TestCase):
         rust = jobs["rust"]
         self.assertIn("    uses: ./.github/workflows/rust.yml\n", rust)
         self.assertRegex(rust, r"(?m)^      release: true\s*$")
-        self.assertIn("      ref: ${{ github.event.inputs.ref || github.ref }}\n", rust)
-        self.assertIn("          ref: ${{ github.event.inputs.ref || github.ref }}\n", jobs["build"])
+        self.assertIn("      ref: ${{ github.event.inputs.ref || github.sha }}\n", rust)
+        self.assertIn("          ref: ${{ github.event.inputs.ref || github.sha }}\n", jobs["build"])
         self.assertNotIn("secrets", rust, "no Rust job needs a secret")
         text = _text()
         self.assertGreater(text.count("uses: actions/checkout@"), 0)

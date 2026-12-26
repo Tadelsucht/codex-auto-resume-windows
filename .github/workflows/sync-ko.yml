@@ -179,6 +179,12 @@ jobs:
             echo "::error::$(git rev-parse HEAD) is not on main; ko is only ever built from main"
             exit 1
           fi
+          # dev's commits are main's ancestors too, by each promotion's merge: main's own are its first parents.
+          own="$(git rev-list --first-parent FETCH_HEAD)"
+          if ! grep -qxF "$(git rev-parse HEAD)" <<<"$own"; then
+            echo "::error::$(git rev-parse HEAD) is a commit main merged, not one of its own; ko is only ever built from main"
+            exit 1
+          fi
 
       # main is English only: the promotion from dev deleted every *.ko.md and named the dev
       # commit in a `Korean-sources:` trailer (scripts/promote.py). The Korean sources that
@@ -307,6 +313,12 @@ jobs:
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
             echo "::error::$(git rev-parse HEAD) is not on main; ko is only ever built from main"
+            exit 1
+          fi
+          # dev's commits are main's ancestors too, by each promotion's merge: main's own are its first parents.
+          own="$(git rev-list --first-parent FETCH_HEAD)"
+          if ! grep -qxF "$(git rev-parse HEAD)" <<<"$own"; then
+            echo "::error::$(git rev-parse HEAD) is a commit main merged, not one of its own; ko is only ever built from main"
             exit 1
           fi
 

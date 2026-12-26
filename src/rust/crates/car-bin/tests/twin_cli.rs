@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use car_machine::json::{Map, Str, Value};
+use car_policy::settings::managed::Managed;
 use twin_machine::{Knobs, Recording, cli, fresh, guards, machine, registry};
 
 const THREAD: &str = "0a1b2c3d-0001-7000-8000-000000000001";
@@ -515,4 +516,62 @@ fn unreadable_policy_does_not_enable_recovery_or_prevent_a_pause() {
         b"{",
         "the damaged file is the person's to mend, not ours to replace"
     );
+}
+
+/// An `enable` that is refused changes nothing: the lookback it carried is every conversation's, and stays.
+#[test]
+fn an_enable_that_is_refused_leaves_the_lookback() {
+    let _one = held();
+    let place = guards("cli");
+    let home = fresh(&place, "lookback");
+    let host = Knobs::new();
+    let asked = machine(host.clone(), Recording::new(), car_watcher::api::null, &[]);
+    let at = |words: &[&str]| {
+        let home = text(&home);
+        let mut all = vec!["--quiet", "--home", &home];
+        all.extend_from_slice(words);
+        cli(&asked, &all)
+    };
+    assert_eq!(at(&["enable", "--lookback-hours", "2"]).0, 0);
+    let file = home.join("config").join("settings.json");
+    let stored = std::fs::read(&file).unwrap();
+    let (code, _, err) = at(&["enable", "not-a-thread", "--lookback-hours", "3"]);
+    assert_eq!(code, 1, "{err}");
+    assert_eq!(std::fs::read(&file).unwrap(), stored, "{err}");
+    // A state that does not open.
+    let state = home.join("config").join("state.sqlite");
+    let whole = std::fs::read(&state).unwrap();
+    std::fs::write(&state, b"not a database".repeat(40)).unwrap();
+    let (code, _, err) = at(&["enable", THREAD, "--lookback-hours", "3"]);
+    assert_eq!(code, 1, "{err}");
+    assert_eq!(std::fs::read(&file).unwrap(), stored, "{err}");
+    std::fs::write(&state, whole).unwrap();
+    assert_eq!(at(&["enable", THREAD, "--lookback-hours", "3"]).0, 0);
+    assert_ne!(std::fs::read(&file).unwrap(), stored);
+}
+
+/// An administrator's DisableAutoResume holds recovery off whatever the stored switch says, and `status` and `install`
+/// say so, as the window and the panel do.
+#[test]
+fn recovery_an_administrator_holds_off_is_not_said_to_be_enabled() {
+    let _one = held();
+    let place = guards("cli");
+    clear_registrations();
+    let home = fresh(&place, "managed");
+    let host = Knobs::new();
+    let asked = machine(host.clone(), Recording::new(), car_watcher::api::null, &[]);
+    let at = |word: &str| cli(&asked, &["--quiet", "--home", &text(&home), word]);
+    assert_eq!(at("enable").0, 0);
+    let (_, status, _) = at("status");
+    assert!(status.contains("auto-resume      : ENABLED"), "{status}");
+    assert!(at("install").1.contains("auto-resume is enabled"));
+    *host.managed.lock().unwrap() = Some(Managed {
+        disable_auto_resume: true,
+        ..Managed::default()
+    });
+    let (_, status, _) = at("status");
+    assert!(status.contains("auto-resume      : disabled"), "{status}");
+    assert!(!status.contains("enabled since"), "{status}");
+    assert!(at("install").1.contains("auto-resume is disabled"));
+    clear_registrations();
 }
