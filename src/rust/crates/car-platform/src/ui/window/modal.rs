@@ -323,7 +323,7 @@ mod checks {
     #[ignore = "under gui_lock, never shown"]
     fn the_pulse_stops_with_the_fade_and_starts_again() {
         use super::super::tests::{Book, FAR, alone, plan, send};
-        use windows::Win32::UI::WindowsAndMessaging::WM_TIMER;
+        use windows::Win32::UI::WindowsAndMessaging::{KillTimer, WM_TIMER};
         struct Fades(Cell<u8>);
         impl Observer for Fades {
             fn notify(&self, _: bool, signal: Signal) {
