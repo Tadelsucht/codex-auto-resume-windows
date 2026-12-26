@@ -119,6 +119,8 @@ STUB_CORE = b"is not ported yet (stub core); nothing was done"
 # registry::proof::MARK). Built only into src/rust/target/proofreg for test_rust_instfix's ProofCoreTests; a binary that
 # carries the mark stops the build wherever it comes from, so a proof build never reaches a release archive.
 PROOF_REGISTRY = b"car-proof-registry-build"
+# The variables only a build of the soak reads (car-host's soak-probe, car-tray's soak: tests/rustdiff/soak.py).
+SOAK_BUILD = b"CAR_SOAK_"
 
 # The Python trees' files the Rust product still ships: the data the core reads at their paths (PLAN 6.1), and the
 # plugin tree Codex reads. Every .py file is left out; the stubs below take the places old updaters require.
@@ -736,12 +738,16 @@ def collect_window(stage: Path, edition: str, window: Path | None, launcher: Pat
 
 def refuse_proof_builds(stage: Path) -> None:
     """Every executable cargo built for the archive is a release build: one carrying the proof-registry mark (its
-    registry a scratch hive, not HKCU) stops the build, as a core with the test forward does."""
+    registry a scratch hive, not HKCU) stops the build, as a core with the test forward does, and so does one of the
+    soak's, whose host hides its icon."""
     for entry in RUST_BUILT:
         path = stage / entry
-        if path.is_file() and PROOF_REGISTRY in path.read_bytes():
+        data = path.read_bytes() if path.is_file() else b""
+        if PROOF_REGISTRY in data:
             raise SystemExit("%s is the installer proofs' build (%s), not a release build"
                              % (entry, PROOF_REGISTRY.decode("ascii")))
+        if SOAK_BUILD in data:
+            raise SystemExit("%s is the soak's build (%s...), not a release build" % (entry, SOAK_BUILD.decode("ascii")))
 
 
 def refuse_foreign_imports(stage: Path, edition: str) -> None:

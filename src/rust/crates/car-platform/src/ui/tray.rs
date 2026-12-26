@@ -235,6 +235,12 @@ fn data(
             }
         }
     }
+    #[cfg(feature = "soak-tray")]
+    if matches!(change, Change::Add | Change::Modify | Change::Frame) {
+        d.uFlags |= NIF_STATE;
+        d.dwState = NIS_HIDDEN;
+        d.dwStateMask = NIS_HIDDEN;
+    }
     d
 }
 impl Tray {
@@ -296,6 +302,10 @@ impl Tray {
         }
     }
     pub fn rect(&self) -> Option<Pixels> {
+        // Hidden, it has no place, and an icon without one draws no frame.
+        if cfg!(feature = "soak-tray") {
+            return Some(Pixels::new(0, 0, 1, 1));
+        }
         let _scale = PerMonitor::enter();
         let id = NOTIFYICONIDENTIFIER {
             cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,

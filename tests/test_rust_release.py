@@ -377,6 +377,14 @@ class LayoutTests(unittest.TestCase):
                                                legacy=given["legacy"], window=given["window"], launcher=given["launcher"],
                                                host=given["host"])
 
+    def test_a_program_built_for_the_soak_stops_the_build(self):
+        """The soak's host hides its icon from the person, and its core writes numbers where a variable says."""
+        for name in ("host.exe", "car_core.dll"):
+            with self.subTest(name), tempfile.TemporaryDirectory(prefix="car-rust-release-") as work:
+                given = stand_ins(Path(work), "standard", {name: b"\0CAR_SOAK_KEEP_ICONS\0"})
+                with self.assertRaisesRegex(SystemExit, "the soak's build"):
+                    rust_release.stage_edition(Path(work) / "stage", "standard", VERSION, **given)
+
     def test_a_core_with_the_test_forward_that_is_not_the_stub_stops_the_build(self):
         """Review 9, note 8: the installer proofs' forward (CODEX_AUTO_RESUME_TEST_CORE) never reaches a release."""
         with tempfile.TemporaryDirectory(prefix="car-rust-release-") as work:

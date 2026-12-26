@@ -69,6 +69,10 @@ run ends at its start, with no report, where the watcher did not load the advanc
 
     python -X utf8 tests/rustdiff/soak.py --edition advanced --engine rust --paired --hours 24 --report-dir <folder>
 
+`--host-exe` (v0.6.29): the watcher host is this program, car-tray's `CodexAutoResume.exe` built with its feature `soak`
+(`cargo build --release --locked -p car-tray --features soak --target-dir target/soakprobe`), in place of the C# one: the host
+the archives carry, but for an icon the shell keeps hidden. tests/fastcheck.py always gives it.
+
 `--short` (v0.6.28, the fast check's part F, tests/fastcheck.py): one whole day of the script in nineteen minutes, the
 light on and the probe's core under it, judged by itself (`short_memory`): no crash, every event answered, no second
 send, and what the process holds, has committed and has drawn no more at the run's end than after its warm-up, within what
@@ -172,7 +176,8 @@ SHORT_SAMPLE_SECONDS = 10.0
 # The first CI run (50747828229) committed 4,337,664 then 4,454,400 bytes in standard and 15,718,400 then 13,938,688 in advanced,
 # whose heaps stood anywhere from 11.7 to 15.9 MB from one tenth of the run to the next: a tighter `committed` would judge that
 # movement. What keeps pages for days is the simulated days' to find.
-SHORT_RISE = {"committed": 2 << 20, "rust_live": 512 << 10, "managed": 512 << 10, "gdi": 2, "user": 2, "handles": 25, "threads": 8}
+SHORT_RISE = {"committed": 2 << 20, "rust_live": 512 << 10, "managed": 512 << 10,
+              "beside_core": 512 << 10, "gdi": 2, "user": 2, "handles": 25, "threads": 8}
 
 RECOVERIES = {"usage_limit", "transient", "settings", "app_cycle"}
 SILENCES = {"new_conversation", "unauthorized", "bad_request", "other_error"}
@@ -363,16 +368,24 @@ def parity_verdict(memory: dict, reference) -> dict:
     return out
 
 
-def short_memory(report: dict, lines: list, host: list, rise: dict = SHORT_RISE) -> dict:
+def beside_core(line: dict) -> int:
+    """What every heap of the process holds that neither the core's Rust nor SQLite does: a Rust host's own, read from
+    outside it (and what the heaps keep beside each block)."""
+    return sum(heap[0] for heap in line["heaps"]) - line["rust_live"] - line["sqlite_used"]
+
+
+def short_memory(report: dict, lines: list, host: list | None, rise: dict = SHORT_RISE) -> dict:
     """--short: what stands at the run's end against what stood after its warm-up (the first recovery answered): the
     medians of the bytes and the maxima of the counts over the first and the last third of what is left. `lines`, `host`:
-    the probe's lines (`read_probe`), whose `t` counts from the watcher's first tick, seconds from the run's t = 0."""
+    the probe's lines (`read_probe`), whose `t` counts from the watcher's first tick, seconds from the run's t = 0.
+    `host` is None for a Rust host, which has no managed memory: `beside_core` is its measure."""
     begins = first_recovery_answered(report["events"]) or 0.0
     ends = max([s["t"] for s in report["samples"]] or [0.0])
     third = (ends - begins) / 3.0
     numbers = {"committed": [(l["t"], sum(heap[1] for heap in l["heaps"])) for l in lines if l.get("heaps")],
                "rust_live": [(l["t"], l["rust_live"]) for l in lines],
-               "managed": [(l["t"], l["managed_after"]) for l in host]}
+               **({"beside_core": [(l["t"], beside_core(l)) for l in lines if l.get("heaps")]} if host is None else
+                  {"managed": [(l["t"], l["managed_after"]) for l in host]})}
     for name in ("gdi", "user", "handles", "threads"):
         numbers[name] = [(s["t"], s[name]) for s in report["samples"] if s.get(name) is not None]
     found, reasons = {}, []
@@ -382,7 +395,7 @@ def short_memory(report: dict, lines: list, host: list, rise: dict = SHORT_RISE)
         if len(first) < 3 or len(last) < 3:
             reasons.append("%s: too few readings (%d, %d)" % (name, len(first), len(last)))
             continue
-        of = median if name in ("committed", "rust_live", "managed") else max
+        of = median if name in ("committed", "rust_live", "managed", "beside_core") else max
         a, b = of(first), of(last)
         found[name] = [a, b]
         if b - a > rise[name]:
@@ -698,6 +711,13 @@ def compile_host(folder: Path, probe: bool = False, tray_hidden: bool = False, k
     return exe
 
 
+def soak_host(exe: Path) -> Path:
+    """--host-exe: car-tray's program built with its feature `soak`. Any other would put its icon on this PC's taskbar."""
+    if not exe.is_file() or b"CAR_SOAK_KEEP_ICONS" not in exe.read_bytes():
+        raise SystemExit("%s is not car-tray's CodexAutoResume.exe built with --features soak" % exe)
+    return exe
+
+
 PUBLISHER = "2p2nqsd0c76g0"
 
 
@@ -723,6 +743,7 @@ class World:
         self.src_tag = None
         self.started = []                 # (name, Popen) of every process this world started: ended by pid at the end
         self.probe = None                 # --probe: the file CAR_SOAK_PROBE names for the watcher
+        self.keep_icons = False           # --fault icons-kept with --host-exe: CAR_SOAK_KEEP_ICONS for the watcher
         self.watcher = None
         self.app_main = None
         self.server_pid = None
@@ -745,7 +766,7 @@ class World:
 
     def environment(self) -> dict:
         env = {key: value for key, value in os.environ.items()
-               if not key.upper().startswith(("CODEX_AUTO_RESUME", "CAR_CORE", "CODEX_HOME", "CAR_SOAK_PROBE"))}
+               if not key.upper().startswith(("CODEX_AUTO_RESUME", "CAR_CORE", "CODEX_HOME", "CAR_SOAK_"))}
         base = self.base
         env.update(USERPROFILE=str(base / "profile"), HOME=str(base / "profile"), LOCALAPPDATA=str(self.local),
                    APPDATA=str(self.local), CODEX_HOME=str(self.codex_home), ProgramW6432=str(self.program),
@@ -756,6 +777,8 @@ class World:
                    CAR_NO_REAL_POWER="1", CAR_NO_REAL_LAUNCH="1", CAR_NO_REAL_REGISTRY=str(base / "registry"))
         if self.probe is not None:
             env["CAR_SOAK_PROBE"] = str(self.probe)
+        if self.keep_icons:
+            env["CAR_SOAK_KEEP_ICONS"] = "1"
         if self.edition == "advanced":
             env.update(soak_advanced.guards(self.driver))
         return env
@@ -1136,7 +1159,10 @@ class Soak:
             self.world.src_tag = options.reference
         self.world.probe = getattr(options, "probe_file", None)
         self.world.install_stand_ins(compile_world(tools, self.edition))
-        if options.engine == "rust":
+        if options.engine == "rust" and getattr(options, "host_exe", None):
+            self.world.install_rust(soak_host(Path(options.host_exe)))
+            self.world.keep_icons = options.fault == "icons-kept"
+        elif options.engine == "rust":
             self.world.install_rust(compile_host(tools, probe=self.world.probe is not None, tray_hidden=self.world.tray_light,
                                                  kept_icons=options.fault == "icons-kept"))
         elif options.engine == "rust-console":
@@ -1601,6 +1627,8 @@ def main(argv=None) -> int:
                         help="the Python product of this tag, taken out of git (default: this tree's src, the v0.6.26 tag's)")
     parser.add_argument("--core-dir", default=None,
                         help="where the Rust core is (default: the edition's own workspace's release folder)")
+    parser.add_argument("--host-exe", default=None,
+                        help="the watcher host: car-tray's CodexAutoResume.exe built with its feature soak (default: the C# one, compiled here)")
     parser.add_argument("--work", default=None, help="where the scratch tree is made (default: the system's temporary folder)")
     parser.add_argument("--report-dir", required=True, help="a folder outside the repository")
     parser.add_argument("--keep", action="store_true", help="keep the scratch tree")
@@ -1685,7 +1713,8 @@ def main(argv=None) -> int:
         if base is not None and not options.keep:
             shutil.rmtree(base, ignore_errors=True)
     if options.short:
-        memory = short_memory(report, read_probe(options.probe_file), read_probe(options.probe_file, host=True))
+        memory = short_memory(report, read_probe(options.probe_file),
+                              None if options.host_exe else read_probe(options.probe_file, host=True))
         verdict = report["verdict"]
         verdict["memory"] = memory
         verdict["passed"] = bool(verdict["no_crash"] and verdict["stopped_by_event"] and memory["flat"] and edition_held(report)
