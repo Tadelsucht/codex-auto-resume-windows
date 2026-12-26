@@ -116,6 +116,16 @@ fn period_ignores_superseded_results_and_escape_keeps_the_selection() {
         ));
         b.flush(&mut d, 0)
     }
+    // Ctrl+Tab goes to another page, and takes no row of the open list along.
+    for (code, used) in [(0x73, true), (35, true), (9, false)] {
+        let mut e = press(code);
+        if let Event::Key(k) = &mut e {
+            k.held.control = code == 9
+        }
+        let v = &mut view(&mut s, &l, &d);
+        assert_eq!(b.input(&e, Some("stats.period"), v), used);
+        b.flush(&mut d, 0)
+    }
     assert!(d.drain().is_empty());
     d.complete(Read::Statistics, golden("statistics"), 1);
     assert!(d.stats_wait);

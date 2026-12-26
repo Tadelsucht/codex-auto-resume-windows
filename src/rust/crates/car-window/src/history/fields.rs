@@ -257,7 +257,15 @@ impl Fields {
             Event::Key(k) if k.down => match k.code {
                 9 if opened.is_some() => {
                     used = false;
-                    c.command(clock, Command::Tab)
+                    // To another page the choice does not go along (SoftCombo.cs:393).
+                    c.command(
+                        clock,
+                        if k.held.control || k.held.alt {
+                            Command::Outside
+                        } else {
+                            Command::Tab
+                        },
+                    )
                 }
                 115 => c.command(clock, Command::F4),
                 38 | 40 if k.held.alt => c.command(clock, Command::AltArrow),
