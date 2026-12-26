@@ -368,23 +368,28 @@ def parity_verdict(memory: dict, reference) -> dict:
     return out
 
 
+# The fewest frames a moving light gives the shell in the run (it draws several a second, the slowest state about one).
+FRAMES_LEAST = 200
+
+
 def beside_core(line: dict) -> int:
     """What every heap of the process holds that neither the core's Rust nor SQLite does: a Rust host's own, read from
     outside it (and what the heaps keep beside each block)."""
     return sum(heap[0] for heap in line["heaps"]) - line["rust_live"] - line["sqlite_used"]
 
 
-def short_memory(report: dict, lines: list, host: list | None, rise: dict = SHORT_RISE) -> dict:
+def short_memory(report: dict, lines: list, host: list, rise: dict = SHORT_RISE) -> dict:
     """--short: what stands at the run's end against what stood after its warm-up (the first recovery answered): the
     medians of the bytes and the maxima of the counts over the first and the last third of what is left. `lines`, `host`:
     the probe's lines (`read_probe`), whose `t` counts from the watcher's first tick, seconds from the run's t = 0.
-    `host` is None for a Rust host, which has no managed memory: `beside_core` is its measure."""
+    A Rust host has no managed memory: `beside_core` is its measure, and its lines count the frames it gave the shell."""
+    rust_host = not any("managed_after" in line for line in host)
     begins = first_recovery_answered(report["events"]) or 0.0
     ends = max([s["t"] for s in report["samples"]] or [0.0])
     third = (ends - begins) / 3.0
     numbers = {"committed": [(l["t"], sum(heap[1] for heap in l["heaps"])) for l in lines if l.get("heaps")],
                "rust_live": [(l["t"], l["rust_live"]) for l in lines],
-               **({"beside_core": [(l["t"], beside_core(l)) for l in lines if l.get("heaps")]} if host is None else
+               **({"beside_core": [(l["t"], beside_core(l)) for l in lines if l.get("heaps")]} if rust_host else
                   {"managed": [(l["t"], l["managed_after"]) for l in host]})}
     for name in ("gdi", "user", "handles", "threads"):
         numbers[name] = [(s["t"], s[name]) for s in report["samples"] if s.get(name) is not None]
@@ -395,7 +400,9 @@ def short_memory(report: dict, lines: list, host: list | None, rise: dict = SHOR
         if len(first) < 3 or len(last) < 3:
             reasons.append("%s: too few readings (%d, %d)" % (name, len(first), len(last)))
             continue
-        of = median if name in ("committed", "rust_live", "managed", "beside_core") else max
+        # A Rust host's light gives an icon many times a second, and a reading taken in the middle counts the two bitmaps it
+        # is made of and the icon it replaces: what it keeps stands in every reading, so the median is judged.
+        of = max if name in ("handles", "threads") or (name in ("gdi", "user") and not rust_host) else median
         a, b = of(first), of(last)
         found[name] = [a, b]
         if b - a > rise[name]:
@@ -403,6 +410,11 @@ def short_memory(report: dict, lines: list, host: list | None, rise: dict = SHOR
     frames = report["samples"][-1].get("gdi") if report["samples"] else None
     if report.get("tray_light") and not frames:
         reasons.append("the light drew nothing: the process holds no GDI object")
+    if report.get("tray_light") and rust_host:
+        # A light that rests makes no icon, and nothing would be measured of what the host does all day.
+        drawn = [line["frames"] for line in host if begins <= line["t"]]
+        if len(drawn) < 3 or drawn[-1] - drawn[0] < FRAMES_LEAST:
+            reasons.append("the light did not move: %s frames" % (drawn[-1] - drawn[0] if drawn else "no"))
     return {"rule": "--short: the last third against the first after %.0f s" % begins, "flat": not reasons, "judged": True,
             "numbers": found, "why": "; ".join(reasons) or "no more at the end than after the warm-up"}
 
@@ -1573,7 +1585,7 @@ def text_report(report: dict) -> str:
                          memory["reference_max_handles"], memory["last_max_handles"], memory["reference_max_threads"],
                          memory["last_max_threads"], memory["slope_bytes_per_day"]))
     if report.get("tray_light"):
-        lines.append("tray light: the status light moved through the run, its icon kept hidden by the shell (SOAK_TRAY_HIDDEN)")
+        lines.append("tray light: the status light moved through the run, its icon kept hidden by the shell")
     lines.append("events answered: %d of %d%s" % (answers["answered"], answers["events"],
                                                   "" if not answers["failed"] else "; failed: %s" % json.dumps(answers["failed"])))
     if answers["duplicate_sends"]:
@@ -1603,7 +1615,9 @@ def text_report(report: dict) -> str:
                          mib(first["heaps_committed"]), mib(last["heaps_committed"]), first["heaps"], last["heaps"]))
         lines.append("probe sizes that changed: %s" % (json.dumps(probe["sizes_changed"]) or "none"))
         host = probe.get("host")
-        if host:
+        if host and "frames" in host["last"]:
+            lines.append("host: the light gave the shell %d frames" % host["last"]["frames"])
+        elif host:
             lines.append("host probe: %d lines; managed MiB after a full collection %s -> %s (most %s); before it %s -> %s; "
                          "a collection freed %s MiB (median); gen2 collections %s -> %s" % (
                              host["lines"], mib(host["first"].get("managed_after")), mib(host["last"].get("managed_after")),
@@ -1713,8 +1727,7 @@ def main(argv=None) -> int:
         if base is not None and not options.keep:
             shutil.rmtree(base, ignore_errors=True)
     if options.short:
-        memory = short_memory(report, read_probe(options.probe_file),
-                              None if options.host_exe else read_probe(options.probe_file, host=True))
+        memory = short_memory(report, read_probe(options.probe_file), read_probe(options.probe_file, host=True))
         verdict = report["verdict"]
         verdict["memory"] = memory
         verdict["passed"] = bool(verdict["no_crash"] and verdict["stopped_by_event"] and memory["flat"] and edition_held(report)

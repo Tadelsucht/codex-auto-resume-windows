@@ -17,9 +17,9 @@ proof-registry = []
 # Seat soakmem: the soak's memory probe (`memprobe`: this process's address space, beside `ownnumbers`' heaps), only for the probe core the soak builds in a
 # target folder of its own; a shipped build never has it (car-host's `abi_exports` reads the release DLL).
 soak-probe = []
-# v0.6.29: the soak's watcher host (tests/rustdiff/soak.py --host-exe): its icon is given to the shell hidden and counts as
-# seen, so the light moves and shows nothing on the PC the soak runs on, and CAR_SOAK_KEEP_ICONS plants the leak the soak
-# must find. Turned on by car-tray's feature `soak` alone; a shipped build never has it (rust_release.py refuses the variable).
+# v0.6.29: the soak's watcher host (tests/rustdiff/soak.py --host-exe): its icon is given to the shell hidden, so
+# nothing shows on the PC the soak runs on, the frames drawn are counted into CAR_SOAK_PROBE, and CAR_SOAK_KEEP_ICONS plants
+# the leak the soak must find. Turned on by car-tray's feature `soak` alone; a shipped build never has it (rust_release.py refuses the variable).
 soak-tray = ["ui"]
 # v0.6.29 window step W0b: the drawing layer (`ui`: Direct2D, DirectWrite, WIC and the D3D11 swap chain) the Rust windows
 # stand on. Off by default: only car-ui turns it on, so hook, bridge, watcher core and setup core name none of it

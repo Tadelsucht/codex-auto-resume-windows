@@ -28,6 +28,8 @@ pub use native::Tracking;
 pub mod notice;
 mod placement;
 mod plain;
+#[cfg(feature = "soak-tray")]
+mod soak;
 pub use placement::Placement;
 
 const CALLBACK: u32 = WM_APP + 1;
@@ -302,10 +304,6 @@ impl Tray {
         }
     }
     pub fn rect(&self) -> Option<Pixels> {
-        // Hidden, it has no place, and an icon without one draws no frame.
-        if cfg!(feature = "soak-tray") {
-            return Some(Pixels::new(0, 0, 1, 1));
-        }
         let _scale = PerMonitor::enter();
         let id = NOTIFYICONIDENTIFIER {
             cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,
@@ -338,6 +336,8 @@ impl Tray {
     /// Hold the previous handle across the notify, including on a fallback
     /// to the installed icon.
     pub fn replace(&mut self, next: Option<Icon>, change: Change, text: &str, system_tip: bool) {
+        #[cfg(feature = "soak-tray")]
+        soak::drawn();
         let old = std::mem::replace(&mut self.frame, next);
         self.notify(change, text, system_tip);
         drop(old)

@@ -146,16 +146,23 @@ class RealHostTests(unittest.TestCase):
 
     def test_what_the_host_alone_keeps_is_found_from_outside_it(self):
         """The core's numbers stand still while the process's heaps grow: only the host can hold it."""
-        def judged(kept: int, committed: int = 20 << 20):
+        def judged(kept: int, committed: int = 20 << 20, drawn: int = 100, gdi=lambda n: 10):
             lines = [{"t": 30.0 * n, "rust_live": 1 << 20, "sqlite_used": 1 << 20, "heaps": [[(3 << 20) + kept * n, committed, 0]]}
                      for n in range(40)]
-            samples = [{"t": 10.0 * n, "gdi": 20, "user": 5, "handles": 300, "threads": 9} for n in range(118)]
-            return soak.short_memory({"events": [], "samples": samples, "tray_light": True}, lines, None)
+            samples = [{"t": 10.0 * n, "gdi": gdi(n), "user": 5, "handles": 300, "threads": 9} for n in range(118)]
+            host = [{"t": 30.0 * n, "frames": drawn * n} for n in range(1, 40)]
+            return soak.short_memory({"events": [], "samples": samples, "tray_light": True}, lines, host)
         self.assertTrue(judged(0)["flat"], judged(0))
         found = judged(32 << 10)                    # 32 KB every half minute: under the 2 MiB `committed` lets by
         self.assertFalse(found["flat"])
         self.assertIn("beside_core rose from", found["why"])
         self.assertNotIn("managed", found["numbers"])
+        # One reading in the middle of a frame counts its bitmaps too (13 and 15 beside 111 of 10, a real run); icons kept
+        # stand in every one.
+        self.assertTrue(judged(0, gdi=lambda n: 15 if n == 110 else 10)["flat"])
+        self.assertIn("gdi rose from", judged(0, gdi=lambda n: 10 + n)["why"])
+        # A light at rest makes no icon: that run measured nothing of the host's day.
+        self.assertIn("the light did not move", judged(0, drawn=0)["why"])
 
 
 if __name__ == "__main__":
