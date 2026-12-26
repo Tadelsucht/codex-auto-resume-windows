@@ -28,7 +28,7 @@ use car_machine::compat::model::safe_version;
 use car_machine::compat::{LoadsError, loads};
 use car_machine::json::{Map, Str, Value};
 use car_machine::pyval::{self, Py};
-use car_platform::spawn::{Spawn, Stream, SystemStarter};
+use car_platform::spawn::{Spawn, Stream};
 
 use crate::vocabulary::{AutoResult, CheckReach, Measurement, parse};
 
@@ -730,7 +730,7 @@ fn run_child(
         if keep { Stream::Piped } else { Stream::Null },
         Stream::Null,
     );
-    let mut child = SystemStarter.start_listed(&spawn).ok()?;
+    let mut child = car_codex::pairing::start_engine_here(&spawn, cfg!(test)).ok()?;
     let reading = child.stdout.take().map(read_out);
     let until = Instant::now() + Duration::from_secs_f64(CHILD_SECONDS);
     let status = loop {

@@ -159,12 +159,18 @@ pub(crate) fn run_to_end(
     Err(error)
 }
 
-/// `subprocess.run(argv, stdout=PIPE, stderr=DEVNULL, text=True, timeout=...)`.
-pub(super) fn run(spawn: Spawn, seconds: f64) -> std::result::Result<Ran, RunError> {
-    let spawn = spawn.with_streams(Stream::Inherit, Stream::Piped, Stream::Null);
-    let (code, bytes) = run_to_end(&spawn, seconds)?;
-    Ok(Ran {
-        code,
-        stdout: decode(&bytes),
-    })
+impl Backend {
+    /// `subprocess.run([codex_exe, *tail], stdout=PIPE, stderr=DEVNULL, text=True, timeout=...)`: the engine asked, held
+    /// for as long as it answers where another account could change it.
+    pub(super) fn run(&self, tail: &[&str], seconds: f64) -> std::result::Result<Ran, RunError> {
+        let _held = pairing::hold_engine(self.system.as_ref(), &self.codex_exe, cfg!(test))
+            .map_err(|_| RunError::Os)?;
+        let spawn = self.command(tail);
+        let spawn = spawn.with_streams(Stream::Inherit, Stream::Piped, Stream::Null);
+        let (code, bytes) = run_to_end(&spawn, seconds)?;
+        Ok(Ran {
+            code,
+            stdout: decode(&bytes),
+        })
+    }
 }

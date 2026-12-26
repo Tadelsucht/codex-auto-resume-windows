@@ -25,6 +25,10 @@ impl Runner for ProcessRunner<'_> {
             timeout: timeout as u64,
             flags: FLAGS,
         };
+        // Kept for as long as it runs: the runner starts it and waits for it in one.
+        let system = car_codex::system::Platform::new();
+        let _held = car_codex::pairing::hold_engine(&system, &argv[0], cfg!(test))
+            .map_err(|_| Ran::Raised(Fault::new("OSError", "the run failed")))?;
         match self.0.run(&call) {
             Ok((code, out, err)) => Ok(Value::Array(vec![
                 Value::from(code),

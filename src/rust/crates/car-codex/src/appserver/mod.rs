@@ -290,9 +290,9 @@ impl<'a> Protocol<'a> {
                 car_platform::spawn::Stream::Piped,
                 car_platform::spawn::Stream::Null,
             );
-        let mut child = car_platform::spawn::SystemStarter
-            .start_listed_guarded(&spawn, cfg!(test))
-            .map_err(|_| Error::Os)?;
+        let system = self.backend.system.as_ref();
+        let mut child =
+            crate::pairing::start_engine(system, &spawn, cfg!(test)).map_err(|_| Error::Os)?;
         let stdout = child.stdout.take();
         if let Some(stdin) = child.stdin.take() {
             self.input.serve(stdin);

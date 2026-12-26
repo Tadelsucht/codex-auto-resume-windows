@@ -1200,14 +1200,12 @@ pub fn start_request(
     folder: &std::path::Path,
     plain: bool,
 ) -> Result<car_platform::spawn::Child, Raised> {
-    use car_platform::spawn::{Spawn, Stream, SystemStarter};
+    use car_platform::spawn::{Spawn, Stream};
     let spawn = Spawn::new(argv_for(backend, plain))
         .with_env(backend.environment())
         .with_cwd(folder)
         .with_streams(Stream::Null, Stream::Piped, Stream::Piped);
-    SystemStarter
-        .start_listed(&spawn)
-        .map_err(|_| Raised::new("OSError"))
+    car_codex::pairing::start_engine_here(&spawn, cfg!(test)).map_err(|_| Raised::new("OSError"))
 }
 
 /// What `finish_request` answered: `{"end", "code", "input", "cached", "output", "refused"}`.

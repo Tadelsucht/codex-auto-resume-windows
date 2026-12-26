@@ -318,7 +318,7 @@ fn run_engine(
     stdin_null: bool,
     seconds: f64,
 ) -> Option<(i64, Vec<u8>)> {
-    use car_platform::spawn::{Spawn, Stream, SystemStarter};
+    use car_platform::spawn::{Spawn, Stream};
     let mut spawn = Spawn::new(argv).with_streams(
         if stdin_null {
             Stream::Null
@@ -331,7 +331,7 @@ fn run_engine(
     if let Some(env) = env {
         spawn = spawn.with_env(env);
     }
-    let child = SystemStarter.start_listed(&spawn).ok()?;
+    let child = car_codex::pairing::start_engine_here(&spawn, cfg!(test)).ok()?;
     match crate::engine::updatecheck::communicate(child, seconds) {
         Ok((code, printed, _)) => Some((code, printed)),
         Err(late) => {

@@ -15,6 +15,7 @@ enum Ran {
 
 /// One schema child, console-less, nothing read of its output, ended at `until` if it is still running then.
 fn ran(
+    system: &dyn crate::system::System,
     argv: Vec<String>,
     cwd: &Path,
     env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
@@ -25,7 +26,7 @@ fn ran(
         Stream::Null,
         Stream::Null,
     );
-    let Ok(mut child) = SystemStarter.start_listed_guarded(&spawn, cfg!(test)) else {
+    let Ok(mut child) = crate::pairing::start_engine(system, &spawn, cfg!(test)) else {
         return Ran::Lost;
     };
     match crate::wait::until(&mut child, until) {
@@ -102,7 +103,7 @@ pub fn ask_schema_with<T>(backend: &Backend, read: impl FnOnce(&Value) -> T) -> 
                     .map(|word| (*word).to_owned()),
             );
             argv.push(out.to_string_lossy().into_owned());
-            match ran(argv, &scratch, env.clone(), until) {
+            match ran(backend.system.as_ref(), argv, &scratch, env.clone(), until) {
                 Ran::Done => {}
                 Ran::Refused => continue,
                 Ran::Lost => break,
