@@ -246,8 +246,8 @@ pub struct Icon {
     pub content: Content,
     actions: Actions,
     version4: bool,
+    /// The shell took the last change. Whether the icon is there where it did not, only the next answer tells.
     registered: bool,
-    retry_modify: bool,
     hover: Hover,
     session: Session,
     ambient: std::cell::RefCell<car_ui::still::Ambient>,
@@ -268,7 +268,6 @@ impl Icon {
             content: Content::new(e),
             version4: false,
             registered: false,
-            retry_modify: false,
             hover: Hover::default(),
             session: Session::default(),
             ambient: Default::default(),
@@ -326,32 +325,36 @@ impl Icon {
     }
     pub fn add(&mut self) {
         let tip = self.parts().tooltip();
-        let mut success = false;
-        self.version4 = register(
+        let (mut added, mut applied) = (false, false);
+        let version4 = register(
             |change, system| {
                 let ok = self.tray.notify(change, &tip, system);
-                if change != Change::Version {
-                    success = ok
+                match change {
+                    Change::Version => {}
+                    Change::Add => (added, applied) = (ok, ok),
+                    _ => applied = ok,
                 }
                 ok
             },
             &self.hover,
             self.version4,
         );
-        self.record(success, &tip);
-        self.retry_modify = !success && self.version4;
-        if !self.registered {
-            self.tray.timer(FRAME, None);
-            self.motion.pace = None;
+        // Not added, it may stand as it was: in the version of that time.
+        if added {
+            self.version4 = version4
         }
+        self.record(applied, &tip);
     }
+    /// What the shell said to the last change of the icon and its words. Refused, its picture rests until one is taken.
+
     fn record(&mut self, ok: bool, tip: &str) {
-        self.retry_modify = !ok;
         self.registered = ok;
         if ok {
             tip.clone_into(&mut self.last)
         } else {
             self.motion.key = None;
+            self.motion.pace = None;
+            self.tray.timer(FRAME, None);
         }
     }
     fn modify(&mut self) {
@@ -407,17 +410,11 @@ impl Icon {
         self.paint(true);
     }
     fn paint(&mut self, refresh: bool) {
-        if !self.registered {
-            if !refresh {
-                return;
-            }
-            // A change the shell refused is asked once more, with its picture; then the icon is added again.
-            if !self.retry_modify {
-                self.add();
-                if !self.registered {
-                    return;
-                }
-            }
+        // After a refusal each refresh changes the icon with its picture first, and adds it only where that is refused too:
+        // the shell refuses to add one that is there, and to change one that is not.
+        let again = !self.registered;
+        if again && !refresh {
+            return;
         }
         let ms = self.epoch.elapsed().as_secs_f64() * 1000.;
         let next = match self.motion.pixels(ms) {
@@ -432,7 +429,6 @@ impl Icon {
         let system = !self.hover.custom(self.version4);
         if refresh {
             let tip = self.parts().tooltip();
-            let again = self.retry_modify;
             let ok = if let Some(frame) = next {
                 self.tray.replace(frame, Change::Modify, &tip, system)
             } else if again || self.last != tip {
@@ -441,8 +437,14 @@ impl Icon {
                 true
             };
             self.record(ok, &tip);
-            if again && !ok {
-                self.add();
+            if !ok {
+                if again {
+                    self.add();
+                    if self.registered {
+                        self.paint(true);
+                    }
+                }
+                return;
             }
         } else if let Some(frame) = next
             && !self.tray.replace(frame, Change::Frame, "", false)
@@ -521,12 +523,7 @@ impl Icon {
                 }
             }
             Message::Timer(FRAME) => self.paint(false),
-            Message::Timer(_) => {
-                if !self.registered {
-                    self.add();
-                }
-                self.refresh(attention)
-            }
+            Message::Timer(_) => self.refresh(attention),
             Message::Frames => self.built(attention),
             Message::Session(n) => {
                 if self.session.update(n) {
