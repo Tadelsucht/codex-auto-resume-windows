@@ -22,9 +22,9 @@
 # test_edition_window compared the launcher with and without the advanced tree), codex-auto-resume-hook.exe in the
 # advanced one. Every archive carries .codex-plugin: car-bin's build.rs reads the manifest for the MCP launcher's
 # version resource.
-# CAR_REBUILD_DIR names the scratch directory (default: a new temporary one). What this script made goes when it exits,
-# passed, failed or stopped: the temporary folder it made, or under CAR_REBUILD_DIR only the with/, without/ and twice/ it made
-# (the named folder itself and anything else in it stay). --keep leaves them for a scan. Nothing else is ever removed.
+# CAR_REBUILD_DIR names the folder the scratch directory is made in (default: the temporary one). Every run works in a new
+# folder of its own there and removes that one alone when it exits, passed, failed or stopped; --keep leaves it for a scan.
+# Nothing else is ever removed: not what an earlier --keep left, not what the named folder held.
 set -euo pipefail
 keep=0
 ref=HEAD
@@ -43,26 +43,22 @@ else
     git -C "$repo" cat-file -e "$ref:rust/Cargo.toml"
 fi
 python "$repo/src/advanced/rust/tools/profile_scan.py" --self-test
-made=""
 if [ -n "${CAR_REBUILD_DIR:-}" ]; then
-    work=$CAR_REBUILD_DIR
+    mkdir -p "$CAR_REBUILD_DIR"
+    work="$(mktemp -d "$CAR_REBUILD_DIR/run.XXXXXX")"
 else
     work="$(mktemp -d)"
-    made=$work
 fi
 cleanup() {
     if [ "$keep" = 1 ]; then
         echo "scratch kept (--keep): $work"
-    elif [ -n "$made" ]; then
-        rm -rf -- "$made"
     else
-        rm -rf -- "$work/with" "$work/without" "$work/twice" "$work/elsewhere"
+        rm -rf -- "$work"
     fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 echo "scratch: $work ($([ "$keep" = 1 ] && echo "kept: --keep" || echo "removed when this script exits"))"
-rm -rf "$work/with" "$work/without" "$work/twice" "$work/elsewhere"
 mkdir -p "$work/with" "$work/without" "$work/twice"
 git -C "$repo" archive "$ref" "${prefix}rust" "${prefix}advanced" .codex-plugin assets/codex-auto-resume.ico | tar -x -C "$work/with"
 git -C "$repo" archive "$ref" "${prefix}rust" .codex-plugin assets/codex-auto-resume.ico | tar -x -C "$work/without"

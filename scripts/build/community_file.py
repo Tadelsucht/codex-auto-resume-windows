@@ -397,10 +397,8 @@ class Repo(check.Git):
         return found
 
     def worktree(self, work, name, commit) -> Path:
-        place = Path(work) / name
-        if place.exists():
-            self.run("worktree", "remove", "--force", str(place))
-            shutil.rmtree(place, ignore_errors=True)
+        """A new worktree at `commit`, in a folder of its own inside `work`: what else is there is somebody's."""
+        place = Path(tempfile.mkdtemp(prefix=name + "-", dir=work))
         self.must("worktree", "add", "--quiet", "--detach", str(place), commit, timeout=600)
         return place
 
@@ -1284,6 +1282,10 @@ def main(argv=None) -> int:
         return 0
     if not (arguments.out and arguments.work):
         parser.error("plan needs --out and --work")
+    out = Path(arguments.out)
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        # The plan is the whole of its folder (`write` empties it first), so it never takes one that holds anything.
+        parser.error("--out %s is not an empty folder: name a new one" % out)
     Path(arguments.work).mkdir(parents=True, exist_ok=True)
     planner = plan(arguments.queue, arguments.out, arguments.work)
     print("community file: %d filing(s) planned, %d pull request(s) told" % (
