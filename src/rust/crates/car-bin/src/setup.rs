@@ -539,9 +539,8 @@ fn cmd_verify_home(machine: &Machine, io: &mut Io) -> Result<i32, CliError> {
 fn cmd_uninstall(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, CliError> {
     let home = runtime_home(machine)?;
     let mut argv = vec!["--quiet", "uninstall"];
-    if !args.get("purge").on() {
-        argv.push("--keep-state");
-        argv.push("--keep-logs");
+    if args.get("purge").on() {
+        argv.push("--purge");
     }
     let code = run_cli(machine, &home, &argv, io, false);
     if code != EXIT_OK {

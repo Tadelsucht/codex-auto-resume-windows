@@ -1736,7 +1736,7 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
         io.say("uninstall aborted before removing anything; stop the watcher and retry");
         return Ok(EXIT_ERROR);
     }
-    let keep_state = args.get("keep_state").on();
+    let keep_state = !args.get("purge").on(); // the default, and what `--keep-state` says (STANDARDS D10)
     let keep_entry = machine
         .env(car_platform::addremove::KEEP_ENTRY_ENV)
         .is_some_and(|each| !each.is_empty());
@@ -1792,7 +1792,7 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
             Err(raised) => io.say(&format!("warning: {}", raised.message)),
         }
     }
-    let keep_logs = args.get("keep_logs").on();
+    let keep_logs = keep_state || args.get("keep_logs").on();
     let mut considered: Vec<String> = Vec::new();
     if !keep_logs {
         considered.push(paths.logs_dir.clone());

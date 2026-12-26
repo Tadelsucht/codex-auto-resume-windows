@@ -1086,7 +1086,7 @@ records. `stop` asks a running watcher process to exit.
 | `run` | Run the watcher in the foreground (`--once`, `--poll N`). |
 | `stop` | Ask a running watcher to exit. |
 | `install` | Create the owned directories and state (`--startup`). |
-| `uninstall` | Remove autostart and owned state/logs (`--keep-logs`, `--keep-state`). |
+| `uninstall` | Remove autostart and the other Windows registrations. An installation keeps settings, history and logs unless you pass `--purge`; the Python engine of a source checkout deletes its state and logs unless you pass `--keep-logs` or `--keep-state`. |
 | `diagnostics` | Write one redacted diagnostics file, to read before you share it (`--out`). |
 | `downgrade-state --to 4` | Rewrite the state file for a v0.6.11 to v0.6.14 release or the v0.6.15 hotfix; stop the watcher first, or use `--stop-watcher` as below. The conversion is the same as `--to 3`'s; *Install another version...* uses it. |
 | `downgrade-state --to 3` | Rewrite the state file for a v0.6.0 to v0.6.10 release; stop the watcher first. A continuation that may already have gone out is marked final, and a conversation that waited for you to say so, or whose continuation Codex may still deliver, is switched off. With `--stop-watcher` it asks the watcher to stop instead, waits up to a minute and never kills it, and says what it did on one line; *Install another version...* uses it. |
@@ -1799,7 +1799,12 @@ marketplace from Codex while it still points at this installation. From v0.6.16 
 programs and the uninstaller kept for it - each only while it names this installation; an entry of that name that
 names another is left as it is.
 
-From a source checkout, the same command-line tool also deletes this tool's own state and logs
+An installation's own command line, `app\bin\codex-auto-resume.exe uninstall`, removes the Windows registrations and
+keeps settings, pending recoveries, history and logs, as `Uninstall.cmd` does; `--purge` deletes those
+too. Written with the folder, `--home FOLDER uninstall`, it also takes `--keep-logs`, which keeps the logs beside
+`--purge`, and `--keep-state`, which says the default and is refused beside `--purge`.
+
+From a source checkout, the Python engine of v0.6.26 still deletes this tool's own state and logs unless it is told not to
 (`--keep-logs` keeps the logs; `--keep-state` keeps settings and pending recoveries):
 
 ```bash

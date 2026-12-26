@@ -582,7 +582,7 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   what `state.sqlite` held, and it is kept to explain a bad upgrade rather than as a way back.
   Deleting `state.sqlite` does not remove it: `Uninstall.cmd` with `-Purge` takes it with the
   rest of `config/`, and without `-Purge` it stays, as the state file does; the command line's
-  `uninstall` deletes `state.sqlite` unless you pass `--keep-state`, and leaves this copy either way;
+  `uninstall` deletes `state.sqlite` only if you pass `--purge`, and leaves this copy either way;
 - `config/settings.json` — your settings, including the interface and continuation languages
   and, from v0.6.3, any Custom message you write in the Dashboard: the message for every
   interruption and any per-kind ones, each at most 2,000 characters, stored exactly as typed. From
@@ -621,7 +621,7 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   each capability's state and reason code. It is regenerated as the watcher runs; deleting it only
   makes the window, the panel and the command line show unknown until it is written again. Both
   compatibility files go with the rest of `config/` under `Uninstall.cmd -Purge`, and the command
-  line's `uninstall` deletes both unless you pass `--keep-state`;
+  line's `uninstall` deletes both only if you pass `--purge`;
 - `config/failure-seen.json`, from v0.6.8 — one time: when a person last saw a failed recovery,
   by opening the notification-area popup or bringing the Dashboard to the front. The watcher writes
   its start there when there is none (and checks at every tick), and the popup and the window move it
@@ -629,22 +629,22 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   about which recovery failed or about you, and only decides whether the icon and the taskbar button
   are red. Deleting it only means a failure is not shown red until the watcher starts again. It goes
   with the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes
-  it unless you pass `--keep-state`;
+  it only if you pass `--purge`;
 - `config/power-action.json`, from v0.6.12, only once the power action after usage-limit
   recoveries has been turned on in the Dashboard: what was chosen, in closed words; when it was turned
   on; the ids of the recoveries it waits for (this product's own interruption ids, never a
   conversation's); a random number naming the current batch, which the countdown notice's button
   carries; what it last showed; and how the last batch ended, with the time. No title, path or
   text. Deleting it turns the power action off. It goes with the rest of `config/` under
-  `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it unless you pass
-  `--keep-state`;
+  `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it only if you pass
+  `--purge`;
 - `config/split-chains.json`, from v0.6.16-beta.3, only once Codex has recorded a conversation's turns
   under another id (issue #30) — for each such conversation, the ids its turns have been recorded under,
   per Codex home by a digest of that home's path (never the path itself), at most 2000 conversations of
   64 ids each per home. Ids only: no title, path, text or time. The watcher writes it, the Dashboard's
   check reads it; deleting it only means such a conversation's earlier ids are found again from Codex's
   file names. It goes with the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's
-  `uninstall` deletes it unless you pass `--keep-state`;
+  `uninstall` deletes it only if you pass `--purge`;
 - `config/once-words.json`, from v0.6.16-beta.3, only while a waiting task has words for this time
   you added in the Dashboard: for each such task, this product's own interruption id (never a
   conversation's), the words exactly as you wrote them, and when you wrote them. The words are sent
@@ -653,32 +653,32 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   the words, and - at the watcher's next look - when the task ends without a send; the file itself is
   deleted when it holds nothing. The settings file never holds them, and the diagnostics bundle records
   only how many there are. It goes with the rest of `config/` under `Uninstall.cmd -Purge`, and the
-  command line's `uninstall` deletes it unless you pass `--keep-state`;
+  command line's `uninstall` deletes it only if you pass `--purge`;
 - `config/usage-answers.sqlite`, from v0.6.29, only once *Retry now* or *Rescan* has been answered: for each of the
   last 1000 recoveries asked about, this product's own interruption id (never a conversation's) and a digest of
   the request that was answered, so that one request is read for once. No title, path, text or usage. It goes with
-  the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it unless
-  you pass `--keep-state`;
+  the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it only if
+  you pass `--purge`;
 - `config/default-home.txt`, from v0.6.29: which folder your default Codex home has been, as a digest of its path
   (never the path itself), and since when - one line for each change. By it a failure in a folder that becomes
   one of the other Codex homes in Settings, or the default one, is known again and not continued twice. It goes with
-  the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it unless
-  you pass `--keep-state`;
+  the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it only if
+  you pass `--purge`;
 - `config/homes-lost.txt`, from v0.6.29, only after *Restore defaults* over a settings file that could not be read: one
   word, saying that the list of other Codex homes was lost with it, so that none is taken for one you removed. It
   is deleted when you next save that list. No path, id or text. It goes with the rest of `config/` under
-  `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it unless you pass `--keep-state`;
+  `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it only if you pass `--purge`;
 - `config/reopen-after-update-<process id>.txt`, from v0.6.16, only for the moment an update (the setup program,
   or `-Silent`) asks an open Dashboard to close: the page the Dashboard was on, its place and size on screen,
   its theme and design and which control had the focus - no conversation, path or text. The installer reads it
   once to open the new version where it was, and deletes it;
 - `config/update-unsaved-<process id>.txt`, from v0.6.16, only for the moment an update asks a Dashboard with unsaved Settings changes to close: the one word `unsaved`; the installer reads it and deletes it;
 - `config/edition-left.txt`, from v0.6.16, only when an uninstall keeps your state (as `Uninstall.cmd` does
-  unless you pass `-Purge`, and `uninstall --keep-state` does): one word, the edition that uninstall took
+  unless you pass `-Purge`, and the command line's `uninstall` unless you pass `--purge`): one word, the edition that uninstall took
   away. The installer reads it when it installs the advanced edition over state left behind, to tell the same
   edition coming back from a change of edition, and the next install deletes it. No path, id or text. It goes
-  with the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it unless
-  you pass `--keep-state`;
+  with the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it only if
+  you pass `--purge`;
 - `config/sign-in-left.txt`, from v0.6.27, only when an uninstall keeps your state: one word, `on` or `off`, whether
   **Run at Windows sign-in** was on. The setup window of a reinstall over what was kept starts its switch from it, and
   the installation deletes it once it is set up. It goes with the rest of `config/` under `Uninstall.cmd -Purge`;
@@ -690,7 +690,7 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   the first looks after an update of this product can tell a layout that paired before and pairs no more. Counts,
   versions and fixed words only: no path, process id, command line, conversation or text. It decides nothing.
   It goes with the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it
-  unless you pass `--keep-state`;
+  only if you pass `--purge`;
 - `config/selfcheck.json`, from v0.6.26 — the watcher's judgement of its own looks, written beside its heartbeat when
   it changes: when that watcher started, one closed word where recovery or detection cannot work here (Codex changed;
   see the guide), the newest error code Codex reported that this version does not know with how many in the last
@@ -699,12 +699,12 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   know, on a conversation it therefore left alone: what kind of label it is, the label's word, how many conversations carry
   it, Codex's version, and whether this edition can take such conversations up. Closed words, a code, a label, counts and
   versions: no id, path or text of yours. A reader shows it only while the watcher that wrote it still runs. It goes with the rest of `config/` under
-  `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it unless you pass `--keep-state`;
+  `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it only if you pass `--purge`;
 - `config/settings.unreadable-<time>.json`, from v0.6.23, only when **Restore defaults** meets a settings file it
   cannot read: that file, renamed beside it before the defaults are written, with the UTC time in its name. It holds
   whatever the settings file held - a Custom message included - and nothing else reads it. From v0.6.26 at most five
   are kept: a new copy deletes the oldest beyond that. They go with the rest of `config/` under
-  `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes them unless you pass `--keep-state`;
+  `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes them only if you pass `--purge`;
 - `logs/` — `auto-resume.log`, what the watcher did, by reason code and conversation UUID;
   `errors.log`, the error's record when something goes wrong (up to v0.6.26 a Python traceback); `launcher.log`, a line
   per launch (and why, if one failed); and, from v0.6.9, `codex-start.log`, a line each time Codex
