@@ -174,6 +174,9 @@ impl Control {
         self.strict_homes(&changes).map_err(refused)?;
         let changes = self.keep_unlisted_kinds(changes).map_err(refused)?;
         let saved = settings::update(&*os, &path, &changes).map_err(refused)?;
+        if matches!(&changes, Value::Object(map) if map.contains_key(homes::FIELD)) {
+            crate::aside::homes_listed(&path);
+        }
         let saved = managed::clamp(&saved, &held);
         let named = matches!(&changes, Value::Object(map) if map.contains_key("observe_only"));
         if named || held.force_observe_only {
@@ -367,6 +370,7 @@ impl Control {
             }
             Err(SettingsError::Unreadable { .. }) => {
                 // A file it cannot read at all is the one way out of a save it refuses: kept beside it first.
+                crate::aside::homes_lost(&path).map_err(refused)?;
                 backup = crate::aside::set_aside(&*self.host, &*os, &path, self.host.now())
                     .map_err(refused)?;
                 Map::new()

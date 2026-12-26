@@ -537,3 +537,76 @@ fn a_path_that_leads_elsewhere_lets_the_old_folder_go_and_one_that_is_away_does_
         );
     }
 }
+
+/// Restore defaults over settings nobody could read empties the list of homes, and no person took one out: what waits in
+/// another home is neither sent nor cancelled - by the watcher that runs, or by one started later - and goes on once the
+/// home is back. A list a person saves without it is a removal again.
+#[test]
+fn homes_lost_with_an_unreadable_settings_file_are_not_removed() {
+    for restarted in [false, true] {
+        for back in [true, false] {
+            let name = format!("engfix-lost-{restarted}-{back}");
+            let w = World::new(&name, &|_, _, _| Arc::new(Guarded::null()));
+            let extra = Side::at(&w.store.state_dir.join("extra"), BASE);
+            let mut homes = Homes::new();
+            let mut settings = With(vec![extra.codex()]);
+            let thread = watched(&mut homes, &w, &extra, &extra.codex());
+            homes.sync(&mut settings, &w.store).unwrap();
+            let lost = w.store.state_dir.join(car_policy::settings::homes::LOST);
+            std::fs::write(&lost, "lost").unwrap();
+            let there = std::mem::take(&mut settings.0);
+            if restarted {
+                homes = Homes::new();
+            }
+            for _ in 0..3 {
+                homes.sync(&mut settings, &w.store).unwrap();
+            }
+            extra.clock.turn(4000.0);
+            for run in &mut homes.runs {
+                run.engine.tick().unwrap();
+            }
+            assert_eq!(extra.sim.sends.load(Ordering::SeqCst), 0);
+            assert_eq!(field(&w.store, &thread, "state"), "waiting_reset");
+            // A person saves a list: the watcher may look before the note of the loss is gone, and after.
+            if back {
+                settings.0 = there;
+            }
+            homes.sync(&mut settings, &w.store).unwrap();
+            std::fs::remove_file(&lost).unwrap();
+            homes.sync(&mut settings, &w.store).unwrap();
+            let state = field(&w.store, &thread, "state");
+            assert_eq!(state, if back { "waiting_reset" } else { "cancelled" });
+            if back {
+                homes.runs.clear();
+                homes
+                    .runs
+                    .push(run(&extra, &w.store, &folder_key(&extra.codex())));
+                homes.runs[0].engine.tick().unwrap();
+                assert_eq!(extra.sim.sends.load(Ordering::SeqCst), 1);
+                homes.runs.clear();
+            }
+        }
+    }
+}
+
+/// After such a loss is over, taking a home out of Settings cancels what waits there, as ever.
+#[test]
+fn a_removal_after_the_homes_were_found_again_cancels() {
+    let w = World::new("engfix-lost-over", &|_, _, _| Arc::new(Guarded::null()));
+    let extra = Side::at(&w.store.state_dir.join("extra"), BASE);
+    let mut homes = Homes::new();
+    let mut settings = With(vec![extra.codex()]);
+    let thread = watched(&mut homes, &w, &extra, &extra.codex());
+    homes.sync(&mut settings, &w.store).unwrap();
+    let lost = w.store.state_dir.join(car_policy::settings::homes::LOST);
+    std::fs::write(&lost, "lost").unwrap();
+    let there = std::mem::take(&mut settings.0);
+    homes.sync(&mut settings, &w.store).unwrap();
+    settings.0 = there;
+    std::fs::remove_file(&lost).unwrap();
+    homes.sync(&mut settings, &w.store).unwrap();
+    assert_eq!(field(&w.store, &thread, "state"), "waiting_reset");
+    settings.0.clear();
+    homes.sync(&mut settings, &w.store).unwrap();
+    assert_eq!(field(&w.store, &thread, "state"), "cancelled");
+}

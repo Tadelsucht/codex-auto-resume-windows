@@ -664,6 +664,10 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   one of the other Codex homes in Settings, or the default one, is known again and not continued twice. It goes with
   the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it unless
   you pass `--keep-state`;
+- `config/homes-lost.txt`, from v0.6.29, only after *Restore defaults* over a settings file that could not be read: one
+  word, saying that the list of other Codex homes was lost with it, so that none is taken for one you removed. It
+  is deleted when you next save that list. No path, id or text. It goes with the rest of `config/` under
+  `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it unless you pass `--keep-state`;
 - `config/reopen-after-update-<process id>.txt`, from v0.6.16, only for the moment an update (the setup program,
   or `-Silent`) asks an open Dashboard to close: the page the Dashboard was on, its place and size on screen,
   its theme and design and which control had the focus - no conversation, path or text. The installer reads it

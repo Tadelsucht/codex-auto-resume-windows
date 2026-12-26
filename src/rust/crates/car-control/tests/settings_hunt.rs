@@ -104,3 +104,25 @@ fn stale_home_lists_cannot_replace_the_current_one() {
         .is_ok()
     );
 }
+
+/// The list of homes goes with a file nobody can read, and that is said beside it until a person saves a list again -
+/// never by a save of anything else, and never for a file that could be read, whose homes stay.
+#[test]
+fn a_restore_says_that_the_list_of_homes_was_lost_until_one_is_saved() {
+    let m = made("restore-homes");
+    let path = m.control.settings_path();
+    let lost = path.with_file_name(car_policy::settings::homes::LOST);
+    let listed = r#"{"codex_homes":[{"path":"Z:\\absent","alias":"A"}]}"#;
+    fs::write(&path, listed).unwrap();
+    let kept = m.control.restore_defaults().unwrap();
+    assert!(matches!(&kept["codex_homes"], Value::Array(homes) if homes.len() == 1));
+    assert!(!lost.exists());
+    fs::write(&path, "{").unwrap();
+    m.control.restore_defaults().unwrap();
+    assert!(lost.exists());
+    let update = |said: &str| m.control.update_settings(&from_str(said).unwrap()).unwrap();
+    update(r#"{"observe_only":true}"#);
+    assert!(lost.exists());
+    update(r#"{"codex_homes":[]}"#);
+    assert!(!lost.exists());
+}

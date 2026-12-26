@@ -14,6 +14,9 @@ use super::unicode_gen::CASEFOLD;
 use super::vocab_gen::homes as words;
 
 pub const FIELD: &str = words::FIELD;
+/// The file beside the settings that says their list of homes was lost with a file nobody could read (Restore defaults):
+/// a home that is not in it was not taken out by a person. It goes when a person saves a list.
+pub const LOST: &str = "homes-lost.txt";
 pub const MAX_EXTRA: usize = 3;
 pub const ALIAS_MAX: usize = 32;
 pub const PATH_MAX: usize = 260;

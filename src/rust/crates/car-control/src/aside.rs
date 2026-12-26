@@ -87,6 +87,21 @@ fn refused() -> SettingsError {
     SettingsError::Refused("the settings file could not be set aside; nothing was written".into())
 }
 
+/// Said before the list of Codex homes goes with a settings file that cannot be read: the watcher then takes no home for
+/// one a person removed, whenever it looks and whatever ends in between.
+pub(crate) fn homes_lost(path: &Path) -> Result<(), SettingsError> {
+    let said = path.with_file_name(car_policy::settings::homes::LOST);
+    if is_link(&said) {
+        return Err(refused());
+    }
+    std::fs::write(said, "lost\n").map_err(|_| refused())
+}
+
+/// A person saved a list of homes: what it lacks is out of Settings again.
+pub(crate) fn homes_listed(path: &Path) {
+    let _ = std::fs::remove_file(path.with_file_name(car_policy::settings::homes::LOST));
+}
+
 /// `set_aside(path)`: the settings file copied to `settings.unreadable-<UTC time>.json` beside it: its new path,
 /// or None when there is no file (a link is never followed).
 pub fn set_aside(

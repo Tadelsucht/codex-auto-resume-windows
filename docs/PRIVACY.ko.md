@@ -556,6 +556,10 @@ OpenTelemetry exporter(`otel.exporter`, `otel.trace_exporter`, `otel.metrics_exp
   아닙니다)로, 언제부터였는지와 함께 바뀔 때마다 한 줄씩 적습니다. 설정의 다른 Codex 홈이 되거나 기본 홈이 된 폴더의
   실패를 다시 알아보고 두 번 이어서 하지 않으려는 것입니다. `Uninstall.cmd -Purge`로 `config/`의 나머지와 함께
   지워지고, 명령줄의 `uninstall`은 `--keep-state`를 주지 않는 한 이것도 지웁니다;
+- `config/homes-lost.txt`(v0.6.29부터, 읽을 수 없는 설정 파일 위에 *기본값 복원*을 한 뒤에만) — 다른 Codex 홈의 목록이 그
+  파일과 함께 사라졌다는 낱말 하나입니다. 그래서 어느 홈도 직접 뺀 것으로 여기지 않습니다. 그 목록을 다음에 저장하면
+  지워집니다. 경로, id, 글은 없습니다. `Uninstall.cmd -Purge`로 `config/`의 나머지와 함께 지워지고, 명령줄의
+  `uninstall`은 `--keep-state`를 주지 않는 한 이것도 지웁니다;
 - `config/reopen-after-update-<프로세스 id>.txt`(v0.6.16부터, 업데이트(설치 마법사나 `-Silent`)가 열려 있는 대시보드에 닫아 달라고
   요청하는 순간에만) — 대시보드가 있던 페이지, 화면에서의 위치와 크기, 테마와 디자인, 어느 컨트롤에 초점이 있었는지이며, 대화나 경로나
   글은 없습니다. 설치 프로그램이 이를 한 번 읽어 새 버전을 있던 자리에서 열고 지웁니다;

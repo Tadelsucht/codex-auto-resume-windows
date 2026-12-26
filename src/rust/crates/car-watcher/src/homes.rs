@@ -116,6 +116,9 @@ pub struct Homes {
     removed: std::collections::BTreeSet<String>,
     /// Those of them whose removal is still to be said, with how many it cancelled.
     unsaid: std::collections::BTreeSet<String>,
+    /// Homes that are not in Settings because the list was lost with a file nobody could read (`configured::LOST`): not
+    /// sent to and not cancelled, until they are back or a person saved a list without them.
+    lost: std::collections::BTreeSet<String>,
     exe: Option<String>,
 }
 
@@ -251,6 +254,21 @@ impl Homes {
                 self.removed.extend(orphans);
             }
         }
+        // Back after their list was lost: watched as before. A home a person did take out is not, when it is put back while
+        // its cancelling is still to be tried again: that a state was busy for a moment changes nothing of the order.
+        let (runs, unsaid) = (&mut self.runs, &mut self.unsaid);
+        self.lost.retain(|key| {
+            if changed(key) {
+                return true;
+            }
+            if let Some(run) = runs.iter_mut().find(|run| run.key == *key) {
+                run.retiring = false;
+                run.engine.set_retiring(false);
+            }
+            unsaid.remove(key);
+            false
+        });
+        self.removed.append(&mut self.lost); // judged anew at each look
         // Retiring before anything that can fail: nothing new is taken up or sent there from this look on.
         for run in &mut self.runs {
             if !run.retiring && changed(&run.key) && !away.contains(&&written(&run.path)) {
@@ -266,6 +284,9 @@ impl Homes {
             if !store.records_in(&waiting, Some(&run.key))?.is_empty() {
                 self.removed.insert(run.key.clone());
             }
+        }
+        if !self.removed.is_empty() && store.state_dir.join(configured::LOST).is_file() {
+            self.lost = std::mem::take(&mut self.removed);
         }
         // Before any engine can be watched again. An error leaves the key for the next look.
         while let Some(key) = self.removed.first() {
