@@ -52,7 +52,7 @@ pub struct ModelFallback {
     pub(crate) routes: BTreeMap<String, SharedRoute>,
     pub(crate) tried: Arc<Mutex<BTreeMap<String, f64>>>,
     /// `_on_default`: thread -> when; in the order first met, as a dict keeps it.
-    on_default: Vec<(Value, f64)>,
+    pub(crate) on_default: Vec<(Value, f64)>,
 }
 
 impl ModelFallback {
