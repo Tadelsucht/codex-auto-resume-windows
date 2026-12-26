@@ -94,6 +94,20 @@ impl Watch {
         record: impl FnOnce() -> String,
     ) -> bool {
         let raised = self.event.as_ref().is_some_and(UpdateNotice::raised);
+        self.answer(raised, root, book, reopening, record)
+    }
+    fn answer(
+        &mut self,
+        raised: bool,
+        root: &Path,
+        book: &mut Book,
+        reopening: bool,
+        record: impl FnOnce() -> String,
+    ) -> bool {
+        // An order under way is no unsaved edit, and is over in a moment: the installer is answered then.
+        if raised && !book.dirty() && book.stopping() {
+            return false;
+        }
         let close = std::mem::take(&mut book.close);
         if !raised && !self.signal.heard && !self.signal.after_own && !close {
             return false;
@@ -103,7 +117,7 @@ impl Watch {
             book.installation(),
             UpdateNotice::install_running,
             reopening,
-            book.dirty() || book.stopping(),
+            book.dirty(),
             close,
         ) {
             Decision::Wait => false,
@@ -150,6 +164,66 @@ mod tests {
         s.retry = false;
         assert_eq!(s.decide(true, Idle, || false, false, true, true), Wait);
         assert_eq!(s.decide(false, Idle, || false, false, true, true), Close);
+    }
+
+    /// Whether recovery is on is on its way to the core, and nothing is typed anywhere.
+    struct Pauses(bool);
+    impl crate::page::Page for Pauses {
+        fn build(&mut self, _: &mut crate::page::View<'_>) {}
+        fn dirty(&self) -> bool {
+            self.0
+        }
+        fn receive(&mut self, _: Message, _: &Data, out: &mut Vec<crate::page::Effect>) {
+            let call = crate::bridge::Call::read("enabled");
+            out.push(crate::page::Effect::Call(
+                "pause",
+                call,
+                crate::page::Work::Action,
+            ))
+        }
+    }
+    #[test]
+    fn an_order_under_way_is_waited_for_and_is_no_unsaved_edit() {
+        let root = std::env::temp_dir().join(format!("car-update-order-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        for dirty in [false, true] {
+            let mut book = Book::default();
+            let mut data = Data::new();
+            book.page(crate::pages::PageSpec {
+                name: "test",
+                tab: "",
+                create: if dirty {
+                    || Box::new(Pauses(true))
+                } else {
+                    || Box::new(Pauses(false))
+                },
+            });
+            book.deliver("test", Message::Tick, &data);
+            book.flush(&mut data, 0);
+            assert!(book.stopping());
+            let mut watch = Watch {
+                event: None,
+                signal: Signal::default(),
+            };
+            let mut ask = |book: &mut Book| {
+                watch.answer(true, &root, book, false, || "--page=overview".into())
+            };
+            let there = |unsaved| {
+                let path = root.join("config").join(file(unsaved, std::process::id()));
+                std::fs::remove_file(path).is_ok()
+            };
+            for _ in 0..3 {
+                assert!(!ask(&mut book));
+            }
+            assert_eq!((there(true), there(false)), (dirty, false));
+            let (read, _) = data.drain().pop().unwrap();
+            let Read::Page(id) = read else { panic!() };
+            let ok = car_surface::wire::Reply::Ok(Default::default());
+            book.reply(id, Ok(ok), &mut data);
+            assert_eq!(ask(&mut book), !dirty);
+            assert_eq!((there(true), there(false)), (false, !dirty));
+        }
+        let _ = std::fs::remove_dir_all(root);
     }
 
     use Installation::*;

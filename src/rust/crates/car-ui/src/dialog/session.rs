@@ -260,6 +260,10 @@ impl Session {
             self.send(Action::VeilFailed)
         }
         pair.prepare(&parent, veil);
+        // The pulse stands still while nothing of the dialog shows.
+        if self.fading.get() && !pair.dialog.pulse() {
+            self.fading.set(false);
+        }
         let alpha = if self.fading.get() { 0 } else { 255 };
         if let Err(e) = pair.reveal(alpha) {
             self.send(Action::Lost);

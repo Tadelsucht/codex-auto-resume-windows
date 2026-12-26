@@ -273,6 +273,37 @@ fn the_click_that_closes_the_popup_has_seen_the_failure() {
     );
     h.actions.log.flush(Duration::from_secs(1));
 }
+/// A failure that comes in the same turn as the click that closes the popup was never on it.
+#[test]
+fn the_click_that_closes_the_popup_has_not_seen_what_was_not_drawn() {
+    let (mut h, rx) = host();
+    let fails = |h: &mut Host, at: i64| {
+        let icon = h.icon.as_mut().unwrap();
+        let marks = crate::wire::object([("failed_at", at.into())]);
+        icon.content.snapshot =
+            crate::wire::object([("failures", marks), ("failure_unseen", true.into())]);
+        icon.refresh(false)
+    };
+    let popup = crate::popup::Window::new(&h.icon.as_ref().unwrap().content, h.actions.clone());
+    h.views.popup = Some(Box::new(popup));
+    h.views.snapshot(&decode(
+        r#"{"read":true,"attention":false,"view":{"title":"Example","tasks":[]},"menus":[]}"#,
+    ));
+    h.open(Open::Select { keyboard: false });
+    h.draw();
+    fails(&mut h, 10);
+    h.clock.tick(Duration::from_secs(1));
+    h.draw();
+    assert!(h.views.presented && rx.try_recv().is_err());
+    fails(&mut h, 20);
+    h.open(Open::Select { keyboard: false });
+    assert!(!h.views.visible());
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+        Action::FailureSeen(10.)
+    );
+    h.actions.log.flush(Duration::from_secs(1));
+}
 /// Both clicks on the icon take what was pressed in the popup before they close it.
 #[test]
 fn the_icon_never_overtakes_the_popup() {

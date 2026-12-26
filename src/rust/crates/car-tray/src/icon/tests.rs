@@ -6,13 +6,66 @@ fn a_restarting_shell_gets_one_add_per_second_until_it_answers() {
     use Change::*;
     let mut icon = crate::stage::icon();
     icon.tray.calls.take();
-    icon.tray.refused.borrow_mut().extend([Add, Add]);
+    icon.tray
+        .refused
+        .borrow_mut()
+        .extend([Add, Modify, Add, Modify]);
     icon.add();
     icon.message(Message::Timer(FRAME), false);
     icon.refresh(false);
     icon.message(Message::Timer(SECOND), false);
     icon.message(Message::Timer(SECOND), false);
-    assert_eq!(icon.tray.calls.take(), [Add, Add, Add, Version, Modify]);
+    // An icon that is not there is not changed either, so each time asks that first.
+    assert_eq!(
+        icon.tray.calls.take(),
+        [Add, Modify, Add, Modify, Add, Version, Modify]
+    );
+}
+
+/// The shell refuses to add an icon that is there: two refused changes must not leave it to be added for ever.
+#[test]
+fn an_icon_that_stands_is_changed_again_after_every_refusal() {
+    use Change::*;
+    let mut icon = crate::stage::icon();
+    let tick = |icon: &mut Icon| {
+        icon.message(Message::Timer(SECOND), false);
+        icon.tray.calls.take()
+    };
+    let version = icon.version4;
+    icon.modify();
+    icon.tray.calls.take();
+    icon.last.clear();
+    icon.tray
+        .refused
+        .borrow_mut()
+        .extend([Modify, Modify, Add, Modify, Add]);
+    assert_eq!(tick(&mut icon), [Modify]);
+    assert_eq!(tick(&mut icon), [Modify, Add]);
+    assert_eq!(tick(&mut icon), [Modify, Add]);
+    assert_eq!(tick(&mut icon), [Modify], "it stood all along");
+    assert!(icon.registered && icon.version4 == version);
+    assert!(tick(&mut icon).is_empty());
+}
+
+/// Added, and refused its version and its words: it stands, and speaks the old way until it is added anew.
+#[test]
+fn an_icon_added_without_its_version_is_changed_and_never_added_twice() {
+    use Change::*;
+    let mut icon = crate::stage::icon();
+    icon.motion.frames = Some(IconFrames::new(16, ICON_MOTION.at("tray_fine").i(), day()).unwrap());
+    icon.version4 = true;
+    icon.tray.calls.take();
+    icon.tray.refused.borrow_mut().extend([Version, Modify]);
+    icon.add();
+    assert_eq!(icon.tray.calls.take(), [Add, Version, Modify]);
+    assert!(!icon.version4 && !icon.registered);
+    icon.tray.refused.borrow_mut().extend([Modify, Add]);
+    icon.message(Message::Timer(SECOND), false);
+    assert_eq!(icon.tray.calls.take(), [Modify, Add]);
+    assert_eq!(icon.motion.pace, None, "nothing moves while it is refused");
+    icon.message(Message::Timer(SECOND), false);
+    assert_eq!(icon.tray.calls.take(), [Modify]);
+    assert!(icon.registered && !icon.version4);
 }
 
 #[test]
@@ -172,7 +225,10 @@ fn retry_after_a_shell_refusal() {
         icon.message(Message::Timer(SECOND), false);
     };
     icon.tray.calls.take();
-    icon.tray.refuse.set(true);
+    icon.tray
+        .refused
+        .borrow_mut()
+        .extend([Change::Add, Change::Modify]);
     icon.add();
     tick(&mut icon);
     assert_eq!(
@@ -187,7 +243,7 @@ fn retry_after_a_shell_refusal() {
     icon.tray.refuse.set(true);
     icon.modify();
     tick(&mut icon);
-    assert!(icon.tray.calls.take().len() >= 2);
+    assert_eq!(icon.tray.calls.take(), [Change::Modify; 2]);
     tick(&mut icon);
     assert!(icon.tray.calls.take().is_empty());
 }

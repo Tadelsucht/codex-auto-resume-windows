@@ -1,7 +1,7 @@
 //! What stands in for Explorer's taskbar on a desktop that has none: a window of its class, which `Shell_NotifyIconW` looks
 //! for on the caller's own desktop and tells of every icon. So the product's icon is added, changed and removed by
 //! Windows' own code, and nobody's notification area ever has it.
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -14,6 +14,8 @@ use windows::core::w;
 pub const ICON: [i32; 4] = [600, 560, 624, 584];
 /// How often the shell was told of each: added, changed, removed, asked for the focus, told its version.
 static TOLD: [AtomicU32; 5] = [const { AtomicU32::new(0) }; 5];
+/// The next word about an icon is refused, as a busy Explorer refuses it.
+static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// `WM_COPYDATA` to the taskbar: 1 tells of an icon, 3 asks where one is. Both begin with a number of the shell's own and
 /// then what is asked for.
@@ -25,6 +27,7 @@ fn answer(data: &COPYDATASTRUCT) -> isize {
     let what = unsafe { data.lpData.cast::<u32>().add(1).read_unaligned() };
     let both = |x: i32, y: i32| (y as isize) << 16 | x as isize & 0xffff;
     match (data.dwData, what) {
+        (1, _) if BUSY.swap(false, Ordering::AcqRel) => 0,
         (1, _) => {
             if let Some(count) = TOLD.get(what as usize) {
                 count.fetch_add(1, Ordering::Relaxed);
@@ -109,6 +112,14 @@ impl Explorer {
             window: made.recv().expect("the window"),
             thread: Some(thread),
         }
+    }
+    /// Refuses the next word about an icon.
+    pub fn refuses(&self) {
+        BUSY.store(true, Ordering::Release);
+    }
+    /// Whether that one has come.
+    pub fn refused(&self) -> bool {
+        !BUSY.load(Ordering::Acquire)
     }
     /// Added, changed, removed, asked for the focus, told its version: how often each.
     pub fn told(&self) -> [u32; 5] {

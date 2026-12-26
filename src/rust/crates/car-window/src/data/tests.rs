@@ -44,6 +44,42 @@ fn lifecycle_initial_settings_retry_is_read_only() {
     }
 }
 #[test]
+fn f5_reads_no_settings_beside_an_action_under_way() {
+    let mut d = Data {
+        page: "settings".into(),
+        settings_failed: true,
+        schema: Some(vec![]),
+        ..Default::default()
+    };
+    for settings in [None, Some(Map::new())] {
+        d.settings = settings;
+        for waits in [true, false] {
+            d.busy.change(false, waits);
+            d.f5();
+            assert_eq!(commands(&mut d).contains(&Settings), !waits);
+        }
+        d.complete(Settings, Err(Error::Lost), 1);
+    }
+}
+#[test]
+fn a_message_saved_while_the_dashboard_was_read_outlives_that_answer_alone() {
+    let mut d = Data::default();
+    let saved = |d: &Data| d.saved_messages.get("t").map(|(text, _)| text.clone());
+    d.ask(Dashboard);
+    d.message_saved("t", Some("A".into()));
+    d.complete(Dashboard, golden("dashboard"), 1);
+    assert_eq!(saved(&d), Some(Some("A".into())), "it was asked for before");
+    d.ask(Dashboard);
+    d.complete(Dashboard, golden("dashboard"), 2);
+    assert_eq!(saved(&d), None);
+    // Saved with none on the way, the next one knows it.
+    d.message_saved("t", None);
+    assert_eq!(saved(&d), Some(None));
+    d.ask(Dashboard);
+    d.complete(Dashboard, golden("dashboard"), 3);
+    assert_eq!(saved(&d), None);
+}
+#[test]
 fn lifecycle_observe_commits_only_the_stamp_it_read() {
     let mut d = Data::new();
     d.settings = Some(Map::new());

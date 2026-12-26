@@ -21,6 +21,7 @@ pub const ACTIONS: [(&str, usize, Do, &[&str]); 12] = [
         icon,
         &[
             "added again",
+            "changed again",
             "changed",
             "entry 1",
             "entry 2",
@@ -128,10 +129,29 @@ fn icon(w: &mut World, i: usize) {
     }
     w.icon(MOVE as isize);
     w.to(w.tray(), TIMER, 3, 0);
-    let added = w.shell.told()[0];
+    let [added, .., spoke] = w.shell.told();
     w.to(w.tray(), elsewhere::restarted(), 0, 0);
-    w.until("the icon again", |w| w.shell.told()[0] > added);
+    // With its version too: refused below in its place, the icon would take no click as this shell sends it.
+    w.until("the icon again", |w| {
+        w.shell.told()[0] > added && w.shell.told()[4] > spoke
+    });
+    pause(40);
     w.did("added again");
+    // A change Explorer refuses, asked for again a second later; nothing is added beside what is there.
+    let [added, changed, ..] = w.shell.told();
+    w.shell.refuses();
+    w.insist(
+        "a refusal",
+        |w| {
+            w.snapshot(0, &Value::Null);
+            w.snapshot(2, &Value::Null);
+        },
+        |w| w.shell.refused(),
+    );
+    w.tick();
+    w.until("the change again", |w| w.shell.told()[1] > changed);
+    assert_eq!(w.shell.told()[0], added, "added beside itself");
+    w.did("changed again");
     let mut power = w.snapshots[2].clone();
     put(&mut power, "power_armed", decode(r#"{"action":"sleep"}"#));
     let popup = w.variants[i % TURN].popup.clone();
