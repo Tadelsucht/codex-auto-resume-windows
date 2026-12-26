@@ -365,6 +365,28 @@ function Invoke-Codex {
         self.assertFalse(self.db.exists())
         self.assertFalse((self.home / "listed").exists())
 
+    def test_a_purge_after_a_removal_that_kept_the_data_is_the_one_remembered(self):
+        """Both failed. The later wish is that the data goes, so an installation never switches recovery on over it."""
+        note = self.home / ".codex-auto-resume-removing"
+        asks = region(script, "        $setupArgs = @('uninstall')", "        $env:CODEX_AUTO_RESUME_KEEP_ENTRY = '1'")
+        for where, body, code in (("before the engine", self.prelude + "$Purge = $true\n" + asks, 0),
+                                  ("after an older engine", self.prelude + "$Purge = $true\n" + self.tail, 1)):
+            with self.subTest(where):
+                note.unlink(missing_ok=True)
+                self.remove("error", 1)
+                self.assertNotEqual(note.read_text(encoding="utf-8").strip(), "purge")
+                self.run_body(INSTALL, body, expected=code, CASE="error")
+                self.assertEqual(note.read_bytes(), b"purge\r\n")
+                self.assertTrue(self.db.exists())
+        got = self.run_body(INSTALL, Install.prelude + Install.decision + Install.args +
+                            "Write-Output ($setupArgs -join ' ')\n")
+        self.assertIn("setup --keep-state", got)
+
+    def test_a_purge_that_never_began_leaves_no_note(self):
+        asks = region(script, "        $setupArgs = @('uninstall')", "        $env:CODEX_AUTO_RESUME_KEEP_ENTRY = '1'")
+        self.run_body(INSTALL, self.prelude + "$Purge = $true\n" + asks, CASE="error")
+        self.assertFalse((self.home / ".codex-auto-resume-removing").exists())
+
     def test_plugin_failure_after_purge_and_a_later_reinstall(self):
         # The core has removed the state and Run. Codex answers with an error before
         # the program files go. The later installation supersedes the removal in turn.
