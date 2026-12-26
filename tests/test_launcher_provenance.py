@@ -6,7 +6,8 @@ a W-d edit dropped gets a Rust twin). There a launcher make_gui.ps1 had built wa
 compiled from changed. Since D18 the MCP launcher is car-bin's, and since P6 Q4 the hook launcher car-adv-bin's: cargo builds
 both, and its dep-info file beside each binary names every source it was compiled from. scripts/build/rust_release.py's
 check_cargo_built reads that record; stage_edition runs it (check_launchers) on the launchers it takes from the workspaces'
-own builds - the release run's case - before anything is staged.
+own builds - the release run's case - before anything is staged. Since v0.6.29 it runs it on every program and DLL taken so:
+a core DLL built before car-adv-host's source changed used to be packed beside launchers that were checked.
 
 Each case is a small tree of its own (stand-in executables and records; the file times set by hand), and the real build
 here where cargo made one. Nothing here runs cargo.
@@ -60,6 +61,21 @@ class Tree:
             exe.write_bytes(b"MZ " + name.encode("ascii"))
             self.record(edition)
             os.utime(exe, (BUILT, BUILT))
+        # And everything else a release takes from the two builds, each from a source of its own.
+        self.others = {}
+        for edition, name in self.TAKEN:
+            exe = self.workspaces[edition] / "target" / "release" / name
+            source = self.workspaces[edition] / "crates" / ("of " + name) / "src" / "main.rs"
+            self.write(source, "// %s\n" % name)
+            exe.write_bytes(b"MZ " + name.encode("ascii"))
+            exe.with_suffix(".d").write_text("%s: %s\n" % (_escaped(exe), _escaped(source)), encoding="utf-8")
+            os.utime(exe, (BUILT, BUILT))
+            self.others[edition, name] = source
+
+    TAKEN = [("standard", name) for name in ("codex-auto-resume.exe", "codex-auto-resume-setup.exe", "car_core.dll",
+                                             "python.exe", "pythonw.exe", "codex-auto-resume-link.exe")]
+    TAKEN += [("advanced", name) for name in ("codex-auto-resume.exe", "codex-auto-resume-setup.exe", "car_core.dll",
+                                              "codex-auto-resume-measure.exe")]
 
     @staticmethod
     def write(path: Path, text: str) -> None:
@@ -204,12 +220,32 @@ class TheReleaseChecksWhatItTakesTests(unittest.TestCase):
             rust_release.stage_edition(self.stage, "advanced", "1.2.3")
         self.assertFalse(self.stage.exists())
 
+    def test_any_program_or_dll_built_before_its_source_changed_stops_the_release(self):
+        shared = set(rust_release.LEGACY_BINARIES) | set(rust_release.LINK_BINARIES)
+        self.assertEqual({(edition, name) for edition in rust_release.EDITIONS for name in rust_release.edition_binaries(edition)}
+                         | {("standard", name) for name in shared}, set(Tree.TAKEN))
+        for (edition, name), source in self.tree.others.items():
+            os.utime(source, (LATER, LATER))
+            for released in ("standard", "advanced"):
+                with self.subTest(built=edition, name=name, released=released):
+                    if released != edition and name not in shared:
+                        rust_release.check_launchers(released)      # the other edition's own is not in this archive
+                        continue
+                    with self.assertRaises(rust_release.NotThisTree) as caught:
+                        rust_release.stage_edition(self.stage, released, "1.2.3")
+                    self.assertIn("%s is not this tree's cargo build: %s changed after it was built" % (
+                        rust_release.built(edition) / name, source), str(caught.exception))
+                    self.assertFalse(self.stage.exists())
+            os.utime(source, (OLD, OLD))
+
     def test_launchers_given_in_the_builds_place_are_the_callers(self):
         # A stand-in (the archive tests') or a folder named on the command line is not a workspace's build.
         self.stale("standard")
         self.stale("advanced")
         given = Path(self._scratch.name) / "given"
         rust_release.check_launchers("standard", launcher=given / MCP)
+        rust_release.check_launchers("standard", legacy=given)
+        self.tree.others["standard", "python.exe"].unlink()
         rust_release.check_launchers("standard", legacy=given)
         rust_release.check_launchers("advanced", bins=given, legacy=given)
         with self.assertRaises(rust_release.NotThisTree):

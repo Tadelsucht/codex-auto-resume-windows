@@ -12,7 +12,9 @@ every build step writes into a temporary folder, and the bootstraps run only the
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import io
 import json
 import os
 from pathlib import Path
@@ -21,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -197,6 +200,40 @@ class CheckedArchiveTests(unittest.TestCase):
                     rust_release.write_checked_archive(stage, target, "standard")
                 self.assertEqual(target.read_bytes(), complete)
                 file.write_bytes(contents)
+
+
+class NamedStageTests(unittest.TestCase):
+    """--stage names a folder that may hold somebody's files: a run stages inside it and removes nothing it did not make."""
+
+    def test_what_a_named_stage_folder_held_is_there_after_a_failed_run_and_the_next_one(self):
+        with tempfile.TemporaryDirectory(prefix="car-rust-release-") as work:
+            work = Path(work)
+            theirs = work / "stage" / "payload" / "notes.txt"
+            theirs.parent.mkdir(parents=True)
+            theirs.write_text("mine", encoding="utf-8")
+            given = stand_ins(work / "in", "standard")
+            staged, real = [], rust_release.stage_edition
+
+            def stage_edition(stage, edition, release, **_ours):
+                staged.append(stage)
+                return real(stage, edition, release, bins=given["bins"], legacy=given["legacy"], window=given["window"],
+                            launcher=given["launcher"], host=given["host"])
+
+            run = ["--stage", str(work / "stage"), "--output", str(work / "out"), "--version", VERSION]
+            core = given["bins"] / "car_core.dll"
+            image = core.read_bytes()
+            with unittest.mock.patch.object(rust_release, "stage_edition", stage_edition), \
+                    contextlib.redirect_stdout(io.StringIO()) as said:
+                core.unlink()
+                with self.assertRaises((SystemExit, OSError)):
+                    rust_release.main(run)
+                self.assertEqual(theirs.read_text(encoding="utf-8"), "mine")
+                core.write_bytes(image)
+                self.assertEqual(rust_release.main(run), 0)
+            self.assertEqual(theirs.read_text(encoding="utf-8"), "mine")
+            self.assertEqual({stage.parent for stage in staged}, {work / "stage"})
+            self.assertEqual(len(set(staged)), 2)
+            self.assertIn(str(staged[1]), said.getvalue())
 
 
 class LayoutTests(unittest.TestCase):
