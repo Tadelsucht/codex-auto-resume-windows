@@ -291,6 +291,21 @@ pub fn place(folder: &Path, prompt_id: &str, images: &[String]) -> Result<(), Im
     Ok(())
 }
 
+/// A prompt's copies as they were `before` ([`of`]) a [`place`] that failed half way: what it put in goes, what it moved
+/// goes back to its place. Whether they are as they were.
+pub fn restore(folder: &Path, prompt_id: &str, before: &[(String, String)]) -> bool {
+    for (id, path) in of(folder, prompt_id) {
+        match before.iter().find(|(each, _)| *each == id) {
+            None => _ = remove(Path::new(&path)),
+            Some((_, was)) if *was != path => {
+                let _ = car_platform::files::replace(Path::new(&path), Path::new(was));
+            }
+            Some(_) => {}
+        }
+    }
+    of(folder, prompt_id) == before
+}
+
 /// `drop(paths, images)`: save's copies removed.
 pub fn drop_staged(folder: &Path, images: &[String]) {
     for (path, name) in entries(folder) {

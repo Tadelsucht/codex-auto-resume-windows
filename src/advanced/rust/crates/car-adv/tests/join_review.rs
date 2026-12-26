@@ -1,0 +1,273 @@
+//! What a reader of the joined mends found (v0.6.29, plans/v0629/reviews/join-jra.md 3, 6 and 7), asked of the bridge's
+//! own commands over a scratch home: no Codex, no account and no folder of this PC is read.
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use car_adv::runtime::{Runtime, Shared};
+use car_adv_control::control::kit::{field, text};
+use car_adv_policy::arming::ArmRequest;
+use car_adv_store::images;
+use car_machine::json::{Map, Value};
+
+const THREAD: &str = "11111111-1111-4111-8111-111111111111";
+
+/// A home with `capabilities` on, and `check` in its runtime.
+fn scratch(name: &str, capabilities: &[&str], check: impl FnOnce(&Runtime)) {
+    let home = std::env::temp_dir().join(format!("car-v0629-jra-{name}-{}", std::process::id()));
+    let root = car_adv::product::project_root();
+    let paths = car_adv::product::hook::paths_of(home.to_str().unwrap(), &root).expect("paths");
+    let home = PathBuf::from(paths.home.as_str());
+    let options = car_adv::product::options(&paths, &root);
+    let shared: Arc<Shared> = Shared::new(paths, options);
+    shared.enter(|runtime| {
+        for capability in capabilities {
+            // As a person does it: every warning of its statement confirmed.
+            let definition = runtime.registry.get(capability).unwrap().clone();
+            let warnings = runtime.arming().warnings(&definition, None);
+            let answer = runtime
+                .arming()
+                .arm(&ArmRequest {
+                    capability: text(capability),
+                    state: text("armed"),
+                    revision: definition.revision.into(),
+                    generation: generation(runtime),
+                    acknowledged_version: Value::Null,
+                    warnings: Value::Array(
+                        warnings.iter().map(|word| text(word.as_str())).collect(),
+                    ),
+                    also: Value::Null,
+                    keep_on: Value::Bool(false),
+                    actor: text("dashboard"),
+                })
+                .expect("armed");
+            done(&answer);
+        }
+        runtime.states(true, &[]);
+        check(runtime);
+    });
+    drop(shared);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+fn fields<const N: usize>(pairs: [(&str, Value); N]) -> Map {
+    pairs
+        .into_iter()
+        .map(|(name, value)| (name.into(), value))
+        .collect()
+}
+
+fn ask(runtime: &Runtime, command: &str, argument: Map) -> Value {
+    car_adv_control::surfaces::bridge(runtime, &text(command), &Value::Object(argument))
+        .expect("no raise")
+        .expect("an answer")
+}
+
+fn generation(runtime: &Runtime) -> Value {
+    runtime.state.meta().unwrap()["generation"].clone()
+}
+
+fn done(answer: &Value) {
+    assert_eq!(field(answer, "done"), Value::Bool(true), "{answer:?}");
+}
+
+fn photo(folder: &Path, name: &str) -> Value {
+    let path = folder.join(name);
+    std::fs::write(&path, format!("GIF89a-{name}")).unwrap();
+    Value::Object(fields([("path", text(path.to_str().unwrap()))]))
+}
+
+/// A picture that cannot be taken away now (somebody has it open) is an edit that did not happen: the message waits as
+/// it was, with its words and its picture, and nothing of the new one is left.
+#[cfg(windows)]
+#[test]
+fn an_edit_whose_pictures_cannot_be_placed_leaves_the_old_message() {
+    use std::os::windows::fs::OpenOptionsExt;
+    for emptied in [false, true] {
+        let name = format!("undo-{emptied}");
+        scratch(&name, &["prompt_queue"], |runtime| {
+            let home = PathBuf::from(runtime.paths.home.as_str());
+            let folder = PathBuf::from(&runtime.paths.advanced_dir);
+            let made = ask(
+                runtime,
+                "advanced-prompt-add",
+                fields([
+                    ("thread_id", text(THREAD)),
+                    ("words", text("old")),
+                    ("trigger", text("after_turn")),
+                    ("images", Value::Array(vec![photo(&home, "a.gif")])),
+                    ("generation", generation(runtime)),
+                ]),
+            );
+            done(&made);
+            let prompt = field(&made, "prompt");
+            let before = images::of(&folder, "1");
+            assert_eq!(before.len(), 1);
+            let row = || runtime.state.prompt(&prompt).unwrap().unwrap();
+            let was = row();
+            let edit = |pictures: Vec<Value>| {
+                ask(
+                    runtime,
+                    "advanced-prompt-edit",
+                    fields([
+                        ("prompt", prompt.clone()),
+                        ("words", text("new")),
+                        ("trigger", text("after_turn")),
+                        ("images", Value::Array(pictures)),
+                        ("generation", generation(runtime)),
+                    ]),
+                )
+            };
+            let new = || match emptied {
+                true => Vec::new(),
+                false => vec![photo(&home, "b.gif")],
+            };
+            let open = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(&before[0].1)
+                .unwrap();
+            let refused = edit(new());
+            assert_eq!(field(&refused, "refusal"), text("state_unavailable"));
+            drop(open);
+            assert_eq!(row(), was, "the message as it was");
+            assert_eq!(images::of(&folder, "1"), before);
+            assert!(!runtime.state.pictures_missing("1"), "and it can go");
+            // Asked again, the edit is made.
+            done(&edit(new()));
+            assert_eq!(row()["words"], text("new"));
+            assert_eq!(images::count(&folder, "1"), usize::from(!emptied));
+        });
+    }
+}
+
+/// A save cut off before its pictures were in place holds the message; editing it once more is a way out beside Cancel.
+#[test]
+fn a_message_held_by_a_save_that_was_cut_off_can_be_edited() {
+    scratch("cut-off", &["prompt_queue"], |runtime| {
+        let when = car_adv_store::state::prompts::When {
+            held: Value::Bool(true),
+            pictures: Value::Array(vec![text(&"a".repeat(32))]),
+            ..Default::default()
+        };
+        let id = runtime
+            .state
+            .add_prompt(&text(THREAD), &text("old"), &text("after_turn"), &when)
+            .unwrap();
+        let prompt = Value::from(id);
+        done(&ask(
+            runtime,
+            "advanced-prompt-edit",
+            fields([
+                ("prompt", prompt.clone()),
+                ("words", text("new")),
+                ("trigger", text("after_turn")),
+                ("generation", generation(runtime)),
+            ]),
+        ));
+        let row = runtime.state.prompt(&prompt).unwrap().unwrap();
+        assert_eq!(
+            (&row["state"], &row["words"]),
+            (&text("waiting"), &text("new"))
+        );
+        assert!(!runtime.state.pictures_missing(&id.to_string()));
+    });
+}
+
+/// A message whose hour came five minutes ago still waits, for the turn that runs: its words can be mended, and it keeps
+/// its hour. Any other hour that has passed is refused, as it was.
+#[test]
+fn the_words_of_a_message_that_is_overdue_can_be_edited() {
+    scratch("overdue", &["prompt_queue"], |runtime| {
+        let now = runtime.now();
+        let hour = |at: f64| Value::Float(at.trunc());
+        let when = car_adv_store::state::prompts::When {
+            at: hour(now - 300.0),
+            every: text("day"),
+            occurrences: Value::from(3),
+            while_running: text("wait"),
+            now: Value::Float(now - 600.0),
+            ..Default::default()
+        };
+        let id = runtime
+            .state
+            .add_prompt(&text(THREAD), &text("tpyo"), &text("recurring"), &when)
+            .unwrap();
+        let edit = |at: Value| {
+            ask(
+                runtime,
+                "advanced-prompt-edit",
+                fields([
+                    ("prompt", Value::from(id)),
+                    ("words", text("typo")),
+                    ("trigger", text("recurring")),
+                    ("at", at),
+                    ("every", text("day")),
+                    ("occurrences", Value::from(3)),
+                    ("while_running", text("wait")),
+                    ("generation", generation(runtime)),
+                ]),
+            )
+        };
+        assert_eq!(
+            field(&edit(hour(now - 240.0)), "refusal"),
+            text("occasion_invalid")
+        );
+        done(&edit(hour(now - 300.0)));
+        let row = runtime.state.prompt(&Value::from(id)).unwrap().unwrap();
+        assert_eq!(
+            (&row["words"], &row["due_at"]),
+            (&text("typo"), &hour(now - 300.0))
+        );
+    });
+}
+
+/// Another window's save between the look and the write is said as what it is: chosen over an older state.
+#[test]
+fn a_choice_over_an_older_state_is_said_as_that() {
+    use car_adv_control::control::kit::unwritten;
+    scratch("stale", &["prompt_queue"], |runtime| {
+        let add = runtime
+            .state
+            .add_current_chat(
+                &text(THREAD),
+                &text("hi"),
+                &text(&"a".repeat(64)),
+                &Value::Null,
+                &Value::from(-1),
+            )
+            .unwrap_err();
+        assert_eq!(unwritten(&add).as_str(), "stale_generation");
+        let fleet = runtime
+            .state
+            .save_fleet(&text("A"), &text("C:\\x"), &Value::from(-1))
+            .unwrap_err();
+        assert_eq!(unwritten(&fleet).as_str(), "stale_generation");
+        let id = runtime
+            .state
+            .add_prompt(
+                &text(THREAD),
+                &text("one"),
+                &text("after_turn"),
+                &Default::default(),
+            )
+            .unwrap();
+        let mut seen = runtime.state.prompt(&Value::from(id)).unwrap().unwrap();
+        seen.insert("words".into(), text("as another window had it"));
+        let answer = ask(
+            runtime,
+            "advanced-prompt-edit",
+            fields([
+                ("prompt", Value::from(id)),
+                ("words", text("two")),
+                ("trigger", text("after_turn")),
+                ("revision", Value::Object(seen)),
+                ("generation", generation(runtime)),
+            ]),
+        );
+        assert_eq!(
+            field(&answer, "refusal"),
+            text("stale_generation"),
+            "{answer:?}"
+        );
+    });
+}

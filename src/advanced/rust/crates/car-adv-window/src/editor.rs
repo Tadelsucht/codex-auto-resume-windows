@@ -52,6 +52,10 @@ pub enum Step {
     File,
     Remove(usize),
 }
+/// A message that waits, or one whose last save stopped before its pictures were in place.
+pub fn editable(row: &Map) -> bool {
+    get(row, "state") == "waiting" || get(row, "state") == "held" && get(row, "reason").is_empty()
+}
 fn next_hour(now: f64, hour: i32) -> Option<i64> {
     if !(0..24).contains(&hour) {
         return None;
@@ -70,10 +74,7 @@ pub fn mb(bytes: f64) -> String {
 }
 impl Draft {
     pub fn new(c: &Catalog, prompts: &Map, mut names: Choices, edit: Option<&Map>) -> Option<Self> {
-        if c.list.is_empty()
-            || prompts.is_empty()
-            || edit.is_some_and(|r| get(r, "state") != "waiting")
-        {
+        if c.list.is_empty() || prompts.is_empty() || edit.is_some_and(|r| !editable(r)) {
             return None;
         }
         let empty = Map::new();

@@ -88,7 +88,7 @@ impl Bar {
         let state = get(m, "state");
         let message = kind == "message";
         match k {
-            "schedule.edit" => (message, state == "waiting" && !s.prompts.is_empty()),
+            "schedule.edit" => (message, crate::editor::editable(m) && !s.prompts.is_empty()),
             "schedule.go" => (message || kind == "rule", state == "held"),
             "schedule.cancel" => (
                 message || kind == "rule",

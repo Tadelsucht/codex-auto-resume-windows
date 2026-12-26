@@ -368,7 +368,7 @@ fn write_refusal(runtime: &dyn Context, error: Error) -> Value {
     if error.class() == "Refused" {
         refused(error.word().unwrap_or_default(), Some(runtime))
     } else {
-        refused_here(Refusal::StateUnavailable, runtime)
+        refused_here(super::kit::unwritten(&error), runtime)
     }
 }
 
@@ -522,6 +522,10 @@ pub fn edit(runtime: &dyn Context, argument: &Map) -> Result<Value> {
         return Ok(refused_here(Refusal::PromptRefused, runtime));
     }
     let (mut chosen, mut made) = (None, Vec::new());
+    // A message whose earlier save stopped before its pictures were in place has none to keep unsaid.
+    if get(&row, "state") == text("held") {
+        chosen = Some(Vec::new());
+    }
     if argument.contains_key("images") {
         match staged(runtime, &arg(argument, "images"), Some(&prompt))? {
             Ok((ids, copies)) => {
@@ -541,6 +545,12 @@ pub fn edit(runtime: &dyn Context, argument: &Map) -> Result<Value> {
             Value::Array(ids.iter().map(|id| text(id)).collect()),
         ));
     }
+    let name = key(&prompt);
+    let copies = images::of(folder(runtime), &name);
+    let Ok(kept) = runtime.state().pictures_kept(&prompt) else {
+        images::drop_staged(folder(runtime), &made);
+        return Ok(refused_here(Refusal::StateUnavailable, runtime));
+    };
     let edited = call(
         runtime,
         "edit_prompt",
@@ -557,14 +567,18 @@ pub fn edit(runtime: &dyn Context, argument: &Map) -> Result<Value> {
         return Ok(write_refusal(runtime, error));
     }
     if let Some(chosen) = chosen {
-        if place(runtime, &prompt, &chosen).is_err() {
+        let placed = place(runtime, &prompt, &chosen).is_ok()
+            && matches!(
+                call(runtime, "placed_prompt", std::slice::from_ref(&prompt), &[]),
+                Ok(Value::Bool(true))
+            );
+        if !placed {
+            // Said to have failed: the message is the old one again, whole. Where it cannot be, it stays held, sent by
+            // nobody, until it is edited once more or cancelled.
             images::drop_staged(folder(runtime), &made);
-            return Ok(refused_here(Refusal::StateUnavailable, runtime));
-        }
-        if !matches!(
-            call(runtime, "placed_prompt", std::slice::from_ref(&prompt), &[]),
-            Ok(Value::Bool(true))
-        ) {
+            if images::restore(folder(runtime), &name, &copies) {
+                let _ = runtime.state().undo_edit(&row, &kept);
+            }
             return Ok(refused_here(Refusal::StateUnavailable, runtime));
         }
     }
