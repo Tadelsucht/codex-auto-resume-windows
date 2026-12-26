@@ -44,7 +44,10 @@ impl car_policy::plug::View for Paused {
 }
 
 impl Engine {
-    /// Restore the queue ids from the previous watcher. Nothing due can enter dispatch here.
+    /// The records in flight this watcher has not seen itself, from the plug: a watcher started while recovery is paused
+    /// has none of its own, and the pause takes them back too. One it sent or watched stays as it holds it - paused, the
+    /// plug says nothing new of those - and one a pause leaves in Codex's queue (`pause_keeps`) is not asked back
+    /// meanwhile either: the plug's own time for that is looked at when recovery goes on.
     pub(crate) fn restore_flying(&mut self) {
         if self.plug.edition() != car_policy::plug::Edition::Advanced {
             return;
@@ -67,9 +70,13 @@ impl Engine {
             let Ok(carried) = self.record_carried(Rec::from_row(queued), Carrier::InFlight) else {
                 continue;
             };
-            let row = carried.into_row();
+            let mut row = carried.into_row();
+            if row.get("pause_keeps").is_some_and(pyval::truthy) {
+                row.insert("withdraw".into(), Value::Bool(false));
+            }
             if let Some(Value::Str(id)) = row.get("record_id") {
-                self.flying().insert(id.clone(), Value::Object(row));
+                let id = id.clone();
+                self.flying().entry(id).or_insert(Value::Object(row));
             }
         }
     }
