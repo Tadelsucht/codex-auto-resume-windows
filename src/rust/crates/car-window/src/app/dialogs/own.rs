@@ -174,6 +174,7 @@ impl Own {
         } = self;
         if let Some(edit) = editing {
             edit.follow(session);
+            edit.pull(session, clock.now());
         }
         surface.book.dialog(page, key, session, None, data);
         let mut events = std::mem::take(&mut mail.borrow_mut().0);

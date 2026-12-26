@@ -35,6 +35,18 @@ impl Editing {
         self.fields.follow(s);
         self.changed.set(self.changed.get() | fields::receive(s));
     }
+    /// A selection held past its field's edge goes on, the pointer standing still.
+    pub fn pull(&self, s: &Session, now: Duration) {
+        if let Some(id) = self.fields.pull.due(s, now) {
+            s.with_dialog(|d| {
+                d.tree.change::<Editor>(id, |e| {
+                    e.tick_drag()
+                        .unwrap_or(false)
+                        .then_some(car_ui::tree::Change::Look)
+                })
+            });
+        }
+    }
     /// Whether the input method put something in a field since this was asked last: the page has not read it yet.
     pub fn take_changed(&self) -> bool {
         self.changed.take()

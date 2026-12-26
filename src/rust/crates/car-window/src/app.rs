@@ -318,6 +318,7 @@ fn open(
             installs.step(&window, &mut surface, quiet, factor, &data);
         }
         repaint |= editing.write(&state, &window, &mut surface, &data, false);
+        repaint |= editing.pulled(&state, &window, &mut surface, &data);
         line.append(&mut mail.borrow_mut().0);
         state.borrow_mut().shell.nodes.owner = window.number();
         state.borrow_mut().shell.nodes.origin = Some(ui::popup::origin(&window));
@@ -659,6 +660,7 @@ fn open(
         }
         let mut wait = data.wait(tick, start.elapsed());
         if let Some(deadline) = arrival_wait {
+        wait = wait.min(editing.pull.wait(start.elapsed()));
             wait = wait.min(deadline)
         }
         if let Some(remaining) = held.filter(|t| !t.is_zero()) {

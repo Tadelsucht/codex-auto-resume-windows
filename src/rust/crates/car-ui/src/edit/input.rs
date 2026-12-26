@@ -272,6 +272,16 @@ impl Editor {
         Ok(())
     }
     /// While captured, once per scroll tick. The farther outside, the faster.
+    /// Whether the pointer that selects is held past the edge the field scrolls to: it goes on there while it is.
+    pub fn pulls(&self) -> bool {
+        let Some(d) = &self.drag else { return false };
+        let r = self.layout.borrow().room;
+        if self.field.multiline() {
+            d.at.y < r.y || d.at.y >= r.end_y()
+        } else {
+            d.at.x < r.x || d.at.x >= r.end_x()
+        }
+    }
     pub fn tick_drag(&mut self) -> Drawn<bool> {
         let Some(d) = &self.drag else {
             return Ok(false);
