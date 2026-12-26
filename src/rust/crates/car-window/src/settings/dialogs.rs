@@ -375,10 +375,8 @@ impl Settings {
                 })
             } else if d.tree.get::<Number>(id).is_some() {
                 d.tree.change::<Number>(id, |n| {
-                    if let Act::Set(x) = r.act
-                        && x.is_finite()
-                    {
-                        return n.set(x.round() as i64);
+                    if let Some(to) = Number::asked(&r.act) {
+                        return n.set(to);
                     }
                     Some(Change::Look)
                 });

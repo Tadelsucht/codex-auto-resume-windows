@@ -160,7 +160,7 @@ impl Editor {
                 (near(&starts, at, k == 0x28, len), false)
             }
             _ => {
-                let b = l.block(at);
+                let b = l.standing(at, self.sel.upstream);
                 let r = l.caret(at, self.sel.upstream)?;
                 if k == 0x23 || k == 0x24 {
                     let y = r.centre().y - l.at(b).y;
@@ -169,7 +169,8 @@ impl Editor {
                         return Ok(());
                     };
                     if k == 0x23 {
-                        (b.start + row.end, row.wrapped)
+                        let end = b.start + row.end;
+                        (end, row.wrapped || l.cut(b, end))
                     } else {
                         (b.start + row.range.start, false)
                     }
@@ -270,6 +271,16 @@ impl Editor {
         self.sel.upstream = up && count == 1;
         self.follow.set(false);
         Ok(())
+    }
+    /// Whether the pointer that selects is held past the edge the field scrolls to: it goes on there while it is.
+    pub fn pulls(&self) -> bool {
+        let Some(d) = &self.drag else { return false };
+        let r = self.layout.borrow().room;
+        if self.field.multiline() {
+            d.at.y < r.y || d.at.y >= r.end_y()
+        } else {
+            d.at.x < r.x || d.at.x >= r.end_x()
+        }
     }
     /// While captured, once per scroll tick. The farther outside, the faster.
     pub fn tick_drag(&mut self) -> Drawn<bool> {

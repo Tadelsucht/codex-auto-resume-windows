@@ -196,14 +196,23 @@ impl Layout {
             .partition_point(|b| b.start <= pos)
             .saturating_sub(1)]
     }
+    /// The block a caret stands in: at a cut, `up` is the end of the one before.
+    pub fn standing(&self, pos: usize, up: bool) -> &Block {
+        let b = self.block(pos);
+        if up && b.continued && pos == b.start {
+            return self.block(pos - 1);
+        }
+        b
+    }
+    /// Whether `pos` is where a long line was cut after `b`: its last row is wrapped as any other is.
+    pub fn cut(&self, b: &Block, pos: usize) -> bool {
+        pos == b.start + b.len && self.block(pos).start == pos && self.block(pos).continued
+    }
     pub fn at(&self, b: &Block) -> Point {
         Point::new(self.room.x - self.dx, self.room.y + b.top - self.dy)
     }
     pub fn caret(&self, pos: usize, up: bool) -> Drawn<Rect> {
-        let mut b = self.block(pos);
-        if up && b.continued && pos == b.start {
-            b = self.block(pos - 1);
-        }
+        let b = self.standing(pos, up);
         let origin = self.at(b);
         Ok(b.text
             .caret((pos - b.start).min(b.len), up)?
@@ -220,7 +229,8 @@ impl Layout {
             .saturating_sub(1)];
         let at = self.at(b);
         let (index, up, cluster) = b.text.hit_cluster(Point::new(p.x - at.x, p.y - at.y))?;
-        Ok((b.start + if group { cluster } else { index }, up))
+        let pos = b.start + if group { cluster } else { index };
+        Ok((pos, up || self.cut(b, pos)))
     }
     pub fn scroll(&mut self, to: f32) -> bool {
         let old = self.dy;

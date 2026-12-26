@@ -53,6 +53,7 @@ pub fn editor(
     room: Room,
     e: &Event,
     input: Option<Input>,
+    owner: isize,
 ) -> bool {
     let clicks = Clicks {
         wheel: car_ui::scroll::Wheel::Lines(3),
@@ -63,7 +64,7 @@ pub fn editor(
     let mut taken = false;
     let mut route = |edit: &mut Editor| {
         taken = matches!(
-            edit.route(e, clock, &clicks, &mut System(0)),
+            edit.route(e, clock, &clicks, &mut System(owner)),
             // Menu keys are followed by WM_CONTEXTMENU. Only a real
             // edit should schedule an hourly-limit write here.
             Ok(EditReply::Taken)

@@ -25,6 +25,7 @@ mod arrange;
 mod arrive;
 mod label;
 mod move_child;
+mod whose;
 pub use label::Label;
 
 /// A node of one tree. One that was taken out stays unknown for ever, whatever stands in its place, in this tree or in
@@ -131,6 +132,7 @@ struct Node {
     children: Vec<NodeId>,
     style: Style,
     widget: Option<Box<dyn Widget>>,
+    whose: Option<String>,
     hidden: bool,
     /// How many frames there were before it.
     born: usize,
@@ -151,6 +153,7 @@ impl Node {
             children: Vec::new(),
             style,
             widget,
+            whose: None,
             hidden: false,
             born: 0,
             reveal: None,

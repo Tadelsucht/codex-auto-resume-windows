@@ -114,6 +114,7 @@ pub fn add(
         .map(|l| Label::new(l, Role::Body, Token::Ink).widths(&m).ideal)
         .fold(0., f32::max);
     let mut combo = Combo::new(&title, labels, Some(index));
+    combo.values(&values);
     combo.locale = locale.into();
     combo.pick_only_last = values.last().is_some_and(|v| v == "custom");
     if !live {
@@ -150,9 +151,10 @@ pub fn offer(
             .map(|l| Label::new(l, Role::Body, Token::Ink).widths(&m).ideal)
             .fold(0., f32::max);
         let index = values.iter().position(|s| s == selected);
-        f.values = values;
         let mut was = f.combo.borrow_mut();
         let mut next = Combo::new(&f.title, labels, index);
+        next.values(&values);
+        f.values = values;
         next.locale.clone_from(&was.locale);
         next.set_ability(
             &Clock::new(car_ui::clock::Motion::Nothing),

@@ -227,32 +227,6 @@ impl Settings {
             Act::Choose | Act::Press | Act::Toggle if !self.rows.combos.contains_key(k) => {
                 self.press(k, d, out)
             }
-            Act::Write(_) | Act::ShowText(..) | Act::SelectText(_)
-                if matches!(k, GLOBAL | LOCAL) =>
-            {
-                let Some(c) = &mut self.continuation else {
-                    return;
-                };
-                let name = if k == GLOBAL {
-                    "custom_message".into()
-                } else {
-                    format!("custom_message_{}", c.reason)
-                };
-                if !self.model.allowed(&name) {
-                    return;
-                }
-                let editor = if k == GLOBAL {
-                    &mut c.global
-                } else {
-                    &mut c.local
-                };
-                if editor.perform(a).unwrap_or(false) {
-                    c.commit(&mut self.model);
-                    c.schedule(&self.model, out);
-                    self.rebuild = true;
-                    out.push(Effect::Focus(k));
-                }
-            }
             Act::Set(_) | Act::Write(_) if self.rows.names.contains_key(k) => {
                 let name = &self.rows.names[k];
                 if let Some(f) = self.model.field(name)
@@ -269,6 +243,41 @@ impl Settings {
             }
             Act::Open | Act::Close | Act::Choose | Act::Press => self.input.access.push((k, a)),
             _ => {}
+        }
+    }
+    /// A text of the page, written or marked by another program: in the control itself, as a person does it.
+    pub fn text_access(&mut self, k: Key, a: Act, v: &mut View<'_>, out: &mut Vec<Effect>) {
+        let Some(id) = v.nodes.id(k) else { return };
+        // Where it is only to be looked at, the keyboard and the caret stay.
+        let seen = matches!(a, Act::ShowText(..));
+        let mut done = false;
+        v.tree.change::<Editor>(id, |e| {
+            done = e.perform(a).unwrap_or(false);
+            done.then_some(Change::Look)
+        });
+        if done && !seen {
+            self.wrote(k, id, v, out);
+            out.push(Effect::Focus(k))
+        }
+    }
+    /// What the field `id` holds now is the page's.
+    fn wrote(&mut self, k: Key, id: Id, v: &mut View<'_>, out: &mut Vec<Effect>) {
+        let (Some(edit), Some(c)) = (v.tree.get::<Editor>(id), &mut self.continuation) else {
+            return;
+        };
+        let target = if k == GLOBAL {
+            &mut c.global
+        } else {
+            &mut c.local
+        };
+        let changed = target.value() != edit.value();
+        if changed || target.selection() != edit.selection() {
+            *target = edit.clone()
+        }
+        if changed {
+            continuation::recount(v, k, target.value());
+            c.commit(&mut self.model);
+            c.schedule(&self.model, out)
         }
     }
     pub fn update_controls(&mut self, v: &mut View<'_>) {
@@ -442,23 +451,8 @@ impl Settings {
                 EditReply::Taken => true,
                 EditReply::Pass => editor(v.tree, id, v.clock, v.room, e, input, v.nodes.owner),
             };
-            if let Some(edit) = v.tree.get::<Editor>(id)
-                && let Some(c) = &mut self.continuation
-            {
-                let target = if k == GLOBAL {
-                    &mut c.global
-                } else {
-                    &mut c.local
-                };
-                let changed = target.value() != edit.value();
-                if changed || target.selection() != edit.selection() {
-                    *target = edit.clone()
-                }
-                if changed {
-                    continuation::recount(v, k, target.value());
-                    c.commit(&mut self.model);
-                    c.schedule(&self.model, out)
-                }
+            if v.tree.get::<Editor>(id).is_some() && self.continuation.is_some() {
+                self.wrote(k, id, v, out)
             } else if let Some(n) = self.rows.names.get(k) {
                 v.tree.change::<Number>(id, |spin| {
                     self.model.set(n, typed_count(spin.editor().value()));

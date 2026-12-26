@@ -295,6 +295,7 @@ impl Custom {
     pub fn route(&mut self, s: &Session, event: Option<&Event>) {
         let clock = Clock::new(Motion::Nothing);
         let mut press = None;
+        let owner = s.with_window(|w| w.number()).unwrap_or_default();
         s.with_dialog(|d| {
             if let Some(e) = event {
                 let i = input::translate(e);
@@ -314,7 +315,7 @@ impl Custom {
                 }
                 if let Some(id) = target {
                     if d.tree.get::<Number>(id).is_some() {
-                        input::editor(&mut d.tree, id, &clock, d.room, e, i);
+                        input::editor(&mut d.tree, id, &clock, d.room, e, i, owner);
                     } else if let Some(i) = i
                         && d.tree.get::<Spoken<Button>>(id).is_some()
                         && controls::tell::<Spoken<Button>>(&mut d.tree, id, &clock, d.room.flow, i)

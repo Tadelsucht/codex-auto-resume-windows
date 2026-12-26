@@ -124,6 +124,19 @@ fn stepping_back_to_the_committed_value_updates_the_draft() {
     assert_eq!(n.editor().value(), "5");
 }
 #[test]
+fn a_number_is_asked_for_as_a_value_or_as_its_words() {
+    use crate::{access::Act, controls::number::Number};
+    let asked = |words: &str| Number::asked(&Act::Write(words.into()));
+    assert_eq!((asked("7"), asked(" -3 ")), (Some(7), Some(-3)));
+    assert_eq!(
+        (asked(""), asked("seven"), asked("7.5")),
+        (None, None, None)
+    );
+    assert_eq!(Number::asked(&Act::Set(6.6)), Some(7));
+    assert_eq!(Number::asked(&Act::Set(f64::NAN)), None);
+    assert_eq!(Number::asked(&Act::Press), None);
+}
+#[test]
 fn huge_signed_numbers_clamp() {
     let mut e = Editor::new(Field::new(Kind::Number, ""));
     for (value, want) in [

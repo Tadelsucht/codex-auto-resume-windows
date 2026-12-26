@@ -559,7 +559,7 @@ impl Features {
         let used = match v.edit_menu(id, e) {
             Reply::Menu => return true,
             Reply::Taken => true,
-            Reply::Pass => input::editor(v.tree, id, v.clock, v.room, e, input),
+            Reply::Pass => input::editor(v.tree, id, v.clock, v.room, e, input, v.nodes.owner),
         };
         if let Some(editor) = v.tree.get::<Editor>(id) {
             if self

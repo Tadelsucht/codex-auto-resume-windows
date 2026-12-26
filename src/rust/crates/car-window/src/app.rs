@@ -324,6 +324,7 @@ fn open(
             installs.step(&window, &mut surface, quiet, factor, &data);
         }
         repaint |= editing.write(&state, &window, &mut surface, &data, false);
+        repaint |= editing.pulled(&state, &window, &mut surface, &data);
         line.append(&mut mail.borrow_mut().0);
         state.borrow_mut().shell.nodes.owner = window.number();
         state.borrow_mut().shell.nodes.origin = Some(ui::popup::origin(&window));
@@ -628,6 +629,7 @@ fn open(
         };
         drop(s);
         window.set_cursor(cursor);
+        editing.moved(&state, &window);
         if let Some(shown) = shown {
             match shown {
                 Shown::Yes => {
@@ -657,6 +659,7 @@ fn open(
             return Ok(None);
         }
         let mut wait = data.wait(tick, start.elapsed());
+        wait = wait.min(editing.pull.wait(start.elapsed()));
         if let Some(deadline) = arrival_wait {
             wait = wait.min(deadline)
         }

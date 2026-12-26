@@ -6,8 +6,13 @@ use car_window::page::View;
 const LIST: &str = "advanced.list";
 
 fn pending(ids: &[&str]) -> Data {
-    let rows = ids.iter().map(|s| {
-        format!(r#"{{"interruption_id":"{s}","thread_id":"{s}","name":"{s}","code":"scheduled"}}"#)
+    called(&ids.iter().map(|id| (*id, *id)).collect::<Vec<_>>())
+}
+fn called(rows: &[(&str, &str)]) -> Data {
+    let rows = rows.iter().map(|(s, name)| {
+        format!(
+            r#"{{"interruption_id":"{s}","thread_id":"{s}","name":"{name}","code":"scheduled"}}"#
+        )
     });
     data(&format!(
         r#"{{"ok":true,"status":{{}},"pending":[{}],"history":[],"week":{{}}}}"#,
@@ -231,9 +236,9 @@ fn the_countdown_to_read_usage_is_said_without_a_rebuild() {
 fn a_kept_button_never_goes_on_to_another_row() {
     let mut f = feature("send_now", "unused", "{}");
     let mut readers = car_ui::list::providers::Providers::default();
-    let mut told = |f: &mut Features, id: &str| {
+    let mut told = |f: &mut Features, id: &str, name: &str| {
         let mut found = vec![];
-        view(&pending(&[id]), &Advanced::default(), |v| {
+        view(&called(&[(id, name)]), &Advanced::default(), |v| {
             f.build(v);
             v.tree.arrange(v.room, v.measure);
             readers.page = Some((v.host, "advanced".into()));
@@ -246,12 +251,20 @@ fn a_kept_button_never_goes_on_to_another_row() {
         assert_eq!(found.len(), 1);
         found.remove(0)
     };
-    let a = told(&mut f, "a");
+    let a = told(&mut f, "a", "a");
     assert!(a.1.ends_with(" a"));
-    assert_eq!(told(&mut f, "a"), a, "made anew, it is the same button");
-    let b = told(&mut f, "b");
+    assert_eq!(
+        told(&mut f, "a", "a"),
+        a,
+        "made anew, it is the same button"
+    );
+    let b = told(&mut f, "b", "b");
     assert!(b.1.ends_with(" b"));
     assert_ne!(a.0, b.0);
+    // And where the other conversation is called the same.
+    let c = told(&mut f, "c", "b");
+    assert_eq!(c.1, b.1);
+    assert_ne!(c.0, b.0);
 }
 #[test]
 fn tab_takes_the_row_and_ctrl_tab_leaves_it() {

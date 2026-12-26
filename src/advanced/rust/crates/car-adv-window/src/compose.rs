@@ -60,6 +60,7 @@ struct Controls {
     tiles: Option<Id>,
     pictures: Vec<Tile>,
     setter: Option<Typesetter>,
+    owner: isize,
 }
 /// A picture as it stands under the words: which one it is, its well, and what takes it away.
 struct Tile {
@@ -379,6 +380,8 @@ impl Controls {
                 // Which one it takes away is said with it.
                 let named = Some(Box::new(ButtonContext(name)) as _);
                 let foot = d.tree.add(tile, column(0.), named).unwrap();
+                // The number it is said by goes to the next one when it is taken away.
+                d.tree.belongs(foot, image.number.to_string());
                 let remove = button(d, foot, c.w("editor.images.remove"), Weight::Plain);
                 self.buttons.push((remove, Step::Remove(i)));
                 self.pictures.push(Tile {
@@ -486,7 +489,7 @@ impl Controls {
         }
         let id = target?;
         if Some(id) == self.edit {
-            let taken = input::editor(&mut d.tree, id, clock, d.room, e, input);
+            let taken = input::editor(&mut d.tree, id, clock, d.room, e, input, self.owner);
             if taken {
                 return None;
             }
@@ -612,6 +615,7 @@ impl Form {
         )
     }
     pub fn route(&self, s: &Session, e: Option<&Event>, draft: &Rc<RefCell<Draft>>) {
+        self.controls.borrow_mut().owner = s.with_window(|w| w.number()).unwrap_or_default();
         let press = s.with_dialog(|d| self.pass(d, e, &mut draft.borrow_mut()));
         if let Some(id) = press.flatten() {
             s.press(id)

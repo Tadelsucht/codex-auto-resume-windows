@@ -188,6 +188,17 @@ impl Combo {
     pub fn id(&self) -> Option<&str> {
         self.selected.map(|i| self.ids[i].as_str())
     }
+    /// The value behind each choice, where its words are not its own.
+    pub fn values(&mut self, ids: &[String]) {
+        assert_eq!(ids.len(), self.items.len());
+        self.ids = ids.to_vec()
+    }
+    /// What a choice is known by, wherever it stands: its id, and which of those with the same one it is.
+    pub fn known(&self, i: usize) -> String {
+        let id = &self.ids[i];
+        let before = self.ids[..i].iter().filter(|other| *other == id).count();
+        format!("{before} {id}")
+    }
     pub fn select(&mut self, index: Option<usize>) {
         self.selected = index.filter(|&i| i < self.items.len());
         if !self.open {
@@ -455,7 +466,8 @@ impl Combo {
         }
         if let Some(d) = self.drop {
             let b = self.bar.get_mut();
-            b.jump(b.target() + b.extents().wheel(delta, wheel, d.pitch))
+            let by = b.turned(delta, wheel, d.pitch);
+            b.jump(b.target() + by)
         }
         true
     }

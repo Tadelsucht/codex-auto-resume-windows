@@ -476,9 +476,18 @@ impl Book {
             .input(event, key, v, &mut effects);
         v.host = host;
         // One pump may contain both the initial press and a move outside the card.
+        // And the press and a key after it, which is for what was pressed.
+        let pressed = matches!(
+            event,
+            Event::Pointer(car_platform::ui::window::Pointer::Down { .. })
+        );
         for e in effects {
             if let Effect::Capture(on) = e {
                 self.set_capture(k, on);
+            } else if let Effect::Focus(name) = e
+                && pressed
+            {
+                self.focus = Some(name)
             } else {
                 self.effects.push_back((k, e));
             }

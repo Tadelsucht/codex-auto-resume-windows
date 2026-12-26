@@ -470,10 +470,9 @@ impl Editor {
             return true;
         }
         if self.number == r.id
-            && let Act::Set(n) = r.act
-            && n.is_finite()
+            && let Some(n) = Number::asked(&r.act)
         {
-            self.count = (n.round() as i64).clamp(1, 999);
+            self.count = n.clamp(1, 999);
             d.tree.change::<Spin>(r.id, |spin| {
                 spin.0.set(self.count);
                 Some(Change::Look)

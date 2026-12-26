@@ -261,6 +261,38 @@ fn names(b: &Bench) -> Vec<String> {
         .collect()
 }
 #[test]
+fn a_kept_remove_button_never_takes_the_next_picture_away() {
+    let folder = Folder::new("kept");
+    let files = [folder.picture("a.png"), folder.picture("b.png")];
+    let mut b = Bench::new();
+    b.turn(Some(Event::Files(files.into())));
+    let mut readers = car_ui::list::providers::Providers::default();
+    let clock = Clock::new(Motion::Nothing);
+    let mut first = |b: &Bench| {
+        let d = &b.dialog;
+        let (nodes, _) = readers.read(&d.tree, &clock, "", None, d.room.flow);
+        let found = nodes.iter().find(|n| n.said.name == "Remove Picture 1");
+        let key = found.unwrap().key;
+        (key, readers.node(key).unwrap())
+    };
+    let (a, id) = first(&b);
+    b.turn(None);
+    assert_eq!(first(&b), (a, id));
+    assert_eq!(b.part(|c| c.pictures[0].remove), id);
+    b.focus(id);
+    b.key(32);
+    b.turn(Some(Event::Key(car_platform::ui::window::Key {
+        down: false,
+        ..crate::work_tests::key(32)
+    })));
+    assert!(matches!(b.draft.next, Some(Step::Remove(0))));
+    b.draft.images.remove(0);
+    b.turn(None);
+    let (next, _) = first(&b);
+    assert_ne!(next, a, "the second is the first now, by another button");
+    assert!(readers.node(a).is_none());
+}
+#[test]
 fn dropped_and_pasted_pictures_have_a_well_and_a_way_out_each() {
     let folder = Folder::new("compose");
     let files: Vec<_> = (0..3)

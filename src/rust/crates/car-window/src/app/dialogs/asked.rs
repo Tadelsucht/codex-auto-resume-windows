@@ -65,10 +65,8 @@ pub(super) fn act(d: &mut Dialog, clock: &Clock, r: &DialogAction) -> Done {
         return Done::Yes;
     }
     if d.tree.get::<Number>(id).is_some() {
-        if let Act::Set(to) = r.act
-            && to.is_finite()
-        {
-            d.tree.change::<Number>(id, |n| n.set(to.round() as i64));
+        if let Some(to) = Number::asked(&r.act) {
+            d.tree.change::<Number>(id, |n| n.set(to));
         }
         return Done::Yes;
     }
@@ -164,6 +162,14 @@ mod tests {
         assert_eq!(d.tree.get::<Editor>(words).unwrap().value(), "typed");
         assert!(matches!(ask(&mut d, number, Act::Set(7.)), Done::Yes));
         assert_eq!(d.tree.get::<Number>(number).unwrap().now(), 7);
+        // What another program is offered on a number is its words (ValuePattern).
+        assert!(matches!(
+            d.tree.get::<Number>(number).unwrap().said().value,
+            car_ui::access::Value::Text(..)
+        ));
+        let write = Act::Write("12".into());
+        assert!(matches!(ask(&mut d, number, write), Done::Yes));
+        assert_eq!(d.tree.get::<Number>(number).unwrap().now(), 12);
         let Done::Keys(keys) = ask(&mut d, own, Act::Press) else {
             panic!("a button of the page's own")
         };

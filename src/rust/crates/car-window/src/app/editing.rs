@@ -15,14 +15,45 @@ pub(super) trait Fields {
     fn window<T>(&self, f: impl FnOnce(&Window) -> T) -> Option<T>;
 }
 
+/// A selection held past its field's edge with the pointer standing still, and when it goes on next.
+#[derive(Default)]
+pub(super) struct Pull(Cell<Option<Duration>>);
+impl Pull {
+    pub const EVERY: Duration = Duration::from_millis(50);
+    /// The field it is in, each time it is due.
+    pub fn due(&self, on: &impl Fields, now: Duration) -> Option<NodeId> {
+        let id = on
+            .tree(|tree, _, _| {
+                let mut found = None;
+                tree.walk(|n| {
+                    if tree.get::<Editor>(n.id).is_some_and(Editor::pulls) {
+                        found = Some(n.id)
+                    }
+                });
+                found
+            })
+            .flatten();
+        let due = self.0.get().unwrap_or(now + Self::EVERY);
+        let next = if now >= due { now + Self::EVERY } else { due };
+        self.0.set(id.map(|_| next));
+        id.filter(|_| now >= due)
+    }
+    pub fn wait(&self, now: Duration) -> Duration {
+        let due = self.0.get();
+        due.map_or(Duration::MAX, |due| due.saturating_sub(now))
+    }
+}
+
 pub(super) struct Editing {
     context: ime::Session,
+    pub pull: Pull,
     placed: Cell<Option<(Rect, f32)>>,
 }
 impl Editing {
     pub fn new(context: ime::Session) -> Self {
         Self {
             context,
+            pull: Pull::default(),
             placed: Cell::default(),
         }
     }
@@ -131,6 +162,28 @@ impl Editing {
             }
         }
         !ids.is_empty()
+    }
+    /// The turns of a selection held past its field's edge, each given to the page as the pointer's own moves are.
+    pub fn pulled(
+        &self,
+        state: &RefCell<Scene>,
+        window: &Window,
+        surface: &mut Surface<'_>,
+        data: &Data,
+    ) -> bool {
+        let now = state.borrow().clock.now();
+        let Some(id) = self.pull.due(&Shown { state, window }, now) else {
+            return false;
+        };
+        let mut s = state.borrow_mut();
+        let Some(key) = s.shell.nodes.key(id) else {
+            return false;
+        };
+        surface.route(&mut s, data, &Event::Beat, Some(key))
+    }
+    /// The keyboard may be in another field since: what comes next is written there.
+    pub fn moved(&self, state: &RefCell<Scene>, window: &Window) {
+        self.follow(&Shown { state, window })
     }
     /// Before a page is built, where one is (`built`): the one that goes has its words whole, and one that is only made anew
     /// goes on composing in the new field ([`crate::page::Places`]).

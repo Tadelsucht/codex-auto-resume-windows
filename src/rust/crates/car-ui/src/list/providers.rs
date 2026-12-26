@@ -35,8 +35,8 @@ impl Widget for ButtonContext {}
 #[derive(Default)]
 pub struct Providers {
     next: u64,
-    routes: HashMap<Key, (Key, Part)>,
-    old: HashMap<(Key, Part), Key>,
+    routes: HashMap<Key, Told>,
+    old: HashMap<Told, Key>,
     /// Origin of the owner client area in device pixels on the screen.
     pub screen: (i32, i32),
     requested: HashMap<Key, String>,
@@ -47,6 +47,9 @@ pub struct Providers {
     kept: Kept,
 }
 pub use car_platform::ui::access::Popup as Notice;
+/// A virtual child as it was told of: what holds it, where it stands there, and which one of those that can stand there it
+/// is - the opening of a menu, the value of a choice. Another one in the same place is another element.
+type Told = (Key, Part, String);
 // The isolated reader and the owner may be queried in either order.
 const ISOLATED: Key = Key(u64::MAX);
 fn pixels(r: Rect, s: f32) -> Pixels {
@@ -136,23 +139,36 @@ impl Providers {
         self.old.clear();
         self.old.extend(
             self.routes
-                .extract_if(|_, (owner, _)| (*owner == ISOLATED) == isolated)
-                .map(|(k, v)| (v, k)),
+                .extract_if(|_, (owner, ..)| (*owner == ISOLATED) == isolated)
+                .map(|(k, (owner, part, which))| {
+                    let part = match part {
+                        Part::Choice(_) => Part::Choice(0),
+                        part => part,
+                    };
+                    ((owner, part, which), k)
+                }),
         );
     }
     fn key(&mut self, owner: Key, part: Part) -> Key {
-        let target = (owner, part);
-        let key = self.old.remove(&target).unwrap_or_else(|| {
+        self.key_of(owner, part, String::new())
+    }
+    fn key_of(&mut self, owner: Key, part: Part, which: String) -> Key {
+        // Where a choice stands may change while it is the same one.
+        let was = match part {
+            Part::Choice(_) => (owner, Part::Choice(0), which),
+            _ => (owner, part.clone(), which),
+        };
+        let key = self.old.remove(&was).unwrap_or_else(|| {
             // Low word u32::MAX cannot name an allocated tree slot.
             self.next += 1;
             Key((self.next << 32) | u64::from(u32::MAX))
         });
-        self.routes.insert(key, target);
+        self.routes.insert(key, (owner, part, was.2));
         key
     }
     /// The owner's own key, and which part of it.
     pub fn target(&self, key: Key) -> Option<(Key, &Part)> {
-        self.routes.get(&key).map(|(owner, part)| {
+        self.routes.get(&key).map(|(owner, part, _)| {
             let own = self.kept.node(*owner).map_or(*owner, NodeId::key);
             (own, part)
         })
@@ -189,8 +205,10 @@ impl Providers {
             let inside = |top| {
                 std::iter::successors(Some(id), |id| tree.holder(*id)).any(|holder| holder == top)
             };
-            match page {
-                Some((top, name)) if inside(*top) => access::kept::Part::Page(name.clone()),
+            let page = page.filter(|(top, _)| inside(*top)).map(|p| p.1.clone());
+            match (tree.whose(id), page) {
+                (whose, page) if !whose.is_empty() => access::kept::Part::Of(whose, page),
+                (_, Some(name)) => access::kept::Part::Page(name),
                 _ => access::kept::Part::Window,
             }
         });
@@ -246,6 +264,7 @@ impl Providers {
                     }
                     let mut said = choice(row.first(), selected);
                     said.ready = nodes[index].said.ready;
+                    said.place = Some((i, list.rows.len()));
                     said.press = Some(Press);
                     let visible = v.rows().contains(&i);
                     let bounds = |r| {
@@ -304,15 +323,17 @@ impl Providers {
                 }));
             }
         }
+        let root = nodes[0].key;
         // A silent layer contributes just its open menus. No second
         // accessible tree is attached to the non-activating picture.
         tree.walk(|seen| {
             let Some(widget) = seen.widget else { return };
             let owner = seen.id.key();
             let mut depth = 0;
-            let mut parent = tree.root().key();
+            // What holds a menu is told by the key it is known by, which outlives the tree it stands in.
+            let mut parent = root;
             widget.menus(&mut |menu, rect| {
-                let root = self.key(owner, Part::Menu(depth));
+                let root = self.key_of(owner, Part::Menu(depth), menu.opening().to_string());
                 let rect = rect.moved(0., menu.frame(clock, scale).1 as f32 / scale);
                 let clip = pixels(rect, scale);
                 nodes.push(node(root, parent, Said::new(Role::Menu, ""), clip, clip));
@@ -397,9 +418,10 @@ impl Providers {
                     Opened::Closed
                 })
             }
-            let key = self.key(
+            let key = self.key_of(
                 owner,
                 layer.map_or(Part::Item(i), |(_, level)| Part::Entry(level, i)),
+                menu.opening().to_string(),
             );
             if menu.current() == Some(i) {
                 *focused = Some(key)
@@ -457,7 +479,7 @@ impl Providers {
                 Pixels::default(),
             ));
             if let Some(i) = requested {
-                let key = self.key(owner, Part::Choice(i));
+                let key = self.key_of(owner, Part::Choice(i), c.known(i));
                 nodes.push(node(
                     key,
                     root,
@@ -501,13 +523,14 @@ impl Providers {
         items.dedup();
         let mut focused = None;
         for i in items {
-            let key = self.key(owner, Part::Choice(i));
+            let key = self.key_of(owner, Part::Choice(i), c.known(i));
             let active = i == c.highlight();
             if active {
                 focused = Some(key)
             }
             let mut said = choice(&c.items()[i], active);
             said.press = Some(Press);
+            said.place = Some((i, c.items().len()));
             nodes.push(node(key, root, said, place(d.item(i, offset)), clip))
         }
         focused

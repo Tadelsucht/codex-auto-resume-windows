@@ -36,6 +36,7 @@ struct Nodes {
     search: Option<NodeId>,
     note: Option<NodeId>,
     down: Option<NodeId>,
+    owner: isize,
 }
 #[derive(Default)]
 pub struct Sheet {
@@ -222,6 +223,7 @@ impl Sheet {
         )
     }
     pub fn route(&mut self, s: &Session, event: Option<&Event>) {
+        self.nodes.borrow_mut().owner = s.with_window(|w| w.number()).unwrap_or_default();
         if let Some(id) = s.with_dialog(|d| self.pass(d, event)).flatten() {
             s.press(id)
         }
@@ -288,7 +290,7 @@ impl Sheet {
                             Some(Change::Look)
                         });
                     } else if Some(id) == ids.search {
-                        input::editor(&mut d.tree, id, &clock, d.room, e, i);
+                        input::editor(&mut d.tree, id, &clock, d.room, e, i, ids.owner);
                     } else if let Some(i) = i
                         && d.tree.get::<Spoken<Button>>(id).is_some()
                         && controls::tell::<Spoken<Button>>(&mut d.tree, id, &clock, d.room.flow, i)

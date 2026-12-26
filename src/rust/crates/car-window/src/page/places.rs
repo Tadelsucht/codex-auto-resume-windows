@@ -8,8 +8,8 @@ use car_ui::{
     tree::{NodeId, Tree},
 };
 
-/// Read before the old controls go, given back to the new ones that hold the same words.
-pub struct Places(Vec<(Key, Editor)>);
+/// Read before the old controls go, given back to the new ones that hold the same words of the same thing ([`Tree::belongs`]).
+pub struct Places(Vec<(Key, Vec<String>, Editor)>);
 
 fn at<T>(tree: &mut Tree, id: NodeId, with: impl FnOnce(&mut Editor) -> T) -> Option<T> {
     let mut with = Some(with);
@@ -25,21 +25,22 @@ fn at<T>(tree: &mut Tree, id: NodeId, with: impl FnOnce(&mut Editor) -> T) -> Op
     got
 }
 impl Places {
-    pub fn forget(&mut self, key: Key) {
-        self.0.retain(|(name, _)| *name != key);
-    }
     pub fn read(tree: &mut Tree, nodes: &Nodes) -> Self {
         Self(
             nodes
                 .named
                 .iter()
-                .filter_map(|&(key, id)| Some((key, at(tree, id, Editor::hand_over)?)))
+                .filter_map(|&(key, id)| {
+                    Some((key, tree.whose(id), at(tree, id, Editor::hand_over)?))
+                })
                 .collect(),
         )
     }
     pub fn give(self, tree: &mut Tree, nodes: &Nodes) {
-        for (key, was) in self.0 {
-            let Some(id) = nodes.id(key) else { continue };
+        for (key, whose, was) in self.0 {
+            let Some(id) = nodes.id(key).filter(|&id| tree.whose(id) == whose) else {
+                continue;
+            };
             at(tree, id, |e| e.take_over(was));
         }
     }

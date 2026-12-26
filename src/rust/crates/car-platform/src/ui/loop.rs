@@ -19,9 +19,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WAIT_FAILED, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_TAB;
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE,
-    PeekMessageW, PostMessageW, PostQuitMessage, QS_ALLINPUT, TranslateMessage, WM_QUIT,
+    PeekMessageW, PostMessageW, PostQuitMessage, QS_ALLINPUT, TranslateMessage, WM_KEYDOWN,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_QUIT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN,
 };
 
 /// Messages handled before a turn is given back: a flood of them still leaves the window drawn.
@@ -51,7 +53,17 @@ pub enum Until<'a> {
     Frame(&'a [BorrowedHandle<'a>]),
 }
 
-/// Handles what is waiting in this thread's queue.
+/// Whether the keyboard may be somewhere else after it. The turn has to come before the next message then: Windows gives what
+/// an input method writes to the field it was last told of.
+fn moves(message: &MSG) -> bool {
+    match message.message {
+        WM_KEYDOWN => message.wParam.0 == usize::from(VK_TAB.0),
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => true,
+        _ => false,
+    }
+}
+
+/// Handles what is waiting in this thread's queue, to the next that may move the keyboard.
 pub fn pump() -> Going {
     let mut message = MSG::default();
     for _ in 0..BATCH {
@@ -65,6 +77,9 @@ pub fn pump() -> Going {
             }
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
+        }
+        if moves(&message) {
+            break;
         }
     }
     Going::On

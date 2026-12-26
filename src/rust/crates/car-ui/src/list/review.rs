@@ -166,6 +166,16 @@ fn history_asks_only_on_a_pick_and_holds_missing_ids() {
 }
 
 #[test]
+fn eight_small_turns_of_the_wheel_are_a_notch() {
+    let clock = Clock::new(Motion::Nothing);
+    let at = place(&clock);
+    let mut l = pending(at);
+    for _ in 0..8 {
+        assert!(l.wheel(at, -15, Wheel::Lines(3), false));
+    }
+    assert_eq!(l.view(at).first, 3);
+}
+#[test]
 fn list_moves_in_rows_and_native_pages() {
     // SoftList.cs:2090-2118,2318-2326, SoftLayout.cs:593-602,801-820.
     let clock = Clock::new(Motion::All);

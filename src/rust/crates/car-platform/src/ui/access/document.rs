@@ -206,6 +206,9 @@ impl Document {
     }
     pub(super) fn visible(&self) -> Vec<Range<usize>> {
         let mut ranges: Vec<Range<usize>> = Vec::new();
+        if self.clip.is_empty() {
+            return ranges;
+        }
         let mut add = |r: Range<usize>| {
             if let Some(prev) = ranges.last_mut()
                 && prev.end == r.start

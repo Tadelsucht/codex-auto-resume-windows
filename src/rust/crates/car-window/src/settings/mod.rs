@@ -119,7 +119,6 @@ struct Settings {
     restoring: bool,
     confirming_restore: bool,
     reload: Option<(Vec<Value>, u64)>,
-    changed_reason: bool,
     rendered: Option<(Key, String)>,
     face: Option<(Id, bool)>,
     appearing: std::time::Duration,
@@ -408,7 +407,6 @@ impl Settings {
         };
         match k {
             continuation::REASON => {
-                self.changed_reason |= c.reason != *value;
                 c.switch(value);
                 self.rebuild = true
             }
@@ -512,6 +510,12 @@ impl Page for Settings {
             if let Some(id) = v.nodes.id(STAY) {
                 self.toggle_stay(id)
             }
+        } else if let Message::Access(
+            k @ (GLOBAL | LOCAL),
+            a @ (Act::Write(_) | Act::ShowText(..) | Act::SelectText(_)),
+        ) = m
+        {
+            self.text_access(k, a, v, out)
         } else if let Message::Virtual(k, a, part) = m {
             if let Some(id) = v.nodes.id(k)
                 && v.nodes.stops.contains(&id)
@@ -542,10 +546,7 @@ impl Page for Settings {
     fn update(&mut self, v: &mut View<'_>) {
         self.sync(v.data);
         if self.rebuild || self.section != v.data.section {
-            let mut places = crate::page::Places::read(v.tree, v.nodes);
-            if std::mem::take(&mut self.changed_reason) {
-                places.forget(LOCAL);
-            }
+            let places = crate::page::Places::read(v.tree, v.nodes);
             self.layout(v);
             places.give(v.tree, v.nodes);
         } else if self.card {

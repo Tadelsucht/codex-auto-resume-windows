@@ -137,6 +137,15 @@ impl Number {
         Some(Change::Look)
     }
 
+    /// The number another program asks for: a value, or the words of one.
+    pub fn asked(act: &crate::access::Act) -> Option<i64> {
+        match act {
+            crate::access::Act::Set(to) if to.is_finite() => Some(to.round() as i64),
+            crate::access::Act::Write(words) => words.trim().parse().ok(),
+            _ => None,
+        }
+    }
+
     /// Other bounds: a ceiling an organisation sets. The number is kept inside them.
     pub fn set_bounds(&mut self, bounds: Bounds) -> Option<Change> {
         self.bounds = bounds;

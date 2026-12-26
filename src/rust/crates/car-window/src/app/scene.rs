@@ -347,7 +347,7 @@ impl Surface<'_> {
     ) -> bool {
         let sh = &mut s.shell;
         sh.nodes.point(event, &sh.tree, &s.clock);
-        self.book.input(
+        let used = self.book.input(
             event,
             target,
             &mut crate::page::View {
@@ -362,7 +362,18 @@ impl Surface<'_> {
                 measure: crate::page::measure(&self.setter, self.room),
                 plug: self.plug,
             },
-        )
+        );
+        if matches!(event, Event::Pointer(ui::window::Pointer::Down { .. })) {
+            self.take_focus(s)
+        }
+        used
+    }
+    /// Where a page asked for the keyboard to go.
+    fn take_focus(&mut self, s: &mut Scene) {
+        let shell = &mut s.shell;
+        if let Some(id) = self.book.focus.take().and_then(|k| shell.nodes.id(k)) {
+            s.router.focus(shell, &s.clock, id, By::Keyboard);
+        }
     }
     pub(super) fn initial_focus(&mut self, initial: &mut Scene, key: Option<&str>) {
         if let Some(id) = key.and_then(|key| initial.shell.nodes.id(key)) {
@@ -450,9 +461,7 @@ impl Surface<'_> {
         {
             s.router.focus(shell, &s.clock, id, By::Keyboard);
         }
-        if let Some(id) = self.book.focus.take().and_then(|k| shell.nodes.id(k)) {
-            s.router.focus(shell, &s.clock, id, By::Keyboard);
-        }
+        self.take_focus(s)
     }
     pub(super) fn paint(&self, canvas: &mut Canvas, s: &mut Scene) -> Drawn<Shown> {
         Self::draw(&self.skin, &self.setter, canvas, s)

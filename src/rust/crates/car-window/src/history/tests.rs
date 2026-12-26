@@ -404,6 +404,39 @@ fn sorting_reveals_the_selection_and_a_refresh_keeps_the_order() {
 }
 
 #[test]
+fn ctrl_tab_leaves_an_open_filter_as_it_was_and_asks_for_no_period() {
+    use car_platform::ui::window::{Event, Held, Key};
+    matrix(false, |layout, _, _| {
+        for (control, alt) in [(true, false), (false, true), (false, false)] {
+            let mut d = data("history");
+            let mut b = Book::default();
+            let mut s = mount(layout, &d, &mut b);
+            let key = FILTERS[3];
+            s.nodes.focused = s.nodes.id(key);
+            let mut press = |code, held| {
+                let e = Event::Key(Key {
+                    code,
+                    down: true,
+                    again: false,
+                    held,
+                });
+                b.input(&e, Some(key), &mut view(&mut s, &d, layout))
+            };
+            // F4, End: Custom..., which opens a dialog where it is taken.
+            assert!(press(115, Held::default()) && press(35, Held::default()));
+            let held = Held {
+                control,
+                alt,
+                ..Default::default()
+            };
+            assert!(!press(9, held), "the window goes on");
+            b.flush(&mut d, 0);
+            assert_eq!(b.asks(), !control && !alt, "{control} {alt}");
+        }
+    })
+}
+
+#[test]
 fn wrapped_drop_has_one_provider_per_choice_and_keeps_the_same_key() {
     use car_ui::{
         access::Act,

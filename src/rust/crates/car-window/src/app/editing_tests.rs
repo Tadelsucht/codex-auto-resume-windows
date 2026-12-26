@@ -11,6 +11,9 @@ use car_ui::{
     tree::Change,
 };
 
+#[path = "written_tests.rs"]
+mod written;
+
 const WORDS: &str = "setting.custom_message";
 type Scene = super::super::Scene;
 type Surface<'a> = super::super::Surface<'a>;

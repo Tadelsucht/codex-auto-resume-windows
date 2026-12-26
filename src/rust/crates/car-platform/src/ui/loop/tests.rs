@@ -71,3 +71,27 @@ fn the_loop_ends_when_it_is_told_to() {
     .join()
     .unwrap();
 }
+
+#[test]
+fn nothing_after_a_press_or_tab_is_handled_before_the_turn_that_moves_the_keyboard() {
+    use windows::Win32::UI::WindowsAndMessaging::{PM_NOREMOVE, WM_APP};
+    const NEXT: u32 = WM_APP + 9;
+    let waits = |message: u32, key: u16| {
+        std::thread::spawn(move || {
+            let (mut found, all) = (MSG::default(), pump());
+            assert_eq!(all, Going::On);
+            // SAFETY: messages of this thread's own queue, for no window.
+            unsafe {
+                PostMessageW(None, message, WPARAM(key.into()), LPARAM(0)).unwrap();
+                PostMessageW(None, NEXT, WPARAM(0), LPARAM(0)).unwrap();
+                assert_eq!(pump(), Going::On);
+                PeekMessageW(&mut found, None, NEXT, NEXT, PM_NOREMOVE).as_bool()
+            }
+        })
+        .join()
+        .unwrap()
+    };
+    assert!(waits(WM_LBUTTONDOWN, 0) && waits(WM_LBUTTONDBLCLK, 0));
+    assert!(waits(WM_RBUTTONDOWN, 0) && waits(WM_KEYDOWN, VK_TAB.0));
+    assert!(!waits(WM_KEYDOWN, 0x41) && !waits(WM_APP + 8, 0));
+}
