@@ -404,6 +404,10 @@ def short_memory(report: dict, lines: list, host: list, rise: dict = SHORT_RISE)
         # is made of and the icon it replaces: what it keeps stands in every reading, so the median is judged.
         of = max if name in ("handles", "threads") or (name in ("gdi", "user") and not rust_host) else median
         a, b = of(first), of(last)
+        if name in ("gdi", "user") and rust_host:
+            # Icons kept at a moving light's pace reach Windows' limit of 10,000 before the warm-up's third is over, and
+            # stand there: the start is compared too.
+            a = min(a, median([value for t, value in read if t <= 120.0] or [a]))
         found[name] = [a, b]
         if b - a > rise[name]:
             reasons.append("%s rose from %d to %d (at most %d)" % (name, a, b, rise[name]))

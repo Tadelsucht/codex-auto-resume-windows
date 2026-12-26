@@ -161,6 +161,7 @@ class RealHostTests(unittest.TestCase):
         # stand in every one.
         self.assertTrue(judged(0, gdi=lambda n: 15 if n == 110 else 10)["flat"])
         self.assertIn("gdi rose from", judged(0, gdi=lambda n: 10 + n)["why"])
+        self.assertIn("gdi rose from", judged(0, gdi=lambda n: min(10000, 10 + 800 * n))["why"], "at Windows' limit since the warm-up")
         # A light at rest makes no icon: that run measured nothing of the host's day.
         self.assertIn("the light did not move", judged(0, drawn=0)["why"])
 
