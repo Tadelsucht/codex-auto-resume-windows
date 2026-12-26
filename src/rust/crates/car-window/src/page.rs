@@ -341,6 +341,10 @@ impl Book {
     pub fn current(&self) -> Option<Key> {
         self.current
     }
+    /// Somebody asked for the window to close, now or once the order under way is over.
+    pub(crate) fn closes(&self) -> bool {
+        self.close || self.closing
+    }
     pub(crate) fn stopping(&self) -> bool {
         self.pending.values().any(|p| p.stopping)
     }

@@ -510,7 +510,7 @@ fn open(
             window.come_forward();
             rebuild = true;
         }
-        if !plug.hold_reopen()
+        if !(plug.hold_reopen() || updates.leaving())
             && !opens.blocked(&surface.book, &data)
             && let Some(next) = follow.start(&window, &state.borrow(), &data, plug)
         {
@@ -635,7 +635,7 @@ fn open(
                 Shown::Yes => {
                     window.drawn();
                     if first {
-                        window.open_to_others(|ask| reopen::accepts(ask, true));
+                        window.open_to_others(updates.accepts());
                         drop(opening_lock.take());
                         first = false
                     }
