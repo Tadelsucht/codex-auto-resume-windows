@@ -2109,12 +2109,16 @@
     },
     "tests/test_gui_dialog_icons.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
+      "decision": "rustwindows",
+      "also": [
+        "maintainerword"
       ],
-      "sha256": "81a1c8d8db24fd1d629615ae812238476290b4c9a4faa7ccfde3f19674d301a0",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "commits": [
+        "d0da80e95",
+        "10cf07c3a"
+      ],
+      "sha256": "2deddd2d2dce3a2aa9117d1448f7a4b9a6e515f34dc8f60cc663ff88a402dac5",
+      "keeps": "every source test is the tag's; the run of the compiled C# dialog bar is gone, as no release carries it: car-platform's a_dialog_has_no_icon_of_its_own (ui/window/raw.rs) asks the real Rust dialog the same; and, under decision 'maintainerword', comments, docstrings and messages name the maintainer where they named the owner",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_gui_editors_in_steps.py": {
@@ -3052,9 +3056,10 @@
         "6dc11d638",
         "8b2d023a8",
         "ebd8f5761",
-        "49ecb616e"
+        "49ecb616e",
+        "b05e2baba"
       ],
-      "sha256": "1041eaf7dc7db3da1109ca1b754b8d2cbea9d981b02598cf2a9272ec5630c3ea",
+      "sha256": "b21f58a6281c8f72f0bc85f3e5148f26019afb9afc799fce8f40cf4bd546dcd1",
       "keeps": "every test is the tag's; the Setup's source check held one start, cmd.exe's, and now holds two, cmd.exe's unchanged and the archive's own setup program by its full path with the switch that only asks; no shell and no window is held for each; and, under decision 'maintainerword', comments, docstrings and messages name the maintainer where they named the owner; and, under decision 'rustwindows', every build, hand-over, DLL, long-folder, damage, refusal, exit-code and -Silent case is the tag's, asked of the Rust setup program around the same TEST archive (built without fat LTO); the digest is looked for as the program holds it (ASCII, not UTF-16); the second build is from a copy in another folder, so cargo links again; the loaded modules show CNG and none of .NET's in place of .NET's own; every source test of Setup.cs stays, the DLLs put beside it are every one it names and all that come with them, not PLANTED alone; its own starts leave CAR_NO_REAL_LAUNCH out, which the C# program never knew, and are given scratch folders; a TEMP spelled short is named whole (added); and CarrierSourceTests asks the Rust source the order of its start, its two starts, its elevation and its codes",
       "also": [
         "maintainerword"

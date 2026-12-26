@@ -72,7 +72,7 @@ impl System for Pc {
 
 #[test]
 fn another_person_s_codex_app_is_neither_this_one_s_nor_in_its_way() {
-    let list = std::env::temp_dir().join(format!("car-v0629-msec-app-{}.txt", std::process::id()));
+    let list = std::env::temp_dir().join(format!("car-another-account-{}.txt", std::process::id()));
     // SAFETY: this file's one test, before anything else runs.
     unsafe { std::env::set_var(NO_REAL_PROCESSES, &list) };
     let runs = |lines: &[String]| {
