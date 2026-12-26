@@ -28,7 +28,9 @@ v0.6.28 reads changes shape.
   in Rust since v0.6.27. The designs, the languages, the keyboard and what screen readers are told are meant to be the same as before.
 - **The windows no longer use .NET Framework.** No program in the download is a C# program any more. Setup still runs scripts in the Windows
   PowerShell that comes with Windows. The new windows need Windows 10 version 1703 or later, or Windows 11.
-<!-- opening times -->
+- **The Dashboard opens sooner.** On one Windows 11 PC at 150 % scaling, *Overview* with its data was drawn about 0.2 seconds after the
+  program started, where the C# window took about 0.6 (the middle of several starts, with recorded answers in place of the core's, so the
+  time the core takes to answer comes on top of both). While it is open it holds a little more memory: about 56 MB instead of 47.
 - **The downloads are larger.** Each program now carries its own drawing code. The standard setup program is about 22 MB instead of
   14 and its ZIP about 17 MB instead of 13. The advanced setup program is about 31 MB instead of 21 and its ZIP about 26 MB instead of 20.
 - **Setup says which system file is missing.** Where Windows is too old for it, or lacks a file it needs, the setup program names
