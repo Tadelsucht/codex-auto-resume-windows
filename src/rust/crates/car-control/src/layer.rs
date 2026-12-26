@@ -183,14 +183,23 @@ impl Control {
         }
         self.strict_homes(&changes).map_err(refused)?;
         let changes = self.keep_unlisted_kinds(changes).map_err(refused)?;
+        let said = if matches!(&changes, Value::Object(map) if map.contains_key(homes::FIELD)) {
+            match crate::aside::HomesListed::before(&path) {
+                Ok(said) => said,
+                Err(_) => return refuse("the state is busy", "state_busy"),
+            }
+        } else {
+            None
+        };
         let saved = settings::update(&*os, &path, &changes).map_err(refused)?;
-        if matches!(&changes, Value::Object(map) if map.contains_key(homes::FIELD)) {
-            crate::aside::homes_listed(&path);
-        }
+        let stays = said.is_some_and(|said| !said.over());
         let saved = managed::clamp(&saved, &held);
         let named = matches!(&changes, Value::Object(map) if map.contains_key("observe_only"));
         if named || held.force_observe_only {
             self.observe_only(&saved)?;
+        }
+        if stays {
+            return refuse("the state is busy", "state_busy");
         }
         Ok(saved)
     }
@@ -359,7 +368,7 @@ impl Control {
         };
         let _whole = settings::hold(&path).map_err(refused)?;
         // The Codex homes are where to watch, not a preference: Restore defaults keeps them.
-        let mut backup = None;
+        let (mut backup, mut lost) = (None, None);
         let homes = |found: Map| {
             let field = found.get(homes::FIELD).cloned().unwrap_or(Value::Null);
             Map::from([(Str::from(homes::FIELD), field)])
@@ -379,7 +388,7 @@ impl Control {
             }
             Err(SettingsError::Unreadable { .. }) => {
                 // A file it cannot read at all is the one way out of a save it refuses: kept beside it first.
-                crate::aside::homes_lost(&path).map_err(refused)?;
+                lost = Some(crate::aside::HomesLost::say(&path).map_err(refused)?);
                 backup = aside()?;
                 Map::new()
             }
@@ -396,6 +405,9 @@ impl Control {
             values.insert(name, value);
         }
         let saved = settings::save(&*os, &path, &Value::Object(values)).map_err(refused)?;
+        if let Some(lost) = lost {
+            lost.stands();
+        }
         if let (Some(folder), Some(made)) = (path.parent(), backup) {
             crate::aside::prune(folder, &made);
         }
