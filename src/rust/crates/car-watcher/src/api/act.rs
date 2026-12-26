@@ -185,6 +185,7 @@ impl Watcher {
                     control.acknowledge_failure(None, false)
                 } {
                     Ok(_) => {
+                        self.acted.finished();
                         self.snapshot_now(&control, &mut crate::surface::held(&self.popup));
                         answer(true)
                     }

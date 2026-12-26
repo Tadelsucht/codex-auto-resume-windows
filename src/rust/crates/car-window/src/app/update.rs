@@ -65,15 +65,34 @@ impl Signal {
             }
             self.refused = dirty && raised;
             self.retry = self.refused;
-            return if dirty { Unsaved } else { Reopen };
+            // Closed at the same moment, by the person or by the installer after ten seconds without an answer. The first
+            // is not opened again; the second opens it itself.
+            let closed = first && close;
+            return match (dirty, closed) {
+                (true, _) => Unsaved,
+                (false, true) => Close,
+                (false, false) => Reopen,
+            };
         }
         if close { Close } else { Wait }
     }
 }
 
+/// Asked to close with an order under way, the window says at once where it was, and goes when the order is over: the
+/// installer closes what does not answer in ten seconds, and opens that one again by itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Leaving {
+    #[default]
+    No,
+    Answered,
+    /// Closed meanwhile, by the person or by the installer. Nothing is left to open it by.
+    Closed,
+}
+
 pub(super) struct Watch {
     event: Option<UpdateNotice>,
     signal: Signal,
+    leaving: Rc<Cell<Leaving>>,
 }
 
 impl Watch {
@@ -84,7 +103,16 @@ impl Watch {
         Self {
             event,
             signal: Signal::default(),
+            leaving: Rc::default(),
         }
+    }
+    pub fn leaving(&self) -> bool {
+        self.leaving.get() != Leaving::No
+    }
+    /// Whether the window takes what another start of the Dashboard asks for. On its way out it does not: that one opens.
+    pub fn accepts(&self) -> impl Fn(&car_platform::ui::peer::Request) -> bool + 'static {
+        let leaving = self.leaving.clone();
+        move |ask| leaving.get() == Leaving::No && reopen::accepts(ask, true)
     }
     pub fn poll(
         &mut self,
@@ -104,9 +132,8 @@ impl Watch {
         reopening: bool,
         record: impl FnOnce() -> String,
     ) -> bool {
-        // An order under way is no unsaved edit, and is over in a moment: the installer is answered then.
-        if raised && !book.dirty() && book.stopping() {
-            return false;
+        if self.leaving() {
+            return self.leave(raised, root, book, reopening, record);
         }
         let close = std::mem::take(&mut book.close);
         if !raised && !self.signal.heard && !self.signal.after_own && !close {
@@ -131,10 +158,53 @@ impl Watch {
             }
             Decision::Reopen => {
                 write(root, false, &record());
+                // An order under way is no unsaved edit, and is not left behind.
+                if book.stopping() {
+                    self.leaving.set(Leaving::Answered);
+                    return false;
+                }
                 true
             }
             Decision::Close => true,
         }
+    }
+    fn leave(
+        &mut self,
+        raised: bool,
+        root: &Path,
+        book: &mut Book,
+        reopening: bool,
+        record: impl FnOnce() -> String,
+    ) -> bool {
+        let path = root.join("config").join(file(false, std::process::id()));
+        self.signal.heard = raised;
+        if book.closes() && self.leaving.replace(Leaving::Closed) == Leaving::Answered {
+            let _ = std::fs::remove_file(&path);
+        }
+        if book.stopping() || reopening {
+            return false;
+        }
+        if self.leaving.replace(Leaving::No) == Leaving::Closed {
+            return true;
+        }
+        if book.dirty() {
+            // Something was typed since: the window stays, as it would have.
+            let _ = std::fs::remove_file(&path);
+            self.signal.refused = raised;
+            self.signal.retry = raised && !write(root, true, "unsaved");
+            return false;
+        }
+        // Where it is now, unless the installer has read the first word and opened another in its place.
+        let now = record();
+        if std::fs::read_to_string(&path).is_ok_and(|was| was != now)
+            && let Ok(mut there) = std::fs::File::options()
+                .write(true)
+                .truncate(true)
+                .open(path)
+        {
+            let _ = std::io::Write::write_all(&mut there, now.as_bytes());
+        }
+        true
     }
 }
 
@@ -173,7 +243,10 @@ mod tests {
         fn dirty(&self) -> bool {
             self.0
         }
-        fn receive(&mut self, _: Message, _: &Data, out: &mut Vec<crate::page::Effect>) {
+        fn receive(&mut self, m: Message, _: &Data, out: &mut Vec<crate::page::Effect>) {
+            if !matches!(m, Message::Tick) {
+                return;
+            }
             let call = crate::bridge::Call::read("enabled");
             out.push(crate::page::Effect::Call(
                 "pause",
@@ -182,48 +255,154 @@ mod tests {
             ))
         }
     }
-    #[test]
-    fn an_order_under_way_is_waited_for_and_is_no_unsaved_edit() {
-        let root = std::env::temp_dir().join(format!("car-update-order-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("config")).unwrap();
-        for dirty in [false, true] {
-            let mut book = Book::default();
-            let mut data = Data::new();
+    struct Bench {
+        root: std::path::PathBuf,
+        book: Book,
+        data: Data,
+        watch: Watch,
+    }
+    impl Bench {
+        /// A Dashboard with an order just given.
+        fn new(name: &str) -> Self {
+            let name = format!("car-update-{name}-{}", std::process::id());
+            let root = std::env::temp_dir().join(name);
+            std::fs::create_dir_all(root.join("config")).unwrap();
+            let (mut book, mut data) = (Book::default(), Data::new());
             book.page(crate::pages::PageSpec {
                 name: "test",
                 tab: "",
-                create: if dirty {
-                    || Box::new(Pauses(true))
-                } else {
-                    || Box::new(Pauses(false))
-                },
+                create: || Box::new(Pauses(false)),
             });
             book.deliver("test", Message::Tick, &data);
             book.flush(&mut data, 0);
             assert!(book.stopping());
-            let mut watch = Watch {
+            let watch = Watch {
                 event: None,
                 signal: Signal::default(),
+                leaving: Rc::default(),
             };
-            let mut ask = |book: &mut Book| {
-                watch.answer(true, &root, book, false, || "--page=overview".into())
-            };
-            let there = |unsaved| {
-                let path = root.join("config").join(file(unsaved, std::process::id()));
-                std::fs::remove_file(path).is_ok()
-            };
-            for _ in 0..3 {
-                assert!(!ask(&mut book));
+            Self {
+                root,
+                book,
+                data,
+                watch,
             }
-            assert_eq!((there(true), there(false)), (dirty, false));
-            let (read, _) = data.drain().pop().unwrap();
-            let Read::Page(id) = read else { panic!() };
-            let ok = car_surface::wire::Reply::Ok(Default::default());
-            book.reply(id, Ok(ok), &mut data);
-            assert_eq!(ask(&mut book), !dirty);
-            assert_eq!((there(true), there(false)), (false, !dirty));
         }
-        let _ = std::fs::remove_dir_all(root);
+        /// One turn of the window, and whether it goes.
+        fn turn(&mut self, raised: bool, page: &str) -> bool {
+            self.book.flush(&mut self.data, 0);
+            let record = || format!("--page={page}");
+            self.watch
+                .answer(raised, &self.root, &mut self.book, false, record)
+        }
+        fn done(&mut self, good: bool) {
+            let Read::Page(id) = self.data.drain().pop().unwrap().0 else {
+                panic!()
+            };
+            let answer = if good {
+                Ok(car_surface::wire::Reply::Ok(Default::default()))
+            } else {
+                Err(crate::bridge::Error::Lost)
+            };
+            self.book.reply(id, answer, &mut self.data);
+        }
+        fn there(&self, unsaved: bool) -> Option<String> {
+            let name = file(unsaved, std::process::id());
+            std::fs::read_to_string(self.root.join("config").join(name)).ok()
+        }
+        fn read(&self) {
+            let name = file(false, std::process::id());
+            std::fs::remove_file(self.root.join("config").join(name)).unwrap()
+        }
+        fn accepts(&self) -> bool {
+            self.watch.accepts()(&Default::default())
+        }
+    }
+    impl Drop for Bench {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    /// Setup closes what has not answered in ten seconds and opens it again itself; what is still there after thirty it
+    /// opens by the record alone. So the record is there from the first moment, however long the order takes.
+    #[test]
+    fn an_order_under_way_is_waited_for_and_answered_at_once() {
+        for (name, good) in [("order", true), ("failed", false)] {
+            let mut b = Bench::new(name);
+            assert!(b.accepts());
+            assert!(!b.turn(true, "overview"));
+            assert_eq!(b.there(false).as_deref(), Some("--page=overview"));
+            // Ten seconds, thirty seconds, and setup no longer asks.
+            for raised in [true, true, false, false] {
+                assert!(!b.turn(raised, "history"));
+            }
+            assert!(!b.accepts(), "another start opens a window of its own");
+            assert!(b.watch.leaving());
+            b.done(good);
+            assert!(b.turn(false, "history"));
+            assert_eq!(b.there(false).as_deref(), Some("--page=history"));
+            assert_eq!(b.there(true), None);
+        }
+    }
+    #[test]
+    fn a_window_whose_record_was_read_already_leaves_no_second_one() {
+        let mut b = Bench::new("read");
+        assert!(!b.turn(true, "overview"));
+        b.read();
+        assert!(!b.turn(false, "overview"));
+        b.done(true);
+        assert!(b.turn(false, "overview"));
+        assert_eq!(b.there(false), None);
+    }
+    /// By the person, or by setup, which then opens it from its own list: a record beside that would open a second.
+    #[test]
+    fn a_window_that_is_closed_while_its_order_runs_is_not_opened_by_a_record() {
+        for good in [true, false] {
+            let mut b = Bench::new(if good { "closed" } else { "closed-failed" });
+            assert!(!b.turn(true, "overview"));
+            b.book.close = true;
+            assert!(!b.turn(true, "overview"));
+            assert_eq!(b.there(false), None);
+            b.done(good);
+            assert!(b.turn(true, "overview"));
+            assert_eq!(b.there(false), None);
+        }
+    }
+    /// The window was away for longer than setup waits, and finds its question and its close in one turn.
+    #[test]
+    fn a_window_that_is_asked_and_closed_in_one_turn_is_not_opened_by_a_record() {
+        let mut b = Bench::new("late");
+        b.done(true);
+        b.book.close = true;
+        assert!(b.turn(true, "overview"));
+        assert_eq!(b.there(false), None);
+    }
+    #[test]
+    fn what_was_typed_while_the_order_ran_keeps_the_window() {
+        let mut b = Bench::new("typed");
+        assert!(!b.turn(true, "settings"));
+        b.book.page(crate::pages::PageSpec {
+            name: "typed",
+            tab: "",
+            create: || Box::new(Pauses(true)),
+        });
+        b.done(true);
+        assert!(!b.turn(true, "settings"));
+        assert_eq!(b.there(false), None);
+        assert_eq!(b.there(true).as_deref(), Some("unsaved"));
+        assert!(b.accepts() && !b.watch.leaving());
+        assert!(!b.turn(true, "settings"));
+        // An edit that was there from the start is said at once, order or not.
+        let mut b = Bench::new("edited");
+        b.book.page(crate::pages::PageSpec {
+            name: "typed",
+            tab: "",
+            create: || Box::new(Pauses(true)),
+        });
+        assert!(!b.turn(true, "settings"));
+        assert_eq!(b.there(true).as_deref(), Some("unsaved"));
+        assert_eq!(b.there(false), None);
     }
 
     use Installation::*;

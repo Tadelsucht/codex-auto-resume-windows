@@ -85,31 +85,84 @@ fn seen_is_bounded_by_the_presented_failure() {
     let _ = std::fs::remove_dir_all(base);
 }
 
-#[test]
-fn a_ticks_snapshot_is_sent_before_a_click_can_send_a_newer_one() {
-    let base = std::env::temp_dir().join(format!("car-tick-order-{}", std::process::id()));
+/// A watcher with a home of its own, which folder that is, and its state's.
+fn watched(name: &str) -> (Watcher, std::path::PathBuf, String) {
+    let base = std::env::temp_dir().join(format!("car-tick-{name}-{}", std::process::id()));
     let home = base.join("home");
     std::fs::create_dir_all(&home).unwrap();
     let text = home.to_string_lossy().into_owned();
     let paths = crate::app::paths(Some(&text), &text).unwrap();
     std::fs::create_dir_all(&paths.state_dir).unwrap();
+    let popup = crate::surface::new_popup();
+    let acted = crate::surface::held(&popup).acted.clone();
     let watcher = Watcher {
         events: Arc::new(Events::new()),
         state: Arc::new(Mutex::new(Some(paths.state_dir.clone()))),
         home: Some(text.clone()),
         project_root: text,
         plug: Arc::new(SharedPlug::new(counting)),
-        popup: crate::surface::new_popup(),
-        acted: Default::default(),
+        popup,
+        acted,
         thread: Mutex::new(None),
     };
+    (watcher, base, paths.state_dir)
+}
+
+/// The tick asked before the click, and gets the popup after it: the dot is gone, and nothing is armed any more.
+#[test]
+fn a_tick_that_began_before_a_click_does_not_take_the_icons_answer_back() {
+    let (watcher, base, state) = watched("answers");
     let control = watcher.control().unwrap();
     control.set_enabled(true).unwrap();
-    let store = car_store::Store::open(
-        std::path::Path::new(&paths.state_dir),
-        Arc::new(crate::app::Probe),
-    )
-    .unwrap();
+    let store =
+        car_store::Store::open(std::path::Path::new(&state), Arc::new(crate::app::Probe)).unwrap();
+    let look = control.look(&store).unwrap();
+    let marks = Map::from([("failed_at".into(), 10.into())]);
+    let asked = Map::from([
+        ("failures".into(), Value::Object(marks)),
+        ("failure_unseen".into(), true.into()),
+        ("power_armed".into(), "sleep".into()),
+    ]);
+    crate::surface::held(&watcher.popup).snapshot = Some(asked.clone());
+    let before = watcher.acted.count();
+    let next = || {
+        let Some(Value::Object(event)) = watcher.events.next(std::time::Duration::ZERO) else {
+            panic!("a snapshot")
+        };
+        let Some(Value::Object(snapshot)) = event.get("snapshot").cloned() else {
+            panic!()
+        };
+        ["failure_unseen", "power_armed"].map(|key| snapshot.get(key).cloned())
+    };
+    let settled = [Some(false.into()), Some(Value::Null)];
+    watcher.post_action("failure_seen", &Map::from([("through".into(), 10.into())]));
+    assert_eq!(next(), settled);
+    let live = crate::surface::ControlPopup {
+        control: &control,
+        source: None,
+    };
+    let (seen, now) = ((&store, &look), 1_700_000_000.);
+    crate::surface::tick_view(
+        &watcher.popup,
+        live,
+        seen,
+        before,
+        asked,
+        now,
+        &watcher.events,
+    );
+    assert_eq!(next(), settled);
+    drop((store, control, watcher));
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
+fn a_ticks_snapshot_is_sent_before_a_click_can_send_a_newer_one() {
+    let (watcher, base, state) = watched("order");
+    let control = watcher.control().unwrap();
+    control.set_enabled(true).unwrap();
+    let store =
+        car_store::Store::open(std::path::Path::new(&state), Arc::new(crate::app::Probe)).unwrap();
     let look = control.look(&store).unwrap();
     let next = || watcher.events.next(std::time::Duration::ZERO);
     std::thread::scope(|scope| {
