@@ -217,6 +217,9 @@ pub struct Engine {
     pub(crate) records_flying: Map,
     /// `_back_refused`: the plug's records Codex would not give back out of its queue.
     pub(crate) back_refused: HashSet<String>,
+    /// The digest of each plug record's words as they were sent, until it ends (`recordchannel.rs`, A17). Never in the
+    /// record: the plug is told what v0.6.26 told it.
+    pub(crate) words_sent: HashMap<String, String>,
     /// `_records_noted`: the plug's records whose would-send line was written.
     pub(crate) records_noted: HashSet<String>,
     /// P12: what opens a store for a worker (`open_store`), the pool open for this tick, the worker taken for the send
@@ -238,6 +241,7 @@ impl Engine {
             ("more_quiet", self.more_quiet.len()),
             ("told", self.told.len()),
             ("declined", self.declined.len()),
+            ("known_otherwise", self.known_otherwise.len()),
             ("skips_told", self.skips_told.len()),
             ("passed_known", self.passed_known.len()),
             ("unadmitted", self.unadmitted.len()),
@@ -248,6 +252,7 @@ impl Engine {
             ("seen_queued", self.seen_queued.len()),
             ("loaded_cache", self.loaded_cache.len()),
             ("once_sent", self.once_sent.len()),
+            ("once_back", self.once_back.len()),
             ("once_seen", self.once_seen.len()),
             ("once_doubted", self.once_doubted.len()),
             ("session_holders", self.session_holders.len()),
@@ -256,6 +261,7 @@ impl Engine {
             ("wrap_ups", self.wrap_ups.len()),
             ("records_flying", self.records_flying.len()),
             ("back_refused", self.back_refused.len()),
+            ("words_sent", self.words_sent.len()),
             ("records_noted", self.records_noted.len()),
             ("policy_values", self.policy_map().len()),
         ]
@@ -373,6 +379,7 @@ impl Engine {
             wrap_ups: HashMap::new(),
             records_flying: Map::new(),
             back_refused: HashSet::new(),
+            words_sent: HashMap::new(),
             records_noted: HashSet::new(),
             opener: None,
             pool: None,

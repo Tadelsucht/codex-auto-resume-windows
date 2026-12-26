@@ -20,8 +20,6 @@ use crate::plugrecords::{NOTED_LIMIT, field, later_of, text_field};
 pub const RESTART_GRACE: f64 = 3600.0;
 
 /// The digest of the words as they were handed to Codex, kept beside a sent record or claim (A17).
-pub(crate) const WORDS_HASH: &str = "words_hash";
-
 pub(crate) fn words_hash(words: &str) -> String {
     car_machine::hash::hex(&car_machine::hash::sha256(words.as_bytes()))
 }
@@ -124,9 +122,6 @@ impl Engine {
                 record.insert("queue_id".into(), queue.clone());
             }
             seen = known.get("seen_at").filter(|at| pyval::truthy(at));
-            if let Some(hash) = known.get(WORDS_HASH) {
-                record.insert(WORDS_HASH.into(), hash.clone());
-            }
         }
         if !absent(record.get("sent_at")) && (!absent(record.get("queue_id")) || seen.is_some()) {
             let at = later_of(
@@ -170,21 +165,39 @@ impl Engine {
         Ok(format!("{words}\n\n{}", text_field(record, "marker")?))
     }
 
+    /// The digest of a record's words, kept as it is sent and before the record lets them go.
+    pub(crate) fn keep_words_sent(&mut self, record: &Map) {
+        if self.source.queue_fingerprints()
+            && let (Ok(id), Ok(words)) = (
+                text_field(record, "record_id"),
+                Engine::record_words(record),
+            )
+        {
+            if self.words_sent.len() > NOTED_LIMIT {
+                self.words_sent.clear();
+            }
+            self.words_sent.insert(id.to_owned(), words_hash(&words));
+        }
+    }
+
     /// Whether the queue item of `record` is known to hold other words than were sent: the marker and the client id
-    /// survive a person's edit (A17). Known only against the digest kept from the send (`words_hash`, in this process's
-    /// memory). A record with none - seen first after a restart - and an item that cannot be compared are ours by their
-    /// marker or client id and their queue id, as v0.6.28 has it: a person's stop is never left undone for a doubt.
+    /// survive a person's edit (A17). Known only against the digest kept from the send, in this process's memory. A
+    /// record with none - seen first after a restart - and an item that cannot be compared are ours by their marker or
+    /// client id and their queue id, as v0.6.28 has it: a person's stop is never left undone for a doubt.
     fn edited_in_queue(&self, record: &Map, thread: &str, queue_id: &str) -> bool {
-        let (Some(sent), Ok(proof)) = (
-            crate::py::text_of(record, WORDS_HASH),
+        let (Ok(id), Ok(proof)) = (
+            text_field(record, "record_id"),
             Engine::record_proof(record),
         ) else {
+            return false;
+        };
+        let Some(sent) = self.words_sent.get(id) else {
             return false;
         };
         self.source.queued_rows(thread, &proof).is_ok_and(|items| {
             items.iter().any(|item| {
                 crate::py::text_of(item, "id") == Some(queue_id)
-                    && crate::py::text_of(item, WORDS_HASH).is_some_and(|now| now != sent)
+                    && crate::py::text_of(item, "words_hash").is_some_and(|now| now != sent)
             })
         })
     }

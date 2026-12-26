@@ -227,6 +227,7 @@ impl Engine {
         if ended(movement) {
             let id = text_field(record.row(), "record_id")?;
             self.flying().shift_remove(id);
+            self.words_sent.remove(id);
         }
         self.plug.moved(record.whole(), movement.as_str());
         Ok(())
@@ -589,12 +590,7 @@ impl Engine {
             // Remembered from its send, so a Pause before the next tick that watches it takes it back too (H4).
             let at = self.now();
             record.set("state", Value::from(IN_FLIGHT_RECORD));
-            if self.source.queue_fingerprints()
-                && let Ok(words) = Engine::record_words(record.row())
-            {
-                let hash = crate::recordchannel::words_hash(&words);
-                record.set(crate::recordchannel::WORDS_HASH, hash.into());
-            }
+            self.keep_words_sent(record.row());
             record.set("words", Value::Null);
             record.set("sent_at", Value::Float(at));
             record.set("withdraw", Value::Bool(false));
