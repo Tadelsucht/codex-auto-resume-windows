@@ -895907,7 +895907,9 @@
     }
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#37058ae2395a": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
@@ -896167,7 +896169,9 @@
     }
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#ea6f03a2150e": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
@@ -896457,13 +896461,17 @@
     }
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#0410d6065483": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#a1da96465265": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
@@ -896481,13 +896489,17 @@
     ]
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#0aa3e7822378": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#9c620305a012": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
@@ -896771,7 +896783,9 @@
     }
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#e9030bf13daa": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
@@ -897075,7 +897089,9 @@
     }
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#1164db027668": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
@@ -897323,7 +897339,9 @@
     }
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#f8d96746ad60": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
@@ -897583,7 +897601,9 @@
     }
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#fa6cc824a35a": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
@@ -897839,7 +897859,9 @@
     }
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#0dab80cbbf0d": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
@@ -898233,37 +898255,49 @@
     }
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#d2f77f4afdbe": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#bf12e823e4ac": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#18321652b857": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#efe2b56f3190": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#8917ec3560bd": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#eac5d47ed7ef": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
@@ -898545,7 +898579,9 @@
     }
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#e9d4a6254ff1": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
@@ -898805,13 +898841,15 @@
     }
    },
    "autoswitch, st/config/advanced/advanced.sqlite left#c3cc53588b95": {
-    "reference": [],
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
     "rust": [
      "INSERT INTO \"options\" VALUES('account_auto_switch','tried:2499062063994527198',1);"
     ]
    }
   },
-  "summary": "The set of waits a switch was tried for is kept in the advanced state, and whether the switch is still wanted is read again before the app is closed."
+  "summary": "The set of waits a switch was tried for is kept in the advanced state, and whether the switch is still wanted is read again before the app is closed. The old journal line of these worlds goes with the next line written (journal-bound-at-every-write)."
  },
  {
   "id": "ADVE-10-times",
@@ -903870,5 +903908,197 @@
    }
   },
   "summary": "Write the kept uninstall command and installation location before the display values so a repair can recognise an interrupted registration. The final key, returned results and refusal of foreign entries stay the same."
+ },
+ {
+  "id": "H8-12-tasks-named-by-turn",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_advsurface",
+  "test": "AdvSurfaceDiff.test_every_answer_is_the_tags",
+  "cases": {
+   "line 204": {
+    "reference": "6.arm legacy {\"done\": false, \"refusal\": \"not_on\", \"generation\": 0}",
+    "rust": "6.arm legacy {\"done\": false, \"refusal\": \"invalid_request\", \"generation\": 0}"
+   },
+   "line 207": {
+    "reference": "6.view codex {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 1}",
+    "rust": "6.view codex {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 1}"
+   },
+   "line 212": {
+    "reference": "6.view sleep {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 1}",
+    "rust": "6.view sleep {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 1}"
+   },
+   "line 213": {
+    "reference": "6.arm hibernate {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"hibernate\", \"grace_seconds\": 1800, \"failed\": true, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 1}",
+    "rust": "6.arm hibernate {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"hibernate\", \"grace_seconds\": 1800, \"failed\": true, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 1}"
+   },
+   "line 214": {
+    "reference": "6.view hibernate {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"hibernate\", \"grace_seconds\": 1800, \"failed\": true, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 1}",
+    "rust": "6.view hibernate {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"hibernate\", \"grace_seconds\": 1800, \"failed\": true, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 1}"
+   },
+   "line 218": {
+    "reference": "6.view off {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 2}",
+    "rust": "6.view off {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 2}"
+   },
+   "line 220": {
+    "reference": "6.arm shut_down {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"shut_down\", \"grace_seconds\": 900, \"failed\": false, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 3}",
+    "rust": "6.arm shut_down {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"shut_down\", \"grace_seconds\": 900, \"failed\": false, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 3}"
+   },
+   "line 221": {
+    "reference": "6.view shut_down {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"shut_down\", \"grace_seconds\": 900, \"failed\": false, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 3}",
+    "rust": "6.view shut_down {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"shut_down\", \"grace_seconds\": 900, \"failed\": false, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 3}"
+   },
+   "line 226": {
+    "reference": "6.view shut_down off {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 4}",
+    "rust": "6.view shut_down off {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 4}"
+   }
+  },
+  "summary": "The tasks that may wait for a power action are named by the turn that runs, and a choice of conversations alone is refused before anything else is asked: the turn a person confirmed is the one the action waits for."
+ },
+ {
+  "id": "H8-11-own-file",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_advtime_fleet",
+  "test": "FleetPureDiff.test_pure",
+  "cases": {
+   "fleet pure 578": {
+    "reference": {
+     "dump": null,
+     "left": {
+      "shared": "<dir>",
+      "shared/PC-1.json": "7b0d0a202022666f726d6174223a2022636f6465782d6175746f2d726573756d652f666c6565742f31222c0d0a202022616c696173223a202250432d31222c0d0a20202265646974696f6e223a2022616476616e636564222c0d0a2020227772697474656e5f6174223a20313830303030303030302e302c0d0a20202276657273696f6e223a2022302e362e3236222c0d0a20202277617463686572223a202273746f70706564222c0d0a2020227265636f76657279223a20226f6e222c0d0a202022656e67696e65223a20227665726966696564222c0d0a20202270656e64696e67223a20302c0d0a202022737461746573223a207b7d2c0d0a2020226e6578745f636865636b5f6174223a206e756c6c2c0d0a2020227573616765223a206e756c6c0d0a7d0d0a"
+     },
+     "result": {
+      "ok": "ok"
+     }
+    },
+    "rust": {
+     "dump": null,
+     "left": {
+      "shared": "<dir>",
+      "shared/PC-1.json": "7b0a202022666f726d6174223a2022636f6465782d6175746f2d726573756d652f666c6565742f31222c0a202022616c696173223a202250432d31222c0a20202265646974696f6e223a2022616476616e636564222c0a2020227772697474656e5f6174223a20313739393939393935302e302c0a20202276657273696f6e223a2022302e362e3236222c0a20202277617463686572223a202272756e6e696e67222c0a2020227265636f76657279223a20226f6e222c0a202022656e67696e65223a20227665726966696564222c0a20202270656e64696e67223a20302c0a202022737461746573223a207b7d2c0a2020226e6578745f636865636b5f6174223a206e756c6c2c0a2020227573616765223a206e756c6c0a7d"
+     },
+     "result": {
+      "ok": "not_ours"
+     }
+    }
+   },
+   "fleet pure 579": {
+    "reference": {
+     "dump": null,
+     "left": {
+      "shared": "<dir>",
+      "shared/PC-1.json": "7b0d0a202022666f726d6174223a2022636f6465782d6175746f2d726573756d652f666c6565742f31222c0d0a202022616c696173223a202250432d31222c0d0a20202265646974696f6e223a2022616476616e636564222c0d0a2020227772697474656e5f6174223a20313830303030303030302e302c0d0a20202276657273696f6e223a2022302e362e3236222c0d0a20202277617463686572223a202273746f70706564222c0d0a2020227265636f76657279223a20226f6e222c0d0a202022656e67696e65223a20227665726966696564222c0d0a20202270656e64696e67223a20302c0d0a202022737461746573223a207b7d2c0d0a2020226e6578745f636865636b5f6174223a206e756c6c2c0d0a2020227573616765223a206e756c6c0d0a7d0d0a"
+     },
+     "result": {
+      "ok": "ok"
+     }
+    },
+    "rust": {
+     "dump": null,
+     "left": {
+      "shared": "<dir>",
+      "shared/PC-1.json": "7b0a202022666f726d6174223a2022636f6465782d6175746f2d726573756d652f666c6565742f31222c0a202022616c696173223a202250432d31222c0a20202265646974696f6e223a2022616476616e636564222c0a2020227772697474656e5f6174223a20313739393939393935302e302c0a20202276657273696f6e223a2022302e362e3236222c0a20202277617463686572223a202272756e6e696e67222c0a2020227265636f76657279223a20226f6e222c0a202022656e67696e65223a20227665726966696564222c0a20202270656e64696e67223a20302c0a202022737461746573223a207b7d2c0a2020226e6578745f636865636b5f6174223a206e756c6c2c0a2020227573616765223a206e756c6c0a7d"
+     },
+     "result": {
+      "ok": "not_ours"
+     }
+    }
+   },
+   "fleet pure 583": {
+    "reference": {
+     "dump": null,
+     "left": {
+      "shared": "<dir>",
+      "shared/PC-1.json": "7b0d0a202022666f726d6174223a2022636f6465782d6175746f2d726573756d652f666c6565742f31222c0d0a202022616c696173223a202250432d31222c0d0a20202265646974696f6e223a2022616476616e636564222c0d0a2020227772697474656e5f6174223a20313830303030303030302e302c0d0a20202276657273696f6e223a2022302e362e3236222c0d0a20202277617463686572223a202273746f70706564222c0d0a2020227265636f76657279223a20226f6e222c0d0a202022656e67696e65223a20227665726966696564222c0d0a20202270656e64696e67223a20302c0d0a202022737461746573223a207b7d2c0d0a2020226e6578745f636865636b5f6174223a206e756c6c2c0d0a2020227573616765223a206e756c6c0d0a7d0d0a"
+     },
+     "result": {
+      "ok": "ok"
+     }
+    },
+    "rust": {
+     "dump": null,
+     "left": {
+      "shared": "<dir>",
+      "shared/PC-1.json": "7b0a202022666f726d6174223a2022636f6465782d6175746f2d726573756d652f666c6565742f31222c0a202022616c696173223a202250432d31222c0a20202265646974696f6e223a2022616476616e636564222c0a2020227772697474656e5f6174223a20313739393939393935302e302c0a20202276657273696f6e223a2022302e362e3236222c0a20202277617463686572223a202272756e6e696e67222c0a2020227265636f76657279223a20226f6e222c0a202022656e67696e65223a20227665726966696564222c0a20202270656e64696e67223a20302c0a202022737461746573223a207b7d2c0a2020226e6578745f636865636b5f6174223a206e756c6c2c0a2020227573616765223a206e756c6c0a7d"
+     },
+     "result": {
+      "ok": "not_ours"
+     }
+    }
+   },
+   "fleet pure 647": {
+    "reference": {
+     "dump": null,
+     "left": {
+      "shared/PC-1.json": null
+     },
+     "result": {
+      "ok": true
+     }
+    },
+    "rust": {
+     "dump": null,
+     "left": {
+      "shared/PC-1.json": "7b0a202022666f726d6174223a2022636f6465782d6175746f2d726573756d652f666c6565742f31222c0a202022616c696173223a202250432d31222c0a20202265646974696f6e223a2022616476616e636564222c0a2020227772697474656e5f6174223a20313739393939393935302e302c0a20202276657273696f6e223a2022302e362e3236222c0a20202277617463686572223a202272756e6e696e67222c0a2020227265636f76657279223a20226f6e222c0a202022656e67696e65223a20227665726966696564222c0a20202270656e64696e67223a20302c0a202022737461746573223a207b7d2c0a2020226e6578745f636865636b5f6174223a206e756c6c2c0a2020227573616765223a206e756c6c0a7d"
+     },
+     "result": {
+      "ok": false
+     }
+    }
+   }
+  },
+  "summary": "A file of this PC's name in the shared folder is written over or removed only where this PC is known to have written it at that very second; v0.6.26 took any such file for its own when it knew of none."
+ },
+ {
+  "id": "H8-15-one-waiting-chat",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_advturns_cont",
+  "test": "AdvTurnsContDiff.test_scenarios",
+  "cases": {
+   "chat_each_conversation_oldest_first results": {
+    "reference": {
+     "$sha256": "9280038c8e4d8c1634b07d11b1ec094168b0af081322b4b2aa84ccbd53035aff"
+    },
+    "rust": {
+     "$sha256": "44cbfce7f94b1cf7e495a2062f7a1de9ac3b2eb6d4c03951123ffca73fe90a91"
+    }
+   },
+   "chat_each_conversation_oldest_first advanced.sqlite": {
+    "reference": {
+     "$sha256": "298bc924fbc21ef7a0b5de66f53e0ee42f0940b071b1768ffa7d0e7f99b95aec"
+    },
+    "rust": {
+     "$sha256": "edf2a514b3c917c8d69009d3fe7e8d84d066ea529abed9112f2f3e51e1f2ab40"
+    }
+   }
+  },
+  "summary": "A second message to a conversation where one waits is refused in the write itself, so two windows cannot both add one; v0.6.26's state took it and only the card looked first."
+ },
+ {
+  "id": "journal-bound-at-every-write",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_advaccount_engines",
+  "test": "AutoSwitchDiff.test_the_look",
+  "cases": {
+   "autoswitch, st/config/advanced/advanced.sqlite left#9d294732fcbb": {
+    "reference": [
+     "INSERT INTO \"journal\" VALUES(1,100.0,'account_auto_switch','armed',NULL,'dashboard',NULL,NULL);"
+    ],
+    "rust": []
+   }
+  },
+  "summary": "A line of the advanced journal older than the journal keeps goes with the next line written; v0.6.26 looked for such lines at one write in many."
  }
 ]

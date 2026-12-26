@@ -271,24 +271,35 @@ class AdvTurnsCase:
 
     @classmethod
     def setUpClass(cls):
+        from rustdiff import intended
         ensure()
+        cls.entries = intended.load()
 
     def check(self, made: dict) -> None:
         import shutil
         import tempfile
-        from rustdiff import advdiff
+        from rustdiff import advdiff, intended
+
+        def judged(part, want, got) -> bool:
+            """Whether an intended difference names this part of this scenario; it is then held to both its answers."""
+            case = "%s %s" % (made["name"], part)
+            if intended.entry_for(*intended.test_name(self), case, self.entries) is None and not (
+                    want != got and (os.environ.get(intended.COLLECT) or os.environ.get("CAR_RUSTDIFF_RECORD"))):
+                return False
+            intended.held(self, case, want, got, entries=self.entries)
+            return True
         scratch = Path(tempfile.mkdtemp(prefix="advturns-"))
         self.addCleanup(shutil.rmtree, scratch, True)
         catalogs = scratch / "catalogs"
         reference = run_reference(made, scratch / "reference-home", catalogs, scratch)
         rust = run_rust(made, scratch / "rust-home", catalogs)
         for part in ("results", "asked"):
-            if json.dumps(reference[part]) != json.dumps(rust[part]):
+            if not judged(part, reference[part], rust[part]) and json.dumps(reference[part]) != json.dumps(rust[part]):
                 self.fail("%s %s: %s\nreference %s\nrust      %s" % (
                     made["name"], part, advdiff.first_difference(reference[part], rust[part]),
                     json.dumps(reference[part])[:1500], json.dumps(rust[part])[:1500]))
         want, got = dump(scratch / "reference-home"), dump(scratch / "rust-home")
-        if json.dumps(want, sort_keys=True) != json.dumps(got, sort_keys=True):
+        if not judged("advanced.sqlite", want, got) and json.dumps(want, sort_keys=True) != json.dumps(got, sort_keys=True):
             self.fail("%s advanced.sqlite: %s" % (made["name"], advdiff.first_difference(want, got)))
 
     def check_all(self, corpus) -> None:
