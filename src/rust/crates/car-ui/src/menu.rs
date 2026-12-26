@@ -128,6 +128,7 @@ pub struct Menu {
     held: Option<usize>,
     child: Option<usize>,
     open: bool,
+    opening: u64,
     alpha: Glide<f32>,
     depart: f32,
 }
@@ -146,6 +147,7 @@ impl Menu {
             held: None,
             child: None,
             open: false,
+            opening: 0,
             alpha: Glide::at(0.),
             depart: 0.,
         }
@@ -224,7 +226,13 @@ impl Menu {
     pub fn is_open(&self) -> bool {
         self.open
     }
+    /// Which opening of all menus this is: what stands in one is not what stood there in another.
+    pub fn opening(&self) -> u64 {
+        self.opening
+    }
     pub fn show(&mut self, clock: &Clock, keyboard: bool) {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.opening = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.cues = keyboard;
         self.open = true;
         self.hover = None;
