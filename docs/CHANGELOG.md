@@ -1,5 +1,72 @@
 # Changelog
 
+## v0.6.29-beta.4 — Every window written in Rust, looking and working as before
+
+> **The windows are in Rust now.** The Dashboard, the icon in the notification area with everything it opens, and the setup window have been written anew in Rust. They are meant to look and work as they did, and this beta is there to find out where they do not.
+
+**Kind:** Under the hood · Bug fixes
+
+[The commits in this pre-release](https://github.com/songyb111-gachon/codex-auto-resume-windows/compare/v0.6.29-beta.3...v0.6.29-beta.4)
+
+**A pre-release: the fourth of v0.6.29.** It is a GitHub pre-release, so `releases/latest` stays v0.6.28. *Check for updates*
+offers it where pre-releases are offered - the check asks first and says it is tested less - and *Install another version...* lists it,
+in the edition you pick. Like v0.6.28, it is not signed. Both editions change in the first group; the second is the advanced
+edition's alone.
+
+**From v0.6.29-beta.3 and the betas before it, v0.6.28, its pre-releases, v0.6.27 and v0.6.26, an ordinary update**, keeping your
+settings, history, armed choices and waiting recoveries. All of its windows are new, so if a long task depends on a recovery, v0.6.28 is
+the safer choice.
+
+**Going back.** If a window does not suit you, *Install another version...* on Diagnostics takes you back to v0.6.29-beta.3 or to v0.6.28 with
+everything kept. If the Dashboard does not open, run the setup program of the version you want from its release page. Nothing that
+v0.6.28 reads changes shape.
+
+### Both editions
+
+- **The Dashboard, the notification area and the setup window are written in Rust.** That is every window of the app: the Dashboard with its
+  dialogs, the icon with its popup, menu and cards, and the setup window that installs, updates, repairs and removes. The watcher has been
+  in Rust since v0.6.27. The designs, the languages, the keyboard and what screen readers are told are meant to be the same as before.
+- **The windows no longer use .NET Framework.** No program in the download is a C# program any more. Setup still runs scripts in the Windows
+  PowerShell that comes with Windows. The new windows need Windows 10 version 1703 or later, or Windows 11.
+<!-- opening times -->
+- **The downloads are larger.** Each program now carries its own drawing code. The standard setup program is about 22 MB instead of
+  14 and its ZIP about 17 MB instead of 13. The advanced setup program is about 31 MB instead of 21 and its ZIP about 26 MB instead of 20.
+- **Setup says which system file is missing.** Where Windows is too old for it, or lacks a file it needs, the setup program names
+  the file and stops before it changes anything, also with `-Silent`. As before, it takes Windows' files from Windows' own folder
+  alone, never from the folder you downloaded it to.
+- **Setup remembers your sign-in choice after a removal that stopped halfway.** If a removal stopped after it had turned off the start at
+  sign-in, with the old app folder still there, the next setup took it for an update and could leave the start at sign-in off. It now
+  puts back what you had chosen.
+
+### Advanced edition
+
+- **The advanced pages are in Rust too.** *Advanced features*, *Chat* and the editor for scheduled messages came along. The editor still takes
+  pictures you paste, drop on it or choose, several at a time.
+- **A waiting wrap-up stays with its turn after a restart.** When Codex brought back an earlier part of a long task, a watcher
+  that had just started could lose the wrap-up waiting for the turn that was still running. It now keeps it.
+- **One Agents window conversation no longer holds up the others.** When Codex had already started a continuation that was being taken
+  back, other conversations on the same version of Codex's SDK could go on waiting. They now go ahead. This is still **not measured on a
+  real Agents window**. ([#83](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues/83))
+
+### What to try, and what to tell us
+
+- **Try what you use every day**, and above all: typing Korean, Japanese or Chinese in a text field and saving or sending at once; a
+  screen reader; the keyboard alone; two monitors with different scaling; large text; the dark theme and high contrast; and an update, a
+  repair and a removal with the Dashboard open. In the advanced edition, also paste a picture into a scheduled message and drag one in.
+- **Tell us what differs from the version before**, even if it is small, in
+  [an issue](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues). Say your Windows version, language, display scaling and
+  theme, and add a picture if it shows nothing private. If something failed, *Export diagnostics...* writes a file you can read
+  first and attach.
+
+### For developers
+
+- **The windows are crates of the two workspaces.** `CONTRIBUTING.md` names them. The C# sources are still in the repository and
+  tests still compile them, because the Rust windows are held to them, but no release carries them.
+- **A release builds with cargo alone.** The setup program is linked around its ZIP, and both workspaces are built twice and compared. The
+  archives no longer have a size limit; each release run says what they weigh.
+- **The restructuring of the core is further on.** The engine, the bridge and the advanced edition's libraries were taken apart into clearer
+  pieces. It is meant to change nothing you see.
+
 ## v0.6.29-beta.3 — Waiting recoveries that keep their place, settings and quiet hours followed more exactly, and a watcher that needs less memory as your history grows
 
 > **Repairs after the second beta, lighter watcher.** This beta fixes what the reviews after the second beta found in recoveries, settings and setup, and the watcher's memory grows far less as your history gets longer.

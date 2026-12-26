@@ -1554,9 +1554,9 @@ Python-written tests reach the Rust core through a watcher proxy and an integrat
 Python/Rust differential checks run on CI, and the whole existing suite runs against the Rust core, unedited. *cargo-vet*, a tool that
 records who has reviewed each outside library the product is built from, is aimed at this release too.
 
-**The windows.** The Dashboard, the tray popup, the notification card and the setup window are to be drawn by Rust, with Windows'
-Direct2D and DirectWrite, instead of by WinForms and C# (decided on 2026-12-14). They look as they do today, and they keep what the
-windows do today: Korean input, screen readers, the keyboard, DPI scaling and speed.
+**The windows.** The Dashboard, the tray popup, the notification card and the setup window are drawn by Rust, with Windows'
+Direct2D and DirectWrite, instead of by WinForms and C# (decided on 2026-12-14; v0.6.29-beta.4 is the first to carry them). They are
+to look as the C# windows do and to keep what those do: Korean input, screen readers, the keyboard, DPI scaling and speed.
 
 **Reading Codex.** A second way of reading Codex's data, for a Codex version that changes the format of its database, is aimed at this
 release. It is measured on a real Codex before it is used.
@@ -1602,11 +1602,19 @@ What the same bug hunt and the reviews after it found in setup, in the settings 
 the diagnostics file. The installer leaves a folder of yours alone, the panel saves only what was changed on it, the diagnostics file
 hides more, and in the advanced edition a click on a notice opens Codex where that was chosen.
 
-### v0.6.29-beta.3 🚧 — Repairs after the second beta, a lighter watcher, and the sources under `src/` (a pre-release)
+### v0.6.29-beta.3 ✅ — Repairs after the second beta, a lighter watcher, and the sources under `src/` (a pre-release)
 
 What the reviews after the second beta found in waiting recoveries, settings, quiet hours and setup, and in the advanced edition in
 conversations of VS Code's Agents window. The watcher's memory grows far less as the history gets longer. The sources moved under `src/`,
 and the parts of the coming Rust windows are in the tree, unused.
+
+### v0.6.29-beta.4 🚧 — Every window written in Rust, looking and working as before (a pre-release)
+
+The first release whose Dashboard, notification-area icon with its popup, menu and cards, and setup window are Rust programs, in both
+editions. No program of the release is C# any more. The C# sources stay in the repository, where the tests still compile them, until the
+Rust windows no longer need them to be compared with. With it come three repairs: setup keeps the sign-in choice after a removal that
+stopped halfway, and in the advanced edition a waiting wrap-up keeps its turn after a restart and one Agents window conversation no
+longer holds up the others.
 
 ---
 
@@ -1615,10 +1623,10 @@ and the parts of the coming Rust windows are in the tree, unused.
 The intended final stack is:
 
 - **Rust** — recovery core and backend
-- **Rust** — the Windows UI too, from the v0.6.29 final on
+- **Rust** — the Windows UI too, from v0.6.29-beta.4 on
 - **minimal PowerShell** — deployment-related work where it remains useful
 
-In v0.6.27, v0.6.28 and the first pre-releases of v0.6.29 the Windows UI is still C# / .NET (see v0.6.29 above).
+In v0.6.27, v0.6.28 and the first three pre-releases of v0.6.29 the Windows UI was still C# / .NET (see v0.6.29 above).
 
 Python is no part of the product from v0.6.27-alpha: nothing installed runs it. The tests - v0.6.26's suite, run
 against the Rust builds - and the scripts that build and check a release are still Python.
@@ -1919,8 +1927,13 @@ The rest of the first bug hunt: setup, the panel inside Codex, diagnostics
 
         ↓
 
-v0.6.29-beta.3  🚧 In development
+v0.6.29-beta.3  ✅ Released
 Repairs after the second beta, a lighter watcher, the sources under src/
+
+        ↓
+
+v0.6.29-beta.4  🚧 In development
+Every window written in Rust, looking and working as before
 
         ↓
 
