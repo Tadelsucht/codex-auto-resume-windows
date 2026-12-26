@@ -2361,15 +2361,20 @@ function Test-OrdinaryFile {
 }
 
 function Write-RemovalFile {
-    # $Name at the root, unless it is there. Whether it is there afterwards.
-    param([string]$Name, [string]$Text)
+    # $Name at the root, unless it is there. Whether it is there afterwards. -Replace: with this text, whatever it said.
+    param([string]$Name, [string]$Text, [switch]$Replace)
     $path = Join-Path $OwnedHome $Name
-    if (Test-OrdinaryFile $path) { return $true }
+    $mode = 'CreateNew'
+    if (Test-OrdinaryFile $path) {
+        if (-not $Replace) { return $true }
+        $mode = 'Open'
+    }
     try {
-        $stream = [IO.File]::Open($path, 'CreateNew', 'Write', 'None')
+        $stream = [IO.File]::Open($path, $mode, 'Write', 'None')
         try {
             $bytes = [Text.Encoding]::ASCII.GetBytes($Text + "`r`n")
             $stream.Write($bytes, 0, $bytes.Length)
+            $stream.SetLength($bytes.Length)
             $stream.Flush($true)
         } finally { $stream.Dispose() }
         return $true
@@ -2433,7 +2438,7 @@ function Restore-PickedState {
             $guard = [IO.File]::Open($state, 'Open', 'Read', 'Read, Delete')
             if ($null -eq $record.change -or (Get-StateForm $state -Change) -ne $record.change -or
                 [IO.File]::Exists($state + '-journal') -or [IO.File]::Exists($state + '-wal')) {
-                return
+                break
             }
             [IO.File]::Copy($copy.FullName, $writing, $true)
             # [NullString]: a plain $null reaches .NET as an empty path, which Replace refuses.
@@ -2622,7 +2627,12 @@ if ($Uninstall) {
         # message at the end of this branch promises. It used to call plain `uninstall`,
         # which deletes them - so a reinstall silently lost everything that was waiting.
         $setupArgs = @('uninstall')
-        if ($Purge) { $setupArgs += '--purge' }
+        if ($Purge) {
+            $setupArgs += '--purge'
+            # An earlier removal that kept the data did not finish: what is asked for now is what an installation after
+            # this one goes by, however far this one gets.
+            if (Test-OrdinaryFile (Join-Path $OwnedHome $RemovalNote)) { $null = Write-RemovalFile $RemovalNote 'purge' -Replace }
+        }
         # The exit code matters. That step fails closed when the watcher is still
         # running or its state cannot be verified, and throwing the code away meant
         # deleting the engine and the interpreter out from under a live watcher and
@@ -2656,7 +2666,7 @@ if ($Uninstall) {
     # An older core may leave no record. Publish before contacting Codex: even
     # a failed plugin removal has already taken away the startup registration.
     $removal = if ($Purge) { 'purge' } else { 'An uninstall of Codex Auto Resume is under way here.' }
-    if (-not (Write-RemovalFile $RemovalNote $removal)) {
+    if (-not (Write-RemovalFile $RemovalNote $removal -Replace:$Purge)) {
         Fail 'The uninstall could not be recorded. Run this uninstaller again.'
         exit 1
     }

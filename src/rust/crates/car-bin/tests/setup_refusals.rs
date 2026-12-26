@@ -406,6 +406,29 @@ fn purge_keeps_the_proof_for_a_database_that_cannot_be_deleted() {
     assert!(!db.exists());
 }
 
+/// A removal that kept the data and did not finish, then a purge that could not delete it: the note says what was asked for
+/// last, so a later installation does not switch recovery on over the state that was to go.
+#[test]
+fn a_purge_after_an_unfinished_removal_is_the_one_noted() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let _one = held();
+    let home = fresh(&guards("setup-hunt"), "then-purge");
+    let here = removing(&home);
+    assert_eq!(asked(&here, &["claim-home"]).0, 0);
+    assert_eq!(asked(&here, &["disable"]).0, 0);
+    let note = home.join(".codex-auto-resume-removing");
+    assert_eq!(asked(&here, &["uninstall"]).0, 0);
+    assert_ne!(std::fs::read(&note).unwrap(), b"purge\r\n");
+    let db = std::fs::File::options()
+        .read(true)
+        .share_mode(3)
+        .open(home.join("config/state.sqlite"))
+        .unwrap();
+    let _ = asked(&here, &["uninstall", "--purge"]);
+    assert_eq!(std::fs::read(&note).unwrap(), b"purge\r\n");
+    drop(db);
+}
+
 #[test]
 fn repair_after_remove_entry_restores_the_kept_script_before_registering() {
     use car_platform::addremove;

@@ -59,14 +59,23 @@ fn note_removal(paths: &Paths, keep_state: bool) -> Result<(), CliError> {
     let root = Path::new(&paths.home);
     let note = root.join(".codex-auto-resume-removing");
     let failed = |error: std::io::Error| CliError(error.to_string());
-    if !note.is_file() || car_config::paths::is_link(&note.to_string_lossy()) {
-        let mut file = std::fs::File::create_new(&note).map_err(failed)?;
+    let there = note.is_file() && !car_config::paths::is_link(&note.to_string_lossy());
+    // A purge says so over the note of an earlier removal that kept the data and did not finish: a later installation
+    // reads there whether what is left was to go.
+    if !there || !keep_state {
+        let mut file = if there {
+            std::fs::File::options().write(true).open(&note)
+        } else {
+            std::fs::File::create_new(&note)
+        }
+        .map_err(failed)?;
         let text = if keep_state {
             "An uninstall of Codex Auto Resume is under way here.\r\n"
         } else {
             "purge\r\n"
         };
         file.write_all(text.as_bytes()).map_err(failed)?;
+        file.set_len(text.len() as u64).map_err(failed)?;
         file.sync_all().map_err(failed)?;
     }
     let pending = root.join(".codex-auto-resume-installing");

@@ -1,4 +1,5 @@
 """Setup interruption and retry boundaries. Only lifted functions and scratch homes."""
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -100,6 +101,119 @@ Restore-AfterFailedPick -Home_ $OwnedHome -Installed '0.6.29' -Converted 'conver
 
     def test_untouched(self):
         self.check("", "failure", (1, "waiting"))
+
+    # The installed version over a real database, for whichever command the lifted region gives it: a watcher runs until it is
+    # asked to stop, writes its end as it does (watchloop `ended`), and only then can the state be converted, in one commit.
+    ENGINE = r"""
+import pathlib, sqlite3, sys
+from contextlib import closing
+home, answers, words = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3:]
+runs, state = home / "runs", home / "config" / "state.sqlite"
+def stop():
+    if runs.exists():
+        with closing(sqlite3.connect(state)) as db, db:
+            db.execute("CREATE TABLE ended(at INTEGER)")
+        runs.unlink()
+        return "stop requested; watcher exited"
+    return "no running watcher found"
+if words[0] == "watcher-running":
+    sys.exit(2 if answers == "cannot say" else 0 if runs.exists() else 1)
+if words[0] == "stop":
+    print("stop requested; watcher still finishing" if answers == "keeps running" else stop())
+if words[0] == "downgrade-state":
+    if answers == "keeps running":
+        print("downgrade: watcher-running")
+        sys.exit(3)
+    stop()
+    with closing(sqlite3.connect(state, isolation_level=None)) as db:
+        db.execute("VACUUM INTO ?", (str(state.with_name("state.v5-backup-20261225T120000Z.sqlite")),))
+        db.executescript("BEGIN IMMEDIATE; PRAGMA user_version=3; COMMIT;")
+    print("downgrade: converted 1 0 0 0 0")
+"""
+
+    VOICE = "function Fail($m) { Write-Host $m }\nfunction Warn($m) { Write-Host $m }\n"
+
+    def picked(self, answers, after, sql="", ran=True):
+        """The pick's own region from its record to its converted state, then the way back `after` names."""
+        with closing(sqlite3.connect(self.db)) as db:
+            db.executescript("""
+                PRAGMA user_version=5;
+                CREATE TABLE settings(enabled INTEGER);
+                INSERT INTO settings VALUES (1);
+            """)
+        if ran:
+            (self.home / "runs").touch()
+        engine = self.root / "engine.py"
+        engine.write_text(self.ENGINE, encoding="utf-8")
+        converting = region(bootstrap, "        # And written down where", "            if ($converted -ceq 'watcher-running')")
+        got = self.run_body(BOOT, r"""
+function Invoke-InstalledSetup {
+    param([string]$Home_, [string[]]$Arguments, [switch]$Outside)
+    if ($Arguments[0] -ceq 'setup') { return [pscustomobject]@{ Printed = @(); Code = 0 } }
+    $printed = @(& $env:CAR_PYTHON $env:CAR_ENGINE $env:USERPROFILE $env:CAR_ANSWERS @Arguments)
+    return [pscustomobject]@{ Printed = $printed; Code = $LASTEXITCODE }
+}
+$installed = '0.6.29'
+$pickConvert = $true
+$pickSchema = 3
+$pickKeptCopy = 'absent'
+$NoStartup = $false
+$pickWatcherStopped = Test-CurrentWatcherStopped -Home_ $installHome
+$whole = (Get-Command Stop-WatcherBeforeConversion).ScriptBlock
+function Stop-WatcherBeforeConversion { param([string]$Home_) & $whole -Home_ $Home_ -WaitSeconds 1 }
+""" + converting + "        }\nWrite-Output \"converted: $converted\"\n", CAR_PYTHON=sys.executable, CAR_ENGINE=str(engine),
+                            CAR_ANSWERS=answers)
+        if answers == "keeps running":
+            return got
+        self.assertIn("converted: converted 1 0 0 0 0", got)
+        self.assertFalse((self.home / "runs").exists())
+        if sql:
+            with closing(sqlite3.connect(self.db)) as db, db:
+                db.execute(sql)
+        body = self.VOICE + ("Restore-PickedState -Root $OwnedHome -Installed '0.6.29'" if after == "installer" else
+                "Resume-InterruptedPick -Home_ $OwnedHome")
+        got += self.run_body(INSTALL if after == "installer" else BOOT, body)
+        with closing(sqlite3.connect(self.db)) as db:
+            return (db.execute("PRAGMA user_version").fetchone()[0],
+                    db.execute("SELECT enabled FROM settings").fetchone()[0]), got
+
+    def test_a_watcher_that_writes_its_end_does_not_keep_the_state_converted(self):
+        for answers in ("says", "cannot say"):
+            for after in ("installer", "restart"):
+                for ran in (True, False):
+                    with self.subTest(answers=answers, after=after, ran=ran):
+                        for old in self.home.glob("config/state*"):
+                            old.unlink()
+                        found, got = self.picked(answers, after, ran=ran)
+                        self.assertEqual(found, (5, 1), got)
+
+    def test_a_watcher_that_does_not_stop_converts_nothing(self):
+        """Asked, watched for its minute (a second here) and left running: the pick is refused as before."""
+        got = self.picked("keeps running", "installer")
+        self.assertIn("converted: watcher-running", got)
+        self.assertEqual(list(self.config.glob("state.v*")), [])
+
+    def test_a_pause_after_a_stopped_watchers_conversion_is_kept(self):
+        for after in ("installer", "restart"):
+            with self.subTest(after):
+                for old in self.home.glob("config/state*"):
+                    old.unlink()
+                found, got = self.picked("says", after, "UPDATE settings SET enabled=0")
+                self.assertEqual(found, (3, 0), got)
+                self.assertIn("stays", got)
+
+    def test_a_record_without_the_counter_is_refused_aloud(self):
+        """v0.6.29-beta.2 and beta.3 wrote no `change`: whether anybody wrote since cannot be known, so the state is left,
+        and the person is told where its copy is."""
+        self.prepare()
+        record = self.home / pick.RECORD
+        held = json.loads(record.read_text(encoding="utf-8-sig"))
+        del held["change"]
+        record.write_text(json.dumps(held), encoding="utf-8")
+        got = self.run_body(INSTALL, self.VOICE + "Restore-PickedState -Root $OwnedHome -Installed '0.6.29'")
+        self.assertIn(self.backup, got.replace("\n", ""))
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
 
     def test_record_not_published(self):
         got = self.run_body(BOOT, "function Move-Item { throw 'held' }\ntry {\n" + self.save +
@@ -364,6 +478,28 @@ function Invoke-Codex {
         self.remove("held", 0)
         self.assertFalse(self.db.exists())
         self.assertFalse((self.home / "listed").exists())
+
+    def test_a_purge_after_a_removal_that_kept_the_data_is_the_one_remembered(self):
+        """Both failed. The later wish is that the data goes, so an installation never switches recovery on over it."""
+        note = self.home / ".codex-auto-resume-removing"
+        asks = region(script, "        $setupArgs = @('uninstall')", "        $env:CODEX_AUTO_RESUME_KEEP_ENTRY = '1'")
+        for where, body, code in (("before the engine", self.prelude + "$Purge = $true\n" + asks, 0),
+                                  ("after an older engine", self.prelude + "$Purge = $true\n" + self.tail, 1)):
+            with self.subTest(where):
+                note.unlink(missing_ok=True)
+                self.remove("error", 1)
+                self.assertNotEqual(note.read_text(encoding="utf-8").strip(), "purge")
+                self.run_body(INSTALL, body, expected=code, CASE="error")
+                self.assertEqual(note.read_bytes(), b"purge\r\n")
+                self.assertTrue(self.db.exists())
+        got = self.run_body(INSTALL, Install.prelude + Install.decision + Install.args +
+                            "Write-Output ($setupArgs -join ' ')\n")
+        self.assertIn("setup --keep-state", got)
+
+    def test_a_purge_that_never_began_leaves_no_note(self):
+        asks = region(script, "        $setupArgs = @('uninstall')", "        $env:CODEX_AUTO_RESUME_KEEP_ENTRY = '1'")
+        self.run_body(INSTALL, self.prelude + "$Purge = $true\n" + asks, CASE="error")
+        self.assertFalse((self.home / ".codex-auto-resume-removing").exists())
 
     def test_plugin_failure_after_purge_and_a_later_reinstall(self):
         # The core has removed the state and Run. Codex answers with an error before
