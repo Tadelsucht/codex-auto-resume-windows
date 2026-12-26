@@ -1,7 +1,7 @@
 //! Walk the visible caret edges of a single visual row. A logical stop has
 //! two possible places at a bidi boundary or at a soft wrap.
 use super::{
-    Editor,
+    Editor, Kind,
     input::words,
     model::{stops, units},
 };
@@ -22,7 +22,7 @@ impl Editor {
             };
             return Ok((if end { range.end } else { range.start }, false));
         }
-        let b = l.block(sel.caret);
+        let b = l.standing(sel.caret, sel.upstream);
         let pos = sel.caret - b.start;
         let here = b.text.caret(pos, sel.upstream)?;
         let lines = b.text.lines();
@@ -36,6 +36,12 @@ impl Editor {
             stops(slice, false)
         };
         all.extend([0, units(slice)]);
+        if self.field.kind == Kind::Password {
+            // A letter of two units is two dots, and the caret never stands between them.
+            let letters = stops(&self.value, false);
+            let start = b.start + row.range.start;
+            all.retain(|i| letters.contains(&(start + i)));
+        }
         let mut best = None;
         let mut distance = f32::INFINITY;
         for i in all {
