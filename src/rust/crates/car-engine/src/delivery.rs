@@ -383,8 +383,9 @@ impl Engine {
                 let prefix = text_of(&current, "gate_eval")
                     .and_then(|g| g.strip_suffix('}'))
                     .ok_or("ValueError")?;
-                let digest = car_machine::hash::hex(&car_machine::hash::sha256(words.as_bytes()));
-                let updated = format!(r#"{prefix},"words_hash":"{digest}"}}"#);
+                let digest = crate::recordchannel::words_hash(&words);
+                let more = if prefix == "{" { "" } else { "," };
+                let updated = format!(r#"{prefix}{more}"words_hash":"{digest}"}}"#);
                 self.store.update(
                     &key,
                     &row_of("gate_eval", Value::from(updated)),

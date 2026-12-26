@@ -281,3 +281,244 @@ fn changing_a_homes_role_keeps_an_unknown_send() {
     assert_eq!(w.state(&thread), before);
     assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
 }
+/// Queued words, as a person changes them in Codex's own queue: the item, its client id and our marker stay.
+fn edit_queued(w: &World, from: &str, to: &str) {
+    let changed = queue_db(w)
+        .execute(
+            "UPDATE queued_items SET payload_json=replace(payload_json, ?1, ?2) WHERE instr(payload_json, ?1)>0",
+            [from, to],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+}
+
+fn queue_db(w: &World) -> rusqlite::Connection {
+    rusqlite::Connection::open(w.sim.home().root.join("queue_1.sqlite")).unwrap()
+}
+
+fn queued(w: &World) -> i64 {
+    queue_db(w)
+        .query_row("SELECT count(*) FROM queued_items", [], |row| row.get(0))
+        .unwrap()
+}
+
+/// The edition's plug with one message of a person's: what it hands of one in flight holds no words, as the advanced
+/// edition's own records do.
+#[derive(Clone, Default)]
+struct OneMessage(Arc<std::sync::Mutex<Message>>);
+
+#[derive(Default)]
+struct Message {
+    thread: String,
+    sent: Option<(Value, f64)>,
+    withdraw: bool,
+    told: Vec<String>,
+}
+
+const MESSAGE: &str = "00000000000000000000000000000000000000000000000000000000000000c7";
+
+impl car_policy::plug::Plug for OneMessage {
+    fn edition(&self) -> car_policy::plug::Edition {
+        car_policy::plug::Edition::Advanced
+    }
+    fn wants(&self, point: car_policy::plug::Point) -> Result<bool, car_policy::plug::HookFailed> {
+        Ok(matches!(
+            point,
+            car_policy::plug::Point::Records | car_policy::plug::Point::Moved
+        ))
+    }
+    fn records(&self, view: &dyn car_policy::plug::View) -> car_policy::plug::Hook<Vec<Value>> {
+        let one = self.0.lock().unwrap();
+        let ended = ["withdrawn", "handed_over", "delivered", "unproven"];
+        if one.thread.is_empty() || one.told.iter().any(|each| ended.contains(&each.as_str())) {
+            return Ok(car_policy::plug::Answer::Is(Vec::new()));
+        }
+        let (state, words, at, queue) = match &one.sent {
+            None if view.watch_only() => return Ok(car_policy::plug::Answer::Is(Vec::new())),
+            None => (
+                "waiting",
+                "Go on with the list".into(),
+                Value::Null,
+                Value::Null,
+            ),
+            Some((queue, at)) => ("in_flight", Value::Null, Value::Float(*at), queue.clone()),
+        };
+        let marker = car_machine::domain::ids::short_marker(MESSAGE);
+        Ok(car_policy::plug::Answer::Is(vec![Value::Object(
+            [
+                ("record_id", MESSAGE.into()),
+                ("thread_id", one.thread.as_str().into()),
+                ("marker", marker.into()),
+                ("purpose", "message".into()),
+                ("ordinal", Value::Null),
+                ("state", state.into()),
+                ("words", words),
+                ("sent_at", at),
+                ("queue_id", queue),
+                ("withdraw", Value::Bool(one.withdraw)),
+            ]
+            .into_iter()
+            .map(|(name, value): (&str, Value)| (name.into(), value))
+            .collect(),
+        )]))
+    }
+    fn moved(&self, record: &Value, state: &str) -> car_policy::plug::Hook<()> {
+        let mut one = self.0.lock().unwrap();
+        if let Value::Object(row) = record
+            && row.get("record_id") == Some(&Value::from(MESSAGE))
+        {
+            if state == "sent" {
+                one.sent = Some((row["queue_id"].clone(), BASE + 1.0));
+            }
+            if state != "waiting" {
+                one.told.push(state.to_owned());
+            }
+        }
+        Ok(car_policy::plug::Answer::Defer)
+    }
+}
+
+/// A message of the plug's that waits in Codex's queue, sent by the engine itself.
+fn message(name: &str) -> (World, OneMessage) {
+    let plug = OneMessage::default();
+    let own = plug.clone();
+    let mut w = World::new(&format!("car-engfix-{name}"), &move |_, _, _| {
+        Arc::new(Guarded::new(Box::new(own.clone())))
+    });
+    w.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    plug.0.lock().unwrap().thread = w.conversation();
+    w.tick(1.0);
+    assert_eq!(plug.0.lock().unwrap().told, ["sent"]);
+    assert_eq!(queued(&w), 1);
+    w.tick(5.0);
+    assert_eq!(queued(&w), 1);
+    (w, plug)
+}
+
+/// A second watcher over the same files, which saw none of the first one's sends.
+fn restarted(w: &mut World, plug: &OneMessage) {
+    let side = world::Side {
+        base: w.sim.home().root.parent().unwrap().to_path_buf(),
+        clock: w.clock.clone(),
+        sim: w.sim.clone(),
+        own: Vec::new(),
+    };
+    w.engine = side.engine(
+        &w.store,
+        Arc::new(Guarded::new(Box::new(plug.clone()))),
+        Box::new(|_, _, _| {}),
+        Box::new(|_, _| Ok(())),
+    );
+}
+
+#[test]
+fn a_message_of_the_plugs_is_taken_back_when_the_person_says_stop() {
+    for restart in [false, true] {
+        for stop in ["cancel", "pause", "conversation"] {
+            let (mut w, plug) = message(&format!("stop-{stop}-{restart}"));
+            if restart {
+                restarted(&mut w, &plug);
+            }
+            let thread = plug.0.lock().unwrap().thread.clone();
+            match stop {
+                "cancel" => plug.0.lock().unwrap().withdraw = true,
+                "pause" => w.store.set_enabled(false, w.clock.now()).unwrap(),
+                _ => w
+                    .store
+                    .set_thread_enabled(&thread, false, "gui", Some(w.clock.now()))
+                    .unwrap(),
+            }
+            w.tick(5.0);
+            assert_eq!(queued(&w), 0, "{stop}, restarted: {restart}");
+            assert_eq!(plug.0.lock().unwrap().told, ["sent", "withdrawn"]);
+        }
+    }
+}
+
+/// The digest beside the record is there for one thing: words a person wrote over ours are theirs.
+#[test]
+fn a_message_of_the_plugs_a_person_edited_in_the_queue_is_not_deleted() {
+    let (mut w, plug) = message("edited");
+    edit_queued(&w, "Go on with the list", "Only the first of the list");
+    plug.0.lock().unwrap().withdraw = true;
+    w.tick(5.0);
+    assert_eq!(queued(&w), 1);
+    assert_eq!(plug.0.lock().unwrap().told, ["sent", "handed_over"]);
+}
+
+/// Pictures beside the words: the words are ours still, and a stop takes the whole message back.
+#[test]
+fn a_message_with_a_picture_is_taken_back() {
+    let (mut w, plug) = message("picture");
+    let picture = r#"}, {"type": "localImage", "path": "a.png"}], "client_id""#;
+    edit_queued(&w, r#"}], "client_id""#, picture);
+    plug.0.lock().unwrap().withdraw = true;
+    w.tick(5.0);
+    assert_eq!(queued(&w), 0);
+}
+
+/// A continuation as v0.6.28 queued it: its claim has no digest of its words.
+fn queued_by_v0628(name: &str) -> (World, String) {
+    let mut w = scratch(name);
+    let thread = limit(&mut w, BASE + 60.0);
+    w.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    w.tick(130.0);
+    let key = w.record(&thread);
+    let row = w.store.get(&key).unwrap().unwrap();
+    let Some(Value::Str(gates)) = row.get("gate_eval") else {
+        panic!("no gates");
+    };
+    let gates = gates.as_str().unwrap();
+    let (before, _) = gates.split_once(",\"words_hash\"").expect("a digest");
+    let mut changes = car_machine::json::Map::new();
+    changes.insert("gate_eval".into(), format!("{before}}}").into());
+    w.store.update(&key, &changes, &Default::default()).unwrap();
+    assert_eq!(queued(&w), 1);
+    (w, thread)
+}
+
+#[test]
+fn a_continuation_an_older_version_queued_is_watched_and_withdrawn_as_it_was() {
+    let (mut w, thread) = queued_by_v0628("older");
+    w.tick(5.0);
+    assert_eq!(w.state(&thread).0, "queued");
+    w.store
+        .cancel_interruption(&w.record(&thread), w.clock.now(), "gui")
+        .unwrap();
+    w.tick(5.0);
+    assert_eq!(queued(&w), 0);
+    w.tick(200.0);
+    assert_eq!(w.state(&thread).0, "cancelled");
+}
+
+#[test]
+fn a_continuation_a_person_edited_in_the_queue_is_theirs_and_one_with_a_picture_is_still_ours() {
+    for (from, to, state, left) in [
+        (
+            "[codex-auto-resume:",
+            "Only the first. [codex-auto-resume:",
+            "handed_over",
+            1,
+        ),
+        (
+            r#"}], "client_id""#,
+            r#"}, {"type": "localImage", "path": "a.png"}], "client_id""#,
+            "cancelled",
+            0,
+        ),
+    ] {
+        let mut w = scratch(&format!("edited-{left}"));
+        let thread = limit(&mut w, BASE + 60.0);
+        w.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+        w.tick(130.0);
+        edit_queued(&w, from, to);
+        w.store
+            .cancel_interruption(&w.record(&thread), w.clock.now(), "gui")
+            .unwrap();
+        w.tick(5.0);
+        w.tick(200.0);
+        assert_eq!(queued(&w), left);
+        assert_eq!(w.state(&thread).0, state);
+    }
+}
+
