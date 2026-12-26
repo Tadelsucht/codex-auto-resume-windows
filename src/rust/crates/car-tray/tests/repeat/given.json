@@ -10,7 +10,7 @@
 {"enabled": true, "waiting": 0, "running": 0, "watcher_running": true},
 {"enabled": true, "waiting": 2, "running": 1, "next_at": 1800000200},
 {"enabled": false, "waiting": 3},
-{"enabled": true, "waiting": 1, "failures": 1, "failure_unseen": true},
-{"enabled": true, "failures": 1, "unconfirmed_unseen": true, "unconfirmed": true},
+{"enabled": true, "waiting": 1, "failures": {"failed_at": 1700000000, "started_at": null, "unconfirmed_at": null}, "failure_unseen": true},
+{"enabled": true, "failures": {"failed_at": null, "started_at": null, "unconfirmed_at": 1700000000}, "unconfirmed_unseen": true, "unconfirmed": true},
 {"enabled": true, "waiting": 1, "next_at": 1800003725, "advanced": {"meter": {"windows": [{"window_minutes": 300, "used_percent": 12.5}, {"window_minutes": 10080, "used_percent": 99.6}]}}}
 ]}

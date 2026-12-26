@@ -96,14 +96,20 @@ impl Core for Fed {
             locked(&self.said).insert(line);
             return object([("ok", true.into())]);
         }
-        let refuses = matches!(action, Action::Popup(..)) && self.refuses.load(Ordering::SeqCst);
+        let card = matches!(action, Action::NoticeAction(_));
+        let refuses =
+            (card || matches!(action, Action::Popup(..))) && self.refuses.load(Ordering::SeqCst);
         let asked = action.request();
         let name = match text(&asked, "call") {
             "" => text(&asked, "action"),
             call => call,
         };
         *locked(&self.posts).entry(name.to_owned()).or_default() += 1;
-        object([("ok", (!refuses).into()), ("error", Value::Null)])
+        let mut answer = object([("ok", (!refuses).into()), ("error", Value::Null)]);
+        if card && !refuses {
+            put(&mut answer, "result", "cancelled");
+        }
+        answer
     }
 }
 

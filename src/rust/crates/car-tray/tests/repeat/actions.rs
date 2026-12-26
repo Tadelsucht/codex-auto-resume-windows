@@ -54,7 +54,7 @@ pub const ACTIONS: [(&str, usize, Do, &[&str]); 12] = [
         "card",
         6,
         card,
-        &["card", "notice_action", "notice_complete"],
+        &["card", "stayed", "notice_action", "notice_complete"],
     ),
     (
         "stack",
@@ -399,7 +399,8 @@ pub fn come_and_go(w: &mut World, i: usize) {
     w.gone(CARD);
 }
 
-/// One notification card: come in, its light, the pointer over it and gone from it, and its button pressed.
+/// One notification card: come in, its light, the pointer over it and gone from it, and its button pressed. What the core
+/// does not do keeps it there, saying so, until it is sent away.
 fn card(w: &mut World, i: usize) {
     w.reader();
     let view = w.look(i).card.clone();
@@ -411,11 +412,25 @@ fn card(w: &mut World, i: usize) {
     w.did("card");
     w.sweep(&card);
     let at = w.place(CARD, "button", i).expect("a button");
+    let refused = i.is_multiple_of(2);
+    w.refuses(refused);
     w.insist(
         "the card's action",
         |w| w.press(card.window, at),
-        |w| w.posted("notice_action") > before.0 && w.posted("notice_complete") > before.1,
+        |w| w.posted("notice_action") > before.0,
     );
+    if refused {
+        // Its answer read and its words drawn; one that asks the core for nothing is gone by now.
+        pause(400);
+        w.refuses(false);
+        for each in w.standing(CARD) {
+            w.to(each.window, RIGHT_UP, 0, point(30, 30));
+            w.did("stayed");
+        }
+    }
+    w.until("the card's answer", |w| {
+        w.posted("notice_complete") > before.1
+    });
     w.gone(CARD);
 }
 
