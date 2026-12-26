@@ -12,6 +12,10 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+[features]
+# The soak's watcher host (car-platform's soak-tray), built only by tests/fastcheck.py in a target folder of its own.
+soak = ["car-platform/soak-tray"]
+
 [dependencies]
 car-brand = { path = "../car-brand" }
 car-machine = { path = "../car-machine" }

@@ -119,6 +119,8 @@ STUB_CORE = b"is not ported yet (stub core); nothing was done"
 # registry::proof::MARK). Built only into src/rust/target/proofreg for test_rust_instfix's ProofCoreTests; a binary that
 # carries the mark stops the build wherever it comes from, so a proof build never reaches a release archive.
 PROOF_REGISTRY = b"car-proof-registry-build"
+# The variables only a build of the soak reads (car-host's soak-probe, car-tray's soak: tests/rustdiff/soak.py).
+SOAK_BUILD = b"CAR_SOAK_"
 
 # The Python trees' files the Rust product still ships: the data the core reads at their paths (PLAN 6.1), and the
 # plugin tree Codex reads. Every .py file is left out; the stubs below take the places old updaters require.
@@ -282,14 +284,17 @@ def check_cargo_built(exe: Path, workspace: Path, root: Path | None = None) -> N
 
 
 def check_launchers(edition: str, bins=None, legacy=None, launcher=None) -> None:
-    """The launchers of `edition`'s release, where they are taken from the workspaces' own builds (nothing given in their
-    place, as the release run gives nothing): the MCP launcher in both editions, from the standard workspace, and in the
-    advanced one the hook launcher its workspace builds beside the core (not packed yet - GROUNDWORK S6.2a's note for
-    S7.3d - so the day it is, no launcher of another tree or of an older source can be)."""
-    if launcher is None and legacy is None:
-        check_cargo_built(built("standard") / make_release.MCP_EXE, WORKSPACES["standard"])
-    if edition == "advanced" and bins is None:
-        check_cargo_built(built("advanced") / HOOK_LAUNCHER, WORKSPACES["advanced"])
+    """Every program and DLL of `edition`'s release that is taken from the workspaces' own builds (nothing given in its
+    place, as the release run gives nothing): the edition's own from its workspace, car-legacy, the link program and the
+    MCP launcher from the standard one. In the advanced edition the hook launcher its workspace builds beside the core too
+    (not packed yet - GROUNDWORK S6.2a's note for S7.3d - so the day it is, no launcher of another tree or of an older
+    source can be). The window and the host are stage_edition's to check, the setup program make_setup.py's to build."""
+    if legacy is None:
+        for name in (*LEGACY_BINARIES, *LINK_BINARIES, *((make_release.MCP_EXE,) if launcher is None else ())):
+            check_cargo_built(built("standard") / name, WORKSPACES["standard"])
+    if bins is None:
+        for name in (*edition_binaries(edition), *((HOOK_LAUNCHER,) if edition == "advanced" else ())):
+            check_cargo_built(built(edition) / name, WORKSPACES[edition])
 
 
 def copy(source: Path, stage: Path, entry: str) -> None:
@@ -725,12 +730,16 @@ def collect_window(stage: Path, edition: str, window: Path | None, launcher: Pat
 
 def refuse_proof_builds(stage: Path) -> None:
     """Every executable cargo built for the archive is a release build: one carrying the proof-registry mark (its
-    registry a scratch hive, not HKCU) stops the build, as a core with the test forward does."""
+    registry a scratch hive, not HKCU) stops the build, as a core with the test forward does, and so does one of the
+    soak's, whose host hides its icon."""
     for entry in RUST_BUILT:
         path = stage / entry
-        if path.is_file() and PROOF_REGISTRY in path.read_bytes():
+        data = path.read_bytes() if path.is_file() else b""
+        if PROOF_REGISTRY in data:
             raise SystemExit("%s is the installer proofs' build (%s), not a release build"
                              % (entry, PROOF_REGISTRY.decode("ascii")))
+        if SOAK_BUILD in data:
+            raise SystemExit("%s is the soak's build (%s...), not a release build" % (entry, SOAK_BUILD.decode("ascii")))
 
 
 def refuse_foreign_imports(stage: Path, edition: str) -> None:
@@ -896,7 +905,7 @@ def main(argv=None) -> int:
     parser.add_argument("--edition", choices=EDITIONS, default="standard")
     parser.add_argument("--version", default=None, help="the release's version (default: .codex-plugin/plugin.json's)")
     parser.add_argument("--output", default=str(OUT))
-    parser.add_argument("--stage", default=None, help="where to stage (default: build/stage/rust-<edition>)")
+    parser.add_argument("--stage", default=None, help="stage in a new folder inside this one (default: build/stage/rust-<edition>)")
     parser.add_argument("--build", action="store_true", help="build the Rust workspaces first")
     parser.add_argument("--bins", default=None, help="the edition's built binaries (default: its target/release)")
     parser.add_argument("--legacy-bins", default=None, help="car-legacy's (default: src/rust/target/release)")
@@ -927,7 +936,11 @@ def main(argv=None) -> int:
         return 1 if found else 0
     if args.build:
         build(args.edition)
-    stage = Path(args.stage) if args.stage else STAGES / ("rust-" + args.edition)
+    stage = STAGES / ("rust-" + args.edition)
+    if args.stage:
+        # A folder somebody named may hold their files, and a stage is emptied first: each run stages in a new one inside it.
+        Path(args.stage).mkdir(parents=True, exist_ok=True)
+        stage = Path(tempfile.mkdtemp(prefix="rust-%s-" % args.edition, dir=args.stage))
     stage_edition(stage, args.edition, release,
                   bins=Path(args.bins) if args.bins else None,
                   legacy=Path(args.legacy_bins) if args.legacy_bins else None,
@@ -942,6 +955,8 @@ def main(argv=None) -> int:
     groups = weights(stage)
     print("version        : %s" % release)
     print("edition        : %s" % args.edition)
+    if args.stage:
+        print("stage          : %s" % stage)
     print("archive        : %s" % target)
     print("size           : %d bytes" % target.stat().st_size)
     print("sha256         : %s" % digest)

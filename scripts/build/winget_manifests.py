@@ -119,6 +119,11 @@ def read_sidecar(directory: Path, edition: str, version: str) -> str:
     return fields[0]
 
 
+# Windows 10 version 1703, the first with icuuc.dll: the setup program loads it and ends with 40 where it is not (car-installer's
+# build.rs LATE), and the windows and the watcher host import it.
+MINIMUM_WINDOWS = "10.0.15063.0"
+
+
 # ------------------------------------------------------------------------------------------------ the YAML
 
 def _scalar(value) -> str:
@@ -175,7 +180,7 @@ def installer_manifest(release: dict, edition: str, version: str, digest: str, r
         **_base(edition, version),
         "InstallerLocale": "en-US",
         "Platform": ["Windows.Desktop"],
-        "MinimumOSVersion": "10.0.0.0",
+        "MinimumOSVersion": MINIMUM_WINDOWS,
         "InstallerType": "exe",
         "Scope": "user",
         "InstallModes": ["interactive", "silent", "silentWithProgress"],

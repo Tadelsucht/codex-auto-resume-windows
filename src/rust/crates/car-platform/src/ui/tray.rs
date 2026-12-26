@@ -28,6 +28,8 @@ pub use native::Tracking;
 pub mod notice;
 mod placement;
 mod plain;
+#[cfg(feature = "soak-tray")]
+mod soak;
 pub use placement::Placement;
 
 const CALLBACK: u32 = WM_APP + 1;
@@ -235,6 +237,12 @@ fn data(
             }
         }
     }
+    #[cfg(feature = "soak-tray")]
+    if matches!(change, Change::Add | Change::Modify | Change::Frame) {
+        d.uFlags |= NIF_STATE;
+        d.dwState = NIS_HIDDEN;
+        d.dwStateMask = NIS_HIDDEN;
+    }
     d
 }
 impl Tray {
@@ -334,6 +342,8 @@ impl Tray {
         text: &str,
         system_tip: bool,
     ) -> bool {
+        #[cfg(feature = "soak-tray")]
+        soak::drawn();
         let old = std::mem::replace(&mut self.frame, next);
         let applied = self.notify(change, text, system_tip);
         if !applied {

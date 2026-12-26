@@ -246,10 +246,11 @@
       "decision": "repository-shape",
       "commits": [
         "c9f928148",
-        "d0da80e95"
+        "d0da80e95",
+        "ecdd4179a"
       ],
-      "sha256": "797577422550095cec997dbf3e02dab7f4d6a7639de7806b1d6aa89ec1239d7f",
-      "keeps": "every check is the tag's; FixedModulesTests' OWN_COPIES names tests/test_rust_proxy_harness.py (the Rust lane's shim test: it points reported.BUNDLED at counts files it writes itself), a file the tag does not have",
+      "sha256": "d577f0f506296fc84cb82e998b18de6004a110dd7a18d9c30ed50840927016e3",
+      "keeps": "every check is the tag's; FixedModulesTests' OWN_COPIES names tests/test_rust_proxy_harness.py (the Rust lane's shim test: it points reported.BUNDLED at counts files it writes itself), a file the tag does not have; and the planner's list of writes is one shorter: a worktree is made in a new folder of its own, so making one removes none",
       "also": [
         "maintainerword"
       ],

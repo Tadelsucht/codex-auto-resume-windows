@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
       ref:
-        description: "What every job checks out: the release's own `github.event.inputs.ref || github.ref`."
+        description: "What every job checks out: the release's own `github.event.inputs.ref || github.sha`."
         type: string
         default: ""
     outputs:

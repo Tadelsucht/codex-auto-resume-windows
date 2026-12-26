@@ -393,16 +393,17 @@ impl Icon {
                 .ok()
                 .flatten()
                 .is_some()
-                && icon_motion_allowed(
-                    self.content.reduced(),
-                    contrast,
-                    self.held(),
-                    false,
-                    false,
-                    true,
-                )
-                && !self.placement.hidden()
-                && self.rect().is_some();
+                // The soak's light moves whoever is there: it is the frames that are measured.
+                && (cfg!(feature = "soak")
+                    || icon_motion_allowed(
+                        self.content.reduced(),
+                        contrast,
+                        self.held(),
+                        false,
+                        false,
+                        true,
+                    ) && !self.placement.hidden()
+                        && self.rect().is_some());
         }
         self.paint(true);
     }

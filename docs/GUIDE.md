@@ -773,7 +773,7 @@ ownership information. It never acquires a lock on the app's file.
 
 ## Requirements
 
-- Windows 10/11.
+- Windows 10 (version 1703 or later) or 11.
 - The official Windows ChatGPT/Codex desktop app, running. Its engine is official where it sits at
   `%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\codex.exe`, or anywhere else where the file carries a valid
   signature by OpenAI (OpenAI OpCo, LLC), as the engine in the app's own package does. Outside that

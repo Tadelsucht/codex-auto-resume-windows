@@ -12,15 +12,20 @@ every build step writes into a temporary folder, and the bootstraps run only the
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +39,9 @@ import rust_edition_audit  # noqa: E402
 import rust_legacy_bootstraps  # noqa: E402
 import rust_release  # noqa: E402
 
+# Where the archives and setup programs built here are: rust.yml's package job's, or the ones a release is about to publish
+# (tests/release_proofs.py names their folder).
+DIST = Path(os.environ.get("CAR_RELEASE_DIST") or rust_release.OUT)
 # Later than every tag, so every published bootstrap is one that could update to it.
 VERSION = "9.9.9"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -199,6 +207,58 @@ class CheckedArchiveTests(unittest.TestCase):
                 file.write_bytes(contents)
 
 
+class NamedStageTests(unittest.TestCase):
+    """--stage names a folder that may hold somebody's files: a run stages inside it and removes nothing it did not make."""
+
+    def test_what_a_named_stage_folder_held_is_there_after_a_failed_run_and_the_next_one(self):
+        with tempfile.TemporaryDirectory(prefix="car-rust-release-") as work:
+            work = Path(work)
+            theirs = work / "stage" / "payload" / "notes.txt"
+            theirs.parent.mkdir(parents=True)
+            theirs.write_text("mine", encoding="utf-8")
+            given = stand_ins(work / "in", "standard")
+            staged, real = [], rust_release.stage_edition
+
+            def stage_edition(stage, edition, release, **_ours):
+                staged.append(stage)
+                return real(stage, edition, release, bins=given["bins"], legacy=given["legacy"], window=given["window"],
+                            launcher=given["launcher"], host=given["host"])
+
+            run = ["--stage", str(work / "stage"), "--output", str(work / "out"), "--version", VERSION]
+            core = given["bins"] / "car_core.dll"
+            image = core.read_bytes()
+            with unittest.mock.patch.object(rust_release, "stage_edition", stage_edition), \
+                    contextlib.redirect_stdout(io.StringIO()) as said:
+                core.unlink()
+                with self.assertRaises((SystemExit, OSError)):
+                    rust_release.main(run)
+                self.assertEqual(theirs.read_text(encoding="utf-8"), "mine")
+                core.write_bytes(image)
+                self.assertEqual(rust_release.main(run), 0)
+            self.assertEqual(theirs.read_text(encoding="utf-8"), "mine")
+            self.assertEqual({stage.parent for stage in staged}, {work / "stage"})
+            self.assertEqual(len(set(staged)), 2)
+            self.assertIn(str(staged[1]), said.getvalue())
+
+
+class LowestWindowsTests(unittest.TestCase):
+    """What is said of the Windows it needs is what its programs need: icuuc.dll came with Windows 10 version 1703."""
+
+    def test_the_lowest_windows_named_is_the_first_with_every_dll_the_setup_program_loads(self):
+        import winget_manifests
+        late = (ROOT / "src/rust/crates/car-installer/build.rs").read_text(encoding="utf-8")
+        self.assertIn('"icuuc.dll"', late, "no longer loaded: the lowest Windows may be an earlier one")
+        self.assertIn("icuuc.dll", rust_release.SYSTEM_DLLS)
+        release = {"owner": "ExampleUser", "repo": "example", "setup": {}, "setup_asset": {}}
+        release = json.loads((ROOT / "scripts" / "release.json").read_text(encoding="utf-8")) | release
+        for edition in rust_release.EDITIONS:
+            with unittest.mock.patch.object(winget_manifests, "installer_url", lambda *_: "https://example.invalid/x.exe"):
+                made = winget_manifests.installer_manifest(release, edition, VERSION, "0" * 64)
+            self.assertEqual(made["MinimumOSVersion"], "10.0.15063.0")
+        for name in ("src/setup/python/README.txt", "README.md", "docs/GUIDE.md"):
+            self.assertIn("version 1703 or later", (ROOT / name).read_text(encoding="utf-8"), name)
+
+
 class LayoutTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -316,6 +376,14 @@ class LayoutTests(unittest.TestCase):
                     rust_release.stage_edition(Path(work) / "stage", edition, VERSION, bins=given["bins"],
                                                legacy=given["legacy"], window=given["window"], launcher=given["launcher"],
                                                host=given["host"])
+
+    def test_a_program_built_for_the_soak_stops_the_build(self):
+        """The soak's host hides its icon from the person, and its core writes numbers where a variable says."""
+        for name in ("host.exe", "car_core.dll"):
+            with self.subTest(name), tempfile.TemporaryDirectory(prefix="car-rust-release-") as work:
+                given = stand_ins(Path(work), "standard", {name: b"\0CAR_SOAK_KEEP_ICONS\0"})
+                with self.assertRaisesRegex(SystemExit, "the soak's build"):
+                    rust_release.stage_edition(Path(work) / "stage", "standard", VERSION, **given)
 
     def test_a_core_with_the_test_forward_that_is_not_the_stub_stops_the_build(self):
         """Review 9, note 8: the installer proofs' forward (CODEX_AUTO_RESUME_TEST_CORE) never reaches a release."""
@@ -439,6 +507,16 @@ class EntryRunTests(unittest.TestCase):
         self.assertTrue(found and all("refused by car-legacy" in line for line in found), found)
 
 
+_TREE = []
+
+
+def advanced_tree():
+    """The repository's advanced tree as the audit reads it, once for the module."""
+    if not _TREE:
+        _TREE.append(rust_edition_audit.inventory(ROOT))
+    return _TREE[0]
+
+
 class AuditTests(unittest.TestCase):
     """The edition audit over the Rust payload: nothing of the advanced edition in the standard archive, the
     allowances only where the Python audit makes the same one."""
@@ -448,12 +526,13 @@ class AuditTests(unittest.TestCase):
         cls.work = tempfile.TemporaryDirectory(prefix="car-rust-audit-")
         cls.folder = Path(cls.work.name)
         cls.standard, cls.advanced = clean_archives()
-        cls.tree = rust_edition_audit.audit.inventory(ROOT)
+        cls.tree = advanced_tree()
         cls.core = rust_edition_audit.core(ROOT)
         # The advanced window's literals the standard product does not declare (with a space, so no plain word): what
         # a leak would carry. Read from the sources, as the audit reads them.
         spaced = sorted(literal for literal in cls.tree.literals
                         if literal.isascii() and " " in literal.strip() and not rust_edition_audit.plain_word(literal))
+        spaced = spaced[::max(1, len(spaced) // 200)]      # enough of them: each is looked for in every locked crate
         ours = cls.core.rust_all(spaced)
         cls.leaks = [literal for literal in spaced if literal not in ours]
 
@@ -579,6 +658,63 @@ const AFTER: &str = "after the tests";
                                     "../assets/panel.css", "../locales/", ".json", "after the tests"})
         self.assertEqual(embedded, [Path("crate/src/../assets/panel.css"), Path("crate/src/../locales/*.json")])
 
+    def test_a_file_of_the_advanced_rust_under_another_name_is_found_in_either_line_ending(self):
+        source = (ROOT / "src/advanced/rust/crates/car-adv-window/src/main.rs").read_bytes().replace(b"\r\n", b"\n")
+        for data in (source, source.replace(b"\n", b"\r\n")):
+            def leak(stage, data=data):
+                (stage / "payload/app/src/codex_auto_resume/data/extra.txt").write_bytes(data)
+            standard = build(self.folder / "rust-file", "standard", after=leak)
+            found = rust_edition_audit.audit.check_digests(rust_edition_audit.audit.entries(standard), self.tree)
+            self.assertEqual(found, ["(b) payload/app/src/codex_auto_resume/data/extra.txt has the bytes of a file of the "
+                                     "advanced tree"])
+
+    def test_what_only_the_advanced_rust_declares_is_found_in_text_and_in_every_rust_program(self):
+        audit = rust_edition_audit.audit
+        before = audit.inventory(ROOT, without=tuple(tree for tree in rust_edition_audit.CSHARP_TREES
+                                                     if not (ROOT / tree).is_dir()))
+        names = sorted(name for name in self.tree.names - before.names if name.startswith("car_adv_"))
+        self.assertIn("car_adv_window", names)
+        found, _ = audit.check_names({"payload/app/docs/x.md": b"a word, car_adv_window::Advanced"}, self.tree)
+        self.assertEqual(found, ["(c) payload/app/docs/x.md spells car_adv_window"])
+        literal = next(each for each in self.leaks if each not in before.literals and len(each) > 30)
+        for form in ("utf-8", "utf-16-le"):
+            standard = build(self.folder / "rust-literal", "standard", extra={
+                name: b"\0" + literal.encode(form) + b"\0" for name in ("codex-auto-resume.exe", "window-standard.exe")})
+            found, _ = rust_edition_audit.check_executables(audit.entries(standard), self.tree, self.core)
+            for entry in (rust_edition_audit.CORE, rust_release.WINDOW):
+                self.assertIn("(d) %s holds the literal %r" % (entry, literal), found)
+
+    def test_the_audit_reads_the_rust_tree_when_the_csharp_windows_are_gone(self):
+        with tempfile.TemporaryDirectory(prefix="car-rust-audit-tree-", ignore_cleanup_errors=True) as work:
+            root = Path(work)
+            files = {"src/advanced/src/codex_auto_resume_advanced/__init__.py": "# ADVANCED-EDITION-CODE\n",
+                     "src/advanced/skills/codex-auto-resume-advanced/SKILL.md": "# ADVANCED-EDITION-CODE\n",
+                     "src/advanced/rust/deny.toml": "both = 1\n", "src/rust/deny.toml": "both = 1\n",
+                     "src/advanced/rust/crates/car-adv-x/src/lib.rs":
+                         'pub fn only_here() -> String { format!("a sentence of ours that counts {} times over", 1) }\n'
+                         'pub fn shared_word() {}\n#[cfg(test)]\nmod tests { fn only_tested() { "a sentence that no program ever holds"; } }\n',
+                     "src/advanced/rust/crates/car-adv-x/tests/t.rs": "fn only_in_tests() {}\n",
+                     "src/rust/crates/car-x/src/lib.rs": "pub fn shared_word() {}\n",
+                     "src/codex_auto_resume/a.py": "x = 1\n", "src/auto_resume.py": "x = 1\n", "scripts/a.py": "x = 1\n",
+                     "src/setup/python/README.txt": "x\n"}
+            for name, text in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
+            for command in (("init", "-q"), ("add", "-A")):
+                subprocess.run(["git", *command], cwd=root, check=True, capture_output=True, creationflags=NO_WINDOW)
+            tree = rust_edition_audit.inventory(root)
+            self.assertLessEqual({"only_here", "car_adv_x"}, tree.names)
+            self.assertFalse({"shared_word", "only_tested", "only_in_tests"} & tree.names)
+            self.assertIn("a sentence of ours that counts ", tree.literals)
+            self.assertNotIn("a sentence that no program ever holds", tree.literals)
+            digest = hashlib.sha256(b"both = 1\n").hexdigest()
+            self.assertNotIn(digest, tree.digests, "a file both workspaces have is no sign of either")
+            # A tree that must be there is still asked for loudly.
+            shutil.rmtree(root / "src/advanced/skills")
+            subprocess.run(["git", "add", "-A"], cwd=root, check=True, capture_output=True, creationflags=NO_WINDOW)
+            with self.assertRaisesRegex(SystemExit, "git lists nothing under src/advanced/skills"):
+                rust_edition_audit.inventory(root)
+
     def test_the_sentinel_anywhere_in_the_standard_archive_is_found(self):
         def leak(stage):
             target = stage / "payload" / "app" / "src" / "codex_auto_resume" / "data" / "extra.json"
@@ -634,7 +770,7 @@ class AdvancedOnlyTests(unittest.TestCase):
         cls.work = tempfile.TemporaryDirectory(prefix="car-rust-advonly-")
         cls.folder = Path(cls.work.name)
         cls.standard, cls.advanced = clean_archives()
-        cls.tree = rust_edition_audit.audit.inventory(ROOT)
+        cls.tree = advanced_tree()
 
     @classmethod
     def tearDownClass(cls):
@@ -827,7 +963,7 @@ class SearchedFirstTests(unittest.TestCase):
     def test_both_setup_programs_built_here(self):
         import make_setup
         for edition in rust_release.EDITIONS:
-            path = rust_release.OUT / make_setup.setup_name(edition, rust_release.version())
+            path = DIST / make_setup.setup_name(edition, rust_release.version())
             with self.subTest(edition):
                 if not path.is_file():
                     self.skipTest("not built here: " + path.name)
@@ -883,7 +1019,7 @@ class LinkedWindowTests(unittest.TestCase):
         version = rust_release.version()
         for edition in ("standard", "advanced"):
             with self.subTest(edition=edition):
-                path = rust_release.OUT / make_setup.setup_name(edition, version)
+                path = DIST / make_setup.setup_name(edition, version)
                 if not path.is_file():
                     self.skipTest("not built here: " + path.name)
                 data = path.read_bytes()
@@ -914,10 +1050,9 @@ class LinkedWindowTests(unittest.TestCase):
                 self.assertEqual(make_setup.carried(data + b"PK\x03\x04decoy"), archive.read_bytes())
                 with zipfile.ZipFile(archive) as bundle:
                     self.assertEqual(rust_legacy_bootstraps.check_windows(archive), [])
-                    self.assertEqual(bundle.read(rust_release.WINDOW),
-                                     (rust_release.built(edition) / rust_release.WINDOW_EXES[edition]).read_bytes())
-                    self.assertEqual(bundle.read(rust_release.HOST),
-                                     (rust_release.built("standard") / rust_release.HOST_EXE).read_bytes())
+                    # Every program packed is the one built here, which is what the other proofs start.
+                    for entry, program in built_programs(edition).items():
+                        self.assertEqual(bundle.read(entry), program.read_bytes(), entry)
 
 
 class NativeCarrierLoaderTests(unittest.TestCase):
@@ -929,7 +1064,7 @@ class NativeCarrierLoaderTests(unittest.TestCase):
         from test_setup import PLANTED, same, system32
 
         for edition in rust_release.EDITIONS:
-            source = rust_release.OUT / make_setup.setup_name(edition, rust_release.version())
+            source = DIST / make_setup.setup_name(edition, rust_release.version())
             with self.subTest(edition=edition), tempfile.TemporaryDirectory() as folder:
                 if not source.is_file():
                     self.skipTest("not built here: " + source.name)
