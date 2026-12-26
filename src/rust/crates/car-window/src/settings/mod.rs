@@ -483,6 +483,12 @@ impl Page for Settings {
             if let Some(id) = v.nodes.id(STAY) {
                 self.toggle_stay(id)
             }
+        } else if let Message::Access(
+            k @ (GLOBAL | LOCAL),
+            a @ (Act::Write(_) | Act::ShowText(..) | Act::SelectText(_)),
+        ) = m
+        {
+            self.text_access(k, a, v, out)
         } else if let Message::Virtual(k, a, part) = m {
             if let Some(id) = v.nodes.id(k)
                 && v.nodes.stops.contains(&id)
