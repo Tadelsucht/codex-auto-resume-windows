@@ -29,7 +29,20 @@ impl Engine {
         let Some(parent) = self.store.chain_parent(thread, turn, owner)? else {
             return Ok(true);
         };
-        Ok(progress.is_some() && crate::rec::state_of(&parent) != Some(RecordState::TurnStarted))
+        // A turn the watch has not tied to its record yet has not been observed either. The next watch does, or says
+        // that it cannot: nothing is waited for then.
+        let untied = ["duplicate_marker", "ambiguous_receipt"];
+        let unobserved = match crate::rec::state_of(&parent) {
+            Some(RecordState::TurnStarted) => true,
+            Some(
+                RecordState::Submitting
+                | RecordState::Queued
+                | RecordState::SubmissionUnknown
+                | RecordState::WithdrawnUnconfirmed,
+            ) => !text_of(&parent, "last_error").is_some_and(|why| untied.contains(&why)),
+            _ => false,
+        };
+        Ok(progress.is_some() && !unobserved)
     }
 
     // ----------------------------------------------------------- the outcome
