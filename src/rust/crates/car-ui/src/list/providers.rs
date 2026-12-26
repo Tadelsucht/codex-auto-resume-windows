@@ -264,6 +264,7 @@ impl Providers {
                             && let Some(on) = row.switch
                         {
                             said.role = Role::Switch;
+                    said.place = Some((i, list.rows.len()));
                             said.name = col.title.as_str().into();
                             said.help = row.first().into();
                             said.checked = Some(if on { Checked::On } else { Checked::Off });
@@ -529,6 +530,7 @@ impl List {
             }
             Some(Part::Row(k)) => (k, None),
             Some(Part::Cell(k, c)) => (k, Some(*c)),
+            said.place = Some((i, c.items().len()));
             None => {
                 let b = &mut self.bars.get_mut()[0];
                 let e = b.extents();

@@ -182,6 +182,8 @@ pub struct Said<'a> {
     /// Retain the current value for queries without announcing each clock tick.
     pub quiet_value: bool,
     pub text: Option<Rc<document::Document>>,
+    /// Which it is of how many, from 0, where those beside it that nobody sees are not told of.
+    pub place: Option<(usize, usize)>,
 }
 
 /// It does something when it is pressed.
@@ -256,6 +258,7 @@ impl<'a> Said<'a> {
             live: self.live,
             quiet_value: self.quiet_value,
             text: self.text,
+            place: self.place,
         }
     }
 }

@@ -236,6 +236,23 @@ fn a_second_process_finds_the_tree_in_both_kinds_of_window() {
 }
 
 #[test]
+fn a_row_of_a_long_list_is_counted_among_all_of_them() {
+    let _alone = alone();
+    let mut reader = Reader::start(CLIENT);
+    let stage = Stage::new(Kind::Plain);
+    // The tabs stand in for rows, of which the last two of ten thousand show.
+    let mut page = stage.page.borrow_mut();
+    let tabs = page.nodes.iter_mut();
+    for (i, each) in tabs.filter(|n| n.said.role == Role::Tab).enumerate() {
+        each.said.place = Some((9998 + i, 10_000));
+    }
+    drop(page);
+    let found = reader.tree(&stage.window);
+    assert!(found.contains("tab \"Overview\" 9999/10000 "), "{found}");
+    assert!(found.contains("tab \"History\" 10000/10000 "), "{found}");
+}
+
+#[test]
 fn an_element_stands_where_it_is_drawn() {
     let _alone = alone();
     let mut reader = Reader::start(CLIENT);

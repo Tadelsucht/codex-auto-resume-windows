@@ -188,6 +188,9 @@ fn numbered(model: &Model, place: usize) -> Option<(i32, i32)> {
     if !matches!(role, Role::Tab | Role::Radio | Role::Row | Role::MenuItem) {
         return None;
     }
+    if let Some((at, count)) = each.node.said.place {
+        return Some((i32::try_from(at + 1).ok()?, i32::try_from(count).ok()?));
+    }
     let beside = model.kept[each.parent?]
         .children
         .iter()
