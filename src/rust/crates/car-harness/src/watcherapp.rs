@@ -587,6 +587,8 @@ fn step(call: &str, held: &mut Held, request: &Map) -> Value {
             match Store::open_with(Path::new(&state_dir), options) {
                 Ok(store) => {
                     let store = Rc::new(store);
+                    // The watcher holds its home's lock from its start, and its engine asks for it (v0.6.29).
+                    let _ = World::enter_home_lock(&mut held.app);
                     match World::engine(&mut held.app, &store) {
                         Ok(_engine) => {
                             answer.insert("built".into(), Value::Bool(true));
