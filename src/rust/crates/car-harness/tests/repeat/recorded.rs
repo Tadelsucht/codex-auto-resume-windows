@@ -169,7 +169,7 @@ fn ours(stack: &Backtrace) -> String {
         let Some((number, name)) = line.trim_start().split_once(": ") else {
             continue;
         };
-        let planted = name.contains("::planted_leak");
+        let planted = name.contains("meter::planted_leak");
         if number.parse::<u32>().is_err()
             || name.contains("__rust_")
             || name.contains("meter::") && !planted
