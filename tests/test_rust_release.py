@@ -39,6 +39,9 @@ import rust_edition_audit  # noqa: E402
 import rust_legacy_bootstraps  # noqa: E402
 import rust_release  # noqa: E402
 
+# Where the archives and setup programs built here are: rust.yml's package job's, or the ones a release is about to publish
+# (tests/release_proofs.py names their folder).
+DIST = Path(os.environ.get("CAR_RELEASE_DIST") or rust_release.OUT)
 # Later than every tag, so every published bootstrap is one that could update to it.
 VERSION = "9.9.9"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -952,7 +955,7 @@ class SearchedFirstTests(unittest.TestCase):
     def test_both_setup_programs_built_here(self):
         import make_setup
         for edition in rust_release.EDITIONS:
-            path = rust_release.OUT / make_setup.setup_name(edition, rust_release.version())
+            path = DIST / make_setup.setup_name(edition, rust_release.version())
             with self.subTest(edition):
                 if not path.is_file():
                     self.skipTest("not built here: " + path.name)
@@ -1008,7 +1011,7 @@ class LinkedWindowTests(unittest.TestCase):
         version = rust_release.version()
         for edition in ("standard", "advanced"):
             with self.subTest(edition=edition):
-                path = rust_release.OUT / make_setup.setup_name(edition, version)
+                path = DIST / make_setup.setup_name(edition, version)
                 if not path.is_file():
                     self.skipTest("not built here: " + path.name)
                 data = path.read_bytes()
@@ -1039,10 +1042,9 @@ class LinkedWindowTests(unittest.TestCase):
                 self.assertEqual(make_setup.carried(data + b"PK\x03\x04decoy"), archive.read_bytes())
                 with zipfile.ZipFile(archive) as bundle:
                     self.assertEqual(rust_legacy_bootstraps.check_windows(archive), [])
-                    self.assertEqual(bundle.read(rust_release.WINDOW),
-                                     (rust_release.built(edition) / rust_release.WINDOW_EXES[edition]).read_bytes())
-                    self.assertEqual(bundle.read(rust_release.HOST),
-                                     (rust_release.built("standard") / rust_release.HOST_EXE).read_bytes())
+                    # Every program packed is the one built here, which is what the other proofs start.
+                    for entry, program in built_programs(edition).items():
+                        self.assertEqual(bundle.read(entry), program.read_bytes(), entry)
 
 
 class NativeCarrierLoaderTests(unittest.TestCase):
@@ -1054,7 +1056,7 @@ class NativeCarrierLoaderTests(unittest.TestCase):
         from test_setup import PLANTED, same, system32
 
         for edition in rust_release.EDITIONS:
-            source = rust_release.OUT / make_setup.setup_name(edition, rust_release.version())
+            source = DIST / make_setup.setup_name(edition, rust_release.version())
             with self.subTest(edition=edition), tempfile.TemporaryDirectory() as folder:
                 if not source.is_file():
                     self.skipTest("not built here: " + source.name)

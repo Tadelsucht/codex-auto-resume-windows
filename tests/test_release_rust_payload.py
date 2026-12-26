@@ -288,6 +288,39 @@ class GuiExecutablesTests(unittest.TestCase):
         self.assertIn("differs", output)
 
 
+class ThePublishedFilesAreProvenTests(unittest.TestCase):
+    """The loader's and the installer's proofs run on the files the publish job takes, not only on the package job's."""
+
+    def test_the_proofs_read_the_folder_the_publish_job_takes_before_it_is_kept(self):
+        build = _jobs()["build"]
+        step = _step(build, "Prove the loader and the installer on the files to publish")
+        self.assertIn("run: python tests/release_proofs.py --dist build/dist\n", step)
+        self.assertNotIn("if:", step)
+        order = [build.index(name) for name in ("- name: Build the advanced edition's release archive", "--example probe",
+                                                "- name: Prove the loader and the installer", "- name: Keep the archives")]
+        self.assertEqual(order, sorted(order))
+
+    def test_they_are_the_package_jobs_proofs_that_read_built_files(self):
+        import release_proofs
+        package = (ROOT / ".github" / "workflows" / "rust.yml").read_text(encoding="utf-8")
+        there = re.search(r"run: python -m unittest (test_rust_release .*)", package).group(1).split()
+        self.assertEqual({name.split(".")[0] for name in release_proofs.PROOFS}, set(there))
+
+    def test_a_proof_that_fails_or_is_skipped_stops_the_release(self):
+        import contextlib
+        import io
+        import types
+        import unittest.mock
+        import release_proofs
+        for proof, ended in ((lambda case: case.assertTrue(os.environ["CAR_RELEASE_DIST"].endswith("dist")), 0),
+                             (lambda case: case.fail(), 1), (lambda case: case.skipTest("not built here"), 1)):
+            module = types.ModuleType("release_proof_stand_in")
+            module.Proof = type("Proof", (unittest.TestCase,), {"test": proof})
+            with unittest.mock.patch.dict(sys.modules, {module.__name__: module}), unittest.mock.patch.dict(os.environ), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(release_proofs.main(["--dist", "dist"], proofs=(module.__name__,)), ended)
+
+
 class ThePrivateRunBuildsAndChecksOnlyTests(unittest.TestCase):
     """Maintainer, 2026-11-28: no suite in the private repository's release run; the suite first in the public one's."""
 

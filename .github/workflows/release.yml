@@ -478,6 +478,19 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: python scripts/build/legacy_bootstraps.py --rust --dist build/dist --version "$env:VERSION" --ref v0.6.26
 
+      # rust.yml's package job proves the loader and the installer on files of its own build, and a runner with another linker
+      # makes other bytes. These are the four files the publish job takes, and the programs packed in them: what a setup
+      # program loads before its first line, and an installation, its update, repair and removal on scratch homes. A proof
+      # that is skipped fails the step (tests/release_proofs.py). `probe` is the proofs' own reader, never packed; it is
+      # built last, beside the programs that are.
+      - name: Build the proofs' reader of the watcher's names
+        shell: bash
+        working-directory: src/rust
+        run: . tools/rustflags.sh release && cargo build --release --locked -p car-platform --example probe
+
+      - name: Prove the loader and the installer on the files to publish
+        run: python tests/release_proofs.py --dist build/dist
+
       # Nothing is signed, so a security program's heuristic is the likeliest thing to stop an installation (issue #80).
       # Every file the publish job takes - both archives, as files and unpacked, and both setup programs - is scanned with
       # this runner's Windows Defender. A detection fails the job with the file's name, and so does a scanner that is
