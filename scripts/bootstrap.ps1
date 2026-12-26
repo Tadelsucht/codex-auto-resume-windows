@@ -2485,7 +2485,7 @@ function Stop-WatcherBeforeConversion {
             if ($first) { continue }
         }
         $left = $WaitSeconds * 1000 - $clock.ElapsedMilliseconds
-        if ($left -le 0) { return $stopped }
+        if ($left -le 0) { return $false }
         Start-Sleep -Milliseconds ([Math]::Min(500L, $left))
     }
 }

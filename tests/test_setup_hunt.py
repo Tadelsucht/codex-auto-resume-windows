@@ -117,9 +117,9 @@ def stop():
         return "stop requested; watcher exited"
     return "no running watcher found"
 if words[0] == "watcher-running":
-    sys.exit(2 if answers == "cannot say" else 0 if runs.exists() else 1)
+    sys.exit(2 if answers.startswith("cannot say") else 0 if runs.exists() else 1)
 if words[0] == "stop":
-    print("stop requested; watcher still finishing" if answers == "keeps running" else stop())
+    print("stop requested; watcher still finishing" if answers.endswith("keeps running") else stop())
 if words[0] == "downgrade-state":
     if answers == "keeps running":
         print("downgrade: watcher-running")
@@ -163,7 +163,7 @@ $whole = (Get-Command Stop-WatcherBeforeConversion).ScriptBlock
 function Stop-WatcherBeforeConversion { param([string]$Home_) & $whole -Home_ $Home_ -WaitSeconds 1 }
 """ + converting + "        }\nWrite-Output \"converted: $converted\"\n", CAR_PYTHON=sys.executable, CAR_ENGINE=str(engine),
                             CAR_ANSWERS=answers)
-        if answers == "keeps running":
+        if answers.endswith("keeps running"):
             return got
         self.assertIn("converted: converted 1 0 0 0 0", got)
         self.assertFalse((self.home / "runs").exists())
@@ -189,9 +189,13 @@ function Stop-WatcherBeforeConversion { param([string]$Home_) & $whole -Home_ $H
 
     def test_a_watcher_that_does_not_stop_converts_nothing(self):
         """Asked, watched for its minute (a second here) and left running: the pick is refused as before."""
-        got = self.picked("keeps running", "installer")
-        self.assertIn("converted: watcher-running", got)
-        self.assertEqual(list(self.config.glob("state.v*")), [])
+        for answers in ("keeps running", "cannot say, keeps running"):
+            with self.subTest(answers):
+                for old in self.home.glob("config/state*"):
+                    old.unlink()
+                got = self.picked(answers, "installer")
+                self.assertIn("converted: watcher-running", got)
+                self.assertEqual(list(self.config.glob("state.v*")), [])
 
     def test_a_pause_after_a_stopped_watchers_conversion_is_kept(self):
         for after in ("installer", "restart"):
