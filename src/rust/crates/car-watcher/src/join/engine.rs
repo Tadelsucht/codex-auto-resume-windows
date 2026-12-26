@@ -122,11 +122,20 @@ impl TickEngine for Driven {
 
 /// `oncewords.OnceWords.of(paths)`: car-control's file of words for this time, as the engine asks it.
 pub struct Words {
-    pub file: String,
-    pub host: Arc<dyn car_control::host::Host>,
+    file: String,
+    host: Arc<dyn car_control::host::Host>,
+    /// When the tickets a watcher left behind were last looked for: the folder is read once a day, not at every look.
+    swept: std::cell::Cell<Option<std::time::Instant>>,
 }
 
 impl Words {
+    pub fn of(file: String, host: Arc<dyn car_control::host::Host>) -> Words {
+        Words {
+            file,
+            host,
+            swept: Default::default(),
+        }
+    }
     fn held(&self) -> car_control::oncewords::OnceWords<'_> {
         car_control::oncewords::OnceWords::of(&self.file, &*self.host)
     }
@@ -165,6 +174,11 @@ impl car_engine::OnceWords for Words {
         done.then_some(()).ok_or("OSError")
     }
     fn prune(&self, keep: &mut dyn FnMut(&str) -> Py<bool>) -> Py<()> {
+        const DAY: std::time::Duration = std::time::Duration::from_secs(86400);
+        if self.swept.get().is_none_or(|at| at.elapsed() > DAY) {
+            self.swept.set(Some(std::time::Instant::now()));
+            self.held().sweep_tickets();
+        }
         // `keep` raising ends the prune with its exception; the entries it already answered for stay as they were
         // only where the file is not written (car-control's prune takes an infallible `keep`: after the first
         // exception every entry is kept, and the exception is raised once the prune is done).

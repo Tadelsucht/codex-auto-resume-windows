@@ -359,7 +359,7 @@ impl<'a> OnceWords<'a> {
     }
 
     /// Tickets of sends whose watcher ended before it knew what came of them: nobody holds their words any more.
-    fn sweep_tickets(&self) {
+    pub fn sweep_tickets(&self) {
         const OVER: std::time::Duration = std::time::Duration::from_secs(86400);
         let listed = self
             .path

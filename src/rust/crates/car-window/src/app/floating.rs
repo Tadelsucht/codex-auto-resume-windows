@@ -212,7 +212,7 @@ impl Floating {
     pub fn update(
         &mut self,
         owner: &Window,
-        surface: &Surface<'_>,
+        (skin, setter): (&Skin, &Typesetter),
         drawing: &Drawing,
         clock: &Clock,
         tree: &Tree,
@@ -249,12 +249,12 @@ impl Floating {
             pane.layer.draw(|painter| {
                 draw(&Paint {
                     painter,
-                    skin: &surface.skin,
-                    setter: &surface.setter,
+                    skin,
+                    setter,
                     clock,
                     flow: room.flow,
                     text: TextSize::default(),
-                    ground: surface.skin.colour(Token::Canvas),
+                    ground: skin.colour(Token::Canvas),
                 })
             })?;
             pane.rise = frame.1;
@@ -276,7 +276,7 @@ impl Floating {
         if let Some((id, c)) = held {
             let mut c = c.borrow_mut();
             if c.owner.is_none() && c.is_open() {
-                let m = crate::page::measure(&surface.setter, room);
+                let m = crate::page::measure(setter, room);
                 let role = car_ui::theme::Role::Body;
                 let line = m.measure.font_height(role.style(m.text));
                 let widest = c
@@ -322,7 +322,8 @@ impl Floating {
         self.tips.captions(
             tips::On {
                 owner,
-                surface,
+                skin,
+                setter,
                 drawing,
                 clock,
                 room,

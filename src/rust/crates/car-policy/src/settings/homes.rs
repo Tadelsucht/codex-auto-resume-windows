@@ -17,6 +17,12 @@ pub const FIELD: &str = words::FIELD;
 /// The file beside the settings that says their list of homes was lost with a file nobody could read (Restore defaults):
 /// a home that is not in it was not taken out by a person. It goes when a person saves a list.
 pub const LOST: &str = "homes-lost.txt";
+
+/// Whether that is said in the settings' `folder`: by a file of its own, never by a link in its place.
+pub fn lost(folder: &std::path::Path) -> bool {
+    std::fs::symlink_metadata(folder.join(LOST)).is_ok_and(|found| found.is_file())
+}
+
 pub const MAX_EXTRA: usize = 3;
 pub const ALIAS_MAX: usize = 32;
 pub const PATH_MAX: usize = 260;

@@ -12,7 +12,7 @@ use car_machine::domain::ids::codex_app_family;
 use car_platform::appxstatus::package_status_ok;
 use car_platform::kernel::{PackageRecord, package_records};
 use car_platform::realengine;
-use car_platform::spawn::{Spawn, Starter, Stream, SystemStarter};
+use car_platform::spawn::{Spawn, Stream};
 
 /// How long `codex plugin --help` may take: it reads nothing and asks nothing of the network.
 const HELP_LIMIT: Duration = Duration::from_secs(60);
@@ -82,9 +82,9 @@ pub fn takes_plugins(engine: &str) -> bool {
         Spawn::new(argv)
             .with_env(env)
             .with_streams(Stream::Null, Stream::Null, Stream::Null);
-    let system = car_codex::system::Platform::new();
-    car_codex::pairing::hold_engine(&system, engine, cfg!(test))
-        .is_ok_and(|_held| matches!(SystemStarter.run(&spawn, HELP_LIMIT), Ok(0)))
+    car_codex::pairing::start_engine_here(&spawn, cfg!(test))
+        .and_then(|child| child.ended_within(HELP_LIMIT))
+        .is_ok_and(|code| code == 0)
 }
 
 #[cfg(test)]

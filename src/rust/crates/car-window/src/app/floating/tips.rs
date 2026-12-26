@@ -7,9 +7,10 @@ use std::time::Duration;
 
 /// What a card is made on and drawn with.
 #[derive(Clone, Copy)]
-pub(super) struct On<'a, 's> {
+pub(super) struct On<'a> {
     pub owner: &'a Window,
-    pub surface: &'a Surface<'s>,
+    pub skin: &'a Skin,
+    pub setter: &'a Typesetter,
     pub drawing: &'a Drawing,
     pub clock: &'a Clock,
     pub room: Room,
@@ -32,7 +33,7 @@ impl Tips {
     }
     /// ChromeHost.Hovered and ShowTip, for the window and every dialog: each caption button says when its name is due, and
     /// that it is no longer.
-    pub fn captions(&mut self, on: On<'_, '_>, tree: &Tree) -> Drawn<()> {
+    pub fn captions(&mut self, on: On<'_>, tree: &Tree) -> Drawn<()> {
         // Windows 11 shows its snap layouts over the maximise button instead (Chrome.SnapLayouts).
         let due = due(tree, ui::edge::windows_11());
         if self.caption.as_ref().map(|c| c.0) != due.as_ref().map(|d| d.0)
@@ -56,7 +57,7 @@ impl Tips {
         Ok(())
     }
     /// The page's own: each as far in, or out, as its fade is. One whose owner is gone goes with it.
-    fn page(&mut self, on: On<'_, '_>, nodes: &crate::page::Nodes) -> Drawn<()> {
+    fn page(&mut self, on: On<'_>, nodes: &crate::page::Nodes) -> Drawn<()> {
         let caption = self.caption.as_ref().map(|c| c.0);
         self.cards
             .retain(|card| caption == Some(card.of) || nodes.tips.contains_key(&card.of));
@@ -65,7 +66,7 @@ impl Tips {
         }
         Ok(())
     }
-    fn lay(&mut self, on: On<'_, '_>, of: NodeId, tip: &Tip) -> Drawn<()> {
+    fn lay(&mut self, on: On<'_>, of: NodeId, tip: &Tip) -> Drawn<()> {
         let alpha = tip.alpha(on.clock);
         let known = self.cards.iter().position(|card| card.of == of);
         if !tip.is_open() && (alpha == 0 || known.is_none()) {
@@ -87,7 +88,7 @@ impl Tips {
             return Ok(());
         };
         let scale = on.room.scale;
-        let measure = crate::page::measure(&on.surface.setter, on.room);
+        let measure = crate::page::measure(on.setter, on.room);
         let at = tip.place(&measure, work, (pointer.x, pointer.y), on.room.flow);
         // Drawn once: the picture is the same at every step of its fade.
         let mut pane = Pane::made(on.owner, on.drawing, at, scale, Edges::default(), true)?;
@@ -95,12 +96,12 @@ impl Tips {
             tip.paint(
                 &Paint {
                     painter,
-                    skin: &on.surface.skin,
-                    setter: &on.surface.setter,
+                    skin: on.skin,
+                    setter: on.setter,
                     clock: on.clock,
                     flow: on.room.flow,
                     text: TextSize::default(),
-                    ground: on.surface.skin.colour(Token::Canvas),
+                    ground: on.skin.colour(Token::Canvas),
                 },
                 Rect::new(0., 0., at.w as f32 / scale, at.h as f32 / scale),
             )
@@ -143,7 +144,8 @@ impl Floating {
         shell.nodes.tips_turn(clock);
         let on = On {
             owner,
-            surface,
+            skin: &surface.skin,
+            setter: &surface.setter,
             drawing,
             clock,
             room: surface.room,
@@ -286,7 +288,8 @@ mod tests {
         let clock = Clock::new(Motion::All);
         let on = On {
             owner: &owner,
-            surface: &surface,
+            skin: &surface.skin,
+            setter: &surface.setter,
             drawing: &drawing,
             clock: &clock,
             room: surface.room,

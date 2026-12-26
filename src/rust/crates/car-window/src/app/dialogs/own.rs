@@ -44,6 +44,8 @@ pub(super) struct Own {
     floats: Box<crate::app::floating::Floating>,
     pub(super) mail: Rc<RefCell<Mail>>,
     canvas: Box<Canvas>,
+    /// Its own, on its own screen's scale: the window goes on measuring at another between two of its turns.
+    pub(super) setter: Box<Typesetter>,
     down: Option<NodeId>,
     hover: Option<NodeId>,
     reader: Rc<access::Access>,
@@ -74,7 +76,8 @@ impl Own {
             work,
             ..
         } = desk;
-        let setter = &surface.setter;
+        let own = Box::new(surface.setter.for_edit());
+        let setter = &*own;
         let mut d = make(
             setter,
             measure(setter, surface.room),
@@ -158,6 +161,7 @@ impl Own {
             floats,
             mail,
             canvas: Box::new(canvas),
+            setter: own,
             down: None,
         })
     }
@@ -209,6 +213,7 @@ impl Own {
             floats,
             mail,
             canvas,
+            setter,
             down,
             hover,
             reader,
@@ -396,7 +401,7 @@ impl Own {
                             match event {
                                 Event::Scaled(dpi) => {
                                     room.scale = dialog_scale(dpi, *text);
-                                    surface.setter.forget();
+                                    setter.forget();
                                     surface.skin.forget();
                                 }
                                 Event::Resized { size: (w, h), .. } if w > 0 && h > 0 => {
@@ -406,8 +411,8 @@ impl Own {
                                 _ => return Ok(d.caption()),
                             }
                             let title = d.name().to_owned();
-                            let m = measure(&surface.setter, room);
-                            d.arrange(&surface.setter, m, room, &title)?;
+                            let m = measure(setter, room);
+                            d.arrange(setter, m, room, &title)?;
                             canvas.resize(room.width as u32, room.height as u32, room.scale);
                             Ok(d.caption())
                         })
@@ -434,11 +439,14 @@ impl Own {
             floats.hide();
             return Ok(None);
         }
-        follow(session, surface, canvas, work)?;
+        follow(session, setter, canvas, work)?;
         session
             .with_window(|w| {
                 session
-                    .with_dialog(|d| floats.update(w, surface, drawing, clock, &d.tree, d.room))
+                    .with_dialog(|d| {
+                        let on = (&surface.skin, &**setter);
+                        floats.update(w, on, drawing, clock, &d.tree, d.room)
+                    })
                     .transpose()
             })
             .transpose()?;
@@ -454,7 +462,7 @@ impl Own {
                         &Paint {
                             painter: p,
                             skin: &surface.skin,
-                            setter: &surface.setter,
+                            setter,
                             clock,
                             flow: d.room.flow,
                             text: TextSize::default(),
@@ -490,12 +498,7 @@ impl Own {
 
 /// What it shows changed: it is laid out again, and where its height goes with that (`Dialog::follow`) the window is made as
 /// tall. A refusal may wrap to another line, and what is chosen, typed and scrolled in it stays.
-fn follow(
-    session: &Session,
-    surface: &Surface<'_>,
-    canvas: &mut Canvas,
-    work: Pixels,
-) -> Drawn<()> {
+fn follow(session: &Session, setter: &Typesetter, canvas: &mut Canvas, work: Pixels) -> Drawn<()> {
     let Some(area) = session.with_window(|w| w.place()) else {
         return Ok(());
     };
@@ -507,7 +510,7 @@ fn follow(
             // The screen it is on now: a person may have moved it since the window opened.
             let work = Screens::now().of(area).map_or(work, |m| m.work);
             let before = d.room;
-            d.follow(&surface.setter, measure(&surface.setter, before), work)?;
+            d.follow(setter, measure(setter, before), work)?;
             Ok((d.room != before).then(|| (d.room, d.caption(), d.manner.height, work)))
         })
         .transpose()?

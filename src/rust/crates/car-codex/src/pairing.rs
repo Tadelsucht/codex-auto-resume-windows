@@ -16,11 +16,11 @@ use crate::refold::{self, points};
 use crate::system::{PolicyOs, System, object};
 
 mod desktop;
-mod held;
+pub(crate) mod held;
 mod reported;
 pub(crate) use desktop::paths_for_home;
 pub use desktop::{bind_desktop, desktop_pair};
-pub use held::{hold_engine, start_engine, start_engine_here};
+pub use held::{start_engine, start_engine_here};
 pub use reported::{agent_host_version, reported_apps};
 
 /// The two program files the inventory lists: the Codex app's (ChatGPT.exe) and every Codex engine's (codex.exe).

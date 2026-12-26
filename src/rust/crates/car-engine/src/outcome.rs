@@ -4,7 +4,7 @@
 //! wait rather than a failure.
 
 use crate::RecordState;
-use car_machine::domain::states::{BOOT_MARGIN, ended_by_boot};
+use car_machine::domain::states::{BOOT_MARGIN, ended_by_boot, still_followed};
 use car_machine::json::Value;
 use car_machine::pyval::{self, Py};
 use car_policy::classify::failures::USAGE_LIMIT;
@@ -31,15 +31,25 @@ impl Engine {
         };
         // A turn the watch has not tied to its record yet has not been observed either. The next watch does, or says
         // that it cannot: nothing is waited for then.
+        // Nor of one it has let go of: an unknown send is looked for a day, and what turns up later is the failure's own.
         let untied = ["duplicate_marker", "ambiguous_receipt"];
-        let unobserved = match crate::rec::state_of(&parent) {
+        let followed = || {
+            let row = Value::Object(parent.clone());
+            let window = Value::Float(self.options.unknown_reconcile_window_seconds);
+            still_followed(&row, &Value::Float(self.now()), &window).unwrap_or(true)
+        };
+        let state = crate::rec::state_of(&parent);
+        let unobserved = match state {
             Some(RecordState::TurnStarted) => true,
             Some(
                 RecordState::Submitting
                 | RecordState::Queued
                 | RecordState::SubmissionUnknown
                 | RecordState::WithdrawnUnconfirmed,
-            ) => !text_of(&parent, "last_error").is_some_and(|why| untied.contains(&why)),
+            ) => {
+                !text_of(&parent, "last_error").is_some_and(|why| untied.contains(&why))
+                    && (state != Some(RecordState::SubmissionUnknown) || followed())
+            }
             _ => false,
         };
         Ok(progress.is_some() && !unobserved)

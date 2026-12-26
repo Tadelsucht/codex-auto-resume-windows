@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use car_policy::settings::SettingsError;
+use car_policy::settings::homes::{LOST, lost};
 use car_policy::settings::os::Os;
 
 use crate::host::Host;
@@ -87,19 +88,73 @@ fn refused() -> SettingsError {
     SettingsError::Refused("the settings file could not be set aside; nothing was written".into())
 }
 
-/// Said before the list of Codex homes goes with a settings file that cannot be read: the watcher then takes no home for
-/// one a person removed, whenever it looks and whatever ends in between.
-pub(crate) fn homes_lost(path: &Path) -> Result<(), SettingsError> {
-    let said = path.with_file_name(car_policy::settings::homes::LOST);
-    if is_link(&said) {
-        return Err(refused());
+/// The word that the list of Codex homes is lost, taken back where the restore it was said for does not come about.
+pub(crate) struct HomesLost(Option<PathBuf>);
+
+impl HomesLost {
+    /// Said before the list goes with a settings file that cannot be read: the watcher then takes no home for one a
+    /// person removed, whenever it looks and whatever ends in between. One said before stands whatever comes of this.
+    pub(crate) fn say(path: &Path) -> Result<HomesLost, SettingsError> {
+        let said = path.with_file_name(LOST);
+        match std::fs::File::create_new(&said) {
+            Ok(_) => Ok(HomesLost(Some(said))),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::AlreadyExists
+                    && path.parent().is_some_and(lost) =>
+            {
+                Ok(HomesLost(None))
+            }
+            Err(_) => Err(refused()),
+        }
     }
-    std::fs::write(said, "lost\n").map_err(|_| refused())
+
+    pub(crate) fn stands(mut self) {
+        self.0 = None;
+    }
 }
 
-/// A person saved a list of homes: what it lacks is out of Settings again.
-pub(crate) fn homes_listed(path: &Path) {
-    let _ = std::fs::remove_file(path.with_file_name(car_policy::settings::homes::LOST));
+impl Drop for HomesLost {
+    fn drop(&mut self) {
+        if let Some(said) = self.0.take() {
+            let _ = std::fs::remove_file(said);
+        }
+    }
+}
+
+/// That word on its way out with a list a person saves. Held from before the save, so that it can go after it: were it to
+/// stay, the homes the list lacks would never count as removed.
+pub(crate) struct HomesListed(PathBuf, std::fs::File);
+
+impl HomesListed {
+    /// None where nothing is said; an error where it cannot be taken away now, before anything is saved.
+    pub(crate) fn before(path: &Path) -> std::io::Result<Option<HomesListed>> {
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        const READ_ONLY: u32 = 0x1;
+        const DELETE: u32 = 0x0001_0000;
+        if !path.parent().is_some_and(lost) {
+            return Ok(None);
+        }
+        let said = path.with_file_name(LOST);
+        let found = std::fs::symlink_metadata(&said)?;
+        if found.file_attributes() & READ_ONLY != 0 {
+            let mut allowed = found.permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            // Windows' attribute alone: no rights change
+            allowed.set_readonly(false);
+            std::fs::set_permissions(&said, allowed)?;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        let held = options.access_mode(DELETE).share_mode(7).open(&said)?;
+        Ok(Some(HomesListed(said, held)))
+    }
+
+    /// A person saved a list of homes: what it lacks is out of Settings again. Whether the word is gone.
+    pub(crate) fn over(self) -> bool {
+        let HomesListed(said, held) = self;
+        let gone = std::fs::remove_file(said).is_ok();
+        drop(held);
+        gone
+    }
 }
 
 /// `set_aside(path)`: the settings file copied to `settings.unreadable-<UTC time>.json` beside it: its new path,

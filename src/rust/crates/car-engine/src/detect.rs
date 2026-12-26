@@ -82,7 +82,7 @@ impl Engine {
         if self
             .wrap_up_markers()
             .get(&thread)
-            .is_none_or(BTreeSet::is_empty)
+            .is_none_or(Vec::is_empty)
         {
             return false;
         }

@@ -946,12 +946,6 @@ fn app_main_pid(system: &dyn car_codex::system::System) -> Option<Value> {
     get(car_codex::pairing::app_main(system, &rows).ok()?, "pid").cloned()
 }
 
-fn runner() -> crate::report::github::ProcessRunner {
-    crate::report::github::ProcessRunner {
-        jobs: Arc::new(crate::report::github::SystemJobs),
-    }
-}
-
 /// `_profile_read(backend, paths, home)`: MPROFILE's hand.
 fn profile_read(used: &Used, paths: &Paths, home: &Path) -> Res<Value> {
     use crate::codex::{authfile, swap};
@@ -990,13 +984,12 @@ fn profile_read(used: &Used, paths: &Paths, home: &Path) -> Res<Value> {
     let live = swap::Live::new();
     let world = live.world();
     if others()?.is_empty() {
-        let process = runner();
         let added = swap::add_by_login(
             &world,
             &store,
             &sessions,
             &sessions,
-            &super::account_runner::ProcessRunner(&process),
+            &super::account_runner::ProcessRunner,
             None,
         )
         .map_err(fault_raised)?;

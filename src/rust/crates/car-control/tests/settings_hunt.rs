@@ -136,3 +136,55 @@ fn a_restore_says_that_the_list_of_homes_was_lost_until_one_is_saved() {
     update(r#"{"codex_homes":[]}"#);
     assert!(!lost.exists());
 }
+
+/// Where the restore does not come about the word that the homes are lost goes again - unless it stood before.
+#[test]
+fn a_restore_that_fails_does_not_say_that_the_homes_were_lost() {
+    let m = made("restore-undone");
+    let path = m.control.settings_path();
+    let lost = path.with_file_name(car_policy::settings::homes::LOST);
+    fs::write(&path, "{").unwrap();
+    for stood in [false, true] {
+        if stood {
+            fs::write(&lost, "").unwrap();
+        }
+        // A reader that lets the backup through but not the replacement.
+        let held = m.host.open_file(&path).unwrap();
+        assert!(m.control.restore_defaults().is_err());
+        drop(held);
+        assert_eq!(lost.exists(), stood);
+    }
+}
+
+/// A read-only word goes with the list a person saves. One another program holds refuses the save before anything is
+/// written.
+#[test]
+fn a_saved_list_takes_the_word_away_or_is_not_saved() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let m = made("homes-word");
+    let path = m.control.settings_path();
+    let lost = path.with_file_name(car_policy::settings::homes::LOST);
+    let listed = r#"{"codex_homes":[{"path":"Z:\\absent","alias":"A"}]}"#;
+    fs::write(&path, listed).unwrap();
+    let none = from_str(r#"{"codex_homes":[]}"#).unwrap();
+    fs::write(&lost, "").unwrap();
+    let mut only = fs::metadata(&lost).unwrap().permissions();
+    only.set_readonly(true);
+    fs::set_permissions(&lost, only.clone()).unwrap();
+    assert!(m.control.update_settings(&none).is_ok());
+    assert!(!lost.exists());
+    fs::write(&path, listed).unwrap();
+    fs::write(&lost, "").unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&lost)
+        .unwrap();
+    assert!(m.control.update_settings(&none).is_err());
+    assert_eq!(fs::read(&path).unwrap(), listed.as_bytes());
+    let other = from_str(r#"{"observe_only":true}"#).unwrap();
+    assert!(m.control.update_settings(&other).is_ok());
+    drop(held);
+    assert!(m.control.update_settings(&none).is_ok());
+    assert!(!lost.exists());
+}

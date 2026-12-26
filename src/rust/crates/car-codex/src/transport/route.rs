@@ -209,12 +209,7 @@ impl Backend {
         self.queue_add_check
     }
 
-    /// Inside the guard: start `codex queue`, or write the one add (the backend is not borrowed past this).
-    pub(super) fn start_prepared(&self, thread_id: &str, prepared: Prepared) -> Started {
-        self.ready_start(thread_id, prepared)()
-    }
-
-    /// The start inside the guard made ready: `codex queue`'s command line, environment and folder, or the helper
+    /// The start inside the guard made ready before it: `codex queue`'s command line, environment and folder, or the helper
     /// already opened and the add's words. Calling the answer starts the process or writes the one add and needs no
     /// backend, so `send_shared` lets the shared backend go before the guard (REVRACE F2).
     pub(super) fn ready_start(&self, thread_id: &str, prepared: Prepared) -> ReadyStart {

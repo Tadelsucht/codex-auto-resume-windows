@@ -5,11 +5,12 @@ use car_platform::spawn::{Child, Spawn, SpawnError, SystemStarter};
 
 use super::*;
 
-/// What every start of an engine asks first, and keeps until the process exists: `program` held as it is, and still an
+/// What every start of an engine asks first, and keeps until the process exists and no longer - Codex updates itself by
+/// moving that file -: `program` held as it is, and still an
 /// official engine by what is there now, where another account could have changed it (car-platform `engine`). Elsewhere
 /// nothing is read again. A program that is no engine any more is an `OSError`, and what was known of it is forgotten:
 /// the next look says of it what it says of every engine that is not trusted.
-pub fn hold_engine(
+pub(crate) fn hold_engine(
     system: &dyn System,
     program: &str,
     test: bool,

@@ -28,6 +28,7 @@ use car_config::winpath;
 use car_machine::compat::{LoadsError, loads, raw_decode};
 use car_machine::json::{Map, Str, Value};
 use car_machine::pytext::{decimal_value, is_space, py_str, strip};
+use car_platform::spawn::{Child, Spawn, SpawnError, Stream, SystemStarter};
 use car_policy::settings::os::Os;
 
 use super::document;
@@ -205,18 +206,20 @@ pub trait Runner: Send + Sync {
     fn run(&self, call: &Call) -> Result<Answer, RunError>;
 }
 
-/// The job object gh runs in (`_job`, `_adopt`): S7.3b's car-platform `job.rs`. `adopt` puts a process, started
-/// suspended, in this process's one job (KILL_ON_JOB_CLOSE, its handle never closed here) and resumes it - or ends
-/// it, and the error (car-platform's `job::adopt` takes the child as it is, to end it).
+/// gh's start and the job object it runs in (`_job`, `_adopt`): `adopt` puts it, started suspended, in this process's
+/// one job (KILL_ON_JOB_CLOSE, its handle never closed here) and resumes it - or ends it, and the error.
 pub trait Jobs: Send + Sync {
-    fn adopt(&self, child: &mut car_platform::spawn::Child) -> std::io::Result<()>;
+    fn start(&self, spawn: &Spawn) -> Result<Child, SpawnError> {
+        SystemStarter.start_listed(spawn)
+    }
+    fn adopt(&self, child: &mut Child) -> std::io::Result<()>;
 }
 
 /// The product's [`Jobs`]: car-platform's one job object (`job::adopt`, which ends a child the job will not take).
 pub struct SystemJobs;
 
 impl Jobs for SystemJobs {
-    fn adopt(&self, child: &mut car_platform::spawn::Child) -> std::io::Result<()> {
+    fn adopt(&self, child: &mut Child) -> std::io::Result<()> {
         car_platform::job::adopt(child)
     }
 }
@@ -266,11 +269,9 @@ impl Runner for ProcessRunner {
     /// `process.communicate(stdin, timeout=timeout)` (REVIEW-adv F3): one time limit over gh's output AND its exit -
     /// the readers joined with the time left, then the exit waited for with what is left of it - so a gh that exited
     /// while a process it started still holds its pipes is not answered as done. On the limit: `kill()`, the exit
-    /// reaped, then GhTimeout - what is left of the output is not waited for (the tag does, with no limit). The input is written
-    /// whole and closed by a thread of its own, so that a gh that does not read it is held to the same limit (its end
-    /// closes the pipe and ends that thread).
+    /// reaped, then GhTimeout - what is left of the output is not waited for (the tag does, with no limit). A thread of
+    /// its own writes the input whole and closes it: a gh that does not read it is held to the same limit, and ends it.
     fn run(&self, call: &Call) -> Result<Answer, RunError> {
-        use car_platform::spawn::{Spawn, Stream, SystemStarter};
         use std::time::{Duration, Instant};
         // The Rust lane's network guard (car-platform `realworld::NO_REAL_NETWORK`, seat guardfix): gh (the maintainer's
         // signed-in GitHub) and Codex's own sign-in and sign-out are not started; recorded by the program's file name
@@ -296,9 +297,8 @@ impl Runner for ProcessRunner {
                 Stream::Piped,
                 Stream::Piped,
             );
-        let mut child = SystemStarter
-            .start_listed(&spawn)
-            .map_err(|_| RunError::Failed("OSError"))?;
+        let started = self.jobs.start(&spawn);
+        let mut child = started.map_err(|_| RunError::Failed("OSError"))?;
         if self.jobs.adopt(&mut child).is_err() {
             // A suspended gh that nobody ends would be waited for for ever: ended before the error goes on.
             let _ = child.kill();

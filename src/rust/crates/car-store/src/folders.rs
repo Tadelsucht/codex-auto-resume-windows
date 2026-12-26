@@ -31,12 +31,16 @@ impl Store {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(_) => return Err(Error::store("Cannot read which home was the default")),
         };
-        let lines = said.lines().filter_map(|line| {
+        let known = |line: &str| {
             let (since, key) = line.split_once(' ')?;
             let since = since.parse::<f64>().ok().filter(|at| at.is_finite())?;
             ids::is_digest_text(key).then(|| (since, key.to_owned()))
-        });
-        Ok((path, lines.collect()))
+        };
+        // A line of another shape is a later version's: the whole file is that version's then, neither read nor written.
+        let lines = said.lines().filter(|line| !line.trim().is_empty());
+        let lines: Option<Vec<_>> = lines.map(known).collect();
+        let lines = lines.ok_or_else(|| Error::store("A later version noted the default home"))?;
+        Ok((path, lines))
     }
 
     /// The default home is the folder of `key` from now on. Written only where that is news; the first line stands for

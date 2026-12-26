@@ -164,6 +164,8 @@ pub(crate) fn tick_view(
     };
     if shared.acted.count() != before {
         shared.read(&live, now);
+        // What was asked before the click is of before it, the icon's own answers too.
+        icon_answers(live.control, &mut snapshot);
         shared.sync_switch(&mut snapshot);
     } else {
         shared.read(

@@ -82,7 +82,10 @@ fn entries_of(list: *const ACL) -> Option<Vec<Ace>> {
             AclSizeInformation,
         )
         .ok()?;
-        for index in 0..size.AceCount.min(1024) {
+        if size.AceCount > 1024 {
+            return None; // no list a person made; what is past there would go unsaid
+        }
+        for index in 0..size.AceCount {
             let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
             GetAce(list, index, &mut ace).ok()?;
             let header = *(ace as *const ACE_HEADER);
@@ -125,12 +128,13 @@ fn dacl_entries(dacl: *const ACL) -> Option<Vec<Entry>> {
     Some(entries.map(|each| (each.sid, each.mask)).collect())
 }
 
-/// Who owns a file or folder, what its access list says in its order, and its mandatory level.
+/// Who owns a file or folder, what its access list says in its order - None where that is not to be judged: too long, or
+/// of a kind not known here -, and its mandatory level.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Security {
     pub owner: String,
     pub level: u32,
-    pub entries: Vec<Ace>,
+    pub entries: Option<Vec<Ace>>,
 }
 
 /// [`Security`] of the file or folder at `path`, or None where it cannot be read. A refusal under a condition is left out:
@@ -165,11 +169,12 @@ pub(crate) fn security(path: &std::path::Path) -> Option<Security> {
                 sid,
                 mask,
             };
-            dacl_entries(dacl)?.into_iter().map(everyone).collect()
+            Some(dacl_entries(dacl)?.into_iter().map(everyone).collect())
         } else {
-            let mut entries = entries_of(dacl)?;
-            entries.retain(|each| !(each.conditional && each.kind == Kind::Refuses));
-            entries
+            entries_of(dacl).map(|mut entries| {
+                entries.retain(|each| !(each.conditional && each.kind == Kind::Refuses));
+                entries
+            })
         };
         let labels = if sacl.is_null() {
             Vec::new()
@@ -363,4 +368,32 @@ pub fn state_access(path: &std::path::Path) -> StateAccess {
     let entries = allowed_entries(path);
     let sandbox = entries.as_deref().map(sandbox_sids).unwrap_or_default();
     verdict(entries.as_deref(), user_sid().as_deref(), &sandbox)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An access list of `count` entries, each Everyone's right to read: as Windows lays one out in memory.
+    fn list(count: u32) -> Vec<u32> {
+        let mut words = vec![2, 0];
+        for _ in 0..count {
+            words.extend([20 << 16, 0x0012_0089, 0x0101, 0x0100_0000, 0]);
+        }
+        let size = words.len() as u32 * 4;
+        words[0] |= size << 16;
+        words[1] = count;
+        words
+    }
+
+    #[test]
+    fn a_list_too_long_to_read_whole_is_unknown() {
+        let read = |count| {
+            let words = list(count);
+            entries_of(words.as_ptr() as *const ACL).map(|entries| entries.len())
+        };
+        assert_eq!(read(3), Some(3));
+        assert_eq!(read(1024), Some(1024));
+        assert_eq!(read(1025), None);
+    }
 }

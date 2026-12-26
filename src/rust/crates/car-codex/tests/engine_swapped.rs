@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use car_codex::errors::{Error, Result};
 use car_codex::pairing;
 use car_codex::system::System;
-use car_codex::transport::Backend;
+use car_codex::transport::{Backend, LaunchGuard, Raised};
 use car_machine::json::Value;
 use car_platform::spawn::{Spawn, Starter, SystemStarter};
 
@@ -87,6 +87,10 @@ fn engine(args: &[String]) {
         .open(me.with_file_name("started.log"))
         .expect("the log");
     writeln!(log, "{}", mark(&me)).expect("the log");
+    let since = Instant::now();
+    while me.with_file_name("slow").exists() && since.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let asked = |word: &str| args.iter().any(|each| each == word);
     if asked("--version") {
         println!("codex-cli 0.0.0-swapped");
@@ -162,10 +166,49 @@ impl Place {
         drop(file);
         std::fs::rename(other, exe).unwrap();
     }
+    /// Whether the engine's file can be moved out of the way and back, as Codex's own update moves it.
+    fn moves(folder: &Path) -> bool {
+        let (exe, old) = (folder.join("codex.exe"), folder.join("old.exe"));
+        let moved = std::fs::rename(&exe, &old).is_ok();
+        if moved {
+            std::fs::rename(old, exe).unwrap();
+        }
+        moved
+    }
     fn send(&mut self) -> (Value, Value) {
         let said = self.backend.send(THREAD, &Value::from("keep going"), None);
         let get = |key: &str| said.get(key).cloned().unwrap_or(Value::Null);
         (get("outcome"), get("error_code"))
+    }
+}
+/// A launch guard - the store's write lock - that says how often the signature was read before it was entered and by the
+/// time it was left, and whether the engine could be moved while it was held.
+struct Watched {
+    folder: PathBuf,
+    system: Arc<Signed>,
+    said: Vec<(usize, bool)>,
+}
+impl Watched {
+    fn new(place: &Place) -> Watched {
+        Watched {
+            folder: place.folder.clone(),
+            system: place.system.clone(),
+            said: Vec::new(),
+        }
+    }
+    fn look(&mut self) {
+        let read = *self.system.read.lock().unwrap();
+        self.said.push((read, Place::moves(&self.folder)));
+    }
+}
+impl LaunchGuard for Watched {
+    fn enter(&mut self) -> std::result::Result<Value, Raised> {
+        self.look();
+        Ok(Value::Bool(true))
+    }
+    fn exit(&mut self) -> std::result::Result<(), Raised> {
+        self.look();
+        Ok(())
     }
 }
 impl Drop for Place {
@@ -196,6 +239,45 @@ fn main() {
     let _ = place.backend.usage();
     let _ = car_codex::schema::ask_schema(&place.backend);
     assert_eq!(place.seen(), (7, vec![true; 6]));
+
+    // While it answers it is nobody's: Codex updates itself by moving that file.
+    let mut place = Place::new("slow", true);
+    let slow = place.folder.join("slow");
+    std::fs::write(&slow, "").unwrap();
+    let folder = place.folder.clone();
+    std::thread::scope(|scope| {
+        let asked = scope.spawn(|| place.backend.compatible());
+        while !folder.join("started.log").exists() {
+            assert!(!asked.is_finished(), "nothing was started");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        let moves = Place::moves(&folder);
+        std::fs::remove_file(&slow).unwrap();
+        assert_eq!(asked.join().unwrap(), Ok(()));
+        assert!(moves, "held for as long as it answered");
+    });
+    place.seen();
+
+    // A send reads it before it takes the store's write lock and holds it from there: what was read is what is started.
+    let prompt = Value::from("keep going");
+    let mut guard = Watched::new(&place);
+    place.backend.send(THREAD, &prompt, Some(&mut guard));
+    assert_eq!(guard.said, [(1, false), (1, true)], "send");
+    assert_eq!(place.seen(), (1, vec![true]));
+    let mut guard = Watched::new(&place);
+    place.backend.send_within(THREAD, &prompt, &mut |body| {
+        guard.look();
+        body(true);
+        guard.look();
+        Ok(())
+    });
+    assert_eq!(guard.said, [(1, false), (1, true)], "send_within");
+    assert_eq!(place.seen(), (1, vec![true]));
+    // One the guard refuses is let go.
+    place.backend.send_within(THREAD, &prompt, &mut |_| Ok(()));
+    assert!(Place::moves(&place.folder));
+    assert_eq!(place.seen(), (1, vec![]));
 
     // Swapped after it was looked at: no route starts the other program, and the next look says what it says of every
     // engine that is not trusted.
