@@ -2438,7 +2438,7 @@ function Restore-PickedState {
             $guard = [IO.File]::Open($state, 'Open', 'Read', 'Read, Delete')
             if ($null -eq $record.change -or (Get-StateForm $state -Change) -ne $record.change -or
                 [IO.File]::Exists($state + '-journal') -or [IO.File]::Exists($state + '-wal')) {
-                return
+                break
             }
             [IO.File]::Copy($copy.FullName, $writing, $true)
             # [NullString]: a plain $null reaches .NET as an empty path, which Replace refuses.

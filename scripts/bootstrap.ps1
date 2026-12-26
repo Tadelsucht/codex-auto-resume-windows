@@ -2459,6 +2459,37 @@ function Convert-StateForOlder {
     return 'failed'
 }
 
+function Stop-WatcherBeforeConversion {
+    <#
+        The watcher stopped before the conversion, for the record's count of the state's changes (Save-PickRecord): it writes
+        how it ended into the state as it stops. $true where it is known to have stopped or not to run, $false where it runs
+        on after a minute, $null where the installed version gives no answer to either. A version that cannot say whether
+        its watcher runs (Test-CurrentWatcherStopped) is believed in what its `stop` says.
+    #>
+    param([string]$Home_, [int]$WaitSeconds = 60)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $asked = $false
+    while ($true) {
+        $stopped = Test-CurrentWatcherStopped -Home_ $Home_
+        if ($stopped -eq $true) { return $true }
+        if (-not $asked -or $null -eq $stopped) {
+            $first = -not $asked
+            $asked = $true
+            $said = @()
+            try { $said = @((Invoke-InstalledSetup -Home_ $Home_ -Arguments @('stop')).Printed) } catch { }
+            if ($null -eq $stopped) {
+                if ($said -contains 'no running watcher found' -or $said -contains 'stop requested; watcher exited') { return $true }
+                if ($said -notcontains 'stop requested; watcher still finishing') { return $null }
+            }
+            # Looked at again after the stop, however long that took.
+            if ($first) { continue }
+        }
+        $left = $WaitSeconds * 1000 - $clock.ElapsedMilliseconds
+        if ($left -le 0) { return $stopped }
+        Start-Sleep -Milliseconds ([Math]::Min(500L, $left))
+    }
+}
+
 function Remove-EntryBeforeOlder {
     <#
         Before the installer of a version that does not know the entry in Add or remove programs runs over one
@@ -3583,7 +3614,21 @@ try {
             Step 'as it is now is kept beside it.'
             # Which copy is this run's, by what the folder held before (Find-NewStateBackup), not by the clock.
             $pickBackupsBefore = Get-StateBackupKeys -Home_ $installHome
-            $converted = Convert-StateForOlder -Home_ $installHome -To $pickSchema
+            # A watcher that ran writes its end into the state, so the record is written again once it has stopped.
+            $pickStopped = $true
+            $pickRecorded = $true
+            if ($pickWatcherStopped -ne $true) {
+                $pickStopped = Stop-WatcherBeforeConversion -Home_ $installHome
+                if ($pickStopped -eq $true) {
+                    try {
+                        Save-PickRecord -Home_ $installHome -Installed ([string]$installed) -WasStopped $false `
+                                        -Before $pickBackupsBefore -KeptCopy $pickKeptCopy
+                    } catch { $pickRecorded = $false }
+                }
+            }
+            if ($pickStopped -eq $false) { $converted = 'watcher-running' }
+            elseif (-not $pickRecorded) { $converted = 'failed' }
+            else { $converted = Convert-StateForOlder -Home_ $installHome -To $pickSchema }
             $pickBackup = Find-NewStateBackup -Home_ $installHome -Before $pickBackupsBefore
             if ($converted -ceq 'watcher-running') {
                 Fail 'The watcher did not stop within a minute; it was asked to, and was not stopped any other way.'
