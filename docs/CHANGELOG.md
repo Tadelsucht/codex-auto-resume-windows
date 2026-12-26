@@ -64,8 +64,9 @@ v0.6.28 reads changes shape.
 
 - **The windows are crates of the two workspaces.** `CONTRIBUTING.md` names them. The C# sources are still in the repository and
   tests still compile them, because the Rust windows are held to them, but no release carries them.
-- **A release builds with cargo alone.** The setup program is linked around its ZIP, and both workspaces are built twice and compared. The
-  archives no longer have a size limit; each release run says what they weigh.
+- **Cargo builds all the programs.** The release workflow builds both workspaces twice and compares the results.
+  Python scripts pack the ZIP for each edition. Each setup program is linked around its ZIP. The workflow
+  reports the archive sizes without imposing a size limit.
 - **The restructuring of the core is further on.** The engine, the bridge and the advanced edition's libraries were taken apart into clearer
   pieces. It is meant to change nothing you see.
 

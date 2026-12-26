@@ -23,7 +23,8 @@ contain your Windows user name; redact it if you would rather not publish it.
 Diagnostics and Settings. Overview shows the watcher state and what is pending; Diagnostics shows the version.
 **Diagnostics → Export diagnostics...** writes one JSON file to a location you choose: the versions,
 your settings, every record's state, reason and the checks it is waiting on, the content-free
-journal, and the last 300 lines of each log. Conversation and interruption ids become aliases that
+journal, and up to 300 lines from the end of each of `auto-resume.log`, `errors.log`, `launcher.log`
+and `codex-start.log`. It leaves out `numbers.log`. Conversation and interruption ids become aliases that
 mean nothing outside that file, and paths, your Windows user name and e-mail-shaped text are
 removed. Read it, then attach it instead of raw logs. The installation's own program writes the same
 file with `diagnostics`. The Diagnostics page also names the Codex version that is running and the word the

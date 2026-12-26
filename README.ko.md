@@ -60,7 +60,7 @@ Codex Auto Resume은 정해 둔 몇 시간이 아니라 Codex가 직접 알려 �
 
 ## 설치
 
-**Windows 10/11. 먼저 설치할 것 없음. 관리자 권한 불필요.**
+**Windows 10 버전 1703 이상 또는 Windows 11. 먼저 설치할 것 없음. 관리자 권한 불필요.**
 
 두 가지 판이 있고, 그 가운데 하나를 설치합니다. 기본이자 아래 경로들이 설치하는 **표준판**은 이 프로젝트의
 기준을 모두 지키며, 이 페이지의 약속도 모두 그 안에 들어 있습니다. **고급판**은 저마다 그 기준 가운데 적어도
@@ -73,9 +73,9 @@ Codex Auto Resume은 정해 둔 몇 시간이 아니라 Codex가 직접 알려 �
 
 `CodexAutoResume-Setup-vX.Y.Z.exe`를 받아 더블클릭합니다. 링크는
 [릴리스 페이지](https://github.com/songyb111-gachon/codex-auto-resume-windows/releases/latest) 맨 위에 있습니다.
-설치 창이 이 Windows 계정에만 설치하며, 압축을 풀 필요가 없습니다. 예전 버전 위에서 실행하면 업데이트 전에
-바뀐 점을 먼저 보여 주고, 업데이트 뒤에는 워처를 다시 시작하고 열려 있던 대시보드를 다시 엽니다. 같은 버전
-위에서 실행하면 **복구**와 **제거**를 고를 수 있습니다. 코드 서명이 없어 *Windows의 PC 보호*(Windows protected
+이 Windows 계정에만 설치하며, 업데이트 전에는 바뀐 점을 보여 줍니다. 워처를 다시 시작하되 로그인 시 실행을 끄고
+직접 멈춰 둔 워처는 그대로 둡니다. 저장하지 않은 변경이 있는 창은 이전 버전으로 남을 수 있습니다. 같은 버전이면 **복구**나 **제거**를 고릅니다.
+코드 서명이 없어 *Windows의 PC 보호*(Windows protected
 your PC) 창이 뜰 수 있는데, 그때는 **추가 정보**를 누른 뒤 **실행**을 누릅니다. 먼저 확인하는 방법은
 [docs/VERIFY.ko.md](docs/VERIFY.ko.md#내려받은-설치-마법사를-실행하기-전에)에 있습니다.
 
@@ -91,9 +91,9 @@ codex plugin marketplace add songyb111-gachon/codex-auto-resume-windows
 codex plugin add codex-auto-resume@codex-auto-resume-windows
 ```
 
-플러그인의 설치 스크립트가 이 저장소의 릴리스에서 해당 버전 압축 파일을 HTTPS로 내려받아,
-[`scripts/release.json`](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/scripts/release.json)에 그 버전용으로 기록된 다이제스트와 SHA-256을
-대조한 뒤 이 Windows 계정에만 설치합니다.
+플러그인은 해당 압축 파일을 HTTPS로 내려받아 이 Windows 계정에만 설치합니다. SHA-256은
+[`scripts/release.json`](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/scripts/release.json)의 고정값과 대조하고,
+사전 릴리스처럼 고정값이 없으면 함께 공개한 `.sha256`과 대조합니다.
 
 </details>
 
@@ -108,8 +108,8 @@ codex plugin add codex-auto-resume@codex-auto-resume-windows
    (Get-FileHash .\CodexAutoResume-vX.Y.Z-win-x64.zip -Algorithm SHA256).Hash
    ```
 
-   출력된 값이 압축 파일 옆에 공개된 `.sha256` 파일의 값, 그리고
-   [`scripts/release.json`](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/scripts/release.json)에 그 버전용으로 기록된 값과 같아야 합니다.
+   출력된 값이 압축 파일 옆에 공개된 `.sha256` 파일의 값과 같아야 합니다.
+   [`scripts/release.json`](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/scripts/release.json)에 그 버전의 고정값이 있으면 그 값과도 대조하세요.
    자세한 확인 방법은 [docs/VERIFY.ko.md](docs/VERIFY.ko.md)에 있습니다.
 3. 압축을 풀고 `Install.cmd`를 실행합니다.
 
@@ -193,7 +193,7 @@ Codex 앱이 닫혀 있을 때 그 턴을 직접 실행하거나, 대화를 열 
 
 ## 요구 사항
 
-- Windows 10/11, 그리고 실행 중인 공식 Windows ChatGPT/Codex 데스크톱 앱.
+- Windows 10(버전 1703 이상) 또는 Windows 11, 그리고 실행 중인 공식 Windows ChatGPT/Codex 데스크톱 앱.
 - 두 설치 경로 모두 먼저 설치할 것이 없습니다. 설치본은 Rust로 만든 자체 프로그램이며 Python이 없습니다.
   빌드하려면 Rust 도구 모음이, 그 테스트에는 Python 3.13 이상이 필요하며, 방법은 [안내서](docs/GUIDE.ko.md#소스에서-실행하기)에 있습니다.
 

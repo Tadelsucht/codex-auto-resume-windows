@@ -35,10 +35,10 @@ belongs to that vendor's own reporting process, not here.
   `PRAGMA query_only=ON` and `PRAGMA trusted_schema=OFF`. SQLite takes its normal shared read
   locks while it reads.
 - The conversation's rollout JSONL file, opened read-only: its first line, to confirm it is a
-  desktop-app conversation, and, for a usage limit only, up to 8 MiB just before the failure,
-  parsed in memory to find the reset time. That part of the file is conversation content.
-  Only the reset time and the name of the limit it belongs to, taken from the rate-limit snapshot,
-  are kept. Everything else is discarded, and nothing else from it is stored, logged or sent.
+  desktop-app conversation. To check for a usage limit or find its reset time, the watcher can automatically
+  parse up to 8 MiB ending at the failure. An unknown code can trigger this even for a failure unrelated to
+  usage. For such a code, if the history lacks the end-offset column, it first searches the last 32 MiB for
+  the turn's end. The scan keeps the limit and reset information and discards the conversation content.
 - Only when you press *Rescan*, and only for a waiting recovery whose conversation
   Codex's history has not caught up with, that conversation's whole rollout file, up to 32 MiB (a
   larger one is not read), a line at a time, parsed in memory and dropped, to see whether a message
@@ -50,7 +50,8 @@ belongs to that vendor's own reporting process, not here.
   queued messages for this tool's marker. Only rows containing the marker come back.
 - The recorded error of a failed turn. Its structured error type decides the category; only when a
   failure carries no structured error at all is its message matched against a short fixed list of
-  transport failures. Either way, only the category name is kept.
+  transport failures. The category is kept. Self-check also keeps the newest unknown code from the last
+  day and its count. While the watcher runs, the structured `get_status` reply includes them.
 - Its own state and settings.
 - Windows process and Restart Manager information needed to identify the desktop app and its engine.
 
@@ -72,11 +73,10 @@ display it, and Windows keeps them in its notification history.
   decides nothing but whether the icon is red. From v0.6.9 `logs/codex-start.log` holds one line
   each time Codex starts the plugin's MCP server and that server considers starting the watcher:
   what Windows wrapped the server in and what was decided, in fixed words, with no path in it.
-- Nothing, from the MCP server, since v0.6.9 measured what would happen: Codex runs each plugin's
-  MCP server in a job object that ends what that server starts, so the server starts no watcher and
-  writes one line saying so. Nothing else in the standard edition starts a process from inside
-  Codex. In the advanced edition, *start with Codex*, once a person turns it on, is the one
-  exception: the server then starts the watcher, through WMI where Codex's job would end it.
+- The standard MCP server does not start the watcher automatically. It logs the decision.
+  An explicit `start_watcher` request can start it, but the watcher may end with Codex because
+  Codex can run the server and its children in a Windows job object. In the advanced edition,
+  *start with Codex* also allows automatic startup, through WMI where the job would end it.
 - One continuation message to one exact thread, through the official `codex queue` CLI. Its
   text is this product's message in the language and style you chose or, from v0.6.3, the
   Custom message you wrote in the Dashboard (see *The Custom message is written in the
@@ -93,7 +93,8 @@ display it, and Windows keeps them in its notification history.
 - Only when you ask for it, one diagnostics JSON file at a path you choose, from **Export
   diagnostics...** in the window or `codex-auto-resume.exe diagnostics`. It holds versions, settings,
   every record's state, reason and the checks it is waiting on, the content-free journal (up to
-  2,000 entries) and the last 300 lines of each log; conversation and interruption ids become
+  2,000 entries) and up to 300 lines from the end of each of `auto-resume.log`, `errors.log`,
+  `launcher.log` and `codex-start.log`. Conversation and interruption ids become
   aliases valid only inside that one file, and file-system paths, the Windows user name and
   anything shaped like an e-mail address are replaced. It refuses to overwrite an existing file,
   and nothing sends it. `errors.log` carries exception text this product did not write: that is
@@ -126,10 +127,9 @@ Apps starts copies the Dashboard program into a new folder of its own in the tem
 the folder is removed once the copy has ended.
 
 **Never reads**: `auth.json`, tokens, cookies, authorization headers, or process memory. The Codex
-processes it starts use Codex's own stored sign-in; this tool never sees it. The one exception is a
-feature of the advanced edition, off until a person turns it on, that switches between the person's own
-saved Codex accounts: it reads and replaces `auth.json` and keeps sealed copies of it (*Saved Codex
-accounts*, under *The advanced edition*).
+processes it starts use Codex's own stored sign-in. The exception is the advanced edition's two
+account cards. They share sealed copies of `auth.json` and can replace that file when you switch
+accounts (*Saved Codex accounts*, under *The advanced edition*).
 
 **Never opens for writing**: a Codex database, rollout or configuration file. If a Codex database
 uses SQLite's write-ahead log, SQLite may still update the shared-memory index file (`-shm`) beside
@@ -165,7 +165,7 @@ them `thread/goal/set`, `thread/queue/add` with words this product wrote, and `t
   [The advanced edition](#the-advanced-edition)). *Run on another Python version*, which reached `www.python.org` up to
   v0.6.26, has no code in the Rust build and is never offered (below). The traffic we know the product causes comes from elsewhere:
   - The Codex processes it starts ask OpenAI for your current usage (`account/rateLimits/read`)
-    while a recovery is due. Codex identifies this tool to OpenAI by the client name and version
+    when a recovery is due, when you ask or when a recent unknown failure and high usage suggest a limit. Codex identifies this tool to OpenAI by the client name and version
     the tool gives it: `codex_auto_resume` and `0.1` in v0.5.7; from v0.6.0, `codex_auto_resume`
     and the product's real version from the plugin manifest. These processes may also make
     Codex's own background requests (for example refreshing your sign-in), as any Codex process
@@ -294,7 +294,8 @@ them `thread/goal/set`, `thread/queue/add` with words this product wrote, and `t
 - **No secrets in logs or state.** Engine events are logged from a fixed message table, with
   untrusted values masked unless they are hex or digits. Prompt text, error text and account
   identifiers are discarded at parse time. From the usage response, only numeric usage windows,
-  reset times and the limit bucket's name are kept; from an error, only its category.
+  reset times and the limit bucket's name are kept. Errors leave a category and, in self-check,
+  the newest unknown code from the last day and its count.
   A few lines outside the table record local facts: the main log records the state directory's
   path, which contains your Windows user name, and the engine's version string - in v0.6.4 and
   earlier only for an engine this tool was not verified against, from v0.6.5 for every engine,
@@ -409,8 +410,9 @@ them `thread/goal/set`, `thread/queue/add` with words this product wrote, and `t
   appears. `update_settings` offers and accepts only the settings a person can change in the
   window, not the engine path (`codex_exe`) or the detection look-back, and `get_status` does not
   include the install path. From v0.6.3 `update_settings` also leaves out the text of the Custom message, while the
-  settings `get_status` carries include it, read-only: Codex can read it there and cannot change it (see
-  the next item). In v0.5.7 only `restore_default_settings` and `cancel_recovery` are
+  settings `get_status` carries include it. Codex cannot write new text. `restore_default_settings`
+  clears Custom and per-conversation messages and project lists and turns off Observe only.
+  In v0.5.7 only `restore_default_settings` and `cancel_recovery` are
   marked; `set_auto_recovery`, `reset_recovery_budget`, `start_watcher` and `update_settings`,
   which there also offers the engine path, have no destructive annotation requesting approval,
   and a pause-withdrawn recovery there is cancelled outright. The advanced edition adds three
@@ -581,19 +583,19 @@ section names one by its id it also says in a few words what that standard is, a
 capability's statement does. [EDITIONS.md](EDITIONS.md) describes the two editions, and each
 capability, in plain words.
 
-**Saved Codex accounts.** One feature of this edition, off until a person turns it on - it was hidden until its
-measurements passed, and shows a warning on a Codex they were not made on - departs from *Never reads* above. To switch between the person's own Codex
-accounts at a usage limit, it reads Codex's sign-in file `auth.json`, keeps a copy of each saved account's file - with
+**Saved Codex accounts.** Both account cards use the same saved sign-ins. You can save an account when either
+feature is on or set to *Watch first*. This reads Codex's sign-in file `auth.json` and keeps a copy with
 the account's address and plan - in the installation's `accounts` folder, each sealed with Windows' data protection for
 the current Windows user (a copy opens only for that user, and on another PC only where that user's profile roams with
-its keys), and puts another saved account's copy in place of `auth.json` while the Codex app is closed. That folder's
+its keys). A switch puts another saved account's copy in place of `auth.json` while the Codex app is closed. That folder's
 access list lets in the current user alone. For a moment a copy is a plain file in a private Codex home under that
 folder, removed after each read; one a crash left is swept at the next look. It writes `auth.json` only where the file
 there is the one it expects, never over a sign-in a person made, and never while another Codex engine may use that
 home. Nothing of a copy reaches the settings, a log, the journal, diagnostics, a report or the network; the Dashboard
-shows the address masked. The saved accounts can be deleted on their card in every state, and an uninstall that
-deletes the settings deletes them too. Turning the feature off stops every switch, with one exception: a switch that did
-not finish is still undone - the account signed in before it is put back - and nothing else is switched.
+masks addresses by default. **Show full email addresses** reveals current and saved addresses on this Dashboard.
+You can delete saved accounts on their card or by uninstalling with settings removed. Turning off automatic
+switching still lets you switch by hand, and a switch that did
+not finish is still undone by putting the previous account back.
 A change to the standard edition, which shows no such card, keeps the saved accounts - sealed, and unused by that
 edition - and the setup window says so first; it offers a box, off unless ticked, to delete them with the change.
 
@@ -631,10 +633,11 @@ edition - and the setup window says so first; it offers a box, off unless ticked
   anything running as you; what cannot make it is a model through the plugin's MCP tools. A
   capability watched first journals what it would have done and does nothing, and nothing moves it
   from watched to on but a request of this kind.
-- **A warning is confirmed, never refused.** A measurement its route rests on that failed or was
+- **Warnings and refusals.** A measurement its route rests on that failed or was
   never made for the Codex in force, a compatibility grade of Failed here, Incompatible or Unknown,
   or a Codex version not yet known is shown in its statement as a warning, and turning it on
-  confirms each warning shown. What still refuses is an administrator's policy: three values under
+  confirms each warning shown. *Failed here* blocks *Keep it on* for that capability and blocks turning
+  on a capability that needs it. An administrator can also refuse through three policy values under
   `Software\Policies\CodexAutoResume`, in `HKEY_LOCAL_MACHINE` or `HKEY_CURRENT_USER`, read and
   never written - one says nothing may be on or watched, one that only the
   ids listed may be, and one that a capability may be watched and never on. Both places count, together they are
@@ -644,18 +647,18 @@ edition - and the setup window says so first; it offers a box, off unless ticked
   confirm that says what it stands on went wrong - its compatibility failed here or is
   incompatible, a local check failed, or a measurement its route rests on failed; one of its hooks
   raising; and a send it paid for becoming `submission_unknown`. Up to v0.6.26 a new Codex version turned off one that was
-  on; from v0.6.27 it does nothing until the automatic check has looked at that version, and is turned off if the check finds a
-  problem or cannot be made. Whatever turned it off, a person can turn it on again over the same bridge, with its
-  statement as it reads then.
+  on. From v0.6.27 a capability without *Keep it on* waits for the automatic check on the new version.
+  It can stay on if the check passes or gives no verdict on it. If it turns off, the Dashboard shows the reason.
 - **Pause and consent come first.** A capability answers only where core asks it, after core's own
-  checks: a paused watcher asks no capability anything, a conversation switched off or a cancelled
-  record is never put to one, and a pause that commits after the last look before a send still
+  checks. A pause stops recovery sends. The status server and Telegram control, if enabled, can still
+  start and answer. A conversation switched off or a cancelled record is never put to a capability.
+  A pause that commits after the last look before a send still
   stops a capability's send or route at the launch guard (`tests/test_plug_points.py`). Every gate a
   send passes, the durable claim and the last look before the send stay core's.
 - **Ceilings.** Each capability has its own sends a day and in one conversation, spent when the
   claim is made, before anything is asked of Codex. Over them stands one ceiling for every
-  capability together, 24 an hour, which a person may lower over the same bridge and never raise, and
-  every claim still counts against core's own caps for the conversation.
+  capability together, adjustable from 1 to 24 an hour over the same bridge. Each
+  claim still counts against core's own caps for the conversation.
 
 **What each does, once it is on.**
 
@@ -771,16 +774,15 @@ stopped; a mutex of its own, so it never holds a notice back; windowless, in the
 watcher. It holds the one listening socket of this product (in the Rust core only the courier's `api.rs`
 opens one, and a test fails if a shipped script or window can listen, `tests/test_privacy_claims.py`), bound to 127.0.0.1 alone, with exclusive use of its port - or to every network only
 while *Open the status server to your local network* is on too, where Windows asks about its firewall and the product
-changes no rule. Each request, in this order: closed for five minutes to the program or device that sent ten wrong tokens
-in a minute (503) - each address counted on its own and this PC's own loopback as one, so a device on the network can
-never close it to this PC's programs or to another device; exactly
+changes no rule. Each request is checked in this order. Ten wrong tokens in a minute block that address for five
+minutes (503). All loopback clients on this PC share the count and the lockout. The server then requires exactly
 one Host header, naming 127.0.0.1 or localhost with the port - or, open to the network, an IPv4 address with the port -
 or 421, which is what stops a web page rebinding a name to it; an unknown path 404, another method 405; a Bearer token kept
 in Windows Credential Manager and compared in constant time, or 401; an action while actions are off 403; a body over 1 KiB
 413. No answer carries a CORS header, a cookie or a server's version; a query string is never read, and nothing is logged:
 no request, no address, no failure. At most eight requests at once; each has ten seconds in all, from its connection to its answer, and then its connection is shut, and after its answer one second more in all to read what the client still sends, so clients that send a byte at a time cannot hold every slot. What it serves is the status file's
 closed keys and the waiting recoveries as `task N` with their public codes, never an id, a label or a path. What it does is
-core's own pause and cancel, by the list the caller read or 409: it reduces, and has no route that sends, chats, changes a
+core's own pause and cancel, with 409 on cancellation if task IDs or their order changed since the caller read the list. It reduces, and has no route that sends, chats, changes a
 setting, turns a feature on, sends now or gives attempts back (a test holds the routes to the design's table). Only the
 watcher sends: neither its code nor anything it calls by name touches a claim or a dispatch (a test reads the imports and
 the names, and drives every route with a spy on each claim method). Its web page names no host and loads nothing, under a
@@ -790,10 +792,10 @@ the courier's are. On a network the connection is not encrypted; the statement s
 
 **Commands from Telegram** (v0.6.22; each off until a person turns it on). The same resident process long-polls the bot
 push notices keep, over the courier's one HTTPS request (above), and waits while a pairing reads the bot. It obeys the one
-chat the pairing kept: a message from any other is ignored with no answer, and so is one older than five minutes. A reply
+chat the pairing kept: a message from any other is ignored with no answer, and so is one more than five minutes from the PC clock. A reply
 is bounded by asking for two messages a read, so strangers' long messages cannot stop it. The text is read as one of six
 commands (a test holds them to the design's table) and nothing else, and no word of it reaches a conversation; answers are
-closed words, numbers and `task N`. `/status` and `/list` read; `/cancel task N`, resolved against the list last sent or
+closed words, numbers and `task N`. `/status` and `/list` (first 20) read; `/cancel task N`, resolved against the list last sent or
 refused with "list again", and `/pause` reduce; `/continue task N` (core's release of a hold, which sends nothing and skips
 no gate) and `/recovery-on` (which an administrator's policy still refuses) need a second capability of their own. The
 offset is kept before a command is carried out, so it runs at most once. Five wrong codes during a pairing turn it off,
@@ -945,7 +947,7 @@ version resource described below are new in v0.6.0.
   is a commit on `main`, not a release asset. A replaced asset no longer matches it unless the pin
   is changed too, and that change is a new commit on `main`, visible in its history unless that
   history is rewritten; the pin lives in the same repository, under the same write access. For a
-  version with no pin yet - between publication and the pin commit - the script falls back to the
+  version with no pin, including a pre-release, the script falls back to the
   `.sha256` published beside the archive and says so; that file shows the download is intact,
   not where it came from. A file passed with `-ArchivePath` is checked only against a pinned
   digest; if the version has none, its SHA-256 is compared with nothing, and the script says so.

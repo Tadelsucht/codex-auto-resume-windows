@@ -728,9 +728,9 @@ the route, or becomes a warning the person confirms, and does not drop the capab
 
 - reset credits,
 
-  **Built, and widened:** as Use a reset credit at the limit you pick - not only shown but used, once
-  a limit the person picked ahead of time is reached while a recovery waits for usage, asking first
-  until measurement MR has passed - described in [EDITIONS.md](EDITIONS.md#todays-capabilities).
+  **Built, and widened.** It uses a reset credit at a limit you picked while a recovery waits for usage.
+  It asks first if you chose that or measurement MR failed on your Codex. If MR has not been made
+  there, it can try the first credit automatically. [EDITIONS.md](EDITIONS.md#todays-capabilities) explains the checks.
   The live usage meter, the wrap-up nudge and the analytics moved to v0.6.15.
 
 ### Compatibility reports from others
