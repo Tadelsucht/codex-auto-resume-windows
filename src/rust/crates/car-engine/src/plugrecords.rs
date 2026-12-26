@@ -8,7 +8,7 @@
 //! edited it, taken back where a person cancelled it or recovery is paused, unproven a day after it was last seen.
 //! Every move is told at P14. The standard edition's plug hands over none, so none of this runs there.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use car_machine::json::{Map, Str, Value};
 use car_machine::pyval::{self, Py};
@@ -28,6 +28,27 @@ pub(crate) use handover::{guarded_send, refused_launch};
 /// How many records a would-send line, a refusal or a wrap-up is remembered for, in a process, before all are
 /// forgotten (`NOTED_LIMIT`).
 pub const NOTED_LIMIT: usize = 512;
+/// How many wrap-ups of one conversation are remembered, the newest: only a turn after a failure that still waits is asked
+/// whether one of them started it.
+const WRAP_UPS_KEPT: usize = 16;
+
+fn keep_newest(kept: &mut Vec<String>, marker: String) {
+    kept.retain(|each| *each != marker);
+    kept.push(marker);
+    let over = kept.len().saturating_sub(WRAP_UPS_KEPT);
+    kept.drain(..over);
+}
+
+#[test]
+fn only_the_newest_wrap_ups_of_a_conversation_are_kept() {
+    let mut kept = Vec::new();
+    for number in 0..100 {
+        keep_newest(&mut kept, number.to_string());
+        keep_newest(&mut kept, number.to_string());
+    }
+    let newest: Vec<String> = (84..100).map(|number| number.to_string()).collect();
+    assert_eq!(kept, newest);
+}
 /// The state of a record the plug hands over in flight.
 pub const IN_FLIGHT_RECORD: &str = "in_flight";
 /// A turn whose ending is known, which a continuation may follow.
@@ -234,7 +255,7 @@ impl Engine {
     }
 
     /// `_wrap_up_markers()`: the markers of the wrap-ups delivered in each conversation in this process, by thread.
-    pub(crate) fn wrap_up_markers(&mut self) -> &mut HashMap<String, BTreeSet<String>> {
+    pub(crate) fn wrap_up_markers(&mut self) -> &mut HashMap<String, Vec<String>> {
         if self.wrap_ups.len() > NOTED_LIMIT {
             self.wrap_ups.clear();
         }
@@ -243,11 +264,12 @@ impl Engine {
 
     /// `persons_turns(thread, turns)`: `turns` less those a wrap-up of this product's started (v0.6.16-beta.3).
     pub fn persons_turns(&mut self, thread: &str, turns: Vec<Map>) -> Vec<Map> {
-        let markers: Vec<String> = self
+        let mut markers = self
             .wrap_up_markers()
             .get(thread)
-            .map(|found| found.iter().cloned().collect())
+            .cloned()
             .unwrap_or_default();
+        markers.sort();
         if markers.is_empty() {
             return turns;
         }
@@ -614,10 +636,8 @@ impl Engine {
         if !self.source.marker_rows(&thread, &proof)?.is_empty() {
             if record.get("purpose").and_then(pyval::text) == Some(RecordPurpose::WrapUp.as_str()) {
                 let marker = text_field(record, "marker")?.to_owned();
-                self.wrap_up_markers()
-                    .entry(thread.clone())
-                    .or_default()
-                    .insert(marker);
+                let kept = self.wrap_up_markers().entry(thread.clone()).or_default();
+                keep_newest(kept, marker);
             }
             return self.record_told(record, RecordMove::Delivered, None);
         }

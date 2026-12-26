@@ -212,7 +212,7 @@ pub struct Engine {
     pub(crate) widened: Option<BTreeSet<String>>,
     pub(crate) loaded_since: HashMap<String, f64>,
     pub(crate) for_open_seen: HashMap<String, f64>,
-    pub(crate) wrap_ups: HashMap<String, BTreeSet<String>>,
+    pub(crate) wrap_ups: HashMap<String, Vec<String>>,
     /// `_records_flying`: the plug's records watched in flight, by id, in the order first seen.
     pub(crate) records_flying: Map,
     /// `_back_refused`: the plug's records Codex would not give back out of its queue.
@@ -258,7 +258,7 @@ impl Engine {
             ("session_holders", self.session_holders.len()),
             ("loaded_since", self.loaded_since.len()),
             ("for_open_seen", self.for_open_seen.len()),
-            ("wrap_ups", self.wrap_ups.len()),
+            ("wrap_ups", self.wrap_ups.values().map(Vec::len).sum()),
             ("records_flying", self.records_flying.len()),
             ("back_refused", self.back_refused.len()),
             ("words_sent", self.words_sent.len()),
