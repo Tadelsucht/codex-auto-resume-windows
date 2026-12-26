@@ -218,13 +218,13 @@ impl Features {
             }
             _ if c.open == "send_now" && get(m, "state") == "armed" => {
                 if let Some(id) = c.target(k).filter(|_| k.starts_with("send.now.")) {
-                    if !waiting(d).any(|r| get(r, "interruption_id") == id) {
+                    let Some(row) = waiting(d).find(|r| get(r, "interruption_id") == id) else {
                         return self.tell(c.w("refused.other"), out);
-                    }
+                    };
                     self.ask(
                         "advanced-send-now",
                         fields([("interruption_id", id.into())]),
-                        c.w("confirm.send_now"),
+                        c.fill("confirm.send_now", "name", conversation(row)),
                         c.w("send_now.button"),
                         out,
                     );

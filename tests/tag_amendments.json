@@ -1544,12 +1544,15 @@
     },
     "advanced/tests/test_advanced_page_options.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "asked1227",
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "349a8fde0b63a56f7fbcaad919c3cf524ba6723ab6430bfb6b637619d9b1619c",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "a6622f08e3312ef4d1d39330e4f8db017d05724d8bbec789bfb5ad9a73f3168c",
+      "keeps": "every test and assertion is the tag's; the question before Send now is held with the name of the conversation it sends to, which it did not say before; comments, docstrings and messages name the maintainer where they named the owner",
+      "also": [
+        "maintainerword"
+      ]
     },
     "advanced/tests/test_advanced_page_scheduled.py": {
       "class": "W-i",
