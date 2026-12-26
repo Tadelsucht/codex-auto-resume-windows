@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       ref:
-        description: "What every job checks out: the release's own `github.event.inputs.ref || github.ref`, the commit its build builds."
+        description: "What every job checks out: the release's own `github.event.inputs.ref || github.sha`, the commit its build builds."
         type: string
         default: ""
       gate:
@@ -91,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
@@ -214,7 +214,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Install the pinned toolchain
@@ -240,7 +240,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           persist-credentials: false
           fetch-depth: 0
@@ -300,7 +300,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Install the pinned toolchain
@@ -350,7 +350,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           # The suite reads tagged releases' sources (git show), as test.yml's lanes do.
           persist-credentials: false
@@ -441,7 +441,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           persist-credentials: false
           fetch-depth: 0
@@ -635,7 +635,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Set up Python

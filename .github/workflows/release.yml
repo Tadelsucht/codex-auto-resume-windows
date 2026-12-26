@@ -106,7 +106,8 @@ jobs:
   # advanced proxy (docs/rust/RELEASE-TESTS.md lists which file each runs). Until v0.6.27-alpha this job ran the Python suite
   # on the Python core, which stays in the tree only as the diff reference and is not what the archives ship.
   #
-  # On the tagged commit, with the tags: `ref` is what the build job checks out, and rust.yml's suite jobs fetch the
+  # On the tagged commit, with the tags: `ref` is what the build job checks out - the commit the push named (github.sha), not
+  # the tag, which can be moved between two jobs of one run, or before a failed one is run again - and rust.yml's suite jobs fetch the
   # whole history. In the public repository only, as the Python parts were: a private copy's run builds and checks
   # (the header says why), and rust.yml's own jobs are guarded to the public repository besides. Read-only: a called
   # workflow's token "can be only downgraded (not elevated)" from the caller's (GitHub's documentation, "Reusing workflow
@@ -120,7 +121,7 @@ jobs:
     uses: ./.github/workflows/rust.yml
     with:
       release: true
-      ref: ${{ github.event.inputs.ref || github.ref }}
+      ref: ${{ github.event.inputs.ref || github.sha }}
 
   # What the Rust jobs do not run of the release lane the Python parts ran (`scripts/test_parts.py --lane release`):
   # the advanced tests that drive the C# Advanced page (window modules, which the proxy leaves to the GUI lock), and the
@@ -154,7 +155,7 @@ jobs:
       # databases with the store code of real tagged releases (the build job's checkout says more).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.ref || github.ref }}
+          ref: ${{ github.event.inputs.ref || github.sha }}
           persist-credentials: false
           fetch-depth: 0
 
@@ -184,7 +185,7 @@ jobs:
     uses: ./.github/workflows/rustdiff.yml
     with:
       release: true
-      ref: ${{ github.event.inputs.ref || github.ref }}
+      ref: ${{ github.event.inputs.ref || github.sha }}
 
   build:
     # Only once every Rust job and every part of the rest has passed, and rust.yml's release-gate said so (`tested`: a call
@@ -207,7 +208,7 @@ jobs:
       # released.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.ref || github.ref }}
+          ref: ${{ github.event.inputs.ref || github.sha }}
           # The token is for this checkout, not for whatever the checked-out code does next.
           persist-credentials: false
           # The upgrade and downgrade tests build their databases with the store code of
@@ -242,6 +243,12 @@ jobs:
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
             echo "::error::${GITHUB_REF_NAME} is on $(git rev-parse HEAD), which is not on main; a release is only ever built from main"
+            exit 1
+          fi
+          # A promotion merges dev, so dev's commits are main's ancestors too: main's own are its first parents.
+          own="$(git rev-list --first-parent FETCH_HEAD)"
+          if ! grep -qxF "$(git rev-parse HEAD)" <<<"$own"; then
+            echo "::error::${GITHUB_REF_NAME} is on $(git rev-parse HEAD), a commit main merged and not one of its own; a release is only ever built from main"
             exit 1
           fi
 
@@ -592,15 +599,27 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          set -uo pipefail
-          if ! existing="$(gh release view "v$VERSION" --json assets 2>/dev/null)"; then
+          set -euo pipefail
+          # Only the answer that there is none is one: a look that timed out or was refused says nothing about the release.
+          if ! existing="$(gh release view "v$VERSION" --json isDraft,assets --jq '.isDraft, .assets[].name' 2>view.err)"; then
+            if [[ "$(cat view.err)" != "release not found" ]]; then
+              echo "::error::Whether v$VERSION is published could not be read: $(tr '\n' ' ' <view.err)"
+              exit 1
+            fi
             echo "no release for v$VERSION yet; publishing is allowed"
             exit 0
           fi
-          count="$(jq '.assets | length' <<<"$existing")"
-          if [[ "$count" -gt 0 ]]; then
+          { read -r draft; mapfile -t assets; } <<<"$existing"
+          # A run stopped between making the release and its last file leaves a draft: nobody was given its files, and
+          # a second release made beside it would leave two of one version.
+          if [[ "$draft" == true ]]; then
+            echo "::error::v$VERSION is not published: a run that was stopped left a draft of it with ${#assets[@]} file(s)."
+            echo "Look at the draft, delete it (gh release delete v$VERSION, which keeps the tag), and run this job again."
+            exit 1
+          fi
+          if [[ "${#assets[@]}" -gt 0 ]]; then
             echo "::error::Release v$VERSION already has published assets:"
-            jq -r '.assets[].name | "::error::  " + .' <<<"$existing"
+            printf '::error::  %s\n' "${assets[@]}"
             echo "A published version is immutable. Bump the version and tag again instead of replacing v$VERSION."
             exit 1
           fi
@@ -650,10 +669,16 @@ jobs:
           # The title was written by the build job from the changelog entry; it must start with this version.
           title="$(cat dist/release-title.txt)"
           [[ "$title" == "v$VERSION "* ]] || { echo "bad release title '$title'"; exit 1; }
+          # The commit this run tested and built is the one the tag was pushed on. A tag moved or deleted since names
+          # another, or none, and the release would be of files that commit did not make.
+          tagged="$(gh api "repos/$GH_REPO/commits/refs/tags/v$VERSION" --jq .sha)" \
+            || { echo "::error::The commit v$VERSION names now could not be read"; exit 1; }
+          [[ "$tagged" == "$GITHUB_SHA" ]] \
+            || { echo "::error::v$VERSION names $tagged now, and this run tested and built $GITHUB_SHA"; exit 1; }
           gh release create "v$VERSION" \
             "$STANDARD_ZIP" "$STANDARD_ZIP.sha256" \
             "$ADVANCED_ZIP" "$ADVANCED_ZIP.sha256" \
             "$STANDARD_SETUP" "$STANDARD_SETUP.sha256" \
             "$ADVANCED_SETUP" "$ADVANCED_SETUP.sha256" \
-            --title "$title" \
+            --title "$title" --verify-tag \
             --notes-file dist/release-notes.md "${prerelease[@]}"
