@@ -298,7 +298,11 @@ impl Engine {
     /// written once.
     pub(crate) fn postponed(&mut self, rec: &Rec, vector: &mut Vector, now: f64) -> Py<()> {
         let row = rec.row();
-        if decode_gates(get(row, "gate_eval")).get("schedule") == vector.get("schedule") {
+        let written = decode_gates(get(row, "gate_eval"));
+        if ["consent", "schedule"]
+            .iter()
+            .all(|gate| written.get(gate) == vector.get(gate))
+        {
             return Ok(());
         }
         let wait = py::num(get(row, "not_before"))? - now;
@@ -328,12 +332,13 @@ impl Engine {
         } else {
             Row::new()
         };
-        // A person's postponement is reversible. Its deadline lives in
+        // A person's postponement is reversible. While it runs its deadline lives in
         // not_before alone, alongside the original retry or objection window.
         let postponed = vector
             .get("schedule")
             .is_some_and(|gate| gate.1 == POSTPONED)
-            && py::or_zero(get(row, "not_before")) > py::or_zero(get(row, "objection_until"));
+            && py::or_zero(get(row, "not_before"))
+                > now.max(py::or_zero(get(row, "objection_until")));
         self.transition(
             row,
             state,

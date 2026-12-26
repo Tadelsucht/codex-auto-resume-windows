@@ -10,7 +10,7 @@
 //! Codex's queue; only then is its lock let go. Whatever goes wrong with another home costs that home alone.
 
 use car_machine::json::{Map, Str, Value};
-use car_machine::vocab_gen::domain_states::{OBSERVING, WATCHED};
+use car_machine::vocab_gen::domain_states::{OBSERVING, WAITING, WATCHED};
 use car_policy::settings::homes as configured;
 use std::rc::Rc;
 
@@ -25,9 +25,13 @@ use crate::watchloop::{Adapter, TickEngine, World};
 pub const RETRY_SECONDS: f64 = 600.0;
 pub const REMOVED: &str = "home_removed";
 
-pub(crate) fn default_key(path: &str) -> Res<String> {
-    configured::key(&car_control::host::PlatformOs, &Str::from(path))
-        .map_err(|class| Fault::named(class, ""))
+/// The key of the default home's folder, noted beside the state: a folder that changes its part later is known again by
+/// it. Where that cannot be written it is only not known, as in v0.6.28.
+pub(crate) fn default_home(store: &Store, path: &str) -> Res<String> {
+    let key = configured::key(&car_control::host::PlatformOs, &Str::from(path))
+        .map_err(|class| Fault::named(class, ""))?;
+    let _ = store.note_default_home(&key);
+    Ok(key)
 }
 
 /// A home's lock, held.
@@ -108,7 +112,13 @@ pub struct Homes {
     swept: bool,
     // Remember configured homes even where the Codex database could not be opened.
     previous: Vec<(String, Str)>,
+    /// Homes out of Settings whose waiting recoveries are still to be cancelled: a busy store leaves one for the next look.
     removed: std::collections::BTreeSet<String>,
+    /// Those of them whose removal is still to be said, with how many it cancelled.
+    unsaid: std::collections::BTreeSet<String>,
+    /// Homes that are not in Settings because the list was lost with a file nobody could read (`configured::LOST`): not
+    /// sent to and not cancelled, until they are back or a person saved a list without them.
+    lost: std::collections::BTreeSet<String>,
     exe: Option<String>,
 }
 
@@ -200,8 +210,25 @@ impl Homes {
         let os = app.path_os();
         let written = |path: &str| configured::as_written(&*os, &Str::from(path));
         let named: Vec<Str> = wanted.iter().map(|(_, (path, _))| written(path)).collect();
+        // A folder that is away has another key than when it is there, and is no less in Settings. A path that leads to
+        // another folder now is: the folder it led to is out of Settings.
+        let changed = |key: &str| find(&wanted, key).is_none();
+        let away: Vec<&Str> = if self.previous.iter().any(|(key, _)| changed(key))
+            || self.runs.iter().any(|run| changed(&run.key))
+        {
+            let missing = |(_, (path, _)): &&(String, (String, Value))| {
+                configured::problem(&*os, &Str::from(path.as_str())) == Some(configured::MISSING)
+            };
+            let pairs = wanted.iter().zip(&named);
+            pairs
+                .filter(|(each, _)| missing(each))
+                .map(|(_, path)| path)
+                .collect()
+        } else {
+            Vec::new()
+        };
         for (key, path) in &self.previous {
-            if find(&wanted, key).is_none() && !named.contains(path) {
+            if changed(key) && !away.contains(&path) {
                 self.removed.insert(key.clone());
             }
         }
@@ -227,18 +254,44 @@ impl Homes {
                 self.removed.extend(orphans);
             }
         }
-        // A withdrawal under Pause may have just put a queued item back in waiting.
-        // Drain before any engine can be reactivated. An error leaves the key for retry.
-        for run in &self.runs {
-            if run.retiring
-                || (find(&wanted, &run.key).is_none() && !named.contains(&written(&run.path)))
-            {
+        // Back after their list was lost: watched as before. A home a person did take out is not, when it is put back while
+        // its cancelling is still to be tried again: that a state was busy for a moment changes nothing of the order.
+        let (runs, unsaid) = (&mut self.runs, &mut self.unsaid);
+        self.lost.retain(|key| {
+            if changed(key) {
+                return true;
+            }
+            if let Some(run) = runs.iter_mut().find(|run| run.key == *key) {
+                run.retiring = false;
+                run.engine.set_retiring(false);
+            }
+            unsaid.remove(key);
+            false
+        });
+        self.removed.append(&mut self.lost); // judged anew at each look
+        // Retiring before anything that can fail: nothing new is taken up or sent there from this look on.
+        for run in &mut self.runs {
+            if !run.retiring && changed(&run.key) && !away.contains(&&written(&run.path)) {
+                run.retiring = true;
+                run.engine.set_retiring(true);
+                self.removed.insert(run.key.clone());
+                self.unsaid.insert(run.key.clone());
+            }
+        }
+        // A withdrawal under Pause may have just put a queued item back in waiting: only such a one is written about again.
+        let waiting: Vec<String> = WAITING.iter().map(|each| (*each).to_owned()).collect();
+        for run in self.runs.iter().filter(|run| run.retiring) {
+            if !store.records_in(&waiting, Some(&run.key))?.is_empty() {
                 self.removed.insert(run.key.clone());
             }
         }
+        if !self.removed.is_empty() && store.state_dir.join(configured::LOST).is_file() {
+            self.lost = std::mem::take(&mut self.removed);
+        }
+        // Before any engine can be watched again. An error leaves the key for the next look.
         while let Some(key) = self.removed.first() {
             let cancelled = store.cancel_home(key, app.now(), REMOVED)?;
-            if self.runs.iter().any(|r| &r.key == key && !r.retiring) {
+            if self.unsaid.remove(key) {
                 app.info(&format!(
                     "a Codex home was removed from Settings; {cancelled} waiting recover{} cancelled, and it is watched until what was sent there settles",
                     if cancelled == 1 { "y" } else { "ies" }
@@ -251,14 +304,6 @@ impl Homes {
             let key = self.runs[index].key.clone();
             let present = find(&wanted, &key).is_some();
             let run = &mut self.runs[index];
-            if !present && !run.retiring && named.contains(&written(&run.path)) {
-                index += 1;
-                continue;
-            }
-            if !present && !run.retiring {
-                run.retiring = true;
-                run.engine.set_retiring(true);
-            }
             if run.retiring {
                 let watched: Vec<String> = WATCHED
                     .iter()

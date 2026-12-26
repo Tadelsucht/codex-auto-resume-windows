@@ -353,3 +353,260 @@ fn a_failed_removal_is_retried_before_the_lock_is_released() {
     assert_eq!(field(&w.store, &thread, "state"), "cancelled");
     assert!(homes.runs.is_empty());
 }
+
+/// A home that is let go of while something it sent still runs: nothing is written for it at every look, so another
+/// program that writes the state just then is in nobody's way.
+#[test]
+fn a_retiring_home_with_nothing_waiting_writes_nothing() {
+    let w = World::new("engfix-retiring", &|_, _, _| Arc::new(Guarded::null()));
+    let extra = Side::at(&w.store.state_dir.join("extra"), BASE);
+    let mut homes = Homes::new();
+    limit(&extra, 1, BASE + 60.0);
+    homes.runs.push(run(&extra, &w.store, &"c".repeat(64)));
+    extra.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    homes.runs[0].engine.tick().unwrap();
+    extra.clock.turn(130.0);
+    homes.runs[0].engine.tick().unwrap();
+    homes.sync(&mut App, &w.store).unwrap();
+    assert!(homes.runs[0].retiring);
+    let writer = car_store::session::connect(&w.store.path).unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    homes.sync(&mut App, &w.store).unwrap();
+    writer.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(homes.runs.len(), 1);
+}
+
+/// Settings with these homes, whose folders are read as they are.
+struct With(Vec<std::path::PathBuf>);
+
+impl HomesApp for With {
+    fn values(&self) -> Value {
+        let entry = |path: &std::path::PathBuf| {
+            let path = Value::from(path.to_str().unwrap());
+            let pairs = [
+                ("path".into(), path),
+                ("alias".into(), Value::from("another")),
+            ];
+            Value::Object(pairs.into_iter().collect())
+        };
+        let homes = Value::Array(self.0.iter().map(entry).collect());
+        Value::Object([("codex_homes".into(), homes)].into_iter().collect())
+    }
+    fn info(&self, _: &str) {}
+    fn record_failure(&self, label: &str, failed: &Failed) {
+        panic!("{label}: {failed:?}");
+    }
+    fn now(&mut self) -> f64 {
+        BASE
+    }
+    fn monotonic(&mut self) -> f64 {
+        BASE
+    }
+    fn path_os(&self) -> Arc<dyn car_policy::settings::os::Os + Send + Sync> {
+        Arc::new(car_control::host::PlatformOs)
+    }
+    fn default_codex_exe(&mut self) -> Option<String> {
+        None
+    }
+    fn default_app_identity(&mut self) -> Res<Value> {
+        Ok(Value::Null)
+    }
+    fn default_lock_identity(&self) -> Option<String> {
+        None
+    }
+    fn codex_home(&self) -> String {
+        String::new()
+    }
+    fn extra_home_lock(&mut self, _: &str) -> Result<Box<dyn HeldLock>, Adapter> {
+        unreachable!()
+    }
+    fn home_backend(&mut self, _: &str, _: &str) -> Res<Box<dyn HomeBackend>> {
+        unreachable!()
+    }
+    fn home_engine(
+        &mut self,
+        _: &Rc<Store>,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: Rc<RefCell<Box<dyn HeldLock>>>,
+    ) -> Res<Box<dyn TickEngine>> {
+        unreachable!()
+    }
+}
+
+fn folder_key(path: &std::path::Path) -> String {
+    let path = path.to_str().unwrap().into();
+    car_policy::settings::homes::key(&car_control::host::PlatformOs, &path).unwrap()
+}
+
+/// A home of `extra`'s folder with one waiting recovery, watched under the path `named`.
+fn watched(homes: &mut Homes, w: &World, extra: &Side, named: &std::path::Path) -> String {
+    let thread = limit(extra, 1, BASE + 3600.0);
+    let mut one = run(extra, &w.store, &folder_key(named));
+    one.path = named.to_str().unwrap().to_owned();
+    homes.runs.push(one);
+    homes.runs[0].engine.tick().unwrap();
+    thread
+}
+
+/// Taking a home out of Settings cancels what waits there. A state that was busy just then puts that off and changes
+/// nothing of it, not even where the home is back by then: it is watched again, for what fails from now on.
+#[test]
+fn a_removal_a_busy_state_put_off_is_carried_out_though_the_home_is_back() {
+    for running in [true, false] {
+        let name = format!("engfix-back-{running}");
+        let w = World::new(&name, &|_, _, _| Arc::new(Guarded::null()));
+        let extra = Side::at(&w.store.state_dir.join("extra"), BASE);
+        let mut homes = Homes::new();
+        let mut settings = With(vec![extra.codex()]);
+        let thread = watched(&mut homes, &w, &extra, &extra.codex());
+        homes.sync(&mut settings, &w.store).unwrap();
+        if !running {
+            homes.runs.clear(); // a home whose Codex could not be opened has no run
+        }
+        let writer = car_store::session::connect(&w.store.path).unwrap();
+        writer
+            .execute_batch(
+                "CREATE TRIGGER busy BEFORE UPDATE ON interruptions BEGIN SELECT RAISE(ABORT,'busy'); END",
+            )
+            .unwrap();
+        let there = std::mem::take(&mut settings.0);
+        assert!(homes.sync(&mut settings, &w.store).is_err());
+        assert_eq!(
+            homes.runs.iter().filter(|run| run.retiring).count(),
+            usize::from(running)
+        );
+        writer.execute_batch("DROP TRIGGER busy").unwrap();
+        settings.0 = there;
+        homes.sync(&mut settings, &w.store).unwrap();
+        homes.sync(&mut settings, &w.store).unwrap();
+        assert_eq!(field(&w.store, &thread, "state"), "cancelled");
+        assert_eq!(homes.runs.len(), usize::from(running));
+        assert!(homes.runs.iter().all(|run| !run.retiring));
+    }
+}
+
+/// A junction, which needs no right a person's PC does not give.
+fn junction(at: &std::path::Path, to: &std::path::Path) {
+    use std::os::windows::process::CommandExt;
+    let done = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .args([at, to])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .output()
+        .unwrap();
+    assert!(done.status.success());
+}
+
+/// The configured path goes through a junction that leads to another folder now: the folder it led to is let go. One
+/// that is only away - a drive that is not there - is still the person's home.
+#[test]
+fn a_path_that_leads_elsewhere_lets_the_old_folder_go_and_one_that_is_away_does_not() {
+    for elsewhere in [true, false] {
+        let name = format!("engfix-junction-{elsewhere}");
+        let w = World::new(&name, &|_, _, _| Arc::new(Guarded::null()));
+        let base = w.store.state_dir.clone();
+        let (one, two) = (
+            Side::at(&base.join("one"), BASE),
+            Side::at(&base.join("two"), BASE),
+        );
+        let link = base.join("link");
+        junction(&link, &one.base);
+        let path = link.join("codex");
+        let mut homes = Homes::new();
+        let mut settings = With(vec![path.clone()]);
+        let thread = watched(&mut homes, &w, &one, &path);
+        homes.sync(&mut settings, &w.store).unwrap();
+        assert_eq!(homes.runs.len(), 1);
+        std::fs::remove_dir(&link).unwrap();
+        if elsewhere {
+            junction(&link, &two.base);
+        }
+        homes.sync(&mut settings, &w.store).unwrap();
+        let state = field(&w.store, &thread, "state");
+        let _ = std::fs::remove_dir(&link);
+        assert_eq!(homes.runs.is_empty(), elsewhere);
+        assert_eq!(
+            state,
+            if elsewhere {
+                "cancelled"
+            } else {
+                "waiting_reset"
+            }
+        );
+    }
+}
+
+/// Restore defaults over settings nobody could read empties the list of homes, and no person took one out: what waits in
+/// another home is neither sent nor cancelled - by the watcher that runs, or by one started later - and goes on once the
+/// home is back. A list a person saves without it is a removal again.
+#[test]
+fn homes_lost_with_an_unreadable_settings_file_are_not_removed() {
+    for restarted in [false, true] {
+        for back in [true, false] {
+            let name = format!("engfix-lost-{restarted}-{back}");
+            let w = World::new(&name, &|_, _, _| Arc::new(Guarded::null()));
+            let extra = Side::at(&w.store.state_dir.join("extra"), BASE);
+            let mut homes = Homes::new();
+            let mut settings = With(vec![extra.codex()]);
+            let thread = watched(&mut homes, &w, &extra, &extra.codex());
+            homes.sync(&mut settings, &w.store).unwrap();
+            let lost = w.store.state_dir.join(car_policy::settings::homes::LOST);
+            std::fs::write(&lost, "lost").unwrap();
+            let there = std::mem::take(&mut settings.0);
+            if restarted {
+                homes = Homes::new();
+            }
+            for _ in 0..3 {
+                homes.sync(&mut settings, &w.store).unwrap();
+            }
+            extra.clock.turn(4000.0);
+            for run in &mut homes.runs {
+                run.engine.tick().unwrap();
+            }
+            assert_eq!(extra.sim.sends.load(Ordering::SeqCst), 0);
+            assert_eq!(field(&w.store, &thread, "state"), "waiting_reset");
+            // A person saves a list: the watcher may look before the note of the loss is gone, and after.
+            if back {
+                settings.0 = there;
+            }
+            homes.sync(&mut settings, &w.store).unwrap();
+            std::fs::remove_file(&lost).unwrap();
+            homes.sync(&mut settings, &w.store).unwrap();
+            let state = field(&w.store, &thread, "state");
+            assert_eq!(state, if back { "waiting_reset" } else { "cancelled" });
+            if back {
+                homes.runs.clear();
+                homes
+                    .runs
+                    .push(run(&extra, &w.store, &folder_key(&extra.codex())));
+                homes.runs[0].engine.tick().unwrap();
+                assert_eq!(extra.sim.sends.load(Ordering::SeqCst), 1);
+                homes.runs.clear();
+            }
+        }
+    }
+}
+
+/// After such a loss is over, taking a home out of Settings cancels what waits there, as ever.
+#[test]
+fn a_removal_after_the_homes_were_found_again_cancels() {
+    let w = World::new("engfix-lost-over", &|_, _, _| Arc::new(Guarded::null()));
+    let extra = Side::at(&w.store.state_dir.join("extra"), BASE);
+    let mut homes = Homes::new();
+    let mut settings = With(vec![extra.codex()]);
+    let thread = watched(&mut homes, &w, &extra, &extra.codex());
+    homes.sync(&mut settings, &w.store).unwrap();
+    let lost = w.store.state_dir.join(car_policy::settings::homes::LOST);
+    std::fs::write(&lost, "lost").unwrap();
+    let there = std::mem::take(&mut settings.0);
+    homes.sync(&mut settings, &w.store).unwrap();
+    settings.0 = there;
+    std::fs::remove_file(&lost).unwrap();
+    homes.sync(&mut settings, &w.store).unwrap();
+    assert_eq!(field(&w.store, &thread, "state"), "waiting_reset");
+    settings.0.clear();
+    homes.sync(&mut settings, &w.store).unwrap();
+    assert_eq!(field(&w.store, &thread, "state"), "cancelled");
+}

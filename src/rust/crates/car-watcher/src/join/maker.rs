@@ -436,7 +436,7 @@ impl EngineMaker for Joined {
     ) -> Res<Box<dyn TickEngine>> {
         let bound = self.bound()?;
         let source = self.source(bound, &bound.codex_home)?;
-        let key = crate::homes::default_key(&bound.codex_home)?;
+        let key = crate::homes::default_home(store, &bound.codex_home)?;
         let backend = self.backend()?;
         let bound = self.bound()?;
         let home_lock = Rc::clone(&bound.home_lock);

@@ -1822,7 +1822,7 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
         all
     };
     if !keep_state {
-        let mut first = paths.owned_account_dirs();
+        let mut first = crate::left::purged_dirs(&paths);
         first.extend(owned_dirs);
         owned_dirs = first;
     }

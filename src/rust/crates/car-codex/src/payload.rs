@@ -219,24 +219,19 @@ pub fn content_has_marker(content: &Value, marker: &str) -> bool {
     })
 }
 
-/// Only a single plain text item can be the continuation we submitted.
+/// The digest of a queued item's words: of its one text item, whatever pictures stand beside it (a message of the
+/// edition's may have some) and whatever Codex marks in it. None where there is no one text to compare.
 pub(crate) fn queue_words_hash(payload: &Value) -> Value {
-    let input = dict_field(payload, "UserInput");
-    let Value::Array(items) = dict_field(input, "content") else {
+    let Value::Array(items) = dict_field(dict_field(payload, "UserInput"), "content") else {
         return Value::Null;
     };
-    let [Value::Object(item)] = items.as_slice() else {
+    let mut texts = items.iter().filter_map(|item| match item {
+        Value::Object(item) if pyval::is(field(item, "type"), "text") => Some(field(item, "text")),
+        _ => None,
+    });
+    let (Some(Value::Str(words)), None) = (texts.next(), texts.next()) else {
         return Value::Null;
     };
-    let Value::Str(words) = field(item, "text") else {
-        return Value::Null;
-    };
-    if !pyval::is(field(item, "type"), "text")
-        || pyval::truthy(field(item, "text_elements"))
-        || pyval::truthy(field(item, "textElements"))
-    {
-        return Value::Null;
-    }
     Value::from(car_machine::hash::hex(&car_machine::hash::sha256(
         words.as_bytes(),
     )))

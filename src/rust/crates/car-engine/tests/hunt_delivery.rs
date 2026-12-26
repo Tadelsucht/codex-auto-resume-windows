@@ -36,15 +36,44 @@ fn a_failed_marker_lookup_cannot_start_a_new_chain() {
     assert!(!called(&w, "register"), "orphaned child");
     assert!(result.is_err());
     w.markers_error = false;
+    // Found now, and still not this look: the next watch ties the turn to its record first (the test below).
+    w.engine().collect().unwrap();
+    assert!(!called(&w, "register"));
+    let parent = w.parent.as_mut().unwrap();
+    parent.insert("state".into(), "cancelled".into());
     w.engine().collect().unwrap();
     assert!(called(&w, "register"));
 }
 
 #[test]
 fn a_child_waits_until_the_failed_turn_was_observed_for_handover() {
-    let mut w = chain("turn_started");
+    for state in [
+        "turn_started",
+        "submitting",
+        "queued",
+        "submission_unknown",
+        "withdrawn_unconfirmed",
+    ] {
+        a_child_waits(state);
+    }
+}
+
+/// A turn the watch said it cannot tie to its record is waited for no longer: the failure is recovered as its own.
+#[test]
+fn a_child_of_a_receipt_that_cannot_be_told_is_registered() {
+    for why in ["ambiguous_receipt", "duplicate_marker"] {
+        let mut w = chain("submission_unknown");
+        let parent = w.parent.as_mut().unwrap();
+        parent.insert("last_error".into(), why.into());
+        w.engine().collect().unwrap();
+        assert!(called(&w, "register"), "{why}");
+    }
+}
+
+fn a_child_waits(state: &str) {
+    let mut w = chain(state);
     w.engine().collect().unwrap();
-    assert!(!called(&w, "register"));
+    assert!(!called(&w, "register"), "{state}");
     let parent = w.parent.as_mut().unwrap();
     parent.insert("user_joined".into(), Value::Bool(true));
     parent.insert("state".into(), "handed_over".into());
@@ -97,6 +126,17 @@ fn missing_history_is_not_a_later_turn() {
         get(w.current.borrow().as_ref().unwrap(), "state"),
         &Value::from("superseded")
     );
+    // It waits for its next look with the lag's own reason, and is not due before (this world's clock stands still).
+    let next = get(w.current.borrow().as_ref().unwrap(), "next_retry_at").clone();
+    assert_eq!(next, Value::Float(NOW + 60.0));
+    let due = Value::Float(NOW - 1.0);
+    let waits = w
+        .current
+        .borrow_mut()
+        .as_mut()
+        .unwrap()
+        .insert("next_retry_at".into(), due);
+    assert!(waits.is_some());
     w.missing = false;
     w.lagging.set(false);
     w.engine().tick().unwrap();

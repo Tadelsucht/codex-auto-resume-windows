@@ -216,6 +216,9 @@ impl Source for Caught<dyn Source> {
         fn taken(thread_id: &str, kinds: &BTreeSet<String>, widened: &BTreeSet<String>) -> bool;
     }
 
+    fn gone(&self, thread_id: &str) -> Option<bool> {
+        catch(|| self.0.gone(thread_id)).ok().flatten()
+    }
     fn corroborates(&self) -> bool {
         self.0.corroborates()
     }

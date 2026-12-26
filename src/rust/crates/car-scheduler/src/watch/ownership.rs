@@ -1,4 +1,6 @@
-//! An edit can leave both the marker and the queue id intact (A17).
+//! An edit can leave both the marker and the queue id intact (A17). The claim's digest of its words is there to see that,
+//! and for nothing else: an item is a person's only where the digest is known and the item's words are known to be others.
+//! A claim with none (v0.6.28 queued it) and an item that cannot be compared are ours by marker and queue id, as they were.
 use super::*;
 
 fn original(row: &Row) -> Option<String> {
@@ -10,46 +12,31 @@ fn original(row: &Row) -> Option<String> {
     text_of(&fields, "words_hash").map(str::to_owned)
 }
 
-/// Check again at the delete, including duplicate receipts and items that
-/// returned after a withdrawal. Never delete on an unreadable comparison.
+fn others(item: &Map, sent: &str) -> bool {
+    text_of(item, "words_hash").is_some_and(|now| now != sent)
+}
+
+/// Asked again at the delete, including duplicate receipts and items that returned after a withdrawal: a person can have
+/// written over the words since the look that decided it.
 pub(super) fn unchanged<H: Host>(host: &H, row: &Row, thread: &str, id: &str) -> bool {
-    let Some(hash) = original(row) else {
-        return false;
+    let Some(sent) = original(row) else {
+        return true;
     };
     let proof = host.proof(row);
     host.watch_source()
         .queued_rows(thread, &proof)
-        .is_ok_and(|items| {
-            items.iter().any(|item| {
-                text_of(item, "id") == Some(id)
-                    && text_of(item, "words_hash") == Some(hash.as_str())
-            })
+        .map_or(true, |items| {
+            items
+                .iter()
+                .any(|item| text_of(item, "id") == Some(id) && !others(item, &sent))
         })
 }
 
 pub(super) fn edited<H: Host>(host: &mut H, row: &Row, items: &[Map]) -> Py<bool> {
-    let Some(first) = items.first() else {
+    let Some(sent) = original(row) else {
         return Ok(false);
     };
-    let Some(hash) = original(row) else {
-        // An older claim has no digest. Keep watching for delivery, without
-        // claiming a person edited it or authorising a delete.
-        if state_of(row) != Some(RecordState::SubmissionUnknown) {
-            host.transition(
-                row,
-                "submission_unknown",
-                Some("queue_cleanup_unconfirmed"),
-                Some(60.0),
-                None,
-                row_of(vec![("queue_id", get(first, "id").clone())]),
-            )?;
-        }
-        return Ok(true);
-    };
-    if items
-        .iter()
-        .any(|item| text_of(item, "words_hash") == Some(hash.as_str()))
-    {
+    if items.is_empty() || !items.iter().all(|item| others(item, &sent)) {
         return Ok(false);
     }
     host.transition(

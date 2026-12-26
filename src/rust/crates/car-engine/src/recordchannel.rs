@@ -19,6 +19,11 @@ use crate::plugrecords::{NOTED_LIMIT, field, later_of, text_field};
 /// watcher never saw there, waits for its marker in Codex's history before it is unproven.
 pub const RESTART_GRACE: f64 = 3600.0;
 
+/// The digest of the words as they were handed to Codex, kept beside a sent record or claim (A17).
+pub(crate) fn words_hash(words: &str) -> String {
+    car_machine::hash::hex(&car_machine::hash::sha256(words.as_bytes()))
+}
+
 /// Who the one send of a record goes to, as `_marker_free` asks it: handed in flight (no sender), core's backend, or
 /// a channel the plug named.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -167,6 +172,43 @@ impl Engine {
         Ok(format!("{words}\n\n{}", text_field(record, "marker")?))
     }
 
+    /// The digest of a record's words, kept as it is sent and before the record lets them go.
+    pub(crate) fn keep_words_sent(&mut self, record: &Map) {
+        if self.source.queue_fingerprints()
+            && let (Ok(id), Ok(words)) = (
+                text_field(record, "record_id"),
+                Engine::record_words(record),
+            )
+        {
+            if self.words_sent.len() > NOTED_LIMIT {
+                self.words_sent.clear();
+            }
+            self.words_sent.insert(id.to_owned(), words_hash(&words));
+        }
+    }
+
+    /// Whether the queue item of `record` is known to hold other words than were sent: the marker and the client id
+    /// survive a person's edit (A17). Known only against the digest kept from the send, in this process's memory. A
+    /// record with none - seen first after a restart - and an item that cannot be compared are ours by their marker or
+    /// client id and their queue id, as v0.6.28 has it: a person's stop is never left undone for a doubt.
+    fn edited_in_queue(&self, record: &Map, thread: &str, queue_id: &str) -> bool {
+        let (Ok(id), Ok(proof)) = (
+            text_field(record, "record_id"),
+            Engine::record_proof(record),
+        ) else {
+            return false;
+        };
+        let Some(sent) = self.words_sent.get(id) else {
+            return false;
+        };
+        self.source.queued_rows(thread, &proof).is_ok_and(|items| {
+            items.iter().any(|item| {
+                crate::py::text_of(item, "id") == Some(queue_id)
+                    && crate::py::text_of(item, "words_hash").is_some_and(|now| now != sent)
+            })
+        })
+    }
+
     /// `_take_back(record)`: a record still in Codex's queue a person cancelled - or any while recovery is paused (but
     /// one marked `pause_keeps`) or its conversation off - taken back out of the queue: WITHDRAWN once Codex deleted
     /// it and its marker is nowhere in the history, WITHDRAW_REFUSED where Codex would not. True where asked.
@@ -190,28 +232,15 @@ impl Engine {
             Value::Str(queue) => queue.as_str().unwrap_or_default().to_owned(),
             _ => return Err("TypeError"),
         };
-        // Plug records carry the original words themselves. A client id,
-        // like a marker, can survive a person's edit.
-        let unchanged = if self.source.queue_fingerprints() {
-            let Ok(words) = Engine::record_words(record) else {
-                return Ok(false);
-            };
-            let hash = car_machine::hash::hex(&car_machine::hash::sha256(words.as_bytes()));
-            self.source
-                .queued_rows(&thread, &Engine::record_proof(record)?)?
-                .iter()
-                .any(|item| {
-                    crate::py::text_of(item, "id") == Some(queue_id.as_str())
-                        && crate::py::text_of(item, "words_hash") == Some(hash.as_str())
-                })
-        } else {
-            true
-        };
-        let deleted = unchanged
-            && matches!(
-                self.backend.delete_queue(&thread, &queue_id)?,
-                Value::Bool(true)
-            );
+        if self.edited_in_queue(record, &thread, &queue_id) {
+            // Somebody wrote other words over ours in Codex's queue: it is theirs now, and never deleted.
+            self.record_told(record, RecordMove::HandedOver, None)?;
+            return Ok(true);
+        }
+        let deleted = matches!(
+            self.backend.delete_queue(&thread, &queue_id)?,
+            Value::Bool(true)
+        );
         let gone = deleted
             && self
                 .source

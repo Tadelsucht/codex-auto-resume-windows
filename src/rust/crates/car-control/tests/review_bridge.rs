@@ -509,7 +509,9 @@ fn a_deletion_cannot_be_confirmed_while_spent_words_could_be_restored() {
             .unwrap()
     );
     let result = control.set_once_words(&id, &thread, &Value::Null);
-    let restored = file.restore_spent(&key, &text).unwrap();
+    // Settled, with nothing put back.
+    assert!(file.restore_spent(&key, &text).unwrap());
+    let restored = file.words(&key).unwrap().is_some();
     let _ = std::fs::remove_dir_all(&folder);
     assert!(
         matches!(result,Err(car_control::error::Failure::Control(ref error)) if error.code=="being_sent"),

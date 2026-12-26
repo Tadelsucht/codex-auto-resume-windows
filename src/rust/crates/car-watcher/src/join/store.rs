@@ -290,6 +290,7 @@ impl car_engine::Store for EngineStore {
             task_print: options.task_print.clone(),
             context_tokens: options.context_tokens.clone(),
             home_key: Value::from(options.home_key.as_str()),
+            folder: options.folder.clone(),
         };
         py(self.0.register(detection, now, &options))
     }

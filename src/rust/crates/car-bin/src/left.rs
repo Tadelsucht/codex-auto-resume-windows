@@ -21,12 +21,84 @@ fn in_state_dir(paths: &Paths, name: &str) -> String {
         .into_owned()
 }
 
-/// The files a purge removes besides `owned_state_files()`, under the same proof.
+/// A person's requests to read usage (car-store's `schedule.rs`): one file each, gone once it is answered.
+const USAGE_CHECKS: &str = "usage-checks";
+
+/// `<prefix><letters><suffix>`, some letters and each one that `allowed` takes.
+fn named(name: &str, prefix: &str, suffix: &str, allowed: impl Fn(u8) -> bool) -> bool {
+    name.strip_prefix(prefix)
+        .and_then(|rest| rest.strip_suffix(suffix))
+        .is_some_and(|part| !part.is_empty() && part.bytes().all(allowed))
+}
+
+fn hex(byte: u8) -> bool {
+    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
+}
+
+/// What v0.6.29 writes beside the state, and what a watcher that was ended leaves of it: the receipts of answered
+/// requests, which folder the default home was, a state being made, SQLite's journal over the state and the receipts,
+/// and the ticket of words that were being sent.
+fn beside_the_state(name: &str) -> bool {
+    let counted = |byte: u8| byte.is_ascii_digit() || byte == b'-';
+    matches!(
+        name,
+        "usage-answers.sqlite"
+            | "usage-answers.sqlite-journal"
+            | "usage-answers.sqlite-wal"
+            | "usage-answers.sqlite-shm"
+            | "default-home.txt"
+            | "homes-lost.txt"
+            | ".state-new.lock"
+    ) || named(name, "default-home.", ".tmp", |byte| byte.is_ascii_digit())
+        || named(name, ".state-", ".tmp", counted)
+        || named(name, ".state-", ".tmp-journal", counted)
+        || named(name, "state.sqlite-mj", "", |byte| byte.is_ascii_hexdigit())
+        || named(name, "once-words-", ".spent", hex)
+}
+
+/// A request of a person's, its lock, and one that was being written.
+fn a_request(name: &str) -> bool {
+    let counted = |byte: u8| byte.is_ascii_digit() || byte == b'-';
+    let name = name.strip_suffix(".lock").unwrap_or(name);
+    named(name, "", "", hex) || name == "early" || named(name, "", ".tmp", counted)
+}
+
+/// The folders a purge lets go of once they are empty, before the state's own: the accounts' and the requests'.
+pub fn purged_dirs(paths: &Paths) -> Vec<String> {
+    let mut found = paths.owned_account_dirs();
+    found.extend(usage_checks(paths));
+    found
+}
+
+/// The folder of the usage requests, where a purge may take it.
+fn usage_checks(paths: &Paths) -> Option<String> {
+    let folder = in_state_dir(paths, USAGE_CHECKS);
+    (paths.owns(&paths.state_dir)
+        && !car_config::paths::is_link(&folder)
+        && Path::new(&folder).is_dir())
+    .then_some(folder)
+}
+
+/// The files a purge removes besides `owned_state_files()`, under the same proof: the caller removes plain files alone.
 pub fn also_owned(paths: &Paths) -> Vec<String> {
     if !paths.owns(&paths.state_dir) {
         return Vec::new();
     }
-    vec![in_state_dir(paths, RESTORING)]
+    let mut found = vec![in_state_dir(paths, RESTORING)];
+    let mut take = |folder: &str, ours: &dyn Fn(&str) -> bool| {
+        let listed = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        let mut names: Vec<String> = listed
+            .filter(|entry| entry.file_name().to_str().is_some_and(ours))
+            .map(|entry| entry.path().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        found.extend(names);
+    };
+    take(&paths.state_dir, &beside_the_state);
+    if let Some(folder) = usage_checks(paths) {
+        take(&folder, &a_request);
+    }
+    found
 }
 
 /// Save-SignInLeft cannot run if the machine restarts before control returns to setup.
@@ -182,5 +254,42 @@ pub(crate) fn restore_uninstaller(home: &Path, version: &str) {
     {
         drop(file);
         let _ = std::fs::remove_file(kept);
+    }
+}
+
+/// Everything v0.6.29 writes beside the state goes with a purge, and nothing that is not its own.
+#[test]
+fn a_purge_names_the_receipts_the_tickets_and_the_requests() {
+    let id = "a1".repeat(32);
+    for name in [
+        "usage-answers.sqlite",
+        "usage-answers.sqlite-journal",
+        "default-home.txt",
+        "homes-lost.txt",
+        "default-home.4242.tmp",
+        ".state-new.lock",
+        ".state-4242-4745-0.tmp",
+        ".state-4242-4745-0.tmp-journal",
+        "state.sqlite-mj0A1B2C3D9FF",
+        &format!("once-words-{id}.spent"),
+    ] {
+        assert!(beside_the_state(name), "{name}");
+    }
+    for name in [
+        "usage-answers.sqlite.bak",
+        "default-home.md",
+        "default-home.mine.tmp",
+        ".state-mine.tmp",
+        "once-words-mine.spent",
+        "state.sqlite-mine",
+    ] {
+        assert!(!beside_the_state(name), "{name}");
+    }
+    let lock = format!("{id}.lock");
+    for name in [&id, lock.as_str(), "early", "4242-4745-0.tmp"] {
+        assert!(a_request(name), "{name}");
+    }
+    for name in ["notes", "notes.lock", "notes.tmp", ".tmp"] {
+        assert!(!a_request(name), "{name}");
     }
 }

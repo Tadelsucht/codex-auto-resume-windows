@@ -51,45 +51,17 @@ impl Engine {
         let Some(mut found) = found else {
             return Ok(None);
         };
-        let home = self.failure_home();
-        if !home.is_empty() {
+        if !self.home_key.is_empty() {
             let key = ids::interruption_id(
                 get(&found, "thread_id"),
                 get(&found, "turn_id"),
                 get(&found, "completed_at"),
                 get(&found, "ordinal"),
-                &Value::from(home),
+                &Value::from(self.home_key.as_str()),
             )?;
             found.insert(Str::from("interruption_id"), Value::from(key));
         }
         Ok(Some(found))
-    }
-
-    /// `valid_interruption(row)`: whether the record is still its conversation's latest failure.
-    pub fn valid_interruption(&mut self, row: &Row) -> Py<bool> {
-        let Some(latest) = self.source.latest(&s(row, "thread_id"))? else {
-            return Ok(false);
-        };
-        if latest.is_empty() {
-            return Ok(false);
-        }
-        if self.compacted_since(row, &latest)? {
-            // v0.6.16-beta.4: still the one (engine/compaction.rs).
-            return Ok(true);
-        }
-        let whole = Value::Object(latest);
-        let found = if text_of(row, "category").is_some_and(|c| ADMISSIBLE.contains(&c)) {
-            self.source.admissible(&whole)?
-        } else if failures::is_corroborated(row) {
-            // NU6: a usage limit corroborated from an unknown tag, whose turn Codex's history still calls unknown.
-            match self.source.detect(&whole)? {
-                Some(found) => Some(found),
-                None => self.source.needing(&whole, &[UNKNOWN])?,
-            }
-        } else {
-            self.source.detect(&whole)?
-        };
-        self.matches_failure(row, found)
     }
 
     /// `supersede_reason(row)`: why this interruption is no longer the one to recover.
@@ -389,6 +361,7 @@ impl Engine {
         let key = s(&record, "interruption_id");
         let thread = s(&record, "thread_id");
         if self.uncorroborated.contains(&key)
+            || self.known_otherwise.contains(&key)
             || !self.store.thread_enabled(&thread)?
             || self.store.get(&key)?.is_some()
         {
@@ -457,7 +430,7 @@ impl Engine {
             self.skip(&thread, get(record, "turn_id"), reason, kind);
             return Ok(());
         }
-        if facts.record.is_some() {
+        if facts.record.is_some() || self.known_otherwise.contains(&key) {
             return Ok(());
         }
         let category = s(record, "category");
@@ -603,10 +576,19 @@ impl Engine {
             limits: limits_of(&limits),
             hold,
             home_key: self.home_key.clone(),
+            folder: if self.home_key.is_empty() {
+                self.default_home_key.clone()
+            } else {
+                String::new()
+            },
             task_print: get(&facts, "task_print").clone(),
             context_tokens: get(&facts, "context_tokens").clone(),
         };
         if !self.store.register(&detection, now, &options)? {
+            if self.known_otherwise.len() > 512 {
+                self.known_otherwise.clear();
+            }
+            self.known_otherwise.insert(key);
             return Ok(());
         }
         let registered = self.store.get(&key)?.ok_or("TypeError")?;

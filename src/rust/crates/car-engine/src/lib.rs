@@ -143,7 +143,8 @@ pub struct Engine {
     /// v0.6.15-beta: the Codex home this engine recovers in - '' for the default - and whether that home was taken out
     /// of Settings, after which it only watches what it sent until that settles.
     pub home_key: String,
-    /// The default role still has an empty routing key, even when its folder is known.
+    /// The key of the folder the default home is: what a new record of its is compared by where that folder was one of
+    /// the others before (car-store's `folders.rs`). Never in an id: v0.6.26 and v0.6.28 make the same ones.
     pub default_home_key: String,
     pub wake_pending: Box<dyn Fn() -> bool>,
     home: HomeKey,
@@ -186,6 +187,8 @@ pub struct Engine {
     /// v0.6.27 beta (seat nu-a, NU6): the failures with an unknown error tag already looked at and not corroborated
     /// as a usage limit - each looked at once, so neither its rollout nor the live usage is read again for it.
     pub(crate) uncorroborated: HashSet<String>,
+    /// Failures the store answered it knows under another identity: asked once a run, never at every tick.
+    pub(crate) known_otherwise: HashSet<String>,
     pub(crate) early_look: Option<String>,
     pub(crate) early_at: Option<f64>,
     pub(crate) schedule_said: Option<Answer<Alternative>>,
@@ -201,6 +204,7 @@ pub struct Engine {
     pub(crate) loaded_cache: HashMap<String, (f64, Value)>,
     pub(crate) watch_offset: u64,
     pub(crate) once_sent: HashMap<String, Value>,
+    pub(crate) once_back: HashMap<String, Value>,
     pub(crate) once_seen: HashMap<String, Value>,
     pub(crate) once_doubted: HashSet<String>,
     pub(crate) session_holders: HashMap<String, Value>,
@@ -213,6 +217,9 @@ pub struct Engine {
     pub(crate) records_flying: Map,
     /// `_back_refused`: the plug's records Codex would not give back out of its queue.
     pub(crate) back_refused: HashSet<String>,
+    /// The digest of each plug record's words as they were sent, until it ends (`recordchannel.rs`, A17). Never in the
+    /// record: the plug is told what v0.6.26 told it.
+    pub(crate) words_sent: HashMap<String, String>,
     /// `_records_noted`: the plug's records whose would-send line was written.
     pub(crate) records_noted: HashSet<String>,
     /// P12: what opens a store for a worker (`open_store`), the pool open for this tick, the worker taken for the send
@@ -234,6 +241,7 @@ impl Engine {
             ("more_quiet", self.more_quiet.len()),
             ("told", self.told.len()),
             ("declined", self.declined.len()),
+            ("known_otherwise", self.known_otherwise.len()),
             ("skips_told", self.skips_told.len()),
             ("passed_known", self.passed_known.len()),
             ("unadmitted", self.unadmitted.len()),
@@ -244,6 +252,7 @@ impl Engine {
             ("seen_queued", self.seen_queued.len()),
             ("loaded_cache", self.loaded_cache.len()),
             ("once_sent", self.once_sent.len()),
+            ("once_back", self.once_back.len()),
             ("once_seen", self.once_seen.len()),
             ("once_doubted", self.once_doubted.len()),
             ("session_holders", self.session_holders.len()),
@@ -252,6 +261,7 @@ impl Engine {
             ("wrap_ups", self.wrap_ups.len()),
             ("records_flying", self.records_flying.len()),
             ("back_refused", self.back_refused.len()),
+            ("words_sent", self.words_sent.len()),
             ("records_noted", self.records_noted.len()),
             ("policy_values", self.policy_map().len()),
         ]
@@ -343,6 +353,7 @@ impl Engine {
             passed_since: None,
             unadmitted: HashMap::new(),
             uncorroborated: HashSet::new(),
+            known_otherwise: HashSet::new(),
             early_look: None,
             early_at: None,
             schedule_said: None,
@@ -357,6 +368,7 @@ impl Engine {
             loaded_cache: HashMap::new(),
             watch_offset: 0,
             once_sent: HashMap::new(),
+            once_back: HashMap::new(),
             once_seen: HashMap::new(),
             once_doubted: HashSet::new(),
             session_holders: HashMap::new(),
@@ -367,6 +379,7 @@ impl Engine {
             wrap_ups: HashMap::new(),
             records_flying: Map::new(),
             back_refused: HashSet::new(),
+            words_sent: HashMap::new(),
             records_noted: HashSet::new(),
             opener: None,
             pool: None,
@@ -374,25 +387,6 @@ impl Engine {
             pooling: false,
             record_problem_replaced: None,
         }
-    }
-
-    /// A folder keeps its failure ids when it changes roles. Routing and the plug
-    /// still use the empty key for the default.
-    fn failure_home(&self) -> &str {
-        if self.home_key.is_empty() {
-            &self.default_home_key
-        } else {
-            &self.home_key
-        }
-    }
-
-    fn matches_failure(&self, row: &Row, found: Option<Map>) -> Py<bool> {
-        let same = |failure: &Map| failure.get("interruption_id") == row.get("interruption_id");
-        // An older default record keeps the reader's original, unqualified id.
-        if self.home_key.is_empty() && found.as_ref().is_some_and(same) {
-            return Ok(true);
-        }
-        Ok(self.keyed(found)?.as_ref().is_some_and(same))
     }
 
     /// `self.clock()`.

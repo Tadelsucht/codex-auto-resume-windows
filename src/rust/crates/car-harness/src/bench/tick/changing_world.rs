@@ -349,6 +349,7 @@ impl car_scheduler::Source for ChangingSource {
 impl Source for ChangingSource {
     forward! {
         fn latest(thread_id: &str) -> Py<Option<Map>>;
+        fn gone(thread_id: &str) -> Option<bool>;
         fn progress(thread_id: &str, after_ordinal: &Value) -> Py<Map>;
         fn passed_over(since: f64, before: f64, known: &BTreeSet<String>) -> Py<Map>;
         fn passed_over_remembered(since: f64, before: f64, known: &BTreeSet<String>) -> Py<Map>;

@@ -654,6 +654,20 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   deleted when it holds nothing. The settings file never holds them, and the diagnostics bundle records
   only how many there are. It goes with the rest of `config/` under `Uninstall.cmd -Purge`, and the
   command line's `uninstall` deletes it unless you pass `--keep-state`;
+- `config/usage-answers.sqlite`, from v0.6.29, only once *Retry now* or *Rescan* has been answered: for each of the
+  last 1000 recoveries asked about, this product's own interruption id (never a conversation's) and a digest of
+  the request that was answered, so that one request is read for once. No title, path, text or usage. It goes with
+  the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it unless
+  you pass `--keep-state`;
+- `config/default-home.txt`, from v0.6.29: which folder your default Codex home has been, as a digest of its path
+  (never the path itself), and since when - one line for each change. By it a failure in a folder that becomes
+  one of the other Codex homes in Settings, or the default one, is known again and not continued twice. It goes with
+  the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it unless
+  you pass `--keep-state`;
+- `config/homes-lost.txt`, from v0.6.29, only after *Restore defaults* over a settings file that could not be read: one
+  word, saying that the list of other Codex homes was lost with it, so that none is taken for one you removed. It
+  is deleted when you next save that list. No path, id or text. It goes with the rest of `config/` under
+  `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it unless you pass `--keep-state`;
 - `config/reopen-after-update-<process id>.txt`, from v0.6.16, only for the moment an update (the setup program,
   or `-Silent`) asks an open Dashboard to close: the page the Dashboard was on, its place and size on screen,
   its theme and design and which control had the focus - no conversation, path or text. The installer reads it

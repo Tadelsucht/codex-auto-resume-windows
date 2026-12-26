@@ -302,6 +302,7 @@ fn operate(store: &Store, method: &str, call: &Call<'_>) -> Answer {
                     .get(usize::MAX, "home_key")
                     .cloned()
                     .unwrap_or_else(|| Value::from("")),
+                folder: String::new(),
             };
             Value::Bool(store.register(
                 &call.row(0, "record")?,

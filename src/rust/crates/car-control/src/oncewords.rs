@@ -358,6 +358,25 @@ impl<'a> OnceWords<'a> {
             .then(|| self.path.with_file_name(format!("once-words-{key}.spent")))
     }
 
+    /// Tickets of sends whose watcher ended before it knew what came of them: nobody holds their words any more.
+    fn sweep_tickets(&self) {
+        const OVER: std::time::Duration = std::time::Duration::from_secs(86400);
+        let listed = self
+            .path
+            .parent()
+            .and_then(|folder| std::fs::read_dir(folder).ok());
+        for entry in listed.into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let ours = name
+                .to_str()
+                .is_some_and(|name| name.starts_with("once-words-") && name.ends_with(".spent"));
+            let made = || entry.metadata().ok()?.modified().ok()?.elapsed().ok();
+            if ours && made().is_some_and(|age| age > OVER) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+
     pub fn forget(&self, key: &str) -> bool {
         self.ticket(key)
             .is_some_and(|path| match std::fs::remove_file(path) {
@@ -377,6 +396,7 @@ impl<'a> OnceWords<'a> {
             else {
                 return false;
             };
+            self.sweep_tickets();
             if !self.forget(key) || std::fs::File::create_new(&ticket).is_err() {
                 return false;
             }
@@ -389,11 +409,23 @@ impl<'a> OnceWords<'a> {
         Ok(spent == Some(true) && written)
     }
 
+    /// Words that were spent on a send that never started, put back - unless they were cleared since, or others written:
+    /// then there is nothing to put back. False where the file could not be written: the ticket stands, to try again.
     pub fn restore_spent(&self, key: &str, words: &Value) -> Result<bool, &'static str> {
         let Some(ticket) = self.ticket(key) else {
-            return Ok(false);
+            return Ok(true);
         };
-        self.restore_if(key, words, None, || std::fs::remove_file(ticket).is_ok())
+        let Ok(text) = validate_custom(words) else {
+            return Ok(self.forget(key));
+        };
+        let now = self.host.now();
+        let (_, written) = self.change(|held| {
+            let taken = held.iter().any(|(each, _)| each == key) || held.len() >= MAX_ENTRIES;
+            if ticket.exists() && !taken {
+                held.push((key.to_owned(), (Str::from(text.as_str()), now)));
+            }
+        })?;
+        Ok(written && self.forget(key))
     }
 
     /// `unchanged(key, seen)`: whether this interruption's words are still `seen`, read under the file's lock.
@@ -410,22 +442,12 @@ impl<'a> OnceWords<'a> {
 
     /// `restore(key, text, now=None)`: words put back for `key` only if it holds none now.
     pub fn restore(&self, key: &str, text: &Value, now: Option<f64>) -> Result<bool, &'static str> {
-        self.restore_if(key, text, now, || true)
-    }
-
-    fn restore_if(
-        &self,
-        key: &str,
-        text: &Value,
-        now: Option<f64>,
-        allowed: impl FnOnce() -> bool,
-    ) -> Result<bool, &'static str> {
         let Ok(text) = validate_custom(text) else {
             return Ok(false);
         };
         let moment = now.unwrap_or_else(|| self.host.now());
         let (answer, written) = self.change(|held| {
-            if !allowed() || held.iter().any(|(each, _)| each == key) || held.len() >= MAX_ENTRIES {
+            if held.iter().any(|(each, _)| each == key) || held.len() >= MAX_ENTRIES {
                 return false;
             }
             held.push((key.to_owned(), (Str::from(text.as_str()), moment)));
@@ -470,13 +492,35 @@ fn hunt_clear_wins_before_spending_and_before_a_failed_launch_returns() {
     assert!(put());
     assert!(held.spend(&key, &seen).unwrap());
     assert!(held.remove(&key).unwrap());
-    let restored_after_clear = held.restore_spent(&key, &words).unwrap();
+    // Settled: there is nothing to put back, and nothing is.
+    assert!(held.restore_spent(&key, &words).unwrap());
+    let restored_after_clear = held.words(&key).unwrap().is_some();
     assert!(put());
     assert!(held.spend(&key, &seen).unwrap());
     assert!(held.restore_spent(&key, &words).unwrap());
     assert!(!held.spend(&key, &Str::from("an older draft")).unwrap());
-    assert_eq!(held.words(&key), Ok(Some(seen)));
+    assert_eq!(held.words(&key), Ok(Some(seen.clone())));
     assert!(held.remove(&key).unwrap());
-    std::fs::remove_dir(&dir).unwrap();
+    // A file that cannot be written keeps the ticket: the words are put back at the next try.
+    assert!(put());
+    assert!(held.spend(&key, &seen).unwrap());
+    std::fs::create_dir(&file).unwrap();
+    assert!(!held.restore_spent(&key, &words).unwrap());
+    std::fs::remove_dir(&file).unwrap();
+    assert!(held.restore_spent(&key, &words).unwrap());
+    assert_eq!(held.words(&key), Ok(Some(Str::from("first"))));
+    // A ticket a watcher left behind goes with a later send, one of a send under way does not.
+    let ticket = |key: &str, hours: u64| {
+        let path = held.ticket(key).unwrap();
+        let made = std::fs::File::create(&path).unwrap();
+        let age = std::time::Duration::from_secs(hours * 3600);
+        made.set_modified(std::time::SystemTime::now() - age)
+            .unwrap();
+        path
+    };
+    let (old, young) = (ticket(&"b".repeat(64), 30), ticket(&"c".repeat(64), 1));
+    assert!(held.spend(&key, &seen).unwrap());
+    assert_eq!((old.exists(), young.exists()), (false, true));
+    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!((spent_after_clear, restored_after_clear), (false, false));
 }

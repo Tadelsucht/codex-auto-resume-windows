@@ -71,6 +71,7 @@ fn one_panic_at_each_boundary() {
         limits,
         hold: Value::Null,
         home_key: String::new(),
+        folder: String::new(),
         task_print: Value::Null,
         context_tokens: Value::Null,
     };
@@ -372,6 +373,7 @@ impl car_scheduler::Source for Batch {
 impl Source for Batch {
     unused! {
         fn latest(&self, thread_id: &str) -> Py<Option<Map>>;
+        fn gone(&self, thread_id: &str) -> Option<bool>;
         fn progress(&self, thread_id: &str, after_ordinal: &Value) -> Py<Map>;
         fn latest_failures(&self, since: f64, needs_you: &[&str], admissible: bool, shapes: bool) -> Py<Vec<Map>>;
         fn passed_over(&self, since: f64, before: f64, known: &BTreeSet<String>) -> Py<Map>;

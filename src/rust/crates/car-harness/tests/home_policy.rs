@@ -249,7 +249,9 @@ fn changing_a_homes_role_does_not_register_a_cancelled_failure_again() {
     for extra in [true, false] {
         let mut w = scratch(if extra { "promote" } else { "demote" });
         let path_key = "a".repeat(64);
+        // As the watcher makes the default home's engine: which folder it is is noted beside the state.
         w.engine.default_home_key = path_key.clone();
+        w.store.note_default_home(&path_key).unwrap();
         if extra {
             w.engine.home_key = path_key.clone();
         }
@@ -280,4 +282,580 @@ fn changing_a_homes_role_keeps_an_unknown_send() {
     assert_eq!(w.store.all_records().unwrap().len(), 1);
     assert_eq!(w.state(&thread), before);
     assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+}
+
+/// Queued words, as a person changes them in Codex's own queue: the item, its client id and our marker stay.
+fn edit_queued(w: &World, from: &str, to: &str) {
+    let changed = queue_db(w)
+        .execute(
+            "UPDATE queued_items SET payload_json=replace(payload_json, ?1, ?2) WHERE instr(payload_json, ?1)>0",
+            [from, to],
+        )
+        .unwrap();
+    assert_eq!(changed, 1);
+}
+
+fn queue_db(w: &World) -> rusqlite::Connection {
+    rusqlite::Connection::open(w.sim.home().root.join("queue_1.sqlite")).unwrap()
+}
+
+fn queued(w: &World) -> i64 {
+    queue_db(w)
+        .query_row("SELECT count(*) FROM queued_items", [], |row| row.get(0))
+        .unwrap()
+}
+
+/// The edition's plug with one message of a person's: what it hands of one in flight holds no words, as the advanced
+/// edition's own records do.
+#[derive(Clone, Default)]
+struct OneMessage(Arc<std::sync::Mutex<Message>>);
+
+#[derive(Default)]
+struct Message {
+    thread: String,
+    sent: Option<(Value, f64)>,
+    withdraw: bool,
+    told: Vec<String>,
+}
+
+const MESSAGE: &str = "00000000000000000000000000000000000000000000000000000000000000c7";
+
+impl car_policy::plug::Plug for OneMessage {
+    fn edition(&self) -> car_policy::plug::Edition {
+        car_policy::plug::Edition::Advanced
+    }
+    fn wants(&self, point: car_policy::plug::Point) -> Result<bool, car_policy::plug::HookFailed> {
+        Ok(matches!(
+            point,
+            car_policy::plug::Point::Records | car_policy::plug::Point::Moved
+        ))
+    }
+    fn records(&self, view: &dyn car_policy::plug::View) -> car_policy::plug::Hook<Vec<Value>> {
+        let one = self.0.lock().unwrap();
+        let ended = ["withdrawn", "handed_over", "delivered", "unproven"];
+        if one.thread.is_empty() || one.told.iter().any(|each| ended.contains(&each.as_str())) {
+            return Ok(car_policy::plug::Answer::Is(Vec::new()));
+        }
+        let (state, words, at, queue) = match &one.sent {
+            None if view.watch_only() => return Ok(car_policy::plug::Answer::Is(Vec::new())),
+            None => (
+                "waiting",
+                "Go on with the list".into(),
+                Value::Null,
+                Value::Null,
+            ),
+            Some((queue, at)) => ("in_flight", Value::Null, Value::Float(*at), queue.clone()),
+        };
+        let marker = car_machine::domain::ids::short_marker(MESSAGE);
+        Ok(car_policy::plug::Answer::Is(vec![Value::Object(
+            [
+                ("record_id", MESSAGE.into()),
+                ("thread_id", one.thread.as_str().into()),
+                ("marker", marker.into()),
+                ("purpose", "message".into()),
+                ("ordinal", Value::Null),
+                ("state", state.into()),
+                ("words", words),
+                ("sent_at", at),
+                ("queue_id", queue),
+                ("withdraw", Value::Bool(one.withdraw)),
+            ]
+            .into_iter()
+            .map(|(name, value): (&str, Value)| (name.into(), value))
+            .collect(),
+        )]))
+    }
+    fn moved(&self, record: &Value, state: &str) -> car_policy::plug::Hook<()> {
+        let mut one = self.0.lock().unwrap();
+        if let Value::Object(row) = record
+            && row.get("record_id") == Some(&Value::from(MESSAGE))
+        {
+            if state == "sent" {
+                one.sent = Some((row["queue_id"].clone(), BASE + 1.0));
+            }
+            if state != "waiting" {
+                one.told.push(state.to_owned());
+            }
+        }
+        Ok(car_policy::plug::Answer::Defer)
+    }
+}
+
+/// A message of the plug's that waits in Codex's queue, sent by the engine itself.
+fn message(name: &str) -> (World, OneMessage) {
+    let plug = OneMessage::default();
+    let own = plug.clone();
+    let mut w = World::new(&format!("car-engfix-{name}"), &move |_, _, _| {
+        Arc::new(Guarded::new(Box::new(own.clone())))
+    });
+    w.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    plug.0.lock().unwrap().thread = w.conversation();
+    w.tick(1.0);
+    assert_eq!(plug.0.lock().unwrap().told, ["sent"]);
+    assert_eq!(queued(&w), 1);
+    w.tick(5.0);
+    assert_eq!(queued(&w), 1);
+    (w, plug)
+}
+
+/// A second watcher over the same files, which saw none of the first one's sends.
+fn restarted(w: &mut World, plug: &OneMessage) {
+    let side = world::Side {
+        base: w.sim.home().root.parent().unwrap().to_path_buf(),
+        clock: w.clock.clone(),
+        sim: w.sim.clone(),
+        own: Vec::new(),
+    };
+    w.engine = side.engine(
+        &w.store,
+        Arc::new(Guarded::new(Box::new(plug.clone()))),
+        Box::new(|_, _, _| {}),
+        Box::new(|_, _| Ok(())),
+    );
+}
+
+#[test]
+fn a_message_of_the_plugs_is_taken_back_when_the_person_says_stop() {
+    for restart in [false, true] {
+        for stop in ["cancel", "pause", "conversation"] {
+            let (mut w, plug) = message(&format!("stop-{stop}-{restart}"));
+            if restart {
+                restarted(&mut w, &plug);
+            }
+            let thread = plug.0.lock().unwrap().thread.clone();
+            match stop {
+                "cancel" => plug.0.lock().unwrap().withdraw = true,
+                "pause" => w.store.set_enabled(false, w.clock.now()).unwrap(),
+                _ => w
+                    .store
+                    .set_thread_enabled(&thread, false, "gui", Some(w.clock.now()))
+                    .unwrap(),
+            }
+            w.tick(5.0);
+            assert_eq!(queued(&w), 0, "{stop}, restarted: {restart}");
+            assert_eq!(plug.0.lock().unwrap().told, ["sent", "withdrawn"]);
+        }
+    }
+}
+
+/// The digest beside the record is there for one thing: words a person wrote over ours are theirs.
+#[test]
+fn a_message_of_the_plugs_a_person_edited_in_the_queue_is_not_deleted() {
+    let (mut w, plug) = message("edited");
+    edit_queued(&w, "Go on with the list", "Only the first of the list");
+    plug.0.lock().unwrap().withdraw = true;
+    w.tick(5.0);
+    assert_eq!(queued(&w), 1);
+    assert_eq!(plug.0.lock().unwrap().told, ["sent", "handed_over"]);
+}
+
+/// Pictures beside the words: the words are ours still, and a stop takes the whole message back.
+#[test]
+fn a_message_with_a_picture_is_taken_back() {
+    let (mut w, plug) = message("picture");
+    let picture = r#"}, {"type": "localImage", "path": "a.png"}], "client_id""#;
+    edit_queued(&w, r#"}], "client_id""#, picture);
+    plug.0.lock().unwrap().withdraw = true;
+    w.tick(5.0);
+    assert_eq!(queued(&w), 0);
+}
+
+/// A continuation as v0.6.28 queued it: its claim has no digest of its words.
+fn queued_by_v0628(name: &str) -> (World, String) {
+    let mut w = scratch(name);
+    let thread = limit(&mut w, BASE + 60.0);
+    w.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    w.tick(130.0);
+    let key = w.record(&thread);
+    let row = w.store.get(&key).unwrap().unwrap();
+    let Some(Value::Str(gates)) = row.get("gate_eval") else {
+        panic!("no gates");
+    };
+    let gates = gates.as_str().unwrap();
+    let (before, _) = gates.split_once(",\"words_hash\"").expect("a digest");
+    let mut changes = car_machine::json::Map::new();
+    changes.insert("gate_eval".into(), format!("{before}}}").into());
+    w.store.update(&key, &changes, &Default::default()).unwrap();
+    assert_eq!(queued(&w), 1);
+    (w, thread)
+}
+
+#[test]
+fn a_continuation_an_older_version_queued_is_watched_and_withdrawn_as_it_was() {
+    let (mut w, thread) = queued_by_v0628("older");
+    w.tick(5.0);
+    assert_eq!(w.state(&thread).0, "queued");
+    w.store
+        .cancel_interruption(&w.record(&thread), w.clock.now(), "gui")
+        .unwrap();
+    w.tick(5.0);
+    assert_eq!(queued(&w), 0);
+    w.tick(200.0);
+    assert_eq!(w.state(&thread).0, "cancelled");
+}
+
+#[test]
+fn a_continuation_a_person_edited_in_the_queue_is_theirs_and_one_with_a_picture_is_still_ours() {
+    for (from, to, state, left) in [
+        (
+            "[codex-auto-resume:",
+            "Only the first. [codex-auto-resume:",
+            "handed_over",
+            1,
+        ),
+        (
+            r#"}], "client_id""#,
+            r#"}, {"type": "localImage", "path": "a.png"}], "client_id""#,
+            "cancelled",
+            0,
+        ),
+    ] {
+        let mut w = scratch(&format!("edited-{left}"));
+        let thread = limit(&mut w, BASE + 60.0);
+        w.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+        w.tick(130.0);
+        edit_queued(&w, from, to);
+        w.store
+            .cancel_interruption(&w.record(&thread), w.clock.now(), "gui")
+            .unwrap();
+        w.tick(5.0);
+        w.tick(200.0);
+        assert_eq!(queued(&w), left);
+        assert_eq!(w.state(&thread).0, state);
+    }
+}
+
+fn events(w: &World, code: &str) -> usize {
+    let rows = w.store.events(None, None, 1000).unwrap();
+    let of = |row: &&car_machine::json::Map| row.get("code") == Some(&Value::from(code));
+    rows.iter().filter(of).count()
+}
+
+fn journal(w: &World) -> usize {
+    w.store.events(None, None, 1000).unwrap().len()
+}
+
+/// v0.6.26 and v0.6.28 find the records of this version again, and this version theirs: the default home's ids have no
+/// folder in them. What an older version closed as superseded was a recovery that waited.
+#[test]
+fn the_default_homes_records_are_one_across_versions() {
+    let key = "a".repeat(64);
+    for (made_by, read_by) in [(key.clone(), String::new()), (String::new(), key)] {
+        let mut w = scratch(&format!("versions-{}", made_by.len()));
+        w.engine.default_home_key = made_by;
+        let thread = limit(&mut w, BASE + 60.0);
+        w.engine.default_home_key = read_by;
+        w.tick(1.0);
+        let before = journal(&w);
+        w.tick(1.0);
+        w.tick(1.0);
+        assert_eq!(journal(&w), before, "a tick that saw nothing new wrote");
+        assert_eq!(events(&w, "identity_drift"), 0);
+        w.tick(130.0);
+        assert_eq!(
+            w.sim.sends.load(Ordering::SeqCst),
+            1,
+            "{:?}",
+            w.state(&thread)
+        );
+        assert_eq!(w.store.all_records().unwrap().len(), 1);
+    }
+}
+
+/// A failure known under another identity is told of once, not at every tick of the look-back's week.
+#[test]
+fn a_failure_known_under_another_identity_is_journaled_once() {
+    let mut w = scratch("drift");
+    let thread = limit(&mut w, BASE + 7200.0);
+    let history = w.sim.home().root.join("thread_history_1.sqlite");
+    rusqlite::Connection::open(history)
+        .unwrap()
+        .execute(
+            "UPDATE thread_turns SET rollout_ordinal=rollout_ordinal+1 WHERE thread_id=?1",
+            [&thread],
+        )
+        .unwrap();
+    for _ in 0..5 {
+        w.tick(1.0);
+    }
+    assert_eq!(events(&w, "identity_drift"), 1);
+}
+
+/// What only waited in the part the folder had before is not lost with it: the folder's engine of now takes it up.
+#[test]
+fn a_waiting_recovery_goes_on_after_its_home_changed_its_part() {
+    let key = "a".repeat(64);
+    for extra in [true, false] {
+        let mut w = scratch(if extra { "wait-promote" } else { "wait-demote" });
+        w.store.note_default_home(&key).unwrap();
+        w.engine.default_home_key = key.clone();
+        if extra {
+            w.engine.home_key = key.clone();
+        }
+        limit(&mut w, BASE + 60.0);
+        if extra {
+            w.store
+                .cancel_home(&key, BASE + 1.0, car_watcher::homes::REMOVED)
+                .unwrap();
+        }
+        w.engine.home_key = if extra { String::new() } else { key.clone() };
+        w.tick(1.0);
+        w.tick(130.0);
+        assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1, "from extra: {extra}");
+    }
+}
+
+/// Two folders with the same conversation in both (one copied from the other) are two homes, whatever their parts.
+#[test]
+fn another_folders_record_is_not_this_folders() {
+    let mut w = scratch("copied");
+    w.store.note_default_home(&"d".repeat(64)).unwrap();
+    w.engine.default_home_key = "d".repeat(64);
+    let thread = limit(&mut w, BASE + 600.0);
+    w.store
+        .cancel_interruption(&w.record(&thread), BASE + 2.0, "gui")
+        .unwrap();
+    w.engine.home_key = "e".repeat(64);
+    w.tick(1.0);
+    assert_eq!(w.store.all_records().unwrap().len(), 2);
+}
+
+fn codex_db(w: &World, name: &str, sql: &str) {
+    let path = w.sim.home().root.join(name);
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute_batch(sql).unwrap();
+}
+
+fn complaints(w: &mut World) -> std::rc::Rc<std::cell::Cell<usize>> {
+    let count = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = count.clone();
+    w.engine.log_sink = Box::new(move |_, event, _| {
+        if event == "eligibility_check_failed_no_submission" {
+            seen.set(seen.get() + 1);
+        }
+    });
+    count
+}
+
+/// A conversation that is archived or deleted, or whose failed turn the person took back, has nothing to go on with: its
+/// recovery ends at its time, as it always did, and stands in nobody's way.
+#[test]
+fn a_recovery_whose_conversation_is_gone_ends() {
+    for how in ["archived", "deleted", "taken-back"] {
+        let mut w = scratch(how);
+        let thread = limit(&mut w, BASE + 60.0);
+        let failed = complaints(&mut w);
+        match how {
+            "archived" => w.codex(|home| home.archive(&thread)),
+            "deleted" => {
+                codex_db(&w, "state_5.sqlite", "DELETE FROM threads");
+                codex_db(
+                    &w,
+                    "thread_history_1.sqlite",
+                    "DELETE FROM thread_history_projection_state",
+                );
+                let sessions = w.sim.home().root.join("sessions");
+                std::fs::remove_file(sessions.join(format!("rollout-{thread}.jsonl"))).unwrap();
+            }
+            _ => codex_db(&w, "thread_history_1.sqlite", "DELETE FROM thread_turns"),
+        }
+        w.tick(130.0);
+        w.tick(1.0);
+        assert_eq!(w.state(&thread).0, "superseded", "{how}");
+        assert_eq!(failed.get(), 0, "{how}");
+        assert_eq!(w.sim.sends.load(Ordering::SeqCst), 0);
+    }
+}
+
+/// A history Codex is still building does not show the failure yet: the recovery waits for it, says why, is looked at
+/// again at its next time and not before, and goes on once the history is whole.
+#[test]
+fn a_recovery_waits_while_its_history_is_rebuilt() {
+    let mut w = scratch("rebuilt");
+    let thread = limit(&mut w, BASE + 60.0);
+    let failed = complaints(&mut w);
+    codex_db(
+        &w,
+        "thread_history_1.sqlite",
+        "UPDATE thread_turns SET thread_id='away-'||thread_id;
+         UPDATE thread_history_projection_state SET next_rollout_byte_offset=next_rollout_byte_offset-1",
+    );
+    w.tick(130.0);
+    let row = w.store.get(&w.record(&thread)).unwrap().unwrap();
+    assert_eq!(
+        row.get("state"),
+        Some(&Value::from("waiting_for_loaded_thread"))
+    );
+    assert_eq!(
+        row.get("last_error"),
+        Some(&Value::from("projection_stale"))
+    );
+    assert_eq!(
+        row.get("next_retry_at"),
+        Some(&Value::Float(w.clock.now() + 60.0))
+    );
+    let before = journal(&w);
+    w.tick(10.0);
+    w.tick(10.0);
+    assert_eq!(journal(&w), before);
+    codex_db(
+        &w,
+        "thread_history_1.sqlite",
+        "UPDATE thread_turns SET thread_id=substr(thread_id, 6);
+         UPDATE thread_history_projection_state SET next_rollout_byte_offset=next_rollout_byte_offset+1",
+    );
+    w.tick(61.0);
+    assert_eq!(failed.get(), 0);
+    assert_eq!(
+        w.sim.sends.load(Ordering::SeqCst),
+        1,
+        "{:?}",
+        w.state(&thread)
+    );
+}
+
+/// The tick listed the record while it was postponed; the person took that back and pressed Retry now before its turn.
+#[test]
+fn a_retry_right_after_a_postponement_is_taken_back_is_served() {
+    let mut w = scratch("taken-back-late");
+    let other = limit(&mut w, BASE + 7000.0);
+    let thread = limit(&mut w, BASE + 7200.0);
+    let (first, key) = (w.record(&other), w.record(&thread));
+    let later = Value::Float(BASE + 86400.0);
+    let now = w.clock.now();
+    assert!(
+        w.store
+            .postpone(&key, &thread, &later, now, "gui")
+            .unwrap()
+            .0
+    );
+    // Another recovery's reading is the moment in the tick at which the person does it.
+    assert!(w.store.ask_usage_check(&first, now, "retry").unwrap());
+    let (store, id, at) = (w.store.clone(), key.clone(), now + 1.0);
+    meter::during("backend.usage", move || {
+        assert!(store.unpostpone(&id, &thread, at, "gui").unwrap().0);
+        assert!(store.ask_usage_check(&id, at, "retry").unwrap());
+    });
+    w.tick(1.0);
+    w.tick(1.0);
+    let shown = w.store.usage_checks_shown(BASE).unwrap();
+    let Some(Value::Object(said)) = shown.get(key.as_str()) else {
+        panic!("not answered: {shown:?}");
+    };
+    assert_eq!(
+        said.get("read"),
+        Some(&Value::from("available")),
+        "{said:?}"
+    );
+}
+
+fn next_look(w: &World, key: &str) -> f64 {
+    match w.store.get(key).unwrap().unwrap().get("next_retry_at") {
+        Some(Value::Float(at)) => *at,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A postponement that is over leaves its time in the record: the minutes for a person to object are waited all the same.
+#[test]
+fn an_objection_window_after_a_postponement_is_the_next_look() {
+    let mut w = scratch("objection");
+    let thread = limit(&mut w, BASE + 60.0);
+    let key = w.record(&thread);
+    let now = w.clock.now();
+    let until = Value::Float(BASE + 600.0);
+    assert!(
+        w.store
+            .postpone(&key, &thread, &until, now, "gui")
+            .unwrap()
+            .0
+    );
+    let tier = Value::from("objection_window");
+    w.store.set_thread_tier(&thread, &tier, now, "gui").unwrap();
+    w.engine
+        .policy_values
+        .insert("objection_minutes".into(), Value::from(10));
+    w.tick(700.0);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 0);
+    assert_eq!(next_look(&w, &key), w.clock.now() + 600.0);
+    w.tick(601.0);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+}
+
+/// Written once for each thing there is to say, never at a tick that says the same.
+#[test]
+fn a_postponed_record_says_when_its_consent_changed() {
+    let mut w = scratch("postponed-consent");
+    let thread = limit(&mut w, BASE + 60.0);
+    let key = w.record(&thread);
+    let until = Value::Float(BASE + 86400.0);
+    let now = w.clock.now();
+    assert!(
+        w.store
+            .postpone(&key, &thread, &until, now, "gui")
+            .unwrap()
+            .0
+    );
+    let gates = |w: &World| {
+        let row = w.store.get(&key).unwrap().unwrap();
+        (row["gate_eval"].clone(), row["gate_eval_at"].clone())
+    };
+    w.tick(130.0);
+    let first = gates(&w);
+    w.store.set_observe_only(true).unwrap();
+    w.tick(30.0);
+    let second = gates(&w);
+    assert_ne!(first.0, second.0);
+    w.tick(30.0);
+    assert_eq!(gates(&w), second);
+}
+
+/// Words for this one time were taken off their file for a send that never started, while the state could not be read
+/// and - in the second case - the file could not be written either. They are the person's: put back as soon as they can be.
+#[test]
+fn words_of_a_send_that_never_started_come_back_whatever_failed_beside_it() {
+    for busy_file in [false, true] {
+        let mut w = scratch(&format!("words-{busy_file}"));
+        let file = w.store.state_dir.join("once-words.json");
+        let host = || Arc::new(car_control::host::SystemHost::new(""));
+        let named = file.to_str().unwrap().to_owned();
+        w.engine.once_words = Some(Box::new(car_watcher::join::engine::Words {
+            file: named.clone(),
+            host: host(),
+        }));
+        let thread = limit(&mut w, BASE + 60.0);
+        let key = w.record(&thread);
+        let reader = host();
+        let words = car_control::oncewords::OnceWords::of(&named, &*reader);
+        let text = Value::from("Only the first");
+        assert!(
+            words
+                .put(&key, &text, Some(BASE), || Ok::<_, ()>(()))
+                .unwrap()
+        );
+        w.sim.outcome.store(world::NOT_STARTED, Ordering::SeqCst);
+        let (state, blocked) = (w.store.path.clone(), file.clone());
+        meter::during("backend.send", move || {
+            let db = rusqlite::Connection::open(state).unwrap();
+            db.execute_batch("ALTER TABLE interruptions RENAME TO away")
+                .unwrap();
+            if busy_file {
+                std::fs::create_dir(blocked).unwrap();
+            }
+        });
+        w.tick(130.0);
+        assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+        let db = rusqlite::Connection::open(&w.store.path).unwrap();
+        db.execute_batch("ALTER TABLE away RENAME TO interruptions")
+            .unwrap();
+        if busy_file {
+            std::fs::remove_dir(&file).unwrap();
+            w.engine.watch().unwrap();
+            w.tick(1.0);
+        }
+        assert!(
+            words.words(&key).unwrap().is_some(),
+            "lost, file busy: {busy_file}"
+        );
+    }
 }

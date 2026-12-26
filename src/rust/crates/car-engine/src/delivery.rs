@@ -133,9 +133,8 @@ impl Engine {
             let state = self.waiting_state(claim)?;
             return back(&state, "released_before_send", poll);
         }
-        if !self.valid_for_send(claim)? {
-            let (state, reason) = self.supersede_reason(claim);
-            return back(&state, &reason, 0.0);
+        if let Some(problem) = self.unsendable(claim)? {
+            return Ok(Some(problem));
         }
         let thread = s(claim, "thread_id");
         if self.projection_now(&thread) != Some(true) {
@@ -330,16 +329,25 @@ impl Engine {
         if let Some(words) = self.once_sent.remove(key)
             && let Some(once) = self.once_words.as_ref()
         {
-            if not_started {
-                let _ = once.restore(key, &words);
-            } else {
+            if !not_started {
                 let _ = once.forget(key);
+            } else if once.restore(key, &words).is_err() {
+                self.once_back.insert(key.to_owned(), words); // put back at the next look
             }
+        }
+    }
+
+    /// Words of a send that never started which could not be put back then (a busy file): tried until they are.
+    fn restore_once_words(&mut self) {
+        if let Some(once) = &self.once_words {
+            self.once_back
+                .retain(|key, words| once.restore(key, words).is_err());
         }
     }
 
     /// `_prune_once_words()`: words of an interruption no longer waiting, deleted (the default home's engine only).
     pub(crate) fn prune_once_words(&mut self) {
+        self.restore_once_words();
         if self.once_words.is_none() || !self.home_key.is_empty() {
             return;
         }
@@ -383,8 +391,9 @@ impl Engine {
                 let prefix = text_of(&current, "gate_eval")
                     .and_then(|g| g.strip_suffix('}'))
                     .ok_or("ValueError")?;
-                let digest = car_machine::hash::hex(&car_machine::hash::sha256(words.as_bytes()));
-                let updated = format!(r#"{prefix},"words_hash":"{digest}"}}"#);
+                let digest = crate::recordchannel::words_hash(&words);
+                let more = if prefix == "{" { "" } else { "," };
+                let updated = format!(r#"{prefix}{more}"words_hash":"{digest}"}}"#);
                 self.store.update(
                     &key,
                     &row_of("gate_eval", Value::from(updated)),
@@ -412,10 +421,11 @@ impl Engine {
     pub(crate) fn after_send(&mut self, row: &Row, response: &Map, resend: bool) -> Py<()> {
         let key = s(row, "interruption_id");
         let thread = s(row, "thread_id");
-        let reserved = self.store.get(&key)?.ok_or("TypeError")?;
         let outcome = get(response, "outcome").clone();
         let outcome_is = |word: &str| text(&outcome) == Some(word);
+        // Before anything that can fail: the words were sent or were not, whatever the store says next.
         self.finish_once_words(&key, outcome_is("not_started"));
+        let reserved = self.store.get(&key)?.ok_or("TypeError")?;
         if resend && !outcome_is("accepted") {
             return self.after_resend(&reserved, &outcome);
         }
