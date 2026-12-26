@@ -308,3 +308,130 @@ fn a_restarted_chat_knows_which_queued_item_to_withdraw() {
         assert_eq!(record["queue_id"], Value::from(CLIENT));
     });
 }
+
+/// A message of `THREAD` claimed, and stamped as core stamps it right before it asks Codex.
+fn being_sent(case: &Case) -> Value {
+    let key = Value::from("a".repeat(64));
+    let state = &case.held.state;
+    state
+        .add_chat(&THREAD.into(), &"draft".into(), &key, &Value::Null)
+        .unwrap();
+    state
+        .writing(|db| {
+            db.execute_batch(
+                "UPDATE records SET state='in_flight',claims=1,claimed_at=1800000000;
+                 UPDATE chat_messages SET sent_at=1800000000;",
+            )
+            .unwrap();
+            Ok(())
+        })
+        .unwrap();
+    key
+}
+
+fn chat_row(case: &Case) -> car_adv_store::state::sql::Row {
+    let all = case
+        .held
+        .state
+        .chats(&Value::Null, &Value::Null, &50.into());
+    all.unwrap().remove(0)
+}
+
+/// From the stamp on Codex may have the message: nothing ends it but what core sees of it.
+#[test]
+fn a_chat_message_being_sent_is_not_cancelled_under_its_send() {
+    for how in ["cancel", "off", "all off"] {
+        scratch("stamped", |case| {
+            let state = &case.held.state;
+            let chat = Value::from("codex_chat");
+            let dashboard = Move {
+                actor: Value::from("dashboard"),
+                ..Default::default()
+            };
+            state
+                .move_capability(&chat, &Value::from("armed"), &dashboard)
+                .unwrap();
+            let key = being_sent(case);
+            match how {
+                "cancel" => {
+                    let said = state.cancel_chat(
+                        &"cancelled".into(),
+                        &Value::Null,
+                        &THREAD.into(),
+                        &Value::Null,
+                    );
+                    assert_eq!(said.unwrap(), 0);
+                }
+                "off" => {
+                    state
+                        .move_capability(&chat, &Value::from("off"), &dashboard)
+                        .unwrap();
+                }
+                _ => {
+                    let word = car_adv_machine::vocabulary::OffReason::ALL[0].as_str();
+                    state
+                        .all_off(&dashboard.actor, &Value::from(word), &Value::Null)
+                        .unwrap();
+                }
+            }
+            let row = chat_row(case);
+            assert_eq!(row["state"], Value::from("in_flight"), "{how}");
+            assert_eq!(row["words"], Value::Null, "its words are Codex's now");
+            assert_eq!(state.chats_in_flight().unwrap().len(), 1, "{how}: watched");
+            if how == "cancel" {
+                state
+                    .chat_queue_moved(
+                        &key,
+                        &"sent".into(),
+                        &Value::Null,
+                        &Value::Null,
+                        &CLIENT.into(),
+                    )
+                    .unwrap();
+                let watched = state.chats_in_flight().unwrap().remove(0);
+                assert_eq!(watched["queue_id"], Value::from(CLIENT));
+            } else {
+                // It never reached Codex: what was turned off meanwhile does not wait to be sent another day.
+                state
+                    .chat_moved(&key, &"not_started".into(), &Value::Null, &Value::Null)
+                    .unwrap();
+                let row = chat_row(case);
+                assert_eq!(row["state"], Value::from("cancelled"), "{how}");
+                assert_eq!(row["reason"], Value::from("turned_off"), "{how}");
+            }
+        });
+    }
+}
+
+/// A watcher that ended between the stamp and Codex's answer: the message is watched, comes to an end, and the
+/// conversation takes the next one.
+#[test]
+fn a_chat_message_left_at_its_stamp_is_watched_and_ends() {
+    scratch("left", |case| {
+        let state = &case.held.state;
+        let key = being_sent(case);
+        state.close();
+        let add = |key: &str| {
+            state.add_chat(
+                &THREAD.into(),
+                &"next".into(),
+                &key.repeat(64).into(),
+                &Value::Null,
+            )
+        };
+        assert!(add("b").is_err(), "one at a time");
+        let row = state.chats_in_flight().unwrap().remove(0);
+        let record = car_adv::engine::chat::watched(&row.into(), 1800000200., &[]);
+        let Some(Value::Object(record)) = record.unwrap() else {
+            panic!()
+        };
+        assert_eq!(record["state"], Value::from("in_flight"));
+        assert_eq!(record["words"], Value::Null);
+        assert_eq!(record["withdraw"], Value::Bool(true));
+        state
+            .chat_moved(&key, &"unproven".into(), &Value::Null, &Value::Null)
+            .unwrap();
+        assert!(state.chats_in_flight().unwrap().is_empty());
+        add("b").unwrap();
+    });
+}

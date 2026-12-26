@@ -34,6 +34,18 @@ fn ends(movement: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
+/// A waiting message stamped with its send is Codex's from then on: the launch is written before the answer of
+/// `thread/queue/add` is known, so only what core sees of it may end it, and a watcher that ended in between leaves it so.
+fn as_sent(mut row: Row) -> Row {
+    if py::is_word(sql::get(&row, "state"), &[ChatState::Waiting.as_str()])
+        && !matches!(sql::get(&row, "sent_at"), Value::Null)
+    {
+        row.insert(sql::key("state"), string(ChatState::InFlight.as_str()));
+        row.insert(sql::key("words"), Value::Null);
+    }
+    row
+}
+
 fn words_of(value: &Value) -> Result<()> {
     if !py::length(value).is_some_and(|length| 0 < length && length as i64 <= CHAT_WORDS) {
         return Err(Error::state("invalid words"));
@@ -136,7 +148,7 @@ impl AdvancedState {
             }
         })?;
         rows.reverse();
-        Ok(rows)
+        Ok(rows.into_iter().map(as_sent).collect())
     }
 
     /// `chat_by_record(record_id)`.
@@ -189,6 +201,7 @@ impl AdvancedState {
     /// `chat_released(record_id)`: a claim given back before its send began.
     pub fn chat_released(&self, record_id: &Value) -> Result<bool> {
         py::key(record_id, "record id")?;
+        let now = self.now(&Value::Null)?;
         self.writing(|connection| {
             let released = sql::exec(
                 connection,
@@ -209,6 +222,14 @@ impl AdvancedState {
                     "UPDATE chat_messages SET sent_at=NULL WHERE record_id=? AND state='waiting'",
                     std::slice::from_ref(record_id),
                 )?;
+                // Chat was turned off while it was being sent: it never went, and does not wait for another day.
+                if sql::exists(
+                    connection,
+                    "SELECT 1 FROM records WHERE record_id=? AND withdraw=1",
+                    std::slice::from_ref(record_id),
+                )? {
+                    turned_off(connection, record_id, now)?;
+                }
             }
             Ok(released)
         })
@@ -307,12 +328,16 @@ impl AdvancedState {
     pub fn chats_in_flight(&self) -> Result<Vec<Row>> {
         self.read(|db| match db {
             None => Ok(Vec::new()),
-            Some(db) => sql::all(
+            Some(db) => Ok(sql::all(
                 db,
                 "SELECT m.*,r.queue_id FROM chat_messages m LEFT JOIN records r \
-                 ON r.record_id=m.record_id WHERE m.state='in_flight' ORDER BY m.chat_id LIMIT 50",
+                 ON r.record_id=m.record_id WHERE m.state='in_flight' OR (m.state='waiting' \
+                 AND m.sent_at IS NOT NULL) ORDER BY m.chat_id LIMIT 50",
                 &[],
-            ),
+            )?
+            .into_iter()
+            .map(as_sent)
+            .collect()),
         })
     }
 
@@ -341,7 +366,8 @@ impl AdvancedState {
         })
     }
 
-    /// `cancel_chat(reason, record_id=None, thread_id=None, at=None)`: waiting messages cancelled; how many.
+    /// `cancel_chat(reason, record_id=None, thread_id=None, at=None)`: waiting messages cancelled; how many. One whose
+    /// send began is not (`as_sent`).
     pub fn cancel_chat(
         &self,
         reason: &Value,
@@ -350,7 +376,7 @@ impl AdvancedState {
         at: &Value,
     ) -> Result<i64> {
         let reason = py::closed(reason, ChatReason::ALL, "reason")?;
-        let mut clauses = vec!["state=?"];
+        let mut clauses = vec!["state=?", "sent_at IS NULL"];
         let mut values = vec![string(ChatState::Waiting.as_str())];
         if !matches!(record_id, Value::Null) {
             clauses.push("record_id=?");
@@ -387,7 +413,8 @@ impl AdvancedState {
     }
 }
 
-/// `end_pending(connection, capabilities, now)`: every chat message still waiting cancelled (turned_off).
+/// `end_pending(connection, capabilities, now)`: every chat message still waiting cancelled (turned_off). One whose send
+/// began is noted, for the day it comes back unsent (`chat_released`).
 pub fn end_pending(connection: &Connection, capabilities: &[Value], now: f64) -> Result<()> {
     if !capabilities
         .iter()
@@ -395,32 +422,44 @@ pub fn end_pending(connection: &Connection, capabilities: &[Value], now: f64) ->
     {
         return Ok(());
     }
+    sql::exec(
+        connection,
+        "UPDATE records SET withdraw=1 WHERE state='in_flight' AND record_id IN \
+         (SELECT record_id FROM chat_messages WHERE state='waiting' AND sent_at IS NOT NULL)",
+        &[],
+    )?;
     let rows = sql::tuples(
         connection,
-        "SELECT record_id FROM chat_messages WHERE state=?",
+        "SELECT record_id FROM chat_messages WHERE state=? AND sent_at IS NULL",
         &[string(ChatState::Waiting.as_str())],
     )?;
     for row in rows {
-        sql::exec(
-            connection,
-            "UPDATE chat_messages SET state=?, reason=?, words=NULL, finished_at=? WHERE record_id=?",
-            &[
-                string(ChatState::Cancelled.as_str()),
-                string(ChatReason::TurnedOff.as_str()),
-                float(now),
-                row[0].clone(),
-            ],
-        )?;
-        sql::exec(
-            connection,
-            "UPDATE records SET state=?, finished_at=? WHERE record_id=? AND state<>?",
-            &[
-                string(RecordState::Cancelled.as_str()),
-                float(now),
-                row[0].clone(),
-                string(RecordState::Finished.as_str()),
-            ],
-        )?;
+        turned_off(connection, &row[0], now)?;
     }
+    Ok(())
+}
+
+/// One message cancelled because chat was turned off.
+fn turned_off(connection: &Connection, record_id: &Value, now: f64) -> Result<()> {
+    sql::exec(
+        connection,
+        "UPDATE chat_messages SET state=?, reason=?, words=NULL, finished_at=? WHERE record_id=?",
+        &[
+            string(ChatState::Cancelled.as_str()),
+            string(ChatReason::TurnedOff.as_str()),
+            float(now),
+            record_id.clone(),
+        ],
+    )?;
+    sql::exec(
+        connection,
+        "UPDATE records SET state=?, finished_at=? WHERE record_id=? AND state<>?",
+        &[
+            string(RecordState::Cancelled.as_str()),
+            float(now),
+            record_id.clone(),
+            string(RecordState::Finished.as_str()),
+        ],
+    )?;
     Ok(())
 }

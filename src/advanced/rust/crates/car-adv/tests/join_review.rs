@@ -271,3 +271,46 @@ fn a_choice_over_an_older_state_is_said_as_that() {
         );
     });
 }
+
+/// Cancel pressed while Codex is being asked: refused with its word, and the page says the message is on its way.
+#[test]
+fn cancel_while_a_chat_message_is_being_sent_says_so() {
+    scratch("chat", &["codex_chat"], |runtime| {
+        let key = text(&"a".repeat(64));
+        let state = &runtime.state;
+        state
+            .add_chat(&text(THREAD), &text("hi"), &key, &Value::Null)
+            .unwrap();
+        let stamp = |sql: &str| {
+            state
+                .writing(|db| {
+                    db.execute_batch(sql).unwrap();
+                    Ok(())
+                })
+                .unwrap();
+        };
+        stamp("UPDATE records SET state='in_flight',claims=1,claimed_at=1");
+        stamp("UPDATE chat_messages SET sent_at=unixepoch()");
+        let cancel = || {
+            ask(
+                runtime,
+                "advanced-chat-cancel",
+                fields([
+                    ("thread_id", text(THREAD)),
+                    ("generation", generation(runtime)),
+                ]),
+            )
+        };
+        let refused = cancel();
+        assert_eq!(field(&refused, "refusal"), text("being_sent"));
+        let row = state.chats(&Value::Null, &Value::Bool(true), &50.into());
+        assert_eq!(row.unwrap()[0]["state"], text("in_flight"));
+        // Codex could not be asked after all: it waits again, and Cancel is Cancel.
+        state
+            .chat_moved(&key, &text("not_started"), &Value::Null, &Value::Null)
+            .unwrap();
+        done(&cancel());
+        let row = state.chats(&Value::Null, &Value::Null, &50.into());
+        assert_eq!(row.unwrap()[0]["state"], text("cancelled"));
+    });
+}
