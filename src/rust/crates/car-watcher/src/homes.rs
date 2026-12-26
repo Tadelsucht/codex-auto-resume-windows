@@ -285,7 +285,7 @@ impl Homes {
                 self.removed.insert(run.key.clone());
             }
         }
-        if !self.removed.is_empty() && store.state_dir.join(configured::LOST).is_file() {
+        if !self.removed.is_empty() && configured::lost(&store.state_dir) {
             self.lost = std::mem::take(&mut self.removed);
         }
         // Before any engine can be watched again. An error leaves the key for the next look.

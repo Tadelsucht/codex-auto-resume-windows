@@ -348,6 +348,9 @@ impl Engine {
     /// `_prune_once_words()`: words of an interruption no longer waiting, deleted (the default home's engine only).
     pub(crate) fn prune_once_words(&mut self) {
         self.restore_once_words();
+        // What a file held as a continuation was built is asked for in that same look: one whose claim was refused, or
+        // given back before, leaves it behind.
+        self.once_seen.clear();
         if self.once_words.is_none() || !self.home_key.is_empty() {
             return;
         }
@@ -359,6 +362,8 @@ impl Engine {
                 .and_then(crate::rec::state_of)
                 .is_some_and(|state| state.is_waiting() || state.is_claimed()))
         };
+        // A file that could not be had is doubted once for each wait, and a record that waits no more is not.
+        self.once_doubted.retain(|key| keep(key).unwrap_or(true));
         let pruned = self
             .once_words
             .as_ref()

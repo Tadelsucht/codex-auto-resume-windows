@@ -70,6 +70,26 @@ fn a_child_of_a_receipt_that_cannot_be_told_is_registered() {
     }
 }
 
+/// The watch lets go of an unknown send after a day: nobody will tie a turn that turns up then, and its failure is
+/// recovered. One it still follows, or whose item may be in the queue, is waited for.
+#[test]
+fn a_child_of_a_send_the_watch_let_go_of_is_registered() {
+    for (hours, queue, registered) in [
+        (25.0, Value::Null, true),
+        (23.0, Value::Null, false),
+        (25.0, Value::from("an item"), false),
+    ] {
+        let mut w = chain("submission_unknown");
+        let parent = w.parent.as_mut().unwrap();
+        parent.insert("queue_id".into(), queue);
+        parent.insert("detected_at".into(), Value::Float(NOW - 100_000.0));
+        parent.insert("submitted_at".into(), Value::Float(NOW - hours * 3600.0));
+        parent.insert("last_error".into(), "no_receipt_do_not_resend".into());
+        w.engine().collect().unwrap();
+        assert_eq!(called(&w, "register"), registered, "{hours} hours");
+    }
+}
+
 fn a_child_waits(state: &str) {
     let mut w = chain(state);
     w.engine().collect().unwrap();

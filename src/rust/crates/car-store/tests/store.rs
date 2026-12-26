@@ -451,3 +451,17 @@ fn the_default_homes_folder_is_noted_once() {
     drop(store);
     std::fs::remove_dir_all(home).unwrap();
 }
+
+/// A line of another shape is a later version's: its file is left as it is, and nothing is noted.
+#[test]
+fn a_later_versions_note_of_the_default_home_is_not_written_over() {
+    let home = scratch("default-later");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    let file = home.join("default-home.txt");
+    let said = format!("0 {} v2\n\n5 {}\n", "a".repeat(64), "b".repeat(64));
+    std::fs::write(&file, &said).unwrap();
+    let _ = store.note_default_home(&"c".repeat(64));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), said);
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}

@@ -337,10 +337,10 @@ impl Joined {
             })),
             home_key: home_key.to_owned(),
             open_store: true,
-            once_words: Some(Box::new(Words {
-                file: bound.paths.once_words_file.clone(),
-                host: Arc::clone(&bound.host),
-            })),
+            once_words: Some(Box::new(Words::of(
+                bound.paths.once_words_file.clone(),
+                Arc::clone(&bound.host),
+            ))),
             draw: Box::new(draw),
             local: bound.host.local_clock(),
             environ: Box::new(|name| std::env::var(name).ok()),
