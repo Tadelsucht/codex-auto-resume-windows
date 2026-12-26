@@ -318,6 +318,54 @@ mod checks {
         assert!(heard.0.borrow().is_empty() && !shown(modal.dialog.handle()));
         assert!(!owner.enabled(), "it still holds its window");
     }
+    /// Its 15 ms wake the whole window's loop: there are none once nothing fades, and it can fade later all the same.
+    #[test]
+    #[ignore = "under gui_lock, never shown"]
+    fn the_pulse_stops_with_the_fade_and_starts_again() {
+        use super::super::tests::{Book, FAR, alone, plan, send};
+        use windows::Win32::UI::WindowsAndMessaging::WM_TIMER;
+        struct Fades(Cell<u8>);
+        impl Observer for Fades {
+            fn notify(&self, _: bool, signal: Signal) {
+                if signal == Signal::Tick {
+                    self.0.set(self.0.get().saturating_sub(1))
+                }
+            }
+            fn input(&self, _: &Event) -> bool {
+                false
+            }
+            fn fading(&self) -> bool {
+                self.0.get() > 0
+            }
+        }
+        let _guard = alone();
+        let book = Rc::new(RefCell::new(Book::default()));
+        let owner = Window::new(plan(Kind::Main, false), &book).unwrap();
+        let kind = Kind::Dialog {
+            owner: &owner,
+            holds: false,
+            sizable: false,
+        };
+        let modal = Modal::new(plan(kind, false), &book, FAR, None).unwrap();
+        let fades = Rc::new(Fades(Cell::new(0)));
+        let observer: Rc<dyn Observer> = fades.clone();
+        let dialog = &modal.dialog;
+        // SAFETY: a timer of this test's window; that it could be stopped says that it was there.
+        let ticks = || unsafe { KillTimer(Some(dialog.handle()), PULSE) }.is_ok() && dialog.pulse();
+        assert!(dialog.observe(&observer, false) && ticks());
+        for left in [2, 1] {
+            fades.0.set(left);
+            assert!(dialog.pulse());
+            for now in (0..left).rev() {
+                send(dialog, WM_TIMER, PULSE, 0);
+                assert_eq!(ticks(), now > 0, "{left} {now}");
+            }
+        }
+        // Nothing to fade at all: hidden, or motion reduced.
+        assert!(dialog.pulse());
+        send(dialog, WM_TIMER, PULSE, 0);
+        assert!(!ticks());
+    }
     #[test]
     #[ignore = "under gui_lock, never shown"]
     fn held_until_drop() {
@@ -394,11 +442,12 @@ impl Window {
         list.retain(|(_, w)| w.strong_count() > 0);
         list.push((owner, Rc::downgrade(observer)));
         drop(list);
-        if !owner {
-            // SAFETY: the live dialog owns this timer until destruction.
-            return unsafe { SetTimer(Some(self.handle()), PULSE, 15, None) != 0 };
-        }
-        true
+        owner || self.pulse()
+    }
+    /// Ticks for as long as an observer of its own fades it in; whether it can.
+    pub fn pulse(&self) -> bool {
+        // SAFETY: the live dialog owns this timer until destruction.
+        unsafe { SetTimer(Some(self.handle()), PULSE, 15, None) != 0 }
     }
     pub fn visible(&self) -> bool {
         shown(self.handle()) && self.stance() != Stance::Minimised
@@ -503,17 +552,20 @@ impl Inner {
                 notify(Signal::Focus(msg == WM_SETFOCUS));
             }
             WM_TIMER if w.0 == PULSE => {
-                let fading = self
-                    .sessions
-                    .0
-                    .borrow()
-                    .iter()
-                    .any(|(owner, s)| !*owner && s.upgrade().is_some_and(|s| s.fading()));
-                if fading {
+                let fading = || {
+                    let sessions = self.sessions.0.borrow();
+                    let mut own = sessions.iter().filter(|(owner, _)| !owner);
+                    own.any(|(_, s)| s.upgrade().is_some_and(|s| s.fading()))
+                };
+                if fading() {
                     self.tell(Event::Beat);
                     self.deliver();
                 }
                 notify(Signal::Tick);
+                if !fading() {
+                    // SAFETY: this window's own timer.
+                    let _ = unsafe { KillTimer(Some(self.window.get()), PULSE) };
+                }
                 return answer::DONE;
             }
             _ => {}
