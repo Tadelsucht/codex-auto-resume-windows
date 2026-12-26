@@ -271,6 +271,24 @@ fn act_of(kind: ActionKind, fields: &Map) -> car_watcher::api::Act<'_> {
     }
 }
 
+/// Whether what an action would switch is said as true or false: a text such as "false", a number or nothing at all is
+/// no answer to on or off, and is refused rather than read as one (H11).
+fn switch_is_on_or_off(action: &Action) -> bool {
+    let said = |at: usize| match &action.fields[1] {
+        Value::Array(args) => matches!(args.get(at), Some(Value::Bool(_))),
+        _ => false,
+    };
+    match (action.kind, &action.fields[..]) {
+        (ActionKind::Toggle, [paused]) => matches!(paused, Value::Bool(_)),
+        (ActionKind::Popup, [Value::Str(call), _]) => match call.as_str() {
+            Some("set_enabled") => said(0),
+            Some("set_interruption_recovery" | "set_project_rule") => said(2),
+            _ => true,
+        },
+        _ => true,
+    }
+}
+
 /// `car_post_action`: one action of the closed table -> its answer. `bad_request` and `unknown_action` as
 /// [`Action::parse`] says; before a start every known action is `not_started`; after it, the watcher's answer
 /// (`Watcher::act`, its fields by the table's names, a field left out null).
@@ -291,6 +309,9 @@ pub unsafe fn post_action(request_bytes: *const u8, length: usize, out_len: *mut
                 Err(refusal) => Answer::Refused(refusal),
                 Ok(action) => match watcher() {
                     None => Answer::Refused(Refusal::NotStarted),
+                    Some(_) if !switch_is_on_or_off(&action) => {
+                        Answer::Refused(Refusal::BadRequest)
+                    }
                     Some(watcher) => {
                         let mut fields = Map::new();
                         for (name, value) in action.kind.fields().iter().zip(action.fields) {
@@ -359,6 +380,57 @@ pub(super) fn guarded<T>(name: &str, body: impl FnOnce() -> T) -> Option<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_switch_is_read_only_from_true_or_false() {
+        let read = |request: &str| {
+            let action = Action::parse(&json::from_str(request).unwrap()).unwrap();
+            switch_is_on_or_off(&action)
+        };
+        for (before, after) in [
+            (r#"{"action": "toggle", "paused": "#, "}"),
+            (
+                r#"{"action": "popup", "call": "set_enabled", "args": ["#,
+                "]}",
+            ),
+            (
+                r#"{"action": "popup", "call": "set_interruption_recovery", "args": ["a", "t", "#,
+                "]}",
+            ),
+            (
+                r#"{"action": "popup", "call": "set_project_rule", "args": ["a", "t", "#,
+                "]}",
+            ),
+        ] {
+            for (value, stands) in [
+                ("true", true),
+                ("false", true),
+                (r#""false""#, false),
+                (r#""true""#, false),
+                ("0", false),
+                ("1", false),
+                ("null", false),
+                ("[]", false),
+            ] {
+                let request = format!("{before}{value}{after}");
+                assert_eq!(read(&request), stands, "{request}");
+            }
+        }
+        for request in [
+            r#"{"action": "toggle"}"#,
+            r#"{"action": "popup", "call": "set_enabled"}"#,
+            r#"{"action": "popup", "call": "set_enabled", "args": []}"#,
+        ] {
+            assert!(!read(request), "{request}");
+        }
+        for request in [
+            r#"{"action": "popup", "call": "list_pending"}"#,
+            r#"{"action": "stop"}"#,
+            r#"{"action": "log"}"#,
+        ] {
+            assert!(read(request), "{request}");
+        }
+    }
 
     #[test]
     fn every_host_action_matches_the_named_adapter() {
