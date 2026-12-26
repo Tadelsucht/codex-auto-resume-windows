@@ -1343,7 +1343,7 @@ class PlannerCodeTests(unittest.TestCase):
                     if node in writers:
                         places.append((function.name, node.attr))
         self.assertEqual(sorted(set(places)), sorted({("_write", "write_bytes"), ("write", "mkdir"),
-                                                      ("write", "rmtree"), ("worktree", "rmtree"),
+                                                      ("write", "rmtree"),
                                                       ("drop_worktree", "rmtree"), ("main", "mkdir")}))
         self.assertNotIn("open(", self.source)
 
