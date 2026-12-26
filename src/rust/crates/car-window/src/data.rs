@@ -436,7 +436,11 @@ impl Data {
         }
     }
     pub fn f5(&mut self) {
-        if self.page == "settings" && self.settings_failed && self.schema.is_some() {
+        if self.page == "settings"
+            && self.settings_failed
+            && self.schema.is_some()
+            && !self.busy.waiting()
+        {
             self.ask(Read::Settings);
         } else {
             self.retry_initial();
