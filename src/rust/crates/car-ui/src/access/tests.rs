@@ -253,11 +253,7 @@ fn the_words_that_show_are_the_ones_the_page_shows() {
         place: Place::Fill,
     });
     let all = tree.add(tree.root(), column, None).unwrap();
-    let field = tree.add(
-        all,
-        Style::default().least(100.0, 80.0),
-        Some(Box::new(e)),
-    );
+    let field = tree.add(all, Style::default().least(100.0, 80.0), Some(Box::new(e)));
     let field = field.unwrap();
     let blank = Style::default().least(0.0, 400.0);
     tree.add(all, blank, None);
