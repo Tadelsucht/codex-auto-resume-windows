@@ -79,6 +79,38 @@ fn hidden_chat_polls_only_until_the_sending_notice_ends() {
     assert!(p.shared.borrow().saying.is_none());
 }
 
+/// A conversation that cannot be read is asked for again while the page is shown, and by nobody once it is left.
+#[test]
+fn a_hidden_chat_that_cannot_be_read_asks_no_more() {
+    use car_window::page::Page;
+    let mut p = chat();
+    let mut d = Data::default();
+    d.page = "chat".into();
+    p.view = None;
+    p.reading = p.thread.clone();
+    let unread = || {
+        ok(
+            "advanced-chat-read",
+            r#"{"done":false,"refusal":"state_unavailable"}"#,
+        )
+    };
+    send(&mut p, &d, unread());
+    d.now += 3.;
+    let reads = |found: Vec<(String, String)>| {
+        found
+            .iter()
+            .filter(|(k, _)| k == "advanced-chat-read")
+            .count()
+    };
+    assert_eq!(reads(calls(send(&mut p, &d, Message::Tick))), 1);
+    send(&mut p, &d, unread());
+    d.page = "pending".into();
+    p.hidden();
+    assert!(!p.working());
+    d.now += 3.;
+    assert_eq!(reads(calls(send(&mut p, &d, Message::Tick))), 0);
+}
+
 #[test]
 fn credit_success_leaves_the_message_draft_alone() {
     let mut f = feature("reset_credit", "advanced-resets", "{}");
