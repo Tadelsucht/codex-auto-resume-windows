@@ -161,7 +161,9 @@ pub struct Data {
     pub words: Option<Strings>,
     pub schema: Option<Vec<Value>>,
     pub settings: Option<Map>,
-    pub(crate) saved_messages: HashMap<String, Option<String>>,
+    /// With each, how many Dashboards had been asked for when it was saved: it stands until a later one is read.
+    pub(crate) saved_messages: HashMap<String, (Option<String>, u64)>,
+    dashboards: u64,
     pub observed: Option<Map>,
     pub settings_failed: bool,
     pub settings_generation: u64,
@@ -265,6 +267,11 @@ impl Data {
     pub fn loading(&self, read: Read) -> bool {
         self.loading.contains(&read)
     }
+    /// `text` is a conversation's message now, whatever a Dashboard that was asked for before says.
+    pub(crate) fn message_saved(&mut self, thread: &str, text: Option<String>) {
+        self.saved_messages
+            .insert(thread.into(), (text, self.dashboards));
+    }
     pub(crate) fn submit(&mut self, r: Read, c: Call) {
         self.out.push((r, c))
     }
@@ -287,6 +294,9 @@ impl Data {
         }
         if matches!(r, Read::Power | Read::Homes) {
             self.busy.change(true, true)
+        }
+        if r == Read::Dashboard {
+            self.dashboards += 1
         }
         let mut call = Call::read(r.command());
         if r == Read::Statistics {
@@ -516,7 +526,8 @@ impl Data {
         self.last_good = now;
         if let Part::Got(status) = &dash.status {
             if matches!(status.as_map().get("settings"), Some(Value::Object(_))) {
-                self.saved_messages.clear();
+                let read = self.dashboards;
+                self.saved_messages.retain(|_, (_, at)| *at >= read);
             }
             self.enabled = Some(matches!(status.enabled(), Lax::Typed(true)));
             self.busy.managed = matches!(status.managed(),Some(Value::Array(keys)) if keys.contains(&Value::from("DisableUpdateCheck")));

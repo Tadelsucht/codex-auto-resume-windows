@@ -382,10 +382,8 @@ impl Book {
             && let Some(thread) = crate::display::text(&args, "thread_id")
             && crate::display::text(result, "thread_id") == Some(thread)
         {
-            d.saved_messages.insert(
-                thread.into(),
-                crate::display::text(&args, "text").map(str::to_owned),
-            );
+            let text = crate::display::text(&args, "text").map(str::to_owned);
+            d.message_saved(thread, text);
         }
         if p.update
             && let Ok(Reply::Ok(m)) = &a

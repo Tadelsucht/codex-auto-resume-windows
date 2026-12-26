@@ -78,7 +78,7 @@ impl Draft {
         let thread = text(row, "thread_id")?;
         let current = if once {
             None
-        } else if let Some(saved) = w.data.saved_messages.get(thread) {
+        } else if let Some((saved, _)) = w.data.saved_messages.get(thread) {
             saved.clone()
         } else {
             w.data
