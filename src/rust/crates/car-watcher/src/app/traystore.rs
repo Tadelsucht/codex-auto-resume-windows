@@ -74,18 +74,15 @@ impl App {
             let now = crate::clock::wall();
             let source = crate::surface::names(&*self.host, &self.paths.split_chains_file);
             // REVRACE F3: not behind a click's store writes - that click sends the snapshot this tick skips.
-            let Some(field) = crate::surface::tick_view(
+            crate::surface::tick_view(
                 &self.popup,
                 crate::surface::ControlPopup { control, source },
-                store,
-                &look,
+                (store, &look),
                 before,
-                &mut snapshot,
+                snapshot,
                 now,
-            ) else {
-                return Ok(());
-            };
-            self.events.queue_snapshot(Value::Object(snapshot), field);
+                &self.events,
+            );
             Ok(())
         });
     }

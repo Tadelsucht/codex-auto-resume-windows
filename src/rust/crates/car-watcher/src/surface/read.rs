@@ -147,21 +147,24 @@ impl<R: Read> PopupControl for ControlPopup<'_, R> {
     }
 }
 
+/// The tick's snapshot and the popup's view with it, sent - or nothing, while a click holds the popup.
 pub(crate) fn tick_view(
     popup: &Popup,
     live: ControlPopup<'_>,
-    store: &Store,
-    look: &Look,
+    (store, look): (&Store, &Look),
     before: u64,
-    snapshot: &mut Map,
+    mut snapshot: Map,
     now: f64,
-) -> Option<Value> {
+    events: &crate::events::Events,
+) {
     // The click may have finished between the read and try_lock. Decide under the same lock
     // that covers its writes. A busy popup never makes the tick wait.
-    let mut shared = turn(popup)?;
+    let Some(mut shared) = turn(popup) else {
+        return;
+    };
     if shared.acted.count() != before {
         shared.read(&live, now);
-        shared.sync_switch(snapshot);
+        shared.sync_switch(&mut snapshot);
     } else {
         shared.read(
             &ControlPopup {
@@ -175,5 +178,7 @@ pub(crate) fn tick_view(
             now,
         );
     }
-    Some(shared.draw(snapshot, now))
+    let field = shared.draw(&snapshot, now);
+    // Sent before the popup is let go: a click after this one sends its own behind it, never before.
+    events.queue_snapshot(Value::Object(snapshot), field);
 }

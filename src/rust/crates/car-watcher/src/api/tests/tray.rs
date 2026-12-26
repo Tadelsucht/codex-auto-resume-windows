@@ -84,3 +84,65 @@ fn seen_is_bounded_by_the_presented_failure() {
     );
     let _ = std::fs::remove_dir_all(base);
 }
+
+#[test]
+fn a_ticks_snapshot_is_sent_before_a_click_can_send_a_newer_one() {
+    let base = std::env::temp_dir().join(format!("car-tick-order-{}", std::process::id()));
+    let home = base.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let text = home.to_string_lossy().into_owned();
+    let paths = crate::app::paths(Some(&text), &text).unwrap();
+    std::fs::create_dir_all(&paths.state_dir).unwrap();
+    let watcher = Watcher {
+        events: Arc::new(Events::new()),
+        state: Arc::new(Mutex::new(Some(paths.state_dir.clone()))),
+        home: Some(text.clone()),
+        project_root: text,
+        plug: Arc::new(SharedPlug::new(counting)),
+        popup: crate::surface::new_popup(),
+        acted: Default::default(),
+        thread: Mutex::new(None),
+    };
+    let control = watcher.control().unwrap();
+    control.set_enabled(true).unwrap();
+    let store = car_store::Store::open(
+        std::path::Path::new(&paths.state_dir),
+        Arc::new(crate::app::Probe),
+    )
+    .unwrap();
+    let look = control.look(&store).unwrap();
+    let next = || watcher.events.next(std::time::Duration::ZERO);
+    std::thread::scope(|scope| {
+        // Whoever gets the popup next, once the tick has drawn, finds its snapshot sent.
+        let click = scope.spawn(|| {
+            loop {
+                if crate::surface::held(&watcher.popup).snapshot.is_some() {
+                    return next();
+                }
+                std::thread::yield_now();
+            }
+        });
+        let tick = || {
+            crate::surface::tick_view(
+                &watcher.popup,
+                crate::surface::ControlPopup {
+                    control: &control,
+                    source: None,
+                },
+                (&store, &look),
+                0,
+                Map::from([("enabled".into(), true.into())]),
+                1_700_000_000.,
+                &watcher.events,
+            )
+        };
+        // The other thread may hold the popup for the moment it looks: the tick then sends nothing.
+        while crate::surface::held(&watcher.popup).snapshot.is_none() {
+            tick();
+        }
+        let sent = click.join().unwrap();
+        assert!(sent.is_some(), "drawn, and not sent yet");
+    });
+    drop((store, control, watcher));
+    let _ = std::fs::remove_dir_all(base);
+}
