@@ -126,7 +126,11 @@ class UnknownTagCorroborationDiff(unittest.TestCase):
             theirs, ours = expected[name], actual[name]
             self.assertNotIsInstance(theirs, dict, theirs)
             self.assertNotIsInstance(ours, dict, ours)
-            self.assertIsNone(diffs_engine.first_difference(theirs, ours), name)
+            # Equal, or different only in a column intended.json names for this scenario (the first reset a live reading
+            # gives a limit that came with none is kept: H9-23), as the corpus is judged.
+            found = diffs_engine.first_difference(theirs, ours)
+            if found and not diffs_engine.links_only(self, name, theirs, ours):
+                self.fail("%s: %s" % (name, (found,)))
             self.assertEqual(count(ours, "usage"), count(theirs, "usage"), name)
         said = []
         for name in changed:
