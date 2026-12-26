@@ -160,8 +160,9 @@ impl car_engine::OnceWords for Words {
         Ok(())
     }
     fn restore(&self, interruption_id: &str, words: &Value) -> Py<()> {
-        self.held().restore_spent(interruption_id, words)?;
-        Ok(())
+        // Not written is an error: the engine keeps the words and asks again.
+        let done = self.held().restore_spent(interruption_id, words)?;
+        done.then_some(()).ok_or("OSError")
     }
     fn prune(&self, keep: &mut dyn FnMut(&str) -> Py<bool>) -> Py<()> {
         // `keep` raising ends the prune with its exception; the entries it already answered for stay as they were

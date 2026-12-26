@@ -714,3 +714,52 @@ fn a_recovery_waits_while_its_history_is_rebuilt() {
     );
 }
 
+/// Words for this one time were taken off their file for a send that never started, while the state could not be read
+/// and - in the second case - the file could not be written either. They are the person's: put back as soon as they can be.
+#[test]
+fn words_of_a_send_that_never_started_come_back_whatever_failed_beside_it() {
+    for busy_file in [false, true] {
+        let mut w = scratch(&format!("words-{busy_file}"));
+        let file = w.store.state_dir.join("once-words.json");
+        let host = || Arc::new(car_control::host::SystemHost::new(""));
+        let named = file.to_str().unwrap().to_owned();
+        w.engine.once_words = Some(Box::new(car_watcher::join::engine::Words {
+            file: named.clone(),
+            host: host(),
+        }));
+        let thread = limit(&mut w, BASE + 60.0);
+        let key = w.record(&thread);
+        let reader = host();
+        let words = car_control::oncewords::OnceWords::of(&named, &*reader);
+        let text = Value::from("Only the first");
+        assert!(
+            words
+                .put(&key, &text, Some(BASE), || Ok::<_, ()>(()))
+                .unwrap()
+        );
+        w.sim.outcome.store(world::NOT_STARTED, Ordering::SeqCst);
+        let (state, blocked) = (w.store.path.clone(), file.clone());
+        meter::during("backend.send", move || {
+            let db = rusqlite::Connection::open(state).unwrap();
+            db.execute_batch("ALTER TABLE interruptions RENAME TO away")
+                .unwrap();
+            if busy_file {
+                std::fs::create_dir(blocked).unwrap();
+            }
+        });
+        w.tick(130.0);
+        assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+        let db = rusqlite::Connection::open(&w.store.path).unwrap();
+        db.execute_batch("ALTER TABLE away RENAME TO interruptions")
+            .unwrap();
+        if busy_file {
+            std::fs::remove_dir(&file).unwrap();
+            w.engine.watch().unwrap();
+            w.tick(1.0);
+        }
+        assert!(
+            words.words(&key).unwrap().is_some(),
+            "lost, file busy: {busy_file}"
+        );
+    }
+}
