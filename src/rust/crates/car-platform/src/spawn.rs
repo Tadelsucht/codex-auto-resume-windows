@@ -576,29 +576,27 @@ impl std::os::windows::io::AsRawHandle for Detached {
 
 impl Starter for SystemStarter {
     fn run(&self, spawn: &Spawn, timeout: Duration) -> Result<i32, SpawnError> {
-        let mut child = self.start_listed(spawn)?;
-        // Seat R2: the child's own handle is waited on until it ends or the time is up - no 10 ms polling - and the
-        // answers are the loop's: its code once it ended (a code that cannot be read is -1, as `status.code()`'s
-        // None was), an error where the handle cannot be waited on, and past the timeout a kill, a wait for the end
-        // and a timeout.
-        // A Windows wait may end up to one timer tick early; the loop's timeout came only once `Instant` said the time
-        // was up, so whatever is left is waited for again.
+        self.start_listed(spawn)?.ended_within(timeout)
+    }
+}
+
+impl Child {
+    /// Seat R2: the child's own handle is waited on until it ends or the time is up - no 10 ms polling: its code once it
+    /// ended (a code that cannot be read is -1, as `status.code()`'s None was), an error where the handle cannot be
+    /// waited on, and past the timeout a kill, a wait for the end and a timeout.
+    pub fn ended_within(mut self, timeout: Duration) -> Result<i32, SpawnError> {
+        // A Windows wait may end up to one timer tick early: whatever is left is waited for again.
         let started = std::time::Instant::now();
-        let ended = loop {
-            let left = timeout.saturating_sub(started.elapsed());
-            if wait_child(&child, left).map_err(SpawnError::Os)? {
-                break true;
-            }
+        while !wait_child(&self, timeout.saturating_sub(started.elapsed()))
+            .map_err(SpawnError::Os)?
+        {
             if started.elapsed() >= timeout {
-                break false;
+                let _ = self.kill();
+                let _ = self.wait();
+                return Err(SpawnError::Timeout);
             }
-        };
-        if !ended {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(SpawnError::Timeout);
         }
-        match child.try_wait() {
+        match self.try_wait() {
             Ok(Some(status)) => Ok(status.code().unwrap_or(-1)),
             Ok(None) => Err(SpawnError::Os(std::io::Error::other(
                 "the child had not ended",

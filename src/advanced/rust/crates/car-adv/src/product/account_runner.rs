@@ -1,14 +1,27 @@
 //! Adapt the report runner's windowless process to the account runner contract.
 use car_machine::json::{Str, Value};
+use car_platform::spawn::{Child, Spawn, SpawnError};
 
 use crate::codex::account::{Ran, Runner};
 use crate::codex::authfile::Fault;
+use crate::report::github::{self, Call, FLAGS, Jobs, RunError, Runner as _, SystemJobs};
 
 /// The product's runner: report/github's process runner (windowless, suspended, in the job), as account.switch hands
-/// it its argv, environment and folder.
-pub struct ProcessRunner<'a>(pub &'a dyn crate::report::github::Runner);
+/// it its argv, environment and folder, with the engine's own start.
+pub struct ProcessRunner;
 
-impl Runner for ProcessRunner<'_> {
+/// The one job object, and every start in it an engine's: held only until it exists where another account could change it.
+struct EngineJobs;
+impl Jobs for EngineJobs {
+    fn start(&self, spawn: &Spawn) -> Result<Child, SpawnError> {
+        car_codex::pairing::start_engine_here(spawn, cfg!(test))
+    }
+    fn adopt(&self, child: &mut Child) -> std::io::Result<()> {
+        SystemJobs.adopt(child)
+    }
+}
+
+impl Runner for ProcessRunner {
     fn run(
         &self,
         argv: &[String],
@@ -16,7 +29,6 @@ impl Runner for ProcessRunner<'_> {
         cwd: &str,
         timeout: f64,
     ) -> Result<Value, Ran> {
-        use crate::report::github::{Call, FLAGS, RunError};
         let call = Call {
             argv: argv.to_vec(),
             env: env.to_vec(),
@@ -25,11 +37,10 @@ impl Runner for ProcessRunner<'_> {
             timeout: timeout as u64,
             flags: FLAGS,
         };
-        // Kept for as long as it runs: the runner starts it and waits for it in one.
-        let system = car_codex::system::Platform::new();
-        let _held = car_codex::pairing::hold_engine(&system, &argv[0], cfg!(test))
-            .map_err(|_| Ran::Raised(Fault::new("OSError", "the run failed")))?;
-        match self.0.run(&call) {
+        let runner = github::ProcessRunner {
+            jobs: std::sync::Arc::new(EngineJobs),
+        };
+        match runner.run(&call) {
             Ok((code, out, err)) => Ok(Value::Array(vec![
                 Value::from(code),
                 Value::Str(Str::new(&out)),
