@@ -166,6 +166,7 @@ fn poller_new(line: &Value) -> Result<Value, Fault> {
         ignored_at: None,
         name: None,
         alone: false,
+        cut: 0,
     };
     POLLERS.with(|all| all.borrow_mut().insert(integer(&asker), poller));
     Ok(Value::Null)

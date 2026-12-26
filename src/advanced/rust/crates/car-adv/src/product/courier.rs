@@ -176,6 +176,7 @@ impl crate::courier::main::World for SystemWorld {
                     ignored_at: None,
                     name: None,
                     alone: false,
+                    cut: 0,
                 };
                 crate::courier::telegram::run(poller, &stop);
             },

@@ -366,6 +366,7 @@ fn resident(
         ignored_at: None,
         name: None,
         alone: false,
+        cut: 0,
     }
 }
 
@@ -547,6 +548,49 @@ fn forget_during_poll_stops_the_former_chat_from_pausing() {
     let mut poller = resident(home, vault, tasks.clone(), service);
     poller.once(None).unwrap();
     assert!(!tasks.paused.load(Ordering::Relaxed));
+}
+
+/// A stranger's long messages, each quoting another, come to more than one reply holds, two by two or alone. Each cut
+/// reply cost ten seconds: forty of them held a /pause sent behind them past the five minutes it is obeyed in.
+#[test]
+fn a_run_of_a_strangers_long_messages_does_not_hold_the_paired_chats_command() {
+    for units in [4096, 6000] {
+        let long = r"\u00e9".repeat(units);
+        let of = move |id: i64| {
+            let (chat, text) = if id == 41 {
+                (42, "/pause")
+            } else {
+                (7, &*long)
+            };
+            format!(
+                r#"{{"update_id":{id},"message":{{"chat":{{"id":{chat}}},"date":{NOW},"text":"{text}","reply_to_message":{{"text":"{text}"}}}}}}"#
+            )
+        };
+        let asked = |url: &str, name: &str| -> i64 {
+            let rest = url.split_once(&format!("{name}=")).unwrap().1;
+            rest.split('&').next().unwrap().parse().unwrap()
+        };
+        let service = Service(move |r: &http::Request| {
+            if !r.url.contains("/getUpdates") {
+                return accepted("");
+            }
+            let first = asked(&r.url, "offset").max(1);
+            let last = (first + asked(&r.url, "limit")).min(42);
+            let found: Vec<String> = (first..last).map(&of).collect();
+            let whole = format!(r#"{{"ok":true,"result":[{}]}}"#, found.join(","));
+            accepted(&whole[..whole.len().min(http::MAX_REPLY)])
+        });
+        let tasks = Arc::new(Tasks::default());
+        let home = Arc::new(Home::new(&format!("strangers-{units}")));
+        let mut poller = resident(home, Arc::default(), tasks.clone(), service);
+        let mut waited = 0.0;
+        while !tasks.paused.load(Ordering::Relaxed) {
+            waited += poller.once(None).unwrap();
+            assert!(waited <= 20.0, "{units}: {waited} seconds and not read yet");
+        }
+        assert_eq!(poller.once(None).unwrap(), 0.0, "nothing is left to read");
+        assert_eq!(poller.cut, 0);
+    }
 }
 
 #[test]

@@ -12,7 +12,7 @@
   "src/advanced/rust/crates/car-adv-courier/src/courier/api.rs": 701,
   "src/advanced/rust/crates/car-adv-courier/src/courier/channels/smtp.rs": 718,
   "src/advanced/rust/crates/car-adv-courier/src/courier/nameprep_gen.rs": 1845,
-  "src/advanced/rust/crates/car-adv-courier/src/courier/telegram.rs": 708,
+  "src/advanced/rust/crates/car-adv-courier/src/courier/telegram.rs": 704,
   "src/advanced/rust/crates/car-adv-machine/src/vocabulary_gen.rs": 960,
   "src/advanced/rust/crates/car-adv-policy/src/arming.rs": 2821,
   "src/advanced/rust/crates/car-adv-store/src/profiles.rs": 726,
