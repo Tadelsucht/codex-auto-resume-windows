@@ -250,23 +250,32 @@ pub fn name_keepers(calls: usize, bounded: &Bounded, act: &mut dyn FnMut()) -> K
     INSIDE.with(|inside| inside.set(true));
     drop(held);
     INSIDE.with(|inside| inside.set(false));
-    // Held by too few of the calls to be named: said, so that what is measured again can be looked into.
-    let mut few: Vec<_> = groups
-        .iter()
-        .filter(|(frames, (_, _, of))| {
-            limit(bounded, frames).is_none()
-                && 2 * of.len() < calls
-                && of.iter().any(|call| call + 1 < calls)
+    // Held by too few of the calls to be named: said, so that what is measured again can be looked into. So is what only the
+    // last call left, which is no keeper but may be more or less than what the last call before the count left.
+    let held_by = |last: bool| {
+        let mut few: Vec<_> = groups
+            .iter()
+            .filter(|(frames, (_, _, of))| {
+                limit(bounded, frames).is_none()
+                    && 2 * of.len() < calls
+                    && of.iter().all(|call| call + 1 == calls) == last
+            })
+            .collect();
+        few.sort_by_key(|(_, (count, _, _))| std::cmp::Reverse(*count));
+        let all: usize = few.iter().map(|(_, (count, _, _))| count).sum();
+        let what = if last {
+            "of the last call only"
+        } else {
+            "seldom"
+        };
+        let lines = few.into_iter().take(if last { 12 } else { 6 });
+        lines.map(move |(frames, (count, bytes, of))| {
+            format!(
+                "    {what}: {count} of {all} blocks, {bytes} bytes of calls {of:?} by {frames}"
+            )
         })
-        .collect();
-    few.sort_by_key(|(_, (count, _, _))| std::cmp::Reverse(*count));
-    let seldom = few
-        .into_iter()
-        .take(6)
-        .map(|(frames, (count, bytes, of))| {
-            format!("    seldom: {count} blocks, {bytes} bytes of calls {of:?} by {frames}")
-        })
-        .collect();
+    };
+    let seldom = held_by(false).chain(held_by(true)).collect();
     let mut named: Vec<(usize, usize, String)> = groups
         .into_iter()
         .filter(|(frames, (_, _, of))| {
