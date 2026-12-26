@@ -19,6 +19,8 @@ fn the_process_lookups_answer_from_the_stand_in_list_alone() {
         &list,
         "4100\t4000\tChatGPT.exe\tC:\\Scratch\\WindowsApps\\OpenAI.Codex_1.0.0.0_x64__x\\app\\ChatGPT.exe\t133000000000000000\tOpenAI.Codex_x\n\
          4200\t4100\tcodex.exe\tC:\\Scratch\\bin\\codex.exe\t133000000000000001\t\n\
+         5100\t5000\tChatGPT.exe\tC:\\Scratch\\WindowsApps\\OpenAI.Codex_1.0.0.0_x64__x\\app\\ChatGPT.exe\t133000000000000002\tOpenAI.Codex_x\tother account\n\
+         5200\t5100\tcodex.exe\tC:\\Scratch\\theirs\\codex.exe\t133000000000000003\t\tother account\n\
          not a process line\n",
     )
     .unwrap();
@@ -35,9 +37,15 @@ fn the_process_lookups_answer_from_the_stand_in_list_alone() {
     let named = processes_named(&["svchost.exe", &own_name, "codex.exe"], &[]).unwrap();
     assert_eq!(
         named.iter().map(|each| each.pid).collect::<Vec<_>>(),
-        [4200],
+        [4200, 5200],
         "{named:?}"
     );
+    // Another account's process is one Windows would not open, whatever its owner lets everyone ask: no path to start.
+    assert_eq!(
+        named[0].path.as_deref(),
+        Some("C:\\Scratch\\bin\\codex.exe")
+    );
+    assert_eq!((&named[1].path, named[1].created), (&None, None));
     let by_family = processes_named(&[], &["OpenAI.Codex_x"]).unwrap();
     assert_eq!(
         by_family.iter().map(|each| each.pid).collect::<Vec<_>>(),
@@ -48,7 +56,9 @@ fn the_process_lookups_answer_from_the_stand_in_list_alone() {
         running_images().unwrap(),
         [
             "c:\\scratch\\windowsapps\\openai.codex_1.0.0.0_x64__x\\app\\chatgpt.exe",
-            "c:\\scratch\\bin\\codex.exe"
+            "c:\\scratch\\bin\\codex.exe",
+            "c:\\scratch\\windowsapps\\openai.codex_1.0.0.0_x64__x\\app\\chatgpt.exe",
+            "c:\\scratch\\theirs\\codex.exe"
         ]
     );
     assert!(process_identity(own).is_err(), "this process was read");

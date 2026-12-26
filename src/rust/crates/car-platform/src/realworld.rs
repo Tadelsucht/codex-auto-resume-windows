@@ -112,8 +112,8 @@ pub fn network_refused(what: &str) -> bool {
 /// the pairing and the doctor use (`processes_named`, `running_images`, `process_identity`, `process_image`) never read
 /// this PC's processes - a test's stand-ins for the process list are Python patches the stub cannot see, and the doctor
 /// read the maintainer's open ChatGPT app - but answer from the stand-in list the variable names: a file of one process a
-/// line, `pid\tparent\tname\tpath\tcreated\tfamily` (an empty field is none), or nothing at all where it names no
-/// such file ("1").
+/// line, `pid\tparent\tname\tpath\tcreated\tfamily` (an empty field is none), then `\tother account` where it is not
+/// this account's; or nothing at all where it names no such file ("1").
 pub const NO_REAL_PROCESSES: &str = "CAR_NO_REAL_PROCESSES";
 
 /// One process of the stand-in list ([`NO_REAL_PROCESSES`]).
@@ -126,6 +126,8 @@ pub struct StandInProcess {
     pub path: Option<String>,
     pub created: Option<u64>,
     pub family: Option<String>,
+    /// Whether it runs as this account.
+    pub ours: bool,
 }
 
 /// The stand-in process list where [`NO_REAL_PROCESSES`] is set (empty where it names no readable file, and a line
@@ -154,6 +156,7 @@ pub fn stand_in_processes() -> Option<Vec<StandInProcess>> {
                 let path = field(parts.next());
                 let created = field(parts.next()).and_then(|each| each.parse().ok());
                 let family = field(parts.next());
+                let ours = field(parts.next()).as_deref() != Some("other account");
                 Some(StandInProcess {
                     pid,
                     parent,
@@ -161,6 +164,7 @@ pub fn stand_in_processes() -> Option<Vec<StandInProcess>> {
                     path,
                     created,
                     family,
+                    ours,
                 })
             })
             .collect(),
