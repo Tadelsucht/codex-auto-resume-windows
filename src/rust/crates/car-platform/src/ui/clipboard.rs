@@ -48,6 +48,10 @@ impl Clipboard for System {
         unsafe { IsClipboardFormatAvailable(UNICODE).is_ok() }
     }
     fn put(&mut self, text: &str) -> bool {
+        // Emptied for no window it takes nothing new, and what was in it is gone.
+        if self.0 == 0 {
+            return false;
+        }
         let Some(_guard) = self.open() else {
             return false;
         };
@@ -103,4 +107,11 @@ fn ledger_availability_never_opens_the_clipboard() {
     PROBE.set(true);
     let _ = System(0).available();
     PROBE.set(false);
+}
+#[test]
+fn a_copy_for_no_window_leaves_the_clipboard_as_it_is() {
+    PROBE.set(true);
+    let put = System(0).put("words");
+    PROBE.set(false);
+    assert!(!put);
 }

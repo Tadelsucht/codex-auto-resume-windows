@@ -484,7 +484,7 @@ impl Controls {
         }
         let id = target?;
         if Some(id) == self.edit {
-            let taken = input::editor(&mut d.tree, id, clock, d.room, e, input);
+            let taken = input::editor(&mut d.tree, id, clock, d.room, e, input, self.owner);
             if taken {
                 return None;
             }
@@ -610,6 +610,7 @@ impl Form {
         )
     }
     pub fn route(&self, s: &Session, e: Option<&Event>, draft: &Rc<RefCell<Draft>>) {
+        self.controls.borrow_mut().owner = s.with_window(|w| w.number()).unwrap_or_default();
         let press = s.with_dialog(|d| self.pass(d, e, &mut draft.borrow_mut()));
         if let Some(id) = press.flatten() {
             s.press(id)
