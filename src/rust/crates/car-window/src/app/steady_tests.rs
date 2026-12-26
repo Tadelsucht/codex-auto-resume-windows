@@ -117,3 +117,19 @@ fn the_second_whose_text_needs_other_room_is_laid_out() {
         assert_eq!(s.shell.tree.laid(), before);
     })
 }
+
+/// A dialog on a denser screen measures with the same setter, between two passes of the window.
+#[test]
+fn a_dialog_on_another_screen_leaves_the_windows_letters_their_size() {
+    counting(3601., |surface, s, d| {
+        surface.contents(s, d);
+        let line = |surface: &super::super::Surface<'_>| {
+            let style = car_ui::theme::Role::Body.style(Default::default());
+            surface.setter.font_height(style)
+        };
+        let before = line(surface);
+        surface.setter.set_scale(2.);
+        surface.contents(s, d);
+        assert_eq!((surface.setter.scale(), line(surface)), (1., before));
+    })
+}
