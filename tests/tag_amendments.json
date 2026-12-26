@@ -48,7 +48,8 @@
     "words0629": "v0.6.29 (seat l10n; plans/v0629, the readers' lists of 2026-12-23): the product's sentences are held against the code and each that said something else is changed, in all 22 languages; wording only, but for one key added (page.anchor_limits): keys and behaviour are unchanged, and a tag test or golden that holds an old sentence holds the new one, every assertion kept",
     "size0629": "maintainer 2026-12-24, \"고치고 공개\": the standard app's packed size may be 2.6 MiB in place of 2.5, by the budget file's own margin rule; v0.6.29-beta.2 measured 2,623,839 bytes on the ko branch, 2,399 over the old limit",
     "nosizelimit": "maintainer 2026-12-26, \"크기 제한 풀자\": the release archives have no size limit; each release run says what they weigh (scripts/build/rust_release.py --weigh), and docs/STANDARDS.md I15 says so",
-    "rustwindows": "maintainer 2026-12-25, \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\" (seat REL, v0.6.29): the releases build and carry the Rust windows, watcher host and setup programs in place of the C# ones; a tag test that asked the C# build step (make_gui.ps1, csc) asks the same of the Rust one (cargo, scripts/build/rust_release.py standard_build), every check kept or made stricter, and what reads the C# sources themselves stays while they stand"
+    "rustwindows": "maintainer 2026-12-25, \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\" (seat REL, v0.6.29): the releases build and carry the Rust windows, watcher host and setup programs in place of the C# ones; a tag test that asked the C# build step (make_gui.ps1, csc) asks the same of the Rust one (cargo, scripts/build/rust_release.py standard_build), every check kept or made stricter, and what reads the C# sources themselves stays while they stand",
+    "bughunt0629": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29; and maintainer 2026-12-25, \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\"): a tag test whose premise is the defect itself says the premise as it now stands, and nothing else of it changes"
   },
   "classes": {
     "W-i": "the input or anchor follows a maintainer-decided interface change; every behavioural assertion is kept",
@@ -1223,12 +1224,15 @@
     },
     "advanced/tests/test_advanced_fleet.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "bughunt0629",
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "5a5c123e89d71b4b97ece8d30de5033b5e6be9f0319251cae6d1ab2735caf24f",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "e75b944cb4c1049a86db622ce3d37ed06bb7607d237d3375c60439c90c007b27",
+      "keeps": "every test and assertion is the tag's; test_it_overwrites_its_own writes over its own file as the PC that wrote it knows it, by the second it was written, where it gave no such second and v0.6.26 took any file of the name for its own (bug hunt H8-11: another PC given the same name lost its file); the comments, docstrings and messages of before name the maintainer",
+      "also": [
+        "maintainerword"
+      ]
     },
     "advanced/tests/test_advanced_hidden.py": {
       "class": "W-i",

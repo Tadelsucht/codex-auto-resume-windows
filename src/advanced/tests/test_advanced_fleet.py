@@ -370,8 +370,9 @@ class ConfinementTests(FleetCase):
                 self.assertEqual((self.folder / "laptop.json").read_bytes(), data)
 
     def test_it_overwrites_its_own(self):
+        # As the PC that wrote it knows it, by when: a file of its name with nothing known of it can be another PC's.
         self.put("laptop.json", peer("laptop"))
-        self.assertEqual(fleet.write(str(self.folder), "laptop", peer("laptop", now=ac.NOW + 1)), fleet.OK)
+        self.assertEqual(fleet.write(str(self.folder), "laptop", peer("laptop", now=ac.NOW + 1), int(ac.NOW)), fleet.OK)
 
     def test_a_file_newer_than_it_wrote_is_another_pc_under_the_same_name(self):
         self.put("laptop.json", peer("laptop", now=ac.NOW + 60))

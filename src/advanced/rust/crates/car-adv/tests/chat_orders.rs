@@ -164,6 +164,38 @@ fn a_new_pc_cannot_claim_another_pcs_alias() {
     });
 }
 
+/// Its own file is known by the second every version keeps of it, and by the pass that was given up before it said what
+/// it wrote - another PC's file of the same name, written at another second, is not.
+#[test]
+fn a_pc_knows_its_own_file_after_an_update_and_a_late_pass() {
+    use car_adv::engine::fleet::{self, Wrote};
+    scratch("own-file", |case| {
+        let folder = case.paths.home.as_str();
+        let file = |at: i64| {
+            let text = format!(
+                r#"{{"format":"codex-auto-resume/fleet/1","alias":"Desk","written_at":{at}.5}}"#
+            );
+            std::fs::write(std::path::Path::new(folder).join("Desk.json"), text).unwrap();
+        };
+        let target = std::path::Path::new(folder).join("Desk.json");
+        let ours = |kept: Value| fleet::ours(&target, "Desk", &kept).unwrap();
+        file(123);
+        assert!(ours(Value::from(123)), "as v0.6.26 kept it");
+        assert!(!ours(Value::from(122)));
+        assert!(ours(Value::Array(vec![Value::Null, Value::from(123)])));
+        assert!(!ours(Value::Array(vec![Value::Null, Value::Null])));
+        // A pass that wrote after the last one that said so: known by the second it began.
+        assert!(ours(Value::Array(vec![Value::from(99), Value::from(123)])));
+        assert!(!ours(Value::from(true)));
+        assert!(fleet::remove_if_owned(folder, "Desk", &Value::from(123)));
+        assert!(!target.exists());
+        assert!(matches!(
+            fleet::write(folder, "Desk", &Value::Null, &Value::Null),
+            Wrote::Refused(_)
+        ));
+    });
+}
+
 #[test]
 fn a_partial_delete_is_not_success() {
     scratch("accounts", |case| {
