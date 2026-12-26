@@ -42,12 +42,19 @@ pub fn read<'a>(
     tree.walk(|seen| {
         let page = tree.page(seen.id);
         let said = seen.widget.map(|widget| widget.said());
-        let said = match said.filter(|said| !said.is_silent()) {
+        let mut said = match said.filter(|said| !said.is_silent()) {
             Some(said) => said,
             None if seen.depth == 0 => Said::new(Role::Window, title),
             None if page.is_some() => Said::new(Role::Page, ""),
             None => return,
         };
+        // Of what is written in it, no more shows than of the field itself.
+        if let Some(text) = &mut said.text {
+            let clip = text.clip.meet(&seen.shown);
+            if clip != text.clip {
+                std::rc::Rc::make_mut(text).clip = clip
+            }
+        }
         while holders
             .last()
             .is_some_and(|(depth, _)| *depth >= seen.depth)

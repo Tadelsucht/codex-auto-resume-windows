@@ -239,3 +239,64 @@ fn what_is_hidden_is_not_said_and_what_changed_is() {
     assert_eq!(nodes[3].said.ready, Ready::Yes);
     assert_eq!(focus, Some(nodes[3].key));
 }
+
+/// A field scrolled half or wholly out of its page says of its words only what still shows.
+#[test]
+fn the_words_that_show_are_the_ones_the_page_shows() {
+    use crate::edit::{Editor, Field, Kind as Edit, TextField};
+    use car_platform::ui::text::{Reading, Typesetter};
+    let mut tree = Tree::new(Style::of(Kind::Page), None);
+    let mut e = Editor::new(Field::new(Edit::Multi, "Message"));
+    e.load("one\ntwo\nthree\nfour");
+    let column = Style::of(Kind::Column {
+        gap: 0.0,
+        place: Place::Fill,
+    });
+    let all = tree.add(tree.root(), column, None).unwrap();
+    let field = tree.add(
+        all,
+        Style::default().least(100.0, 80.0),
+        Some(Box::new(e)),
+    );
+    let field = field.unwrap();
+    let blank = Style::default().least(0.0, 400.0);
+    tree.add(all, blank, None);
+    let setter = Typesetter::new(
+        &car_platform::ui::Drawing::new().unwrap(),
+        "en",
+        Reading::LeftToRight,
+    );
+    let measuring = Measuring {
+        measure: &setter,
+        text: TextSize::default(),
+        scale: 1.0,
+    };
+    let room = Room {
+        width: 200,
+        height: 100,
+        scale: 1.0,
+        flow: Flow::LeftToRight,
+    };
+    tree.arrange(room, measuring);
+    let clock = Clock::new(Motion::Nothing);
+    let mut shown = |to: i32| {
+        let root = tree.root();
+        tree.scroll(root, |p| p.jump(to));
+        tree.settle(&clock);
+        let at = tree.rect(field);
+        let style = crate::theme::Role::Body.style(TextSize::default());
+        tree.get::<Editor>(field)
+            .unwrap()
+            .arrange(&setter, style, at)
+            .unwrap();
+        let (nodes, _) = read(&tree, &clock, "", None);
+        let text = nodes[1].said.text.clone().unwrap();
+        (at, text.clip)
+    };
+    let (at, clip) = shown(0);
+    assert_eq!(clip, at);
+    let (at, clip) = shown(50);
+    assert_eq!((clip.y, clip.end_y()), (0.0, at.end_y()));
+    assert!(clip.h > 0.0 && clip.h < at.h);
+    assert!(shown(200).1.is_empty());
+}
