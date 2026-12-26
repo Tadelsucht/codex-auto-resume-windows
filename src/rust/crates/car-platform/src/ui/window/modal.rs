@@ -343,7 +343,7 @@ mod checks {
         let owner = Window::new(plan(Kind::Main, false), &book).unwrap();
         let kind = Kind::Dialog {
             owner: &owner,
-            holds: false,
+            holds: true,
             sizable: false,
         };
         let modal = Modal::new(plan(kind, false), &book, FAR, None).unwrap();
