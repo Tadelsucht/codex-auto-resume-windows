@@ -58,7 +58,15 @@ impl Runtime {
             })? {
                 flying.push(crate::engine::continued::handed(&Value::Object(row)));
             }
-            for row in read("prompts_in_flight", &|| self.state.prompts_in_flight())? {
+            let prompts = read("prompts_in_flight", &|| self.state.prompts_in_flight())?;
+            if prompts.iter().any(|row| {
+                let none = |name: &str| matches!(crate::state::sql::get(row, name), Value::Null);
+                none("sent_at") && !none("launching_at")
+            }) {
+                // Where the state refuses, the next look asks again.
+                let _ = self.state.settle_launched_prompts();
+            }
+            for row in prompts {
                 flying.push(crate::engine::promptqueue::handed(&Value::Object(row)));
             }
             // v0.6.19: the chat's messages in flight - none taken back in a queue the forced stop paused (v0.6.26, M1).

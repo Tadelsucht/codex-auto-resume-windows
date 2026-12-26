@@ -202,6 +202,21 @@ pub(super) fn current(db: &Connection, row: &sql::Row) -> Result<bool> {
 }
 
 impl super::AdvancedState {
+    /// The occurrences a watcher that ended left between their launch and Codex's answer went when they were launched: from
+    /// then on Cancel asks for them back. For a look's beginning, when nothing is being sent.
+    pub fn settle_launched_prompts(&self) -> Result<()> {
+        self.transaction(false, |db| match db {
+            None => Ok(()),
+            Some(db) => sql::exec(
+                db,
+                "UPDATE prompts SET sent_at=launching_at WHERE state='ready' AND launching_at IS NOT NULL AND \
+                 sent_at IS NULL AND record_id IN (SELECT record_id FROM records WHERE state='in_flight')",
+                &[],
+            )
+            .map(|_| ()),
+        })
+    }
+
     /// Sweep only names already present when the current owners are read.
     pub fn sweep_images(&self, pending: &[String]) {
         crate::images::sweep_checked(self.folder(), pending, |id| {
