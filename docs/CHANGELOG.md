@@ -2,7 +2,7 @@
 
 ## v0.6.29-beta.4 — Every window written in Rust, looking and working as before
 
-> **The windows are in Rust now.** The Dashboard, the icon in the notification area with everything it opens, and the setup window have been written anew in Rust. They are meant to look and work as they did, and this beta is there to find out where they do not.
+> **The windows are in Rust now.** The Dashboard, the notification-area icon with all it opens, and the setup window have been written anew in Rust. They are meant to look and work as they did; this beta is to find where they do not.
 
 **Kind:** Under the hood · Bug fixes
 
