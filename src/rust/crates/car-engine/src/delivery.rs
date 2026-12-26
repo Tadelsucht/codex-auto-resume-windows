@@ -133,9 +133,8 @@ impl Engine {
             let state = self.waiting_state(claim)?;
             return back(&state, "released_before_send", poll);
         }
-        if !self.valid_for_send(claim)? {
-            let (state, reason) = self.supersede_reason(claim);
-            return back(&state, &reason, 0.0);
+        if let Some(problem) = self.unsendable(claim)? {
+            return Ok(Some(problem));
         }
         let thread = s(claim, "thread_id");
         if self.projection_now(&thread) != Some(true) {

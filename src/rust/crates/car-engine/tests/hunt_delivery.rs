@@ -97,6 +97,17 @@ fn missing_history_is_not_a_later_turn() {
         get(w.current.borrow().as_ref().unwrap(), "state"),
         &Value::from("superseded")
     );
+    // It waits for its next look with the lag's own reason, and is not due before (this world's clock stands still).
+    let next = get(w.current.borrow().as_ref().unwrap(), "next_retry_at").clone();
+    assert_eq!(next, Value::Float(NOW + 60.0));
+    let due = Value::Float(NOW - 1.0);
+    let waits = w
+        .current
+        .borrow_mut()
+        .as_mut()
+        .unwrap()
+        .insert("next_retry_at".into(), due);
+    assert!(waits.is_some());
     w.missing = false;
     w.lagging.set(false);
     w.engine().tick().unwrap();

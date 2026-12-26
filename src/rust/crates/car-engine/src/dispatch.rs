@@ -223,10 +223,9 @@ impl Engine {
         if self.plugged("submission_safe", rec, &mut vector)? {
             return Ok(());
         }
-        if !self.valid_for_send(row)? {
-            let (state, reason) = self.supersede_reason(row);
-            return self.transition(row, &state, Some(&reason), None, None, Row::new());
-        }
+        let Some(shown) = self.shown_still(row)? else {
+            return Ok(());
+        };
         // Even a brief lag can hide a newer user turn. The grace period never authorizes a new send.
         let Some(fresh) = self.projection_now(thread) else {
             vector.set("engine_compatible", gate(BLOCK, "projection_table_missing"));
@@ -238,7 +237,7 @@ impl Engine {
                 &mut vector,
             );
         };
-        if self.identity_waits(row, &mut vector, fresh, poll)? {
+        if self.identity_waits(row, &mut vector, fresh && shown, poll)? {
             return Ok(());
         }
         let Known::Go(relaxed) = self.known_failure(rec, &mut vector, now)? else {
@@ -434,10 +433,10 @@ impl Engine {
         if !sendable {
             return Ok(());
         }
-        if !self.valid_for_send(current)? {
+        if let Some((state, reason, delay)) = self.unsendable(current)? {
             if !resend {
-                let (state, reason) = self.supersede_reason(current);
-                self.transition(current, &state, Some(&reason), None, None, Row::new())?;
+                let wait = (delay > 0.0).then_some(delay);
+                self.transition(current, &state, Some(&reason), wait, None, Row::new())?;
             }
             return Ok(());
         }

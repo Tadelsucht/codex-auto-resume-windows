@@ -64,36 +64,6 @@ impl Engine {
         Ok(Some(found))
     }
 
-    /// `valid_interruption(row)`: whether the record is still its conversation's latest failure.
-    pub fn valid_interruption(&mut self, row: &Row) -> Py<bool> {
-        let Some(latest) = self.source.latest(&s(row, "thread_id"))? else {
-            return Ok(false);
-        };
-        if latest.is_empty() {
-            return Ok(false);
-        }
-        if self.compacted_since(row, &latest)? {
-            // v0.6.16-beta.4: still the one (engine/compaction.rs).
-            return Ok(true);
-        }
-        let whole = Value::Object(latest);
-        let found = if text_of(row, "category").is_some_and(|c| ADMISSIBLE.contains(&c)) {
-            self.source.admissible(&whole)?
-        } else if failures::is_corroborated(row) {
-            // NU6: a usage limit corroborated from an unknown tag, whose turn Codex's history still calls unknown.
-            match self.source.detect(&whole)? {
-                Some(found) => Some(found),
-                None => self.source.needing(&whole, &[UNKNOWN])?,
-            }
-        } else {
-            self.source.detect(&whole)?
-        };
-        let found = self.keyed(found)?;
-        Ok(found.is_some_and(|found| {
-            py::eq(get(&found, "interruption_id"), get(row, "interruption_id"))
-        }))
-    }
-
     /// `supersede_reason(row)`: why this interruption is no longer the one to recover.
     pub fn supersede_reason(&mut self, row: &Row) -> (String, String) {
         let progress = self

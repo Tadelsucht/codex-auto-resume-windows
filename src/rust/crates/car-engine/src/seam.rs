@@ -231,6 +231,12 @@ pub trait Source: car_scheduler::Source {
     }
 
     fn latest(&self, thread_id: &str) -> Py<Option<Map>>;
+    /// Whether the conversation is archived, deleted or otherwise none this product recovers, so that no history of it
+    /// will come; None where that cannot be read now. A reader that cannot tell says so of each: a failure its history
+    /// does not show has then ended (v0.6.26).
+    fn gone(&self, _thread_id: &str) -> Option<bool> {
+        Some(true)
+    }
     fn progress(&self, thread_id: &str, after_ordinal: &Value) -> Py<Map>;
     /// `latest_failures(since, needs_you=..., admissible=..., shapes=...)`.
     fn latest_failures(

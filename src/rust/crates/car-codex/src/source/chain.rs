@@ -17,6 +17,13 @@ impl LocalSource {
             .is_some())
     }
 
+    /// Whether `thread_id` is archived, deleted or not one this recovers: `latest` says None of it whatever its history
+    /// holds. A file that cannot be read at the moment is no such answer (an error).
+    pub fn gone(&self, thread_id: &str) -> Result<bool> {
+        let (path, _) = self.eligibility(thread_id, true, None, None, None)?;
+        Ok(path.is_none())
+    }
+
     /// `_chain(thread_id, strict, turn_id)`: (its file, every id its turns are recorded under - its own first, each
     /// split id oldest first, the current last -, why not); the file None for a conversation this does not recover.
     /// Split ids (`rollout.rs`, issue #30) count only when every guard holds: its current file is named exactly

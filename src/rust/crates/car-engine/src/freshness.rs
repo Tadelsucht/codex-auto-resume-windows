@@ -12,7 +12,7 @@ use car_machine::domain::usage::windows_of;
 use car_machine::json::{Map, Value};
 use car_machine::pyval::{self, Py};
 use car_machine::vocab_gen::domain_public::REASONS;
-use car_policy::classify::failures::USAGE_LIMIT;
+use car_policy::classify::failures::{self, ADMISSIBLE, USAGE_LIMIT};
 use car_policy::classify::gates::{
     PASS, UNKNOWN, Vector, WAIT, gate, gate_schedule, usage_read_stopped,
 };
@@ -337,31 +337,70 @@ impl Engine {
         self.lags.fold(thread_id, &found, self.clock.as_ref())
     }
 
-    /// A missing or partly rebuilt history cannot supersede the failure.
-    /// Require a current projection and either that turn or a successor.
-    pub(crate) fn valid_for_send(&mut self, rec: &Row) -> Py<bool> {
-        if self.valid_interruption(rec)? {
+    /// `valid_interruption(row)`: whether the record is still its conversation's latest failure.
+    pub fn valid_interruption(&mut self, row: &Row) -> Py<bool> {
+        let Some(latest) = self.source.latest(&s(row, "thread_id"))? else {
+            return Ok(false);
+        };
+        if latest.is_empty() {
+            return Ok(false);
+        }
+        if self.compacted_since(row, &latest)? {
+            // v0.6.16-beta.4: still the one (engine/compaction.rs).
             return Ok(true);
         }
-        let id = s(rec, "thread_id");
-        if self.projection_now(&id) != Some(true) {
-            return Err("SourceError");
-        }
-        let Some(latest) = self.source.latest(&id)? else {
-            return Err("SourceError");
-        };
-        if text_of(&latest, "turn_id") == text_of(rec, "turn_id") {
-            // The missing turn may itself have appeared between the reads.
-            if self.valid_interruption(rec)? {
-                return Err("SourceError");
+        let whole = Value::Object(latest);
+        let found = if text_of(row, "category").is_some_and(|c| ADMISSIBLE.contains(&c)) {
+            self.source.admissible(&whole)?
+        } else if failures::is_corroborated(row) {
+            // NU6: a usage limit corroborated from an unknown tag, whose turn Codex's history still calls unknown.
+            match self.source.detect(&whole)? {
+                Some(found) => Some(found),
+                None => self.source.needing(&whole, &[failures::UNKNOWN])?,
             }
-        } else if !truthy(get(
-            &self.source.progress(&id, get(rec, "ordinal"))?,
-            "later_turn",
-        )) {
-            return Err("SourceError");
+        } else {
+            self.source.detect(&whole)?
+        };
+        let found = self.keyed(found)?;
+        Ok(found.is_some_and(|found| {
+            py::eq(get(&found, "interruption_id"), get(row, "interruption_id"))
+        }))
+    }
+
+    /// Why this failure may not be continued now - the state it goes to, the reason and the delay, none for an end - or
+    /// None where it may. A history that is behind or being rebuilt does not close a failure it does not show: it waits
+    /// as any lag does (A18). One that is current is believed, and a conversation that is archived or gone has no history
+    /// to wait for: both end as they always did.
+    pub(crate) fn unsendable(&mut self, row: &Row) -> Py<Option<crate::delivery::Problem>> {
+        if self.valid_interruption(row)? {
+            return Ok(None);
         }
-        Ok(false)
+        let thread = s(row, "thread_id");
+        if !self.source.gone(&thread).ok_or("SourceError")? {
+            if self.projection_now(&thread) != Some(true) {
+                let poll = self.options.state_poll_seconds;
+                let (state, reason) = ("waiting_for_loaded_thread", "projection_stale");
+                return Ok(Some((state.into(), reason.into(), poll)));
+            }
+            // It can have caught up between the two reads.
+            if self.valid_interruption(row)? {
+                return Ok(None);
+            }
+        }
+        let (state, reason) = self.supersede_reason(row);
+        Ok(Some((state, reason, 0.0)))
+    }
+
+    /// The same for a record that falls due: None where it ended here, else whether the history shows its failure.
+    pub(crate) fn shown_still(&mut self, row: &Row) -> Py<Option<bool>> {
+        match self.unsendable(row)? {
+            None => Ok(Some(true)),
+            Some((_, _, delay)) if delay > 0.0 => Ok(Some(false)),
+            Some((state, reason, _)) => {
+                self.transition(row, &state, Some(&reason), None, None, Row::new())?;
+                Ok(None)
+            }
+        }
     }
 
     /// `projection_fresh(thread_id)`: current enough to decide from; a short lag passes.

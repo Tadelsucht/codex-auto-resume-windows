@@ -71,6 +71,9 @@ impl Source for CodexSource {
     fn latest(&self, thread_id: &str) -> Py<Option<Map>> {
         codex(LocalSource::latest(&self.0, thread_id))
     }
+    fn gone(&self, thread_id: &str) -> Option<bool> {
+        LocalSource::gone(&self.0, thread_id).ok()
+    }
     fn progress(&self, thread_id: &str, after_ordinal: &Value) -> Py<Map> {
         codex(LocalSource::progress(&self.0, thread_id, after_ordinal))
     }

@@ -174,17 +174,19 @@ impl Engine {
     /// survive a person's edit (A17). Known only against the digest kept from the send (`words_hash`, in this process's
     /// memory). A record with none - seen first after a restart - and an item that cannot be compared are ours by their
     /// marker or client id and their queue id, as v0.6.28 has it: a person's stop is never left undone for a doubt.
-    fn edited_in_queue(&self, record: &Map, thread: &str, queue_id: &str) -> Py<bool> {
-        let Some(sent) = crate::py::text_of(record, WORDS_HASH) else {
-            return Ok(false);
+    fn edited_in_queue(&self, record: &Map, thread: &str, queue_id: &str) -> bool {
+        let (Some(sent), Ok(proof)) = (
+            crate::py::text_of(record, WORDS_HASH),
+            Engine::record_proof(record),
+        ) else {
+            return false;
         };
-        let proof = Engine::record_proof(record)?;
-        Ok(self.source.queued_rows(thread, &proof).is_ok_and(|items| {
+        self.source.queued_rows(thread, &proof).is_ok_and(|items| {
             items.iter().any(|item| {
                 crate::py::text_of(item, "id") == Some(queue_id)
                     && crate::py::text_of(item, WORDS_HASH).is_some_and(|now| now != sent)
             })
-        }))
+        })
     }
 
     /// `_take_back(record)`: a record still in Codex's queue a person cancelled - or any while recovery is paused (but
@@ -210,7 +212,7 @@ impl Engine {
             Value::Str(queue) => queue.as_str().unwrap_or_default().to_owned(),
             _ => return Err("TypeError"),
         };
-        if self.edited_in_queue(record, &thread, &queue_id)? {
+        if self.edited_in_queue(record, &thread, &queue_id) {
             // Somebody wrote other words over ours in Codex's queue: it is theirs now, and never deleted.
             self.record_told(record, RecordMove::HandedOver, None)?;
             return Ok(true);

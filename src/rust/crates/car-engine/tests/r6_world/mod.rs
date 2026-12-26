@@ -436,6 +436,10 @@ impl car_scheduler::Source for World {
 }
 
 impl Source for World {
+    fn gone(&self, _: &str) -> Option<bool> {
+        self.note("gone");
+        Some(false)
+    }
     fn latest(&self, _: &str) -> Py<Option<Map>> {
         self.note("latest");
         if self.missing {

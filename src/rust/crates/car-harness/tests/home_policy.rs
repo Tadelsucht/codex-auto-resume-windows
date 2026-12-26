@@ -620,3 +620,97 @@ fn another_folders_record_is_not_this_folders() {
     assert_eq!(w.store.all_records().unwrap().len(), 2);
 }
 
+fn codex_db(w: &World, name: &str, sql: &str) {
+    let path = w.sim.home().root.join(name);
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute_batch(sql).unwrap();
+}
+
+fn complaints(w: &mut World) -> std::rc::Rc<std::cell::Cell<usize>> {
+    let count = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = count.clone();
+    w.engine.log_sink = Box::new(move |_, event, _| {
+        if event == "eligibility_check_failed_no_submission" {
+            seen.set(seen.get() + 1);
+        }
+    });
+    count
+}
+
+/// A conversation that is archived or deleted, or whose failed turn the person took back, has nothing to go on with: its
+/// recovery ends at its time, as it always did, and stands in nobody's way.
+#[test]
+fn a_recovery_whose_conversation_is_gone_ends() {
+    for how in ["archived", "deleted", "taken-back"] {
+        let mut w = scratch(how);
+        let thread = limit(&mut w, BASE + 60.0);
+        let failed = complaints(&mut w);
+        match how {
+            "archived" => w.codex(|home| home.archive(&thread)),
+            "deleted" => {
+                codex_db(&w, "state_5.sqlite", "DELETE FROM threads");
+                codex_db(
+                    &w,
+                    "thread_history_1.sqlite",
+                    "DELETE FROM thread_history_projection_state",
+                );
+                let sessions = w.sim.home().root.join("sessions");
+                std::fs::remove_file(sessions.join(format!("rollout-{thread}.jsonl"))).unwrap();
+            }
+            _ => codex_db(&w, "thread_history_1.sqlite", "DELETE FROM thread_turns"),
+        }
+        w.tick(130.0);
+        w.tick(1.0);
+        assert_eq!(w.state(&thread).0, "superseded", "{how}");
+        assert_eq!(failed.get(), 0, "{how}");
+        assert_eq!(w.sim.sends.load(Ordering::SeqCst), 0);
+    }
+}
+
+/// A history Codex is still building does not show the failure yet: the recovery waits for it, says why, is looked at
+/// again at its next time and not before, and goes on once the history is whole.
+#[test]
+fn a_recovery_waits_while_its_history_is_rebuilt() {
+    let mut w = scratch("rebuilt");
+    let thread = limit(&mut w, BASE + 60.0);
+    let failed = complaints(&mut w);
+    codex_db(
+        &w,
+        "thread_history_1.sqlite",
+        "UPDATE thread_turns SET thread_id='away-'||thread_id;
+         UPDATE thread_history_projection_state SET next_rollout_byte_offset=next_rollout_byte_offset-1",
+    );
+    w.tick(130.0);
+    let row = w.store.get(&w.record(&thread)).unwrap().unwrap();
+    assert_eq!(
+        row.get("state"),
+        Some(&Value::from("waiting_for_loaded_thread"))
+    );
+    assert_eq!(
+        row.get("last_error"),
+        Some(&Value::from("projection_stale"))
+    );
+    assert_eq!(
+        row.get("next_retry_at"),
+        Some(&Value::Float(w.clock.now() + 60.0))
+    );
+    let before = journal(&w);
+    w.tick(10.0);
+    w.tick(10.0);
+    assert_eq!(journal(&w), before);
+    codex_db(
+        &w,
+        "thread_history_1.sqlite",
+        "UPDATE thread_turns SET thread_id=substr(thread_id, 6);
+         UPDATE thread_history_projection_state SET next_rollout_byte_offset=next_rollout_byte_offset+1",
+    );
+    w.tick(61.0);
+    assert_eq!(failed.get(), 0);
+    assert_eq!(
+        w.sim.sends.load(Ordering::SeqCst),
+        1,
+        "{:?}",
+        w.state(&thread)
+    );
+}
+
