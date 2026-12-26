@@ -317,6 +317,8 @@
     "rust-thread: src/rust/crates/car-platform/src/ui/elsewhere/explorer.rs | new | spawn_deep": "excluded: the stand-in for Explorer of the repeat checks (repeat-probe), one for a test process, never in a shipped program",
     "rust-thread: src/rust/crates/car-watcher/src/api.rs | start_with | try_spawn_deep": "host-watcher-cycle",
     "rust-thread: src/rust/crates/car-watcher/src/api/act.rs | act | spawn_deep": "excluded: it runs once, as the watcher goes and its window is gone, and the program ends after it",
+    "rust-thread: src/rust/crates/car-watcher/src/api/tests/tray.rs | a_ticks_snapshot_is_sent_before_a_click_can_send_a_newer_one | thread::scope": "excluded: a test's own threads, never in a shipped program",
+    "rust-thread: src/rust/crates/car-watcher/src/api/tests/tray.rs | a_ticks_snapshot_is_sent_before_a_click_can_send_a_newer_one | scope.spawn": "excluded: a test's own threads, never in a shipped program",
     "rust-thread: src/rust/crates/car-watcher/src/demo.rs | start | try_spawn_deep": "host-watcher-cycle",
     "rust-thread: src/rust/crates/car-watcher/src/demo.rs | demo | try_spawn_deep": "bridge-demo",
     "rust-thread: src/rust/crates/car-watcher/src/setaside.rs | sweep_soon | try_spawn_deep": "excluded: once as the bridge process of a Dashboard starts",
