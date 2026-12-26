@@ -71,6 +71,8 @@ struct Views {
     want_seen: bool,
     through: Option<f64>,
     presented: bool,
+    /// What failed last, of what the frame on the screen shows.
+    drawn: Option<f64>,
 }
 impl Views {
     fn acknowledge(&mut self, presented: bool) -> bool {
@@ -243,7 +245,7 @@ impl Host {
             if was_presented
                 && icon.unseen()
                 && !self.views.want_seen
-                && let Some(at) = self.views.through
+                && let Some(at) = self.views.drawn
             {
                 self.actions.post(Action::FailureSeen(at));
                 icon.refresh(self.views.attention())
@@ -420,6 +422,9 @@ impl Host {
             match self.views.frame(|p| p.tick(&self.clock, i)) {
                 Ok((wait, seen)) => {
                     ask(wait);
+                    if self.views.presented {
+                        self.views.drawn = i.through
+                    }
                     if seen
                         && i.unseen()
                         && let Some(at) = self.views.through
