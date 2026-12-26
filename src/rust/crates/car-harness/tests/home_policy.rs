@@ -831,10 +831,10 @@ fn words_of_a_send_that_never_started_come_back_whatever_failed_beside_it() {
         let file = w.store.state_dir.join("once-words.json");
         let host = || Arc::new(car_control::host::SystemHost::new(""));
         let named = file.to_str().unwrap().to_owned();
-        w.engine.once_words = Some(Box::new(car_watcher::join::engine::Words {
-            file: named.clone(),
-            host: host(),
-        }));
+        w.engine.once_words = Some(Box::new(car_watcher::join::engine::Words::of(
+            named.clone(),
+            host(),
+        )));
         let thread = limit(&mut w, BASE + 60.0);
         let key = w.record(&thread);
         let reader = host();
@@ -917,4 +917,30 @@ fn a_stop_takes_back_a_message_whose_queue_id_is_not_known() {
             assert_eq!(queued(&w), left, "{stop}, marker-free: {marker_free}");
         }
     }
+}
+
+/// The ticket of a send whose watcher ended goes at a later watcher's first look, with no send of words after it.
+#[test]
+fn a_ticket_left_behind_goes_without_another_send() {
+    let mut w = scratch("ticket");
+    let file = w.store.state_dir.join("once-words.json");
+    let ticket = |name: &str, hours: u64| {
+        let path = file.with_file_name(format!("once-words-{}.spent", name.repeat(64)));
+        let made = std::fs::File::create(&path).unwrap();
+        let age = std::time::Duration::from_secs(hours * 3600);
+        made.set_modified(std::time::SystemTime::now() - age)
+            .unwrap();
+        path
+    };
+    let (old, young) = (ticket("b", 30), ticket("c", 1));
+    w.engine.once_words = Some(Box::new(car_watcher::join::engine::Words::of(
+        file.to_str().unwrap().to_owned(),
+        Arc::new(car_control::host::SystemHost::new("")),
+    )));
+    w.tick(1.0);
+    assert_eq!((old.exists(), young.exists()), (false, true));
+    // Once a day: this one waits for the next.
+    let later = ticket("d", 30);
+    w.tick(1.0);
+    assert!(later.exists());
 }
