@@ -18,6 +18,7 @@ fn scratch(name: &str, check: impl FnOnce(&Case)) {
     std::fs::create_dir(&dir).unwrap();
     let mut setup = Map::new();
     setup.insert("home".into(), Value::from(dir.to_str().unwrap()));
+    setup.insert("capability".into(), Value::from("fleet_view"));
     let case = Case::new(&setup);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(&case)));
     case.close();
@@ -194,6 +195,88 @@ fn a_pc_knows_its_own_file_after_an_update_and_a_late_pass() {
             Wrote::Refused(_)
         ));
     });
+}
+
+/// A pass that wrote and was given up, or whose watcher ended before the next tick, and then one that failed before it
+/// wrote anything: the file is still this PC's.
+#[test]
+fn a_pc_knows_its_own_file_after_a_late_pass_and_a_failed_one() {
+    use car_adv::engine::fleet::{FleetView, Worker};
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    use std::sync::{Arc, OnceLock};
+    for cut_off in [false, true] {
+        scratch("late-then-failed", |case| {
+            let share = std::path::Path::new(&case.paths.home).join("share");
+            std::fs::create_dir(&share).unwrap();
+            let target = share.join("Desk.json");
+            let folder = Value::from(share.to_str().unwrap());
+            let fails = Arc::new(AtomicBool::new(false));
+            let made = || {
+                let whole: Arc<OnceLock<FleetView>> = Arc::default();
+                let (held, late) = (whole.clone(), AtomicBool::new(target.exists()));
+                let (fails, wrote) = (fails.clone(), target.clone());
+                let view = FleetView::new(
+                    case.paths.clone(),
+                    Box::new(move |now| {
+                        if fails.load(SeqCst) {
+                            return Err(car_adv::capabilities::Raised::new("OSError"));
+                        }
+                        let mut status = Map::new();
+                        for (name, value) in [
+                            ("written_at", Value::Float(now)),
+                            ("version", "0.6.29".into()),
+                            ("watcher", "running".into()),
+                            ("recovery", "on".into()),
+                            ("engine", "verified".into()),
+                            ("pending", 0.into()),
+                            ("states", Value::Object(Map::new())),
+                            ("next_check_at", Value::Null),
+                            ("usage", Value::Null),
+                        ] {
+                            status.insert(name.into(), value);
+                        }
+                        Ok(Value::Object(status))
+                    }),
+                    Box::new(|run| {
+                        run();
+                        Ok(Worker(Box::new(|| false)))
+                    }),
+                    // The first access after the first write takes too long, and the tick gives the pass up.
+                    Box::new(move || {
+                        if wrote.exists() && !late.swap(true, SeqCst) {
+                            held.get().unwrap().give_up_late_now().unwrap();
+                        }
+                        if late.load(SeqCst) { 100. } else { 0. }
+                    }),
+                    Box::new(|_| Vec::new()),
+                );
+                view.bind_to(case.bound());
+                assert!(whole.set(view.clone()).is_ok());
+                view
+            };
+            let pass = |view: &FleetView, at: f64| {
+                *common::lock(&case.clock) = at;
+                view.ticked().unwrap();
+                view.begin(at, "Desk".into(), folder.clone()).unwrap();
+                // What the pass came to is taken up by the next tick; a watcher that ended has none.
+                if !(cut_off && at == 1_800_000_000.) {
+                    view.ticked().unwrap();
+                }
+            };
+            let mut view = made();
+            pass(&view, 1_800_000_000.);
+            assert!(target.exists());
+            if cut_off {
+                view = made();
+            }
+            fails.store(true, SeqCst);
+            pass(&view, 1_800_000_300.);
+            fails.store(false, SeqCst);
+            pass(&view, 1_800_000_600.);
+            let text = std::fs::read_to_string(&target).unwrap();
+            assert!(text.contains("1800000600"), "cut off {cut_off}: {text}");
+        });
+    }
 }
 
 #[test]
