@@ -44,7 +44,7 @@
   "src/advanced/rust/crates/car-adv/src/runtime/ask.rs": 792,
   "src/advanced/rust/crates/car-adv/src/runtime/mod.rs": 778,
   "src/rust/crates/car-bin/src/argparse.rs": 775,
-  "src/rust/crates/car-bin/src/cli.rs": 2170,
+  "src/rust/crates/car-bin/src/cli.rs": 2156,
   "src/rust/crates/car-bin/src/parsers_gen.rs": 777,
   "src/rust/crates/car-brand/src/days.rs": 1231,
   "src/rust/crates/car-brand/src/make_brand.rs": 1939,

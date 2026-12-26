@@ -48,13 +48,8 @@ fn key() -> String {
     "a".repeat(64)
 }
 
-/// A schema-3 state of a scratch home with one waiting record, made as `-Pick` makes it: `downgrade-state --to 3`.
-fn converted(place: &Path, name: &str) -> std::path::PathBuf {
-    let home = fresh(place, name);
-    let host = Knobs::new();
-    let asked = machine(host.clone(), Recording::new(), car_watcher::api::null, &[]);
-    let (code, out, _) = cli(&asked, &["--quiet", "--home", &text(&home), "disable"]);
-    assert_eq!(code, 0, "{out}");
+/// A usage limit of the conversation registered as `key`, its turn's id ending in `turn`, `later` seconds after the first.
+fn waits(store: &car_store::Store, key: &str, turn: u8, later: f64) {
     let mut row = Map::new();
     let mut put = |name: &str, value: Value| {
         row.insert(Str::new(name), value);
@@ -62,26 +57,43 @@ fn converted(place: &Path, name: &str) -> std::path::PathBuf {
     put("thread_id", Value::from(THREAD));
     put(
         "turn_id",
-        Value::from("0a1b2c3d-0002-7000-8000-000000000002"),
+        Value::from(format!("0a1b2c3d-0002-7000-8000-00000000000{turn}")),
     );
-    put("completed_at", Value::Float(1_788_628_349.0));
-    put("started_at", Value::Float(1_788_627_820.0));
+    put("completed_at", Value::Float(1_788_628_349.0 + later));
+    put("started_at", Value::Float(1_788_627_820.0 + later));
     put("ordinal", Value::from(1));
-    put("interruption_id", Value::from(key()));
-    put("reset_at", Value::Float(1_788_645_827.0));
+    put("interruption_id", Value::from(key));
+    put("reset_at", Value::Float(1_788_645_827.0 + later));
     put("limit_type", Value::from("codex:primary_hint"));
     put("uncertain", Value::Bool(true));
+    let register = car_store::records::Register::default();
+    assert!(
+        store
+            .register(&row, 1_788_628_400.0 + later, &register)
+            .unwrap()
+    );
+}
+
+/// A schema-3 state of a scratch home with one waiting record, made as `-Pick` makes it: `downgrade-state --to 3`.
+fn converted(place: &Path, name: &str) -> std::path::PathBuf {
+    converted_with(place, name, &|_| ())
+}
+
+/// The same with what `more` does to the state before it is converted.
+fn converted_with(
+    place: &Path,
+    name: &str,
+    more: &dyn Fn(&car_store::Store),
+) -> std::path::PathBuf {
+    let home = fresh(place, name);
+    let host = Knobs::new();
+    let asked = machine(host.clone(), Recording::new(), car_watcher::api::null, &[]);
+    let (code, out, _) = cli(&asked, &["--quiet", "--home", &text(&home), "disable"]);
+    assert_eq!(code, 0, "{out}");
     {
         let store = car_store::Store::open(&home.join("config"), host.links()).expect("the state");
-        assert!(
-            store
-                .register(
-                    &row,
-                    1_788_628_400.0,
-                    &car_store::records::Register::default()
-                )
-                .unwrap()
-        );
+        waits(&store, &key(), 2, 0.0);
+        more(&store);
     }
     let (code, out, _) = cli(
         &asked,
@@ -160,6 +172,123 @@ fn a_notifications_cancel_and_the_commands_under_the_lock_upgrade_nothing() {
         (notice.kind.as_str(), &notice.key),
         ("cancelled", &Value::from(THREAD))
     );
+    twin_machine::nothing_else_reached(&place);
+}
+
+/// A notification's Cancel names one exact recovery (A28), over an older state too: pressed for one that has finished it
+/// changes nothing, however often, and pressed for the waiting one it stops that one and leaves the conversation on.
+#[test]
+fn a_notifications_cancel_over_an_older_state_stops_the_one_it_names() {
+    let _one = twin_machine::ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let place = guards("downgrade");
+    let (finished, waiting) = (key(), "b".repeat(64));
+    let home = converted_with(&place, "exact", &|store| {
+        store
+            .cancel_interruption(&finished, 1_788_628_500.0, "gui")
+            .unwrap();
+        waits(store, &waiting, 3, 9_000.0);
+    });
+    let state = home.join("config");
+    let host = Knobs::new();
+    *host.install_in_progress.lock().unwrap() = Some(Some(true));
+    let outside = Recording::new();
+    let asked = machine(host, outside.clone(), car_watcher::api::null, &[]);
+    let press = |key: &str| {
+        let uri = car_surface::notice_uris::cancel_uri(&Value::from(key));
+        cli(
+            &asked,
+            &["--home", &text(&home), "--quiet", "activate", &uri],
+        )
+    };
+    let now = || {
+        let store =
+            car_store::LegacyStore::open(&state, &car_control::host::Probe).expect("the state");
+        let counts = store.status_counts().unwrap();
+        (
+            counts.get("cancelled").cloned(),
+            counts.get("waiting_reset").cloned(),
+            store.thread_enabled(THREAD).unwrap(),
+        )
+    };
+    let one = Some(Value::from(1));
+    assert_eq!(now(), (one.clone(), one.clone(), true));
+    for _ in 0..2 {
+        let (code, out, _) = press(&finished);
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("had already finished"), "{out}");
+        assert_eq!(now(), (one.clone(), one.clone(), true));
+    }
+    assert!(outside.called("announce_cancelled").is_empty());
+    let (code, out, _) = press(&waiting);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(now(), (Some(Value::from(2)), None, true));
+    assert_eq!(outside.called("announce_cancelled").len(), 1);
+    assert_eq!(press(&"c".repeat(64)).0, 1, "no such record");
+    twin_machine::nothing_else_reached(&place);
+}
+
+/// While an older watcher holds its mutex over its older state, only what reduces automation works (E4): a switch on is
+/// refused, for everything and for one conversation, on the command line and through the control layer; off is not.
+#[test]
+fn nothing_is_switched_on_while_an_older_watcher_owns_its_state() {
+    let _one = twin_machine::ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let place = guards("downgrade");
+    let home = converted(&place, "older-watcher");
+    let state = home.join("config");
+    let host = Knobs::new();
+    *host.install_in_progress.lock().unwrap() = Some(Some(true));
+    let asked = machine(host.clone(), Recording::new(), car_watcher::api::null, &[]);
+    let control = asked.control(asked.paths(Some(&text(&home))).unwrap());
+    let thread = Value::from(THREAD);
+    let words = |more: &[&str]| {
+        let home = text(&home);
+        let mut all = vec!["--home", home.as_str(), "--quiet"];
+        all.extend_from_slice(more);
+        cli(&asked, &all)
+    };
+    let switches = || {
+        let store =
+            car_store::LegacyStore::open(&state, &car_control::host::Probe).expect("the state");
+        (
+            store.settings().unwrap().get("enabled").cloned(),
+            store.thread_enabled(THREAD).unwrap(),
+        )
+    };
+    let refused = |failure: car_control::Failure| match failure {
+        car_control::Failure::Control(error) => error.code.to_string(),
+        _ => "not a refusal".to_owned(),
+    };
+    for running in [Some(true), None] {
+        *host.watcher_running.lock().unwrap() = Some(running);
+        assert_eq!(words(&["disable"]).0, 0);
+        assert_eq!(words(&["disable", THREAD]).0, 0);
+        for more in [&["enable"][..], &["enable", THREAD]] {
+            let (code, _, err) = words(more);
+            assert_eq!(code, 1, "{more:?}: {err}");
+            assert!(err.contains("Upgrade pending"), "{more:?}: {err}");
+        }
+        let code = refused(control.set_enabled(true).unwrap_err());
+        assert_eq!(code, "upgrade_pending");
+        let code = refused(
+            control
+                .set_thread_enabled(&thread, true, "gui")
+                .unwrap_err(),
+        );
+        assert_eq!(code, "upgrade_pending");
+        assert_eq!(switches(), (Some(Value::Bool(false)), false));
+        control.set_enabled(false).unwrap();
+        control.set_thread_enabled(&thread, false, "gui").unwrap();
+    }
+    // No watcher left, an installation's own hold: its setup switches through the older store.
+    *host.watcher_running.lock().unwrap() = Some(Some(false));
+    assert_eq!(words(&["enable"]).0, 0);
+    control.set_thread_enabled(&thread, true, "gui").unwrap();
+    assert_eq!(switches(), (Some(Value::Bool(true)), true));
+    assert_eq!(schema(&state), 3);
     twin_machine::nothing_else_reached(&place);
 }
 

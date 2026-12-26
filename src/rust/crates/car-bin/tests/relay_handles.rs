@@ -9,6 +9,7 @@
 //! The children are this binary again in their `helper` roles (an ignored test run by name, the role in a `car-role=`
 //! argument); what one says comes after `MARK`.
 
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
@@ -154,4 +155,38 @@ fn codex_reads_the_end_of_the_output_only_when_the_core_ends_as_v0626_did() {
         took >= Duration::from_secs(CORE_SECONDS / 2),
         "Codex read the end of the launcher's output after {took:?}, before its core ended: the core did not hold it"
     );
+}
+
+/// A core that ends in the middle of a session ends its launcher, with its code, while Codex still holds the launcher's
+/// input open: Codex reads the end of the output at once, not only when it next writes or lets go.
+#[test]
+fn a_core_that_ends_first_ends_the_launcher_whose_input_is_still_open() {
+    let home = std::env::temp_dir().join(format!("car-relay-core-ends-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(home.join("app").join("src")).unwrap();
+    std::fs::create_dir_all(home.join("app").join("bin")).unwrap();
+    // This binary as the core: the test harness refuses `mcp --home <home>` and ends with 101 by itself.
+    let core = car_bin::launcher::core_of(&home.to_string_lossy());
+    std::fs::copy(std::env::current_exe().unwrap(), &core).unwrap();
+    let mut environment: Vec<(OsString, OsString)> = std::env::vars_os()
+        .filter(|(name, _)| !name.eq_ignore_ascii_case("CODEX_AUTO_RESUME_PLUGIN_HOME"))
+        .collect();
+    environment.push((
+        "CODEX_AUTO_RESUME_PLUGIN_HOME".into(),
+        home.clone().into_os_string(),
+    ));
+    let codex = Spawn::new(vec![env!("CARGO_BIN_EXE_codex-auto-resume-mcp").to_owned()])
+        .with_env(environment)
+        .with_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .with_streams(Stream::Piped, Stream::Null, Stream::Null);
+    let mut launcher = SystemStarter.start_listed(&codex).unwrap();
+    let input = launcher.stdin.take();
+    let ended = launcher.wait_timeout(Duration::from_secs(20)).unwrap();
+    if ended.is_none() {
+        let _ = launcher.kill();
+    }
+    drop(input);
+    let _ = std::fs::remove_dir_all(&home);
+    let code = ended.expect("the launcher waited for an input nobody was closing");
+    assert_eq!(code.code(), Some(101));
 }

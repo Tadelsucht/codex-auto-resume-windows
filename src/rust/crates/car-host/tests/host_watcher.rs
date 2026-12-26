@@ -107,6 +107,13 @@ fn the_exports_drive_one_watcher_from_start_to_ended() {
     // A popup call and a seen failure, each followed at once by a snapshot.
     let answer = post(r#"{"action": "popup", "call": "set_enabled", "args": [false]}"#);
     assert_eq!(get(&answer, "ok"), &Value::Bool(true), "{answer:?}");
+    // Off stays off: a text is neither true nor false.
+    for request in [
+        r#"{"action": "toggle", "paused": "false"}"#,
+        r#"{"action": "popup", "call": "set_enabled", "args": ["false"]}"#,
+    ] {
+        assert_eq!(text(&post(request), "error"), "bad_request", "{request}");
+    }
     let answer = post(r#"{"action": "failure_seen"}"#);
     assert_eq!(get(&answer, "ok"), &Value::Bool(true), "{answer:?}");
     let after = pump(

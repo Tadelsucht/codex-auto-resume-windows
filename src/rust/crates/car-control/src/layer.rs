@@ -89,6 +89,16 @@ impl Control {
         }
     }
 
+    /// The state opened for a switch. While an older watcher owns an older state only turning off is let through (E4): an
+    /// installation's own hold, with no watcher left, still switches both ways, as its setup does.
+    pub fn open_switch(&self, on: bool) -> Res<State> {
+        let state = self.open(true)?;
+        if on && matches!(state, State::Legacy(_)) && self.watcher_running() != Some(false) {
+            return refuse(UPGRADE_PENDING, "upgrade_pending");
+        }
+        Ok(state)
+    }
+
     /// `_open()` for what only a current store answers: an older watcher's store is the pending upgrade.
     pub fn open_current(&self) -> Res<Store> {
         match self.open(false)? {

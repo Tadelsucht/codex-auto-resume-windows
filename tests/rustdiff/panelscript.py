@@ -20,15 +20,18 @@ SAVE = "Save sends what the person changed on this page, and shows what stands n
 KEYBOARD = "the keyboard stays where the person was when what they pressed draws the page anew"
 UNREAD = "a list that could not be read is said, not shown as nothing waiting"
 NO_STATE = "a refused or foreign result is no state, and a refusal is said"
+ROWS = "a start, a pause or a resume that was confirmed reads the state again, so no row goes on saying what it undid"
 CHANGED = {
     "function has": SAVE, "function unedited": SAVE, "function readSettings": SAVE, "function settleDraft": SAVE,
     "function confirmOff": KEYBOARD, "function threadSwitch": KEYBOARD, "function rowKeyboard": KEYBOARD,
-    "function changeThread": KEYBOARD + "; " + UNREAD, "function renderRecovery": KEYBOARD,
+    "function changeThread": KEYBOARD + "; " + UNREAD, "function renderRecovery": KEYBOARD + "; " + ROWS,
     "function redraw": KEYBOARD, "function regain": KEYBOARD, "function focusOn": KEYBOARD,
     "function renderPending": UNREAD, "function unreadPending": UNREAD,
     "var REFUSED": NO_STATE, "function initialData": NO_STATE, "function handed": NO_STATE,
     "function hostChanged": NO_STATE,
-    "function render": "; ".join((SAVE, KEYBOARD, UNREAD, NO_STATE)),
+    "function readAgain": ROWS, "function readRowsAgain": ROWS, "function readState": ROWS, "function busy": ROWS,
+    "function handsOn": ROWS,
+    "function render": "; ".join((SAVE, KEYBOARD, UNREAD, NO_STATE, ROWS)),
 }
 PIECE = re.compile(r"^(function|var) (\w+)", re.M)
 
