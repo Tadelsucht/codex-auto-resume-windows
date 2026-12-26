@@ -53,18 +53,28 @@ fn restore_never_vacates_the_settings_path() {
 }
 
 #[test]
-fn newer_settings_are_for_display_only() {
+fn newer_settings_are_never_lost_to_a_save() {
     let m = made("future-version");
     let path = m.control.settings_path();
-    let future = br#"{"config_version":99,"future":true,"observe_only":true}"#;
+    let future = br#"{"config_version":99,"future":true,"observe_only":true,"codex_homes":[{"path":"Z:\\a","alias":"A"}]}"#;
     fs::write(&path, future).unwrap();
     assert_eq!(
         m.control.get_settings().unwrap()["observe_only"],
         Value::Bool(true)
     );
     assert!(m.control.update_settings(&from_str("{}").unwrap()).is_err());
-    assert!(m.control.restore_defaults().is_err());
-    assert_eq!(fs::read(path).unwrap(), future);
+    assert_eq!(fs::read(&path).unwrap(), future);
+    // Restore defaults is the way out: the newer file whole beside it, the homes kept.
+    let restored = m.control.restore_defaults().unwrap();
+    assert_eq!(restored["observe_only"], Value::Bool(false));
+    assert!(matches!(&restored["codex_homes"], Value::Array(homes) if homes.len() == 1));
+    let beside: Vec<_> = fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|each| each.to_string_lossy().contains("settings.unreadable-"))
+        .collect();
+    assert_eq!(beside.len(), 1);
+    assert_eq!(fs::read(&beside[0]).unwrap(), future);
 }
 
 #[test]

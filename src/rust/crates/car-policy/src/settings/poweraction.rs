@@ -347,13 +347,18 @@ fn item<'a>(map: &'a Value, key: &str) -> Py<&'a Value> {
     }
 }
 
-/// `is_member(row, armed)`: carried by the arming, or a usage limit detected since.
-pub fn is_member(row: &Value, armed: &Value) -> Py<bool> {
+/// Whether the arming names the record as one that was open then.
+fn carried(row: &Value, armed: &Value) -> Py<bool> {
     let id = pyval::get(row, "interruption_id")?;
     let Value::Array(carried) = item(armed, "carried")? else {
         return Err("TypeError");
     };
-    if carried.iter().any(|each| pyval::eq(each, id)) {
+    Ok(carried.iter().any(|each| pyval::eq(each, id)))
+}
+
+/// `is_member(row, armed)`: carried by the arming, or a usage limit detected since.
+pub fn is_member(row: &Value, armed: &Value) -> Py<bool> {
+    if carried(row, armed)? {
         return Ok(true);
     }
     let detected = pyval::get(row, "detected_at")?;
@@ -532,9 +537,10 @@ pub fn decide(facts: &Facts) -> Py<Decision> {
         if cmp(number(&facts.now)?, deadline).is_some_and(|order| order.is_gt()) {
             let mut timely = false;
             for row in &batch {
-                let detected = pyval::get(row, "detected_at")?;
-                if !time(detected)
-                    || cmp(number(detected)?, deadline).is_some_and(|order| order.is_le())
+                // What was open when it was armed was there within its day, whatever the clock says since.
+                if carried(row, &armed)?
+                    || cmp(number(pyval::get(row, "detected_at")?)?, deadline)
+                        .is_some_and(|order| order.is_le())
                 {
                     timely = true;
                     break;

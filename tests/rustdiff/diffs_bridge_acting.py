@@ -27,10 +27,12 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import sys
 import tempfile
+import unittest
 
 from rustdiff import actworld as aw
 from rustdiff import bridgeworld as bw
@@ -203,6 +205,7 @@ class ActingBase(BridgeBase):
                           expected[max(0, at - 300):at + 300].decode("utf-8", "replace"),
                           actual[max(0, at - 300):at + 300].decode("utf-8", "replace")))
         self.assertEqual(code2, code, "%s: the exit code differs (reference stderr %r)" % (label, err[-600:]))
+        self.usage_requests(label, files, files2)
         # Compared without unittest's difflib, which takes hours over a list of a thousand calls.
         if compare_logs:
             compare_logs(label, files, files2)
@@ -225,6 +228,17 @@ class ActingBase(BridgeBase):
         COUNTS["calls"] += len(calls or [])
         return expected, result
 
+    def usage_requests(self, label: str, files: dict, files2: dict) -> None:
+        """v0.6.29, H9-25: a request to read usage says who asked and which click it was after its time. The click's own
+        part (process, clock, count) is `<click>` here, only where it has that exact form, and what is left of the file
+        goes through `intended.held` as `<label> / usage request`; OlderReaderDiff shows v0.6.26 reads both alike."""
+        for name in sorted(set(files) & set(files2)):
+            found = name.startswith(USAGE_REQUESTS) and USAGE_CLICK.fullmatch(files2[name])
+            if found:
+                files2.pop(name)
+                intended.held(self, "%s / usage request" % label, files.pop(name).decode("ascii"),
+                              found.group(1).decode("ascii") + " <click>")
+
     def lines_judged(self, label: str, expected: bytes, actual: bytes) -> bool:
         """v0.6.29: a stream whose answers differ where an intended entry may name them, one response line at a time:
         `<label> / line N` through `intended.held`, both answers as data; every other line is equal byte for byte, or
@@ -245,6 +259,8 @@ class ActingBase(BridgeBase):
 
 
 MISSING = object()
+USAGE_REQUESTS = "home/config/usage-checks/"
+USAGE_CLICK = re.compile(rb"(\S+ (?:retry_now|rescan)) [1-9][0-9]*-[0-9]+-[0-9]+")
 
 
 def held_run(workspace: Path, names: tuple, result, files: dict, calls: list):
@@ -641,6 +657,38 @@ class ActionsDiff(ActingBase):
 
 
 # ------------------------------------------------------------------------------ the power action
+OLDER_READER = r'''
+import json, sys, tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from codex_auto_resume.store.schedule import USAGE_CHECKS, ScheduleMixin
+KEY = "7" * 64
+out = []
+for said in json.load(sys.stdin):
+    with tempfile.TemporaryDirectory() as home:
+        folder = Path(home) / USAGE_CHECKS
+        folder.mkdir()
+        (folder / KEY).write_text(said, encoding="ascii")
+        store = SimpleNamespace(state_dir=Path(home), _usage_checks=lambda: folder)
+        asked = ScheduleMixin.usage_checks_asked(store, 1800000000.0)
+        out.append([asked == {KEY: 1800000000.0}, ScheduleMixin.usage_check_taken(store, KEY), (folder / KEY).exists()])
+print(json.dumps(out))
+'''
+
+
+class OlderReaderDiff(unittest.TestCase):
+    def test_the_tag_takes_a_request_of_today(self):
+        """During an update, or after going back a version, a watcher of v0.6.26 may find a request of today's: it reads
+        its time, takes it once and knows a Rescan from a Retry now, as from its own line."""
+        said = ["1800000000.0", "1800000000.0 retry_now 928-4745329453488787662-2", "1800000000.0 rescan",
+                "1800000000.0 rescan 928-4745329453488787662-3"]
+        for each in said[1::2]:
+            self.assertTrue(USAGE_CLICK.fullmatch(each.encode("ascii")), each)
+        ran = reference.run(OLDER_READER, stdin=json.dumps(said).encode("ascii"))
+        self.assertEqual(ran.returncode, 0, ran.stderr[-600:])
+        self.assertEqual(json.loads(ran.stdout), [[True, "retry_now", False]] * 2 + [[True, "rescan", False]] * 2)
+
+
 class PowerDiff(ActingBase):
     def test_files_of_every_kind(self):
         files = [

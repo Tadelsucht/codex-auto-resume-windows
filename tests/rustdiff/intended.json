@@ -50678,7 +50678,7 @@
   "id": "F9-installer-script-no-bel",
   "source": {
    "file": "AUDIT-v0628.md",
-   "text": "F9 - the Rust installer script's comment reads `app\\app.old-<stamp>` as meant, where v0.6.26's src/setup/python/install.ps1 carries a BEL byte (0x07) there (draft FIX, a defect no user relies on)"
+   "text": "F9 - the Rust installer script's comment reads `app\\app.old-<stamp>` as meant, where v0.6.26's build/install/install.ps1 carries a BEL byte (0x07) there (draft FIX, a defect no user relies on)"
   },
   "family": "diffs_fixa",
   "test": "F9Diff.test_the_installer_script_holds_no_control_byte",
@@ -903862,13 +903862,1138 @@
   "cases": {
    "uninstall ownership before display: calls": {
     "reference": {
-     "$sha256": "5692d5d59a5e552a9df58ecbc81fed2a5d9a3c6275473e768b1a9852f82c99be"
+     "$sha256": "dfed0e545d2293821fd5fc3965f6795a80938f5ed6712bb93ee23dafb6193483"
     },
     "rust": {
-     "$sha256": "980eae69662f12d846ea7c284b3a14998ddc7df05916fe7dc048bae330b75d0d"
+     "$sha256": "482f9cd121d29dcd14146e07dd68a6eb83520ef8082f27c67706ce104698e637"
     }
    }
   },
   "summary": "Write the kept uninstall command and installation location before the display values so a repair can recognise an interrupted registration. The final key, returned results and refusal of foreign entries stay the same."
+ },
+ {
+  "id": "H2-6-newer-settings-kept-bridge",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, stdred: settings a newer version wrote are shown but no save writes over them, and Restore defaults keeps the whole file beside the new one first; v0.6.26 dropped every field it did not know (H2-6)."
+  },
+  "family": "diffs_bridge_commands",
+  "test": "DamagedDiff.test_settings_files",
+  "cases": {
+   "a newer config_version: stream": {
+    "reference": {
+     "$sha256": "0539cc32cfd53f5a43b8cfd547cbd9c429c8168fc0658bf91b88c4fefe346b8b"
+    },
+    "rust": {
+     "$sha256": "8b189eba9cd32eff29666c2a135c20a2c32da2c1020bba471812411d0a9f6fe1"
+    }
+   }
+  },
+  "summary": "A save over settings that a newer version wrote is refused with that reason and the file stays as it was, and Restore defaults writes the defaults only after it has kept that file whole beside them; v0.6.26 wrote its own fields over it."
+ },
+ {
+  "id": "H9-23-first-reset-kept",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, stdred: a usage limit that came with no reset keeps the first one a live reading gives, so it is not given up before that reset has come (H9-23)."
+  },
+  "family": "diffs_engine_nu6",
+  "test": "UnknownTagCorroborationDiff.test_an_unknown_tag_is_a_usage_limit_only_where_the_usage_shows_a_window_spent",
+  "cases": {
+   "nu6_known_usage_tag: reset_at": {
+    "reference": [
+     [
+      0,
+      []
+     ],
+     [
+      6,
+      [
+       null
+      ]
+     ]
+    ],
+    "rust": [
+     [
+      0,
+      []
+     ],
+     [
+      6,
+      [
+       null
+      ]
+     ],
+     [
+      10,
+      [
+       "1788631600.0"
+      ]
+     ]
+    ]
+   }
+  },
+  "summary": "A usage limit that came with no reset writes the first one a live reading gives into its record, where v0.6.26 left it unknown; every other step of the trace is v0.6.26's."
+ },
+ {
+  "id": "H9-1-sent-words-digest",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, stdred: a recovery's record keeps the SHA-256 of the words it sent, so a queued message a person rewrote is not taken for ours and deleted (H9-1)."
+  },
+  "family": "diffs_engine",
+  "test": "EngineTraceDiff.test_continuation_text_fallback",
+  "cases": {
+   "gate_eval: SHA-256 of the exact submission": {
+    "reference": null,
+    "rust": "12bbb888cdaca6e3880cb7aba69880d55345be51c3423af31dfb6869a41e4f16"
+   }
+  },
+  "summary": "The record of a sent continuation keeps the SHA-256 of the exact words, by which a queued message a person rewrote is told from ours; v0.6.26 kept no such mark."
+ },
+ {
+  "id": "H9-25-click-every-action",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, stdred: a request to read usage says after its time who asked and which click it was, so a second click or a clock put back is never taken for one already answered; the watchers of v0.6.26 and v0.6.28 read its time, and a Rescan, as before (H9-25)."
+  },
+  "family": "diffs_bridge_acting",
+  "test": "ActionsDiff.test_every_action_over_every_key",
+  "cases": {
+   "every action, watcher True / usage request": {
+    "reference": "1800000000.0",
+    "rust": "1800000000.0 retry_now <click>"
+   }
+  },
+  "summary": "A request to have usage read names who asked and which click it was after its time (its process, clock and count, <click> here), so a second click is never taken for one already answered; v0.6.26 wrote the time and, for a Rescan, that word, and reads the longer line the same."
+ },
+ {
+  "id": "H9-25-click-rescan-judges",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, stdred: a request to read usage says after its time who asked and which click it was, so a second click or a clock put back is never taken for one already answered; the watchers of v0.6.26 and v0.6.28 read its time, and a Rescan, as before (H9-25)."
+  },
+  "family": "diffs_bridge_acting",
+  "test": "ActionsDiff.test_rescan_judges",
+  "cases": {
+   "rescan: every one rechecked, watcher True / usage request": {
+    "reference": "1800000000.0 rescan",
+    "rust": "1800000000.0 rescan <click>"
+   },
+   "rescan: a judge that raises, watcher True / usage request": {
+    "reference": "1800000000.0 rescan",
+    "rust": "1800000000.0 rescan <click>"
+   },
+   "rescan: words a judge may not answer, watcher True / usage request": {
+    "reference": "1800000000.0 rescan",
+    "rust": "1800000000.0 rescan <click>"
+   }
+  },
+  "summary": "A request to have usage read names who asked and which click it was after its time (its process, clock and count, <click> here), so a second click is never taken for one already answered; v0.6.26 wrote the time and, for a Rescan, that word, and reads the longer line the same."
+ },
+ {
+  "id": "H9-25-click-retry-now",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, stdred: a request to read usage says after its time who asked and which click it was, so a second click or a clock put back is never taken for one already answered; the watchers of v0.6.26 and v0.6.28 read its time, and a Rescan, as before (H9-25)."
+  },
+  "family": "diffs_bridge_acting",
+  "test": "ActionsDiff.test_retry_now_and_what_stops_reading_usage",
+  "cases": {
+   "retry-now: running / usage request": {
+    "reference": "1800000000.0 rescan",
+    "rust": "1800000000.0 rescan <click>"
+   },
+   "retry-now: quiet hours / usage request": {
+    "reference": "1800000000.0 rescan",
+    "rust": "1800000000.0 rescan <click>"
+   },
+   "retry-now: offline unknown / usage request": {
+    "reference": "1800000000.0 rescan",
+    "rust": "1800000000.0 rescan <click>"
+   },
+   "retry-now: the network cannot be asked / usage request": {
+    "reference": "1800000000.0 rescan",
+    "rust": "1800000000.0 rescan <click>"
+   }
+  },
+  "summary": "A request to have usage read names who asked and which click it was after its time (its process, clock and count, <click> here), so a second click is never taken for one already answered; v0.6.26 wrote the time and, for a Rescan, that word, and reads the longer line the same."
+ },
+ {
+  "id": "H9-25-click-other-actors",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, stdred: a request to read usage says after its time who asked and which click it was, so a second click or a clock put back is never taken for one already answered; the watchers of v0.6.26 and v0.6.28 read its time, and a Rescan, as before (H9-25)."
+  },
+  "family": "diffs_bridge_acting",
+  "test": "ControlCallDiff.test_other_actors",
+  "cases": {
+   "request_retry_now('7777777777777777777777777777777777777777777777777777777777777777', 'gui') / usage request": {
+    "reference": "1800000000.0",
+    "rust": "1800000000.0 retry_now <click>"
+   }
+  },
+  "summary": "A request to have usage read names who asked and which click it was after its time (its process, clock and count, <click> here), so a second click is never taken for one already answered; v0.6.26 wrote the time and, for a Rescan, that word, and reads the longer line the same."
+ },
+ {
+  "id": "H9-25-click-goldens",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, stdred: a request to read usage says after its time who asked and which click it was, so a second click or a clock put back is never taken for one already answered; the watchers of v0.6.26 and v0.6.28 read its time, and a Rescan, as before (H9-25)."
+  },
+  "family": "diffs_bridge_acting",
+  "test": "GoldenActsDiff.test_every_golden_case",
+  "cases": {
+   "retry-now, the watcher running / usage request": {
+    "reference": "1800000000.0",
+    "rust": "1800000000.0 retry_now <click>"
+   }
+  },
+  "summary": "A request to have usage read names who asked and which click it was after its time (its process, clock and count, <click> here), so a second click is never taken for one already answered; v0.6.26 wrote the time and, for a Rescan, that word, and reads the longer line the same."
+ },
+ {
+  "id": "H9-25-click-host-rescan",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, stdred: a request to read usage says after its time who asked and which click it was, so a second click or a clock put back is never taken for one already answered; the watchers of v0.6.26 and v0.6.28 read its time, and a Rescan, as before (H9-25)."
+  },
+  "family": "diffs_host_checks",
+  "test": "RescanDiff.test_edges",
+  "cases": {
+   "rescan: the watcher running / usage request": {
+    "reference": "1800000000.0 rescan",
+    "rust": "1800000000.0 rescan <click>"
+   }
+  },
+  "summary": "A request to have usage read names who asked and which click it was after its time (its process, clock and count, <click> here), so a second click is never taken for one already answered; v0.6.26 wrote the time and, for a Rescan, that word, and reads the longer line the same."
+ },
+ {
+  "id": "H2-11-power-unreadable",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, stdred: a power action that cannot be read is said to be unreadable and is not armed over; v0.6.26 showed it as off (H2-11)."
+  },
+  "family": "diffs_bridge_acting",
+  "test": "PowerDiff.test_files_of_every_kind",
+  "cases": {
+   "power file: a folder / line 1": {
+    "reference": {
+     "id": 1,
+     "reply": {
+      "ok": true,
+      "result": {
+       "actions": [
+        {
+         "available": true,
+         "reason": null,
+         "value": "sleep"
+        },
+        {
+         "available": true,
+         "reason": null,
+         "value": "hibernate"
+        },
+        {
+         "available": true,
+         "reason": null,
+         "value": "shut_down"
+        }
+       ],
+       "managed": false,
+       "upgrade_pending": false,
+       "view": {
+        "armed": null,
+        "last": null,
+        "shown": null
+       }
+      }
+     }
+    },
+    "rust": {
+     "id": 1,
+     "reply": {
+      "error": "the power action could not be read; try again",
+      "error_code": "state_busy",
+      "ok": false
+     }
+    }
+   },
+   "power file: a folder / line 2": {
+    "reference": {
+     "id": 2,
+     "reply": {
+      "ok": true,
+      "status": {
+       "codes": {
+        "scheduled": 1,
+        "waiting_reset": 1
+       },
+       "codex_homes": {
+        "homes": [
+         {
+          "alias": null,
+          "key": "",
+          "path": null,
+          "state": "watched"
+         }
+        ],
+        "unmeasured": false
+       },
+       "edition": "standard",
+       "enabled": true,
+       "failure_unseen": false,
+       "observe_only": false,
+       "pending": 2,
+       "power_action": {
+        "armed": null,
+        "last": null,
+        "shown": null
+       },
+       "settings": {
+        "ask_after_sleep_minutes": "off",
+        "chain_time_ceiling": "off",
+        "codex_exe": null,
+        "codex_homes": [],
+        "context_guard": "off",
+        "continuation_language": "follow",
+        "continuation_style": "standard",
+        "custom_message": null,
+        "custom_message_by_thread": null,
+        "custom_message_mode": "global",
+        "custom_message_network_transient": null,
+        "custom_message_rate_limit_transient": null,
+        "custom_message_server_5xx": null,
+        "custom_message_stream_interrupted": null,
+        "custom_message_timeout": null,
+        "custom_message_usage_limit": null,
+        "default_tier": "automatic",
+        "design": "soft",
+        "detection_lookback_hours": 6.0,
+        "home_suggestions": true,
+        "home_suggestions_dismissed": [],
+        "interface_language": "system",
+        "keep_awake": "off",
+        "keep_awake_hours": "h6",
+        "max_chain_continuations": 6,
+        "max_no_progress": 3,
+        "max_recovery_attempts": 4,
+        "memory_guard": "off",
+        "memory_guard_limit": "mb1024",
+        "needs_you_sound": false,
+        "new_conversation_policy": "resume",
+        "notice_click": "page",
+        "notices_stay": [],
+        "notification_card": true,
+        "notifications": true,
+        "notify_interruption": true,
+        "notify_needs_you": false,
+        "notify_needs_you_auth": true,
+        "notify_needs_you_failure": true,
+        "notify_needs_you_invalid": true,
+        "notify_needs_you_policy": true,
+        "notify_result": true,
+        "notify_starting": true,
+        "notify_stopped": true,
+        "objection_minutes": 5,
+        "observe_only": false,
+        "panel_theme": "same",
+        "project_keys_always": "",
+        "project_keys_never": "",
+        "project_policy": "every",
+        "quiet_hours_days": "every_day",
+        "quiet_hours_end": "07:00",
+        "quiet_hours_start": "off",
+        "recover_network_transient": true,
+        "recover_rate_limit_transient": true,
+        "recover_server_5xx": true,
+        "recover_stream_interrupted": true,
+        "recover_timeout": true,
+        "recover_usage_limit": true,
+        "reduce_motion": false,
+        "retry_jitter": false,
+        "retry_timing": "normal",
+        "retry_wait_1": "s5",
+        "retry_wait_2": "m15",
+        "retry_wait_3": "m15",
+        "retry_wait_4": "m15",
+        "retry_wait_5": "m15",
+        "show_tray": true,
+        "stall_after": "off",
+        "start_with_codex": false,
+        "status_file": false,
+        "task_changed_guard": "off",
+        "theme": "light",
+        "wait_for_network": false
+       },
+       "startup_enabled": false,
+       "states": {
+        "completed_no_progress": 1,
+        "recovered": 4,
+        "retry_budget_exhausted": 1,
+        "stopped_by_user": 1,
+        "waiting_backoff": 1,
+        "waiting_reset": 1
+       },
+       "unconfirmed_unseen": false,
+       "upgrade_pending": false,
+       "version": "0.6.26",
+       "watcher": {
+        "awake_since": null,
+        "code_version": "0.6.29-beta.3",
+        "ended": null,
+        "ended_at": null,
+        "engine_state": "unknown",
+        "last_tick_at": 1799999999.0,
+        "last_tick_ok": true,
+        "memory_peak": null,
+        "pid": 4242,
+        "running": false,
+        "self_check": null,
+        "started_at": 1799994600.0,
+        "ticking": null,
+        "usage": {
+         "read_at": 1799999880.0,
+         "windows": [
+          {
+           "bucket": "codex",
+           "reset_at": 1800002540,
+           "used_percent": 100,
+           "window": "primary",
+           "window_minutes": 300
+          },
+          {
+           "bucket": "codex",
+           "reset_at": 1800277200,
+           "used_percent": 62,
+           "window": "secondary",
+           "window_minutes": 10080
+          }
+         ]
+        }
+       },
+       "watcher_running": false
+      }
+     }
+    },
+    "rust": {
+     "id": 2,
+     "reply": {
+      "ok": true,
+      "status": {
+       "codes": {
+        "scheduled": 1,
+        "waiting_reset": 1
+       },
+       "codex_homes": {
+        "homes": [
+         {
+          "alias": null,
+          "key": "",
+          "path": null,
+          "state": "watched"
+         }
+        ],
+        "unmeasured": false
+       },
+       "edition": "standard",
+       "enabled": true,
+       "failure_unseen": false,
+       "observe_only": false,
+       "pending": 2,
+       "power_action": {
+        "unreadable": true
+       },
+       "settings": {
+        "ask_after_sleep_minutes": "off",
+        "chain_time_ceiling": "off",
+        "codex_exe": null,
+        "codex_homes": [],
+        "context_guard": "off",
+        "continuation_language": "follow",
+        "continuation_style": "standard",
+        "custom_message": null,
+        "custom_message_by_thread": null,
+        "custom_message_mode": "global",
+        "custom_message_network_transient": null,
+        "custom_message_rate_limit_transient": null,
+        "custom_message_server_5xx": null,
+        "custom_message_stream_interrupted": null,
+        "custom_message_timeout": null,
+        "custom_message_usage_limit": null,
+        "default_tier": "automatic",
+        "design": "soft",
+        "detection_lookback_hours": 6.0,
+        "home_suggestions": true,
+        "home_suggestions_dismissed": [],
+        "interface_language": "system",
+        "keep_awake": "off",
+        "keep_awake_hours": "h6",
+        "max_chain_continuations": 6,
+        "max_no_progress": 3,
+        "max_recovery_attempts": 4,
+        "memory_guard": "off",
+        "memory_guard_limit": "mb1024",
+        "needs_you_sound": false,
+        "new_conversation_policy": "resume",
+        "notice_click": "page",
+        "notices_stay": [],
+        "notification_card": true,
+        "notifications": true,
+        "notify_interruption": true,
+        "notify_needs_you": false,
+        "notify_needs_you_auth": true,
+        "notify_needs_you_failure": true,
+        "notify_needs_you_invalid": true,
+        "notify_needs_you_policy": true,
+        "notify_result": true,
+        "notify_starting": true,
+        "notify_stopped": true,
+        "objection_minutes": 5,
+        "observe_only": false,
+        "panel_theme": "same",
+        "project_keys_always": "",
+        "project_keys_never": "",
+        "project_policy": "every",
+        "quiet_hours_days": "every_day",
+        "quiet_hours_end": "07:00",
+        "quiet_hours_start": "off",
+        "recover_network_transient": true,
+        "recover_rate_limit_transient": true,
+        "recover_server_5xx": true,
+        "recover_stream_interrupted": true,
+        "recover_timeout": true,
+        "recover_usage_limit": true,
+        "reduce_motion": false,
+        "retry_jitter": false,
+        "retry_timing": "normal",
+        "retry_wait_1": "s5",
+        "retry_wait_2": "m15",
+        "retry_wait_3": "m15",
+        "retry_wait_4": "m15",
+        "retry_wait_5": "m15",
+        "show_tray": true,
+        "stall_after": "off",
+        "start_with_codex": false,
+        "status_file": false,
+        "task_changed_guard": "off",
+        "theme": "light",
+        "wait_for_network": false
+       },
+       "startup_enabled": false,
+       "states": {
+        "completed_no_progress": 1,
+        "recovered": 4,
+        "retry_budget_exhausted": 1,
+        "stopped_by_user": 1,
+        "waiting_backoff": 1,
+        "waiting_reset": 1
+       },
+       "unconfirmed_unseen": false,
+       "upgrade_pending": false,
+       "version": "0.6.26",
+       "watcher": {
+        "awake_since": null,
+        "code_version": "0.6.29-beta.3",
+        "ended": null,
+        "ended_at": null,
+        "engine_state": "unknown",
+        "last_tick_at": 1799999999.0,
+        "last_tick_ok": true,
+        "memory_peak": null,
+        "pid": 4242,
+        "running": false,
+        "self_check": null,
+        "started_at": 1799994600.0,
+        "ticking": null,
+        "usage": {
+         "read_at": 1799999880.0,
+         "windows": [
+          {
+           "bucket": "codex",
+           "reset_at": 1800002540,
+           "used_percent": 100,
+           "window": "primary",
+           "window_minutes": 300
+          },
+          {
+           "bucket": "codex",
+           "reset_at": 1800277200,
+           "used_percent": 62,
+           "window": "secondary",
+           "window_minutes": 10080
+          }
+         ]
+        }
+       },
+       "watcher_running": false
+      }
+     }
+    }
+   },
+   "power file: a folder / line 4": {
+    "reference": {
+     "id": 4,
+     "reply": {
+      "ok": true,
+      "result": {
+       "actions": [
+        {
+         "available": true,
+         "reason": null,
+         "value": "sleep"
+        },
+        {
+         "available": true,
+         "reason": null,
+         "value": "hibernate"
+        },
+        {
+         "available": true,
+         "reason": null,
+         "value": "shut_down"
+        }
+       ],
+       "managed": false,
+       "upgrade_pending": false,
+       "view": {
+        "armed": null,
+        "last": null,
+        "shown": null
+       }
+      }
+     }
+    },
+    "rust": {
+     "id": 4,
+     "reply": {
+      "error": "the power action could not be read; try again",
+      "error_code": "state_busy",
+      "ok": false
+     }
+    }
+   },
+   "power file: a folder / line 9": {
+    "reference": {
+     "id": 9,
+     "reply": {
+      "ok": true,
+      "status": {
+       "codes": {
+        "scheduled": 1,
+        "waiting_reset": 1
+       },
+       "codex_homes": {
+        "homes": [
+         {
+          "alias": null,
+          "key": "",
+          "path": null,
+          "state": "watched"
+         }
+        ],
+        "unmeasured": false
+       },
+       "edition": "standard",
+       "enabled": true,
+       "failure_unseen": false,
+       "observe_only": false,
+       "pending": 2,
+       "power_action": {
+        "armed": null,
+        "last": null,
+        "shown": null
+       },
+       "settings": {
+        "ask_after_sleep_minutes": "off",
+        "chain_time_ceiling": "off",
+        "codex_exe": null,
+        "codex_homes": [],
+        "context_guard": "off",
+        "continuation_language": "follow",
+        "continuation_style": "standard",
+        "custom_message": null,
+        "custom_message_by_thread": null,
+        "custom_message_mode": "global",
+        "custom_message_network_transient": null,
+        "custom_message_rate_limit_transient": null,
+        "custom_message_server_5xx": null,
+        "custom_message_stream_interrupted": null,
+        "custom_message_timeout": null,
+        "custom_message_usage_limit": null,
+        "default_tier": "automatic",
+        "design": "soft",
+        "detection_lookback_hours": 6.0,
+        "home_suggestions": true,
+        "home_suggestions_dismissed": [],
+        "interface_language": "system",
+        "keep_awake": "off",
+        "keep_awake_hours": "h6",
+        "max_chain_continuations": 6,
+        "max_no_progress": 3,
+        "max_recovery_attempts": 4,
+        "memory_guard": "off",
+        "memory_guard_limit": "mb1024",
+        "needs_you_sound": false,
+        "new_conversation_policy": "resume",
+        "notice_click": "page",
+        "notices_stay": [],
+        "notification_card": true,
+        "notifications": true,
+        "notify_interruption": true,
+        "notify_needs_you": false,
+        "notify_needs_you_auth": true,
+        "notify_needs_you_failure": true,
+        "notify_needs_you_invalid": true,
+        "notify_needs_you_policy": true,
+        "notify_result": true,
+        "notify_starting": true,
+        "notify_stopped": true,
+        "objection_minutes": 5,
+        "observe_only": false,
+        "panel_theme": "same",
+        "project_keys_always": "",
+        "project_keys_never": "",
+        "project_policy": "every",
+        "quiet_hours_days": "every_day",
+        "quiet_hours_end": "07:00",
+        "quiet_hours_start": "off",
+        "recover_network_transient": true,
+        "recover_rate_limit_transient": true,
+        "recover_server_5xx": true,
+        "recover_stream_interrupted": true,
+        "recover_timeout": true,
+        "recover_usage_limit": true,
+        "reduce_motion": false,
+        "retry_jitter": false,
+        "retry_timing": "normal",
+        "retry_wait_1": "s5",
+        "retry_wait_2": "m15",
+        "retry_wait_3": "m15",
+        "retry_wait_4": "m15",
+        "retry_wait_5": "m15",
+        "show_tray": true,
+        "stall_after": "off",
+        "start_with_codex": false,
+        "status_file": false,
+        "task_changed_guard": "off",
+        "theme": "light",
+        "wait_for_network": false
+       },
+       "startup_enabled": false,
+       "states": {
+        "completed_no_progress": 1,
+        "recovered": 4,
+        "retry_budget_exhausted": 1,
+        "stopped_by_user": 1,
+        "waiting_backoff": 1,
+        "waiting_reset": 1
+       },
+       "unconfirmed_unseen": false,
+       "upgrade_pending": false,
+       "version": "0.6.26",
+       "watcher": {
+        "awake_since": null,
+        "code_version": "0.6.29-beta.3",
+        "ended": null,
+        "ended_at": null,
+        "engine_state": "unknown",
+        "last_tick_at": 1799999999.0,
+        "last_tick_ok": true,
+        "memory_peak": null,
+        "pid": 4242,
+        "running": false,
+        "self_check": null,
+        "started_at": 1799994600.0,
+        "ticking": null,
+        "usage": {
+         "read_at": 1799999880.0,
+         "windows": [
+          {
+           "bucket": "codex",
+           "reset_at": 1800002540,
+           "used_percent": 100,
+           "window": "primary",
+           "window_minutes": 300
+          },
+          {
+           "bucket": "codex",
+           "reset_at": 1800277200,
+           "used_percent": 62,
+           "window": "secondary",
+           "window_minutes": 10080
+          }
+         ]
+        }
+       },
+       "watcher_running": false
+      }
+     }
+    },
+    "rust": {
+     "id": 9,
+     "reply": {
+      "ok": true,
+      "status": {
+       "codes": {
+        "scheduled": 1,
+        "waiting_reset": 1
+       },
+       "codex_homes": {
+        "homes": [
+         {
+          "alias": null,
+          "key": "",
+          "path": null,
+          "state": "watched"
+         }
+        ],
+        "unmeasured": false
+       },
+       "edition": "standard",
+       "enabled": true,
+       "failure_unseen": false,
+       "observe_only": false,
+       "pending": 2,
+       "power_action": {
+        "unreadable": true
+       },
+       "settings": {
+        "ask_after_sleep_minutes": "off",
+        "chain_time_ceiling": "off",
+        "codex_exe": null,
+        "codex_homes": [],
+        "context_guard": "off",
+        "continuation_language": "follow",
+        "continuation_style": "standard",
+        "custom_message": null,
+        "custom_message_by_thread": null,
+        "custom_message_mode": "global",
+        "custom_message_network_transient": null,
+        "custom_message_rate_limit_transient": null,
+        "custom_message_server_5xx": null,
+        "custom_message_stream_interrupted": null,
+        "custom_message_timeout": null,
+        "custom_message_usage_limit": null,
+        "default_tier": "automatic",
+        "design": "soft",
+        "detection_lookback_hours": 6.0,
+        "home_suggestions": true,
+        "home_suggestions_dismissed": [],
+        "interface_language": "system",
+        "keep_awake": "off",
+        "keep_awake_hours": "h6",
+        "max_chain_continuations": 6,
+        "max_no_progress": 3,
+        "max_recovery_attempts": 4,
+        "memory_guard": "off",
+        "memory_guard_limit": "mb1024",
+        "needs_you_sound": false,
+        "new_conversation_policy": "resume",
+        "notice_click": "page",
+        "notices_stay": [],
+        "notification_card": true,
+        "notifications": true,
+        "notify_interruption": true,
+        "notify_needs_you": false,
+        "notify_needs_you_auth": true,
+        "notify_needs_you_failure": true,
+        "notify_needs_you_invalid": true,
+        "notify_needs_you_policy": true,
+        "notify_result": true,
+        "notify_starting": true,
+        "notify_stopped": true,
+        "objection_minutes": 5,
+        "observe_only": false,
+        "panel_theme": "same",
+        "project_keys_always": "",
+        "project_keys_never": "",
+        "project_policy": "every",
+        "quiet_hours_days": "every_day",
+        "quiet_hours_end": "07:00",
+        "quiet_hours_start": "off",
+        "recover_network_transient": true,
+        "recover_rate_limit_transient": true,
+        "recover_server_5xx": true,
+        "recover_stream_interrupted": true,
+        "recover_timeout": true,
+        "recover_usage_limit": true,
+        "reduce_motion": false,
+        "retry_jitter": false,
+        "retry_timing": "normal",
+        "retry_wait_1": "s5",
+        "retry_wait_2": "m15",
+        "retry_wait_3": "m15",
+        "retry_wait_4": "m15",
+        "retry_wait_5": "m15",
+        "show_tray": true,
+        "stall_after": "off",
+        "start_with_codex": false,
+        "status_file": false,
+        "task_changed_guard": "off",
+        "theme": "light",
+        "wait_for_network": false
+       },
+       "startup_enabled": false,
+       "states": {
+        "completed_no_progress": 1,
+        "recovered": 4,
+        "retry_budget_exhausted": 1,
+        "stopped_by_user": 1,
+        "waiting_backoff": 1,
+        "waiting_reset": 1
+       },
+       "unconfirmed_unseen": false,
+       "upgrade_pending": false,
+       "version": "0.6.26",
+       "watcher": {
+        "awake_since": null,
+        "code_version": "0.6.29-beta.3",
+        "ended": null,
+        "ended_at": null,
+        "engine_state": "unknown",
+        "last_tick_at": 1799999999.0,
+        "last_tick_ok": true,
+        "memory_peak": null,
+        "pid": 4242,
+        "running": false,
+        "self_check": null,
+        "started_at": 1799994600.0,
+        "ticking": null,
+        "usage": {
+         "read_at": 1799999880.0,
+         "windows": [
+          {
+           "bucket": "codex",
+           "reset_at": 1800002540,
+           "used_percent": 100,
+           "window": "primary",
+           "window_minutes": 300
+          },
+          {
+           "bucket": "codex",
+           "reset_at": 1800277200,
+           "used_percent": 62,
+           "window": "secondary",
+           "window_minutes": 10080
+          }
+         ]
+        }
+       },
+       "watcher_running": false
+      }
+     }
+    }
+   }
+  },
+  "summary": "Where the saved power action cannot be read, asking for it is answered with that and to try again, and the status says unreadable; v0.6.26 answered that nothing was armed while the watcher could still act on it."
+ },
+ {
+  "id": "H2-13-once-ends-after-its-day",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, stdred: a power action asked for once ends a day after it was armed unless a recovery was open at the arming or came within that day; v0.6.26 let a limit of any later day keep it (H2-13)."
+  },
+  "family": "diffs_settings_policy",
+  "test": "PowerStatusDiff.test_power_status_demo_selfcheck",
+  "cases": {
+   "power: [\"power.decide\", {\"document\": {\"armed\": {\"action\": \"sleep\", \"after\": \"all_recovered\", \"armed_at\": 1699910000.0, \"carried\": [\"0000000000000000000000000000000000000000000000000000000000000000\"], \"grace_...#71a7a12990b6": {
+    "reference": {
+     "ok": [
+      "wait",
+      "recovery_open",
+      false
+     ]
+    },
+    "rust": {
+     "ok": [
+      "end",
+      "lapsed",
+      false
+     ]
+    }
+   },
+   "power: [\"power.decide\", {\"document\": {\"armed\": {\"action\": \"hibernate\", \"after\": \"any_end\", \"armed_at\": 1699910000.0, \"carried\": [], \"grace_seconds\": 900, \"nonce\": \"0123456789abcdef\", \"repeat\": \"once\", \"since...#d96a75866ef3": {
+    "reference": {
+     "ok": [
+      "wait",
+      "recovery_open",
+      false
+     ]
+    },
+    "rust": {
+     "ok": [
+      "end",
+      "lapsed",
+      false
+     ]
+    }
+   },
+   "power: [\"power.decide\", {\"document\": {\"armed\": {\"action\": \"hibernate\", \"after\": \"all_recovered\", \"armed_at\": 1699910000.0, \"carried\": [\"0000000000000000000000000000000000000000000000000000000000000000\", \"000...#7b9ef1ab97f9": {
+    "reference": {
+     "ok": [
+      "go",
+      null,
+      false
+     ]
+    },
+    "rust": {
+     "ok": [
+      "end",
+      "lapsed",
+      false
+     ]
+    }
+   },
+   "power: [\"power.decide\", {\"document\": {\"armed\": {\"action\": \"hibernate\", \"after\": \"any_end\", \"armed_at\": 1699910000.0, \"carried\": [\"0000000000000000000000000000000000000000000000000000000000000000\", \"000000000...#fde453667f14": {
+    "reference": {
+     "ok": [
+      "wait",
+      "recovery_open",
+      false
+     ]
+    },
+    "rust": {
+     "ok": [
+      "end",
+      "lapsed",
+      false
+     ]
+    }
+   },
+   "power: [\"power.decide\", {\"document\": {\"armed\": {\"action\": \"sleep\", \"after\": \"all_recovered\", \"armed_at\": 1699910000.0, \"carried\": [\"0000000000000000000000000000000000000000000000000000000000000000\", \"0000000...#9ca8f0156bba": {
+    "reference": {
+     "ok": [
+      "wait",
+      "recovery_open",
+      true
+     ]
+    },
+    "rust": {
+     "ok": [
+      "end",
+      "lapsed",
+      false
+     ]
+    }
+   }
+  },
+  "summary": "A power action asked for once has ended a day after it was armed where every recovery it would wait for came later than that; v0.6.26 waited for them or acted after them."
+ },
+ {
+  "id": "H2-6-newer-settings-kept",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, stdred: settings a newer version wrote are shown but no save writes over them, and Restore defaults keeps the whole file beside the new one first; v0.6.26 dropped every field it did not know (H2-6)."
+  },
+  "family": "diffs_settings_files",
+  "test": "SettingsFileDiff.test_settings_files",
+  "cases": {
+   "files: [\"settings.file\", {\"hex\": \"7b22636f6e6669675f76657273696f6e223a2039392c20226d61785f6e6f5f70726f6772657373223a20357d\", \"kind\": \"bytes\"}, \"update\", {\"codex_homes\": [{\"alias\": \"A\", \"path\": \"C:\\\\a\"}]}]": {
+    "reference": {
+     "ok": {
+      "after": {
+       "file": "7b0a20202261736b5f61667465725f736c6565705f6d696e75746573223a20226f6666222c0a202022636861696e5f74696d655f6365696c696e67223a20226f6666222c0a202022636f6465785f657865223a206e756c6c2c0a202022636f6465785f686f6d6573223a205b0a202020207b0a20202020202022616c696173223a202241222c0a2020202020202270617468223a2022433a5c5c61220a202020207d0a20205d2c0a202022636f6e6669675f76657273696f6e223a20322c0a202022636f6e746578745f6775617264223a20226f6666222c0a202022636f6e74696e756174696f6e5f6c616e6775616765223a2022666f6c6c6f77222c0a202022636f6e74696e756174696f6e5f7374796c65223a20227374616e64617264222c0a202022637573746f6d5f6d657373616765223a206e756c6c2c0a202022637573746f6d5f6d6573736167655f62795f746872656164223a206e756c6c2c0a202022637573746f6d5f6d6573736167655f6d6f6465223a2022676c6f62616c222c0a202022637573746f6d5f6d6573736167655f6e6574776f726b5f7472616e7369656e74223a206e756c6c2c0a202022637573746f6d5f6d6573736167655f726174655f6c696d69745f7472616e7369656e74223a206e756c6c2c0a202022637573746f6d5f6d6573736167655f7365727665725f357878223a206e756c6c2c0a202022637573746f6d5f6d6573736167655f73747265616d5f696e746572727570746564223a206e756c6c2c0a202022637573746f6d5f6d6573736167655f74696d656f7574223a206e756c6c2c0a202022637573746f6d5f6d6573736167655f75736167655f6c696d6974223a206e756c6c2c0a20202264656661756c745f74696572223a20226175746f6d61746963222c0a20202264657369676e223a2022736f6674222c0a202022646574656374696f6e5f6c6f6f6b6261636b5f686f757273223a20362e302c0a202022686f6d655f73756767657374696f6e73223a20747275652c0a202022686f6d655f73756767657374696f6e735f6469736d6973736564223a205b5d2c0a202022696e746572666163655f6c616e6775616765223a202273797374656d222c0a2020226b6565705f6177616b65223a20226f6666222c0a2020226b6565705f6177616b655f686f757273223a20226836222c0a2020226d61785f636861696e5f636f6e74696e756174696f6e73223a20362c0a2020226d61785f6e6f5f70726f6772657373223a20352c0a2020226d61785f7265636f766572795f617474656d707473223a20342c0a2020226d656d6f72795f6775617264223a20226f6666222c0a2020226d656d6f72795f67756172645f6c696d6974223a20226d6231303234222c0a2020226e656564735f796f755f736f756e64223a2066616c73652c0a2020226e65775f636f6e766572736174696f6e5f706f6c696379223a2022726573756d65222c0a2020226e6f746963655f636c69636b223a202270616765222c0a2020226e6f74696365735f73746179223a205b5d2c0a2020226e6f74696669636174696f6e5f63617264223a20747275652c0a2020226e6f74696669636174696f6e73223a20747275652c0a2020226e6f746966795f696e74657272757074696f6e223a20747275652c0a2020226e6f746966795f6e656564735f796f75223a2066616c73652c0a2020226e6f746966795f6e656564735f796f755f61757468223a20747275652c0a2020226e6f746966795f6e656564735f796f755f6661696c757265223a20747275652c0a2020226e6f746966795f6e656564735f796f755f696e76616c6964223a20747275652c0a2020226e6f746966795f6e656564735f796f755f706f6c696379223a20747275652c0a2020226e6f746966795f726573756c74223a20747275652c0a2020226e6f746966795f7374617274696e67223a20747275652c0a2020226e6f746966795f73746f70706564223a20747275652c0a2020226f626a656374696f6e5f6d696e75746573223a20352c0a2020226f6273657276655f6f6e6c79223a2066616c73652c0a20202270616e656c5f7468656d65223a202273616d65222c0a20202270726f6a6563745f6b6579735f616c77617973223a2022222c0a20202270726f6a6563745f6b6579735f6e65766572223a2022222c0a20202270726f6a6563745f706f6c696379223a20226576657279222c0a20202271756965745f686f7572735f64617973223a202265766572795f646179222c0a20202271756965745f686f7572735f656e64223a202230373a3030222c0a20202271756965745f686f7572735f7374617274223a20226f6666222c0a2020227265636f7665725f6e6574776f726b5f7472616e7369656e74223a20747275652c0a2020227265636f7665725f726174655f6c696d69745f7472616e7369656e74223a20747275652c0a2020227265636f7665725f7365727665725f357878223a20747275652c0a2020227265636f7665725f73747265616d5f696e746572727570746564223a20747275652c0a2020227265636f7665725f74696d656f7574223a20747275652c0a2020227265636f7665725f75736167655f6c696d6974223a20747275652c0a2020227265647563655f6d6f74696f6e223a2066616c73652c0a20202272657472795f6a6974746572223a2066616c73652c0a20202272657472795f74696d696e67223a20226e6f726d616c222c0a20202272657472795f776169745f31223a20227335222c0a20202272657472795f776169745f32223a20226d3135222c0a20202272657472795f776169745f33223a20226d3135222c0a20202272657472795f776169745f34223a20226d3135222c0a20202272657472795f776169745f35223a20226d3135222c0a20202273686f775f74726179223a20747275652c0a2020227374616c6c5f6166746572223a20226f6666222c0a20202273746172745f776974685f636f646578223a2066616c73652c0a2020227374617475735f66696c65223a2066616c73652c0a2020227461736b5f6368616e6765645f6775617264223a20226f6666222c0a2020227468656d65223a202273797374656d222c0a202022776169745f666f725f6e6574776f726b223a2066616c73650a7d",
+       "others": []
+      },
+      "result": {
+       "ok": {
+        "ask_after_sleep_minutes": "off",
+        "chain_time_ceiling": "off",
+        "codex_exe": null,
+        "codex_homes": [
+         {
+          "alias": "A",
+          "path": "C:\\a"
+         }
+        ],
+        "context_guard": "off",
+        "continuation_language": "follow",
+        "continuation_style": "standard",
+        "custom_message": null,
+        "custom_message_by_thread": null,
+        "custom_message_mode": "global",
+        "custom_message_network_transient": null,
+        "custom_message_rate_limit_transient": null,
+        "custom_message_server_5xx": null,
+        "custom_message_stream_interrupted": null,
+        "custom_message_timeout": null,
+        "custom_message_usage_limit": null,
+        "default_tier": "automatic",
+        "design": "soft",
+        "detection_lookback_hours": 6.0,
+        "home_suggestions": true,
+        "home_suggestions_dismissed": [],
+        "interface_language": "system",
+        "keep_awake": "off",
+        "keep_awake_hours": "h6",
+        "max_chain_continuations": 6,
+        "max_no_progress": 5,
+        "max_recovery_attempts": 4,
+        "memory_guard": "off",
+        "memory_guard_limit": "mb1024",
+        "needs_you_sound": false,
+        "new_conversation_policy": "resume",
+        "notice_click": "page",
+        "notices_stay": [],
+        "notification_card": true,
+        "notifications": true,
+        "notify_interruption": true,
+        "notify_needs_you": false,
+        "notify_needs_you_auth": true,
+        "notify_needs_you_failure": true,
+        "notify_needs_you_invalid": true,
+        "notify_needs_you_policy": true,
+        "notify_result": true,
+        "notify_starting": true,
+        "notify_stopped": true,
+        "objection_minutes": 5,
+        "observe_only": false,
+        "panel_theme": "same",
+        "project_keys_always": "",
+        "project_keys_never": "",
+        "project_policy": "every",
+        "quiet_hours_days": "every_day",
+        "quiet_hours_end": "07:00",
+        "quiet_hours_start": "off",
+        "recover_network_transient": true,
+        "recover_rate_limit_transient": true,
+        "recover_server_5xx": true,
+        "recover_stream_interrupted": true,
+        "recover_timeout": true,
+        "recover_usage_limit": true,
+        "reduce_motion": false,
+        "retry_jitter": false,
+        "retry_timing": "normal",
+        "retry_wait_1": "s5",
+        "retry_wait_2": "m15",
+        "retry_wait_3": "m15",
+        "retry_wait_4": "m15",
+        "retry_wait_5": "m15",
+        "show_tray": true,
+        "stall_after": "off",
+        "start_with_codex": false,
+        "status_file": false,
+        "task_changed_guard": "off",
+        "theme": "system",
+        "wait_for_network": false
+       }
+      }
+     }
+    },
+    "rust": {
+     "ok": {
+      "after": {
+       "file": "7b22636f6e6669675f76657273696f6e223a2039392c20226d61785f6e6f5f70726f6772657373223a20357d",
+       "others": []
+      },
+      "result": {
+       "error": "SettingsError",
+       "message": "the settings file is from a newer version"
+      }
+     }
+    }
+   }
+  },
+  "summary": "A save over settings of a newer version is refused with that reason and the file stays byte for byte; v0.6.26 wrote its own fields over it."
  }
 ]

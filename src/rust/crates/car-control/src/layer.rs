@@ -357,15 +357,14 @@ impl Control {
         let _whole = settings::hold(&path).map_err(refused)?;
         // The Codex homes are where to watch, not a preference: Restore defaults keeps them.
         let mut backup = None;
+        let homes = |found: Map| {
+            let field = found.get(homes::FIELD).cloned().unwrap_or(Value::Null);
+            Map::from([(Str::from(homes::FIELD), field)])
+        };
+        let aside =
+            || crate::aside::set_aside(&*self.host, &*os, &path, self.host.now()).map_err(refused);
         let kept = match settings::kept(&*os, &path) {
-            Ok(found) => {
-                let mut keep = Map::new();
-                keep.insert(
-                    Str::from(homes::FIELD),
-                    found.get(homes::FIELD).cloned().unwrap_or(Value::Null),
-                );
-                keep
-            }
+            Ok(found) => homes(found),
             Err(SettingsError::Unreadable {
                 transient: true,
                 reason,
@@ -377,9 +376,14 @@ impl Control {
             }
             Err(SettingsError::Unreadable { .. }) => {
                 // A file it cannot read at all is the one way out of a save it refuses: kept beside it first.
-                backup = crate::aside::set_aside(&*self.host, &*os, &path, self.host.now())
-                    .map_err(refused)?;
+                backup = aside()?;
                 Map::new()
+            }
+            Err(SettingsError::Refused(_)) => {
+                // Of a newer version: no save may drop what only that version knows, so all of it is kept beside first.
+                let found = settings::load(&*os, &path).map_err(refused)?;
+                backup = aside()?;
+                homes(found)
             }
             Err(error) => return Err(other(error)),
         };

@@ -258,7 +258,8 @@ class Registries(Base):
 
     def both(self, scenario: dict, case: str | None = None):
         """Both sides on one scenario, equal in results, calls and store. A scenario whose calls differ by intention is
-        given a `case`: its calls, the scratch home by a word, are then what intended.json says of "<case>: calls"."""
+        given a `case`: its calls, the scratch home and Windows' own folder (C:\\WINDOWS here, C:\\Windows on GitHub) by
+        a word each, are then what intended.json says of "<case>: calls"."""
         want = ref(REGISTRY_SCRIPT, scenario, self.profile)
         with self.probe() as probe:
             got = probe.ask("registry", **scenario)
@@ -266,9 +267,9 @@ class Registries(Base):
         if case is None:
             self.assertEqual(got["calls"], want["calls"], "calls recorded")
         else:
-            home = json.dumps(str(self.home))[1:-1]
-            calls = [json.loads(json.dumps(side["calls"], ensure_ascii=False).replace(home, "<home>"))
-                     for side in (want, got)]
+            home, windows = (json.dumps(path)[1:-1] for path in (str(self.home), os.environ["SystemRoot"]))
+            calls = [json.loads(json.dumps(side["calls"], ensure_ascii=False).replace(home, "<home>").replace(
+                windows + "\\\\System32", "<windows>\\\\System32")) for side in (want, got)]
             intended.held(self, "%s: calls" % case, *calls)
         self.assertEqual(got["store"], want["store"], "store left")
         return want
