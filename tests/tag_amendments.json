@@ -1226,7 +1226,8 @@
       "class": "W-i",
       "decision": "bughunt0629",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "b992941dc"
       ],
       "sha256": "e75b944cb4c1049a86db622ce3d37ed06bb7607d237d3375c60439c90c007b27",
       "keeps": "every test and assertion is the tag's; test_it_overwrites_its_own writes over its own file as the PC that wrote it knows it, by the second it was written, where it gave no such second and v0.6.26 took any file of the name for its own (bug hunt H8-11: another PC given the same name lost its file); the comments, docstrings and messages of before name the maintainer",
