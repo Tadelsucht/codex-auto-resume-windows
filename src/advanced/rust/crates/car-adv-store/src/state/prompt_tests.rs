@@ -553,3 +553,46 @@ fn an_edit_interrupted_at_the_first_rename_stays_held() {
         &string("held")
     );
 }
+
+/// An edit meant to mend a message whose save was cut off, and that fails too: it is held as it was, not let go without
+/// its pictures.
+#[test]
+fn a_failed_recovery_edit_leaves_the_message_held() {
+    let home = scratch("held-again");
+    let s = &home.0;
+    let when = |pictures: Vec<Value>| When {
+        held: Value::Bool(true),
+        pictures: Value::Array(pictures),
+        ..When::default()
+    };
+    let after = string("after_turn");
+    let id = int(s
+        .add_prompt(
+            &string(THREAD),
+            &string("original"),
+            &after,
+            &when(vec![string(&"a".repeat(32))]),
+        )
+        .unwrap());
+    let old = s.prompt(&id).unwrap().unwrap();
+    let kept = s.pictures_kept(&id).unwrap();
+    let edit = || {
+        s.edit_prompt(
+            &id,
+            &generation(s),
+            &string("new"),
+            &after,
+            &when(Vec::new()),
+        )
+        .unwrap()
+    };
+    edit();
+    assert!(s.undo_edit(&old, &kept).unwrap());
+    assert_eq!(s.prompt(&id).unwrap().unwrap(), old);
+    assert_eq!(s.pictures_kept(&id).unwrap(), kept);
+    assert!(!s.go_on_prompt(&id, &Value::Null).unwrap());
+    assert!(!s.placed_prompt(&id).unwrap());
+    // Edited once more, with none, it goes.
+    edit();
+    assert!(s.placed_prompt(&id).unwrap());
+}
