@@ -178,26 +178,19 @@ pub fn world(paths: &Paths, project_root: &Path) -> World {
     }
 }
 
-fn runner() -> crate::report::github::ProcessRunner {
-    crate::report::github::ProcessRunner {
-        jobs: Arc::new(crate::report::github::SystemJobs),
-    }
-}
-
 /// `codex/account.switch(paths)`: Codex's own sign-out and sign-in on the installation's Codex, through the job
 /// object's runner, read back on account_switch's own session. What it lets out is a failed switch.
 pub fn account_switch(paths: &Paths) -> &'static str {
     use crate::codex::account;
     let live = account::Live::new(paths);
     let backend = live.backend(None);
-    let process = runner();
     let reader = || account::read(&live);
     account::switch(
         backend
             .as_ref()
             .map(|made| made as &dyn account::Backend)
             .map_err(Clone::clone),
-        &super::account_runner::ProcessRunner(&process),
+        &super::account_runner::ProcessRunner,
         &reader,
         account::LOGIN_SECONDS,
     )
@@ -222,13 +215,12 @@ pub fn accounts_add(
 ) -> Result<Option<String>, crate::codex::authfile::Fault> {
     let sessions = saved_sessions(paths);
     let live = crate::codex::swap::Live::new();
-    let process = runner();
     crate::codex::swap::add_by_login(
         &live.world(),
         store,
         &sessions,
         &sessions,
-        &super::account_runner::ProcessRunner(&process),
+        &super::account_runner::ProcessRunner,
         None,
     )
 }

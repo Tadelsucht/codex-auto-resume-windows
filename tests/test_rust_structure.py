@@ -553,14 +553,13 @@ DELETE_SITES = {"car-codex appserver/mod.rs (item)", "car-codex transport/mod.rs
                 # beside the add (QUEUE_DELETE) before the second route is used
                 "car-codex schema/mod.rs (item)"}
 SEND_ENTRIES = {"send", "send_within", "send_shared"}
-# The way from the three entries to send_start (seat b3int, merging b3w's NU11 route with dev's REVRACE F2): send and
-# send_within start through start_prepared, send_shared makes its start ready under the lock and runs it in the guard;
-# both go through ready_start, the one caller of send_start (the CLI route; the App Server's add is its other arm).
+# The way from the three entries to send_start (seat b3int, merging b3w's NU11 route with dev's REVRACE F2): send,
+# send_within and send_shared make their start ready before the guard and run it in the guard: all go through ready_start,
+# the one caller of send_start (the CLI route; the App Server's add is its other arm).
 SEND_CHAIN = {"send_start": {"car-codex transport/route.rs Backend::ready_start"},
-              "ready_start": {"car-codex transport/route.rs Backend::start_prepared",
-                              "car-codex transport/mod.rs Backend::send_shared"},
-              "start_prepared": {"car-codex transport/mod.rs Backend::send",
-                                 "car-codex transport/mod.rs Backend::send_within"}}
+              "ready_start": {"car-codex transport/mod.rs Backend::send",
+                              "car-codex transport/mod.rs Backend::send_within",
+                              "car-codex transport/mod.rs Backend::send_shared"}}
 
 
 def _fns_named(src, name):
@@ -617,7 +616,7 @@ def a2_findings(tree: Tree) -> list[str]:
         found.append("a function builds the send's argv and starts a process: %s, expected only Backend::send_start" % sorted(makers))
     callers = {name: set() for name in ("send_argv", *SEND_CHAIN)}
     for workspace in (STD, ADV):
-        for crate, rel, src in tree.product(workspace, containing=re.compile(r"send_argv|send_start|ready_start|start_prepared")):
+        for crate, rel, src in tree.product(workspace, containing=re.compile(r"send_argv|send_start|ready_start")):
             for i, name, _c, q in src.calls(set(callers)):
                 callers[name].add(where(crate, rel, q))
     if callers["send_argv"] != {"car-codex transport/mod.rs Backend::send_preflight", "car-codex transport/mod.rs Backend::send_start"}:
@@ -801,18 +800,26 @@ INTERPRETER_NAMES = {
 ENGINE_CRATES = {"car-codex", "car-adv-codex"}
 ENGINE_STARTS = {"car-codex pairing/held.rs start_engine", "car-codex transport/mod.rs Backend::send_start",
                  "car-codex transport/output.rs run_to_end"}
+# Codex updates itself by moving that file: only the two starts hold it, and neither waits for what it started.
+ENGINE_HOLDS = {"car-codex pairing/held.rs start_engine", "car-codex transport/mod.rs Backend::send_start"}
 
 
 def engine_start_findings(tree: Tree) -> list[str]:
     starters = {"start_listed", "start_listed_guarded", "start_detached", "start_inheriting_nothing", "launch"}
-    sites = set()
+    sites, holds = set(), set()
     for workspace in (STD, ADV):
-        for crate, rel, src in tree.product(workspace, containing=re.compile("|".join(sorted(starters)))):
+        for crate, rel, src in tree.product(workspace, containing=re.compile("|".join(sorted(starters | {"hold_engine"})))):
+            # every call, a plain `hold_engine(...)` too, which `calls` leaves out
+            holds |= {where(crate, rel, src.qualified(i)) for i, token in enumerate(src.tokens[:-1])
+                      if token.text == "hold_engine" and src.tokens[i + 1].text == "(" and src.tokens[i - 1].text != "fn"}
             if crate in ENGINE_CRATES:
                 sites |= {where(crate, rel, q) for _i, _name, _c, q in src.calls(starters)}
-    if sites == ENGINE_STARTS:
-        return []
-    return ["an engine is started in %s, expected only %s" % (sorted(sites), sorted(ENGINE_STARTS))]
+    found = []
+    if sites != ENGINE_STARTS:
+        found.append("an engine is started in %s, expected only %s" % (sorted(sites), sorted(ENGINE_STARTS)))
+    if holds != ENGINE_HOLDS:
+        found.append("an engine is held in %s, expected only %s" % (sorted(holds), sorted(ENGINE_HOLDS)))
+    return found
 
 
 def f13_findings(tree: Tree) -> list[str]:
@@ -1293,6 +1300,11 @@ class ShownToFail(unittest.TestCase):
         tree = appended("src/advanced/rust/crates/car-adv-codex/src/autocheck.rs",
                         "pub fn sneak(s: &Spawn) { let _ = SystemStarter.start_listed(s); }")
         self.assertFinding(engine_start_findings(tree), "an engine is started in")
+
+    def test_an_engine_held_for_as_long_as_it_runs(self):
+        tree = appended("src/rust/crates/car-codex/src/transport/output.rs",
+                        "fn sneak(s: &dyn System, p: &Spawn) { let _held = pairing::held::hold_engine(s, \"\", false); run_to_end(p, 9.0); }")
+        self.assertFinding(engine_start_findings(tree), "an engine is held in")
 
     def test_f13_an_interpreter_crate_in_a_manifest(self):
         tree = changed("src/rust/crates/car-bin/Cargo.toml", "[dependencies]\n", '[dependencies]\npyo3 = "0.22"\n')
