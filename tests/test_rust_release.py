@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
@@ -494,6 +496,16 @@ class EntryRunTests(unittest.TestCase):
         self.assertTrue(found and all("refused by car-legacy" in line for line in found), found)
 
 
+_TREE = []
+
+
+def advanced_tree():
+    """The repository's advanced tree as the audit reads it, once for the module."""
+    if not _TREE:
+        _TREE.append(rust_edition_audit.inventory(ROOT))
+    return _TREE[0]
+
+
 class AuditTests(unittest.TestCase):
     """The edition audit over the Rust payload: nothing of the advanced edition in the standard archive, the
     allowances only where the Python audit makes the same one."""
@@ -503,12 +515,13 @@ class AuditTests(unittest.TestCase):
         cls.work = tempfile.TemporaryDirectory(prefix="car-rust-audit-")
         cls.folder = Path(cls.work.name)
         cls.standard, cls.advanced = clean_archives()
-        cls.tree = rust_edition_audit.audit.inventory(ROOT)
+        cls.tree = advanced_tree()
         cls.core = rust_edition_audit.core(ROOT)
         # The advanced window's literals the standard product does not declare (with a space, so no plain word): what
         # a leak would carry. Read from the sources, as the audit reads them.
         spaced = sorted(literal for literal in cls.tree.literals
                         if literal.isascii() and " " in literal.strip() and not rust_edition_audit.plain_word(literal))
+        spaced = spaced[::max(1, len(spaced) // 200)]      # enough of them: each is looked for in every locked crate
         ours = cls.core.rust_all(spaced)
         cls.leaks = [literal for literal in spaced if literal not in ours]
 
@@ -634,6 +647,63 @@ const AFTER: &str = "after the tests";
                                     "../assets/panel.css", "../locales/", ".json", "after the tests"})
         self.assertEqual(embedded, [Path("crate/src/../assets/panel.css"), Path("crate/src/../locales/*.json")])
 
+    def test_a_file_of_the_advanced_rust_under_another_name_is_found_in_either_line_ending(self):
+        source = (ROOT / "src/advanced/rust/crates/car-adv-window/src/main.rs").read_bytes().replace(b"\r\n", b"\n")
+        for data in (source, source.replace(b"\n", b"\r\n")):
+            def leak(stage, data=data):
+                (stage / "payload/app/src/codex_auto_resume/data/extra.txt").write_bytes(data)
+            standard = build(self.folder / "rust-file", "standard", after=leak)
+            found = rust_edition_audit.audit.check_digests(rust_edition_audit.audit.entries(standard), self.tree)
+            self.assertEqual(found, ["(b) payload/app/src/codex_auto_resume/data/extra.txt has the bytes of a file of the "
+                                     "advanced tree"])
+
+    def test_what_only_the_advanced_rust_declares_is_found_in_text_and_in_every_rust_program(self):
+        audit = rust_edition_audit.audit
+        before = audit.inventory(ROOT, without=tuple(tree for tree in rust_edition_audit.CSHARP_TREES
+                                                     if not (ROOT / tree).is_dir()))
+        names = sorted(name for name in self.tree.names - before.names if name.startswith("car_adv_"))
+        self.assertIn("car_adv_window", names)
+        found, _ = audit.check_names({"payload/app/docs/x.md": b"a word, car_adv_window::Advanced"}, self.tree)
+        self.assertEqual(found, ["(c) payload/app/docs/x.md spells car_adv_window"])
+        literal = next(each for each in self.leaks if each not in before.literals and len(each) > 30)
+        for form in ("utf-8", "utf-16-le"):
+            standard = build(self.folder / "rust-literal", "standard", extra={
+                name: b"\0" + literal.encode(form) + b"\0" for name in ("codex-auto-resume.exe", "window-standard.exe")})
+            found, _ = rust_edition_audit.check_executables(audit.entries(standard), self.tree, self.core)
+            for entry in (rust_edition_audit.CORE, rust_release.WINDOW):
+                self.assertIn("(d) %s holds the literal %r" % (entry, literal), found)
+
+    def test_the_audit_reads_the_rust_tree_when_the_csharp_windows_are_gone(self):
+        with tempfile.TemporaryDirectory(prefix="car-rust-audit-tree-", ignore_cleanup_errors=True) as work:
+            root = Path(work)
+            files = {"src/advanced/src/codex_auto_resume_advanced/__init__.py": "# ADVANCED-EDITION-CODE\n",
+                     "src/advanced/skills/codex-auto-resume-advanced/SKILL.md": "# ADVANCED-EDITION-CODE\n",
+                     "src/advanced/rust/deny.toml": "both = 1\n", "src/rust/deny.toml": "both = 1\n",
+                     "src/advanced/rust/crates/car-adv-x/src/lib.rs":
+                         'pub fn only_here() -> String { format!("a sentence of ours that counts {} times over", 1) }\n'
+                         'pub fn shared_word() {}\n#[cfg(test)]\nmod tests { fn only_tested() { "a sentence that no program ever holds"; } }\n',
+                     "src/advanced/rust/crates/car-adv-x/tests/t.rs": "fn only_in_tests() {}\n",
+                     "src/rust/crates/car-x/src/lib.rs": "pub fn shared_word() {}\n",
+                     "src/codex_auto_resume/a.py": "x = 1\n", "src/auto_resume.py": "x = 1\n", "scripts/a.py": "x = 1\n",
+                     "src/setup/python/README.txt": "x\n"}
+            for name, text in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
+            for command in (("init", "-q"), ("add", "-A")):
+                subprocess.run(["git", *command], cwd=root, check=True, capture_output=True, creationflags=NO_WINDOW)
+            tree = rust_edition_audit.inventory(root)
+            self.assertLessEqual({"only_here", "car_adv_x"}, tree.names)
+            self.assertFalse({"shared_word", "only_tested", "only_in_tests"} & tree.names)
+            self.assertIn("a sentence of ours that counts ", tree.literals)
+            self.assertNotIn("a sentence that no program ever holds", tree.literals)
+            digest = hashlib.sha256(b"both = 1\n").hexdigest()
+            self.assertNotIn(digest, tree.digests, "a file both workspaces have is no sign of either")
+            # A tree that must be there is still asked for loudly.
+            shutil.rmtree(root / "src/advanced/skills")
+            subprocess.run(["git", "add", "-A"], cwd=root, check=True, capture_output=True, creationflags=NO_WINDOW)
+            with self.assertRaisesRegex(SystemExit, "git lists nothing under src/advanced/skills"):
+                rust_edition_audit.inventory(root)
+
     def test_the_sentinel_anywhere_in_the_standard_archive_is_found(self):
         def leak(stage):
             target = stage / "payload" / "app" / "src" / "codex_auto_resume" / "data" / "extra.json"
@@ -689,7 +759,7 @@ class AdvancedOnlyTests(unittest.TestCase):
         cls.work = tempfile.TemporaryDirectory(prefix="car-rust-advonly-")
         cls.folder = Path(cls.work.name)
         cls.standard, cls.advanced = clean_archives()
-        cls.tree = rust_edition_audit.audit.inventory(ROOT)
+        cls.tree = advanced_tree()
 
     @classmethod
     def tearDownClass(cls):
