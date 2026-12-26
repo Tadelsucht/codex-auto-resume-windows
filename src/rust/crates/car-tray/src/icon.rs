@@ -346,7 +346,6 @@ impl Icon {
         self.record(applied, &tip);
     }
     /// What the shell said to the last change of the icon and its words. Refused, its picture rests until one is taken.
-
     fn record(&mut self, ok: bool, tip: &str) {
         self.registered = ok;
         if ok {
