@@ -155,7 +155,7 @@ fn a_pinned_job_sets_the_script_face_and_default_text_at_the_given_scale() {
     // While another program draws the same face, DirectWrite answers the edge of one letter (the A of "Auto") in one of two
     // ways, whatever process asks: a quarter to a half of the runs here, never on a quiet PC. So the picture with a text
     // size must be, to the byte, one that is drawn without.
-    let mut drawn = |job: &Json| {
+    let drawn = |job: &Json| {
         render(&dir.path, job.clone(), 0);
         fs::read(dir.path.join("00000.rgb")).unwrap()
     };

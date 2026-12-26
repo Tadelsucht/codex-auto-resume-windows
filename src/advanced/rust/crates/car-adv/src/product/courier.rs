@@ -253,8 +253,12 @@ fn no_attribute<T>() -> Result<T, Failed> {
     Err(Failed::Raised("AttributeError".to_owned()))
 }
 
+/// The default Codex home's recoveries: an advanced capability sees no other home's, and a list that names no home must
+/// not offer one of theirs to cancel.
 fn rows(found: Vec<Map>) -> Vec<Value> {
-    found.into_iter().map(Value::Object).collect()
+    let of_another = |row: &Map| row.get("home_key").is_some_and(car_machine::pyval::truthy);
+    let own = found.into_iter().filter(|row| !of_another(row));
+    own.map(Value::Object).collect()
 }
 
 impl Layer for CoreLayer {
