@@ -714,6 +714,102 @@ fn a_recovery_waits_while_its_history_is_rebuilt() {
     );
 }
 
+/// The tick listed the record while it was postponed; the person took that back and pressed Retry now before its turn.
+#[test]
+fn a_retry_right_after_a_postponement_is_taken_back_is_served() {
+    let mut w = scratch("taken-back-late");
+    let other = limit(&mut w, BASE + 7000.0);
+    let thread = limit(&mut w, BASE + 7200.0);
+    let (first, key) = (w.record(&other), w.record(&thread));
+    let later = Value::Float(BASE + 86400.0);
+    let now = w.clock.now();
+    assert!(
+        w.store
+            .postpone(&key, &thread, &later, now, "gui")
+            .unwrap()
+            .0
+    );
+    // Another recovery's reading is the moment in the tick at which the person does it.
+    assert!(w.store.ask_usage_check(&first, now, "retry").unwrap());
+    let (store, id, at) = (w.store.clone(), key.clone(), now + 1.0);
+    meter::during("backend.usage", move || {
+        assert!(store.unpostpone(&id, &thread, at, "gui").unwrap().0);
+        assert!(store.ask_usage_check(&id, at, "retry").unwrap());
+    });
+    w.tick(1.0);
+    w.tick(1.0);
+    let shown = w.store.usage_checks_shown(BASE).unwrap();
+    let Some(Value::Object(said)) = shown.get(key.as_str()) else {
+        panic!("not answered: {shown:?}");
+    };
+    assert_eq!(
+        said.get("read"),
+        Some(&Value::from("available")),
+        "{said:?}"
+    );
+}
+
+fn next_look(w: &World, key: &str) -> f64 {
+    match w.store.get(key).unwrap().unwrap().get("next_retry_at") {
+        Some(Value::Float(at)) => *at,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A postponement that is over leaves its time in the record: the minutes for a person to object are waited all the same.
+#[test]
+fn an_objection_window_after_a_postponement_is_the_next_look() {
+    let mut w = scratch("objection");
+    let thread = limit(&mut w, BASE + 60.0);
+    let key = w.record(&thread);
+    let now = w.clock.now();
+    let until = Value::Float(BASE + 600.0);
+    assert!(
+        w.store
+            .postpone(&key, &thread, &until, now, "gui")
+            .unwrap()
+            .0
+    );
+    let tier = Value::from("objection_window");
+    w.store.set_thread_tier(&thread, &tier, now, "gui").unwrap();
+    w.engine
+        .policy_values
+        .insert("objection_minutes".into(), Value::from(10));
+    w.tick(700.0);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 0);
+    assert_eq!(next_look(&w, &key), w.clock.now() + 600.0);
+    w.tick(601.0);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+}
+
+/// Written once for each thing there is to say, never at a tick that says the same.
+#[test]
+fn a_postponed_record_says_when_its_consent_changed() {
+    let mut w = scratch("postponed-consent");
+    let thread = limit(&mut w, BASE + 60.0);
+    let key = w.record(&thread);
+    let until = Value::Float(BASE + 86400.0);
+    let now = w.clock.now();
+    assert!(
+        w.store
+            .postpone(&key, &thread, &until, now, "gui")
+            .unwrap()
+            .0
+    );
+    let gates = |w: &World| {
+        let row = w.store.get(&key).unwrap().unwrap();
+        (row["gate_eval"].clone(), row["gate_eval_at"].clone())
+    };
+    w.tick(130.0);
+    let first = gates(&w);
+    w.store.set_observe_only(true).unwrap();
+    w.tick(30.0);
+    let second = gates(&w);
+    assert_ne!(first.0, second.0);
+    w.tick(30.0);
+    assert_eq!(gates(&w), second);
+}
+
 /// Words for this one time were taken off their file for a send that never started, while the state could not be read
 /// and - in the second case - the file could not be written either. They are the person's: put back as soon as they can be.
 #[test]

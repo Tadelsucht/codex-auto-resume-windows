@@ -152,7 +152,10 @@ impl Engine {
         if self.store.usage_check_done(key, asked_at, now) {
             return Ok(Asked::Same);
         }
-        if let Some(why) = self.not_served(rec.row(), now, quiet_until, Some(vector), &asked)? {
+        // As it is now: a person can have taken a postponement back, and asked, since the tick listed its records.
+        let current = self.store.get(key)?;
+        let row = current.as_ref().unwrap_or(rec.row());
+        if let Some(why) = self.not_served(row, now, quiet_until, Some(vector), &asked)? {
             return self
                 .store
                 .usage_not_checked(key, now, &why)
