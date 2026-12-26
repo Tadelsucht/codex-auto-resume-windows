@@ -30,22 +30,23 @@ impl Control {
         };
         let exe = set(settings.get("codex_exe"));
         settings.insert(Str::from("codex_exe"), exe);
-        for field in [
-            homes::FIELD,
-            homefind::DISMISSED,
-            "project_keys_always",
-            "project_keys_never",
-        ] {
+        for field in [homes::FIELD, homefind::DISMISSED] {
             if let Some(named) = settings.get(field) {
-                if field.starts_with("project_keys_")
-                    && matches!(named, Value::Array(keys) if keys.is_empty())
-                {
-                    continue;
-                }
                 let count = match named {
                     Value::Array(items) => Value::from(items.len() as i64),
                     _ => Value::Null,
                 };
+                settings.insert(Str::from(field), count);
+            }
+        }
+        // A project's key is the same in every file, so two bundles could be joined by it: how many a list names is
+        // said, and an empty list stays the empty text it is.
+        for field in [projects::ALWAYS, projects::NEVER] {
+            if let Some(named) = settings.get(field)
+                && pyval::truthy(named)
+            {
+                let count = projects::parse_keys(named)
+                    .map_or(Value::Null, |keys| Value::from(keys.len() as i64));
                 settings.insert(Str::from(field), count);
             }
         }
@@ -221,19 +222,17 @@ impl Control {
 
 #[test]
 fn hunt_project_rules_leave_only_counts_in_each_export() {
-    let fields = ["project_keys_always", "project_keys_never"];
-    for _ in 0..2 {
-        let settings = Map::from(fields.map(|name| {
-            (
-                Str::from(name),
-                Value::Array(vec![Value::from("a".repeat(64))]),
-            )
-        }));
-        let Value::Object(public) = Control::public_settings(settings) else {
-            panic!()
-        };
-        for name in fields {
-            assert_eq!(public[name], Value::from(1i64));
-        }
-    }
+    let keys = ["a".repeat(64), "b".repeat(64)];
+    let settings = Map::from([
+        (
+            Str::from(projects::ALWAYS),
+            Value::from(projects::format_keys(&keys)),
+        ),
+        (Str::from(projects::NEVER), Value::from("")),
+    ]);
+    let Value::Object(public) = Control::public_settings(settings) else {
+        panic!()
+    };
+    assert_eq!(public[projects::ALWAYS], Value::from(2i64));
+    assert_eq!(public[projects::NEVER], Value::from("")); // as v0.6.26 has it
 }
