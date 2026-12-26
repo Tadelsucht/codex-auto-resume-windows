@@ -189,8 +189,10 @@ impl Providers {
             let inside = |top| {
                 std::iter::successors(Some(id), |id| tree.holder(*id)).any(|holder| holder == top)
             };
-            match page {
-                Some((top, name)) if inside(*top) => access::kept::Part::Page(name.clone()),
+            let page = page.filter(|(top, _)| inside(*top)).map(|p| p.1.clone());
+            match (tree.whose(id), page) {
+                (whose, page) if !whose.is_empty() => access::kept::Part::Of(whose, page),
+                (_, Some(name)) => access::kept::Part::Page(name),
                 _ => access::kept::Part::Window,
             }
         });

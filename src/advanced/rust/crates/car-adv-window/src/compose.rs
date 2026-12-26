@@ -60,6 +60,7 @@ struct Controls {
     tiles: Option<Id>,
     pictures: Vec<Tile>,
     setter: Option<Typesetter>,
+    owner: isize,
 }
 /// A picture as it stands under the words: which one it is, its well, and what takes it away.
 struct Tile {
@@ -379,6 +380,8 @@ impl Controls {
                 // Which one it takes away is said with it.
                 let named = Some(Box::new(ButtonContext(name)) as _);
                 let foot = d.tree.add(tile, column(0.), named).unwrap();
+                // The number it is said by goes to the next one when it is taken away.
+                d.tree.belongs(foot, image.number.to_string());
                 let remove = button(d, foot, c.w("editor.images.remove"), Weight::Plain);
                 self.buttons.push((remove, Step::Remove(i)));
                 self.pictures.push(Tile {

@@ -327,6 +327,14 @@ impl Features {
             );
         }
         put(v, v.host, Style::default(), self.fields.layer.clone());
+        // Whose each control is: the capability the column is of, and the row its key was bound to.
+        v.tree.belongs(scroll, &c.open);
+        for &(key, id) in &v.nodes.named {
+            // The address remote control listens on is what that field says, not whose it is.
+            if let Some(whose) = c.target(key).filter(|_| key != "api.host") {
+                v.tree.belongs(id, whose)
+            }
+        }
     }
     pub fn update_frame(&mut self, v: &mut View<'_>) {
         fit(v.tree, v.nodes, v.room, v.measure);

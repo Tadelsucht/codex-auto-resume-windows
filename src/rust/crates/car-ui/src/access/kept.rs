@@ -4,8 +4,8 @@
 //! A node's own key is never another's ([`NodeId`]), so an element of a page that is gone answers that it is not
 //! available. A window that builds the same page again (another size, a status that adds a card) has new nodes for the
 //! same controls, though, and a screen reader is not to lose its place for that: such a node goes on under the old key.
-//! The same control is the one of the same part of the window, in the same holder, of the same kind and name; two that
-//! are alike are not told apart, and neither goes on.
+//! The same control is the one of the same part of the window and of the same thing, in the same holder, of the same kind
+//! and name; two that are alike are not told apart, and neither goes on.
 
 use super::{Key, Node, Role};
 use crate::tree::NodeId;
@@ -18,6 +18,8 @@ pub enum Part {
     Window,
     /// Of this page, or this section of one.
     Page(String),
+    /// Of these ([`crate::tree::Tree::belongs`]), on this page.
+    Of(Vec<String>, Option<String>),
     /// This very control, whatever it is called now.
     Control(String),
 }

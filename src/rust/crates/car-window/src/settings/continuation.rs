@@ -128,6 +128,9 @@ impl Continuation {
                 reason(rows, v, custom, REASON, &self.reason, m);
                 let k = format!("custom_message_{}", self.reason);
                 area(v, custom, LOCAL, &self.local, m.allowed(&k));
+                if let Some(id) = v.nodes.id(LOCAL) {
+                    v.tree.belongs(id, &self.reason)
+                }
                 if let Some(f) = m.field(&k) {
                     policy(v, custom, f)
                 }
