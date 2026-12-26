@@ -46,7 +46,7 @@ struct Seal(Counter, String);
 impl Host for Seal {
     fn seal(&self, data: &[u8]) -> Result<Vec<u8>, Failure> {
         if let Value::Object(row) = json(std::str::from_utf8(data).unwrap()) {
-            if self.1 == "case-failed"
+            if self.1.starts_with("case-failed")
                 && row
                     .get("failed_at")
                     .is_some_and(|v| !matches!(v, Value::Null))
@@ -189,6 +189,9 @@ fn look(name: &str, answers: &'static str, goes: bool, closes: bool) -> Left {
     *TARGET.lock().unwrap() = store
         .save(&sign_in("new@x.com"), &Value::from("new@x.com"), &plan)
         .unwrap();
+    // Whose sign-in it is cannot be read while the switch itself is settled: the next look does it.
+    static UNKNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    UNKNOWN.store(name == "case-failed-later", Ordering::SeqCst);
     let gone = Arc::new(AtomicUsize::new(0));
     let counts = Arc::new(Mutex::new(Vec::new()));
     let (leaves, seen, times) = (gone.clone(), counts.clone(), folder.clone());
@@ -202,6 +205,8 @@ fn look(name: &str, answers: &'static str, goes: bool, closes: bool) -> Left {
         read_real: Box::new(move || {
             let email = if std::fs::read(&read).unwrap() == sign_in("cur@x.com") {
                 "cur@x.com"
+            } else if UNKNOWN.load(Ordering::SeqCst) {
+                return json(r#"{"present":null}"#);
             } else {
                 answers
             };
@@ -237,7 +242,8 @@ fn look(name: &str, answers: &'static str, goes: bool, closes: bool) -> Left {
         armed: None,
     };
     code.look(&scoped, &Waits(gone), NOW).unwrap();
-    if name == "case-failed" {
+    UNKNOWN.store(false, Ordering::SeqCst);
+    if name.starts_with("case-failed") {
         code.settle(&scoped).unwrap();
     }
     let left = Left {
@@ -277,8 +283,10 @@ fn a_switch_is_counted_before_it_is_made() {
 
 #[test]
 fn a_failed_profile_write_does_not_forget_the_put_back() {
-    let left = look("case-failed", "somebody@x.com", true, true);
-    assert!(left.in_place == sign_in("cur@x.com"));
+    for name in ["case-failed", "case-failed-later"] {
+        let left = look(name, "somebody@x.com", true, true);
+        assert!(left.in_place == sign_in("cur@x.com"), "{name}");
+    }
 }
 
 #[test]
