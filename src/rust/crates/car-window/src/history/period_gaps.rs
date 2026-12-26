@@ -97,6 +97,12 @@ fn the_dialog_says_its_words_names_every_input_and_keeps_the_number_in_range() {
             assert!(matches!(p.valid(), Some(Period::Last { count, .. }) if count == kept));
             assert_eq!(q.tree.get::<Spin>(number).unwrap().0.now(), kept);
         }
+        let number = p.number;
+        let act = Act::Write("7".into());
+        let part = None;
+        let id = number;
+        assert!(p.access_on(&mut q, &DialogAction { id, act, part }));
+        assert!(matches!(p.valid(), Some(Period::Last { count: 7, .. })));
         // What is typed into the box is held to the same range.
         q.tree.change::<Spin>(p.number, |Spin(n)| n.set(5000));
         assert_eq!(q.tree.get::<Spin>(p.number).unwrap().0.now(), 999);

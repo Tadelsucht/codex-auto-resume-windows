@@ -245,12 +245,7 @@ impl Settings {
                     && text(f, "type") == Some("integer")
                 {
                     let b = bounds(f);
-                    let value = match a {
-                        Act::Set(value) => Some(value.round() as i64),
-                        Act::Write(s) => s.parse().ok(),
-                        _ => None,
-                    };
-                    if let Some(value) = value {
+                    if let Some(value) = Number::asked(&a) {
                         self.model.set(name, Value::from(b.kept(value)));
                         self.rebuild = true
                     }
