@@ -94,7 +94,7 @@ courier courier::remote jsonx state::py state::sql
 courier courier::resident state::sql vocabulary
 courier courier::scoped state::errors state::scoped state::sql
 courier courier::telegram credentials state state::py state::sql statement vocabulary
-courier courier::telegram::messages
+courier courier::telegram::messages state
 platform credentials contracts
 engine engine
 engine engine::account codex::account codex::authfile codex::live_profiles credentials registry state::errors state::py state::scoped state::seam state::session vocabulary
