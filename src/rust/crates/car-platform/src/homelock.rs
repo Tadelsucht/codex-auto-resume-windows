@@ -13,7 +13,7 @@ use std::fs::File;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, HANDLE};
+use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, HANDLE};
 use windows::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_DIRECTORY, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx,
     UnlockFileEx,
@@ -21,23 +21,34 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::IO::OVERLAPPED;
 use windows::core::HRESULT;
 
+use crate::kernel::refuse_if_squatted;
 use crate::names::{INSTALL_LOCK, identity_lock_path};
 use crate::paths::wide;
+use crate::win::Handle;
 use car_machine::domain::errors::AdapterError;
 
-const SYNCHRONIZE: u32 = 0x0010_0000;
+const READ_CONTROL: u32 = 0x0002_0000;
 
 /// True while an installation, repair or update holds its lock; it only opens the mutex, never waits on it and
-/// never owns it, even for an instant. A name that does not exist is no installation.
+/// never owns it, even for an instant. A name that does not exist is no installation - and nor is one a program of lower
+/// rights or of another account made, which would keep every watcher from starting for as long as it liked.
 pub fn install_in_progress() -> bool {
-    let name = wide(INSTALL_LOCK);
-    match crate::win::open_mutex(SYNCHRONIZE, &name) {
-        // The handle is closed at once: the lock is only looked at.
+    installation_holds(INSTALL_LOCK)
+}
+
+fn installation_holds(name: &str) -> bool {
+    match crate::win::open_mutex(READ_CONTROL, &wide(name)) {
+        // The handle is closed at once: the lock is only looked at. One whose maker cannot be told is an installation's.
         Ok(handle) => {
-            drop(crate::win::Handle::new(handle));
-            true
+            Handle::new(handle).is_none_or(|handle| match refuse_if_squatted(handle, true) {
+                Ok(_) => true,
+                Err(squatted) => squatted.open.is_some(),
+            })
         }
-        Err(error) => error.code() != HRESULT::from_win32(ERROR_FILE_NOT_FOUND.0),
+        // Its maker may always ask who made it, and an installer lets this account: one refused is neither's.
+        Err(error) => ![ERROR_FILE_NOT_FOUND, ERROR_ACCESS_DENIED]
+            .map(|code| HRESULT::from_win32(code.0))
+            .contains(&error.code()),
     }
 }
 
@@ -183,5 +194,66 @@ impl HomeLock {
     pub fn exit(&mut self) {
         self.id_lock = None;
         self.path_lock = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    };
+    use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+    use windows::Win32::System::Threading::CreateMutexW;
+    use windows::core::PCWSTR;
+
+    /// A mutex made with the security `sddl` says.
+    fn made(name: &str, sddl: &str) -> Handle {
+        let (name, sddl) = (wide(name), wide(sddl));
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: terminated names that outlive the calls; the descriptor is freed once the mutex is made.
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                PCWSTR(sddl.as_ptr()),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                None,
+            )
+            .unwrap();
+            let _descriptor = crate::win::Local::new(descriptor.0);
+            let attributes = SECURITY_ATTRIBUTES {
+                nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: descriptor.0,
+                bInheritHandle: false.into(),
+            };
+            Handle::new(CreateMutexW(Some(&attributes), true, PCWSTR(name.as_ptr())).unwrap())
+                .unwrap()
+        }
+    }
+
+    /// Never the installer's own name: the watcher of this PC looks at that one.
+    #[test]
+    fn an_installation_holds_only_a_lock_of_this_account_at_its_own_level() {
+        let name = format!(
+            "Local\\car-install-lock-{}",
+            crate::random::token_hex(8).unwrap()
+        );
+        assert!(!installation_holds(&name), "nobody holds it");
+        let own = crate::win::create_mutex(&wide(&name)).0.unwrap();
+        assert!(installation_holds(&name), "an installer's, as it makes it");
+        drop(Handle::new(own));
+        // Made by a program of low rights, which may put anything on it: open to everyone, or to nobody.
+        for low in [
+            "D:(A;;GA;;;WD)S:(ML;;NW;;;LW)",
+            "D:(D;;0x100000;;;WD)S:(ML;;NW;;;LW)",
+        ] {
+            let held = made(&name, low);
+            assert!(!installation_holds(&name), "{low}");
+            drop(held);
+        }
+        // One that refuses even its maker's question is no installer's.
+        let held = made(&name, "D:(D;;GA;;;WD)(D;;GA;;;OW)");
+        assert!(!installation_holds(&name));
+        drop(held);
     }
 }

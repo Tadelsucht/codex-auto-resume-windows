@@ -9,6 +9,37 @@ pub(super) fn py_split(text: &str) -> Vec<&str> {
         .collect()
 }
 
+impl Poller {
+    /// A reply that cannot be read, asked for from `offset`: the next read asks for one message alone, and one that `alone`
+    /// still cannot be read is passed over. The seconds to wait before it - none past [`CUT_WAITS`] replies cut at the
+    /// limit, or a run of a stranger's long messages holds the paired chat's commands until they are too old.
+    pub(super) fn unread(
+        &mut self,
+        kept: (&str, &Value),
+        offset: i64,
+        alone: bool,
+        reply: &[u8],
+    ) -> Result<f64, crate::state::Error> {
+        let mut goes_on = !alone;
+        if !alone {
+            self.alone = true;
+        } else if let Some(first) = first_update_id(reply)
+            && first >= offset
+        {
+            goes_on = self.keep_offset(kept, offset, first.saturating_add(1))?;
+        }
+        if reply.len() < http::MAX_REPLY {
+            return Ok(AFTER_FAILURE);
+        }
+        self.cut += 1;
+        Ok(if goes_on && self.cut > CUT_WAITS {
+            0.0
+        } else {
+            AFTER_FAILURE
+        })
+    }
+}
+
 /// `parse(text)`: (command, `task N` or None) of a message's text, or (None, None) for anything that is not one.
 pub fn parse(text: &Value) -> (Option<&'static str>, Option<String>) {
     let Value::Str(raw) = text else {

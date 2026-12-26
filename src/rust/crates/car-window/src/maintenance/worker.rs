@@ -26,10 +26,15 @@ pub(super) fn logs() -> Result<(), String> {
         .filter(|p| p.is_dir())
     {
         SystemStarter
-            .launch(&Spawn::new(["explorer.exe", &path.to_string_lossy()]).with_program_quoted())
+            .launch(&shown(&path))
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+/// By its full path: a bare name is looked for in the folder this program was started from before Windows' own.
+fn shown(folder: &Path) -> Spawn {
+    let explorer = car_surface::codex_link::explorer(std::env::var("SystemRoot").ok().as_deref());
+    Spawn::new([explorer.to_string_lossy(), folder.to_string_lossy()]).with_program_quoted()
 }
 pub(super) fn launch(
     job: Job,
@@ -140,4 +145,15 @@ pub(super) fn repair_with(
         answer.no_entry = !car_platform::addremove::kept_uninstaller_present(root);
     }
     answer
+}
+
+#[test]
+fn the_logs_are_shown_by_windows_own_explorer_and_no_other() {
+    let plan = shown(Path::new(r"X:\Example Folder\logs"));
+    let root = std::env::var("SystemRoot").unwrap();
+    assert_eq!(
+        Path::new(&plan.argv()[0]),
+        Path::new(&root).join("explorer.exe")
+    );
+    assert_eq!(plan.argv()[1..], [r"X:\Example Folder\logs"]);
 }

@@ -7,7 +7,8 @@
 //! clock). The paired chat's text is read as one of [`COMMANDS`] and nothing else; a command addressed to another bot
 //! by name is passed over. No command sends to Codex. Answers are closed words, numbers and `task N` alone. The offset
 //! is kept before a message is acted on: a command is carried out at most once. A reply that cannot be read makes the
-//! next read ask for one message alone, and one that alone is still too long is passed over by its update_id.
+//! next read ask for one message alone, and one that alone is still too long is passed over by its update_id. Anyone may
+//! send a bot long messages: after [`CUT_WAITS`] replies cut at the limit they cost no more waits, until none is left.
 
 #![allow(clippy::result_unit_err)]
 
@@ -43,6 +44,7 @@ pub const CONFLICT: i64 = 409;
 pub const FRESH: i64 = 300;
 pub const AHEAD: i64 = FRESH;
 pub const UPDATES: i64 = 2;
+pub const CUT_WAITS: usize = 2;
 pub const IGNORED_EVERY: f64 = 3600.0;
 pub const MAX_TEXT: usize = 64;
 pub const LISTED: usize = 20;
@@ -148,6 +150,8 @@ pub struct Poller {
     /// The bot whose name was asked, by its token, and that name.
     pub name: Option<(String, String)>,
     pub alone: bool,
+    /// The replies cut at the limit since a read brought nothing.
+    pub cut: usize,
 }
 
 /// The place in the bot's messages a `remote` row keeps.
@@ -253,7 +257,7 @@ impl Poller {
             return Ok(IDLE);
         }
         let mut offset = self.offset();
-        let alone = std::mem::replace(&mut self.alone, false);
+        let alone = std::mem::replace(&mut self.alone, false) || self.cut > CUT_WAITS;
         let url = format!(
             "{TELEGRAM_API}{token}/getUpdates?timeout={POLL}&offset={offset}&limit={}",
             if alone { 1 } else { UPDATES }
@@ -290,19 +294,11 @@ impl Poller {
         }
         let found = match readable(&reply) {
             Ok(Some(found)) => found,
-            _ => {
-                if alone {
-                    if let Some(first) = first_update_id(&reply)
-                        && first >= offset
-                    {
-                        self.keep_offset((&token, &chat), offset, first.saturating_add(1))?;
-                    }
-                } else {
-                    self.alone = true;
-                }
-                return Ok(AFTER_FAILURE);
-            }
+            _ => return self.unread((&token, &chat), offset, alone, &reply),
         };
+        if found.is_empty() {
+            self.cut = 0;
+        }
         let start = offset;
         for update in &found {
             if let Some(Value::Int(number)) = update.get("update_id")
