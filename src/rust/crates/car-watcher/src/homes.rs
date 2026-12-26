@@ -25,9 +25,13 @@ use crate::watchloop::{Adapter, TickEngine, World};
 pub const RETRY_SECONDS: f64 = 600.0;
 pub const REMOVED: &str = "home_removed";
 
-pub(crate) fn default_key(path: &str) -> Res<String> {
-    configured::key(&car_control::host::PlatformOs, &Str::from(path))
-        .map_err(|class| Fault::named(class, ""))
+/// The key of the default home's folder, noted beside the state: a folder that changes its part later is known again by
+/// it. Where that cannot be written it is only not known, as in v0.6.28.
+pub(crate) fn default_home(store: &Store, path: &str) -> Res<String> {
+    let key = configured::key(&car_control::host::PlatformOs, &Str::from(path))
+        .map_err(|class| Fault::named(class, ""))?;
+    let _ = store.note_default_home(&key);
+    Ok(key)
 }
 
 /// A home's lock, held.

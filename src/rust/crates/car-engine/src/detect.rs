@@ -51,14 +51,13 @@ impl Engine {
         let Some(mut found) = found else {
             return Ok(None);
         };
-        let home = self.failure_home();
-        if !home.is_empty() {
+        if !self.home_key.is_empty() {
             let key = ids::interruption_id(
                 get(&found, "thread_id"),
                 get(&found, "turn_id"),
                 get(&found, "completed_at"),
                 get(&found, "ordinal"),
-                &Value::from(home),
+                &Value::from(self.home_key.as_str()),
             )?;
             found.insert(Str::from("interruption_id"), Value::from(key));
         }
@@ -89,7 +88,10 @@ impl Engine {
         } else {
             self.source.detect(&whole)?
         };
-        self.matches_failure(row, found)
+        let found = self.keyed(found)?;
+        Ok(found.is_some_and(|found| {
+            py::eq(get(&found, "interruption_id"), get(row, "interruption_id"))
+        }))
     }
 
     /// `supersede_reason(row)`: why this interruption is no longer the one to recover.
@@ -389,6 +391,7 @@ impl Engine {
         let key = s(&record, "interruption_id");
         let thread = s(&record, "thread_id");
         if self.uncorroborated.contains(&key)
+            || self.known_otherwise.contains(&key)
             || !self.store.thread_enabled(&thread)?
             || self.store.get(&key)?.is_some()
         {
@@ -457,7 +460,7 @@ impl Engine {
             self.skip(&thread, get(record, "turn_id"), reason, kind);
             return Ok(());
         }
-        if facts.record.is_some() {
+        if facts.record.is_some() || self.known_otherwise.contains(&key) {
             return Ok(());
         }
         let category = s(record, "category");
@@ -603,10 +606,19 @@ impl Engine {
             limits: limits_of(&limits),
             hold,
             home_key: self.home_key.clone(),
+            folder: if self.home_key.is_empty() {
+                self.default_home_key.clone()
+            } else {
+                String::new()
+            },
             task_print: get(&facts, "task_print").clone(),
             context_tokens: get(&facts, "context_tokens").clone(),
         };
         if !self.store.register(&detection, now, &options)? {
+            if self.known_otherwise.len() > 512 {
+                self.known_otherwise.clear();
+            }
+            self.known_otherwise.insert(key);
             return Ok(());
         }
         let registered = self.store.get(&key)?.ok_or("TypeError")?;

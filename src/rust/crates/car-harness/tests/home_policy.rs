@@ -249,7 +249,9 @@ fn changing_a_homes_role_does_not_register_a_cancelled_failure_again() {
     for extra in [true, false] {
         let mut w = scratch(if extra { "promote" } else { "demote" });
         let path_key = "a".repeat(64);
+        // As the watcher makes the default home's engine: which folder it is is noted beside the state.
         w.engine.default_home_key = path_key.clone();
+        w.store.note_default_home(&path_key).unwrap();
         if extra {
             w.engine.home_key = path_key.clone();
         }
@@ -281,6 +283,7 @@ fn changing_a_homes_role_keeps_an_unknown_send() {
     assert_eq!(w.state(&thread), before);
     assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
 }
+
 /// Queued words, as a person changes them in Codex's own queue: the item, its client id and our marker stay.
 fn edit_queued(w: &World, from: &str, to: &str) {
     let changed = queue_db(w)
@@ -520,5 +523,100 @@ fn a_continuation_a_person_edited_in_the_queue_is_theirs_and_one_with_a_picture_
         assert_eq!(queued(&w), left);
         assert_eq!(w.state(&thread).0, state);
     }
+}
+
+fn events(w: &World, code: &str) -> usize {
+    let rows = w.store.events(None, None, 1000).unwrap();
+    let of = |row: &&car_machine::json::Map| row.get("code") == Some(&Value::from(code));
+    rows.iter().filter(of).count()
+}
+
+fn journal(w: &World) -> usize {
+    w.store.events(None, None, 1000).unwrap().len()
+}
+
+/// v0.6.26 and v0.6.28 find the records of this version again, and this version theirs: the default home's ids have no
+/// folder in them. What an older version closed as superseded was a recovery that waited.
+#[test]
+fn the_default_homes_records_are_one_across_versions() {
+    let key = "a".repeat(64);
+    for (made_by, read_by) in [(key.clone(), String::new()), (String::new(), key)] {
+        let mut w = scratch(&format!("versions-{}", made_by.len()));
+        w.engine.default_home_key = made_by;
+        let thread = limit(&mut w, BASE + 60.0);
+        w.engine.default_home_key = read_by;
+        w.tick(1.0);
+        let before = journal(&w);
+        w.tick(1.0);
+        w.tick(1.0);
+        assert_eq!(journal(&w), before, "a tick that saw nothing new wrote");
+        assert_eq!(events(&w, "identity_drift"), 0);
+        w.tick(130.0);
+        assert_eq!(
+            w.sim.sends.load(Ordering::SeqCst),
+            1,
+            "{:?}",
+            w.state(&thread)
+        );
+        assert_eq!(w.store.all_records().unwrap().len(), 1);
+    }
+}
+
+/// A failure known under another identity is told of once, not at every tick of the look-back's week.
+#[test]
+fn a_failure_known_under_another_identity_is_journaled_once() {
+    let mut w = scratch("drift");
+    let thread = limit(&mut w, BASE + 7200.0);
+    let history = w.sim.home().root.join("thread_history_1.sqlite");
+    rusqlite::Connection::open(history)
+        .unwrap()
+        .execute(
+            "UPDATE thread_turns SET rollout_ordinal=rollout_ordinal+1 WHERE thread_id=?1",
+            [&thread],
+        )
+        .unwrap();
+    for _ in 0..5 {
+        w.tick(1.0);
+    }
+    assert_eq!(events(&w, "identity_drift"), 1);
+}
+
+/// What only waited in the part the folder had before is not lost with it: the folder's engine of now takes it up.
+#[test]
+fn a_waiting_recovery_goes_on_after_its_home_changed_its_part() {
+    let key = "a".repeat(64);
+    for extra in [true, false] {
+        let mut w = scratch(if extra { "wait-promote" } else { "wait-demote" });
+        w.store.note_default_home(&key).unwrap();
+        w.engine.default_home_key = key.clone();
+        if extra {
+            w.engine.home_key = key.clone();
+        }
+        limit(&mut w, BASE + 60.0);
+        if extra {
+            w.store
+                .cancel_home(&key, BASE + 1.0, car_watcher::homes::REMOVED)
+                .unwrap();
+        }
+        w.engine.home_key = if extra { String::new() } else { key.clone() };
+        w.tick(1.0);
+        w.tick(130.0);
+        assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1, "from extra: {extra}");
+    }
+}
+
+/// Two folders with the same conversation in both (one copied from the other) are two homes, whatever their parts.
+#[test]
+fn another_folders_record_is_not_this_folders() {
+    let mut w = scratch("copied");
+    w.store.note_default_home(&"d".repeat(64)).unwrap();
+    w.engine.default_home_key = "d".repeat(64);
+    let thread = limit(&mut w, BASE + 600.0);
+    w.store
+        .cancel_interruption(&w.record(&thread), BASE + 2.0, "gui")
+        .unwrap();
+    w.engine.home_key = "e".repeat(64);
+    w.tick(1.0);
+    assert_eq!(w.store.all_records().unwrap().len(), 2);
 }
 

@@ -379,3 +379,23 @@ fn a_state_folder_that_is_a_junction_is_refused() {
     assert!(!home.join("state.sqlite").exists(), "nothing was written");
     std::fs::remove_dir_all(home).unwrap();
 }
+/// Which folder the default home was is written when it changes, and never at another start.
+#[test]
+fn the_default_homes_folder_is_noted_once() {
+    let home = scratch("default-home");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    let file = home.join("default-home.txt");
+    let (first, second) = ("a".repeat(64), "b".repeat(64));
+    store.note_default_home(&first).unwrap();
+    let said = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(said, format!("0 {first}\n"));
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file, &said).unwrap();
+    let made = std::fs::metadata(&file).unwrap().modified().unwrap();
+    store.note_default_home(&first).unwrap();
+    assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), made);
+    store.note_default_home(&second).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap().lines().count(), 2);
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}

@@ -71,6 +71,7 @@ fn one_panic_at_each_boundary() {
         limits,
         hold: Value::Null,
         home_key: String::new(),
+        folder: String::new(),
         task_print: Value::Null,
         context_tokens: Value::Null,
     };

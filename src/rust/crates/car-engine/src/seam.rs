@@ -57,6 +57,8 @@ pub struct Register {
     pub limits: Limits,
     pub hold: Value,
     pub home_key: String,
+    /// The default home's folder key where the record is the default home's, else empty.
+    pub folder: String,
     pub task_print: Value,
     pub context_tokens: Value,
 }
