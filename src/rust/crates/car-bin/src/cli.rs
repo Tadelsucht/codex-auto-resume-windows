@@ -22,7 +22,9 @@ use crate::argparse::Namespace;
 use crate::seam::{Backend, History, Outside, ShortcutFailure};
 
 mod compat;
+mod switching;
 use compat::*;
+use switching::not_stopped;
 
 /// `EXIT_OK`, `EXIT_ERROR`.
 pub const EXIT_OK: i32 = 0;
@@ -344,14 +346,6 @@ impl App {
         self.open_with("always", true)
     }
 
-    fn open_to_enable(&self) -> Result<Opened, CliError> {
-        let opened = self.open_state()?;
-        if matches!(opened, Opened::Legacy(_)) && self.watcher_running() != Some(false) {
-            return Err(CliError(car_store::open::UPGRADE_PENDING.to_owned()));
-        }
-        Ok(opened)
-    }
-
     /// `app.open_store()`: legacy "never", held while an installation runs.
     pub fn open_store(&self) -> Result<car_store::Store, CliError> {
         match self.open_with("never", true)? {
@@ -517,32 +511,18 @@ pub fn run(machine: &Machine, args: &Namespace, io: &mut Io) -> i32 {
 fn cmd_enable(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io) -> Done {
     let mut app = app_of(machine, global)?;
     app.require_settings()?;
-    let thread = args.get("thread_id").text().map(str::to_owned);
+    let named = args.get("thread_id").text();
+    let thread = named.map(canonical_thread_id).transpose()?;
     if thread.is_none() && app.host().managed().disable_auto_resume {
         return Err(CliError(
             "recovery is paused by your administrator (DisableAutoResume)".to_owned(),
         ));
     }
-    if let crate::argparse::Got::Float(hours) = args.get("lookback_hours") {
-        let mut changes = Map::new();
-        changes.insert(Str::from("detection_lookback_hours"), Value::Float(*hours));
-        let os = app.host().os();
-        app.paths
-            .ensure()
-            .map_err(|raised| CliError(raised.message()))?;
-        app.settings = car_policy::settings::update(
-            &*os,
-            app.paths.path(Which::SettingsFile),
-            &Value::Object(changes),
-        )
-        .map_err(|error| {
-            CliError(String::from_utf8_lossy(error.message().as_bytes()).into_owned())
-        })?;
-    }
+    let lookback = app.lookback_asked(args)?;
     let now = app.host().now();
     let opened = app.open_to_enable()?;
+    app.store_lookback(lookback)?;
     if let Some(thread) = thread {
-        let thread = canonical_thread_id(&thread)?;
         match &opened {
             Opened::Store(store) => store
                 .set_thread_enabled(&thread, true, "cli", None)
@@ -843,6 +823,12 @@ fn cmd_stop(machine: &Machine, global: &Global, io: &mut Io) -> Done {
             }
         ));
         return Ok(EXIT_OK);
+    }
+    // No signal landed: "none" only where the mutex was free when last asked, as an uninstall reads it.
+    let running = running.unwrap_or_else(|| app.watcher_running());
+    if running != Some(false) {
+        io.say(not_stopped(running));
+        return Ok(EXIT_ERROR);
     }
     io.say("no running watcher found");
     Ok(EXIT_OK)
@@ -1171,7 +1157,7 @@ fn cmd_status(machine: &Machine, global: &Global, io: &mut Io) -> Done {
     let pending = store.pending().map_err(store_error)?;
     drop(store);
     let running = app.watcher_running();
-    let enabled = settings.enabled;
+    let enabled = app.recovery_on(settings.enabled);
     io.say(&format!(
         "auto-resume      : {}",
         if enabled { "ENABLED" } else { "disabled" }
@@ -1692,7 +1678,11 @@ fn cmd_install(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io
     }
     io.say(&format!(
         "auto-resume is {}; use `enable` then `run`.",
-        if enabled { "enabled" } else { "disabled" }
+        if app.recovery_on(enabled) {
+            "enabled"
+        } else {
+            "disabled"
+        }
     ));
     Ok(EXIT_OK)
 }
@@ -1748,11 +1738,7 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
     let (_, looked) = car_control::lifecycle::stop_and_wait(host, app.state_dir(), 60, 0.25);
     let running = looked.unwrap_or_else(|| app.watcher_running());
     if running != Some(false) {
-        io.say(if running == Some(true) {
-            "a watcher is still running"
-        } else {
-            "watcher state could not be verified"
-        });
+        io.say(not_stopped(running));
         io.say("uninstall aborted before removing anything; stop the watcher and retry");
         return Ok(EXIT_ERROR);
     }
