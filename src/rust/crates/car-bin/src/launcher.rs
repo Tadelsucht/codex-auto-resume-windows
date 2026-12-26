@@ -1,5 +1,5 @@
 //! The MCP launcher's work (`gui/McpLauncher.cs`, retargeted by D18): find the installation, start its core's MCP
-//! server, relay the streams, end with the core's code once the input has closed.
+//! server, relay the streams, end with the core's code once the core has ended.
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -188,10 +188,9 @@ pub fn run() -> i32 {
         .stderr
         .take()
         .map(|from| relay(from, std::io::stderr()).0);
-    if let Some(mut to) = child.stdin.take() {
-        pump(&mut std::io::stdin(), &mut to);
-        drop(to);
-    }
+    // On a thread of its own too, which closes the core's input where Codex's ends: a core that has ended first ends this
+    // launcher, though Codex keeps the input open and says nothing more.
+    let _input = child.stdin.take().map(|to| relay(std::io::stdin(), to).0);
     let code = child
         .wait()
         .ok()
