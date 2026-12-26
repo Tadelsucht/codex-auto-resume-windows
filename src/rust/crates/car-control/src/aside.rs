@@ -107,7 +107,8 @@ pub fn set_aside(
             String::new()
         };
         let aside = path.with_file_name(format!("{SET_ASIDE_PREFIX}{when}{suffix}.json"));
-        if aside.exists() {
+        // A name that is taken by anything is passed over, a link to nowhere too: nothing is written through it.
+        if std::fs::symlink_metadata(&aside).is_ok() {
             continue;
         }
         match host.create_file(&aside) {
