@@ -631,6 +631,7 @@ fn open(
         };
         drop(s);
         window.set_cursor(cursor);
+        editing.moved(&state, &window);
         if let Some(shown) = shown {
             match shown {
                 Shown::Yes => {
@@ -659,8 +660,8 @@ fn open(
             return Ok(None);
         }
         let mut wait = data.wait(tick, start.elapsed());
-        if let Some(deadline) = arrival_wait {
         wait = wait.min(editing.pull.wait(start.elapsed()));
+        if let Some(deadline) = arrival_wait {
             wait = wait.min(deadline)
         }
         if let Some(remaining) = held.filter(|t| !t.is_zero()) {
