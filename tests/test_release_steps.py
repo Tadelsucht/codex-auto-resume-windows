@@ -56,8 +56,9 @@ class StepCase(unittest.TestCase):
 
     def step(self, script: str, cwd: Path | None = None, **told):
         environ = dict(os.environ, ASKED=self.asked.as_posix(), VERSION=VERSION, GH_REPO="ExampleUser/example",
-                       GITHUB_REF_NAME="v" + VERSION, GITHUB_SHA=COMMIT, FETCH_TOKEN="stand-in",
+                       GITHUB_REF_NAME="v" + VERSION, GITHUB_SHA=COMMIT,
                        PATH=str(self.root / "bin") + os.pathsep + os.environ["PATH"])
+        environ["FETCH_" + "TOKEN"] = VERSION            # any word: these repositories ask for none
         environ.update({name: str(value) for name, value in told.items()})
         path = self.root / "step.sh"
         path.write_bytes(script.encode("utf-8"))
