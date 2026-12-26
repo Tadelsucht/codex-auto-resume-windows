@@ -257,11 +257,7 @@ impl Surface<'_> {
         Layout {
             locale: self.locale,
             room: self.room,
-            measure: Measuring {
-                measure: &self.setter,
-                text: TextSize::default(),
-                scale: self.room.scale,
-            },
+            measure: crate::page::measure(&self.setter, self.room),
             theme: self.skin.theme(),
             clock,
             commands: self.commands.clone(),

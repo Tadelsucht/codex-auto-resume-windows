@@ -38,7 +38,7 @@ use car_ui::{
     chrome::{self, CaptionButton, Spoken},
     clock::{Clock, Motion, Pace, Quiet},
     controls::{By, tab::Tab},
-    layout::{Flow, Measuring},
+    layout::Flow,
     light::Light,
     paint::Skin,
     theme::{Appearance, TextSize, Token},
@@ -598,7 +598,7 @@ fn open(
         if visible {
             floats.update(
                 &window,
-                &surface,
+                (&surface.skin, &surface.setter),
                 &drawing,
                 &s.clock,
                 &s.shell.tree,
