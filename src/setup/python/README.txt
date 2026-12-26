@@ -9,7 +9,7 @@ The one exception: if this archive is the other edition of what is installed
 (standard or advanced), it asks before changing the edition, and no is the default.
 
 Requirements
-  - Windows 10 or 11
+  - Windows 10 (version 1703 or later) or 11
   - The ChatGPT/Codex desktop app, run at least once
 
 No administrator rights. No Windows service, no scheduled task. Everything it

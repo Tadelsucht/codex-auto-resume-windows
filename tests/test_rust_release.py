@@ -236,6 +236,24 @@ class NamedStageTests(unittest.TestCase):
             self.assertIn(str(staged[1]), said.getvalue())
 
 
+class LowestWindowsTests(unittest.TestCase):
+    """What is said of the Windows it needs is what its programs need: icuuc.dll came with Windows 10 version 1703."""
+
+    def test_the_lowest_windows_named_is_the_first_with_every_dll_the_setup_program_loads(self):
+        import winget_manifests
+        late = (ROOT / "src/rust/crates/car-installer/build.rs").read_text(encoding="utf-8")
+        self.assertIn('"icuuc.dll"', late, "no longer loaded: the lowest Windows may be an earlier one")
+        self.assertIn("icuuc.dll", rust_release.SYSTEM_DLLS)
+        release = {"owner": "ExampleUser", "repo": "example", "setup": {}, "setup_asset": {}}
+        release = json.loads((ROOT / "scripts" / "release.json").read_text(encoding="utf-8")) | release
+        for edition in rust_release.EDITIONS:
+            with unittest.mock.patch.object(winget_manifests, "installer_url", lambda *_: "https://example.invalid/x.exe"):
+                made = winget_manifests.installer_manifest(release, edition, VERSION, "0" * 64)
+            self.assertEqual(made["MinimumOSVersion"], "10.0.15063.0")
+        for name in ("src/setup/python/README.txt", "README.md", "docs/GUIDE.md"):
+            self.assertIn("version 1703 or later", (ROOT / name).read_text(encoding="utf-8"), name)
+
+
 class LayoutTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

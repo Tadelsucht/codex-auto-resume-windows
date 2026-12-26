@@ -687,7 +687,7 @@ Codex 앱만 켜 두었는데 이 이유가 보이면 먼저 업데이트를 확
 
 ## 요구 사항
 
-- Windows 10/11.
+- Windows 10(버전 1703 이상) 또는 11.
 - 공식 Windows ChatGPT/Codex 데스크톱 앱. 실행 중이어야 합니다. 엔진은
   `%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\codex.exe`에 있거나, 다른 곳에 있더라도 파일에
   OpenAI(OpenAI OpCo, LLC)의 유효한 서명이 있으면 공식 엔진입니다. 앱 자체 패키지 안의 엔진이 그렇습니다.
