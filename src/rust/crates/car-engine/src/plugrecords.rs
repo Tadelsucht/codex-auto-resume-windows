@@ -621,21 +621,6 @@ impl Engine {
             }
             return self.record_told(record, RecordMove::Delivered, None);
         }
-        // Older records lost the queue id at restart. Only a unique exact
-        // client-id match may be restored, and the normal queue check still applies.
-        let recovered;
-        let record = if matches!(field(record, "queue_id")?, Value::Null)
-            && pyval::truthy(field(record, "withdraw")?)
-            && let Some(client) = Self::record_client(record)?
-            && let Some(id) = crate::recordchannel::recovered_item(
-                &self.source.queued_rows(&thread, &proof)?,
-                &client,
-            ) {
-            recovered = with(record, vec![("queue_id", id)]);
-            &recovered
-        } else {
-            record
-        };
         let queue_id = field(record, "queue_id")?.clone();
         let queued = match &queue_id {
             Value::Null => None,
@@ -652,7 +637,8 @@ impl Engine {
             // Somebody edited it in Codex's queue: it is theirs now.
             return self.record_told(record, RecordMove::HandedOver, None);
         }
-        if exists && self.take_back(record)? {
+        // One whose queue id is not known - lost at a restart, or never told by the send - is asked for as well.
+        if (exists || matches!(queue_id, Value::Null)) && self.take_back(record)? {
             return Ok(());
         }
         if exists

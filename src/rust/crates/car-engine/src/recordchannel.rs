@@ -230,6 +230,18 @@ impl Engine {
         }
         let queue_id = match field(record, "queue_id")? {
             Value::Str(queue) => queue.as_str().unwrap_or_default().to_owned(),
+            // The one item in the queue that is ours by its proof, or none: watched as it is.
+            Value::Null => {
+                let proof = Engine::record_proof(record)?;
+                let client = Engine::record_client(record)?;
+                match recovered_item(
+                    &self.source.queued_rows(&thread, &proof)?,
+                    client.as_deref(),
+                ) {
+                    Some(id) => id,
+                    None => return Ok(false),
+                }
+            }
             _ => return Err("TypeError"),
         };
         if self.edited_in_queue(record, &thread, &queue_id) {
@@ -266,24 +278,34 @@ impl Engine {
     }
 }
 
-pub(crate) fn recovered_item(queued: &[Map], client: &str) -> Option<Value> {
+/// The id of the only item among those `queued_rows` found by a record's proof - its marker, or its client id, which is
+/// then the item's own too.
+fn recovered_item(queued: &[Map], client: Option<&str>) -> Option<String> {
     let [one] = queued else { return None };
-    let id = one.get("id")?;
-    (ids::is_uuid(id) && one.get("client_id").and_then(pyval::text) == Some(client))
-        .then(|| id.clone())
+    let id = one.get("id").filter(|id| ids::is_uuid(id))?;
+    (client.is_none() || one.get("client_id").and_then(pyval::text) == client)
+        .then(|| pyval::text(id).map(str::to_owned))
+        .flatten()
 }
 
 #[test]
 fn restart_recovers_only_one_matching_client_item() {
     let client = "11111111-1111-4111-8111-111111111111";
-    let id = Value::from("22222222-2222-4222-8222-222222222222");
+    let id = "22222222-2222-4222-8222-222222222222";
     let mut item = Map::new();
-    item.insert("id".into(), id.clone());
+    item.insert("id".into(), id.into());
     item.insert("client_id".into(), client.into());
     assert_eq!(
-        recovered_item(std::slice::from_ref(&item), client),
+        recovered_item(std::slice::from_ref(&item), Some(client)).as_deref(),
         Some(id)
     );
-    assert_eq!(recovered_item(std::slice::from_ref(&item), "other"), None);
-    assert_eq!(recovered_item(&[item.clone(), item], client), None);
+    assert_eq!(
+        recovered_item(std::slice::from_ref(&item), None).as_deref(),
+        Some(id)
+    );
+    assert_eq!(
+        recovered_item(std::slice::from_ref(&item), Some("other")),
+        None
+    );
+    assert_eq!(recovered_item(&[item.clone(), item], None), None);
 }

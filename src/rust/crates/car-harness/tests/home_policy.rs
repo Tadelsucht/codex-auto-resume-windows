@@ -315,19 +315,31 @@ struct Message {
     thread: String,
     sent: Option<(Value, f64)>,
     withdraw: bool,
+    /// Known by its client id, with no marker in its words.
+    marker_free: bool,
     told: Vec<String>,
 }
 
 const MESSAGE: &str = "00000000000000000000000000000000000000000000000000000000000000c7";
 
 impl car_policy::plug::Plug for OneMessage {
+    fn delivery(&self, _: &Value) -> car_policy::plug::Hook<car_policy::plug::Alternative> {
+        use car_policy::plug::{Alternative, Answer};
+        Ok(if self.0.lock().unwrap().marker_free {
+            Answer::Is(Alternative::ClientId)
+        } else {
+            Answer::Defer
+        })
+    }
     fn edition(&self) -> car_policy::plug::Edition {
         car_policy::plug::Edition::Advanced
     }
     fn wants(&self, point: car_policy::plug::Point) -> Result<bool, car_policy::plug::HookFailed> {
         Ok(matches!(
             point,
-            car_policy::plug::Point::Records | car_policy::plug::Point::Moved
+            car_policy::plug::Point::Records
+                | car_policy::plug::Point::Moved
+                | car_policy::plug::Point::Delivery
         ))
     }
     fn records(&self, view: &dyn car_policy::plug::View) -> car_policy::plug::Hook<Vec<Value>> {
@@ -857,5 +869,52 @@ fn words_of_a_send_that_never_started_come_back_whatever_failed_beside_it() {
             words.words(&key).unwrap().is_some(),
             "lost, file busy: {busy_file}"
         );
+    }
+}
+
+/// A message whose queue id nobody told - the add's answer was unknown, or a restart lost it - is found by its marker or
+/// by its client id when the person says stop, however they say it. Two items that are both ours are nobody's to pick.
+#[test]
+fn a_stop_takes_back_a_message_whose_queue_id_is_not_known() {
+    for marker_free in [false, true] {
+        for stop in ["cancel", "pause", "conversation", "twice"] {
+            let (mut w, plug) = message(&format!("untold-{stop}-{marker_free}"));
+            {
+                let mut one = plug.0.lock().unwrap();
+                one.marker_free = marker_free;
+                let (_, at) = one.sent.clone().unwrap();
+                one.sent = Some((Value::Null, at));
+            }
+            if marker_free {
+                // As Codex holds one sent with no marker: ours by the client id alone.
+                let client = car_machine::domain::ids::continuation_client_id(MESSAGE);
+                let marker = car_machine::domain::ids::short_marker(MESSAGE);
+                let sql = "UPDATE queued_items SET payload_json=
+                           replace(json_set(payload_json, '$.UserInput.client_id', ?1), ?2, '')";
+                let given = [client.as_str(), marker.as_str()];
+                queue_db(&w).execute(sql, given).unwrap();
+            }
+            restarted(&mut w, &plug);
+            let thread = plug.0.lock().unwrap().thread.clone();
+            w.tick(5.0);
+            assert_eq!(queued(&w), 1, "nobody said stop yet");
+            match stop {
+                "pause" => w.store.set_enabled(false, w.clock.now()).unwrap(),
+                "conversation" => w
+                    .store
+                    .set_thread_enabled(&thread, false, "gui", Some(w.clock.now()))
+                    .unwrap(),
+                "twice" => {
+                    let sql = "INSERT INTO queued_items SELECT '00000000-0000-4000-8000-0000000000ff', thread_id,
+                               payload_json, queue_order+1, NULL, NULL FROM queued_items";
+                    queue_db(&w).execute(sql, []).unwrap();
+                    plug.0.lock().unwrap().withdraw = true;
+                }
+                _ => plug.0.lock().unwrap().withdraw = true,
+            }
+            w.tick(5.0);
+            let left = if stop == "twice" { 2 } else { 0 };
+            assert_eq!(queued(&w), left, "{stop}, marker-free: {marker_free}");
+        }
     }
 }
