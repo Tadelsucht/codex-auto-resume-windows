@@ -7,7 +7,7 @@ use car_machine::json::{Map, Str, Value};
 use car_machine::pyval;
 
 use super::context::Context;
-use super::kit::{among, field, get, int, length, list, object, shown, text};
+use super::kit::{among, field, get, int, length, list, object, shown, text, with};
 use super::resets::{
     Result, arg, call, codex_home, generation, on, refused_here, stale, switched_off, wake,
 };
@@ -176,10 +176,10 @@ pub fn add(runtime: &dyn Context, argument: &Map) -> Result<Value> {
         Err(e) if e.word() == Some("being_sent") => {
             return Ok(refused_here(Refusal::BeingSent, runtime));
         }
-        Err(_) => return Ok(refused_here(Refusal::StateUnavailable, runtime)),
+        Err(e) => return Ok(refused_here(super::kit::unwritten(&e), runtime)),
     }
     wake(runtime);
-    Ok(accepted(view(runtime, &thread)))
+    Ok(accepted(runtime, view(runtime, &thread)))
 }
 
 /// `cancel(runtime, argument)`: advanced-chat-cancel.
@@ -192,11 +192,14 @@ pub fn cancel(runtime: &dyn Context, argument: &Map) -> Result<Value> {
         return Ok(refused_here(Refusal::InvalidRequest, runtime));
     }
     let at = Value::Float(runtime.now());
+    // Cancel the record shown, even if another window replaces it between read and write. A window of v0.6.26's shape
+    // names no message: the conversation's one waiting message is then meant, as it always was (add_current_chat keeps
+    // it to one).
     let chat_id = arg(argument, "chat_id");
-    if !crate::state::py::is_int(&chat_id) {
+    let named = !matches!(chat_id, Value::Null);
+    if named && !crate::state::py::is_int(&chat_id) {
         return Ok(refused_here(Refusal::InvalidRequest, runtime));
     }
-    // Cancel the record shown, even if another window replaces it between read and write.
     let pending = call(
         runtime,
         "chats",
@@ -208,7 +211,7 @@ pub fn cancel(runtime: &dyn Context, argument: &Map) -> Result<Value> {
     )?;
     let Some(row) = list(&pending)
         .into_iter()
-        .find(|row| get(row, "chat_id") == chat_id)
+        .find(|row| !named || get(row, "chat_id") == chat_id)
     else {
         return Ok(refused_here(Refusal::BeingSent, runtime));
     };
@@ -228,15 +231,12 @@ pub fn cancel(runtime: &dyn Context, argument: &Map) -> Result<Value> {
     if !pyval::truthy(&cancelled) {
         return Ok(refused_here(Refusal::BeingSent, runtime));
     }
-    Ok(accepted(view(runtime, &thread)))
+    Ok(accepted(runtime, view(runtime, &thread)))
 }
 
-fn accepted(read: Result<Value>) -> Value {
-    match read {
-        Ok(found) if matches!(field(&found, "done"), Value::Bool(true)) => found,
-        _ => object(vec![
-            ("done", Value::Bool(true)),
-            ("refresh", Value::Bool(true)),
-        ]),
-    }
+/// What was asked is done whatever the look at the conversation after it came to, one that raised included: the
+/// refusal then says why nothing is shown, and the window reads again.
+fn accepted(runtime: &dyn Context, read: Result<Value>) -> Value {
+    let shown = read.unwrap_or_else(|_| refused_here(Refusal::StateUnavailable, runtime));
+    with(shown, vec![("done", Value::Bool(true))])
 }

@@ -1296,7 +1296,7 @@ fn dispatch(runtime: &dyn Live, command: BridgeCommand, argument: &Map) -> Resul
             runtime.courier(),
             &secrets,
             &card_seams,
-            a("replace") == Value::Bool(true),
+            a("replace") != Value::Bool(false),
         ),
         B::AdvancedPowerTasks => card::powertasks::view(runtime, None)?,
         B::AdvancedPowerTasksArm => card::powertasks::arm(

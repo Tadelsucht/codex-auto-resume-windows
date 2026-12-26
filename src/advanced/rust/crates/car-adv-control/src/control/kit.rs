@@ -8,6 +8,16 @@ use crate::state::Error;
 use crate::state::freshness::number_of;
 use crate::state::sql::Row;
 
+/// Why a write that no rule of its own refused did not happen: the choice was made over an older state than the one kept
+/// (asked again under the write's own lock), or the state cannot be written.
+pub fn unwritten(error: &Error) -> crate::vocabulary::Refusal {
+    if error.class() == "StaleGeneration" {
+        crate::vocabulary::Refusal::StaleGeneration
+    } else {
+        crate::vocabulary::Refusal::StateUnavailable
+    }
+}
+
 /// `row.get(name)`, None where absent.
 pub fn get(row: &Row, name: &str) -> Value {
     row.get(name).cloned().unwrap_or(Value::Null)
