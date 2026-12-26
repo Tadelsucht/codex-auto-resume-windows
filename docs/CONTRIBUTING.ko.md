@@ -30,10 +30,14 @@
   작업 공간과 크레이트 그래프와 그 검사를 설명하고, cargo-deny 0.22.0(`cargo deny --locked check`)이 라이선스, 금지 목록,
   출처, 보안 권고를 확인합니다.
 - 유닛 테스트 이상을 실행하려면 ChatGPT/Codex 데스크톱 앱.
-- 창, 워처 호스트(`CodexAutoResume.exe`. `src/gui/host.sources`로 컴파일하며 코어의 `car_core.dll`을 불러옵니다), 설치
-  마법사(`src/setup/window/`, `scripts/build/make_setup.py`가 빌드), 이 C# 프로그램 세 개를 빌드하려면 .NET Framework
-  4.8(지원되는 모든 Windows에 이미 들어 있습니다). v0.6.27부터 MCP 런처는 Rust 프로그램(car-bin의
-  `codex-auto-resume-mcp.exe`)입니다. 창 자체는 `src/gui/SettingsApp.cs`(창과 설정 페이지)와
+- 릴리스에 들어가는 창에는 더 필요한 것이 없습니다. v0.6.29-beta.4부터 창은 크레이트입니다. `car-window`(대시보드와 설정),
+  `src/advanced/rust/`의 `car-adv-window`(고급판의 대시보드), `car-tray`(워처 호스트 `CodexAutoResume.exe`. 코어의
+  `car_core.dll`을 불러옵니다), `car-installer`(설치 창과 설치 마법사)이고, 모두 `car-ui`로 그리며 Windows를 부르는 코드는 모두
+  `car-platform`에 있습니다.
+- 예전 릴리스의 C# 창을 지금도 컴파일하는 테스트와 그림에는 .NET Framework 4.8(Windows 11과 Windows 10 버전 1903 이상에 들어 있습니다). 창,
+  워처 호스트(`src/gui/host.sources`), 설치 창(`src/setup/window/`, `tests/csharp_setup.py`가 빌드)이 해당합니다. 어떤 릴리스에도
+  들어가지 않으며, Rust 창을 거기에 맞춥니다. v0.6.27부터 MCP 런처는 Rust 프로그램(car-bin의
+  `codex-auto-resume-mcp.exe`)입니다. C# 창 자체는 `src/gui/SettingsApp.cs`(창과 설정 페이지)와
   `src/gui/Dashboard.cs`(페이지 이동과 개요, 대기 중, 기록, 통계, 진단 페이지)이고, 두 파일이 그리는 데 쓰는
   부드러운 컨트롤은 `src/gui/SoftTheme.cs`(색과 크기와 모션), `src/gui/SoftDepth.cs`(그림자),
   `src/gui/SoftLayout.cs`(무엇이 무엇을 담는지), `src/gui/SoftFields.cs`(버튼, 체크박스, 선택, 텍스트),
@@ -208,10 +212,10 @@ python scripts/build/make_release.py --edition advanced --rust --version <versio
 python scripts/build/smoke_archive.py build/dist/CodexAutoResume-v<version>-win-x64.zip <version>
 ```
 
-v0.6.29부터의 릴리스 워크플로 순서입니다. 처음 둘은 판마다의 모든 프로그램을 빌드합니다. 작업 공간마다
+v0.6.29-beta.4부터의 릴리스 워크플로 순서입니다. 처음 둘은 판마다의 모든 프로그램을 빌드합니다. 작업 공간마다
 `codex-auto-resume.exe`, `codex-auto-resume-setup.exe`, `car_core.dll`, 대시보드가 나오고, 표준 작업 공간에서는 워처 호스트 `CodexAutoResume.exe`, car-legacy(예전
 버전의 업데이터와 등록이 시작하는 대역 프로그램 `python.exe`와 `pythonw.exe`), `codex-auto-resume-link.exe`, MCP 런처
-`codex-auto-resume-mcp.exe`도 나옵니다. v0.6.28까지는 대시보드와 워처 호스트가 C# 프로그램이어서 두 단계 사이에
+`codex-auto-resume-mcp.exe`도 나옵니다. v0.6.29-beta.3까지는 대시보드와 워처 호스트가 C# 프로그램이어서 두 단계 사이에
 `scripts/build/make_gui.ps1`이 빌드했고, 그림에 나오는 창은 지금도 이 스크립트로 빌드합니다. `make_release.py --rust`는
 나머지 인수를 `scripts/build/rust_release.py`에 넘기고, 그것이 페이로드를 조립해 ZIP과 그 SHA-256을 `build/dist/`에 씁니다.
 `--setup`을 주면 cargo가 그 ZIP을 담아 링크한 판마다의 설치 마법사인 `CodexAutoResume-Setup-v<version>.exe`와 `CodexAutoResume-Advanced-Setup-v<version>.exe`도
@@ -278,13 +282,13 @@ bootstrap은 자기가 공개된 날의 낱말과 번호만 읽습니다. 번호
 ### 빌드를 재현 가능하게 만들기
 
 빌드는, 새로 clone한 사본에서 같은 Python 빌드, v0.6.27부터는 같은 Rust 도구 모음과 MSVC 링커, 그리고
-v0.6.28까지는 같은 빌드의 기본 포함 컴파일러로 빌드하면 같은
+v0.6.29-beta.3까지는 같은 빌드의 기본 포함 컴파일러로 빌드하면 같은
 소스가 바이트 하나까지 같은 압축 파일을 만들고, 그래서 태그를 다시 빌드한 결과를 공개된 다이제스트와
 비교할 수 있도록 설계되어 있습니다. 그것이 어디까지 확인되었는지는 아래에 적어 두었습니다. 이것은
 소스에 `normalize_pe.py`가 들어 있는 태그에만 해당하고, v0.5.0부터 v0.5.7까지의 릴리스 중에는
 그런 것이 없습니다. 이것이 기대는 것들은 이렇습니다.
 
-- **C# 실행 파일.** v0.6.28까지 적용됩니다. Windows에 기본 포함된 C# 컴파일러에는 `/deterministic` 스위치가 없고, 같은 소스를 두
+- **C# 실행 파일.** v0.6.29-beta.3까지 적용됩니다. Windows에 기본 포함된 C# 컴파일러에는 `/deterministic` 스위치가 없고, 같은 소스를 두
   번 빌드하면, 측정한 바로는 정확히 두 필드가 다릅니다. COFF 헤더의 타임스탬프와, 모듈에 무작위로 찍히는 MVID입니다.
   `scripts/build/normalize_pe.py`가 앞의 것을 상수로, 뒤의 것을 모듈 자신의 내용에서 얻은 GUID로 바꿉니다.
   MVID에 대해서는 Roslyn의 `/deterministic`이 하는 것과 같은 방식입니다. 두 필드는 PE와 CLI 메타데이터를
@@ -319,7 +323,7 @@ v0.6.28까지는 같은 빌드의 기본 포함 컴파일러로 빌드하면 같
 어디까지 확인되었는지도 적어 둡니다. 로컬 빌드 두 번과, 따로 clone한 사본에서 한 빌드가 똑같은 실행
 파일을 만들었습니다. 그리고 압축 파일을 쓰는 코드가 같은 zlib(1.3.1)로, 공개된 압축 파일 하나를 그
 항목들로부터 바이트 하나까지 똑같이 다시 만들어 냈습니다. GitHub의 runner가 로컬 빌드와 같은
-바이트를 만드는지는 확인되지 않았습니다. 그것은 v0.6.28까지는 Windows에 기본 포함된 컴파일러의 빌드에 달려
+바이트를 만드는지는 확인되지 않았습니다. 그것은 v0.6.29-beta.3까지는 Windows에 기본 포함된 컴파일러의 빌드에 달려
 있고(`make_gui.ps1`이 컴파일러를 출력하는 이유가 그것입니다), 압축 파일을 쓰는 Python에도 달려
 있습니다.
 
@@ -844,7 +848,7 @@ Python 패키지는 계층으로 짜여 있고, import는 한 방향으로만 �
 어느 부분이 어느 부분을 호출하는지의 그래프입니다. 계층이 맞으면서도 두 부분에 걸친 모듈이 있을 수
 있으므로, 모듈을 새로 만들면 `test_layers.py`뿐 아니라 거기에도 한 줄이 필요합니다.
 
-창의 C#도 같은 방식으로 묶어 둡니다. `src/gui/window.sources`가 컴파일 목록이고 그것이 적힌 유일한
+테스트와 그림이 지금도 쓰는 C# 창도 같은 방식으로 묶어 둡니다. `src/gui/window.sources`가 컴파일 목록이고 그것이 적힌 유일한
 곳이며, `[settings]`, `[dashboard]`, `[controls]`, `[generated]`로 나뉩니다. `tests/guiscan.py`가
 그것을 읽고, 창의 코드에 대한 규칙은 파일 이름이 아니라 그룹을 묻습니다. 그래서 그룹에 파일을 더하면
 그 그룹에 대한 모든 규칙이 함께 적용됩니다. `guiscan.type_body`와 `guiscan.member_body`는 타입이나

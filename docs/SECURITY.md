@@ -969,7 +969,7 @@ version resource described below are new in v0.6.0.
   two folders, with and without `src/advanced/`, and compares them byte for byte. Two
   different MSVC linker builds are not expected to give the same bytes: rebuild with the one the
   tag's run used.
-- **Reproducible C# executables.** From v0.6.0 to v0.6.28; from v0.6.29 the settings windows, the watcher
+- **Reproducible C# executables.** From v0.6.0 to v0.6.29-beta.3; since then the settings windows, the watcher
   host and the setup programs are Rust binaries too, as above, and the release build builds both
   workspaces twice and refuses to publish if any program differs. The in-box C# compiler stamps every build with the
   time and a random module id (MVID). `scripts/build/normalize_pe.py` fixes the PE timestamp and derives

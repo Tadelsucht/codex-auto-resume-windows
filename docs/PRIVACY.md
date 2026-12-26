@@ -590,7 +590,8 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   you: at most 50 each, and each project only as the 64-digit digest described above - never its
   name or its path; and a message you wrote for one conversation, from its task's row in the
   Dashboard, beside that conversation's id: at most 50 of them, each a Custom message in every way;
-- `config/strings-cache.json` — written by the Dashboard window so it can show its first screen
+- `config/strings-cache.json`, up to v0.6.29-beta.3 (the window has its text inside since then, and neither writes nor
+  reads this file; one an earlier version left stays where it is) — written by the Dashboard window so it can show its first screen
   without waiting for the core: the interface text in the language it resolved, the stored
   Interface language and the language Windows prefers, and the key that says whether the copy is
   still good - the window's version, the installation's full path (which normally includes your
@@ -600,7 +601,8 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   your conversations, and it holds no Custom message text. The window uses it only while that key
   still matches and writes a new one otherwise; deleting it only makes the next opening a little
   slower. `Uninstall.cmd` with `-Purge` removes it with the rest of `config/`;
-- `config/window-start.jit`, from v0.6.24 - the Dashboard's start profile: the list of the window's own
+- `config/window-start.jit`, from v0.6.24 to v0.6.29-beta.3 (the window no longer uses .NET since then; one an earlier version
+  left stays where it is) - the Dashboard's start profile: the list of the window's own
   methods that .NET's multicore JIT wrote down as the window started, so that the next start can compile
   them ahead on other cores. Method names only: nothing of yours, no conversation, path or text. A
   profile that cannot be read is no profile, and deleting it only makes the next opening a little

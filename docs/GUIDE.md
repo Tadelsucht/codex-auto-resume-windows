@@ -773,7 +773,7 @@ ownership information. It never acquires a lock on the app's file.
 
 ## Requirements
 
-- Windows 10/11.
+- Windows 10 version 1703 or later, or Windows 11.
 - The official Windows ChatGPT/Codex desktop app, running. Its engine is official where it sits at
   `%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\codex.exe`, or anywhere else where the file carries a valid
   signature by OpenAI (OpenAI OpCo, LLC), as the engine in the app's own package does. Outside that
@@ -853,8 +853,8 @@ ownership information. It never acquires a lock on the app's file.
   leaves out the records that edition's features may have carried, since only that edition can
   tell them apart.
 
-**Python is not required by either install route** — the installation is its own programs, the core
-in Rust and the watcher's host and the windows in C#, with no Python in it, and the plugin's setup script
+**Python is not required by either install route** — the installation is its own programs, all of
+them written in Rust, with no Python in it, and the plugin's setup script
 is PowerShell. [Running it from source](#running-it-from-source) says what a build needs.
 
 ## What is recovered, and what is not
@@ -989,9 +989,10 @@ Measurements MP1 to MP3, that the Codex app shows the panel there as it should, 
 
 ## Running it from source
 
-For development, or if you would rather build it yourself. From v0.6.27 the product is built from
-Rust - the core in `src/rust/`, and the advanced edition's in `src/advanced/rust/` - and C#, the watcher's host,
-the settings window and the setup window in `src/gui/`. Its programs are not run from the checkout: the core
+For development, or if you would rather build it yourself. The product is built from
+Rust: the core, the watcher's host, the settings window and the setup window in `src/rust/`, and the advanced edition's
+own parts in `src/advanced/rust/`. The C# windows of releases up to v0.6.29-beta.3 are still in `src/gui/` and `src/setup/window/`,
+where the tests compile them to compare; no release carries them. The programs are not run from the checkout: the core
 finds its data where an installation puts it, `app\bin\` beside `app\src\codex_auto_resume\`, so what
 you build, you install. A build needs Rust 1.100.0, which `rustup` installs from `src/rust/rust-toolchain.toml`,
 with the Visual Studio C++ build tools for its `x86_64-pc-windows-msvc` target, and Python for the build scripts (CI uses 3.14.10). From Git Bash, as CI
