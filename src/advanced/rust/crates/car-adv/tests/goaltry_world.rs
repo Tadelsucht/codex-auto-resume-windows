@@ -649,12 +649,21 @@ impl Source for Core {
             ("has_marker", Value::Bool(found == Some(true))),
         ]))
     }
-    fn later_turns(&self, _: &str, _: &Value, _: &str) -> Py<Vec<Map>> {
-        let mut turns = if *lock(&self.codex.undetermined) {
-            vec![row_of(&[("kind", Value::from("undetermined"))])]
-        } else {
-            Vec::new()
-        };
+    fn later_turns(&self, _: &str, _: &Value, proof: &str) -> Py<Vec<Map>> {
+        // The turn a marker is found in is one of these, as car-codex's `later_turns` lists it: the watch places it by
+        // this list (bug hunt H9-17). A turn another record's marker started belongs to an earlier interruption here.
+        let mut turns: Vec<Map> = lock(&self.codex.history)
+            .iter()
+            .filter(|(each, _)| each == proof)
+            .map(|(_, row)| {
+                let mut turn = row.clone();
+                turn.insert("kind".into(), Value::from("ours"));
+                turn
+            })
+            .collect();
+        if *lock(&self.codex.undetermined) {
+            turns.push(row_of(&[("kind", Value::from("undetermined"))]));
+        }
         // The goal's own turns, as car-codex's `later_turn` reads a finished turn without a user item: foreign.
         for index in 0..self.codex.goal_turns.load(Ordering::SeqCst) {
             turns.push(row_of(&[
