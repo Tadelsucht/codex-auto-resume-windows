@@ -50,7 +50,8 @@
     "nosizelimit": "maintainer 2026-12-26, \"크기 제한 풀자\": the release archives have no size limit; each release run says what they weigh (scripts/build/rust_release.py --weigh), and docs/STANDARDS.md I15 says so",
     "rustwindows": "maintainer 2026-12-25, \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\" (seat REL, v0.6.29): the releases build and carry the Rust windows, watcher host and setup programs in place of the C# ones; a tag test that asked the C# build step (make_gui.ps1, csc) asks the same of the Rust one (cargo, scripts/build/rust_release.py standard_build), every check kept or made stricter, and what reads the C# sources themselves stays while they stand",
     "bughunt0629": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29; and maintainer 2026-12-25, \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\"): a tag test whose premise is the defect itself says the premise as it now stands, and nothing else of it changes",
-    "asked1227": "maintainer 2026-12-27, three answers (seat asked, v0.6.29): the command line's uninstall keeps the data unless --purge is given (\"기본으로 남기기\", standard D10); the no-progress count counts recoveries in a row (\"연속일 때만 세기\", standard A21); the question before Send now names the conversation (\"대화 이름 넣기\"). A tag test that asserts the old answer asserts the new one on the core that gives it, and nothing else of it changes"
+    "asked1227": "maintainer 2026-12-27, three answers (seat asked, v0.6.29): the command line's uninstall keeps the data unless --purge is given (\"기본으로 남기기\", standard D10); the no-progress count counts recoveries in a row (\"연속일 때만 세기\", standard A21); the question before Send now names the conversation (\"대화 이름 넣기\"). A tag test that asserts the old answer asserts the new one on the core that gives it, and nothing else of it changes",
+    "cards1227": "maintainer 2026-12-27, watching the live check of v0.6.29-beta.4 (\"버전 알약 우측 상단이 너무 밝아\", \"같은색\", \"다른 곳도 이런 이슈없나 점검\"): the version's pill, and in the light theme the handle of the scroll bars, have the cards' colour in place of a control's lighter one. A tag test that asks for the lighter colour asks for the cards', and nothing else of it changes"
   },
   "classes": {
     "W-i": "the input or anchor follows a maintainer-decided interface change; every behavioural assertion is kept",
@@ -2260,12 +2261,16 @@
     },
     "tests/test_gui_pill_version_only.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "cards1227",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "bad7de14f"
       ],
-      "sha256": "5d1f38f071cf245b5c1b2cde226dfb6e45d6d342d95580b067a647c9f1890344",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "1e7511254899ffa392fe0efbedac87811ea29afc805905fb0fbfc168e3bbe658",
+      "keeps": "every test and assertion is the tag's but one: the pill's fill is held to the cards' colour, where it was held to the raised one",
+      "also": [
+        "maintainerword"
+      ]
     },
     "tests/test_gui_power_action.py": {
       "class": "W-i",
@@ -2500,13 +2505,17 @@
     },
     "tests/test_gui_v064.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "cards1227",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "a51a8ade6"
       ],
-      "sha256": "bc450658e01a34cbb3c699636d96926e9a18481ff1126d818e3258f47ee2da77",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
-      "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+      "sha256": "c7d31f710f79a3a0d802c667dc8c472b298469c654205ec4437a6a8a4ef6c0fa",
+      "keeps": "every test and assertion is the tag's but one: the scroll bar's handle in the light theme is held to the cards' colour, where it was held to the raised one",
+      "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout.",
+      "also": [
+        "maintainerword"
+      ]
     },
     "tests/test_gui_v066_dialog.py": {
       "class": "W-i",
