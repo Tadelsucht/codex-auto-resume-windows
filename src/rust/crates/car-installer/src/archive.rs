@@ -225,3 +225,90 @@ impl<'a> Archive<'a> {
         )
     }
 }
+
+#[cfg(test)]
+mod observations {
+    use super::*;
+    use crate::{contracts::scratch, look, notes};
+    use std::fs;
+
+    fn stored<'a>(name: &'a str, body: &'a str) -> Entry<'a> {
+        Entry {
+            name,
+            body: body.as_bytes(),
+            size: body.len(),
+            crc: checksum(body.as_bytes()),
+            method: 0,
+        }
+    }
+
+    #[test]
+    fn the_exact_package_identifies_both_the_install_and_the_download() {
+        let temp = scratch("editions");
+        for (i, (package, file, edition)) in [
+            ("", "", ""),
+            ("CODEX_AUTO_RESUME_ADVANCED", "__init__.py", "standard"),
+            (ADVANCED_PACKAGE, "other.py", "standard"),
+            (ADVANCED_PACKAGE, "__init__.py", "advanced"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let home = temp.path.join(i.to_string());
+            let name = format!("payload/app/src/{package}/{file}");
+            let mut entries = vec![];
+            if !package.is_empty() {
+                let path = home.join("app/src").join(package);
+                fs::create_dir_all(&path).unwrap();
+                fs::write(path.join(file), "").unwrap();
+                entries.push(stored(&name, ""));
+            }
+            let expected = match edition {
+                "advanced" => Some(Edition::Advanced),
+                "standard" => Some(Edition::Standard),
+                _ => None,
+            };
+            assert_eq!(
+                look::installed(&home, Edition::Advanced, String::new()).installed,
+                expected
+            );
+            assert_eq!(
+                Archive { entries }.edition(),
+                expected.unwrap_or(Edition::Standard)
+            );
+        }
+    }
+
+    #[test]
+    fn both_note_readers_take_one_exact_beta_and_fall_back_to_english() {
+        let temp = scratch("notes");
+        for (suffix, text) in [("", "English"), (".ko", "한국어")] {
+            let name = format!("CHANGELOG{suffix}.md");
+            let doc = format!(
+                "## v1-beta.20\nwrong\n## v1-beta.2\n- {text}\n- second\n- third\n## v1-beta.1\nolder"
+            );
+            fs::write(temp.path.join(name), doc).unwrap();
+        }
+        let en = fs::read_to_string(temp.path.join("CHANGELOG.md")).unwrap();
+        let ko = fs::read_to_string(temp.path.join("CHANGELOG.ko.md")).unwrap();
+        for version in ["1-beta.2", "1-beta.3"] {
+            let json = format!(r#"{{"version":"{version}"}}"#);
+            let archive = Archive {
+                entries: vec![
+                    stored("payload/app/docs/CHANGELOG.md", &en),
+                    stored("payload/app/docs/CHANGELOG.ko.md", &ko),
+                    stored("payload/app/.codex-plugin/plugin.json", &json),
+                ],
+            };
+            for (language, text) in [("en", "English"), ("ko", "한국어"), ("ar", "English")] {
+                let expected = (version == "1-beta.2")
+                    .then(|| format!("v1-beta.2\n- {text}\n- second\n- third"));
+                assert_eq!(look::notes(&temp.path, language, version), expected);
+                assert_eq!(archive.notes(language), expected);
+                if let Some(section) = expected {
+                    assert_eq!(notes::brief(&section, 2), format!("v1-beta.2\r\n{text}"))
+                }
+            }
+        }
+    }
+}

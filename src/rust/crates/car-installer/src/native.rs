@@ -185,9 +185,16 @@ impl Native {
     /// Return Start only after submitting the first complete progress frame.
     pub fn show(&mut self) -> Drawn<Effect> {
         let effect = self.deliver(Window::shown);
-        self.handle.show(Show::Normal);
-        self.paint()?;
+        Self::present(|how| {
+            self.handle.show(how);
+            self.paint()
+        })?;
         Ok(effect)
+    }
+
+    // The caller's launch hint (including minimised) never hides a removal or refusal.
+    fn present<T>(show: impl FnOnce(Show) -> T) -> T {
+        show(Show::Normal)
     }
 
     /// The host chooses wakeups from Clock::take_pace, Bar::wakes and
@@ -207,16 +214,17 @@ impl Native {
             COMMANDS.map(|b| self.handle.word(b).unwrap_or_default()),
             scale,
         );
-        self.install(&s.view, s.skin.theme());
+        self.handle.set_caption(s.view.caption.clone());
+        Self::install(&s.view, self.handle.place(), |at| {
+            self.handle.set_sizes(s.view.plan(s.skin.theme(), at).sizes);
+            self.handle.move_to(at)
+        });
     }
-    fn install(&self, view: &View, theme: &Theme) {
-        self.handle.set_caption(view.caption.clone());
-        let mut at = self.handle.place();
+    fn install(view: &View, mut at: Pixels, resize: impl FnOnce(Pixels)) {
         if (at.w, at.h) != (view.room.width, view.room.height) {
             at.w = view.room.width;
             at.h = view.room.height;
-            self.handle.set_sizes(view.plan(theme, at).sizes);
-            self.handle.move_to(at)
+            resize(at)
         }
     }
     fn rebuild(&mut self) {
@@ -364,6 +372,29 @@ impl Native {
     /// children. A new sheet can never be seen half populated.
     pub fn paint(&mut self) -> Drawn<Shown> {
         let mut s = self.scene.borrow_mut();
+        let room = s.view.room;
+        self.canvas
+            .resize(room.width as u32, room.height as u32, room.scale);
+        let now = s.clock.now();
+        let shown = s.frame(|areas, paint| self.canvas.draw(now, areas, paint))?;
+        self.access.update(|| s.read());
+        drop(s);
+        match shown {
+            Shown::Yes => self.handle.drawn(),
+            Shown::Covered => self.handle.covered(),
+        }
+        Ok(shown)
+    }
+}
+
+impl Scene {
+    fn frame(
+        &mut self,
+        submit: impl FnOnce(
+            &[car_platform::ui::Rect],
+            &mut dyn FnMut(&car_platform::ui::painter::Painter<'_>, car_platform::ui::Rect),
+        ) -> Drawn<Shown>,
+    ) -> Drawn<Shown> {
         let Scene {
             view,
             clock,
@@ -371,14 +402,12 @@ impl Native {
             setter,
             reveal,
             ..
-        } = &mut *s;
+        } = self;
         let room = view.room;
-        self.canvas
-            .resize(room.width as u32, room.height as u32, room.scale);
         view.tree.settle(clock);
         let ground = skin.colour(Token::Canvas);
         let areas = view.tree.take_dirty();
-        let shown = self.canvas.draw(clock.now(), &areas, &mut |p, area| {
+        let shown = submit(&areas, &mut |p, area| {
             p.fill(area, ground);
             let paint = Paint {
                 painter: p,
@@ -394,12 +423,10 @@ impl Native {
             view.paint_list(&paint)
         })?;
         reveal.settle(clock);
-        self.access.update(|| s.read());
-        drop(s);
-        match shown {
-            Shown::Yes => self.handle.drawn(),
-            Shown::Covered => self.handle.covered(),
-        }
         Ok(shown)
     }
 }
+
+#[cfg(test)]
+#[path = "frames.rs"]
+mod frames;

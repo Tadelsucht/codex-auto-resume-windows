@@ -68,6 +68,7 @@ pub struct Window {
     pub cues: bool,
     pub(crate) running: bool,
     filling: bool,
+    hidden: bool,
     declined: bool,
     asked: bool,
     changing: Option<Shortcut>,
@@ -102,6 +103,7 @@ impl Window {
             cues: false,
             running: false,
             filling: false,
+            hidden: false,
             declined: false,
             asked: false,
             changing: None,
@@ -160,7 +162,7 @@ impl Window {
         }
         self.running = true;
         self.bar = Bar::new(self.words.say(self.flow.heading()));
-        self.bar.set(clock, self.progress.at);
+        self.advance_bar(clock);
         self.show(Page::Progress, clock);
         Effect::Start
     }
@@ -354,12 +356,25 @@ impl Window {
             self.append(line);
             self.notices.read(line)
         }
-        self.bar.set(clock, self.progress.at);
+        self.advance_bar(clock);
+    }
+    pub(crate) fn visibility(&mut self, seen: bool) {
+        self.hidden = !seen;
+        if self.hidden {
+            self.bar.snap(self.progress.at);
+        }
+    }
+    fn advance_bar(&mut self, clock: &Clock) {
+        if self.hidden {
+            self.bar.snap(self.progress.at);
+        } else {
+            self.bar.set(clock, self.progress.at);
+        }
     }
     pub fn unpack(&mut self, clock: &Clock, share: f64) {
         if self.running && self.code.is_none() && !self.closed {
             self.progress.unpack(share);
-            self.bar.set(clock, self.progress.at);
+            self.advance_bar(clock);
         }
     }
     /// Supply the shortcut observation made *after* the run, before Finish.
@@ -384,7 +399,11 @@ impl Window {
             return Effect::None;
         }
         self.progress.at = 1.;
-        self.bar.finish(clock);
+        if self.hidden {
+            self.bar.snap(1.);
+        } else {
+            self.bar.finish(clock);
+        }
         self.filling = true;
         self.tick(clock)
     }

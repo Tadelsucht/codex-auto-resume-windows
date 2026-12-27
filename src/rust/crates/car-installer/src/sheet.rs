@@ -190,6 +190,7 @@ impl Band {
 pub(crate) struct Sheet {
     bands: Vec<Band>,
     gap_floor: i32,
+    log_wanted: i32,
     limit: i32,
 }
 impl Sheet {
@@ -210,8 +211,16 @@ impl Sheet {
         self.used(self.limit)
     }
     pub fn place(self, room: Pixels) -> Vec<Cell> {
+        // Prefer four full lines at the step mark's pitch in the well.
+        // A smaller typeface can still fit in its measured minimum.
+        let spare = self
+            .bands
+            .iter()
+            .find(|b| b.log)
+            .map_or(0, |b| (self.log_wanted - b.height).max(0));
+        let available = (room.h - spare).max(self.least());
         let tight = (0..self.limit)
-            .find(|&n| self.used(n) <= room.h)
+            .find(|&n| self.used(n) <= available)
             .unwrap_or(self.limit);
         let extra = (room.h - self.used(tight)).max(0);
         let mut y = room.y;
@@ -403,7 +412,10 @@ impl Measures<'_> {
                     let name = label(text, role, ink);
                     let side = px(LAYOUT.at("check_size").f() as i32);
                     let x = side + px(LAYOUT.at("check_gap").f() as i32);
-                    let h = self.height(&name, width - x);
+                    // WrapLabel reserves a full row even when the ink is shorter.
+                    // Only the single-line rows yield space to the log.
+                    let measured = self.height(&name, width - x);
+                    let h = measured.max(px(21));
                     let line = self.line(role);
                     b.add(Pixels::new(x, 0, width - x, h), name, None);
                     let top = (line - side) / 2;
@@ -413,7 +425,7 @@ impl Measures<'_> {
                         None,
                     );
                     if h < 2 * line {
-                        floor = Some(h.min(px(17).max(line + px(1))).max(top + side))
+                        floor = Some(measured.min(line + px(1)).max(px(17)).max(top + side))
                     }
                 }
             }
@@ -423,6 +435,7 @@ impl Measures<'_> {
         Sheet {
             bands,
             gap_floor: self.px(6),
+            log_wanted: 4 * self.px(18) + 2 * self.px(12),
             limit: self.px(12),
         }
     }

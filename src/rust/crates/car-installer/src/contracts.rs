@@ -1,7 +1,11 @@
 //! Non-window twins of the released page, shortcut and watcher examples.
+mod choices;
 mod finish;
 mod measured;
+mod outcomes;
+mod sheets;
 mod sizing;
+mod work;
 use crate::{
     pages::Item,
     window::{Action, Effect, Window},
@@ -275,4 +279,12 @@ fn progress_steps_and_log_survive_toggle_and_reset_next_time() {
     assert!(!w.log_shown && make(f).log_shown);
     assert!(w.log.contains(&w.words.exit(0)));
     assert_eq!(SCRIPT_MS, 1_800_000);
+}
+
+pub(crate) fn scratch(tag: &str) -> folder::Folder {
+    folder::Folder::fresh(
+        &std::env::temp_dir(),
+        &format!("car-setup-rows-{tag}-{}", std::process::id()),
+    )
+    .unwrap()
 }
