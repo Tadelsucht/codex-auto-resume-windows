@@ -37,36 +37,10 @@ pub trait PowerControl {
     fn power_batch_end(&self, nonce: &Value, result: &str, now: f64) -> Res<bool>;
     fn power_batch_finish(&self, nonce: &Value, now: f64) -> Res<Option<String>>;
     fn power_refused(&self, now: f64) -> Res<bool>;
+    fn power_withheld(&self, finished: f64, active: bool, now: f64) -> Res<bool>;
     fn power_show(&self, nonce: &Value, shown: &Value) -> Res<bool>;
     /// `control.plug.power(facts)`: P21's checked answer, or None.
     fn plug_power(&self, facts: &Value) -> Res<Option<Value>>;
-}
-
-impl PowerControl for car_control::Control {
-    fn read_power_action(&self, now: f64) -> Res<(String, Value)> {
-        let (why, document) = self.read_power_action_at(now)?;
-        Ok((why.to_owned(), document))
-    }
-    fn power_batch_end(&self, nonce: &Value, result: &str, now: f64) -> Res<bool> {
-        Ok(car_control::Control::power_batch_end(
-            self,
-            nonce,
-            &Value::from(result),
-            Some(now),
-        ))
-    }
-    fn power_batch_finish(&self, nonce: &Value, now: f64) -> Res<Option<String>> {
-        Ok(car_control::Control::power_batch_finish(self, nonce, Some(now)).map(str::to_owned))
-    }
-    fn power_refused(&self, now: f64) -> Res<bool> {
-        Ok(car_control::Control::power_refused(self, Some(now)))
-    }
-    fn power_show(&self, nonce: &Value, shown: &Value) -> Res<bool> {
-        Ok(car_control::Control::power_show(self, nonce, shown, None))
-    }
-    fn plug_power(&self, facts: &Value) -> Res<Option<Value>> {
-        Ok(self.plug().power(facts))
-    }
 }
 
 /// `win/powerdown.py`, or a test's stand-in with the same names.
@@ -609,13 +583,21 @@ impl AfterWork {
         let _ =
             crate::fail::guarded(|| (look.notice)(NOW, map([("action", action.clone())]), true));
         let result = if Self::paused(look.store, look.settings, look.managed).unwrap_or(true) {
-            Ok(Value::Null)
+            Ok("paused".into())
         } else {
             crate::fail::guarded(|| self.port.act(&action))
         };
-        if matches!(result, Ok(Value::Null)) {
-            self.control.power_refused((self.clock)())?;
-            self.line("power_countdown_ended", Some(INPUT.into()), None, look);
+        if let Ok(reason) = &result
+            && (matches!(reason, Value::Null)
+                || matches!(
+                    pyval::text(reason),
+                    Some("person_active" | "paused" | "other_people" | "idle_unknown")
+                ))
+        {
+            let active = pyval::is(reason, "person_active");
+            self.control.power_withheld(now, active, (self.clock)())?;
+            let why = pyval::text(reason).unwrap_or(STOPPING);
+            self.line("power_countdown_ended", Some(why.into()), None, look);
         } else if !matches!(result, Ok(Value::Bool(true))) {
             let error = crate::fail::guarded(|| self.port.last_error()).unwrap_or(Value::Null);
             let error = match &error {

@@ -97,7 +97,16 @@ pub fn parts(snapshot: &Value, catalog: &Value, now: f64, edition: &str) -> Part
             ("running", "tray.running", "{n} running in Codex"),
             ("waiting", "tray.waiting", "{n} waiting"),
         ] {
-            if has(key) {
+            if key == "running" && has("recovering") && has(key) {
+                p.line.push((
+                    format!(
+                        "{} {}",
+                        word("popup.count_recovering", "Recovering"),
+                        count(get(snapshot, key))
+                    ),
+                    false,
+                ));
+            } else if has(key) {
                 p.line.push((
                     word(label, fallback).replace("{n}", &count(get(snapshot, key))),
                     false,
@@ -241,5 +250,22 @@ mod tests {
         ] {
             assert_eq!(light(&decode(s), 42., false), state)
         }
+    }
+}
+
+#[test]
+fn tooltip_uses_the_recovery_label_for_a_mixed_count() {
+    for locale in car_words::l10n::LOCALES {
+        let catalog = crate::stage::catalog(locale);
+        let p = parts(
+            &crate::wire::decode(r#"{"running":2,"recovering":true}"#),
+            &catalog,
+            0.,
+            "",
+        );
+        assert_eq!(
+            p.line[0].0,
+            format!("{} 2", text(&catalog, "popup.count_recovering"))
+        );
     }
 }

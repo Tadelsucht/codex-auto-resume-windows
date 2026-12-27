@@ -278,7 +278,11 @@ impl Stack {
         let now = self.now();
         let mut refresh = self.settings != icon.content.settings;
         for s in &mut self.slots {
-            refresh |= s.messages(&self.actions, now)
+            refresh |= s.messages(&self.actions, now) || s.body.suspended()
+        }
+        if icon.away() {
+            self.away();
+            return None;
         }
         let screen = if refresh || self.screen.is_none() {
             Screen::read(icon).ok()
@@ -340,6 +344,17 @@ impl Stack {
     }
 }
 impl Cards for Stack {
+    fn away(&mut self) {
+        self.settle();
+        self.slots.retain_mut(|s| {
+            s.complete(s.seen || s.replaced, &mut |a| self.actions.post(a));
+            if s.body.awaiting_reply() || s.body.suspended() && s.living() {
+                s.body.suspend();
+                return true;
+            }
+            false
+        });
+    }
     fn snapshot(&mut self, snapshot: &Value) {
         // A start and its withdrawal can arrive between two paints.
         if get(snapshot, "power_countdown") == &Value::Bool(false) {

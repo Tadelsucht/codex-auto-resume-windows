@@ -14,7 +14,7 @@ use car_platform::{
 };
 use std::{
     path::Path,
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
@@ -42,7 +42,7 @@ pub struct Actions {
     pub log: Log,
     core: Arc<dyn Core>,
     bell: Waker,
-    writes: Arc<Mutex<Vec<mpsc::Receiver<()>>>>,
+    writes: car_surface::notice_inbox::Pending,
 }
 impl Actions {
     #[cfg(test)]
@@ -56,30 +56,27 @@ impl Actions {
     }
     /// The completion runs on this worker too. Queue its data for tick.
     pub fn ask(&self, action: Action, receive: impl FnOnce(Value) + Send + 'static) {
-        // Reserve a place before spawning. Dropping the sender also covers a failed spawn or panic.
+        // Reserve before spawning so close also sees workers that have not started.
         let writing = matches!(
             action,
             Action::Toggle(_)
                 | Action::DisarmPower(_)
                 | Action::Popup(..)
                 | Action::NoticeAction(_)
+                | Action::NoticeComplete { .. }
         );
-        let token = writing.then(|| {
-            let (tx, rx) = mpsc::channel();
-            let mut writes = self.writes.lock().unwrap();
-            writes.retain(|r| matches!(r.try_recv(), Err(mpsc::TryRecvError::Empty)));
-            writes.push(rx);
-            tx
-        });
+        let token = writing.then(|| self.writes.begin());
         self.worker(move |core| {
             receive(core.post(action));
             drop(token);
         })
     }
+    pub(crate) fn session_end(&self) -> impl FnOnce() + use<> {
+        let writes = self.writes.clone();
+        move || writes.wait(Duration::from_secs(2))
+    }
     fn finish_writes(&self) {
-        for pending in self.writes.lock().unwrap().drain(..) {
-            let _ = pending.recv();
-        }
+        self.writes.wait(Duration::from_secs(5));
     }
     fn worker(&self, work: impl FnOnce(&dyn Core) + Send + 'static) {
         let this = self.clone();

@@ -283,6 +283,7 @@ pub struct Icon {
 impl Icon {
     pub fn create(e: &Value, actions: Actions) -> Option<Self> {
         let tray = Tray::new(Path::new(text(e, "icon"))).ok()?;
+        tray.on_session_end(actions.session_end());
         let mut this = Self {
             tray,
             actions,
@@ -543,6 +544,9 @@ impl Icon {
             }
         }
         self.refresh(attention);
+    }
+    pub(crate) fn away(&self) -> bool {
+        self.session.held()
     }
     pub fn message(&mut self, message: Message, attention: bool) -> Option<Input> {
         if !self.enabled() && !matches!(message, Message::Close | Message::Session(_)) {

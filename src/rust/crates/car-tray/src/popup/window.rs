@@ -627,7 +627,15 @@ impl Popup for Window {
     }
     fn snapshot(&mut self, v: &Value) {
         self.replies();
+        let loading = self.visible() && self.model.field.as_ref().is_some_and(|f| !f.read);
         if self.model.display_snapshot(v) {
+            if loading {
+                if self.model.field.as_ref().is_some_and(|f| f.read) {
+                    self.gate.count += 1;
+                } else {
+                    self.model.loading(&self.c.catalog);
+                }
+            }
             self.dirty = true;
             let view = get(v, "view");
             if view == &Value::Null || !text(view, "error").is_empty() {
@@ -645,7 +653,13 @@ impl Popup for Window {
     fn tick(&mut self, clock: &Clock, icon: &Icon) -> Drawn<(Option<Duration>, bool)> {
         self.replies();
         let now = self.epoch.elapsed();
-        if self.gate.present(self.model.field.as_ref(), now) {
+        if self.pending() && self.model.field.as_ref().is_none_or(|f| !f.read) {
+            // Give Escape and deactivation a window immediately, even before discovery.
+            self.model.loading(&self.c.catalog);
+            self.gate.pending = None;
+            self.gate.visible = true;
+            self.start(clock)?;
+        } else if self.gate.present(self.model.field.as_ref(), now) {
             self.start(clock)?
         }
         if !self.visible() {
@@ -656,7 +670,10 @@ impl Popup for Window {
         }
         let wait = self.render(clock, icon)?;
         let presented = self.display.surface.as_ref().is_some_and(|s| s.presented);
-        Ok((wait, presented))
+        Ok((
+            wait,
+            presented && self.model.field.as_ref().is_some_and(|f| f.read),
+        ))
     }
 }
 

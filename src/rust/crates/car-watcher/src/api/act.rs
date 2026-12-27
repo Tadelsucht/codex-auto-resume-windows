@@ -104,7 +104,9 @@ impl Watcher {
                 let waiting = self.events.detach_cards();
                 if !waiting.is_empty() {
                     let paths = self.paths();
+                    let ticket = self.events.pending.begin();
                     car_machine::stack::spawn_deep(move || {
+                        let _ticket = ticket;
                         complete_untaken(
                             waiting,
                             |notice| crate::notices::complete(notice, &Value::Bool(false)),

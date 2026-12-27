@@ -303,9 +303,8 @@ impl App {
             codex_exe_arg,
             numbers: None,
         };
-        let stored = app.read_settings();
-        app.settings_good = stored.is_some();
-        if let Some(stored) = stored {
+        if let Some(stored) = app.read_settings() {
+            app.settings_good = true;
             app.stored = stored;
         }
         app.settings = managed::clamp(&app.stored, &app.managed);
@@ -325,12 +324,12 @@ impl App {
             log: app.log.clone(),
             home_lock: Rc::new(move || held.borrow().as_ref().is_some_and(|lock| lock.held())),
             announce: app.announce(),
+            pending: app.events.pending.clone(),
             plug: Arc::clone(&app.plug),
         };
         app.maker.bind(bound);
         app
     }
-
     /// `_read_settings()`: the stored settings, or None while the file is there and cannot be read (said once).
     fn read_settings(&mut self) -> Option<Map> {
         match car_policy::settings::read_stamped(&*self.os, self.paths.path(Which::SettingsFile)) {

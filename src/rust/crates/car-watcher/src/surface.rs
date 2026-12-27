@@ -276,6 +276,7 @@ impl Shared {
             Ok(view) => Value::Object(view),
             Err(_) => Value::Null,
         };
+        self.deadlines(&mut view, now);
         let mut menus = Vec::new();
         if self.model.read_failed
             && let Value::Object(found) = &mut view
@@ -394,7 +395,7 @@ impl car_surface::seam::CardControl for CardButtons<'_> {
     }
     fn stop_power_countdown(&self, nonce: &str, actor: &str) -> Result<Value, Raised> {
         self.0
-            .stop_power_countdown(&Value::from(nonce), actor)
+            .stop_power_once(&Value::from(nonce), actor)
             .map(Value::from)
             .map_err(raised)
     }

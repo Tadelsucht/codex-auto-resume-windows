@@ -282,6 +282,7 @@ impl Joined {
         let log = bound.log.clone();
         let notifier = self.source(bound, home)?;
         let announce = Arc::clone(&bound.announce);
+        let toast_log = log.clone();
         let toasts = crate::toasts::Toasts::new(
             Arc::new(move |event: &str, detail: &Map| {
                 let identity = || {
@@ -290,11 +291,9 @@ impl Joined {
                 };
                 announce(event, detail, &identity)
             }),
-            {
-                let log = log.clone();
-                Arc::new(move |line: &str| log.info(line))
-            },
-        );
+            Arc::new(move |line: &str| toast_log.info(line)),
+        )
+        .tracked(&bound.pending);
         let state = Rc::clone(&self.state);
         let backend = Rc::clone(&self.backend);
         let host = Arc::clone(&bound.host);

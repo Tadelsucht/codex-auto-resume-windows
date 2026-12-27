@@ -905635,5 +905635,66 @@
    }
   },
   "summary": "The exact time of a successful Retry now remains on the waiting record even when a later usage check changes its deadline."
+ },
+ {
+  "id": "hunt-icon-8-stop-retry",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_cli",
+  "test": "CommandsDiff.test_activate_diagnostics_downgrade",
+  "cases": {
+   "refused power stop offers the same button again": {
+    "reference": {
+     "calls": [
+      [
+       "power_stop",
+       "codex-auto-resume:power-stop?n=0123456789abcdef"
+      ]
+     ]
+    },
+    "rust": {
+     "calls": [
+      [
+       "power_stop",
+       "codex-auto-resume:power-stop?n=0123456789abcdef"
+      ],
+      [
+       "activation_failed",
+       "codex-auto-resume:power-stop?n=0123456789abcdef"
+      ]
+     ]
+    }
+   }
+  },
+  "summary": "A refused stop from notification history now reports the failure and offers the same stop again. The exit status stays unchanged."
+ },
+ {
+  "id": "hunt-icon-21-stop-once",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_coreport2",
+  "test": "ActivateDiff.test_a_power_stop",
+  "cases": {
+   "pressed_again": {
+    "reference": {
+     "log": [
+      "power action stopped from a notification; this PC stays on this time",
+      "power action stopped from a notification; this PC stays on this time"
+     ],
+     "toasts": 1
+    },
+    "rust": {
+     "log": [
+      "power action stopped from a notification; this PC stays on this time"
+     ],
+     "toasts": 0
+    }
+   }
+  },
+  "summary": "Stopping the same batch twice succeeds both times. Only the first stop writes a confirmation to the log and shows a toast."
  }
 ]

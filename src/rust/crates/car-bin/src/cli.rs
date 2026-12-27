@@ -846,90 +846,84 @@ fn cmd_stop(machine: &Machine, global: &Global, io: &mut Io) -> Done {
 fn cmd_activate(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io) -> Done {
     let app = app_of(machine, global)?;
     let uri = args.get("uri").text().unwrap_or_default().to_owned();
+    let opened = |io: &mut Io, result: Result<bool, crate::seam::Raised>, line: &str| {
+        let Ok(ok) = result else {
+            return Ok(EXIT_ERROR);
+        };
+        app.info(
+            io,
+            if ok {
+                line
+            } else {
+                "activation: the Dashboard is not installed here"
+            },
+        );
+        Ok(if ok { EXIT_OK } else { EXIT_ERROR })
+    };
     match crate::uris::parse(&uri) {
-        crate::uris::Activation::Chat(thread) => {
-            let Ok(opened) = machine.outside.open_chat(&app.paths.home, &thread) else {
-                // What `tray.open_chat` raised ends the reference's command (exit 1), with nothing logged.
-                return Ok(EXIT_ERROR);
-            };
-            app.info(
-                io,
-                if opened {
-                    "the chat opened from a notification"
-                } else {
-                    "activation: the Dashboard is not installed here"
-                },
-            );
-            Ok(if opened { EXIT_OK } else { EXIT_ERROR })
-        }
-        crate::uris::Activation::Open(page) => {
-            let Ok(opened) = machine.outside.open_dashboard(&app.paths.home, &page) else {
-                // What `tray.open_dashboard` raised ends the reference's command (exit 1), with nothing logged.
-                return Ok(EXIT_ERROR);
-            };
-            app.info(
-                io,
-                if opened {
-                    "dashboard opened from a notification"
-                } else {
-                    "activation: the Dashboard is not installed here"
-                },
-            );
-            Ok(if opened { EXIT_OK } else { EXIT_ERROR })
-        }
+        crate::uris::Activation::Chat(thread) => opened(
+            io,
+            machine.outside.open_chat(&app.paths.home, &thread),
+            "the chat opened from a notification",
+        ),
+        crate::uris::Activation::Open(page) => opened(
+            io,
+            machine.outside.open_dashboard(&app.paths.home, &page),
+            "dashboard opened from a notification",
+        ),
         crate::uris::Activation::PowerStop => {
-            let mut said = Vec::new();
             let done = machine
                 .outside
-                .power_stop(&app, &uri, &mut |line| said.push(line.to_owned()));
-            for line in said {
-                app.info(io, &line);
+                .power_stop(&app, &uri, &mut |line| app.info(io, line));
+            if matches!(done.as_str(), "failed" | "refused") {
+                machine.outside.activation_failed(&app, &uri);
             }
-            Ok(if done == "stopped" {
-                EXIT_OK
-            } else {
-                EXIT_ERROR
-            })
+            Ok(i32::from(done != "stopped"))
         }
         crate::uris::Activation::Malformed => {
             app.info(io, "activation ignored: malformed or unsupported URI");
             Ok(EXIT_ERROR)
         }
-        crate::uris::Activation::Cancel { id, open_codex } => {
-            let deadline = app.host().monotonic() + CANCEL_RETRY_SECONDS;
-            let thread = loop {
-                match cancel_once(&app, &id, io) {
-                    Ok(Ok(thread)) => break thread,
+        crate::uris::Activation::Cancel { id, .. } => {
+            let (thread, requested) =
+                match crate::uris::retry(app.host(), || cancel_once(&app, &id, io), |_| true) {
+                    Ok(Ok(thread)) => thread,
                     Ok(Err(code)) => return Ok(code),
-                    Err(_) => {
-                        if app.host().monotonic() >= deadline {
-                            app.info(
-                                io,
-                                "activation: the state stayed busy; the cancel was not recorded",
-                            );
-                            return Ok(EXIT_ERROR);
-                        }
-                        app.host().sleep(0.5);
+                    Err(()) => {
+                        app.info(
+                            io,
+                            "activation: the state stayed busy; the cancel was not recorded",
+                        );
+                        machine.outside.activation_failed(&app, &uri);
+                        return Ok(EXIT_ERROR);
                     }
-                }
+                };
+            let outcome = if requested {
+                "cancellation requested"
+            } else {
+                "cancelled"
             };
             app.info(
                 io,
-                &format!("thread {thread}: cancelled from the notification"),
+                &format!("thread {thread}: {outcome} from the notification"),
             );
-            // `_open_codex_on`: never in the standard edition.
-            let _ = open_codex;
-            machine.outside.announce_cancelled(&app, &thread, false);
-            io.say(&format!("thread {thread} cancelled"));
+            if requested {
+                machine.outside.announce_request(&app, &thread);
+            } else {
+                machine.outside.announce_cancelled(&app, &thread, false);
+            }
+            io.say(&format!("thread {thread} {outcome}"));
             Ok(EXIT_OK)
         }
     }
 }
 
 /// One try of the activation's cancel: the thread, an exit code already decided, or a busy store (retried).
-fn cancel_once(app: &App, id: &str, io: &mut Io) -> Result<Result<String, i32>, ()> {
+fn cancel_once(app: &App, id: &str, io: &mut Io) -> Result<Result<(String, bool), i32>, ()> {
     let now = app.host().now();
     let opened = app.open_state().map_err(|_| ())?;
+    // Older stores report only a change, without proof of withdrawal.
+    let mut requested = true;
     let found = match &opened {
         Opened::Legacy(store) => store.cancel_interruption(id, now).map_err(|_| ())?,
         Opened::Store(store) => match store.get(id).map_err(|_| ())? {
@@ -937,6 +931,9 @@ fn cancel_once(app: &App, id: &str, io: &mut Io) -> Result<Result<String, i32>, 
                 let result = store
                     .cancel_interruption(id, now, "toast")
                     .map_err(|_| ())?;
+                requested = car_surface::notifier::cancel_requested(
+                    result.as_ref().and_then(|m| m.get("effects")),
+                );
                 let kept =
                     result.is_some_and(|map| map.get("changed") == Some(&Value::Bool(false)));
                 Some((text_of(Some(get(&record, "thread_id"))), !kept))
@@ -961,7 +958,7 @@ fn cancel_once(app: &App, id: &str, io: &mut Io) -> Result<Result<String, i32>, 
         ));
         return Ok(Err(EXIT_OK));
     }
-    Ok(Ok(thread))
+    Ok(Ok((thread, requested)))
 }
 
 // ------------------------------------------------------------------------------------------------ status.py

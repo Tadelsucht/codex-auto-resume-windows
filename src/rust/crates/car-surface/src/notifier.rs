@@ -632,37 +632,14 @@ pub fn show_demo(
 
 /// `build_power_stopped(stay)`: what a power action's stop button says afterwards (v0.6.12).
 pub fn build_power_stopped(speech: &Speech, stay: &Value) -> Py<Notice> {
-    let content = notify::power_content(
-        speech,
-        &Value::from("power_stopped"),
-        &Value::Object(Map::new()),
-    )?;
-    let found = notice(
-        speech,
-        "power_stopped",
-        &content,
-        Value::Null,
-        None,
-        None,
-        None,
-    )?;
+    let kind = "power_stopped";
+    let content = notify::power_content(speech, &kind.into(), &Value::Object(Map::new()))?;
+    let found = notice(speech, kind, &content, Value::Null, None, None, None)?;
     with_click(found, DEFAULT_CLICK, stay)
 }
 
-/// `build_cancelled(thread_id, stay)`: what a cancel from a notification button says afterwards.
-pub fn build_cancelled(speech: &Speech, thread_id: &Value, stay: &Value) -> Py<Notice> {
-    let content = notify::cancelled_content(speech, thread_id)?;
-    let found = notice(
-        speech,
-        "cancelled",
-        &content,
-        thread_id.clone(),
-        None,
-        None,
-        None,
-    )?;
-    with_click(found, DEFAULT_CLICK, stay)
-}
+mod cancellation;
+pub use cancellation::{build_cancelled, receipt as cancel_receipt, requested as cancel_requested};
 
 /// `with_open_codex(notice, on)` (v0.6.18, an edition's): a click that opens Codex at its conversation.
 pub fn with_open_codex(found: &Notice, on: bool) -> Py<Notice> {
@@ -964,13 +941,19 @@ pub fn activate(speech: &Speech, uri: &Value, with: &Activation) -> Py<String> {
         ));
         return Ok("already_finished".into());
     }
+    let requested = cancel_requested(pyval::get(&result, "effects").ok());
+    let outcome = if requested {
+        "cancellation requested"
+    } else {
+        "cancelled"
+    };
     say(&format!(
-        "thread {}: cancelled from a notification card",
+        "thread {}: {outcome} from a notification card",
         str_of(&thread_id)
     ));
     if let Some(announce) = with.announce
         && pyval::truthy(&thread_id)
-        && let Ok(found) = build_cancelled(speech, &thread_id, &with.stay)
+        && let Ok(found) = cancel_receipt(speech, &thread_id, &with.stay, requested)
     {
         let _ = caught(|| announce(found));
     }
@@ -999,6 +982,9 @@ fn power_stop(speech: &Speech, nonce: &str, with: &Activation, say: &dyn Fn(&str
             return Ok("failed".into());
         }
     };
+    if pyval::is(&result, "already_stopped") {
+        return Ok("stopped".into());
+    }
     if !pyval::is(&result, "stopped") {
         say("notification: a power action's stop named a batch that is over; nothing changed");
         return Ok("ignored".into());

@@ -52,7 +52,7 @@ pub fn items(
             word("menu.pending", "Show what is waiting ({n})").replace("{n}", &waiting.to_string()),
         ))
     }
-    if !flag(snapshot, "unavailable") {
+    if !flag(snapshot, "unavailable") && matches!(get(snapshot, "enabled"), Value::Bool(_)) {
         result.push(item(
             2,
             if paused(snapshot) {
