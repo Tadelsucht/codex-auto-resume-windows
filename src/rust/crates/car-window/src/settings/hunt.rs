@@ -524,3 +524,30 @@ fn provider_writes_reach_the_time_validator_just_as_typed() {
         }
     });
 }
+
+#[test]
+fn reopening_settings_retries_a_failed_read_after_restore() {
+    let mut d = data(0);
+    let mut s = restoring(&d);
+    send(&mut s, &d, Message::Reply("defaults", golden("defaults")));
+    let effects = send(
+        &mut s,
+        &d,
+        Message::Reply("restore.describe", golden("describe")),
+    );
+    let [Effect::Settings(schema)] = effects.as_slice() else {
+        panic!("missing reload")
+    };
+    d.reload_defaults(schema.clone());
+    d.complete(Read::Settings, Err(crate::bridge::Error::Lost), 1);
+    s.sync(&d);
+    assert!(!s.ready);
+    d.show("overview", 2);
+    d.complete(Read::Dashboard, golden("dashboard"), 3);
+    d.show("settings", 4);
+    assert!(d.loading(Read::Settings));
+    assert!(!d.loading(Read::Describe));
+    d.complete(Read::Settings, golden("settings"), 5);
+    s.sync(&d);
+    assert!(s.ready && !s.restoring && !s.model.on("observe_only"));
+}

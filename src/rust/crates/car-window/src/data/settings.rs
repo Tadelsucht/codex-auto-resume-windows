@@ -2,6 +2,12 @@
 use super::*;
 
 impl Data {
+    pub(crate) fn reload_defaults(&mut self, schema: Vec<Value>) {
+        // Restore has already committed. The old values are no longer an editor fallback.
+        self.settings = None;
+        self.schema = Some(schema);
+        self.ask(Read::Settings)
+    }
     pub(crate) fn description_failed(&mut self) {
         self.settings = None;
         self.schema = None;

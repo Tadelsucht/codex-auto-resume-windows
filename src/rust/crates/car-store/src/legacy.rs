@@ -185,6 +185,18 @@ impl LegacyStore {
         interruption_id: &str,
         now: f64,
     ) -> Result<Option<(String, bool)>> {
+        Ok(self
+            .cancel_for_notice(interruption_id, now)?
+            .map(|(thread, changed, _)| (thread, changed)))
+    }
+
+    /// Thread, whether anything changed, and whether a submitted recovery
+    /// could only be asked to stop. Both counts belong to the same transaction.
+    pub fn cancel_for_notice(
+        &self,
+        interruption_id: &str,
+        now: f64,
+    ) -> Result<Option<(String, bool, bool)>> {
         check_now(now)?;
         let finished = words(&self.terminal);
         let (these, reason) = if self.version >= 3 {
@@ -236,7 +248,7 @@ impl LegacyStore {
                 )?;
             }
             let thread = String::from_utf8_lossy(thread.as_bytes()).into_owned();
-            Ok(Some((thread, cancelled + asked > 0)))
+            Ok(Some((thread, cancelled + asked > 0, asked > 0)))
         })
     }
 

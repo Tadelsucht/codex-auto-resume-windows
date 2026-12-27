@@ -349,3 +349,6 @@ fn the_installers_own_setup_switches_through_the_older_store_and_its_watcher_upg
     assert_eq!(upgraded(&state).len(), 1);
     twin_machine::nothing_else_reached(&place);
 }
+
+#[path = "twin_downgrade/notice.rs"]
+mod notice;

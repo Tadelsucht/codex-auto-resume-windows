@@ -638,10 +638,7 @@ impl Book {
                 Effect::Call(key, c, work) => self.submit(k, key, c, work, d),
                 Effect::Status => d.ask(Read::Status),
                 Effect::DescriptionFailed => d.description_failed(),
-                Effect::Settings(schema) => {
-                    d.schema = Some(schema);
-                    d.ask(Read::Settings)
-                }
+                Effect::Settings(schema) => d.reload_defaults(schema),
                 Effect::Capture(on) if mounted => self.set_capture(k, on),
                 Effect::Enabled(value) => d.enabled = Some(value),
                 Effect::Starting => {
