@@ -30,7 +30,6 @@ if _HERE not in sys.path:
 
 from codex_auto_resume import l10n, notice_card, notice_kinds, notifier, notify, settings  # noqa: E402
 from codex_auto_resume.domain.plug import NULL  # noqa: E402
-import guiscan  # noqa: E402
 from test_notice_card import EVENTS, FULL, THREAD, build, captured_xml  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -268,19 +267,23 @@ class CardTests(unittest.TestCase):
 
 class WindowTests(unittest.TestCase):
     def test_the_dashboard_draws_a_box_per_kind_in_its_notifications_card_and_saves_the_ids_ticked(self):
-        loop = guiscan.member_body("SettingsForm", "BuildPage") if "BuildPage" in guiscan.whole() else guiscan.whole()
-        self.assertIn('if (name == StayField)', loop)
-        self.assertIn('BuildStay(notifications, field, current);', loop)
-        build_stay = guiscan.member_body("SettingsForm", "BuildStay")
-        for needed in ('Items(field, "kinds")', 'Map(field, "keys")', 'Map(field, "labels")',
-                       'NewCheck(label, chosen.Contains(id), true)', 'jsonValues["notices_stay"] = StayJson;',
-                       'S("help.notices_stay"', 'S("field.notices_stay"'):
-            self.assertIn(needed, build_stay)
-        self.assertIn('json.Append(Json.Escape(pair.Key));', guiscan.member_body("SettingsForm", "StayJson"))
-        self.assertIn('internal const string StayField = "notices_stay";', guiscan.whole())
-        # The kinds are their own key: every drop-down still lists its `choices` (a rename of one once emptied them).
-        self.assertIn('Items(field, "choices")', guiscan.member_body("SettingsForm", "ChoiceCombo"))
-        self.assertNotIn('"kinds"', guiscan.member_body("SettingsForm", "ChoiceCombo"))
+        settings = ROOT / "src/rust/crates/car-window/src/settings"
+        general = (settings / "general.rs").read_text(encoding="utf-8")
+        self.assertIn('text(f, "group") == Some("notifications") || n == "notices_stay"', general)
+        rows = (settings / "rows.rs").read_text(encoding="utf-8")
+        self.assertIn("let title = field_name(&w, n)", rows)
+        stay = rows.split('if n == "notices_stay" {', 1)[1].split("} else if", 1)[0]
+        for needed in ('for id in list(f, "kinds")', 'object(f, "labels")', 'object(f, "keys")',
+                       'let selected = list(&m.values, n)', 'label(v, head, title, Role::Label, Token::Ink)',
+                       'check(v, b, STAY, name, selected.contains(&id), true, live)', 'v.tree.belongs(node, id)'):
+            self.assertIn(needed, stay)
+        self.assertRegex(rows, r'\| "notices_stay"\s+\) \{\s+help\(v, p, &format!\("help.\{n\}"\)')
+        self.assertIn('let mut options = list(f, "choices")', rows)
+        self.assertNotIn('list(f, "kinds")', rows.replace(stay, ""))
+        model = (settings / "model.rs").read_text(encoding="utf-8")
+        self.assertIn('let chosen = list(f, "kinds")', model)
+        self.assertIn('.filter(|id| was.contains(id) != (*id == kind))', model)
+        self.assertIn('self.set("notices_stay", Value::Array(chosen))', model)
         self.assertEqual(notice_kinds.FIELD, "notices_stay")
 
 

@@ -4,7 +4,7 @@ The maintainer (2026-10-30): the pictures the same every time, whatever monitor 
 unplugged, the laptop's 200 % panel drew every window still at 2000x1386 where the committed set is 1500x1041. Now the
 window draws its stills itself, offscreen, at scripts/build/make_screenshots.py PINNED_DPI - and on the 200 % laptop all 23 stills
 so drawn were the committed 150 % captures byte for byte. v0.6.24: no window has Windows' title bar any more (its caption
-is its own, src/gui/SoftChrome.cs), so a still is the client area alone with its corners cut, and the title bar once kept
+is its own), so a still is the client area alone with its corners cut, and the title bar once kept
 from a capture (build/window_frame.py, build/frame/) went. These hold the pieces that make that so:
 
 - the pin lives in the render mode only (a job's `scale`), and what it pins: the display scale, the text size, the
@@ -34,10 +34,13 @@ for _path in (str(ROOT / "src"), str(ROOT / "scripts" / "build"), str(ROOT / "te
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-import guiscan  # noqa: E402
 import make_screenshots as shots  # noqa: E402
 
-SHIM = ROOT / "scripts" / "build" / "motion" / "InstallerRender.cs"
+CRATES = ROOT / "src/rust/crates"
+UI = CRATES / "car-ui/src"
+RENDER = UI / "render_job/window.rs"
+SETUP = CRATES / "car-installer/src/render_job.rs"
+DRIVER = CRATES / "car-window/examples/dashboard_job/driver.rs"
 
 
 def manifest() -> dict:
@@ -52,57 +55,54 @@ class PinTests(unittest.TestCase):
         self.assertEqual(recorded.get("window_dpi", recorded.get("system_dpi")), shots.PINNED_DPI)
         self.assertIsNone(shots.stills_dpi_problem(recorded))
         self.assertIn("200", shots.stills_dpi_problem({"window_dpi": 200}) or "")
-        opening = re.search(r"internal const int OpeningHeight = (\d+);", guiscan.read("src/gui/SettingsApp.cs"))
+        opening = re.search(r"_ => \(1000\., (\d+)\.\)", DRIVER.read_text(encoding="utf-8"))
         self.assertEqual(int(opening.group(1)), shots.OPENING_HEIGHT, "a still's client height")
 
     def test_the_render_mode_alone_pins_and_only_when_the_job_names_a_scale(self):
-        adopt = guiscan.member_body("SettingsForm", "AdoptRenderScale")
-        self.assertIn('job.TryGetValue("scale"', adopt)
-        for pinned in ("RenderPinned = true", "AdoptDisplayScale(scale)", "ScaleDefaultFont()", "AdoptTextSize(1.0, 1.0)"):
-            self.assertIn(pinned, adopt)
-        # Without a scale: this machine's text size and scale, as before.
-        self.assertIn("TextScale.Read()", adopt)
-        self.assertIn("AdoptRenderScale(job)", guiscan.member_body("SettingsForm", "RenderFrames"))
-        # Set nowhere else in the window: a window a person opens is never pinned.
-        setters = [name for name in guiscan.manifest() if "RenderPinned = true" in guiscan.read(name)]
-        self.assertEqual(setters, ["src/gui/WindowRender.cs"])
-        self.assertIn("if (RenderPinned) return;", guiscan.member_body("SettingsForm", "KeepOnScreen"))
-        self.assertIn("RenderPinned ? opened", guiscan.member_body("SettingsForm", "OpenForRender"))
-        # Held by the list (v0.6.24-beta.2, test_pinned_header_held): a NativeWindow nothing refers to is collected.
-        self.assertIn("if (SettingsForm.RenderPinned) pinnedHeader = PinnedHeader.Attach(this);",
-                      guiscan.member_body("SoftList", "OnHandleCreated"))
-        # The setup program's stand-in: never pinned, its factor 1, but in a picture.
-        setup = (ROOT / "src" / "setup" / "window" / "SetupWindow.cs").read_text(encoding="utf-8")
-        self.assertIn("internal static float FontFactor = 1f;", setup)
-        self.assertIn("internal static bool RenderPinned;", setup)
-        self.assertNotIn("RenderPinned = true", setup)
+        render = RENDER.read_text(encoding="utf-8")
+        self.assertIn('let scale = job["scale"]', render)
+        self.assertIn('.filter(|scale| (0.5..=8.0).contains(scale))', render)
+        self.assertIn('.ok_or("the job pins no scale")?', render)
+        self.assertIn("scale: grown(scale, job)", render)
+        self.assertIn("scale: job.scale", render)
+        self.assertIn("text: TextSize::default()", render)
+        driver = DRIVER.read_text(encoding="utf-8")
+        self.assertIn("height: (height * look.scale).round_ties_even() as i32", driver)
+        self.assertIn("measure: measure(setter, room)", driver)
+        setup = SETUP.read_text(encoding="utf-8")
+        self.assertIn('self.scale = job["scale"]', setup)
+        self.assertIn('.ok_or("missing scale")?', setup)
+        self.assertIn("text: TextSize::default()", setup)
+        for source in (render, driver, setup):
+            self.assertNotRegex(source, r"system_dpi|GetDpiFor|monitor_from|desktop::")
+        app = (CRATES / "car-window/src/app.rs").read_text(encoding="utf-8")
+        self.assertIn("monitor.dpi.dips(at.h)", app)
+        self.assertNotIn('job["scale"]', app)
 
     def test_the_controls_steps_in_points_follow_the_font_factor(self):
-        role = guiscan.member_body("Soft", "RoleFont")
-        self.assertIn("* SettingsForm.FontFactor", role)
-        self.assertIn("AsideLeast * SettingsForm.FontFactor", guiscan.member_body("Soft", "AsidePoints"))
-        # 1 wherever the window is drawn at the scale Windows signed in at, and in the layout audits.
-        self.assertIn("displayScale / SystemScale", guiscan.member_body("SettingsForm", "FontFactor"))
-        self.assertNotIn("AdoptDisplayScale", guiscan.member_body("SettingsForm", "LayoutAuditAt"))
+        job = (UI / "render_job.rs").read_text(encoding="utf-8")
+        self.assertIn('asked["text"].as_f64().unwrap_or(1.0)', job)
+        self.assertIn("scale as f32 * crate::theme::TextSize::new(text).factor()", job)
+        page = (CRATES / "car-window/src/page.rs").read_text(encoding="utf-8")
+        self.assertIn("setter.set_scale(room.scale)", page)
+        self.assertIn("scale: room.scale", page)
 
     def test_the_setup_windows_still_is_framed_by_the_windows_own_code(self):
-        shim = SHIM.read_text(encoding="utf-8")
-        frame = guiscan.type_body("StillFrame", shim)
-        for member in ("Argb", "FramedStill", "Rounded"):
-            pattern = re.compile(r"(?m)^[ \t]*(?:(?:%s)[ \t]+)*[\w<>,\[\]\.\?]+[ \t]+%s[ \t]*\("
-                                 % ("|".join(guiscan.MODIFIERS), member))
-            found = pattern.search(frame)
-            self.assertIsNotNone(found, member)
-            self.assertEqual(guiscan._block(frame, found.start()).strip(),
-                             guiscan.member_body("SettingsForm", member).strip(),
-                             "%s in the shim is the window's own" % member)
+        render = RENDER.read_text(encoding="utf-8")
+        setup = SETUP.read_text(encoding="utf-8")
+        self.assertIn("crate::chrome::cut(picture, &look.theme, corner, dpi)", render)
+        self.assertIn("chrome::cut(&mut picture, &theme, corner, dpi)", setup)
+        for source in (render, setup):
+            self.assertIn('if still["corner"] == "squircle"', source)
+            self.assertIn('Corner::Round(number(&still["radius"]))', source)
+            self.assertIn('number(&still["dpi"])', source)
 
     def test_a_still_is_cut_round_as_the_capture_cuts_it(self):
-        rounded = guiscan.member_body("SettingsForm", "Rounded")
+        rounded = (UI / "chrome.rs").read_text(encoding="utf-8")
         script = (ROOT / "scripts" / "build" / "capture_window.ps1").read_text(encoding="utf-8")
-        for step in ("SmoothingMode.AntiAlias", "PixelOffsetMode.HighQuality", "AddArc(0, 0, d, d, 180, 90)",
-                     "AddArc(width - d, 0, d, d, 270, 90)", "AddArc(width - d, height - d, d, d, 0, 90)",
-                     "AddArc(0, height - d, d, d, 90, 90)", "CloseFigure()", "new TextureBrush(square)", "FillPath("):
+        for step in ("shape::Mask::new(w as usize, h as usize, r.into(), 0.)",
+                     "mask.coverage(x as isize, y as isize)", "for row in [y, h - y - 1]",
+                     "for col in [x, w - x - 1]", "(f64::from(*alpha) * amount).round() as u8"):
             self.assertIn(step, rounded)
         for step in ("AntiAlias", "HighQuality", "AddArc(0, 0, $d, $d, 180, 90)", "AddArc($cut.Width - $d, 0, $d, $d, 270, 90)",
                      "AddArc($cut.Width - $d, $cut.Height - $d, $d, $d, 0, 90)", "AddArc(0, $cut.Height - $d, $d, $d, 90, 90)",
@@ -123,23 +123,27 @@ class NoTitleBarTests(unittest.TestCase):
         self.assertEqual(shots.still_job(shots.PINNED_DPI), dict({"radius": 12, "dpi": shots.PINNED_DPI}, **corner))
 
     def test_the_render_mode_frames_no_title_bar(self):
-        framed = guiscan.member_body("SettingsForm", "FramedStill")
-        self.assertIn("internal static Bitmap FramedStill(Bitmap client, int radius, int dpi)",
-                      guiscan.read("src/gui/WindowRender.cs"))
-        self.assertNotIn("caption", framed)
-        self.assertIn("Rounded(square, radius)", framed)
-        frames = guiscan.member_body("SettingsForm", "RenderFrames")
-        self.assertIn('FramedStill(picture, StillNumber(renderStill, "radius"), StillNumber(renderStill, "dpi"))', frames)
-        self.assertNotIn("LoadCaption", guiscan.read("src/gui/WindowRender.cs"))
-        self.assertNotIn("LoadCaption", SHIM.read_text(encoding="utf-8"))
+        render = RENDER.read_text(encoding="utf-8")
+        still = render.split("let still = settings.still.map(", 1)[1].split("let bounds =", 1)[0]
+        self.assertIn("let mut picture = shown.clone()", still)
+        self.assertIn("window.cut(&mut picture, &open.look, corner, dpi)", still)
+        self.assertIn(".write_png(&file, &still, f64::from(dpi))", render)
+        self.assertNotRegex(still, r"(?i)caption|title_?bar")
+        for source in (render, SETUP.read_text(encoding="utf-8")):
+            self.assertNotIn("LoadCaption", source)
 
     def test_the_kept_title_bars_are_gone_and_nothing_reads_them(self):
         self.assertFalse((ROOT / "scripts" / "build" / "window_frame.py").exists())
         self.assertFalse((ROOT / "scripts" / "build" / "frame").exists())
         readers = []
-        for folder in ("build", "src/gui", "scripts", "src", "src/advanced"):
+        for folder in ("build", "scripts", "src", "src/advanced", "src/rust/crates"):
             for path in source_tree.sources(ROOT, folder):
-                if path.suffix in (".py", ".cs", ".ps1") and "window_frame" in path.read_text(encoding="utf-8", errors="replace"):
+                if path.suffix not in (".py", ".cs", ".ps1", ".rs"):
+                    continue
+                body = path.read_text(encoding="utf-8", errors="replace")
+                # Rust also has a window_frame colour field. Only asset and script references are readers.
+                if ("window_frame" in body if path.suffix != ".rs" else
+                        re.search(r'window_frame\.py|window-caption\.png|frame/frame\.json', body)):
                     readers.append(path.relative_to(ROOT).as_posix())
         self.assertEqual(readers, [])
 

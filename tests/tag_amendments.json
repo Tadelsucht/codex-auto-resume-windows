@@ -62,6 +62,114 @@
     "A": "additive only"
   },
   "amended": {
+    "tests/test_setup_words.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "dbf666ce2"
+      ],
+      "sha256": "28dec369907017004fceb1c79dbfa53f30e17cfca1b62eae3c1462768b76cdaf",
+      "keeps": "csharp1228: Keep all setup wording checks and use the unchanged native walker in rustscan to exclude the English override from the windows."
+    },
+    "tests/test_setup_handover.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "617719eb068031382c882ff52a039bbbfd3a5df00f53e2d280316dbcd1d5fff1",
+      "keeps": "csharp1228: Keep the bootstrap and picker runs and check paired native update and pick outcomes, reserved codes, log retention and close paths."
+    },
+    "tests/test_setup_capture.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2e54ae3cc"
+      ],
+      "sha256": "46ca677744f08adf168ce0439f84aaf5a874211765375813d8286f0b7a59be55",
+      "keeps": "csharp1228: Check that the setup picture job accepts only its file and draws offscreen with no activation or live window."
+    },
+    "tests/test_settings.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "2294363ca2afbcdc2048da78f4c4853857aa9b9abeddb46f63e7fdc5658c7fc1",
+      "keeps": "csharp1228: Keep the schema and persistence tests and compare all offered help keys with the native settings rows."
+    },
+    "tests/test_retry_now_note_review.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "6abf2345e95d0c331dcb70543ff52244dafbec466cfd1fc20d175dfbab7baec0",
+      "keeps": "csharp1228: Keep the selected action reply in the Pending label and the older usage reading in its separate explanation."
+    },
+    "tests/test_pinned_header_held.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "5758ad51bb530f8b780b27a201fdd158fcbced76f8efa235c1044d4cba949028",
+      "keeps": "csharp1228: Check that the native list owns the measured header at job scale and uses it for the first row on every layout."
+    },
+    "tests/test_motion_window_scenes.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "c6a0b2f5f"
+      ],
+      "sha256": "64469e5bbd2e4bc6eeed55e8bb6ef4e053a8bd3d7e568f6080d39019a4ece9a3",
+      "keeps": "csharp1228: Keep the scene jobs and follow the shared timeline, centering, busy state and checks scroll in the native driver."
+    },
+    "tests/test_motion_window.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "c6a0b2f5f"
+      ],
+      "sha256": "4b21648839342bd71f23b9bc58ba9468b54779a8d47bb9f20f4dcfec7e0aca8d",
+      "keeps": "csharp1228: Keep job preparation, compiler diagnostics and offscreen checks and guard the separate job entry, canned transport, glides and per-frame lights."
+    },
+    "tests/test_motion_readme_sweep.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "0f1646892d52629d99080eb0a41d19f1b53ade0b7cc2de56e8c887445deff2d2",
+      "keeps": "csharp1228: Compare both languages of the README plans with the native sweep, arrival, state transition and dialog veil."
+    },
+    "tests/test_motion_fades.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "14000297ab7873a1ac84b89a7f56a08b4d246f94f953c86b655b68506749dbd1",
+      "keeps": "csharp1228: Keep the plan and answer checks and follow the native dropdown, menu, timeline and one-time recorded retry paths."
+    },
+    "tests/test_motion_face_pinned.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2e54ae3cc"
+      ],
+      "sha256": "5820b24519b54e6b3b942f76a45dee9c1d1ba38c1449d5d0e0b8da2cc3b60a5f",
+      "keeps": "csharp1228: Trace both native picture jobs to the default text size, supplied scale and shared Segoe UI and script face selection."
+    },
+    "tests/test_installer_page_swap.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "a648dc7a7efe10acc91a3856cf6bcafc1f7c600e9c54857d15ca7267bac3edeb",
+      "keeps": "csharp1228: Retain whole page swaps and a stable room via the single native frame submission and car-installer/src/frames.rs page sequence."
+    },
     "tests/test_tray_reuses_window.py": {
       "class": "W-i",
       "decision": "csharp1228",
@@ -180,7 +288,7 @@
     },
     "tests/guiscan.py": {
       "class": "H",
-      "decision": "rustwindows",
+      "decision": "csharp1228",
       "commits": [
         "c2db2ba59",
         "d3ef8a263",
@@ -189,8 +297,8 @@
         "e44a74af2",
         "793a74402"
       ],
-      "sha256": "35ef9c038d7b34e52e19fa8ea05405d017537627c1aa469bf207feec048e0ee0",
-      "keeps": "Before v0.6.29 (D18): every reader of the window's sources is the tag's; SEPARATE names gui/host.sources' groups instead of the two retired C# launchers (host_group added); WINDOW_CS still reads every tracked gui/*.cs; rustwindows (v0.6.29): Use a shared Rust module walker for product checks. Read legacy lists only on demand.",
+      "sha256": "3a5292b961317ee939f34cd35e669b76e3e84f292b0a196a07e0f8cf3ae952cc",
+      "keeps": "Before v0.6.29 (D18): every reader of the window's sources is the tag's; SEPARATE names gui/host.sources' groups instead of the two retired C# launchers (host_group added); WINDOW_CS still reads every tracked gui/*.cs; rustwindows (v0.6.29): Use a shared Rust module walker for product checks. Read legacy lists only on demand. csharp1228: Keep the module walker available to older callers and move its implementation unchanged to rustscan.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/released.py": {
@@ -638,8 +746,8 @@
         "fa2358bdb", "2de97b537",
         "8b2d023a8"
       ],
-      "sha256": "fd550dba2a1890ce245f34c85451121012db9b0eccf4cede4ab9ed996d6b93df",
-      "keeps": "Before v0.6.29 (S6.2a): every start in the window's sources still carries CREATE_NO_WINDOW; the four core starts replace the McpLauncher.cs/Dashboard.cs python starts and the launcher's build line is Rust's SystemStarter.start_listed (seat spawnfix); make_gui places the Rust launcher and builds no C# one (D18; the main session's wording, Integration 16); the setup's Dashboard start goes through HandOver.OpenOnce, whose one start is HostApp.StartInFront with no Process.Start (under decision 'open-once', fa2358bdb; stricter); and, under decision 'nopowershell': the one-file Setup's source check held one start, cmd.exe's, and now holds two, each with no shell and no window set before it starts; and, under decision 'rustwindows', the shipped setup program is still a Windows program, now by its Rust source and by the reader that refuses a console build, and its build's one start still has CREATE_NO_WINDOW, now cargo's in rust_release.standard_build; Setup.cs's and make_gui.ps1's own checks are untouched; rustwindows (v0.6.29): Check all five native crate trees, every starter site, flags, the launcher subsystems, setup and Dashboard handoff. Keep the full Python and PowerShell checks. csharp1228: Check all launch sites including the borrowed Dashboard command and restrict fixture exceptions to the two isolated counters and the test composer.",
+      "sha256": "4253de826abf328f391f254a7d6208067fbf596f76a04d157a632aa66ed24493",
+      "keeps": "Before v0.6.29 (S6.2a): every start in the window's sources still carries CREATE_NO_WINDOW; the four core starts replace the McpLauncher.cs/Dashboard.cs python starts and the launcher's build line is Rust's SystemStarter.start_listed (seat spawnfix); make_gui places the Rust launcher and builds no C# one (D18; the main session's wording, Integration 16); the setup's Dashboard start goes through HandOver.OpenOnce, whose one start is HostApp.StartInFront with no Process.Start (under decision 'open-once', fa2358bdb; stricter); and, under decision 'nopowershell': the one-file Setup's source check held one start, cmd.exe's, and now holds two, each with no shell and no window set before it starts; and, under decision 'rustwindows', the shipped setup program is still a Windows program, now by its Rust source and by the reader that refuses a console build, and its build's one start still has CREATE_NO_WINDOW, now cargo's in rust_release.standard_build; Setup.cs's and make_gui.ps1's own checks are untouched; rustwindows (v0.6.29): Check all five native crate trees, every starter site, flags, the launcher subsystems, setup and Dashboard handoff. Keep the full Python and PowerShell checks. csharp1228: Check all launch sites including the borrowed Dashboard command and restrict fixture exceptions to the two isolated counters and the test composer. csharp1228: Follow every native module with the same walker in rustscan and keep every launch check.",
       "also": [
         "maintainerword"
       ],
@@ -737,7 +845,7 @@
     },
     "tests/test_reproducible.py": {
       "class": "W-d",
-      "decision": "D18",
+      "decision": "csharp1228",
       "commits": [
         "604c87c20",
         "0c4eab0b5",
@@ -747,8 +855,8 @@
         "ffa59f109",
         "8b2d023a8"
       ],
-      "sha256": "4c19ea2f3137583610e80115a4a2c27c2d443107029da6784418a9434dd2bd9f",
-      "keeps": "the window's version resource, stamp and two-builds checks are the tag's (and the host's added); the launcher is no longer make_gui.ps1's; and, under decision 'rustwindows', both editions' programs are still built twice and compared by the one list and by folder: both whole cargo workspaces, the second time into empty folders, every program and DLL and not only the four listed; the C# version-resource, host and normalize_pe tests are untouched",
+      "sha256": "a945db5e58015c0457cc748b2910ffcbe2fd60d7af74fcd991d72a969057ab3b",
+      "keeps": "the window's version resource, stamp and two-builds checks are the tag's (and the host's added); the launcher is no longer make_gui.ps1's; and, under decision 'rustwindows', both editions' programs are still built twice and compared by the one list and by folder: both whole cargo workspaces, the second time into empty folders, every program and DLL and not only the four listed; the C# version-resource, host and normalize_pe tests are untouched csharp1228: Keep PE normalization, compiler fixtures, version resources and both release builds and check the native host is among their outputs instead of compiling retired window sources.",
       "twin": "rust/crates/car-bin/build.rs writes car-bin's codex-auto-resume-mcp.exe a version resource from the manifest (the tag's fields and 'Codex Auto Resume MCP launcher'), read from the built exe by rust/crates/car-bin/tests/mcp_launcher_image.rs and through FileVersionInfo by tests/test_rust_launcher_twins.py; its stamp (a stale launcher refused) is seat gate2ci's",
       "moved": "Checks that the same executables are built, listed and compared twice, with their checkout-relative names in both passes. Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
@@ -790,12 +898,12 @@
     },
     "tests/test_structural_invariants.py": {
       "class": "W-d",
-      "decision": "S6.2a",
+      "decision": "csharp1228",
       "commits": [
         "01107f390"
       ],
-      "sha256": "80b695e2c94024deace344c9e1810ab27106579421d9ce123635c9ffdd2cb8a3",
-      "keeps": "every other row is the tag's; the window's strings cache is asserted to stamp no .py file",
+      "sha256": "186ae98759a7f71fbab5ff1f060193a2dcad6ef39c5513dc373e51f6fd460255",
+      "keeps": "every other row is the tag's; the window's strings cache is asserted to stamp no .py file csharp1228: Keep pinned paths and guard the native strings request against a cache tied to Python sources.",
       "twin": "none: the controlcli/mcpserver entry points called from C# are gone by S6.2a; the window's cache key is held by tests/test_window_core.py",
       "moved": "Scans the same core and advanced product source files for conversation injection."
     },
@@ -2632,12 +2740,13 @@
     },
     "tests/test_installer_window_answers.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "c921e100d05e782afe3354dc69ef29eb55f9a6ea540aa8780abdddd1493666a2",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "60677b180f3688e502f48be54adbcc41366111dc21d425e5a4b80dabb73ed91c",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep progress before worker dispatch, bounded FIFO delivery, ordered log filtering and the native 100 ms probe exercised in car-installer/src/live/answers.rs."
     },
     "tests/test_inventory_once.py": {
       "class": "W-i",
@@ -2660,12 +2769,13 @@
     },
     "tests/test_l10n.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "df9bf041f34f6eb61b842831f8cecab15670abc1efd41a88a6cd04b599cdf879",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "a4eb67afd36dce57c72fe1292f9e2662bd5bc7fa39d2b51238a9e25798d60c97",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check native English catalog fallback, tray literals and advanced page keys while preserving all language, panel and Python assertions.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_launcher_supervisor.py": {
@@ -2700,12 +2810,13 @@
     },
     "tests/test_motion_cadence.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "db622db65c44de1ec9c611fad4f5ddbae537d90d41ec2a17e1f718eb943e31ca",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "bcdf9e168f4379857607362c84919ab7c2a14385797295cf1eced395aa9f6f1b",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep exact 15 ms picture samples, native 16 ms animation scheduling, shared light and transition times and every plan budget.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_motion_card.py": {
@@ -2740,12 +2851,13 @@
     },
     "tests/test_motion_menu.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "46c89febe1c25ccf29da6d4257dabfd94a860dff5387e4dc63c8a5cabc699b1a",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
+      "sha256": "09dcd67a4a5ec062a2ccb9956b05ca28e72e8bf5ff8d611f16bc68dfeb2677a1",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window. csharp1228: Keep menu frames and storyboard assertions and follow selected row, popup state, hover and painting into the native menu.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_motion_plan.py": {
@@ -2780,12 +2892,13 @@
     },
     "tests/test_motion_time_flows.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "0e374f48c0c889e091c3a1b1444511033ea64c09b5abba79e04a1252f3118633",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "27394d096afba93169ac7ee58999c7bc21ee5869517ac382842c496b2951bf32",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep all plan clocks and countdowns and verify native frame time precedes the page and refreshes the status snapshot.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_motion_tray_story.py": {
@@ -2800,12 +2913,13 @@
     },
     "tests/test_motion_window_icon.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "b4c84f2d354dda0e253afaa8a4b9ed21b39a5162262cb48c3766d169d91e917b",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows, the picture executable still has the product icon beside it and the native Windows loader must return the same 24 px image, within two channel levels. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
+      "sha256": "0b05bfb322af949645c57fd151f280baf596eafd1b29abe75a651fc978e48f68",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows, the picture executable still has the product icon beside it and the native Windows loader must return the same 24 px image, within two channel levels. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window. csharp1228: Keep the installed 24 px icon pixel comparison and check the main icon and icon-free timeline in the native window and renderer.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout. Names the relocated render tool. The icon checks are unchanged."
     },
     "tests/test_not_resumed_notice.py": {
@@ -2828,12 +2942,13 @@
     },
     "tests/test_notice_stay.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "d3d4a5e3d756d179aa02f14743ca38da6ea23f9fd65bf433b6cbad8839128517",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "30cc246b2a5e78994ffc9c8d6d90bd095f4455268f3dad5bb2f1d8e3a09be28c",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep per-kind settings, toast and card tests and check native notification switches, labels, choice lists and selected ids."
     },
     "tests/test_notifier_show_lookup.py": {
       "class": "W-i",
@@ -2918,7 +3033,7 @@
     },
     "tests/test_pinned_stills.py": {
       "class": "W-i",
-      "decision": "picspeed",
+      "decision": "csharp1228",
       "also": [
         "maintainerword"
       ],
@@ -2926,8 +3041,8 @@
         "d0da80e95",
         "be8523c87"
       ],
-      "sha256": "9cd77ff8495a48f569b3e280027db47d6b0bc5b5bd0327012e323049d03ef9a7",
-      "keeps": "every test and assertion is the tag's; comments, docstrings and messages name the maintainer where they named the owner (maintainerword); the pinned-scale source check follows the stills' DPI refusal from make_motion.py into build/motion_pass.py, where seat picspeed moved the motion scheduling - make_motion, motion_pass and advanced_shots read no system DPI, motion_pass and advanced_shots refuse stills of another DPI Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
+      "sha256": "777d1a24cb4cada3ca4a4726b58ef7199eda6e66b3ee4686fec5fb42a02fb235",
+      "keeps": "every test and assertion is the tag's; comments, docstrings and messages name the maintainer where they named the owner (maintainerword); the pinned-scale source check follows the stills' DPI refusal from make_motion.py into build/motion_pass.py, where seat picspeed moved the motion scheduling - make_motion, motion_pass and advanced_shots read no system DPI, motion_pass and advanced_shots refuse stills of another DPI Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window. csharp1228: Keep generator and manifest checks and follow pinned scales, default text, shared corner coverage and client-only stills in the two native jobs.",
       "moved": "Checks the same source trees for readers of the removed title-bar frame tool. Keeps the test cases and their assertions on the same source inputs in the new layout. Checks the retired frame sources are absent from the current tool directory and still checks source references."
     },
     "tests/test_popup_card_still.py": {
@@ -2959,12 +3074,13 @@
     },
     "tests/test_popup_row_menu_parity.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "6ab96856e2ba37cf5c7615e436d596d0177bb4ab3aa51417f4d94f7ea335b9a5",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "094a761895e5b2825bf20a96db1470fbae0ad7cd1a35a54f4f670aa65dee8002",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Compare popup actions with native menu order, row permissions, dialog routing and explicit removal while keeping the Python behavior checks."
     },
     "tests/test_ports.py": {
       "class": "W-i",
@@ -3110,12 +3226,13 @@
     },
     "tests/test_screenshots.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "387b3d71dd1f9cbb8a4a99c9c7753a9f21a72c87e93a12d2a1649bcbe7454ee0",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
+      "sha256": "2aa00dc0e0e191634e09a3e6ba8f9cb9d9566aaccb61cca75091502c92e9ef63",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window. csharp1228: Keep the pictures, capture script, generator and envelope contracts and check native job isolation, queued reads, page readiness, pointer state and pinned clocks.",
       "moved": "Keeps the window source and bridge input checks in their original source scopes and stats the same published files around an audit render. Keeps the test cases and their assertions on the same source inputs in the new layout. Uses the current tools directory for the digest and scheduling fixtures. Their assertions are unchanged."
     },
     "tests/test_send_command_line.py": {
@@ -3156,12 +3273,13 @@
     },
     "tests/test_setup_watcher_wait.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "82710aa7d2577ca5ea88ec67fe45515f649f0a6377cc86c55c1f611609df4401",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "63a11e0e02fc300b15649b38a566b8523e27f009f39d3fc3f60fce370a6d48af",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep the watcher timing cases and verify the native one-shot timeout, start guard and checking state before dispatch."
     },
     "tests/test_social_motion.py": {
       "class": "W-i",
@@ -3193,12 +3311,13 @@
     },
     "tests/test_squircle_parity.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "c431f4fc93bea768119fe9c1f41ed2afb7c64848764b9230cb29b5eeae0d8667",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "9fe5850a2652b43bb4cc723d7b7d0ceb393aa5ba7bb508cb44b5be503de50d19",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Compare the same outlines and full profiles in ShapeDiff and check native theme selection, pill limits, outline conversion and scene clipping."
     },
     "tests/test_squircle_shape.py": {
       "class": "W-i",
@@ -4365,10 +4484,6 @@
         "sha256": "951d0d284df54bf52d181820cf6a48e6b3346db51c43ec20374f73830a55df67",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
-      "tests/test_installer_page_swap.py": {
-        "sha256": "369d234d3a643edc1fe4f179be03abbc159dcb03ab95bf8f36a450a47ff533f0",
-        "keeps": "paths"
-      },
       "tests/test_installer_prepare_step.py": {
         "sha256": "a4c0162f4f4aea21f381d5fabf2a918d4674c1adef5ffc1c67d5a9064d1dbbb0",
         "keeps": "paths; rustwindows (v0.6.29): Keep both script transcripts and step labels in every catalog against the native milestone table."
@@ -4437,14 +4552,6 @@
         "sha256": "566528255e15fcf996610186064e82c7b840d91c546c3f809c8e058300dc3976",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
-      "tests/test_motion_face_pinned.py": {
-        "sha256": "564f98b1629dacec9bf3fc5bc62078de74ea57f310970a717c5e31142a106547",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
-      "tests/test_motion_fades.py": {
-        "sha256": "6d848cec057649fc973341a9a444a7303725b96c5d950e6fc8a2a50e1597ccbe",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
       "tests/test_motion_fades_render.py": {
         "sha256": "d97e6de93152bf7f8fc08c656774ad57fdd311abca1722bd55b732cd304812cc",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements."
@@ -4465,24 +4572,12 @@
         "sha256": "05f775e646ec599d6f0d8c268c95336cb08a56d68c1f034766dd819fbc651b15",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, Cargo builds the installer picture job on Windows for the same frame and behaviour checks."
       },
-      "tests/test_motion_readme_sweep.py": {
-        "sha256": "6ec68134a6efc32f232629230efe982dd2e094fcd0e9b425ff8602a998f9d77d",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
       "tests/test_motion_render_clock.py": {
         "sha256": "68c76f1941ff19ecfc4c0715c81bf2b306a2bb4b20d2576104a7d5291b9c44d7",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements."
       },
       "tests/test_motion_veil_edge.py": {
         "sha256": "c001fcd07b63498dd97868fcf8c5b41ad93be76b4fdd73af71cc165422ed341c",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements."
-      },
-      "tests/test_motion_window.py": {
-        "sha256": "e22d2d12f0b22408aadb1666c700c4b9936472e9351e985abb8586610548073d",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements."
-      },
-      "tests/test_motion_window_scenes.py": {
-        "sha256": "ccd85f25ab56b089dc25ba1adf96a13631ae35aba823b826cb686460818c6658",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements."
       },
       "tests/test_motion_window_sweep.py": {
@@ -4516,10 +4611,6 @@
       "tests/test_picture_popup_face_pinned.py": {
         "sha256": "ca248ff9089b74c02b21e49ba8c90148a472f36f384cba3eb8a919d8a9070a7f",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window."
-      },
-      "tests/test_pinned_header_held.py": {
-        "sha256": "08e2a6f3a35c79011e1976b5ab4c4cb5600bc14229b9822a85749624ebe721d7",
-        "keeps": "paths"
       },
       "tests/test_pinned_render_size.py": {
         "sha256": "4c146b066ce4840f97a866511540d97b6444e99d3e0a7155f655fe686fc0c8cb",
@@ -4585,10 +4676,6 @@
         "sha256": "32498bccc4de91823f9ecf9fa627c71d6ee7a189e11ce55e2d7ed084d55b5d0f",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
-      "tests/test_retry_now_note_review.py": {
-        "sha256": "4ba3a0ad0e7669aaf8362c8646afcd41ad35f2d404f568249e93b391cb22cdd7",
-        "keeps": "paths"
-      },
       "tests/test_rtl_values_kept.py": {
         "sha256": "278b7dd275bf3402e158d6d801b105a990c00c393709943768714523e46bb536",
         "keeps": "Builds the same planted GUI and empty overlay in the new scanner layout and keeps both expected findings."
@@ -4597,29 +4684,13 @@
         "sha256": "bcab8ec16b2d967e62aa158380380ef8a78e8da163fa6f43aa174c198006fd0b",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
-      "tests/test_settings.py": {
-        "sha256": "af6840fdc5f1b6b44171615b55f4cacef7425e340dba0aedf0572a2e0d29071b",
-        "keeps": "paths"
-      },
       "tests/test_settings_size.py": {
         "sha256": "0972bbefb1ed047bece46471e33334e9f3183c71bc7184ffb25d36b5e6680dd5",
         "keeps": "Reads the same C# settings bound and compares it to the Python limit."
       },
-      "tests/test_setup_capture.py": {
-        "sha256": "367c184b4b20b54f7bfbcb8e46e7c91e19194947faf80ea1a34984d7b030f13d",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
-      "tests/test_setup_handover.py": {
-        "sha256": "31868f2a8aa2037c6480b0bd00d0227525946eda379cd448d38264314e916aee",
-        "keeps": "paths"
-      },
       "tests/test_setup_mirrored.py": {
         "sha256": "bc9ce1e1e1c2e5ba5f55e2f573d74a796e35314df208c2bc3b37aea5539623d0",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout.; rustwindows (v0.6.29): car-installer/tests/audit.rs measures both directions for every page and finish, with all RTL catalog names checked here"
-      },
-      "tests/test_setup_words.py": {
-        "sha256": "f96b9eddbca6e77df2bf638cca1cce42c55f99b528dbd398153d7a3985b29554",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout.; rustwindows (v0.6.29): Keep all script and language checks. Read the native repair outcome and check every standard window module for the private environment variable."
       },
       "tests/test_shipped_readme_links.py": {
         "sha256": "61342cd5735fb4865812890ce35650735ad7d339e206402a019a1b506624ab30",

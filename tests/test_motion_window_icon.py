@@ -27,9 +27,11 @@ import tempfile
 import unittest
 import zlib
 
-import guiscan
 
 ROOT = Path(__file__).resolve().parents[1]
+CRATES = ROOT / "src/rust/crates"
+WINDOW = CRATES / "car-window/src"
+UI = CRATES / "car-ui/src"
 if str(ROOT / "scripts" / "build") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts" / "build"))
 
@@ -134,26 +136,25 @@ class BuildTests(unittest.TestCase):
 
 class SourceTests(unittest.TestCase):
     def test_the_window_loads_its_icon_from_the_file_beside_it(self):
-        body = guiscan.type_body("SettingsForm", "src/gui/SettingsApp.cs")
-        self.assertIn('Path.Combine(root, "codex-auto-resume.ico")', body)
-        self.assertIn("Icon = new Icon(icon);", body)
+        app = (WINDOW / "app.rs").read_text(encoding="utf-8")
+        self.assertIn('ui::taskbar::Icon::installed(&root.join("codex-auto-resume.ico"))', app)
+        self.assertIn("taskbar.originals(icons)", app)
 
     def test_the_timeline_dialog_wears_no_icon_and_a_picture_of_it_draws_none(self):
-        # The maintainer, 2026-11-01: a window opened inside the app has no icon (tests/test_gui_dialog_icons.py). The window's
-        # own icon is still loaded above, for its title bar and the taskbar.
-        body = guiscan.member_body("SettingsForm", "BuildTimeline")
-        self.assertIn("Soft.DialogBar(dialog);", body)
-        self.assertNotIn("dialog.Icon", body)
-        render = guiscan.member_body("SettingsForm", "RenderDialog")
-        self.assertNotIn("form.Icon", render, "v0.6.24: no title bar is drawn round it, so no icon is read for one")
+        platform = CRATES / "car-platform/src/ui"
+        window = (platform / "window.rs").read_text(encoding="utf-8")
+        raw = (platform / "window/raw.rs").read_text(encoding="utf-8")
+        self.assertIn("_ => Class::Beside", window)
+        self.assertIn("(self != Class::Beside).then_some(", raw)
+        timeline = (WINDOW / "timeline.rs").read_text(encoding="utf-8")
+        self.assertIn("Dialog::build(", timeline)
+        self.assertNotRegex(timeline, r"Icon::|\.icon\b|DrawIcon")
 
     def test_a_rendered_dialog_draws_no_title_bar_and_no_icon(self):
-        """v0.6.24: no window has Windows' title bar; the dialog's own title card is in the picture of its client area.
-        IconImage still serves a picture of whatever carries the product's icon (the pixel test above)."""
-        body = guiscan.member_body("SettingsForm", "PaintDialog")
-        self.assertNotIn("IconImage(", body)
-        self.assertNotIn("DrawIcon(", body)
-
+        timeline = (WINDOW / "timeline.rs").read_text(encoding="utf-8")
+        paint = timeline.split("fn paint(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("d.tree.paint(&paint, rect)", paint)
+        self.assertNotRegex(paint, r"(?i)icon|caption|title_?bar")
 
 if __name__ == "__main__":
     unittest.main()

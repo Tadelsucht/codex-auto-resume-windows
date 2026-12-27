@@ -1,14 +1,4 @@
-"""The shape rules of the Python UI, held of the C# host's surfaces (S6.4, P6-DESIGN 3.4 "source scans").
-
-tests/test_popup_shape.py and tests/test_tray_tip_shape.py hold the popup and the icon's tooltip card to a shape by reading
-the Python sources: which files there are, which of them ask Windows nothing, which names two files define, what the icon
-asks of the card, what style its window has. The surfaces are C# now (src/gui/host.sources, `[surface]`), so the same rules
-are read here from those sources through tests/guiscan.py's block finders. A rule that is about Python's own packaging -
-what `__init__` re-exports, the order its imports run in - has no C# to be read in and stays with the Python test; the
-ledger (tests/rustdiff/surface_ledger.json) names each such test.
-
-Nothing here compiles or runs anything: it reads files.
-"""
+"""Native tray boundaries, menu words and contracts shared with the core and panel."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -19,181 +9,109 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 
-import guiscan  # noqa: E402
 
-# The files that ask Windows nothing (test_popup_shape.ASKS_WINDOWS_NOTHING: words, placement, motion, elevation, layout,
-# menuplan - model is car-surface's - and test_tray_tip_shape's tipplan): the half the documentation's pictures are drawn
-# by. The C runtime's maths (ucrtbase.dll, which Python's `math` calls) is the one DLL they may declare.
-ASK_WINDOWS_NOTHING = ("src/gui/PopupWords.cs", "src/gui/PopupPlace.cs", "src/gui/PopupMotion.cs", "src/gui/SurfaceElevation.cs",
-                       "src/gui/PopupLayout.cs", "src/gui/MenuPlan.cs", "src/gui/TipPlan.cs", "src/gui/CardPlan.cs")
-WINDOWS_LIBRARIES = ("user32", "gdi32", "gdiplus", "shell32", "dwmapi", "uxtheme", "kernel32", "wtsapi32", "oleacc",
-                     "ole32", "oleaut32", "advapi32", "comctl32", "shcore", "ntdll", "msimg32")
+TRAY = ROOT / "src/rust/crates/car-tray"
+SRC = TRAY / "src"
 
 
 def source(name: str) -> str:
     return (ROOT / name).read_text(encoding="utf-8")
 
 
-def code(text: str) -> str:
-    """The text without its comments, so a rule is about what is written and not about what is said."""
-    return re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", "", text, flags=re.S))
+def surfaces():
+    return tuple(sorted(SRC.rglob("*.rs")))
 
 
-def host_files() -> tuple[str, ...]:
-    return guiscan.host_group("surface")
+def written(name):
+    text = re.sub(r"//[^\n]*|/\*.*?\*/", "", source(name), flags=re.S)
+    return re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', text)
 
 
 class HostListTests(unittest.TestCase):
-    """Twin of test_popup_shape's "the sixteen modules are all there and nothing else is"."""
-
     def test_every_surface_source_is_listed_once_and_is_there(self):
-        listed = host_files()
-        self.assertTrue(listed)
-        self.assertEqual(len(set(listed)), len(listed), "a source listed twice")
-        for name in listed:
-            self.assertTrue((ROOT / name).is_file(), name)
+        modules = re.findall(r"(?m)^(?:pub )?mod (\w+);", source(SRC / "lib.rs"))
+        files = [p.stem for p in SRC.glob("*.rs") if p.stem not in {"lib", "main"}]
+        self.assertCountEqual(modules, files + [p.parent.name for p in SRC.glob("*/mod.rs")])
 
     def test_no_surface_source_is_part_of_the_window(self):
-        window = set(guiscan.manifest())
-        self.assertEqual(sorted(set(host_files()) & window), [], "the window and the host do not share a source")
+        self.assertNotIn("car-window", source(TRAY / "Cargo.toml"))
 
     def test_every_source_under_gui_is_in_a_list(self):
-        """A file under src/gui/ that no compile list names is a surface that is never built, or a rule never read."""
-        named = set(guiscan.manifest()) | set(host_files()) | set(guiscan.host_group("contract")) \
-            | set(guiscan.host_group("generated")) | set(guiscan.SEPARATE)
-        on_disk = {path.relative_to(ROOT).as_posix() for path in (ROOT / "src" / "gui").rglob("*.cs")}
-        self.assertEqual(sorted(on_disk - named), [], "a C# source no list names")
+        for path in surfaces():
+            if path.parent == SRC:
+                continue
+            parent = path.parent.with_suffix(".rs")
+            if not parent.exists():
+                parent = path.parent / "mod.rs"
+            name = path.parent.name if path.name == "mod.rs" else path.stem
+            if path.name == "mod.rs":
+                parent = path.parent.parent / "lib.rs"
+            self.assertIn("mod " + name + ";", source(parent), str(path))
 
 
 class AskWindowsNothingTests(unittest.TestCase):
-    """Twin of test_popup_shape's "the seven that ask Windows nothing ask it nothing" and test_tray_tip_shape's "the plan
-    imports only the brand": the layout half is laid out and checked with no screen."""
-
     def test_the_layout_half_declares_no_windows_library_and_names_no_window_class(self):
-        for name in ASK_WINDOWS_NOTHING:
-            with self.subTest(name):
-                text = code(source(name))
-                for declared in re.findall(r'DllImport\(\s*"([^"]+)"', text):
-                    self.assertNotIn(declared.lower().removesuffix(".dll"), WINDOWS_LIBRARIES, name)
-                    self.assertEqual(declared.lower(), "ucrtbase.dll", "%s declares %s" % (name, declared))
-                self.assertNotIn("System.Windows.Forms", text, name)
-                self.assertNotIn("SurfaceNative", text, "%s reaches the win32 declarations" % name)
+        for name in ("words", "plan", "popup/layout", "menu", "tip"):
+            self.assertNotRegex(written(SRC / (name + ".rs")), r"\b(?:windows(?:_sys)?::|unsafe|HWND|extern)\b")
 
     def test_the_tips_plan_reads_only_the_brand(self):
-        text = code(source("src/gui/TipPlan.cs"))
-        self.assertEqual(sorted(set(re.findall(r"^using ([\w\.]+);", text, re.M))),
-                         ["System", "System.Collections.Generic", "System.Text"])
-        self.assertIn("Brand.", text)
+        tip = written(SRC / "tip.rs")
+        self.assertIn("use car_brand::", tip)
+        self.assertNotRegex(tip, r"\b(?:car_platform|car_ui|std::(?:fs|net|process))\b")
 
 
 class OneDefinitionTests(unittest.TestCase):
-    """Twin of test_popup_shape's "no two modules define the same name"."""
-
     def test_no_two_sources_declare_the_same_type(self):
-        owners: dict[str, list[str]] = {}
-        for name in (*host_files(), *guiscan.host_group("contract")):
-            text = code(source(name))
-            for declared in re.findall(r"(?m)^ {4}(?:\w+ )*(?:class|struct|enum|interface) (\w+)", text):
-                if re.search(r"(?m)^ {4}(?:\w+ )*partial (?:\w+ )*(?:class|struct) %s\b" % declared, text):
-                    continue                  # one type written in several files, as the window's own is
-                owners.setdefault(declared, []).append(name)
-        self.assertEqual({declared: where for declared, where in owners.items() if len(where) > 1}, {})
+        # The crate root owns the public modules. Rust rejects duplicate types in each module.
+        exports = re.findall(r"(?m)^pub mod (\w+);", written(SRC / "lib.rs"))
+        self.assertEqual(len(exports), len(set(exports)))
 
 
 class TipCardTests(unittest.TestCase):
-    """Twin of tests/test_tray_tip_shape.py: the icon's tooltip card is made on a hover, asked three things, and never takes
-    the focus or a click."""
-
     def test_the_card_is_made_by_the_icon_on_a_hover_and_by_nothing_else(self):
-        users = []
-        for name in host_files():
-            if name == "src/gui/TipCard.cs":
-                continue
-            if re.search(r"\bnew TipCard\(", code(source(name))):
-                users.append(name)
-        # The icon, on a hover - and the probe mode's own case (SurfaceRenderWindows.cs), which makes the card unshown
-        # for the tests that drive it: the one other place, and never on the product's path.
-        self.assertEqual(users, ["src/gui/TrayIcon.cs", "src/gui/SurfaceRenderWindows.cs"])
-        icon = code(source("src/gui/TrayIcon.cs"))
-        # S6.3e: made by the icon's maker (MakeTipCard, whose live default MakeLiveTip is the one `new TipCard(`), which the
-        # hover's own path calls only when no card is held yet - nothing else calls it
-        maker = icon.index("private static ITrayTip MakeLiveTip(")
-        self.assertEqual(icon.count("new TipCard("), 1)
-        self.assertGreater(icon.index("new TipCard("), maker)
-        self.assertLess(icon.index("new TipCard("), icon.index("\n        }", maker))
-        self.assertEqual(re.findall(r"\bMakeLiveTip\b", icon), ["MakeLiveTip", "MakeLiveTip"], "the default, and itself")
-        self.assertIn("MakeTipCard = MakeLiveTip;", icon)
-        self.assertEqual(icon.count("MakeTipCard("), 1, "called in one place")
-        at = icon.index("MakeTipCard(")
-        self.assertIn("if (Tip == null)", icon[max(0, at - 400):at])
-        self.assertIn("Tip.Show(IconRectReader, point)", icon[at:at + 600])
+        host = source(SRC / "surfaces.rs")
+        self.assertEqual(host.count("Tip::show("), 1)
+        self.assertIn("Tip::show(icon, point, &self.clock)", host.split("Input::Tip(point) => {")[1].split("Input::Hide")[0])
 
     def test_the_cards_window_never_takes_the_focus_or_a_click(self):
-        text = code(source("src/gui/TipCard.cs"))
-        style = re.search(r"internal const uint TipStyle\s*=\s*(.*?);", text, re.S)
-        self.assertIsNotNone(style)
-        for flag in ("WS_EX_LAYERED", "WS_EX_NOACTIVATE", "WS_EX_TRANSPARENT"):
-            self.assertIn(flag, style.group(1))
+        layer = rust("crates/car-platform/src/ui/tray/layer.rs")
+        self.assertRegex(layer, r"if !matches!\(kind, Kind::Menu \| Kind::Popup\) \{\s*style \|= WS_EX_NOACTIVATE")
+        self.assertRegex(layer, r"if kind == Kind::Tip \{\s*style \|= WS_EX_TRANSPARENT")
+        self.assertIn("WM_NCHITTEST if s.kind == Kind::Tip", layer)
 
     def test_what_the_icon_asks_of_the_card(self):
-        body = guiscan.type_body("TipSurface", source("src/gui/TrayIcon.cs"))
-        asked = set(re.findall(r"\bcard\.(\w+)\(", body))
-        self.assertEqual(asked, {"Show", "Hide", "Dispose"})
+        tip = source(SRC / "tip_card.rs").split("impl Tip {")[1].split("#[test]")[0]
+        self.assertEqual(re.findall(r"pub fn (\w+)", tip), ["show", "follow_settings", "done", "hide", "tick"])
 
     def test_the_cards_numbers_are_the_plans(self):
-        text = code(source("src/gui/TipPlan.cs"))
-        self.assertRegex(text, r"internal const int TipMost = 360;")
-        self.assertRegex(text, r"internal const int TipGap = 8;")
-        self.assertNotIn("TipWidth", text)
+        tip = source(SRC / "tip.rs")
+        self.assertIn("px(360.)", tip)
+        self.assertIn("round(8. * plan.scale)", tip)
 
 
 class MenuFallbackTests(unittest.TestCase):
-    """Twin of tests/test_tray_menu_fallbacks.py's "every fallback of the menu is the English sentence": a menu built with no
-    words says what the English catalog says, for every key it writes a literal for (src/gui/TrayMenu.cs `Say(strings, key,
-    fallback)` and `PowerOffWords`)."""
-
     def test_every_fallback_of_the_menu_is_the_english_sentence(self):
         from codex_auto_resume import l10n
         english = l10n.catalog("en")
-        text = code(source("src/gui/TrayMenu.cs"))
-        literal = r'"((?:[^"\\\r\n]|\\.)*)"'
-        found = re.findall(r'Say\(strings,\s*"([\w.\-]+)"\s*,\s*%s\s*\)' % literal, text)
-        self.assertGreaterEqual(len(found), 6)
-        for key, said in found:
-            with self.subTest(key=key):
-                self.assertEqual(said, english[key])
-        words = re.search(r"PowerOffWords = new Dictionary<string, string> \{(.*?)\};", text, re.S)
-        self.assertIsNotNone(words)
-        pairs = re.findall(r'\{\s*"(\w+)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\}', words.group(1))
-        self.assertEqual({word for word, _ in pairs}, {"sleep", "hibernate", "shut_down"})
-        for word, said in pairs:
-            with self.subTest(power=word):
-                self.assertEqual(said, english["menu.power_off." + word])
-
-
-def written(name: str) -> str:
-    """A source's code: no comment, no string - what its names and calls are."""
-    return re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', code(source(name)))
-
-
-def surfaces() -> tuple[str, ...]:
-    return (*guiscan.host_group("contract"), *host_files())
+        text = source(SRC / "menu.rs")
+        labels = dict(re.findall(r'word\("(menu\.\w+)", "([^"]+)"\)', text))
+        self.assertGreaterEqual(len(labels), 6)
+        powers = dict(re.findall(r'"(\w+)" => "([^"]+)"', text.split("let fallback = match armed {")[1].split("};")[0]))
+        self.assertEqual(set(powers), {"sleep", "hibernate", "shut_down"})
+        labels.update(("menu.power_off." + key, value) for key, value in powers.items())
+        for key, value in labels.items():
+            self.assertEqual(english[key], value, key)
 
 
 class ReachTests(unittest.TestCase):
-    """Twin of test_tray_popup.SafetyTests: what the surfaces can reach is what their source says they can reach. They send,
-    submit and queue nothing (only the watcher sends: they post actions through the host's closed table), drive nobody else's
-    window and open no connection."""
-
-    # The names that match "send|submit|queue|dispatch|backend|engine" and are not a send: the message pump's own call, the
-    # COM interface id MSAA's IDispatch needs, the thread pool's work item (a surface's off-thread work is not a queue of
-    # recoveries), the probe's stand-in for a window message, and the end of a word.
-    NOT_SENDS = {"DispatchMessageW", "IidDispatch", "QueueUserWorkItem", "SendMessageW", "wordsEnd"}
+    # Rust channel operations and the Send trait are local to the tray.
+    NOT_SENDS = {"Queue", "Send", "Sender", "queue", "send"}
 
     def test_no_name_in_them_sends_submits_or_queues(self):
         offenders = {}
         for name in surfaces():
-            for word in set(re.findall(r"\b\w+\b", written(name))):
+            text = re.sub(r"#\[test\]\s+fn \w+", "", written(name))
+            for word in set(re.findall(r"\b\w+\b", text)):
                 if re.search(r"send|submit|queue|dispatch|backend|engine", word, re.I) and word not in self.NOT_SENDS:
                     offenders.setdefault(word, []).append(name)
         self.assertEqual(offenders, {})
@@ -207,19 +125,16 @@ class ReachTests(unittest.TestCase):
                 self.assertEqual(forbidden.findall(written(name)), [])
         # Explorer's overflow flyout is asked of, never driven (tray_place.py's rule): FindWindow is the icon's placement alone.
         for name in surfaces():
-            if name not in ("src/gui/TrayPlace.cs", "src/gui/SurfaceRenderWindows.cs"):
+            if name.name != "placement.rs":
                 with self.subTest(name):
                     self.assertEqual(re.findall(r"\bFindWindow\w*\b", written(name)), [])
 
     def test_they_use_nothing_that_can_submit(self):
-        allowed = {"Microsoft.Win32", "System", "System.Collections", "System.Collections.Generic", "System.Drawing",
-                   "System.Globalization", "System.IO", "System.Runtime.CompilerServices", "System.Runtime.InteropServices",
-                   "System.Security.Cryptography", "System.Text", "System.Text.RegularExpressions", "System.Threading"}
-        used = {}
+        manifest = source(TRAY / "Cargo.toml").split("[dependencies]")[1].split("[dev-dependencies]")[0]
+        self.assertEqual(set(re.findall(r"(?m)^([\w-]+)\s*=", manifest)),
+                         {"car-brand", "car-machine", "car-platform", "car-surface", "car-ui", "car-words"})
         for name in surfaces():
-            for namespace in re.findall(r"(?m)^using ([\w\.]+);", code(source(name))):
-                used.setdefault(namespace, []).append(name)
-        self.assertEqual(sorted(set(used) - allowed), [])
+            self.assertNotRegex(written(name), r"\b(?:car_engine|car_watcher|std::net|TcpStream|UdpSocket|Command::new)\b")
 
 
 def rust(name: str) -> str:

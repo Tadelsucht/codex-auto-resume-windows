@@ -402,3 +402,143 @@ fn slow_sign_in_has_no_assumed_pause_command() {
     );
     assert!(!rows.iter().any(|v| get(v, "id") == &Value::from(2)));
 }
+
+#[test]
+fn popup_controls_match_hit_boxes_tab_order_and_provider_actions() {
+    use car_platform::ui::access::{Checked, Request};
+    let (mut win, icon, clock, rx) = standing();
+    let s = win.display.surface.as_ref().unwrap();
+    let layout = &s.shown.as_ref().unwrap().layout;
+    let nodes = s.layer.nodes.borrow();
+    assert_eq!(nodes[0].said.role, Role::Dialog);
+    assert_eq!(nodes[0].said.name, "Example");
+    assert_eq!(nodes[0].at, pixels(layout.plan.card));
+    let row = nodes.iter().position(|n| n.said.role == Role::Row).unwrap();
+    assert_eq!(nodes[row].at, pixels(layout.rows[0].1));
+    assert_eq!(nodes[row + 1].said.role, Role::Switch);
+    assert_eq!(nodes[row + 1].said.checked, Some(Checked::On));
+    let controls: Vec<_> = nodes.iter().filter(|n| n.said.press.is_some()).collect();
+    assert_eq!(controls.len(), layout.keys.len());
+    let mut keys = vec![];
+    for (i, n) in controls.into_iter().enumerate() {
+        assert_eq!(s.tree.target(n.key).as_ref(), Some(&layout.keys[i]));
+        let r = pixels(layout.plan.targets[i].1);
+        assert_eq!(n.at, r);
+        assert_eq!(
+            layout.hit((r.x + r.w / 2, r.y + r.h / 2)).as_ref(),
+            Some(&layout.keys[i])
+        );
+        keys.push(n.key);
+    }
+    drop(nodes);
+    for key in &keys {
+        win.input(Input::Key(9), &icon, &clock);
+        win.tick(&clock, &icon).unwrap();
+        assert_eq!(
+            win.display.surface.as_ref().unwrap().layer.focus.get(),
+            Some(*key)
+        );
+    }
+    let layer = &win.display.surface.as_ref().unwrap().layer;
+    layer.requests.borrow_mut().push(Request {
+        key: keys[0],
+        act: Act::Toggle,
+    });
+    win.settle(&clock, &icon);
+    let action = asked(&rx);
+    assert!(
+        action.contains("SetInterruptionRecovery") && action.contains("false"),
+        "{action}"
+    );
+}
+
+#[test]
+fn popup_title_presses_are_local_and_a_hold_stops_frames() {
+    let (mut win, icon, clock, rx) = standing();
+    let plan = &win.painted().unwrap().layout.plan;
+    let r = rect(
+        plan.items
+            .iter()
+            .find(|i| text(i, "kind") == "title_press")
+            .unwrap(),
+        "rect",
+    );
+    let point = ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2);
+    assert_eq!(win.painted().unwrap().layout.hit(point), None);
+    for (index, point) in [(-1, -1)].into_iter().chain([point; 7]).enumerate() {
+        for down in [true, false] {
+            win.input(
+                Input::Button {
+                    point,
+                    right: false,
+                    down,
+                },
+                &icon,
+                &clock,
+            );
+        }
+        assert_eq!(win.aside.shown(clock.now().as_millis() as u64), index == 7);
+    }
+    assert!(rx.try_recv().is_err() && win.waiting.is_empty());
+    assert!(win.tick(&clock, &icon).unwrap().0.unwrap() > BREATH);
+    assert!(win.aside_on);
+    let moving = Clock::new(Motion::All);
+    assert!(win.tick(&moving, &icon).unwrap().0.unwrap() <= BREATH);
+    assert!(win.tick(&clock, &icon).unwrap().0.unwrap() > BREATH);
+    assert!(win.held);
+    win.input(Input::Key(27), &icon, &clock);
+    assert!(!win.visible() && win.display.surface.is_none());
+    assert_eq!(win.tick(&clock, &icon).unwrap(), (None, false));
+}
+
+#[test]
+fn popup_contrast_changes_remove_and_restore_the_outer_shadow() {
+    let (mut win, icon, clock, _rx) = standing();
+    for contrast in [false, true, false] {
+        stage::CONTRAST.set(contrast);
+        win.input(Input::Settings, &icon, &clock);
+        win.tick(&clock, &icon).unwrap();
+        let s = win.display.surface.as_mut().unwrap();
+        let p = s.shown.as_ref().unwrap();
+        let [l, t, r, b] = p.layout.plan.card;
+        let w = p.layout.plan.size[0];
+        let mut body = pixels(p.layout.plan.card);
+        body.x += p.origin.0;
+        body.y += p.origin.1;
+        assert_eq!(s.layer.body.get(), body);
+        let data = s.picture.as_mut().unwrap().0.bytes();
+        let mut shadow = false;
+        for (i, px) in data.as_chunks::<4>().0.iter().enumerate() {
+            let x = i as i32 % w;
+            let y = i as i32 / w;
+            if x < l - 1 || x > r || y < t - 1 || y > b {
+                shadow |= px[3] > 0;
+            }
+        }
+        assert_eq!(shadow, !contrast);
+    }
+}
+
+#[test]
+fn row_menu_retries_foreground_but_remembers_drawing_failure() {
+    let (mut win, icon, clock, rx) = standing();
+    win.display.focus = win.painted().unwrap().layout.keys.first().cloned();
+    stage::NATIVE.set(0);
+    stage::ERROR.set(Some("SetForegroundWindow"));
+    win.context(None, &icon, &clock);
+    assert_eq!(stage::NATIVE.get(), 1);
+    assert!(!win.menu_failed && win.display.menu.is_none());
+    win.context(None, &icon, &clock);
+    let menu = win.display.menu.as_ref().unwrap();
+    menu.window
+        .press_for_tests([Input::Key(40), Input::Key(13)]);
+    win.row_tick(&clock);
+    let action = asked(&rx);
+    assert!(action.contains("Postpone"), "{action}");
+    assert!(win.visible());
+    stage::ERROR.set(Some("drawing"));
+    win.context(None, &icon, &clock);
+    assert!(win.menu_failed && win.display.menu.is_none());
+    win.context(None, &icon, &clock);
+    assert_eq!(stage::NATIVE.get(), 3);
+}

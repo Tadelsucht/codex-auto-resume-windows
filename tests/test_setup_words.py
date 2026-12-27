@@ -31,7 +31,7 @@ _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import guiscan  # noqa: E402
+import rustscan  # noqa: E402
 from setup_native import CRATES, source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -324,7 +324,7 @@ class EnglishLookTests(ScratchSetup):
             self.assertIn("$env:CODEX_AUTO_RESUME_SETUP_ENGLISH = '1'", text, path.name)
             self.assertIn("$env:CODEX_AUTO_RESUME_SETUP_ENGLISH = $null", text, "and only for that call: " + path.name)
         for crate in ("car-window", "car-installer", "car-tray", "car-ui"):
-            paths = guiscan.modules(CRATES / crate / "src")
+            paths = rustscan.modules(CRATES / crate / "src")
             self.assertTrue(paths)
             for window in sorted(paths):
                 self.assertNotIn("CODEX_AUTO_RESUME_SETUP_ENGLISH", window.read_text(encoding="utf-8"), window.name)

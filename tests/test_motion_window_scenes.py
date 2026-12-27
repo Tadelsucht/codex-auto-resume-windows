@@ -17,43 +17,48 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+CRATES = ROOT / "src/rust/crates"
+WINDOW = CRATES / "car-window/src"
+UI = CRATES / "car-ui/src"
 for _path in (str(ROOT / "src"), str(ROOT / "scripts" / "build"), str(ROOT / "tests")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-import guiscan  # noqa: E402
 import motion_window  # noqa: E402
-
-TYPE = "SettingsForm"
-
 
 class SourceTests(unittest.TestCase):
     def test_the_dialog_is_built_by_the_method_the_click_builds_it_with(self):
-        self.assertIn("BuildTimeline(", guiscan.member_body(TYPE, "OpenTimeline"))
-        render = guiscan.member_body(TYPE, "RenderDialog")
-        self.assertIn("BuildTimeline(row, Items(result, \"events\"), Items(result, \"receipts\"))", render)
-        self.assertIn('RenderAnswer("timeline", IdArgument(row))', render, "from the reply the bridge gives for the row")
-        self.assertNotIn("ShowDialog", render)
-        self.assertNotIn("Process.Start", render)
+        timeline = (WINDOW / "timeline.rs").read_text(encoding="utf-8")
+        self.assertIn('result(a, "timeline", row)', timeline)
+        self.assertIn('arg["interruption_id"] = text(row, "interruption_id")?.into()', timeline)
+        self.assertEqual(timeline.count("Journal::read("), 2)
+        self.assertIn("match still(v, j)", timeline)
+        self.assertIn("j.build(&setter,", timeline)
+        self.assertIn(".build(setter, m, room, skin)?", timeline)
+        render = timeline.split("pub(crate) fn render(", 1)[1].split("\n}", 1)[0]
+        self.assertNotRegex(render, r"Ask::Dialog|Command::|CreateWindow")
 
     def test_a_dialog_is_centred_as_a_window_that_opens_it_centres_it(self):
-        place = guiscan.member_body(TYPE, "RenderDialogPlace")
-        self.assertIn("(owner.Width - size.Width) / 2", place)
-        self.assertIn("(owner.Height - size.Height) / 2", place)
-        self.assertIn("StartPosition = FormStartPosition.CenterParent", guiscan.member_body(TYPE, "BuildTimeline"))
+        timeline = (WINDOW / "timeline.rs").read_text(encoding="utf-8")
+        self.assertIn("(room.width - d.room.width) / 2", timeline)
+        self.assertIn("(room.height - d.room.height) / 2", timeline)
+        self.assertIn("place = Some(Pixels::new(x, y, d.room.width, d.room.height))", timeline)
 
     def test_an_action_in_flight_is_the_window_s_own_count(self):
-        body = guiscan.member_body(TYPE, "RenderBusy")
-        self.assertIn("SetBusy(on);", body)
-        self.assertIn("BusyLight", guiscan.member_body(TYPE, "Hero"), "the light rule the render takes the state to")
+        driver = (WINDOW.parent / "examples/dashboard_job/driver.rs").read_text(encoding="utf-8")
+        self.assertIn('let busy = f.map("busy").as_bool().unwrap_or(false)', driver)
+        self.assertIn("if self.busy != busy", driver)
+        put = driver.split("impl Form {", 1)[1].split("fn put(", 1)[1]
+        self.assertLess(put.index("self.data.busy.change(false, busy)"), put.index("Hero::read("))
+        self.assertIn("l.0.set(clock, &hero.headline, hero.light)", driver)
 
     def test_the_wheel_over_why_it_is_waiting_moves_its_soft_page_as_every_page_moves(self):
-        body = guiscan.member_body(TYPE, "RenderExplain")
-        self.assertIn("RenderOffset(", body)
-        self.assertIn("explainPage", body)
-        # v0.6.23: Pending is built in steps (PendingSteps).
-        self.assertIn("explainPage = gates;", guiscan.member_body(TYPE, "PendingSteps"))
-
+        pending = (WINDOW / "pending/render.rs").read_text(encoding="utf-8")
+        self.assertIn('let scroll = f.map("explain")', pending)
+        self.assertIn('v.nodes.id("pending.gates")', pending)
+        self.assertIn("g.scroll.borrow_mut().notched(", pending)
+        self.assertIn('scroll["notches"].as_u64()', pending)
+        self.assertIn('scroll["glide_ms"].as_u64().map(Duration::from_millis)', pending)
 
 @unittest.skipUnless(os.name == "nt" and motion_window.compiler_available(), "the window needs Windows and Cargo")
 class RenderTests(unittest.TestCase):

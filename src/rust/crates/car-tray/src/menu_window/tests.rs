@@ -192,3 +192,169 @@ fn ledger_menu_english_fallback() {
         }
     }
 }
+
+#[test]
+fn tray_keys_wrap_skip_rules_and_choose_only_the_highlighted_command() {
+    let rows = decode(
+        r#"[{"text":"Status","enabled":false,"id":0},null,{"text":"Open","enabled":true,"id":1},{"text":"Stop","enabled":true,"id":3}]"#,
+    );
+    let clock = Clock::new(Motion::Nothing);
+    let plan = menu::layout(list(&rows), 1., "en", &Font, None);
+    let mut m = menu::control(list(&rows), "Title", &Font, 1.);
+    m.show(&clock, false);
+    assert!(!matches!(
+        route(&mut m, &plan, &clock, Input::Key(13)),
+        Reply::Run(_)
+    ));
+    for (key, index) in [(0x28, 2), (0x26, 3), (0x28, 2), (0x23, 3), (0x24, 2)] {
+        route(&mut m, &plan, &clock, Input::Key(key));
+        assert_eq!(m.current(), Some(index), "{key}");
+    }
+    assert_eq!(
+        route(&mut m, &plan, &clock, Input::Key(13)),
+        Reply::Run(Action::Command(1))
+    );
+    assert_eq!(route(&mut m, &plan, &clock, Input::Key(13)), Reply::Pass);
+    assert_eq!(
+        menu::action(1, false, &Value::Null),
+        Some(Wire::Dashboard {
+            page: Value::Null,
+            row: Value::Null
+        })
+    );
+    assert_eq!(menu::action(3, false, &Value::Null), Some(Wire::Stop));
+}
+
+// Use the same menu, layout and accessibility requests as the layered window.
+// Stage records the presentation without creating a desktop window.
+#[test]
+fn layered_menu_presents_each_theme_and_runs_one_accessible_choice() {
+    use car_platform::ui::access::Request;
+    for (scale, theme, contrast) in [
+        (1., "light", false),
+        (1.5, "dark", false),
+        (2., "light", true),
+    ] {
+        let mut icon = crate::stage::icon();
+        crate::stage::CONTRAST.set(contrast);
+        set(&mut icon.content.settings, "theme", theme);
+        let clock = Clock::new(Motion::Nothing);
+        let items = vec![decode(r#"{"text":"Open","enabled":true,"id":1}"#)];
+        let mut menu =
+            MenuWindow::open(items.clone(), &icon.content, (900, 670), false, &clock).unwrap();
+        menu.pages[0] = menu
+            .shared
+            .make(
+                items,
+                [900, 670, 900, 670],
+                Some(scale),
+                false,
+                false,
+                &clock,
+            )
+            .unwrap();
+        let page = &menu.pages[0];
+        assert_eq!(page.plan.scale, scale);
+        assert!(page.picture.is_some());
+        assert_eq!(page.layer.frames.borrow().last().unwrap().1, 255);
+        let key = {
+            let nodes = page.layer.nodes.borrow();
+            assert_eq!(nodes[0].said.role, Role::Menu);
+            assert_eq!(nodes[1].said.role, Role::MenuItem);
+            assert_eq!(nodes[1].said.name, "Open");
+            assert!(nodes[1].said.press.is_some());
+            nodes[1].key
+        };
+        page.layer.requests.borrow_mut().push(Request {
+            key,
+            act: Act::Press,
+        });
+        menu.tick(&clock).unwrap();
+        assert_eq!(menu.take(), Some(Outcome::Chosen(1)));
+        assert!(!menu.visible() && menu.done());
+        crate::stage::CONTRAST.set(false);
+    }
+}
+
+#[test]
+fn row_submenus_keep_depth_first_commands_and_keyboard_direction() {
+    let raw = decode(
+        r#"[{"text":"No","enabled":false,"action":["no"]},null,{"text":"More","enabled":true,"items":[{"text":"First","enabled":true,"action":["first"]},{"text":"Last","enabled":true,"checked":true,"action":["last"]}]},{"text":"End","enabled":true,"action":["end"]}]"#,
+    );
+    let mut actions = vec![];
+    let rows = menu::numbered(list(&raw), &mut actions);
+    assert_eq!(
+        Value::Array(actions),
+        decode(r#"[null,["first"],["last"],["end"]]"#)
+    );
+    let plain = native(&rows);
+    assert!(!plain[0].enabled && plain[1].rule && plain[2].children[1].checked);
+    assert_eq!(plain[2].children[0].command, 2);
+    assert_eq!(plain[2].children[1].command, 3);
+    assert_eq!(plain[3].command, 4);
+    let clock = Clock::new(Motion::Nothing);
+    for (locale, forward, back) in [("en", 39, 37), ("ar", 37, 39)] {
+        let mut icon = crate::stage::icon();
+        icon.content.locale = locale.into();
+        let mut m =
+            MenuWindow::open(rows.clone(), &icon.content, (800, 600), true, &clock).unwrap();
+        for key in [40, back] {
+            m.input(&clock, 0, Input::Key(key)).unwrap();
+        }
+        assert_eq!(m.pages.len(), 1);
+        assert_eq!(m.pages[0].menu.current(), Some(2));
+        for close in [back, 27] {
+            m.input(&clock, 0, Input::Key(forward)).unwrap();
+            assert_eq!(m.pages.len(), 2);
+            assert_eq!(m.pages[1].menu.current(), Some(0));
+            for (key, index) in [(35, 1), (36, 0)] {
+                m.input(&clock, 0, Input::Key(key)).unwrap();
+                assert_eq!(m.pages[1].menu.current(), Some(index));
+            }
+            m.input(&clock, 0, Input::Key(close)).unwrap();
+            assert_eq!(m.pages.len(), 1);
+            assert!(m.visible());
+        }
+        m.input(&clock, 0, Input::Key(13)).unwrap();
+        assert_eq!(m.pages.len(), 2);
+        m.input(&clock, 0, Input::Letter('l')).unwrap();
+        assert_eq!(m.take(), Some(Outcome::Chosen(3)));
+        assert_eq!(m.pages.len(), 1);
+    }
+}
+
+#[test]
+fn popup_letter_and_power_labels_reach_the_same_commands_in_every_locale() {
+    for &locale in car_words::l10n::LOCALES {
+        let words = crate::stage::catalog(locale);
+        for armed in ["sleep", "hibernate", "shut_down"] {
+            let mut snapshot = decode(r#"{"enabled":true,"waiting":2}"#);
+            set(&mut snapshot, "power_armed", armed);
+            let rows = menu::items(&snapshot, &words, 0., true, true);
+            let fallback = native(&rows);
+            let index = fallback.iter().position(|e| e.command == 6).unwrap();
+            let label = text(&words, "menu.open_popup");
+            assert!(!label.is_empty());
+            assert_eq!(fallback[index].title, label);
+            assert_eq!(text(&rows[index], "text"), label);
+            let power = text(&words, &format!("menu.power_off.{armed}"));
+            assert!(!power.is_empty());
+            assert_eq!(
+                fallback.iter().find(|e| e.command == 5).unwrap().title,
+                power
+            );
+            let clock = Clock::new(Motion::Nothing);
+            let mut m = menu::control(&rows, "Title", &Font, 1.);
+            m.show(&clock, false);
+            let letter = label.trim_start().chars().next().unwrap();
+            assert!(
+                (0..rows.len()).any(|_| match m.mnemonic(&clock, letter) {
+                    Reply::Run(Action::Command(6)) => true,
+                    Reply::Changed => m.current() == Some(index),
+                    _ => false,
+                }),
+                "{locale}"
+            );
+        }
+    }
+}

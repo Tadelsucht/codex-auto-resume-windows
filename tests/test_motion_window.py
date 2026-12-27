@@ -1,11 +1,7 @@
-"""The Dashboard's render mode (src/gui/WindowRender.cs) and its driver (scripts/build/motion_window.py).
+"""Dashboard job isolation, frame preparation and offscreen rendering.
 
-The window draws the README's motion picture itself, offscreen: built as the layout audit builds it, a child of
-Windows' parking window that is never on the screen, answered from canned replies, put in each frame's state and
-drawn into a bitmap. These hold the mode to never being a person's window (it takes a job only beside a capture's
-event), to never asking anything of an installation or starting anything (its bridge answers from the job and refuses
-the rest; it never reopens itself), and - in one small render of the real window - to drawing what each state asks:
-a hover only on the control hovered, a drop list where the drop-down opens, a scroll the wheel's own distance.
+The separate dashboard_job example uses the native window tree with canned answers.
+Its driver refuses a missing job or any command line argument.
 """
 from __future__ import annotations
 
@@ -18,70 +14,69 @@ import unittest
 import unittest.mock
 
 ROOT = Path(__file__).resolve().parents[1]
+CRATES = ROOT / "src/rust/crates"
+WINDOW = CRATES / "car-window/src"
+UI = CRATES / "car-ui/src"
 for _path in (str(ROOT / "src"), str(ROOT / "scripts" / "build"), str(ROOT / "tests")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-import guiscan  # noqa: E402
 import motion_plan  # noqa: E402
 import motion_window  # noqa: E402
 
 
 class SourceTests(unittest.TestCase):
     def test_the_render_mode_is_compiled_with_the_window(self):
-        self.assertIn("src/gui/WindowRender.cs", guiscan.group("settings"))
+        build = (ROOT / "scripts/build/motion_window.py").read_text(encoding="utf-8")
+        self.assertIn('picture_jobs.build("car-window", "dashboard_job")', build)
+        main = (WINDOW.parent / "examples/dashboard_job/main.rs").read_text(encoding="utf-8")
+        self.assertIn('include!("driver.rs")', main)
+        self.assertIn('run(|_, _, _| Box::new(NoPlug))', main)
 
     def test_a_job_is_taken_only_beside_a_capture_s_event(self):
-        render = guiscan.read("src/gui/WindowRender.cs")
-        job = render[render.index("internal static string RenderJob"):render.index("// The replies the window")]
-        self.assertLess(job.index("if (Soft.StillReady == null) return null;"), job.index("CODEX_AR_RENDER_PLAN"))
-        main = guiscan.member_body("Program", "Main")
-        self.assertIn("if (renderJob != null) return SettingsForm.RenderFrames(renderJob);", main)
-        self.assertLess(main.index("SettingsForm.RenderJob"), main.index("bridge.Available"),
-                        "the render mode runs before anything looks for an installation")
+        driver = (WINDOW.parent / "examples/dashboard_job/driver.rs").read_text(encoding="utf-8")
+        entry = driver.split("fn run(", 1)[1].split("window::run(", 1)[0]
+        self.assertRegex(entry, r"if std::env::args_os\(\).len\(\) != 1 \{\s*return 2;")
+        self.assertRegex(entry, r"var_os\(render_job::JOB\).filter\(\|v\| !v.is_empty\(\)\) else \{\s*return 2;")
+        self.assertNotIn("render_job", (WINDOW / "main.rs").read_text(encoding="utf-8"))
 
     def test_the_bridge_answers_from_the_job_and_starts_no_process(self):
-        bridge = guiscan.type_body("PersistentBridge")
-        self.assertIn("internal static Func<string, string, Dictionary<string, object>> Answers;", bridge)
-        for name in ("CallCounted", "CallOnce"):
-            body = bridge[bridge.index(" " + name + "(string command"):]
-            body = body[:body.index("\n        }\n")]
-            with self.subTest(name):
-                self.assertIn("if (Answers != null) return Answers(command, argument);", body)
-                self.assertLess(body.index("Answers != null"), body.index("once.Call(") if "once.Call(" in body
-                                else body.index("Ask("))
-        render = guiscan.read("src/gui/WindowRender.cs")
-        self.assertNotIn("Process.Start", render)
-        self.assertNotIn("ProcessStartInfo", render)
-        answer = render[render.index("RenderAnswer(string command"):render.index("private static string Compact")]
-        self.assertIn('refused["ok"] = false;', answer)
+        job = WINDOW.parent / "examples/dashboard_job"
+        driver = (job / "driver.rs").read_text(encoding="utf-8")
+        pipe = (job / "canned.rs").read_text(encoding="utf-8").split("#[test]", 1)[0]
+        answers = (UI / "render_job.rs").read_text(encoding="utf-8")
+        self.assertIn("let pipe = Canned::new()?", driver)
+        self.assertIn("Client::start(Pipe {", pipe)
+        self.assertIn("a.ask(&call.command, argument.as_ref())", pipe)
+        self.assertEqual(pipe.count("self.reply.lock().unwrap().take()"), 2)
+        self.assertIn('json!({"ok": false, "error": "not answered in the render"})', answers)
+        for source in (driver, pipe, answers):
+            self.assertNotRegex(source, r"Command::|\.spawn\(|CreateProcess|ShellExecute")
 
     def test_the_drop_list_is_drawn_fading_in_and_rising_as_show_animates_it(self):
-        """The open list fades in and rises into place over the transition (SoftDropList.Show, Tick): a frame
-        `appear_ms` into it is drawn at the list's own alpha and rise, by the list's own arithmetic."""
-        combo = guiscan.read("src/gui/SoftCombo.cs")
-        paint = combo[combo.index("internal Bitmap PaintAt(int hovered, Rectangle area, double appearing)"):]
-        paint = paint[:paint.index("Render();")]
-        tick = combo[combo.index("private void Tick()"):]
-        tick = tick[:tick.index("Push();")]
-        for line in ("alpha = t >= 1.0 ? 255 : (int)Math.Round(255 * eased);",
-                     "rise = t >= 1.0 ? 0 : (int)Math.Round(Soft.Px(Brand.SpaceXs) * (1.0 - eased));"):
-            self.assertIn(line, tick, "Tick's own arithmetic moved")
-            self.assertIn(line, paint, "the render draws the list another way than Tick moves it")
-        render = guiscan.read("src/gui/WindowRender.cs")
-        self.assertIn('listed.TryGetValue("appear_ms", out appearing)', render)
-        self.assertIn("list.PaintAt(hovered, area, appear)", render)
-        # v0.6.26: laid at the list's own alpha by LayFaded, which the menu and a closing list share.
-        self.assertIn("LayFaded(picture, image, new Point(left, top), list.Alpha);", render)
-        self.assertIn("matrix.Matrix33 = alpha / 255f;", guiscan.member_body("SettingsForm", "LayFaded"))
-        self.assertIn("int rise = list.CardOnScreen.Y - card.Y;", render)
+        combo = (UI / "combo.rs").read_text(encoding="utf-8")
+        opening, live = combo.split("pub fn opening(", 1)[1].split("pub fn frame(", 1)
+        for source in (opening, live.split("\n    }", 1)[0]):
+            self.assertIn("(255. * a).round_ties_even() as u8", source)
+            self.assertIn("GAP * ", source)
+            self.assertIn("1. - a", source)
+        self.assertIn("alpha.go(&clock, 1., TRANSITION)", opening)
+        self.assertIn("self.alpha.go(clock, 1., TRANSITION)", combo)
+        render = (WINDOW / "settings/render.rs").read_text(encoding="utf-8")
+        self.assertIn('time("appear_ms").unwrap_or(car_ui::clock::TRANSITION)', render)
+        self.assertIn("car_ui::combo::Combo::opening(v.room.scale, ms)", render)
+        self.assertIn("self.rows.layer.pin(opening(self.appearing))", render)
 
     def test_a_rendered_window_never_reopens_itself(self):
-        self.assertIn("rendering", guiscan.member_body("SettingsForm", "Reopen").split("\n", 3)[2])
+        job = WINDOW.parent / "examples/dashboard_job"
+        for file in ("main.rs", "driver.rs", "canned.rs"):
+            body = (job / file).read_text(encoding="utf-8").split("#[test]", 1)[0]
+            self.assertNotRegex(body, r"app::run\s*\(|\breopen\s*\(|Command::|ShellExecute|CreateWindow")
 
     def test_the_light_s_moment_can_be_set_per_frame(self):
-        self.assertRegex(guiscan.read("src/gui/SoftTheme.cs"), r"internal static double StillLightMs = ReadStillLight\(\);")
-
+        render = (UI / "render_job/window.rs").read_text(encoding="utf-8")
+        self.assertLess(render.index('clock.set_light(frame.moment("light").unwrap_or_default())'),
+                        render.index("window.put(stage,"))
 
 class JobTests(unittest.TestCase):
     def plan(self):

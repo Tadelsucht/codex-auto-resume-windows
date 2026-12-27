@@ -254,3 +254,79 @@ fn presence_changes_after_a_partial_frame() {
     assert!(slot.present(&clock, 500.).is_err());
     assert!(!slot.seen);
 }
+
+// The cut must change only pixels fully covered by the card, even partway through a fade.
+#[test]
+fn every_card_look_preserves_the_shadow_outside_the_opaque_body() {
+    let clock = Clock::new(Motion::All);
+    for theme in ["light", "dark"] {
+        for (design, contrast) in [
+            ("soft", false),
+            ("classic", false),
+            ("plain", false),
+            ("plain", true),
+        ] {
+            let mut icon = stage::icon();
+            set(&mut icon.content.settings, "theme", theme);
+            set(&mut icon.content.settings, "design", design);
+            stage::CONTRAST.set(contrast);
+            let mut card = Card::new(&notice(), Screen::read(&icon).unwrap(), &icon, 0.).unwrap();
+            card.redraw(&clock).unwrap();
+            let layers = &mut card.picture.as_mut().unwrap().layers;
+            let (w, h) = layers.body.size();
+            let pad = layers.pad;
+            let shadows = model::float_shadows(Some(theme), Some(design)).unwrap();
+            let shadowless = contrast || shadows.is_empty();
+            assert_eq!(pad == 0, shadowless, "{theme} {design} {contrast}");
+            for alpha in [1., 0.35] {
+                let frame = model::Frame {
+                    alpha,
+                    ..model::SETTLED
+                };
+                layers
+                    .compose(&card.canvas, &clock, &card.plan, frame)
+                    .unwrap();
+                let mut expected = layers.uncut_for_test();
+                let (mut body, mut cut) = layers.split(1.).unwrap();
+                assert_eq!(cut.size(), (w + 2 * pad, h + 2 * pad));
+                let stride = cut.size().0;
+                let mut count = 0;
+                let joined = layers.joined.bytes();
+                for (i, p) in body.bytes().as_chunks::<4>().0.iter().enumerate() {
+                    if p[3] == 255 {
+                        let x = i as i32 % w + pad;
+                        let y = i as i32 / w + pad;
+                        let at = ((y * stride + x) * 4) as usize;
+                        expected[at..at + 4].fill(0);
+                        assert_eq!(&joined[at..at + 4], p);
+                        count += 1;
+                    }
+                }
+                assert!(count * 10 > w * h * 9, "{theme} {design}");
+                assert_eq!(expected.iter().any(|b| *b != 0), !shadowless);
+                assert!(cut.bytes() == expected, "{theme} {design} {alpha}");
+            }
+            stage::CONTRAST.set(false);
+        }
+    }
+}
+
+#[test]
+fn notification_text_fits_half_the_work_area_above_the_dpi_floor() {
+    let fit = |w: i32, h: i32, dpi, text| {
+        super::Screen {
+            work: [-w, 0, 0, h],
+            whole: [-w, 0, 0, h],
+            anchor: None,
+            dpi,
+        }
+        .scale(text)
+    };
+    assert_eq!(fit(3840, 2100, 96., 2.25), 2.25);
+    assert_eq!(fit(3840, 2100, 96., 1.), 1.);
+    assert_eq!(fit(1280, 720, 96., 2.25), 1.5);
+    assert_eq!(fit(1280, 720, 192., 2.25), 2.);
+    assert_eq!(fit(0, 0, 96., 2.25), 1.);
+    let w = car_surface::notice_card::card_width() as i32;
+    assert_eq!(fit(3 * w, 2100, 96., 2.25), 1.5);
+}

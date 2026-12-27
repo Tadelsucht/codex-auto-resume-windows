@@ -6,32 +6,11 @@ from pathlib import Path
 import re
 import subprocess
 
+from rustscan import modules  # noqa: F401 - legacy callers
+
 ROOT = Path(__file__).resolve().parents[1]
 GUI = ROOT / "src" / "gui"
 MANIFEST = GUI / "window.sources"
-
-
-def modules(folder: Path) -> set[Path]:
-    """Follow ordinary and explicitly named Rust modules, including test-only sources."""
-    pending = [(p, p.parent) for p in (folder / "lib.rs", folder / "main.rs", *(folder / "bin").glob("*.rs"))
-               if p.is_file()]
-    seen = set()
-    declaration = re.compile(r'(?m)^(?:[ \t]*#\[path\s*=\s*"([^"]+)"\]\s*)?'
-                             r'[ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;')
-    while pending:
-        path, base = pending.pop()
-        if path in seen:
-            continue
-        seen.add(path)
-        for named, name in declaration.findall(path.read_text(encoding="utf-8")):
-            if named:
-                child = (path.parent / named).resolve()
-                pending.append((child, child.parent))
-            else:
-                folder = base / name
-                flat = folder.with_suffix(".rs")
-                pending.append((flat if flat.is_file() else folder / "mod.rs", folder))
-    return seen
 
 
 class ScanError(RuntimeError):

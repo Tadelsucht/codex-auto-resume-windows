@@ -350,3 +350,43 @@ fn slow_and_failed_frame_builds_stop_retrying_and_report_once() {
         assert!(icon.motion.needs_build(Instant::now(), Some("different")));
     }
 }
+
+#[test]
+fn both_moving_states_follow_the_flyout_and_failure_tips_follow_the_snapshot() {
+    let mut icon = crate::stage::icon();
+    icon.motion.frames = Some(IconFrames::new(16, ICON_MOTION.at("tray_fine").i(), day()).unwrap());
+    for (running, state) in [(0, "watching"), (1, "recovering")] {
+        icon.content.snapshot =
+            crate::wire::object([("enabled", true.into()), ("running", running.into())]);
+        for hidden in [false, true, false] {
+            icon.placement.hidden = hidden;
+            icon.refresh(false);
+            assert_eq!(icon.motion.state, state);
+            assert_eq!(icon.motion.moving, !hidden);
+            assert_eq!(icon.motion.pace.is_some(), !hidden);
+        }
+    }
+    for (failed, line) in [(true, "A recovery failed"), (false, "Nothing waiting")] {
+        icon.content.snapshot = crate::wire::object([
+            ("enabled", true.into()),
+            ("failures", 1.into()),
+            ("failure_unseen", failed.into()),
+        ]);
+        icon.refresh(false);
+        assert_eq!(icon.unseen(), failed);
+        assert_eq!(icon.parts().tooltip(), format!("Codex Auto Resume\n{line}"));
+    }
+}
+
+#[test]
+fn tray_registration_updates_the_shell_with_the_whole_paused_label() {
+    use Change::*;
+    let mut icon = crate::stage::icon();
+    assert_eq!(icon.tray.calls.take(), [Add, Version, Modify]);
+    icon.content.snapshot = crate::wire::decode(r#"{"enabled":false}"#);
+    icon.refresh(false);
+    assert_eq!(icon.last, "Codex Auto Resume\nPaused");
+    assert_eq!(icon.tray.calls.take(), [Modify]);
+    icon.set_settings(&crate::wire::decode(r#"{"show_tray":false}"#));
+    assert_eq!(icon.tray.calls.take(), [Delete]);
+}

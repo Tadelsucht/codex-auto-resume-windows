@@ -417,3 +417,45 @@ fn ledger_tip_public_surface() {
     assert_eq!(methods, ["show", "follow_settings", "done", "hide", "tick"]);
     assert!(!source.contains("Action::") && !source.contains(".post("));
 }
+
+#[test]
+fn tip_dismissal_interrupts_a_fade_without_another_frame() {
+    let icon = crate::stage::icon();
+    let clock = Clock::new(Motion::All);
+    let mut tip = Tip::show(&icon, (900, 670), &clock).unwrap();
+    let nodes = tip.layer.nodes.borrow();
+    assert_eq!(nodes.len(), 1);
+    assert_eq!(nodes[0].said.role, car_platform::ui::access::Role::Tip);
+    assert_eq!(nodes[0].said.name, icon.parts().joined());
+    assert!(nodes[0].parent.is_none() && !nodes[0].said.can_act());
+    assert_eq!(tip.layer.focus.get(), None);
+    drop(nodes);
+    clock.tick(TRANSITION);
+    tip.tick(&icon, &clock).unwrap();
+    tip.hide(&clock);
+    let before = tip.layer.frames.borrow().len();
+    tip.layer.events.borrow_mut().push_back(Input::Hide);
+    assert_eq!(tip.tick(&icon, &clock).unwrap(), None);
+    assert!(tip.done());
+    assert_eq!(tip.layer.frames.borrow().len(), before);
+}
+
+#[test]
+fn tray_tip_layout_stays_above_the_strip_at_the_scaled_gap() {
+    let clock = Clock::new(Motion::Nothing);
+    for scale in [1., 2.] {
+        crate::stage::TEXT.set(scale);
+        let icon = crate::stage::icon();
+        let tip = Tip::show(&icon, (900, 670), &clock).unwrap();
+        let plan = &tip.frame.plan;
+        let (x, y) = tip::place(
+            plan,
+            [0, 0, 1920, 1040],
+            [0, 0, 1920, 1080],
+            [1890, 1050, 1914, 1074],
+        );
+        let gap = round(8. * plan.scale);
+        assert_eq!(x + plan.size[0], 1920 - gap);
+        assert_eq!(y + plan.size[1], 1040 - gap);
+    }
+}

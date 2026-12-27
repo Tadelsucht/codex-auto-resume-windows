@@ -42,6 +42,7 @@ pub mod presence {
 pub struct Tray {
     pub missing: Cell<bool>,
     pub calls: RefCell<Vec<Change>>,
+    pub system_tip: Cell<bool>,
     pub refuse: Cell<bool>,
     pub messages: RefCell<VecDeque<Message>>,
     pub refused: RefCell<VecDeque<Change>>,
@@ -61,7 +62,8 @@ impl Tray {
     pub fn frame_size(&self) -> Option<i32> {
         None
     }
-    pub fn notify(&self, change: Change, _: &str, _: bool) -> bool {
+    pub fn notify(&self, change: Change, _: &str, system: bool) -> bool {
+        self.system_tip.set(system);
         self.calls.borrow_mut().push(change);
         if self.refused.borrow().front() == Some(&change) {
             self.refused.borrow_mut().pop_front();

@@ -352,6 +352,25 @@ for _ in range(2500):
     w, h = rng.uniform(1, 80), rng.uniform(1, 80)
     cases.append(["shape.distance", rng.uniform(-w - 20, w + 20), rng.uniform(-h - 20, h + 20), w, h, rng.choice((4, 8, 11, 16, 999, 2.5)),
                   rng.choice((0.0, 0.6, 1.0))])
+# The exact window, pill, fractional and day-scene cases once fed to the managed probe.
+cases.append(["shape.outline", [0, 0, 120, 80], 16, 0.6, None])
+cases.append(["shape.outline", [3, 5, 333, 405], 16, 0.6, None])
+cases.append(["shape.outline", [0, 0, 90, 34], 11, 0.6, None])
+cases.append(["shape.outline", [0, 0, 34, 34], 11, 0.6, None])
+cases.append(["shape.outline", [10, 20, 44, 46], 7, 0.6, None])
+cases.append(["shape.outline", [0, 0, 140, 22], 11, 0.6, None])
+cases.append(["shape.outline", [0.5, 1.5, 300.25, 401.75], 24, 0.6, None])
+cases.append(["shape.outline", [0, 0, 300, 90], 15, 0.6, ['top_right', 'bottom_right']])
+cases.append(["shape.outline", [0, 0, 300, 90], 15, 0.6, ['top_left', 'bottom_left']])
+cases.append(["shape.outline", [0, 0, 120, 80], 16, 0.0, None])
+cases.append(["shape.outline", [0, 0, 46, 40], 11, 0.6, None])
+cases.append(["shape.outline", [0, 0, 18, 18], 5, 0.6, None])
+cases.append(["shape.outline", [0, 0, 0.8, 0.8], 16, 0.6, None])
+cases.append(["shape.outline", [0, 0, 120, 80], 8, 0.0, None])
+cases.append(["shape.profile", 16, 0.6, 40])
+cases.append(["shape.profile", 11, 0.6, 17])
+cases.append(["shape.profile", 32, 0.6, 999])
+cases.append(["shape.profile", 7, 0.6, 13])
 def profile(radius, smoothing, budget):
     made = shape.profile(radius, smoothing, budget)
     return [list(made.corner), made.p, made.middle, made.joint, list(made.bezier_u), list(made.bezier_v), list(made.rho), list(made.lean)]
