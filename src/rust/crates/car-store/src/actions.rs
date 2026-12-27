@@ -281,7 +281,7 @@ impl Store {
         actor: &str,
     ) -> Result<Answer> {
         check_now(now)?;
-        self.with_receipts(|connection| {
+        self.transaction(|connection| {
             let Some(row) = self.row(connection, interruption_id)? else { return Ok((false, string("unknown_record"))) };
             if truthy(get(&row, "cancel_requested")) {
                 return Ok((false, string("cancel_requested")));
@@ -292,16 +292,8 @@ impl Store {
             }
             execute(
                 connection,
-                "UPDATE interruptions SET next_retry_at=?, retry_now_count=retry_now_count+1 WHERE interruption_id=?",
-                &[Value::Float(now), string(interruption_id)],
-            )?;
-            connection.execute_batch(
-                "CREATE TABLE IF NOT EXISTS receipts.retries (id TEXT PRIMARY KEY, at REAL NOT NULL);
-                 DELETE FROM receipts.retries WHERE id NOT IN (SELECT interruption_id FROM main.interruptions);"
-            )?;
-            connection.execute(
-                "INSERT OR REPLACE INTO receipts.retries VALUES (?,?)",
-                rusqlite::params![interruption_id, now],
+                "UPDATE interruptions SET next_retry_at=?, retry_now_count=retry_now_count+1, gate_eval=? WHERE interruption_id=?",
+                &[Value::Float(now), crate::schedule::clicked(&row, now), string(interruption_id)],
             )?;
             event(connection, now, "retry_now", Event {
                 record: Some(&row),

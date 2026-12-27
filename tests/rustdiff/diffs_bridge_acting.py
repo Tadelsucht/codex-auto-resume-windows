@@ -37,7 +37,7 @@ import unittest
 
 from rustdiff import actworld as aw
 from rustdiff import bridgeworld as bw
-from rustdiff import core, intended, nu13, reference
+from rustdiff import core, intended, nu13, reference, retry_stamp
 from rustdiff.diffs import RECORD
 from rustdiff.diffs_bridge import TEMPLATES, BridgeBase, lines, own_version_named, request
 
@@ -194,6 +194,7 @@ class ActingBase(BridgeBase):
             files = {name: data for name, data in bw.files_of(workspace).items() if not name.startswith("profile/")}
             ran.append((code, out, err, files, aw.state_dump(home), calls, result))
         (code, expected, err, files, state, calls, result), (code2, actual, _, files2, state2, calls2, result2) = ran
+        retry_stamp.actions(state, made.get("now"))
         label = label or "a stream"
         if isinstance(held, tuple):
             result, files, calls = held_run(workspace, held, result, files, calls)
@@ -209,7 +210,6 @@ class ActingBase(BridgeBase):
                           actual[max(0, at - 300):at + 300].decode("utf-8", "replace")))
         self.assertEqual(code2, code, "%s: the exit code differs (reference stderr %r)" % (label, err[-600:]))
         self.usage_requests(label, files, files2)
-        # Compared without unittest's difflib, which takes hours over a list of a thousand calls.
         if compare_logs:
             compare_logs(label, files, files2)
         for what, mine, theirs in (("the method's answer", result2, result), ("the files written", files2, files),
@@ -1156,9 +1156,7 @@ class ControlCallDiff(ActingBase):
             for method, args in calls:
                 with self.subTest(file=label, method=method, args=args):
                     self.call(method, args, tune=power_file(document), label="%s on %s %r" % (method, label, args))
-        # Seat covhost: an Always whose nonce is the first token the stream hands out, so the next batch's fresh nonce
-        # is asked twice (`_fresh_nonce`); a Once and an Always ended and finished; an arming the stream's clock is
-        # before (`since` = max(now, armed_at)); and the files that are no file the tag believes, which write nothing.
+        # Seat covhost exercises nonce reuse, settled and future batches, and rejected files.
         first = hashlib.sha256(b"token-1-0").digest()[:8].hex()
         ends = [("power_batch_end", [first, "done", None]), ("power_batch_end", [first, "skipped", now() - 900]),
                 ("power_batch_end", [first, "failed", now()]), ("power_batch_finish", [first, None]),

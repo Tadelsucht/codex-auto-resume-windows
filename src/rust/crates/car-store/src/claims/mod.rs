@@ -1,11 +1,8 @@
 //! Claiming the right to send, and letting it go again (store/claims.py, store/ledger.py).
 //!
-//! A claim rechecks every store gate under BEGIN IMMEDIATE. A second writer waits on that
-//! lock, reads the record already submitting and is refused submission_safe/possibly_sent.
+//! BEGIN IMMEDIATE serializes the gate recheck. A second claimant sees the first submission.
 //!
-//! The edition's plug reaches the claim twice: `Claim::plugged` (`ledger.null` False) decides every branch the
-//! reference's `ledger.null` decides (an early look, a Send now past a gate, a relaxation paid for, a resend granted,
-//! each only for what the send `carried`), and a plugged claim that every check of core's granted asks the plug's claim
+//! Claim::plugged permits only the relaxations the send carried. After all core checks, it asks the claim
 //! ledger (P11) last, through `reserve_ledgered`: `ledger::ledger_holds` takes `SAVEPOINT claim_ledger`, lays the
 //! attach authorizer and asks `claim_ledger`; a HOLD, or a raise on a claim that carried an answer of the plug's, holds
 //! the claim and takes back what the ledger wrote. With `plugged` False the claim is the NULL plug's, the standard
@@ -424,7 +421,7 @@ impl Store {
                     execute(
                         connection,
                         "UPDATE interruptions SET gate_eval=?, gate_eval_at=?, chain_first_detected_at=? WHERE interruption_id=?",
-                        &[string(encoded), Value::Float(now), counted_from(&row, now), string(interruption_id)],
+                        &[crate::schedule::waiting_gates(&row, encoded), Value::Float(now), counted_from(&row, now), string(interruption_id)],
                     )?;
                 }
                 return Ok(refused(&name, &reason));
@@ -576,7 +573,7 @@ impl Store {
             execute(
                 connection,
                 "UPDATE interruptions SET gate_eval=?, gate_eval_at=?, chain_first_detected_at=? WHERE interruption_id=?",
-                &[string(&encoded), Value::Float(now), counted_from(&row, now), string(interruption_id)],
+                &[crate::schedule::waiting_gates(&row, &encoded), Value::Float(now), counted_from(&row, now), string(interruption_id)],
             )?;
             Ok(())
         })
@@ -599,11 +596,12 @@ impl Store {
             if !has(WAITING, text_of(&row, "state").unwrap_or_default()) || !matches!(get(&row, "submitted_at"), Value::Null) {
                 return Ok(false);
             }
-            let fresh = crate::value::text(get(&row, "gate_eval")) != Some(encoded.as_str());
+            let latest = crate::schedule::waiting_gates(&row, &encoded);
+            let fresh = get(&row, "gate_eval") != &latest;
             execute(
                 connection,
                 "UPDATE interruptions SET gate_eval=?, gate_eval_at=?, next_retry_at=?, chain_first_detected_at=? WHERE interruption_id=?",
-                &[string(&encoded), Value::Float(now), Value::Float(next_retry_at), counted_from(&row, now), string(interruption_id)],
+                &[latest, Value::Float(now), Value::Float(next_retry_at), counted_from(&row, now), string(interruption_id)],
             )?;
             if fresh {
                 let state = text_of(&row, "state");

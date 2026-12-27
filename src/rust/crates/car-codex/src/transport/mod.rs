@@ -239,51 +239,6 @@ impl Backend {
             .all(|flag| offers(&result.stdout, flag)))
     }
 
-    /// `_queue_daemon_remote()`: whether a managed daemon of this home runs, so a send names it with `--remote`.
-    pub fn queue_daemon_remote(&self) -> Result<bool> {
-        let folder = winpath::path_str(&winpath::join(
-            &winpath::join(
-                &winpath::join(&self.codex_home, "packages"),
-                "app-server-daemon",
-            ),
-            "releases",
-        ));
-        let mut prefix = refold::casefold_points(&points(&folder));
-        prefix.push(u32::from(b'\\'));
-        pairing::forget_inventory();
-        let rows = match pairing::inventory(self.system.as_ref()) {
-            Ok(rows) => rows,
-            Err(Error::Adapter(_) | Error::Os | Error::Python("ValueError")) => {
-                return Err(Error::Adapter("process_inventory_unavailable"));
-            }
-            Err(other) => return Err(other),
-        };
-        let running = rows.iter().any(|row| {
-            let Value::Object(map) = row else {
-                return false;
-            };
-            let pid_ok = matches!(map.get("pid"), Some(pid @ Value::Int(_))
-                if pyval::greater(pid, &Value::from(0)).unwrap_or(false));
-            let Some(Value::Str(path)) = map.get("path") else {
-                return false;
-            };
-            let path: Vec<u32> = path.code_points().collect();
-            if !pid_ok || !refold::casefold_points(&path).starts_with(&prefix) {
-                return false;
-            }
-            // `row["path"][len(prefix):]`: the original text cut at the folded prefix's length.
-            let rest = path.get(prefix.len()..).unwrap_or(&[]);
-            let Some(end) = rest.iter().position(|c| *c == u32::from(b'\\')) else {
-                return false;
-            };
-            end > 0 && refold::exactly(rest, end, "\\bin\\codex.exe")
-        });
-        if running && !self.queue_remote_supported {
-            return Err(Error::Adapter("queue_preflight_failed"));
-        }
-        Ok(running)
-    }
-
     fn keep(&mut self, checks: &Map) -> Map {
         self.last_checks = Some(checks.clone());
         checks.clone()
@@ -748,7 +703,12 @@ impl Backend {
             }
             Ok((text, remote, Some(Route::Cli)))
         })();
-        let (text, remote, route) = preflight.map_err(|_| not_started("queue_preflight_failed"))?;
+        let (text, remote, route) = preflight.map_err(|error| match error {
+            Error::Adapter("engine_incompatible" | "process_inventory_unavailable") => {
+                not_started("engine_incompatible")
+            }
+            _ => not_started("queue_preflight_failed"),
+        })?;
         if route != Some(Route::AppServer) {
             return Ok(Prepared::Cli { text, remote });
         }

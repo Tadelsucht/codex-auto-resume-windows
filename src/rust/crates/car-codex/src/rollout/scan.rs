@@ -432,17 +432,16 @@ fn trigger_within(path: &str, turn_id: Option<&str>, size: u64) -> Result<Option
     let wanted = turn_id.map(str::as_bytes);
     let mut found: Option<String> = None;
     let mut file = car_machine::pyfile::open(path)?;
-    let start = size.saturating_sub(RESCAN_BYTES + 1);
+    let start = size.saturating_sub(RESCAN_BYTES);
     file.seek(SeekFrom::Start(start))?;
     let mut stream = BufReader::new(file.take(size - start));
     if size > RESCAN_BYTES {
-        // From RESCAN_BYTES before the end, the line cut there dropped unless the cut falls on a line's start.
-        let mut line = vec![0u8; 0];
-        let mut one = [0u8; 1];
-        let read = stream.read(&mut one)?;
-        line.extend_from_slice(&one[..read]);
-        while !line.is_empty() && !line.ends_with(b"\n") {
-            line = readline(&mut stream, MAX_ITEM_BYTES + 1)?;
+        // Without the preceding byte we cannot prove the first fragment is complete.
+        loop {
+            let line = readline(&mut stream, MAX_ITEM_BYTES + 1)?;
+            if line.is_empty() || line.ends_with(b"\n") {
+                break;
+            }
         }
     }
     loop {
@@ -477,6 +476,21 @@ fn trigger_within(path: &str, turn_id: Option<&str>, size: u64) -> Result<Option
         }
     }
     Ok(found)
+}
+
+#[test]
+fn trigger_never_uses_the_byte_before_the_tail() {
+    use std::io::Write;
+    let path = std::env::temp_dir().join(format!("car-trigger-cut-{}", std::process::id()));
+    let mut file = std::fs::File::create(&path).unwrap();
+    file.write_all(b"\n").unwrap();
+    let event = r#"{"type":"event_msg","payload":{"type":"task_started","turn_attribution":{"turn_trigger":"human"}}}"#;
+    writeln!(file, "{event}").unwrap();
+    file.set_len(RESCAN_BYTES + 1).unwrap();
+    drop(file);
+    let read = trigger_within(path.to_str().unwrap(), None, RESCAN_BYTES + 1);
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(read.unwrap(), None);
 }
 
 #[test]

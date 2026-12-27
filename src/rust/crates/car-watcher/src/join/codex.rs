@@ -250,6 +250,10 @@ fn results(kept: &[(String, (String, u64))]) -> Value {
 }
 
 impl Backend for Transport {
+    fn queue_ready(&self) -> bool {
+        self.held().queue_ready()
+    }
+
     fn app_identity(&self) -> Py<Value> {
         match self.held().app_identity() {
             Ok(found) => Ok(found.unwrap_or(Value::Null)),

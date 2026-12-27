@@ -349,7 +349,12 @@ impl Store {
         let Some(mut owner) = owner else {
             return Ok(None);
         };
-        if text_of(&owner, "interruption_id") != owner_id {
+        if text_of(&owner, "interruption_id") != owner_id
+            || matches!(
+                text_of(&owner, "last_error"),
+                Some("ambiguous_receipt" | "duplicate_marker")
+            )
+        {
             return Ok(Some(owner));
         }
         if matches!(get(&owner, "recovery_turn_id"), Value::Null) {

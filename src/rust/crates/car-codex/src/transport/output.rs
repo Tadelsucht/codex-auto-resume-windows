@@ -5,16 +5,31 @@ pub fn offers(help: &str, flag: &str) -> bool {
     help.lines().any(|line| {
         let line = line.trim_start();
         if let Some(usage) = line.strip_prefix("Usage:") {
-            return usage
-                .split_whitespace()
-                .any(|word| word.trim_matches(['[', ']']) == flag);
+            return usage.split_whitespace().any(|word| {
+                let word = word.trim_matches(['[', ']']);
+                word == flag
+                    || word
+                        .strip_prefix(flag)
+                        .is_some_and(|s| s.starts_with('=') && s.len() > 1)
+            });
         }
         let option = match line.split_once(',') {
             Some((short, rest)) if short.starts_with('-') && short.len() == 2 => rest.trim_start(),
             _ => line,
         };
         option.strip_prefix(flag).is_some_and(|rest| {
-            rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with('=')
+            if rest.is_empty() {
+                return true;
+            }
+            if let Some(value) = rest.strip_prefix('=') {
+                return !value.is_empty();
+            }
+            rest.starts_with(char::is_whitespace)
+                && rest.split_whitespace().next().is_some_and(|value| {
+                    value.starts_with('<')
+                        || value.starts_with('[')
+                        || value.bytes().all(|c| c.is_ascii_uppercase() || c == b'_')
+                })
         })
     })
 }

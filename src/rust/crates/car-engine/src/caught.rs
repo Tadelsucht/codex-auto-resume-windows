@@ -247,6 +247,9 @@ impl Backend for Caught<dyn Backend> {
         fn delete_queue(thread_id: &str, queue_id: &str) -> Value;
     }
 
+    fn queue_ready(&self) -> bool {
+        catch(|| self.0.queue_ready()).unwrap_or(false)
+    }
     fn worker_send(&self) -> Option<crate::seam::WorkerSend> {
         let send = self.0.worker_send()?;
         Some(std::sync::Arc::new(

@@ -14,58 +14,12 @@ use car_policy::plug::Guarded;
 use car_policy::settings::os::Os;
 use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, sync::Arc};
 
+pub use fixtures::for_thread;
 pub fn record() -> Row {
     for_thread(Value::from("fixture-thread"))
 }
-
-pub fn for_thread(id: Value) -> Row {
-    row(vec![
-        (
-            "interruption_id",
-            Value::from("00000000000000000000000000000000000000000000000000000000000000a1"),
-        ),
-        ("thread_id", id),
-        ("state", Value::from("waiting_retry")),
-        ("category", Value::from("server_5xx")),
-        ("marker", Value::from("[codex-auto-resume:00000000a1]")),
-    ])
-}
-struct Clock;
-impl LocalClock for Clock {
-    fn localtime(&self, _seconds: f64) -> Py<Tm> {
-        panic!("unexpected localtime")
-    }
-    fn mktime(
-        &self,
-        _year: i64,
-        _mon: i64,
-        _mday: i64,
-        _hour: i64,
-        _min: i64,
-        _sec: i64,
-    ) -> Py<f64> {
-        panic!("unexpected mktime")
-    }
-}
-struct Paths;
-impl Os for Paths {
-    fn is_symlink(&self, _path: &Path) -> bool {
-        false
-    }
-    fn is_junction(&self, _path: &Path) -> bool {
-        false
-    }
-    fn normcase(&self, text: &[u16]) -> Vec<u16> {
-        text.to_vec()
-    }
-    fn abspath(&self, text: &[u16]) -> Vec<u16> {
-        text.to_vec()
-    }
-    fn resolve(&self, text: &[u16]) -> Result<Vec<u16>, &'static str> {
-        Ok(text.to_vec())
-    }
-}
-
+mod fixtures;
+use fixtures::{Clock, Paths};
 pub const NOW: f64 = 1_790_000_000.0;
 
 #[derive(Clone, Default)]
@@ -326,7 +280,17 @@ impl Store for World {
         }
         Ok(Value::Null)
     }
-    fn release_claim(&self, _: &str, _: &str, _: &str, _: f64, _: Option<f64>) -> Py<bool> {
+    fn release_claim(
+        &self,
+        _: &str,
+        target: &str,
+        reason: &str,
+        _: f64,
+        _: Option<f64>,
+    ) -> Py<bool> {
+        if self.changed("daemon") {
+            assert_eq!((target, reason), ("waiting_for_app", "engine_incompatible"));
+        }
         self.note("release_claim");
         Ok(Default::default())
     }
@@ -334,11 +298,17 @@ impl Store for World {
         self.note("claimed_on_thread");
         Ok(self.parent.iter().cloned().collect())
     }
-    fn chain_parent(&self, _: &str, _: &str, _: Option<&str>) -> Py<Option<Row>> {
+    fn chain_parent(&self, _: &str, turn: &str, owner: Option<&str>) -> Py<Option<Row>> {
         self.note("chain_parent");
-        Ok(self.parent.clone())
+        Ok(self
+            .parent
+            .clone()
+            .filter(|p| s(p, "recovery_turn_id") == turn || owner == Some("parent")))
     }
-    fn register(&self, _: &Row, _: f64, _: &Register) -> Py<bool> {
+    fn register(&self, _: &Row, _: f64, options: &Register) -> Py<bool> {
+        if options.owner_id.as_deref() == Some("parent") {
+            self.note("inherited");
+        }
         self.note("register");
         Ok(Default::default())
     }
@@ -443,6 +413,9 @@ impl car_scheduler::Source for World {
     }
     fn foreign_queued(&self, _: &str, _: &str) -> Py<i64> {
         self.note("foreign_queued");
+        if self.calls.borrow().iter().any(|s| s == "send") {
+            self.note("drained");
+        }
         Ok(i64::from(self.changed("queued")))
     }
 }
@@ -454,10 +427,16 @@ impl Source for World {
     }
     fn latest(&self, _: &str) -> Py<Option<Map>> {
         self.note("latest");
-        if self.missing || self.changed("latest") {
+        if self.missing
+            || self.changed("latest")
+            || (self.changed("drained") && self.calls.borrow().iter().any(|s| s == "drained"))
+        {
             return Ok(None);
         }
         let mut row = record();
+        if self.changed("reprojected") && self.calls.borrow().iter().any(|s| s == "drained") {
+            row.insert("ordinal".into(), Value::from(555));
+        }
         if self.channel {
             let opened = self.calls.borrow().iter().any(|s| s == "opening");
             row.insert(
@@ -523,6 +502,9 @@ impl Source for World {
     }
     fn turn_progress(&self, _: &str, _: &str) -> Py<Option<bool>> {
         self.note("turn_progress");
+        if self.during_preflight == Some("progress") {
+            return Err("SourceError");
+        }
         Ok(self.progress)
     }
     fn turn_observation(&self, _: &str, _: &str, _: &str) -> Py<Map> {
@@ -538,11 +520,11 @@ impl Source for World {
     }
     fn projection(&self, thread_id: &str) -> Py<Map> {
         self.note("projection");
+        let late =
+            self.changed("lag_after_queue") && self.calls.borrow().iter().any(|s| s == "drained");
+        let fresh = !self.lagging.get() && !self.changed("lag") && !late;
         Ok(row(vec![
-            (
-                "fresh",
-                Value::Bool(!self.lagging.get() && !self.changed("lag")),
-            ),
+            ("fresh", Value::Bool(fresh)),
             ("id", Value::from(thread_id)),
         ]))
     }
@@ -596,6 +578,9 @@ impl Source for World {
 }
 
 impl Backend for World {
+    fn queue_ready(&self) -> bool {
+        self.during_preflight != Some("old_cli")
+    }
     fn app_identity(&self) -> Py<Value> {
         self.note("app_identity");
         if self.changed("app") {
@@ -623,6 +608,12 @@ impl Backend for World {
     fn send(&self, _: &str, words: &Str, launch_guard: &dyn LaunchGuard) -> Py<Value> {
         self.note("send");
         self.sent.replace(Some(words.clone()));
+        if self.changed("daemon") {
+            return Ok(Value::Object(row(vec![
+                ("outcome", "not_started".into()),
+                ("error_code", "engine_incompatible".into()),
+            ])));
+        }
         if self.during_preflight.is_some() && !launch_guard.prepared() {
             return Ok(Value::Object(row(vec![
                 ("outcome", "not_started".into()),

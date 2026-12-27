@@ -328,6 +328,10 @@ pub trait Backend {
     fn loaded(&self, thread_id: &str, app_identity: &Value) -> Py<Value>;
     /// `usage()`: `{"available", "reset_at", "limit_type", "reason"}`.
     fn usage(&self) -> Py<Value>;
+    /// A known routing refusal should not spend a daily claim. Recheck at launch.
+    fn queue_ready(&self) -> bool {
+        true
+    }
     /// `send(thread_id, prompt, launch_guard=...)`: `{"outcome", ...}` (anything else is unknown).
     fn send(&self, thread_id: &str, prompt: &Str, launch_guard: &dyn LaunchGuard) -> Py<Value>;
     /// `delete_queue(thread_id, queue_id)`: only `True` is a delete.

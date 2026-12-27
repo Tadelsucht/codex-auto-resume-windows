@@ -23,6 +23,7 @@ struct Queue {
     events: VecDeque<Value>,
     /// The host said the icon came up (`tray_started`) or went (`closed`).
     started: Option<bool>,
+    attempts: u8,
     closing: bool,
     closed: bool,
     ended: bool,
@@ -108,7 +109,14 @@ impl Events {
         edition: &str,
         demo: &str,
     ) -> bool {
-        self.lock().started = None; // what it answered to an earlier request is not the answer to this one
+        {
+            let mut queue = self.lock();
+            if queue.ended || queue.closing || queue.attempts >= 3 {
+                return false;
+            }
+            queue.attempts += 1;
+            queue.started = None;
+        }
         self.push(event(
             "surfaces",
             [
@@ -121,7 +129,8 @@ impl Events {
                 ("letters", Value::from(catalog.letters.as_str())),
             ],
         ));
-        self.tray_requested()
+        // Keep the update loop alive even if the host already replied.
+        true
     }
 
     pub(crate) fn tray_requested(&self) -> bool {
@@ -314,7 +323,13 @@ impl Events {
     }
 
     pub fn closed(&self) {
-        self.lock().closed = true;
+        let mut queue = self.lock();
+        if !queue.closing && queue.attempts != 0 && queue.started.is_none() {
+            // The host closed a creation request without ever posting tray_started.
+            queue.started = Some(false);
+        } else {
+            queue.closed = true;
+        }
         self.ready.notify_all();
     }
 
@@ -387,6 +402,21 @@ mod tests {
         assert!(events.detach_cards().is_empty());
         events.end(0);
         assert!(events.posted.lock().unwrap().1.is_empty());
+    }
+
+    #[test]
+    fn closed_before_start_is_a_bounded_refusal() {
+        let events = Events::new();
+        let request =
+            || events.start_surfaces("", &crate::surface::catalog(), &Value::Null, "", "");
+        for _ in 0..3 {
+            assert!(request());
+            assert!(events.next(Duration::ZERO).is_some());
+            events.closed();
+            assert!(!events.tray_requested());
+        }
+        assert!(!request());
+        assert!(events.next(Duration::ZERO).is_none());
     }
 
     #[test]

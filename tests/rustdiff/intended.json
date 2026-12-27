@@ -905521,5 +905521,119 @@
    }
   },
   "summary": "A process running under another account keeps its process and parent IDs but discloses no image, start time or package family, so the watcher cannot select that account's engine."
+ },
+ {
+  "id": "standards-queue-help",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_lines",
+  "test": "LinesDiff.test_rules",
+  "cases": {
+   "queue help case 0, op 0 (offers_many)": {
+    "reference": "90880034032a32650a08082c08002595347240704878008c0020817000241e1a34c402189099002188d800412dcd84588ad44210640324002e6cb3900005d0004124021c20507140c0289306e0000d4450104000a2d43284036012d81c1f040203300236504875200e3072848810d5804d8a0c9010b23b061c39610c280082060c161021a90007a53070038e24407c04c66bc990410a3844908494c2ca98a909ae572485708441944400023480c5a10a813d80e00ea0025c024520100004a39245402080e147124350194984238402001444028518f48448808250a06110a1418640903802497004b0609000401231216e0700630902428208c2",
+    "rust": "1000001002003004000000040000018400100020003000080000000000040802008000008000002188c0000000080018080000000400240000081210000500000000020400100000800800000000000000004000200000800000001008120000000002041040700008100000000041000400001000003002100100000000000404120000200000051000000c0000300000004180000800040000000008000100020000004080000000000000000000000000000000800010004020000000220004400000014200410009010000000000100400800010000080800000000000000200100000004004000000000000000060000000000000800000"
+   }
+  },
+  "summary": "An option needs a declaration or a synopsis. Each hexadecimal digit pins four successive answers from the seeded help corpus, most significant bit first."
+ },
+ {
+  "id": "standards-queue-malformed",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_transport",
+  "test": "TransportDiff.test_corrupt_help",
+  "cases": {
+   "malformed message option": {
+    "reference": ["PASS", {"ok": null}, "codex-cli 0.171.0", 2],
+    "rust": ["FAIL", {"error": "AdapterError", "code": "unsupported_codex_version"}, null, 6]
+   }
+  },
+  "summary": "A damaged option name cannot demonstrate compatibility. Each check probes again and no engine version is accepted."
+ },
+ {
+  "id": "standards-daemon-compatibility",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_transport",
+  "test": "TransportDiff.test_sends",
+  "cases": {
+   "sends case 47, op 1 (backend.queue_daemon_remote)": {
+    "reference": {"ok": false},
+    "rust": {"error": "AdapterError", "code": "engine_incompatible"}
+   },
+   "sends case 48, op 1 (backend.queue_daemon_remote)": {
+    "reference": {"ok": false},
+    "rust": {"error": "AdapterError", "code": "process_inventory_unavailable"}
+   },
+   "sends case 48, op 2 (backend.send)": {
+    "reference": {"ok": {"outcome": "not_started", "error_code": "queue_preflight_failed"}},
+    "rust": {"ok": {"outcome": "not_started", "error_code": "engine_incompatible"}}
+   }
+  },
+  "summary": "Before remote support is known, a daemon or unreadable inventory precludes local routing. A refused route waits without spending a launch attempt."
+ },
+ {
+  "id": "standards-retry-time",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_store",
+  "test": "ScriptDiff.test_the_same_writes_and_each_reads_the_others",
+  "cases": {
+   "Retry now before any gates": {
+    "reference": null,
+    "rust": "{\"retry_now_at\":1700000138.0}"
+   }
+  },
+  "summary": "The same transaction records the latest click beside the schedule. Schema 5 readers can read the additive gate metadata even after the journal is pruned."
+ },
+ {
+  "id": "standards-sign-in-length",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_store",
+  "test": "ScriptDiff.test_sign_in_length",
+  "cases": {
+   "sign-in length": {
+    "reference": {"open": null, "migrated_from": null, "results": [null, {
+     "pid": 1, "started_at": 1700000100.0, "last_tick_at": 1700000100.0, "last_tick_ok": true,
+     "engine_state": "verified", "code_version": "v", "usage": null, "awake_since": null,
+     "memory_peak": null, "end_mark": "running", "ended_at": null, "sign_in": "0123456789abcdef\n",
+     "booted_at": null, "homes": null
+    }]},
+    "rust": {"open": null, "migrated_from": null, "results": [null, {
+     "pid": 1, "started_at": 1700000100.0, "last_tick_at": 1700000100.0, "last_tick_ok": true,
+     "engine_state": "verified", "code_version": "v", "usage": null, "awake_since": null,
+     "memory_peak": null, "end_mark": "running", "ended_at": null, "sign_in": null,
+     "booted_at": null, "homes": null
+    }]}
+   }
+  },
+  "summary": "Only sixteen lowercase hexadecimal digits are a valid sign-in identifier. A trailing newline that the reference regex permitted is rejected."
+ },
+ {
+  "id": "standards-retry-wait",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine",
+  "test": "EngineTraceDiff.test_corpus",
+  "cases": {
+   "Retry now in a waiting turn": {
+    "reference": ["NoneType", null],
+    "rust": ["str", "{\"retry_now_at\":1788628071.0}"]
+   }
+  },
+  "summary": "The exact time of a successful Retry now remains on the waiting record even when a later usage check changes its deadline."
  }
 ]

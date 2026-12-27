@@ -331,7 +331,8 @@ impl LocalSource {
                 let mut parameters = texts(&chain);
                 parameters.push(Param::Text(turn_id));
                 parameters.push(Param::Text(marker));
-                let rows = sql::query(
+                let mut count = 0;
+                sql::visit(
                     connection,
                     &format!(
                         "SELECT item_json FROM thread_items WHERE {} AND turn_id=? \
@@ -339,16 +340,12 @@ impl LocalSource {
                         of(&chain, "thread_id")
                     ),
                     &parameters,
+                    |row| -> Result<bool> {
+                        let item = json_of(&row.value("item_json")).ok_or(Error::Sqlite)?;
+                        count += payload::checked_copies(&item, marker)?;
+                        Ok(count < 2)
+                    },
                 )?;
-                let mut count = 0;
-                for row in rows {
-                    if let Some(item) = json_of(&row.value("item_json")) {
-                        count += payload::item_copies(&item, marker);
-                        if count >= 2 {
-                            break;
-                        }
-                    }
-                }
                 found.extend(std::iter::repeat_n((*marker).clone(), count.min(2)));
             }
             Ok(())

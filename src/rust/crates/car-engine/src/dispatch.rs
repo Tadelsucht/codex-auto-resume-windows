@@ -1,10 +1,6 @@
 //! Sending one continuation, and everything checked at the last moment (`engine/dispatch.py`).
 //!
-//! `attempt` gathers the facts and evaluates the gates, and `dispatch` claims the right to send and starts the queue
-//! process, after `presend_problem` (engine/delivery.rs), the look taken after the claim and before the process - the
-//! only moment where giving the claim back is still provably safe. The edition's plug is asked at its points, every one
-//! of them after the consent gate; whatever it answers, the send is still this module's one call, made after the one
-//! claim, the pre-send look and inside the launch guard.
+//! The consent gate precedes every plug question. After claiming, check again before entering the launch guard.
 
 use std::collections::BTreeSet;
 
@@ -517,6 +513,20 @@ impl Engine {
         // P5, decided before the claim like the words: core's own backend, unless the plug names a channel.
         let sender = self.plug.sender(rec.whole());
         let channel = matches!(sender, Sender::Channel { .. });
+        if !channel && !self.backend.queue_ready() {
+            if resend {
+                return Ok(());
+            }
+            let poll = self.options.state_poll_seconds;
+            vector.set("engine_compatible", gate(BLOCK, "engine_incompatible"));
+            return self.wait(
+                current,
+                "waiting_for_app",
+                Some("engine_incompatible"),
+                poll,
+                vector,
+            );
+        }
         let concurrent = matches!(
             sender,
             Sender::Channel {
@@ -537,25 +547,12 @@ impl Engine {
             return Ok(());
         }
         let mut carried: BTreeSet<Point> = BTreeSet::new();
-        if worded {
-            carried.insert(Point::Text);
-        }
-        if channel {
-            carried.insert(Point::Sender);
-        }
-        if client.is_some() {
-            carried.insert(Point::Delivery);
-        }
-        carried.extend(Engine::relaxed_points(if resend {
-            Some("resend")
-        } else {
-            relaxed
-        }));
-        carried.extend(Engine::relaxed_points(if forced {
-            Some("forced")
-        } else {
-            None
-        }));
+        carried.extend(worded.then_some(Point::Text));
+        carried.extend(channel.then_some(Point::Sender));
+        carried.extend(client.is_some().then_some(Point::Delivery));
+        let choice = if resend { Some("resend") } else { relaxed };
+        carried.extend(Engine::relaxed_points(choice));
+        carried.extend(Engine::relaxed_points(forced.then_some("forced")));
         if self.pooled(!channel, concurrent, client.as_deref()) {
             carried.insert(Point::Concurrency);
         }

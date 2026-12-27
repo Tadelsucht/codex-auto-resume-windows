@@ -855,7 +855,7 @@ function Get-OwnedMcpProcess {
     #>
     param([string[]]$Roots)
     $found = @()
-    $all = @(Get-CimInstance Win32_Process -Filter "Name='codex-auto-resume-mcp.exe'" -ErrorAction SilentlyContinue)
+    $all = @(Get-CimInstance Win32_Process -Filter "Name='codex-auto-resume-mcp.exe'" -Property ProcessId,ExecutablePath -ErrorAction SilentlyContinue)
     foreach ($process in $all) {
         $exe = $process.ExecutablePath
         if ([string]::IsNullOrWhiteSpace($exe)) { continue }
@@ -876,7 +876,7 @@ function Get-OwnedDashboardProcess {
     $found = @()
     $starter = 0
     [void][int]::TryParse([string]$env:CODEX_AUTO_RESUME_UPDATING_DASHBOARD, [ref]$starter)
-    $all = @(Get-CimInstance Win32_Process -Filter "Name='CodexAutoResumeSettings.exe'" -ErrorAction SilentlyContinue)
+    $all = @(Get-CimInstance Win32_Process -Filter "Name='CodexAutoResumeSettings.exe'" -Property ProcessId,ExecutablePath -ErrorAction SilentlyContinue)
     foreach ($process in $all) {
         $exe = $process.ExecutablePath
         if ([string]::IsNullOrWhiteSpace($exe) -or $process.ProcessId -eq $starter) { continue }
@@ -901,11 +901,8 @@ function Get-UpdateEventName {
 
 function Get-OwnedWatcherProcess {
     <#
-        The watcher belonging to this installation, if one is running.
-
-        Found by what it is, not by what it is called: the bundled interpreter of *this*
-        installation, running this installation's watcher launcher. Any other Python on
-        the machine - another project, a second installation - is not ours to wait for.
+        Watcher candidates by installed image. The installed engine verifies a legacy
+        interpreter independently. Interpreters outside the installation are ignored.
         From v0.6.27 also the Rust watcher's host, app\bin\CodexAutoResume.exe of *this*
         installation, by its image's path (PLAN 6.2): an update from a Python version waits
         for the Python one, an update of a Rust one for the host.
@@ -921,19 +918,14 @@ function Get-OwnedWatcherProcess {
     $all = @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe' OR Name='CodexAutoResume.exe'" -Property Name,ProcessId,ExecutablePath -ErrorAction $onError)
     foreach ($process in $all) {
         $exe = $process.ExecutablePath
+        if ($RequireAnswer -and [string]::IsNullOrWhiteSpace($exe)) { throw 'The watcher could not be confirmed stopped, so nothing was removed.' }
         if ([string]::IsNullOrWhiteSpace($exe)) { continue }
         if ([string]$process.Name -ieq 'CodexAutoResume.exe') {
             if (Test-PathInside $exe (Join-Path $AppDir 'bin')) { $found += $process }
             continue
         }
         if (-not (Test-PathInside $exe $RunDir) -and -not (Test-PathInside $exe $ChosenRuntimes)) { continue }
-        # With no verifier left, any running copy of this installation's interpreter blocks removal.
-        if ($RequireAnswer) { $found += $process; continue }
-        # Distinguish the legacy launcher from other tools only in this installation's own runtime.
-        $image = $exe.Replace('\', '\\').Replace("'", "\'")
-        $filter = "ProcessId=$([int]$process.ProcessId) AND ExecutablePath='$image'"
-        $legacy = Get-CimInstance Win32_Process -Filter $filter -Property CommandLine -ErrorAction SilentlyContinue
-        if (-not $legacy -or $legacy.CommandLine -notmatch 'watcher-launcher\.py') { continue }
+        # The installed interpreter may be the watcher. Only the installed engine can confirm that.
         $found += $process
     }
     # The leading comma keeps an empty or one-element result an array. Callers read
@@ -1045,7 +1037,7 @@ function Close-OwnedDashboard {
         foreach ($process in $windows) {
             if (Test-DashboardAnswered $process.ProcessId) { continue }
             if (Close-DashboardWindow $process.ProcessId) {
-                $fallback += @{ Id = [int]$process.ProcessId; Page = (Get-DashboardPage $process.CommandLine) }
+                $fallback += @{ Id = [int]$process.ProcessId; Page = '' }
             }
         }
         # Every window but one that keeps unsaved changes closes now, and its bridge with it.
@@ -1083,7 +1075,7 @@ function Get-InstallationHolder {
     $roots = @($OwnedHome, $InstallHome) | Where-Object { $_ } | Select-Object -Unique
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ($true) {
-        $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+        $all = @(Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,ExecutablePath -ErrorAction SilentlyContinue)
         # Each list taken whole first: the two hand back one array (their leading comma).
         $watchers = Get-OwnedWatcherProcess
         $launchers = Get-OwnedMcpProcess -Roots @($OwnedHome, $PluginCacheRoot)
@@ -3253,7 +3245,10 @@ try {
         Ok ('Replacing the ' + $previousEdition + ' edition with the ' + $edition + ' edition, as asked')
     }
 
-    $runningNow = (Get-OwnedWatcherProcess).Count -gt 0
+    $candidates = Get-OwnedWatcherProcess
+    # An interpreter alone is not permission to restart a watcher the person stopped.
+    $runningNow = $candidates.Count -gt 0 -and (
+        ($candidates | Where-Object { $_.Name -ieq 'CodexAutoResume.exe' }) -or (Invoke-InstalledEngine @('watcher-running')) -eq 0)
     $watcherWasRunning = $runningNow -or ($pending -and $pending.Running)
     if ($upgrade -and -not $pending -and (Restore-PickedState -Root $OwnedHome -Installed $installedVersion -WasRunning)) {
         $watcherWasRunning = $true
@@ -3319,7 +3314,7 @@ try {
     $previousWatcherStillRunning = $false
     # Whether a watcher of this installation ran before the update: the setup below starts the new version's again only
     # then, or where it runs at sign-in anyway - never one the person had stopped (--watcher-was-stopped, v0.6.16).
-    if ($runningNow) {
+    if ($candidates.Count -gt 0) {
         Step 'Stopping the running watcher so the new version takes over'
         # The version installed now stops its own: a Python one through its plugin_setup.py, a Rust one through its core.
         # The watcher's mutex is the hand-over (PLAN 6.2): the Rust watcher takes the same named objects the Python one
@@ -3336,7 +3331,7 @@ try {
         } else {
             Ok 'The previous watcher stopped'
             # Started again on every way out before the setup below (the `finally` at the end, Start-StoppedWatcher).
-            if ($upgrade) { $script:WatcherStoppedForUpdate = $true }
+            if ($upgrade -and $runningNow) { $script:WatcherStoppedForUpdate = $true }
         }
     }
 

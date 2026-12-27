@@ -456,17 +456,15 @@ impl Engine {
         }
         if outcome_is("not_started") {
             let poll = self.options.state_poll_seconds;
-            if text(get(response, "error_code")) == Some("queue_consent_refused") {
-                let cancel = truthy(get(&reserved, "cancel_requested"));
-                let target = if cancel {
-                    "cancelled".to_owned()
+            if let Some(code @ ("queue_consent_refused" | "engine_incompatible")) =
+                text(get(response, "error_code"))
+            {
+                let (target, reason) = if truthy(get(&reserved, "cancel_requested")) {
+                    ("cancelled".to_owned(), "user_cancelled")
+                } else if code == "engine_incompatible" {
+                    ("waiting_for_app".to_owned(), code)
                 } else {
-                    self.waiting_state(&reserved)?
-                };
-                let reason = if cancel {
-                    "user_cancelled"
-                } else {
-                    "released_before_send"
+                    (self.waiting_state(&reserved)?, "released_before_send")
                 };
                 self.release(&key, Some(&reserved), &target, reason, poll)?;
                 self.log(Some(&thread), &target, Value::from(reason));

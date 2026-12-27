@@ -730,9 +730,8 @@ class InstallerShapeTests(unittest.TestCase):
                           "Test-InstalledHere", "Get-NotOurs", "Write-NotOurs", "Test-OrdinaryFile", "Write-RemovalFile",
                           "Get-StateForm", "Restore-PickedState", "Get-SignInLeft"})
         changed = {name for name in theirs if name in ours and ours[name] != theirs[name]}
-        # Invoke-Codex and Get-InstalledPluginSource: the uninstall's wait on `codex plugin list --json` has a limit (seat
-        # setupsmall, decision 6, tests/test_installer_codex_wait.py).
         self.assertEqual(changed, {"Resolve-Canonical", "Get-CodexCli", "Get-OwnedWatcherProcess", "Invoke-Setup", "Start-StoppedWatcher",
+                                   "Get-OwnedMcpProcess", "Get-OwnedDashboardProcess", "Get-InstallationHolder", "Close-OwnedDashboard",
                                    "Invoke-Codex", "Get-InstalledPluginSource",
                                    # Distinguish failed queries and registry deletion from actual absence.
                                    "Get-MarketplaceRoot", "Remove-OwnUninstallEntry"})
