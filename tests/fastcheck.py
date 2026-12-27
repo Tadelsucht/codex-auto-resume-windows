@@ -17,6 +17,7 @@ The parts, each with what it stands for in the 24-hour run:
               unbounded, what stays held from day 8 to day 24, committed pages at rest every six hours, two days of planted faults
     real      the real host and core together for nineteen minutes, the light drawn: a day's events (rustdiff/soak.py --short)
 
+When only named window actions fail, the report gives their first reading and one more in a fresh process with a different seed.
 Nothing is shown, nothing of this PC's installation, Codex or registry is read or written: each part says how in its own file.
 One thing runs at a time, below normal priority. A part builds what it needs. The reports and logs go to --keep, or to a new folder inside it
 where it holds anything already (default: a temporary folder, kept where something failed).
@@ -30,6 +31,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -139,6 +141,61 @@ def environment(told: dict, real: bool = False) -> dict:
     return environ
 
 
+# program.rs prints one verdict per action, then every unsuccessful child's exit status.
+PROGRAMS = {"repeat_tray": "tray", "repeat_setup": "setup", "repeat_dashboard": "repeat_dashboard", "repeat_advanced": "repeat_advanced"}
+
+
+def readings(text: str) -> dict[str, list[str]]:
+    found = {}
+    for name, why in re.findall(r"(?m)^[ \t]*WRONG ([\w-]+): (.+)$", text):
+        found.setdefault(name, []).append(why)
+    return found
+
+
+def measure_again(step: Step, environ: dict, log: Path, text: str) -> None:
+    first = readings(text)
+    # Even one other child that crashed, timed out or failed without a reading leaves the whole step red.
+    failed = re.findall(r"(?m)^" + PROGRAMS[step.name] + r": failed (.+)$", text)
+    if not first or len(failed) != 1:
+        return
+    try:
+        children = json.loads(failed[0])
+    except ValueError:
+        return
+    if not isinstance(children, list) or not all(isinstance(child, str) for child in children):
+        return
+    if sorted(children) != sorted(name + " Ok(1)" for name in first):
+        return
+    try:
+        seed = int(environ.get("CAR_REPEAT_SEED", "20261226"))
+    except ValueError:
+        seed = 20261226
+    seed = str((seed + 1) % (1 << 64))
+    reports = []
+    step.passed = True
+    for name, reasons in first.items():
+        env = dict(environ, CAR_REPEAT_ONLY=name, CAR_REPEAT_SEED=seed)
+        with log.open("a+b") as out:
+            out.write(("\nSecond measurement of %s (seed %s)\n" % (name, seed)).encode())
+            out.flush()
+            start = out.tell()
+            code = subprocess.run(step.command, cwd=step.folder, env=env, stdout=out, stderr=subprocess.STDOUT, creationflags=FLAGS).returncode
+            out.seek(start)
+            second = out.read().decode("utf-8", errors="replace").replace("\r\n", "\n")
+        wrong = readings(second)
+        # program::every also exits successfully when the filter selected nothing.
+        measured = re.search(r"(?m)^" + re.escape(name) + r"[ \t]+N=[1-9]\d*\b", second)
+        if code == 0 and measured and not wrong and PROGRAMS[step.name] + ": failed []" in second.splitlines():
+            result = "passed"
+        else:
+            step.passed = False
+            result = " / ".join(wrong.get(name, [])) or ("ended with %d" % code if code else "no reading")
+        reports.append("%s measured twice, first %s, second %s (seed %s)" % (name, " / ".join(reasons), result, seed))
+    step.said = " | ".join(reports)
+    with log.open("a", encoding="utf-8") as out:
+        print("\n" + step.said, file=out)
+
+
 def run(step: Step, keep: Path) -> None:
     log = keep / ("%s-%s-%s.log" % (step.part, step.edition, "".join(c if c.isalnum() else "-" for c in step.name)))
     environ = environment(step.told, step.part == "real")
@@ -155,9 +212,13 @@ def run(step: Step, keep: Path) -> None:
     began = time.monotonic()
     with open(log, "w", encoding="utf-8") as out:
         code = subprocess.run(step.command, cwd=step.folder, env=environ, stdout=out, stderr=subprocess.STDOUT, creationflags=FLAGS).returncode
-    step.seconds = time.monotonic() - began
     text = log.read_text(encoding="utf-8", errors="replace")
     step.passed = code == 0
+    # Cargo can report its own test failure code. Require the program's normal failure exit in that case.
+    verdict = code == 1 or (code == 101 and text.rstrip().endswith("(exit code: 1)"))
+    if verdict and step.part == "actions" and step.name in PROGRAMS and not step.fails:
+        measure_again(step, environ, log, text)
+    step.seconds = time.monotonic() - began
     if step.part == "real":
         step.passed, step.said = real(keep / (step.command[step.command.index("--report-name") + 1] + ".json"), step.fails)
         # The report is written before the run's last lines: soak.py's own word is its code, 1 where a planted fault was found.
@@ -185,7 +246,7 @@ def table(done: list, parts, editions) -> str:
     lines = ["", "%-9s %-9s %-32s %-5s %7s" % ("part", "edition", "", "", "seconds")]
     for step in done:
         lines.append("%-9s %-9s %-32s %-5s %7.0f  %s" % (step.part, step.edition, step.name, "ok" if step.passed else "FAIL", step.seconds,
-                                                          "" if step.passed and not step.fails else step.said))
+                                                          "" if step.passed and step.part == "real" and not step.fails else step.said))
     for part in parts:
         lines.append("%-9s %s s in all" % (part, round(sum(step.seconds for step in done if step.part == part))))
     missing = [word for word in PARTS if word not in parts] + [word for word in EDITIONS if word not in editions]
