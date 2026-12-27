@@ -3245,8 +3245,8 @@ try {
     }
 
     $runningNow = (Get-OwnedWatcherProcess).Count -gt 0
-    $watcherWasRunning = $runningNow -or ($pending -and $pending.Running) -or
-                         ($upgrade -and -not $pending -and (Test-OwedStart $installedVersion))
+    $watcherWasRunning = $runningNow -or ($pending -and $pending.Running)
+    if ($upgrade -and -not $pending -and (Test-OwedStart $installedVersion)) { $watcherWasRunning = $true }
     if ($upgrade -and -not $pending -and (Restore-PickedState -Root $OwnedHome -Installed $installedVersion -WasRunning)) {
         $watcherWasRunning = $true
     }
