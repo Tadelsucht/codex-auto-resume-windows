@@ -34,7 +34,7 @@ v0.6.28 reads changes shape.
   after its pages were turned six hundred times it held about 42, as much as the C# window. In the advanced edition it is about 23 MB
   instead of 42 at first, and about 54 instead of 51 after eight hundred turns.
 - **The downloads are larger.** Each program now carries its own drawing code. The standard setup program is about 22 MB instead of
-  14 and its ZIP about 17 MB instead of 13. The advanced setup program is about 31 MB instead of 21 and its ZIP about 26 MB instead of 20.
+  14 and its ZIP about 17 MB instead of 13. The advanced setup program is about 32 MB instead of 21 and its ZIP about 27 MB instead of 20.
 - **Setup says which system file is missing.** Where Windows is too old for it, or lacks a file it needs, the setup program names
   the file and stops before it changes anything, also with `-Silent`. As before, it takes Windows' files from Windows' own folder
   alone, never from the folder you downloaded it to.
