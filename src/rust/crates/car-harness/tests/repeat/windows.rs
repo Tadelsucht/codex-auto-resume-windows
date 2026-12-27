@@ -98,6 +98,26 @@ pub const ROOMS: [Room; NAMES.len()] = [
     room(i64::MAX),
 ];
 
+/// What a whole window drawn by the graphics card moves by with nothing of ours kept, over the 8 to 24 repetitions judged
+/// (STEP-REPWIN.md). `native`: letters, brushes and layouts of Windows' own, 1.8 MB up and 1.4 MB down again. `outside`: the
+/// card's driver takes about 14 MB more at once, two or three times in a process, at any moment. `handles`: its events.
+const DRAWN: [(&str, i64); 3] = [("native", 2 << 20), ("outside", 16 << 20), ("handles", 8)];
+
+/// What stands in a window that is open at the reading: Windows' UI Automation keeps the object of an element it was told a
+/// change of, two blocks and 184 bytes each, until every one that changes has been told once.
+const TOLD: [(&str, i64); 2] = [("blocks", 24), ("bytes", 4608)];
+
+/// [`ROOMS`] for such a window, which `stands` at each reading or has been closed.
+pub fn drawn(stands: bool) -> [Room; NAMES.len()] {
+    let mut rooms = ROOMS;
+    let told = TOLD.iter().filter(|_| stands);
+    for (name, floor) in DRAWN.iter().chain(told) {
+        let at = NAMES.iter().position(|each| each == name);
+        rooms[at.expect("a name")].floor = *floor;
+    }
+    rooms
+}
+
 pub struct Found {
     pub name: String,
     pub times: usize,
