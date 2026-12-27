@@ -524,10 +524,11 @@ fn open(
             window.come_forward();
             rebuild = true;
         }
-        if !(plug.hold_reopen() || updates.leaving())
-            && !opens.blocked(&surface.book, &data)
-            && let Some(next) = follow.start(&window, &state.borrow(), &data, plug)
-        {
+        // Named first: what a condition borrows is borrowed until its block ends, which writes to it.
+        let next =
+            (!plug.hold_reopen() && !updates.leaving() && !opens.blocked(&surface.book, &data))
+                .then(|| follow.start(&window, &state.borrow(), &data, plug));
+        if let Some(next) = next.flatten() {
             handoff = Some(next);
             hold = Some(window.hold_input());
             let pointer = state.borrow_mut().at_work();

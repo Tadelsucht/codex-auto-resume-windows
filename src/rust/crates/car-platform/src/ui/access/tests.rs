@@ -557,6 +557,20 @@ fn a_provider_kept_past_its_window_answers_that_it_is_gone() {
 }
 
 #[test]
+fn a_provider_let_go_is_not_remembered() {
+    let _alone = alone();
+    let stage = Stage::new(Kind::Plain);
+    let page = page();
+    stage.access.keep(page.nodes, page.focus);
+    let shared = &stage.access.shared;
+    let first = shared.provider(Key(9));
+    assert!(first == shared.provider(Key(9)), "one element, one object");
+    assert_eq!(shared.made.borrow().len(), 1);
+    drop(first);
+    assert!(shared.made.borrow().is_empty());
+}
+
+#[test]
 fn a_tree_with_a_missing_holder_or_a_second_key_is_still_a_tree() {
     let (model, _) = events::replaced(
         Model::default(),
