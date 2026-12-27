@@ -60,11 +60,27 @@ fn cases(locale: &str) -> Vec<Window> {
     );
     let remove = Flow::setup(base.clone(), &["-Uninstall"]);
     let update = Flow::update(base.clone(), false);
+    let reverse = Flow::setup(
+        Facts {
+            installed: Some(Edition::Standard),
+            edition: Edition::Advanced,
+            ..base.clone()
+        },
+        &[],
+    );
     let pick = Flow::update(base, true);
     let mut cases = Vec::new();
     let clock = Clock::at_moment(Duration::ZERO);
     for f in [
-        fresh, advanced, switch, upgrade, repair, remove, update, pick,
+        fresh,
+        advanced,
+        switch,
+        reverse,
+        upgrade,
+        repair,
+        remove.clone(),
+        update.clone(),
+        pick,
     ] {
         for &page in f.pages() {
             let mut w = Window::new(f.clone(), Words::new(locale));
@@ -83,6 +99,36 @@ fn cases(locale: &str) -> Vec<Window> {
             w.focus = w.tabs().first().copied();
             cases.push(w)
         }
+    }
+    for (line, code) in [
+        ("The watcher was not running before this update", 0),
+        ("The watcher had ended unexpectedly before this repair", 0),
+        ("The watcher could not be confirmed running", 0),
+        ("The previous version of the watcher was asked to stop", 0),
+        (
+            "[!]  Another shortcut with the same name is on the Desktop",
+            0,
+        ),
+        ("[!]  The desktop shortcut could not be changed", 0),
+        (
+            "[x]  A security program on this PC stopped or removed codex-auto-resume.exe.",
+            1,
+        ),
+        ("", 14),
+        ("", -1),
+        ("", -2),
+    ] {
+        let mut w = Window::new(update.clone(), Words::new(locale));
+        w.hear(&clock, line);
+        w.ended(&clock, code, false);
+        assert_eq!(w.page, Page::Finish);
+        cases.push(w);
+    }
+    for code in [0, -2] {
+        let mut w = Window::new(remove.clone(), Words::new(locale));
+        w.hear(&clock, "[!]  Codex did not answer within 5 minutes");
+        w.ended(&clock, code, false);
+        cases.push(w);
     }
     cases
 }
@@ -114,7 +160,7 @@ fn all_sheets_fit_and_their_controls_have_names() {
         let setter = typesetter(&drawing, locale, flow);
         let windows = cases(locale);
         for display in [1., 1.25, 1.5, 1.75, 2.] {
-            for factor in [1., 1.5] {
+            for factor in [1., 1.5, 2.25] {
                 // As in the shell the room scale already includes fitted text.
                 let measure = Measuring {
                     measure: &setter,
@@ -160,7 +206,7 @@ fn all_sheets_fit_and_their_controls_have_names() {
             }
         }
     }
-    assert_eq!(count, 1980 * cases("en").len())
+    assert_eq!(count, 2970 * cases("en").len())
 }
 
 #[test]

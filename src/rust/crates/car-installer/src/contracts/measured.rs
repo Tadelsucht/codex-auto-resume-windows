@@ -16,10 +16,10 @@ fn progress_keeps_its_steps_and_speaks_the_count_and_links() {
     let drawing = Drawing::new().unwrap();
     let clock = Clock::at_moment(Duration::ZERO);
     let skin = Skin::new(&drawing, Theme::new(Appearance::Light, Design::Soft, None));
-    for locale in ["en", "ko", "ar"] {
+    for &locale in car_words::l10n::OFFERED {
         let flow = Direction::of(locale);
         let setter = typesetter(&drawing, locale, flow);
-        for scale in [1., 1.25, 1.5, 1.75, 2.] {
+        for scale in [1., 1.25, 1.5, 1.75, 2., 2.25] {
             let facts = Facts {
                 version: "0.6.29".into(),
                 home: r"C:\Users\ExampleUser\.codex-auto-resume".into(),
@@ -41,7 +41,7 @@ fn progress_keeps_its_steps_and_speaks_the_count_and_links() {
             let width = (600. * scale).round() as i32;
             assert_eq!(welcome.room.width, width);
             assert!(welcome.room.height >= width);
-            if locale != "ar" {
+            if matches!(locale, "en" | "ko") && scale <= 2. {
                 assert_eq!(welcome.room.height, width)
             }
             let guide = welcome.node(Action::Guide).unwrap();
@@ -92,7 +92,7 @@ fn either_watcher_notice_fits_at_both_ends_of_the_scale() {
     for &locale in car_words::l10n::OFFERED {
         let flow = Direction::of(locale);
         let setter = typesetter(&drawing, locale, flow);
-        for scale in [1., 2.] {
+        for scale in [1., 2., 2.25] {
             for said in [
                 "The watcher was not running before this update",
                 "The watcher had ended unexpectedly before this repair",

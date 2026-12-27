@@ -305,6 +305,34 @@ fn owner_serves_a_queue_and_stop_does_not_wait_for_the_child() {
 }
 
 #[test]
+fn closing_during_page_preparation_releases_every_callback_before_returning() {
+    let client = Client::start(StandIn::default()).unwrap();
+    let page = Arc::new(());
+    let weak = Arc::downgrade(&page);
+    let (tx, rx) = mpsc::channel();
+    for query in ["dashboard", "describe", "settings"] {
+        let owner = page.clone();
+        let tx = tx.clone();
+        client
+            .ask(Call::read(query), move |answer| {
+                tx.send((query, matches!(answer, Err(Error::Closed))))
+                    .unwrap();
+                drop(owner);
+            })
+            .unwrap();
+    }
+    drop(page);
+    drop(tx);
+    assert!(weak.upgrade().is_some());
+    drop(client);
+    assert!(weak.upgrade().is_none());
+    assert_eq!(
+        rx.try_iter().collect::<Vec<_>>(),
+        [("dashboard", true), ("describe", true), ("settings", true)]
+    );
+}
+
+#[test]
 fn recorded_envelopes_and_replies() {
     let mut counts = (0, 0);
     for item in std::fs::read_dir(

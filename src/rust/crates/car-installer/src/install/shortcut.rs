@@ -1,4 +1,7 @@
 use super::*;
+#[cfg(test)]
+#[path = "finish_tests.rs"]
+mod finish_tests;
 pub(crate) fn change(root: &Path, change: crate::Shortcut) -> (i32, String) {
     change_with(root, change, &mut launch)
 }
