@@ -51,6 +51,7 @@ pub struct Evaluator {
     pub bundled: Option<Document>,
     pub bundled_state: &'static str,
     pub cache: Cache,
+    retry_cache: Option<std::time::Instant>,
     cache_stamp: Option<Option<(u64, u64)>>,
     engine_key: Option<EngineKey>,
     last_at: Option<f64>,
@@ -58,6 +59,8 @@ pub struct Evaluator {
     pub acting: Option<&'static str>,
     said: Option<Value>,
     write_failed: bool,
+    unpublished: Option<car_platform::sync::KeptMutex>,
+    next_write: Option<std::time::Instant>,
 }
 
 impl Evaluator {
@@ -87,18 +90,24 @@ impl Evaluator {
             bundled_state,
             cache: cache_empty("absent"),
             cache_stamp: None,
+            retry_cache: None,
             engine_key: None,
             last_at: None,
             report: None,
             acting: None,
             said: None,
             write_failed: false,
+            unpublished: None,
+            next_write: None,
             registry,
         }
     }
 
     /// `acting_for(backend)`: the gate's word for a backend that exists.
     pub fn acting_for(&self, backend: &Backend) -> &'static str {
+        if self.cache.unreadable {
+            return "unknown";
+        }
         let version = backend
             .engine_version
             .as_deref()
@@ -151,7 +160,10 @@ impl Evaluator {
     ) -> Result<&'static str> {
         let now = (self.clock)();
         let found = stamp(&self.registry.cache_file).map_err(Error::Python)?;
-        let mut cache_changed = self.cache_stamp != Some(found);
+        let mut cache_changed = self.cache_stamp != Some(found)
+            || self
+                .retry_cache
+                .is_some_and(|since| since.elapsed().as_secs() >= 30);
         if cache_changed {
             self.cache = read_cache(
                 &self.registry.cache_file,
@@ -159,6 +171,7 @@ impl Evaluator {
                 &self.product,
                 now,
             );
+            self.retry_cache = self.cache.unreadable.then(std::time::Instant::now);
             self.cache_stamp = Some(found);
         } else {
             let judged = judge_cache(&self.cache, self.bundled.as_ref(), &self.product, now);
@@ -219,7 +232,11 @@ impl Evaluator {
                 Some(backend) => self.acting_for(backend),
                 None => word_of(get(&report, "overall")),
             };
-            if !pyval::is(get(&report, "acting"), acting) {
+            if self
+                .next_write
+                .is_some_and(|due| std::time::Instant::now() >= due)
+                || !pyval::is(get(&report, "acting"), acting)
+            {
                 self.report = Some(with_acting(report, acting));
                 self.write();
             }
@@ -232,8 +249,11 @@ impl Evaluator {
     /// `_write()`: the report, atomically; a failure is said once in the log.
     fn write(&mut self) {
         let report = self.report.clone().unwrap_or(Value::Null);
-        match write_json_atomic(&self.registry.report_file, &report, "compatibility.") {
-            Ok(()) => self.write_failed = false,
+        match publish_report(&self.registry.report_file, &report, &mut self.unpublished) {
+            Ok(()) => {
+                self.write_failed = false;
+                self.next_write = None;
+            }
             Err(_) => {
                 if !self.write_failed {
                     (self.log)(
@@ -241,6 +261,8 @@ impl Evaluator {
                     );
                 }
                 self.write_failed = true;
+                self.next_write =
+                    Some(std::time::Instant::now() + std::time::Duration::from_secs(30));
             }
         }
     }
@@ -554,4 +576,109 @@ pub fn run_refresh(
         reason = Value::from(word.as_str());
     }
     Ok(answer(said, sequence, reason))
+}
+
+fn publish_report(
+    file: &str,
+    report: &Value,
+    unavailable: &mut Option<car_platform::sync::KeptMutex>,
+) -> std::io::Result<()> {
+    // A reader can have the old report open without sharing delete. Mark that report
+    // unusable beside it until the next successful replace. Never truncate a held report.
+    let marker = super::views::unpublished(file);
+    if let Err(error) = write_json_atomic(file, report, "compatibility.") {
+        // A full or read-only directory may reject even the marker. Keep one
+        // named handle visible to other processes for this evaluator's lifetime.
+        if unavailable.is_none() {
+            let handle = car_platform::sync::KeptMutex::new(&super::views::publication_name(file));
+            if handle.take().is_ok() {
+                handle.give();
+                *unavailable = Some(handle);
+            }
+        }
+        let _ = std::fs::File::create_new(marker);
+        return Err(error);
+    }
+    *unavailable = None;
+    match std::fs::symlink_metadata(&marker) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+        Ok(info) if info.is_file() && info.len() == 0 => std::fs::remove_file(marker),
+        _ => Err(std::io::Error::other("unexpected report marker")),
+    }
+}
+
+#[test]
+fn a_locked_report_cannot_keep_a_previous_grade_in_force() {
+    use std::fs;
+    use std::os::windows::fs::OpenOptionsExt;
+    let home = std::env::temp_dir().join(format!("car-report-replace-{}", std::process::id()));
+    fs::create_dir_all(&home).unwrap();
+    let file = home.join("compatibility.json");
+    let path = file.to_str().unwrap();
+    let report=car_machine::json::from_str(r#"{
+        "format":"codex-auto-resume-compat-report/1","checked_at":1790000000,"product":"0.6.26",
+        "engine":{"found":true,"version":null,"signature":null,"path_digest":null,"candidates":1},
+        "data":{"bundled":"ok","bundled_sequence":14,"cache":"absent","cache_sequence":null,
+                "cache_origin":null,"fetched_at":null,"source":"bundled","expired":false},
+        "overall":"structurally_compatible","checks":{"official_location":"PASS","version_runs":"PASS","queue_flags":"PASS","single_candidate":"PASS","app_server_matched":"FAIL"},"capabilities":{
+            "engine_present":{"state":"COMPATIBLE","reason":"local_checks_passed","source":"local","tier":"conservative"},
+            "exact_thread_recovery":{"state":"COMPATIBLE","reason":"local_checks_passed","source":"local","tier":"conservative"}},
+        "acting":"structurally_compatible"}"#).unwrap();
+    // One directly probed path can be absent from a later candidate enumeration.
+    let mut bound = report.clone();
+    if let Value::Object(ref mut map) = bound
+        && let Some(Value::Object(engine)) = map.get_mut("engine")
+    {
+        engine.insert("candidates".into(), 0.into());
+        engine.insert("path_digest".into(), Value::from("a".repeat(64)));
+        engine.insert("signature".into(), Value::Array(vec![1.into(), 2.into()]));
+    }
+    assert!(
+        super::report::validate_report(&bound, None)
+            .unwrap()
+            .is_some()
+    );
+    let read = || super::views::read_report(path, 1790000001.).unwrap().1;
+    let mut marker = None;
+    publish_report(path, &report, &mut marker).unwrap();
+    assert_eq!(read(), "ok");
+    let lock = fs::File::options()
+        .read(true)
+        .share_mode(1)
+        .open(&file)
+        .unwrap();
+    let mut updated = report.clone().into_object().unwrap();
+    updated.insert("acting".into(), Value::from("incompatible"));
+    let updated = Value::Object(updated);
+    assert!(publish_report(path, &updated, &mut marker).is_err());
+    let while_locked = read();
+    // Simulate the directory being unable to keep the marker.
+    fs::remove_file(super::views::unpublished(path)).unwrap();
+    let without_marker = read();
+    drop(lock);
+    publish_report(path, &updated, &mut marker).unwrap();
+    assert_eq!(read(), "ok");
+    fs::remove_dir_all(home).unwrap();
+    assert_eq!(while_locked, "invalid");
+    assert_eq!(without_marker, "invalid");
+}
+
+#[test]
+fn impossible_report_is_refused() {
+    let report=car_machine::json::from_str(r#"{
+        "format":"codex-auto-resume-compat-report/1","checked_at":1790000000,"product":"0.6.26",
+        "engine":{"found":false,"version":null,"signature":null,"path_digest":null,"candidates":0},
+        "data":{"bundled":"ok","bundled_sequence":14,"cache":"absent","cache_sequence":null,
+                "cache_origin":null,"fetched_at":null,"source":"bundled","expired":false},
+        "overall":"structurally_compatible","checks":{"app_server_matched":"FAIL"},"capabilities":{
+            "engine_present":{"state":"COMPATIBLE","reason":"local_checks_passed","source":"local","tier":"conservative"},
+            "exact_thread_recovery":{"state":"COMPATIBLE","reason":"local_checks_passed","source":"local","tier":"conservative"}},
+        "acting":"structurally_compatible"}"#).unwrap();
+
+    assert!(
+        super::report::validate_report(&report, None)
+            .unwrap()
+            .is_none()
+    );
 }

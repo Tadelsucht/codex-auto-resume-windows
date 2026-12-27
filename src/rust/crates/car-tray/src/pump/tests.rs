@@ -372,3 +372,22 @@ fn refused_host_lines_reach_the_launcher_once_in_order() {
         [Action::Log("first".into()), Action::Log("두 번째".into())]
     );
 }
+
+#[test]
+fn both_exit_paths_wait_alongside_the_closed_acknowledgement() {
+    for code in [Some(4), None] {
+        let actions = Actions::isolated(Arc::new(Fake::default()));
+        let (release, wait) = mpsc::channel();
+        let (done, finished) = mpsc::channel();
+        actions.ask(Action::Toggle(false), move |_| {
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        });
+        actions.acknowledge(None, Action::Closed);
+        let exit = std::thread::spawn(move || done.send(actions.finish(code)).unwrap());
+        let early = finished.recv_timeout(Duration::from_millis(150));
+        release.send(()).unwrap();
+        exit.join().unwrap();
+        assert!(early.is_err(), "{code:?} left before the write");
+        assert_eq!(finished.recv().unwrap(), code);
+    }
+}

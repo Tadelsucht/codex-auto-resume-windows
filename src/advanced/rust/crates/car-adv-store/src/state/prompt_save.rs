@@ -148,7 +148,7 @@ impl When {
 }
 
 pub(super) fn placed(db: &Connection, id: &Value, folder: &std::path::Path) -> Result<bool> {
-    if pictures_missing(db, "main", folder, &super::py::py_str(id), None)? {
+    if pictures_missing(db, "main", folder, &super::py::py_str(id), None, false)? {
         return Ok(false);
     }
     let arg = std::slice::from_ref(id);
@@ -249,11 +249,15 @@ impl super::AdvancedState {
     }
 
     pub fn pictures_missing(&self, id: &str) -> bool {
+        self.check_pictures(id).unwrap_or(true)
+    }
+
+    /// A failed read cannot be used as evidence for expiring a message.
+    pub fn check_pictures(&self, id: &str) -> Result<bool> {
         self.read(|db| match db {
-            Some(db) => pictures_missing(db, "main", self.folder(), id, None),
-            None => Ok(true),
+            Some(db) => pictures_missing(db, "main", self.folder(), id, None, false),
+            None => Err(super::Error::stale()),
         })
-        .unwrap_or(true)
     }
 }
 
@@ -283,6 +287,7 @@ pub(crate) fn pictures_missing(
     folder: &std::path::Path,
     id: &str,
     channel: Option<bool>,
+    adopt: bool,
 ) -> Result<bool> {
     let expected = sql::first(
         db,
@@ -326,11 +331,14 @@ pub(crate) fn pictures_missing(
                 {
                     return Ok(true);
                 }
-                sql::exec(
-                    db,
-                    "UPDATE options SET choice=? WHERE capability='prompt_queue' AND choice=?",
-                    &[sql::string(&choice), expected[0].clone()],
-                )?;
+                // Only the occurrence transaction may bind the copies to this revision.
+                if adopt {
+                    sql::exec(
+                        db,
+                        "UPDATE options SET choice=? WHERE capability='prompt_queue' AND choice=?",
+                        &[sql::string(&choice), expected[0].clone()],
+                    )?;
+                }
             }
         }
     }

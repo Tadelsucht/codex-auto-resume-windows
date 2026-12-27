@@ -13,7 +13,7 @@
 //! Here the tick thread's call is a stand-in that holds the backend CALL_SECONDS (25 s), taken while the worker is
 //! inside its guard; a Pause from a third connection must commit within 5 s (it waits only for one process to start),
 //! and the worker's send is still accepted. First, through the guard's own checks on a claimed record: a Pause that
-//! committed first refuses the launch and starts no process (I6), and the same send after a Resume is accepted.
+//! committed first refuses the launch and starts no process (I6), and after release a new claim for the same send is accepted.
 //!
 //! This file is its own harness (`harness = false`): run with no arguments it is the test; started as `codex.exe` (a
 //! copy in a scratch bin folder) it answers `--version`, `queue --help` and a send.
@@ -269,6 +269,26 @@ fn main() {
         );
     }
     tray.set_enabled(true, now()).expect("resumed");
+    // A quick Resume cannot revive that worker. Settle its confirmed not-started result
+    // as delivery does, then claim the same record again for the resumed worker.
+    let stale = worker_send(&send, &state);
+    assert_eq!(
+        field(&stale, "error_code"),
+        Value::from("queue_consent_refused")
+    );
+    assert_eq!(starts(&home), 0);
+    assert!(
+        tray.release_claim(
+            CLAIMED,
+            "waiting_retry",
+            "released_before_send",
+            at + 11.,
+            None,
+            "engine"
+        )
+        .unwrap()
+    );
+    assert!(tray.reserve(CLAIMED, at + 20., &Claim::default()).unwrap());
     let resumed = worker_send(&send, &state);
     println!("send after a Resume answered {resumed:?}");
     if field(&resumed, "outcome") != Value::from("accepted") || starts(&home) != 1 {

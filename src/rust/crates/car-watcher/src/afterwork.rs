@@ -100,6 +100,7 @@ struct Countdown {
     started: f64,
     last_look: f64,
     until: f64,
+    enabled_since: Value,
 }
 
 /// `AfterWork(control=, log=, notice=, port=, clock=)`: one watcher's countdown and what it remembers between looks.
@@ -355,6 +356,9 @@ impl AfterWork {
             threads.dedup();
             threads
         };
+        if !request::homes_known(look) {
+            return self.wait(Some(armed), Some("codex_unknown"), false, look);
+        }
         let activity = match look.engine.as_deref_mut() {
             Some(engine) => engine.activity(&threads)?,
             None => Value::Null,
@@ -367,11 +371,13 @@ impl AfterWork {
         if !available {
             return self.end(armed, "unavailable", now, look);
         }
-        if pyval::is(&action, "shut_down") {
+        {
             let others = self.port.other_sessions()?;
-            if let Some(word) =
-                decision::judge_presence(&action, &others, &Value::Float(decision::IDLE_SECONDS))
-            {
+            if let Some(word) = decision::judge_presence(
+                &Value::from("shut_down"),
+                &others,
+                &Value::Float(decision::IDLE_SECONDS),
+            ) {
                 return self.wait(Some(armed), Some(word), false, look);
             }
         }
@@ -384,6 +390,9 @@ impl AfterWork {
             }
             return self.start(armed, now, look);
         };
+        if look.store.settings_facts()?.armed_at != countdown.enabled_since {
+            return self.wait(Some(armed), Some("paused"), false, look);
+        }
         let idle_known = match &idle {
             Value::Int(_) => !pyval::less(&idle, &Value::from(0)).unwrap_or(true),
             Value::Float(seconds) => !seconds.is_nan() && *seconds >= 0.0,
@@ -413,7 +422,7 @@ impl AfterWork {
             running.last_look = now;
         }
         if now >= countdown.until {
-            return self.finish(armed, now, look);
+            return self.finish(armed, now, look, &threads);
         }
         Ok(())
     }
@@ -515,99 +524,6 @@ impl AfterWork {
         if result == "not_met" && pyval::is(&key(armed, "repeat")?, "once") {
             raise(look, NOT_MET, for_tasks(armed, map([("action", action)])));
         } else if result == "unavailable" {
-            raise(look, FAILED, map([("action", action)]));
-        }
-        Ok(())
-    }
-
-    /// `_start`: step 15 - a countdown, shown, said once, and logged.
-    fn start(&mut self, armed: &Value, now: f64, look: &Look) -> Res<()> {
-        let grace = key(armed, "grace_seconds")?;
-        let until = now + number(&grace)?;
-        let nonce = key(armed, "nonce")?;
-        let action = key(armed, "action")?;
-        if !self.show(armed, shown_map("grace", None, Some(until)))? {
-            return Ok(());
-        }
-        self.countdown = Some(Countdown {
-            nonce: nonce.clone(),
-            started: now,
-            last_look: now,
-            until,
-        });
-
-        self.said = None;
-        let seconds = Some(py_str(&grace));
-        self.line("power_countdown", Some(py_str(&action)), seconds, look);
-        raise(
-            look,
-            GRACE,
-            for_tasks(
-                armed,
-                map([
-                    ("action", action),
-                    ("until", Value::Float(until)),
-                    ("nonce", nonce),
-                ]),
-            ),
-        );
-        Ok(())
-    }
-
-    /// `_finish`: step 16 - the end written first, under the lock; then the keep-awake request let go, the line, the
-    /// last notice, and Windows asked, once.
-    fn finish(&mut self, armed: &Value, now: f64, look: &mut Look) -> Res<()> {
-        self.countdown = None;
-        let nonce = key(armed, "nonce")?;
-        let Some(ended) = self.control.power_batch_finish(&nonce, now)? else {
-            self.line(
-                "power_countdown_ended",
-                Some("unwritten".into()),
-                None,
-                look,
-            );
-            return Ok(());
-        };
-        self.forget();
-        if ended != "done" {
-            self.line("power_batch_ended", Some(ended), None, look);
-            return Ok(());
-        }
-        let action = key(armed, "action")?;
-        if let Some(waking) = look.waking.as_deref_mut() {
-            crate::fail::quietly(|| {
-                waking.let_go(look.log);
-            });
-        }
-        self.line("power_now", Some(py_str(&action)), None, look);
-        let _ =
-            crate::fail::guarded(|| (look.notice)(NOW, map([("action", action.clone())]), true));
-        let result = if Self::paused(look.store, look.settings, look.managed).unwrap_or(true) {
-            Ok("paused".into())
-        } else {
-            crate::fail::guarded(|| self.port.act(&action))
-        };
-        if let Ok(reason) = &result
-            && (matches!(reason, Value::Null)
-                || matches!(
-                    pyval::text(reason),
-                    Some("person_active" | "paused" | "other_people" | "idle_unknown")
-                ))
-        {
-            let person = matches!(pyval::text(reason), Some("person_active" | "paused"));
-            self.control.power_withheld(now, person, (self.clock)())?;
-            let why = pyval::text(reason).unwrap_or(STOPPING);
-            self.line("power_countdown_ended", Some(why.into()), None, look);
-        } else if !matches!(result, Ok(Value::Bool(true))) {
-            let error = crate::fail::guarded(|| self.port.last_error()).unwrap_or(Value::Null);
-            let error = match &error {
-                Value::Int(_) if !pyval::less(&error, &Value::from(0)).unwrap_or(true) => {
-                    py_str(&error)
-                }
-                _ => "?".to_owned(),
-            };
-            self.line("power_failed", None, Some(error), look);
-            self.control.power_refused((self.clock)())?;
             raise(look, FAILED, map([("action", action)]));
         }
         Ok(())

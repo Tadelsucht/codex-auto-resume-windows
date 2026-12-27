@@ -1,10 +1,6 @@
-//! `config.py`'s `Paths`: all the files this tool owns, under one root, and what an uninstall may take.
-//!
-//! Every name is the Python's, resolved the way `Path(root).expanduser().resolve()` resolves it (`winpath`). The
-//! provenance marker is what makes a deletion safe: nothing is deleted from a directory that does not carry it,
-//! that is a link or a junction, or that resolves outside the home. `load_settings`, `save_settings` and
-//! `update_settings` of the Python module read `settings`, which this crate may not (cut C2): they are
-//! car-policy's.
+//! Files owned under one root. A purge requires the provenance marker and
+//! rejects links, junctions and locations resolving outside the home.
+//! Settings are read and written by car-policy.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -572,7 +568,6 @@ impl Paths {
                 .collect();
             files.extend(sorted(matching));
         }
-        // Other writers in config (store, bootstrap, setup, Dashboard): whole names only, their UTC stamp too.
         let extra = listing
             .into_iter()
             .filter(|path| {
@@ -596,7 +591,9 @@ impl Paths {
                         | "sign-in-left.txt"
                         | "strings-cache.json"
                         | "advanced-words-cache.json"
-                ) || backup(&name)
+                ) || (name == "compatibility.json.unavailable"
+                    && std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() == 0))
+                    || backup(&name)
                     || pid_file)
                     && self.plain(path)
             })

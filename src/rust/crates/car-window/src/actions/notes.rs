@@ -78,7 +78,7 @@ impl Note {
         let body = match a {
             Retry => {
                 let eligible = number(r, "eligible_at");
-                match check {
+                let message = match check {
                     Some("asked") => w.s("retry.checking_usage"),
                     Some("not_running") => w.s("retry.not_running"),
                     Some(why) => not_checked(w, why),
@@ -94,6 +94,11 @@ impl Note {
                     } else {
                         "retry.next_poll"
                     }),
+                };
+                match check {
+                    Some("asked") => message,
+                    None if eligible <= w.data.now + 1. => message,
+                    _ => format!("{message} {}", w.s("retry.next_poll")),
                 }
             }
             Project(true) => w.s("result.project_always"),

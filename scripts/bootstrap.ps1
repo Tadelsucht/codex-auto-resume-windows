@@ -2093,10 +2093,6 @@ function Test-Archive {
     } finally { $archive.Dispose() }
 }
 
-# Which edition the tree whose `src` this is: the advanced one when the advanced package is in it,
-# the standard one otherwise. Nothing is stamped anywhere to say which. It is the fact the product
-# itself reads (src/codex_auto_resume/edition.py, name()) and the installer reads the same way, so
-# the three agree about an installation - even one whose advanced package would not load.
 function Get-Edition {
     param([string]$Src)
     # The package's directory in exactly this case. Python's import finds a package by its
@@ -2114,16 +2110,16 @@ function Get-Edition {
 function Get-InstalledVersion {
     param([string]$Home_)
     $manifest = Join-Path $Home_ 'app\.codex-plugin\plugin.json'
-    if (-not (Test-Path -LiteralPath (Join-Path $Home_ 'runtime\python.exe') -PathType Leaf) -and
-        -not (Test-Path -LiteralPath (Join-Path $Home_ 'app\bin\codex-auto-resume.exe') -PathType Leaf)) { return $null }
-    if (-not (Test-Path -LiteralPath $manifest)) { return $null }
-    try { return (Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json).version }
-    catch { return $null }
+    # The manifest still guards against downgrades when an executable is missing.
+    if (-not (Test-Path -LiteralPath (Join-Path $Home_ 'app'))) { return $null }
+    try {
+        $version = (Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).version
+        if ($version -is [string] -and $version) { return $version }
+    } catch { }
+    return 'unreadable'
 }
 
 function Get-IncompleteWatcherFile {
-    # A registration-only repair cannot recreate the Rust watcher. Preserve the version gates
-    # and avoid silently downloading the same file again after a security product removed it.
     param([string]$Home_, $Standing)
     if ($null -eq $Standing -or $Standing -ne 0) { return }
     $bin = Join-Path $Home_ 'app\bin'
@@ -2147,13 +2143,13 @@ function Get-PendingInstall {
     if ((Test-Path -LiteralPath (Join-Path $app '.codex-plugin\plugin.json') -PathType Leaf) -and
         -not (Test-Path -LiteralPath (Join-Path $app $name) -PathType Leaf)) { return }
     $line = [IO.File]::ReadAllText($path)
-    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) ((?:running|stopped)(?:-new)?) (on|off) ([0-9A-Za-z.+-]*)\z') {
+    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) ((?:running|stopped)(?:-new|-keep)?) (on|off) ([0-9A-Za-z.+-]*)\z') {
         throw 'The unfinished installation record cannot be read. No program files were replaced. Uninstall, which keeps your settings, and install again.'
     }
     $fresh = $Matches[2].EndsWith('-new')
     $returning = $Matches[1] -ceq 'first-advanced'
     $from = if ($returning) { 'first' } else { $Matches[1] }
-    return @{ From = $from; Returning = $returning; Fresh = $fresh; Running = $Matches[2].StartsWith('running')
+    return @{ From = $from; Returning = $returning; Fresh = $fresh; Keep = $Matches[2].EndsWith('-keep'); Running = $Matches[2].StartsWith('running')
               Skip = $Matches[3] -ceq 'off'; Version = $Matches[4] }
 }
 
@@ -3538,6 +3534,12 @@ try {
         # Both launchers run from this private extraction. No new argument for older setup programs.
         if ($Pick -or -not $Force) {
             $expected = @{ version = $foundVersion; edition = $foundEdition }
+            # Older installers observe an empty version without either executable.
+            if (-not (Test-Path -LiteralPath (Join-Path $installHome 'runtime\python.exe') -PathType Leaf) -and
+                -not (Test-Path -LiteralPath (Join-Path $installHome 'app\bin\codex-auto-resume.exe') -PathType Leaf)) {
+                $expected.manifest = $foundVersion
+                $expected.version = ''
+            }
             $gate = Join-Path $unpacked '.codex-auto-resume-expected.json'
             $file = [IO.File]::Open($gate, 'CreateNew', 'Write', 'None')
             try {

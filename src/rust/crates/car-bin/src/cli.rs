@@ -922,27 +922,26 @@ fn cmd_activate(machine: &Machine, global: &Global, args: &Namespace, io: &mut I
 fn cancel_once(app: &App, id: &str, io: &mut Io) -> Result<Result<(String, bool), i32>, ()> {
     let now = app.host().now();
     let opened = app.open_state().map_err(|_| ())?;
-    // Older stores report only a change, without proof of withdrawal.
-    let mut requested = true;
     let found = match &opened {
-        Opened::Legacy(store) => store.cancel_interruption(id, now).map_err(|_| ())?,
+        Opened::Legacy(store) => store.cancel_for_notice(id, now).map_err(|_| ())?,
         Opened::Store(store) => match store.get(id).map_err(|_| ())? {
             Some(record) => {
                 let result = store
                     .cancel_interruption(id, now, "toast")
                     .map_err(|_| ())?;
-                requested = car_surface::notifier::cancel_requested(
+                let requested = car_surface::notifier::cancel_requested(
                     result.as_ref().and_then(|m| m.get("effects")),
                 );
+                let thread = text_of(Some(get(&record, "thread_id")));
                 let kept =
                     result.is_some_and(|map| map.get("changed") == Some(&Value::Bool(false)));
-                Some((text_of(Some(get(&record, "thread_id"))), !kept))
+                Some((thread, !kept, requested))
             }
             None => None,
         },
     };
     drop(opened);
-    let Some((thread, changed)) = found else {
+    let Some((thread, changed, requested)) = found else {
         app.info(io, "activation ignored: no record for that interruption");
         return Ok(Err(EXIT_ERROR));
     };

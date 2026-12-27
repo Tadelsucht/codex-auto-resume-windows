@@ -126,6 +126,8 @@ struct Motion {
     frames: Option<IconFrames>,
     pending: Option<Receiver<Result<Built, &'static str>>>,
     retry: Option<Instant>,
+    failures: u8,
+    requested: Option<&'static str>,
     key: Option<(i64, [i64; 3])>,
     pace: Option<u32>,
     state: &'static str,
@@ -142,16 +144,25 @@ impl Motion {
             return false;
         }
         if let Some(at) = self.retry {
-            return now >= at;
+            return self.requested != look || (self.failures < 3 && now >= at);
         }
         self.frames
             .as_ref()
             .is_none_or(|f| f.look.as_deref() != look)
     }
-    fn back_off(&mut self) {
+    fn back_off(&mut self, actions: &Actions, line: String) {
+        if self.failures == 0 {
+            actions.log.write(line);
+        }
+        self.failures = self.failures.saturating_add(1);
         self.retry = Some(Instant::now() + Duration::from_secs(60));
     }
     fn build(&mut self, size: i32, look: Option<&'static str>, actions: &Actions) {
+        if self.requested != look {
+            self.requested = look;
+            self.failures = 0;
+            self.retry = None;
+        }
         let (tx, rx) = mpsc::channel();
         let bell = actions.waker();
         let started = car_machine::stack::try_spawn_deep("car-frames", move || {
@@ -169,8 +180,7 @@ impl Motion {
         if started.is_ok() {
             self.pending = Some(rx)
         } else {
-            self.back_off();
-            actions.log.write("tray motion unavailable (RuntimeError)")
+            self.back_off(actions, "tray motion unavailable (RuntimeError)".into());
         }
     }
     fn pixels(&mut self, elapsed: f64) -> Result<Option<Image>, &'static str> {
@@ -465,11 +475,18 @@ impl Icon {
         }
         let ms = self.epoch.elapsed().as_secs_f64() * 1000.;
         let next = match self.motion.pixels(ms) {
-            Ok(frame) => frame.map(Some),
+            Ok(frame) => {
+                if frame.is_some() && self.motion.retry.is_none() {
+                    self.motion.failures = 0;
+                }
+                frame.map(Some)
+            }
             Err(e) => {
-                self.actions.log.write(format!("tray motion failed ({e})"));
-                self.motion = Motion::default();
-                self.motion.back_off();
+                self.motion.frames = None;
+                self.motion.key = None;
+                self.motion.pace = None;
+                self.motion
+                    .back_off(&self.actions, format!("tray motion failed ({e})"));
                 self.tray.timer(FRAME, None);
                 Some(None)
             }
@@ -530,17 +547,15 @@ impl Icon {
                 self.motion.key = None;
                 self.motion.retry = None;
                 if slow {
-                    self.motion.back_off();
-                    self.actions
-                        .log
-                        .write("tray motion unavailable (over its time budget)");
+                    self.motion.back_off(
+                        &self.actions,
+                        "tray motion unavailable (over its time budget)".into(),
+                    );
                 }
             }
             Err(reason) => {
-                self.actions
-                    .log
-                    .write(format!("tray motion unavailable ({reason})"));
-                self.motion.back_off();
+                self.motion
+                    .back_off(&self.actions, format!("tray motion unavailable ({reason})"));
             }
         }
         self.refresh(attention);

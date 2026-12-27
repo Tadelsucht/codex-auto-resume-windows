@@ -382,8 +382,33 @@ impl PromptQueue {
         }
         let mut used = column_int(row, "sent_count")?;
         let prompt = thread_key(&prompt_id);
-        // Keep a mismatched save editable even past the ordinary expiry window.
-        if used >= column_int(row, "occurrences")? || scoped.state.pictures_missing(&prompt) {
+        if used >= column_int(row, "occurrences")? {
+            return Ok(None);
+        }
+        if scoped.state.check_pictures(&prompt).map_err(|_| ())? {
+            // A lost copy and a picture-only edit from an older version look identical.
+            // Keep a lone editable message for repair. A ready occurrence cannot be
+            // edited, and no broken series may block its successors past this deadline.
+            let blocked = queue
+                .iter()
+                .filter(|p| state_in(p, &STILL_TO_GO))
+                .nth(1)
+                .is_some();
+            if (blocked || state_in(row, &[PromptState::Ready]))
+                && now - could_go(row, queue)? >= DUE_FOR
+            {
+                self.change(
+                    scoped,
+                    row,
+                    &[
+                        ("state", word(PromptState::Done.as_str())),
+                        ("reason", word(PromptReason::Expired.as_str())),
+                        ("finished_at", Value::Float(now)),
+                    ],
+                )
+                .map_err(|_| ())?;
+                let _ = scoped.count(&word("expired"));
+            }
             return Ok(None);
         }
         let images_held = || {
@@ -766,58 +791,4 @@ pub fn make_with(paths: &Paths, open: Open, running: TurnRunning) -> Option<Box<
 }
 
 #[cfg(test)]
-mod ntc_tests {
-    //! What a queued message's end tells of After this turn (v0.6.27 beta.2, seat nt-c; PQ's F-cases).
-    use super::after_turn_outcome;
-    use crate::proof::Outcome;
-    use crate::state::sql::{Row, key, string};
-
-    fn row(trigger: &str, while_running: Option<&str>) -> Row {
-        let mut row = Row::new();
-        row.insert(key("trigger"), string(trigger));
-        row.insert(
-            key("while_running"),
-            while_running.map_or(car_machine::json::Value::Null, string),
-        );
-        row
-    }
-
-    #[test]
-    fn delivered_worked_unknown_unknown_and_every_other_end_counts_nothing() {
-        let after = row("after_turn", None);
-        let queued = row("at_time", Some("queue"));
-        let waited = row("at_time", Some("wait"));
-        let series = row("recurring", Some("wait"));
-        for shown in [&after, &queued] {
-            assert_eq!(
-                after_turn_outcome(shown, "delivered"),
-                Some(Outcome::Verified)
-            );
-            assert_eq!(
-                after_turn_outcome(shown, "unproven"),
-                Some(Outcome::Unknown)
-            );
-            for other in [
-                "sent",
-                "superseded",
-                "handed_over",
-                "withdrawn",
-                "withdraw_refused",
-                "released",
-                "not_started",
-                "waiting",
-                "expired",
-                "cancelled",
-                "",
-            ] {
-                assert_eq!(after_turn_outcome(shown, other), None, "{other}");
-            }
-        }
-        // A message that waits for the running turn to end is not MT's route.
-        for shown in [&waited, &series] {
-            assert_eq!(after_turn_outcome(shown, "delivered"), None);
-            assert_eq!(after_turn_outcome(shown, "unproven"), None);
-        }
-        assert_eq!(after_turn_outcome(&Row::new(), "delivered"), None);
-    }
-}
+mod ntc_tests;

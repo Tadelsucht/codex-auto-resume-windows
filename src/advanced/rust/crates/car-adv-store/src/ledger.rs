@@ -311,6 +311,7 @@ impl ClaimLedger<'_> {
                 self.state.folder(),
                 &prompt,
                 Some(matches!(field("client_id"), Value::Str(_))),
+                false,
             )? {
                 return Ok(Answer::Hold);
             }

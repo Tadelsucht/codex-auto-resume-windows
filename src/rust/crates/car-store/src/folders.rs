@@ -228,3 +228,33 @@ fn decided(row: &Row) -> bool {
         _ => true,
     }
 }
+
+// Optional restart hints in the existing receipts database. The state schema stays unchanged.
+impl Store {
+    pub fn remember_folder(&self, key: &str, path: &str) -> Result<()> {
+        let mut db = crate::session::connect(&self.receipts()?)?;
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        db.execute_batch("PRAGMA trusted_schema=OFF; CREATE TABLE IF NOT EXISTS watched_folders (key TEXT PRIMARY KEY,path TEXT NOT NULL)")?;
+        let tx = db.transaction()?;
+        tx.execute(
+            "INSERT OR REPLACE INTO watched_folders VALUES (?,?)",
+            [key, path],
+        )?;
+        tx.execute("DELETE FROM watched_folders WHERE rowid <= (SELECT rowid FROM watched_folders ORDER BY rowid DESC LIMIT 1 OFFSET 16)",[])?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn watched_folders(&self) -> Result<Vec<(String, String)>> {
+        let path = self.receipts()?;
+        if !path.exists() {
+            return Ok(vec![]);
+        }
+        let db = crate::session::connect(&path)?;
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        db.execute_batch("PRAGMA trusted_schema=OFF")?;
+        let mut query=db.prepare("SELECT key,path FROM watched_folders WHERE length(key)=64 AND length(path)<=260 ORDER BY rowid DESC LIMIT 16")?;
+        Ok(query
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+}

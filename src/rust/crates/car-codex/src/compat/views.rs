@@ -72,7 +72,15 @@ pub fn assemble(
     for (key, value) in engine_checks {
         checks.insert(key.clone(), value.clone());
     }
-    let capabilities = evaluate(&checks, get(engine, "version"), &sources_of(bundled, cache));
+    let capabilities = if cache.unreadable {
+        super::report::all_unknown("local_check_unavailable")
+    } else {
+        Value::Object(evaluate(
+            &checks,
+            get(engine, "version"),
+            &sources_of(bundled, cache),
+        ))
+    };
     let in_force = words::RESTRICTING_STATES.contains(&cache.state);
     let mut data = Map::new();
     let mut put = |key: &str, value: Value| {
@@ -117,13 +125,18 @@ pub fn assemble(
         Value::Object(kept),
         Value::Object(data),
         &checks,
-        Value::Object(capabilities),
+        capabilities,
         acting,
     )
 }
 
 /// `read_report(paths, now=)`: (report or None, status), validated on read.
 pub fn read_report(report_file: &str, now: f64) -> Py<(Option<Value>, &'static str)> {
+    if car_platform::job::mutex_exists(&publication_name(report_file))
+        || unpublished(report_file).try_exists().unwrap_or(true)
+    {
+        return Ok((None, "invalid"));
+    }
     if !Path::new(report_file).exists() {
         return Ok((None, "absent"));
     }
@@ -138,6 +151,17 @@ pub fn read_report(report_file: &str, now: f64) -> Py<(Option<Value>, &'static s
     })
 }
 
+pub(super) fn publication_name(file: &str) -> String {
+    car_platform::names::mutex_name_for(
+        &file.to_lowercase().replace('/', "\\"),
+        "compatibility.unavailable",
+    )
+}
+
+pub(super) fn unpublished(file: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(format!("{file}.unavailable"))
+}
+
 fn age(report: &Value, now: f64) -> f64 {
     now - pyval::Num::of(get(report, "checked_at"))
         .map(pyval::Num::as_f64)
@@ -145,13 +169,32 @@ fn age(report: &Value, now: f64) -> f64 {
 }
 
 /// `_watchers_server_check(paths, now)`: what the watcher's own report last found of the app's server.
-pub fn watchers_server_check(report_file: &str, now: f64) -> Py<Value> {
+pub fn watchers_server_check(report_file: &str, now: f64, current: Option<&Value>) -> Py<Value> {
     let (report, _) = read_report(report_file, now)?;
-    match report {
-        Some(report) if age(&report, now) <= REPORT_MAX_AGE as f64 => {
-            Ok(get(get(&report, "checks"), SERVER_CHECK).clone())
+    Ok(server_check(report.as_ref(), now, current))
+}
+
+fn server_check(report: Option<&Value>, now: f64, current: Option<&Value>) -> Value {
+    // Only a live view combines two observations. Require positive identity on both sides.
+    if let Some(engine) = current {
+        let Some(previous) = report.map(|report| get(report, "engine")) else {
+            return Value::from(UNAVAILABLE);
+        };
+        if get(engine, "found") != &Value::Bool(true)
+            || get(previous, "found") != &Value::Bool(true)
+            || !pyval::truthy(get(engine, "path_digest"))
+            || matches!(get(engine, "signature"), Value::Null)
+            || get(engine, "path_digest") != get(previous, "path_digest")
+            || get(engine, "signature") != get(previous, "signature")
+        {
+            return Value::from(UNAVAILABLE);
         }
-        _ => Ok(Value::from(UNAVAILABLE)),
+    }
+    match report {
+        Some(report) if age(report, now) <= REPORT_MAX_AGE as f64 => {
+            get(get(report, "checks"), SERVER_CHECK).clone()
+        }
+        _ => Value::from(UNAVAILABLE),
     }
 }
 
@@ -312,7 +355,8 @@ pub fn live_report(
         .cloned()
         .unwrap_or_else(|| Value::from(UNAVAILABLE));
     if pyval::is(&matched, UNAVAILABLE) {
-        let watcher = watchers_server_check(&registry.report_file, now).map_err(Error::Python)?;
+        let watcher = watchers_server_check(&registry.report_file, now, Some(&engine))
+            .map_err(Error::Python)?;
         engine_checks.insert(Str::from(SERVER_CHECK), watcher);
     }
     let (bundled, bundled_state) = load_bundled(&registry.bundled, &product);
@@ -352,4 +396,26 @@ pub fn live_view(
     )?);
     let reported = reported_for(registry, &view).map_err(Error::Python)?;
     Ok(with(view, true, reported))
+}
+
+#[test]
+fn a_live_check_does_not_borrow_a_different_engines_result() {
+    let report = car_machine::json::from_str(r#"{"checked_at":100,"engine":{"found":true,"signature":[1,2],"path_digest":"a"},"checks":{"app_server_matched":"PASS"}}"#).unwrap();
+    let engine = get(&report, "engine");
+    assert_eq!(
+        server_check(Some(&report), 101., Some(engine)),
+        Value::from("PASS")
+    );
+    for text in [
+        r#"{"found":true,"signature":[1,2],"path_digest":"b"}"#,
+        r#"{"found":true,"signature":[1,3],"path_digest":"a"}"#,
+        r#"{"found":true,"signature":[9,2],"path_digest":"a"}"#,
+        r#"{"found":false}"#,
+    ] {
+        let current = car_machine::json::from_str(text).unwrap();
+        assert_eq!(
+            server_check(Some(&report), 101., Some(&current)),
+            Value::from(UNAVAILABLE)
+        );
+    }
 }

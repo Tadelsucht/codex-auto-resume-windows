@@ -202,7 +202,7 @@ fn clean_capabilities(value: &Value) -> Clean<Value> {
         return Err(Refused::No);
     };
     let mut clean = Map::new();
-    for (name, _, tier) in CAPABILITIES {
+    for (name, _, expected) in CAPABILITIES {
         let entry = map.get(name).unwrap_or(&car_machine::json::NULL);
         if matches!(entry, Value::Null) {
             clean.insert(
@@ -211,7 +211,7 @@ fn clean_capabilities(value: &Value) -> Clean<Value> {
                     ("state", Value::from(UNKNOWN)),
                     ("reason", Value::from("local_check_unavailable")),
                     ("source", Value::from("local")),
-                    ("tier", Value::from(tier)),
+                    ("tier", Value::from(expected)),
                 ]),
             );
             continue;
@@ -229,7 +229,7 @@ fn clean_capabilities(value: &Value) -> Clean<Value> {
         if !pyval::in_tuple(&state, words::STATES)
             || !in_frozen(&reason, words::RESOLUTION_REASONS)?
             || !pyval::in_tuple(&source, words::SOURCES)
-            || !pyval::in_tuple(&tier, words::TIERS)
+            || !pyval::is(&tier, expected)
         {
             return Err(Refused::No);
         }
@@ -302,6 +302,32 @@ fn validated(value: &Value, now: Option<f64>) -> Clean<Value> {
     beta_checks(checks_in, &mut checks);
     let capabilities = clean_capabilities(get(value, "capabilities"))?;
     let engine = clean_engine(get(value, "engine"))?;
+    // Positive evidence can lift only a capability proven locally. Reuse
+    // the evaluator so the alternate route retains its own checks and cap.
+    let local = Value::Object(super::standing::evaluate(
+        &checks,
+        get(&engine, "version"),
+        &[],
+    ));
+    // A discovered engine is bound by its path and signature. Only an unbound
+    // observation relies on the separate enumeration of candidate paths.
+    let bound = get(&engine, "found") == &Value::Bool(true)
+        && pyval::truthy(get(&engine, "path_digest"))
+        && !matches!(get(&engine, "signature"), Value::Null);
+    for (name, _, _) in CAPABILITIES {
+        let state = pyval::text(get(get(&capabilities, name), "state")).unwrap_or_default();
+        if !matches!(state, "COMPATIBLE" | "VERIFIED" | "CHECKED") {
+            continue;
+        }
+        if !pyval::is(get(get(&local, name), "state"), "COMPATIBLE")
+            || (SEND_GATE.contains(&name) && !bound && !pyval::truthy(get(&engine, "candidates")))
+            || (name == "exact_thread_recovery"
+                && super::standing::second_way(&checks)
+                && state != "COMPATIBLE")
+        {
+            return Err(Refused::No);
+        }
+    }
     let data = clean_data(get(value, "data"))?;
     let overall = aggregate(&capabilities, &SEND_GATE).map_err(raised)?;
     let mut report = Map::new();
@@ -573,4 +599,15 @@ pub fn mcp_view(view: &Value) -> Py<Value> {
         ("checked_at", checked),
         ("capabilities", Value::Object(capabilities)),
     ]))
+}
+
+#[test]
+fn an_unsupported_capability_cannot_claim_a_checked_tier() {
+    let entry = car_machine::json::from_str(r#"{"state":"UNKNOWN","reason":"local_check_unavailable","source":"local","tier":"conservative"}"#).unwrap();
+    for (name, checks, _) in CAPABILITIES {
+        if checks.is_empty() {
+            let value = Value::Object(Map::from([(Str::from(name), entry.clone())]));
+            assert!(clean_capabilities(&value).is_err(), "{name}");
+        }
+    }
 }

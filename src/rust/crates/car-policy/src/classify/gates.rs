@@ -159,6 +159,7 @@ pub fn resend_candidate(record: &Row, now: f64, window: (f64, f64)) -> bool {
         _ => false,
     };
     text_of(record, "state") == Some("submission_unknown")
+        && matches!(get(record, "withdraw_reason"), Value::Null)
         && text_of(record, "last_error").is_some_and(|word| has(RESENDABLE, word))
         && matches!(get(record, "queue_id"), Value::Null)
         && matches!(get(record, "first_queued_at"), Value::Null)

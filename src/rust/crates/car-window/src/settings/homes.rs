@@ -11,7 +11,7 @@ pub struct Homes {
     pub suggesting: Option<bool>,
     suggestion: Option<String>,
     full: bool,
-    refusal: Option<String>,
+    refusal: Option<(Key, String)>,
     initial_alias: String,
     pub alias: Option<(String, String)>,
     pub picker: bool,
@@ -115,7 +115,7 @@ impl Homes {
         if self.warning {
             help(v, card, "homes.unmeasured")
         }
-        if let Some(refusal) = &self.refusal {
+        if let Some((_, refusal)) = &self.refusal {
             line(
                 v,
                 card,
@@ -312,6 +312,9 @@ impl Homes {
                 if let Some(sent) = self.toggling.take() {
                     if ok(a).is_some() {
                         self.confirmed = Some(sent);
+                        if matches!(self.refusal, Some(("homes.toggle", _))) {
+                            self.refusal = None;
+                        }
                     }
                     self.suggesting = Some(self.next_toggle.or(self.confirmed).unwrap_or(true));
                 }
@@ -344,7 +347,7 @@ impl Homes {
                 self.suggest(s)
             }
         } else if key != "home-suggestion" {
-            self.refusal = Some(error(a))
+            self.refusal = Some((key, error(a)))
         }
     }
 }
@@ -371,4 +374,27 @@ pub fn alias(start: &str) -> String {
             true
         })
         .collect()
+}
+
+#[test]
+fn successful_retry_clears_the_switch_refusal() {
+    let mut homes = Homes::default();
+    let mut out = vec![];
+    let data = Data::new();
+    homes.toggle(false, &mut out);
+    homes.reply(
+        "homes.toggle",
+        &Err(crate::bridge::Error::Lost),
+        &data,
+        &mut out,
+    );
+    assert!(homes.refusal.is_some());
+    homes.toggle(false, &mut out);
+    homes.reply(
+        "homes.toggle",
+        &crate::data::tests::golden("update"),
+        &data,
+        &mut out,
+    );
+    assert!(homes.refusal.is_none());
 }

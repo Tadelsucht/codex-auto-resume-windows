@@ -317,11 +317,7 @@ impl Actions {
                 return;
             }
             if r.action == Reset && object(m, "result").is_some() {
-                let mut body = w.s("history.reset_done");
-                if text(result, "note").is_some_and(|s| !s.is_empty()) {
-                    body.push_str("\r\n\r\n");
-                    body.push_str(&w.s("history.reset_thread_off"));
-                }
+                let body = reset_reply(w, result);
                 out.push(prompts::say(w.locale, "restored", body, None));
             }
             self.note_reply(r.action, &r.row, result, w);
@@ -366,4 +362,13 @@ impl Actions {
             .filter(|n| n.id.is_none() || n.id.as_deref() == chosen)
             .map_or_else(String::new, |n| n.words(w))
     }
+}
+
+fn reset_reply(w: &Words<'_>, result: &Map) -> String {
+    let mut body = format!("{} {}", w.s("history.reset_done"), w.s("retry.next_poll"));
+    if text(result, "note").is_some_and(|s| !s.is_empty()) {
+        body.push_str("\r\n\r\n");
+        body.push_str(&w.s("history.reset_thread_off"));
+    }
+    body
 }

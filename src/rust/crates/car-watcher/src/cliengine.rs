@@ -133,6 +133,9 @@ pub fn word_on(
     }
     let (document, cache) =
         car_codex::compat::cache::data_in_force(bundled, cache_file, product, now);
+    if cache.unreadable {
+        return "unknown";
+    }
     car_codex::compat::standing::accepted_word_on(
         version,
         &car_codex::compat::cache::sources_of(document.as_ref(), &cache),
