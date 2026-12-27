@@ -146,6 +146,32 @@ impl Follow {
         false
     }
 
+    // Only resolve the monitor when recording or launching a replacement.
+    // Keep normal restore bounds when they already belong to that screen.
+    fn anchor(&mut self, screens: &Screens, place: Pixels) {
+        let Some(monitor) = screens.of(place) else {
+            return;
+        };
+        if let Some(old) = self.next.bounds
+            && screens.of(old) != Some(monitor)
+        {
+            let work = monitor.work;
+            let w = old.w.min(work.w);
+            let h = old.h.min(work.h);
+            self.next.bounds = Some(Pixels::new(
+                work.x + (work.w - w) / 2,
+                work.y + (work.h - h) / 2,
+                w,
+                h,
+            ));
+        }
+    }
+    fn anchor_maximised(&mut self, window: &Window) {
+        if self.next.maximized {
+            self.anchor(&Screens::now(), window.place());
+        }
+    }
+
     fn remember_window(&mut self, window: &Window, scene: &Scene, data: &Data) {
         let stance = window.stance();
         if stance == Stance::Normal {
@@ -178,6 +204,7 @@ impl Follow {
         plug: &dyn WindowPlug,
     ) -> String {
         self.remember_window(window, scene, data);
+        self.anchor_maximised(window);
         self.recorded(|next| plug.reopen_arguments(next), data)
     }
     /// The command line the installer starts the window with after an update. One that could not leave another app's view
@@ -212,6 +239,7 @@ impl Follow {
         if !self.needed() {
             return None;
         }
+        self.anchor_maximised(window);
         self.next.generation = self.check.next(self.first);
         let exe = std::env::current_exe().ok()?;
         let path = exe.to_str()?.to_owned();

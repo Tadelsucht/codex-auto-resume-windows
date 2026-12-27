@@ -75,6 +75,11 @@ impl Actions {
         let writes = self.writes.clone();
         move || writes.wait(Duration::from_secs(2))
     }
+    fn finish(&self, code: Option<i32>) -> Option<i32> {
+        // WM_QUIT and a lost reader can beat both Closed and the ended event.
+        self.finish_writes();
+        code
+    }
     fn finish_writes(&self) {
         self.writes.wait(Duration::from_secs(5));
     }
@@ -225,12 +230,12 @@ fn drive(
         }
     });
     if worker.is_err() {
-        return None;
+        return actions.finish(None);
     }
     let mut numbers = Instant::now() + MINUTE;
     loop {
         if let Going::Over(_) = messages::pump() {
-            return None;
+            return actions.finish(None);
         }
         host.draining();
         match drain(&rx, &mut *ui, || {
@@ -239,10 +244,9 @@ fn drive(
             Drain::Wait => {}
             Drain::Exit(code) => {
                 // The watcher's bounded wait for Closed can expire during a store write.
-                actions.finish_writes();
-                return Some(code);
+                return actions.finish(Some(code));
             }
-            Drain::Lost => return None,
+            Drain::Lost => return actions.finish(None),
         }
         let now = Instant::now();
         let wait = numbers_due(&mut numbers, now, &*ui, |a| actions.post(a));

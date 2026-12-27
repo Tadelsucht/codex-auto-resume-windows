@@ -401,9 +401,14 @@ impl Host {
                     ("view", Value::Object(Default::default())),
                 ])
             });
-            let mut view = crate::wire::get(&field, "view").clone();
-            crate::plan::set(&mut view, "notice", line);
-            crate::plan::set(&mut field, "view", view);
+            let mut view = match crate::wire::get(&field, "view") {
+                Value::Object(view) => view.clone(),
+                _ => Default::default(),
+            };
+            // The old snapshot's deadline belongs to its previous notice.
+            view.shift_remove("notice_until");
+            view.insert("notice".into(), line);
+            crate::plan::set(&mut field, "view", Value::Object(view));
             p.snapshot(&field);
         }
     }

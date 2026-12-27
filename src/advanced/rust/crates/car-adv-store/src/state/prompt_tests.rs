@@ -123,6 +123,10 @@ fn times(n: i64) -> When {
 }
 
 fn occur(s: &AdvancedState, id: &Value) -> bool {
+    try_occur(s, id).unwrap()
+}
+
+fn try_occur(s: &AdvancedState, id: &Value) -> super::Result<bool> {
     super::scoped::Handle {
         state: s,
         capability: &string("prompt_queue"),
@@ -135,7 +139,6 @@ fn occur(s: &AdvancedState, id: &Value) -> bool {
         &string(THREAD),
         &Value::Float(NOW),
     )
-    .unwrap()
 }
 
 #[test]
@@ -635,8 +638,27 @@ fn an_older_editor_can_remove_or_replace_the_picture() {
         s.writing(|db| super::sql::exec(db, "UPDATE prompts SET state='waiting'", &[]))
             .unwrap();
         s.close();
+        let before = s.pictures_kept(&id).unwrap();
         assert!(!s.pictures_missing("1"));
+        assert_eq!(s.pictures_kept(&id).unwrap(), before, "a read never adopts");
+        // Interrupt the transaction after the picture update but before the record.
+        s.writing(|db| {
+            super::sql::exec(
+                db,
+                "CREATE TEMP TRIGGER interrupted BEFORE INSERT ON records
+                BEGIN SELECT RAISE(ABORT,'interrupted'); END",
+                &[],
+            )
+        })
+        .unwrap();
+        assert!(try_occur(s, &id).is_err());
+        s.close();
+        assert_eq!(s.pictures_kept(&id).unwrap(), before);
+        assert_eq!(s.prompt(&id).unwrap().unwrap()["record_id"], Value::Null);
         assert!(occur(s, &id));
+        s.close();
+        assert_ne!(s.pictures_kept(&id).unwrap(), before);
+        assert!(!occur(s, &id));
         if replace {
             std::fs::remove_file(&images::of(s.folder(), "1")[0].1).unwrap();
             assert!(s.pictures_missing("1"));

@@ -433,3 +433,6 @@ fn a_picture_mismatch_survives_a_day_and_a_words_only_edit() {
         assert_eq!(runtime.records(&On).unwrap().len(), 1);
     });
 }
+
+#[path = "join_review/legacy_picture.rs"]
+mod legacy_picture;

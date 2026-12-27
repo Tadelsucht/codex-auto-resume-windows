@@ -301,3 +301,45 @@ fn retry_after_a_shell_refusal() {
     tick(&mut icon);
     assert!(icon.tray.calls.take().is_empty());
 }
+
+#[test]
+fn slow_and_failed_frame_builds_stop_retrying_and_report_once() {
+    for slow in [true, false] {
+        let mut icon = crate::stage::icon();
+        let (actions, calls) = crate::stage::actions();
+        icon.actions = actions;
+        icon.motion.frames =
+            Some(IconFrames::new(16, ICON_MOTION.at("tray_fine").i(), day()).unwrap());
+        let mut attempts = 0;
+        for _ in 0..10 {
+            let (tx, rx) = std::sync::mpsc::channel();
+            icon.motion.pending = Some(rx);
+            let reply = if slow {
+                Ok(Built {
+                    frames: icon.motion.frames.take().unwrap(),
+                    slow: true,
+                })
+            } else {
+                Err("RuntimeError")
+            };
+            assert!(tx.send(reply).is_ok());
+            icon.built(false);
+            attempts += 1;
+            assert!(icon.motion.frames.is_some());
+            let later = Instant::now() + Duration::from_secs(86400);
+            if !icon.motion.needs_build(later, day()) {
+                break;
+            }
+        }
+        icon.actions.log.flush(Duration::from_secs(5));
+        assert!(attempts <= 3, "{attempts} builds");
+        assert_eq!(
+            calls
+                .try_iter()
+                .filter(|a| matches!(a, crate::wire::Action::Log(_)))
+                .count(),
+            1
+        );
+        assert!(icon.motion.needs_build(Instant::now(), Some("different")));
+    }
+}
