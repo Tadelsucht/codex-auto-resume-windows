@@ -105,9 +105,17 @@ def tags() -> list[str]:
     return sorted((tag for tag in listed if order(tag)[:3] >= FIRST and order(tag) <= order(LAST_PYTHON)), key=order)
 
 
+# Stop-WatcherBeforeConversion (v0.6.29-beta.4 on): the installed core is asked where there is one, as in every Rust
+# installation; only a Python version, whose runtime\\python.exe is an interpreter, is asked through that.
+STOP_WITHOUT_A_CORE = ("if (Test-Path -LiteralPath $core -PathType Leaf) { $said = @(& $core 'stop' 2>$null) }\n"
+                       "                else { $said = @((Invoke-InstalledSetup -Home_ $Home_ -Arguments @('stop')).Printed) }")
+
+
 def bootstrap_lines(text: str) -> tuple[list[list[str]], list[list[str]]]:
-    """(python.exe lines, lines it can reach only past the controlcli.py guard)."""
+    """(python.exe lines, lines it can reach only where no Rust version is installed)."""
+    text = text.replace("\r\n", "\n")
     lines: list[list[str]] = []
+    never = []
     # The repair branch: `& $python @arguments` over `$arguments = @([-X ...,] $setup, 'setup'[, '--keep-state'])`.
     repair = re.search(r"\$arguments = @\((?:'-X', 'disable-remote-debug', )?\$setup, 'setup'(?:, '--keep-state')?\)", text)
     if repair:
@@ -135,9 +143,10 @@ def bootstrap_lines(text: str) -> tuple[list[list[str]], list[list[str]]]:
                     raise SystemExit("a bootstrap passes -To without the 3-or-4 guard; read it again")
                 for target in targets:
                     lines.append(prefix + [SETUP, "downgrade-state", "--to", target, "--stop-watcher"])
+            elif call == "@('stop')" and STOP_WITHOUT_A_CORE in text:
+                never.append(prefix + [SETUP, "stop"])
             else:
                 lines.append(prefix + [SETUP] + re.findall(r"'([^']*)'", call))
-    never = []
     compat = re.search(r"& \$Python (-X disable-remote-debug )?-c \$code \$Source --home \$Home_ compat-import", text)
     if compat:
         guarded = "Join-Path $Source 'codex_auto_resume\\controlcli.py'" in text
