@@ -229,7 +229,8 @@ def action_cases() -> list[dict]:
 EVENTS = [
     ("memory_warning", {"used": 2 * 1024 ** 3, "limit": 1024 ** 3}),
     ("memory_stopped", {"used": 2 * 1024 ** 3, "limit": 1024 ** 3}),
-    ("power_grace", {"action": "sleep", "at": 1_790_000_600.0, "nonce": "0123456789abcdef"}),
+    # Without until both sides read the wall clock, sometimes a minute apart.
+    ("power_grace", {"action": "sleep", "until": 1_790_000_600.0, "nonce": "0123456789abcdef"}),
     ("power_now", {"action": "shut_down"}),
     ("power_failed", {"action": "hibernate"}),
     ("power_not_met", {"action": "sleep"}),

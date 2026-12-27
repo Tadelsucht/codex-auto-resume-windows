@@ -14,12 +14,14 @@ Not a test module (no `test` in its name, and not `diffs_*`).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 
 from rustdiff import advref, diffs, intended
@@ -784,6 +786,10 @@ def build() -> None:
 
 def run_rust(cases: list, scratch: Path) -> list:
     build()
+    # The anchor's stand-in is this interpreter. Give the example its exact identity for the check at start.
+    if any(case.get("python") == sys.executable for case in cases):
+        digest = hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest()
+        cases = [dict(case, python_digest=digest) if case.get("python") == sys.executable else case for case in cases]
     request = scratch / "advtime-rust.json"
     request.write_text(json.dumps({"cases": cases}, ensure_ascii=False), encoding="utf-8")
     done = subprocess.run([str(probe_path()), str(request)], capture_output=True, creationflags=NO_WINDOW,
