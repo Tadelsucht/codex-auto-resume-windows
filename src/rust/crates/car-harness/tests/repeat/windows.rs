@@ -216,10 +216,11 @@ pub fn check(
     if kept.iter().any(|line| line.starts_with('b')) {
         let mut at = done;
         // As many as make every variant twice, so that what only one of them keeps is still of several calls.
-        (by, ..) = meter::name_keepers(times, bounded, &mut || {
+        by = meter::name_keepers(times, bounded, &mut || {
             act(at);
             at += 1;
-        });
+        })
+        .named;
         by.truncate(8);
     }
     Found {
