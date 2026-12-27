@@ -38,6 +38,7 @@ const INSTALLER: &str = r#"$said = foreach ($name in 'CODEX_AUTO_RESUME_SETUP_CL
     $value = [Environment]::GetEnvironmentVariable($name)
     if ($null -eq $value) { '-' } else { $value }
 }
+[IO.File]::WriteAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'mode.txt'), [string]$env:CODEX_AR_HANDOVER_UPDATE)
 [IO.File]::WriteAllLines((Join-Path (Split-Path -Parent $PSScriptRoot) 'handed.txt'), [string[]]$said)
 exit 0
 "#;
@@ -354,4 +355,26 @@ fn a_core_that_says_nothing_is_no_answer() {
         lines(&done)[0],
         format!("{BLOCKED}it ended without an answer (exit code 7).")
     );
+}
+
+#[test]
+fn a_published_pick_cannot_claim_a_home_removed_during_download() {
+    for codex in [Some(0), None] {
+        let scratch = Scratch::new("removed-pick", codex);
+        let done = scratch.run(
+            &["-Handover", "another", "-Edition", "standard", "-Silent"],
+            &[],
+        );
+        assert_eq!(done.status.code(), Some(0), "{}", scratch.log());
+        assert!(
+            !scratch.home().exists(),
+            "the replacement preflight recreated the home"
+        );
+        assert_eq!(
+            scratch.handed(),
+            Some(vec!["-".into(), "-".into(), "-".into()])
+        );
+        let mode = std::fs::read_to_string(scratch.archive().join("mode.txt")).unwrap();
+        assert_eq!(mode, "another");
+    }
 }

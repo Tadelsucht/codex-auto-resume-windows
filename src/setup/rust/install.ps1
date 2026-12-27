@@ -1707,10 +1707,24 @@ function Get-PendingInstall {
         throw 'The unfinished installation record cannot be read. No program files were replaced. Uninstall, which keeps your settings, and install again.'
     }
     $fresh = $Matches[2].EndsWith('-new')
+    $keep = $Matches[2].EndsWith('-keep')
+    $answered = $false
+    if (-not ($fresh -or $keep) -and $Matches[1].StartsWith('first')) {
+        try {
+            $side = [IO.FileInfo]::new($path + '.choice')
+            if ($side.Exists -and $side.Length -le 32 -and -not ($side.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                $stamp = [IO.File]::GetLastWriteTimeUtc($path).ToFileTimeUtc()
+                $choice = [IO.File]::ReadAllText($side.FullName)
+                $fresh = $choice -ceq "new $stamp"
+                $keep = $choice -ceq "keep $stamp"
+                $answered = $choice -ceq "set $stamp"
+            }
+        } catch { }
+    }
     $returning = $Matches[1] -ceq 'first-advanced'
     $from = if ($returning) { 'first' } else { $Matches[1] }
-    return @{ From = $from; Returning = $returning; Fresh = $fresh; Keep = $Matches[2].EndsWith('-keep'); Running = $Matches[2].StartsWith('running')
-              Skip = $Matches[3] -ceq 'off'; Version = $Matches[4] }
+    return @{ Record = $line; From = $from; Returning = $returning; Fresh = $fresh; Keep = $keep; Running = $Matches[2].StartsWith('running')
+              Answered = $answered; Skip = $Matches[3] -ceq 'off'; Version = $Matches[4] }
 }
 
 function Save-PendingInstall {
@@ -1720,13 +1734,21 @@ function Save-PendingInstall {
     if (-not $From) { $From = 'first' }
     if ($Version -cnotmatch '\A[0-9A-Za-z.+-]*\z') { $Version = '' }
     $watch = if ($Running) { 'running' } else { 'stopped' }
-    if ($Fresh) { $watch += '-new' } elseif ($Keep) { $watch += '-keep' }
     $signin = if ($SkipStartup) { 'off' } else { 'on' }
+    $line = "$From $watch $signin $Version"
+    # Do not separate a saved choice from its publication on a repeated retry.
+    if ($Fresh -or $Keep) {
+        $old = Get-PendingInstall $OwnedHome
+        if ($old -and $old.Record -ceq $line -and $old.Fresh -eq [bool]$Fresh -and $old.Keep -eq [bool]$Keep) {
+            if (Test-Path -LiteralPath $AppDir) { Set-InstallTag }
+            return
+        }
+    }
     $temp = $pendingPath + '.writing'
     if (Test-Path -LiteralPath $temp) { [IO.File]::Delete($temp) }
     $stream = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
     try {
-        $bytes = [Text.Encoding]::ASCII.GetBytes("$From $watch $signin $Version")
+        $bytes = [Text.Encoding]::ASCII.GetBytes($line)
         $stream.Write($bytes, 0, $bytes.Length)
         $stream.Flush($true)
     } finally { $stream.Dispose() }
@@ -1734,6 +1756,18 @@ function Save-PendingInstall {
     # the two leaves a finished installation. The other way round the tag made a stale record true again (REV-INST-11).
     if (Test-Path -LiteralPath $pendingPath) { [IO.File]::Replace($temp, $pendingPath, [System.Management.Automation.Language.NullString]::Value) }
     else { [IO.File]::Move($temp, $pendingPath) }
+    # Keep the four fields readable by every beta. A stale choice cannot describe a later record.
+    try {
+        $side = $pendingPath + '.choice'
+        [IO.File]::Delete($side)
+        if ($From.StartsWith('first')) {
+            $kind = if ($Fresh) { 'new' } elseif ($Keep) { 'keep' } else { 'set' }
+            $stamp = [IO.File]::GetLastWriteTimeUtc($pendingPath).ToFileTimeUtc()
+            $bytes = [Text.Encoding]::ASCII.GetBytes("$kind $stamp")
+            $stream = [IO.File]::Open($side, 'CreateNew', 'Write', 'None')
+            try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+        }
+    } catch { }
     if (Test-Path -LiteralPath $AppDir) { Set-InstallTag }
 }
 
@@ -1747,6 +1781,7 @@ function Complete-InstallRecord {
     # The root record is authoritative. Losing power before the second delete
     # leaves only a harmless tag, which the next replacement takes away.
     [IO.File]::Delete($pendingPath)
+    try { [IO.File]::Delete($pendingPath + '.choice') } catch { }
     if (-not (Remove-OwnedItem $installTag)) { Warn 'A temporary installation tag could not be removed.' }
 }
 
@@ -2627,6 +2662,7 @@ if ($Uninstall) {
     }
     $unfinished = Join-Path $OwnedHome '.codex-auto-resume-installing'
     if (Test-OrdinaryFile $unfinished) { [IO.File]::Delete($unfinished) }
+    try { [IO.File]::Delete($unfinished + '.choice') } catch { }
     $codex = Get-CodexCli
     if ($codex) {
         # Remove the plugin and the marketplace only while they still point at this
@@ -2899,7 +2935,7 @@ Write-Host ('edition: ' + $edition)
 
 # Also check pre-gate update handovers before claiming anything.
 $gate = Join-Path (Split-Path -Parent $Payload) '.codex-auto-resume-expected.json'
-$updating = $env:CODEX_AR_HANDOVER_UPDATE -ceq 'update'
+$updating = $env:CODEX_AR_HANDOVER_UPDATE -cin 'update','another'
 $env:CODEX_AR_HANDOVER_UPDATE = $null
 $gated = Test-Path -LiteralPath $gate
 if ($updating -or $gated) {
@@ -2912,17 +2948,15 @@ if ($updating -or $gated) {
         $nowVersion = [string](Get-AppVersion -Root $AppDir)
     }
     if ($gated) { $expected = [IO.File]::ReadAllText($gate) | ConvertFrom-Json }
-    # A current bootstrap may have seen a damaged installation before download.
-    $repair = $gated -and $expected.PSObject.Properties.Match('manifest').Count -and $expected.manifest
-    if ($updating -and -not $nowVersion -and -not $repair) {
-        Fail 'The installation changed while this version was being prepared.'
-        Write-Host 'Nothing was installed or changed.'
-        exit 1
+    $retry = $gated -and $expected.PSObject.Properties.Match('pending').Count
+    $manifest = $gated -and $expected.PSObject.Properties.Match('manifest').Count
+    $changed = $gated -and ($expected.edition -cne $nowEdition -or $expected.version -cne $nowVersion -or
+        ($manifest -and $expected.manifest -cne [string](Get-AppVersion -Root $AppDir)))
+    if ($retry) {
+        $record = Get-PendingInstall $InstallHome
+        $changed = $changed -or -not $record -or $record.Record -cne $expected.pending
     }
-}
-if ($gated) {
-    if ($expected.edition -cne $nowEdition -or $expected.version -cne $nowVersion -or
-        ($expected.PSObject.Properties.Match('manifest').Count -and $expected.manifest -cne [string](Get-AppVersion -Root $AppDir))) {
+    if ($changed -or ($updating -and -not ($nowVersion -or $retry -or ($manifest -and $expected.manifest)))) {
         Fail 'The installation changed while this version was being prepared.'
         Write-Host 'Nothing was installed or changed.'
         exit 1
@@ -3013,13 +3047,7 @@ if ((Protect-RelocatedHome -Root $OwnedHome -Profile $env:USERPROFILE) -eq 'prot
     Ok 'The installation folder, outside your profile, is private to you'
 }
 
-# Finish the previous run's move before deciding anything else.
-#
-# This comes first because everything below it assumes the installation is where it was
-# left: `$upgrade` is decided by whether `app\` is there, and the sweep deletes every
-# `*.old-*` directory it finds. A run that lost power between moving the old tree aside
-# and copying the new one over leaves the only complete copy under exactly that name, so
-# the two steps in that order used to answer "not installed" and then delete the proof.
+# Restore the only complete copy before deciding upgrade or sweeping *.old-* directories.
 $claimedAside = Restore-InterruptedCopy -Path $Journal -Root $OwnedHome
 
 function Open-ClosedDashboard {
@@ -3092,15 +3120,7 @@ function Open-ClosedDashboard {
 }
 
 function Start-StoppedWatcher {
-    <#
-        Starts again the watcher this update stopped (the hand-over below), when the update stops before its own setup
-        starts the new version's: a copy that was put back, a payload found incomplete, anything that throws. Without
-        this the closing line said nothing was changed while recovery stayed off until the next sign-in (v0.6.18
-        installer audit, R2). It is the installation's own `setup --keep-state` - whichever version's files are in
-        place, the put-back ones after a rollback - which changes no decision a person made, as the bootstrap's repair
-        runs it. Where that cannot run or does not confirm the watcher, it says recovery is off and how to start it.
-        Once, and only while $script:WatcherStoppedForUpdate says a watcher was stopped and nothing has started one.
-    #>
+    # On failure, restart only the watcher stopped by this run, once, with the restored version's own setup.
     if (-not $script:WatcherStoppedForUpdate) { return }
     $script:WatcherStoppedForUpdate = $false
     if ((Test-Path -LiteralPath $Core) -or
@@ -3168,9 +3188,7 @@ try {
     if ($upgrade -and $pending) { $previousEdition = $pending.From }
     elseif ($upgrade) { $previousEdition = Get-Edition -Src (Join-Path $AppDir 'src') }
     $editionChange = $upgrade -and ($previousEdition -ne $edition)
-    # A repair is this archive's version over the same version, in the same edition (the setup program's Repair, or
-    # Install.cmd run again): the last word says it repaired, not that it updated (v0.6.17, the live acceptance).
-    # Read now, while the installed program files are still where they were.
+    # A repair is the same version and edition. Check before moving the installed files.
     $repair = $false
     $installedVersion = ''
     if ($pending) { $installedVersion = $pending.Version }
@@ -3178,10 +3196,7 @@ try {
     if ($upgrade -and -not $editionChange) {
         if ($installedVersion -and ($installedVersion -ceq (Get-AppVersion -Root (Join-Path $Payload 'app')))) { $repair = $true }
     }
-    # A Python version is installed here (v0.5.2 to v0.6.26): this run is the migration of PLAN 6.2-6.5. Its own engine
-    # stops its watcher, and its runtime goes only once the new setup has run (Complete-Migration) - or the whole
-    # version is put back where that setup does not complete (Undo-Migration). A Rust installation carries the core;
-    # a Python one its package's source, which no Rust archive ships.
+    # Python upgrades use the outgoing watcher and retain the runtime through setup.
     $fromPython = $upgrade -and -not (Test-Path -LiteralPath $Core -PathType Leaf) -and
                   (Test-Path -LiteralPath (Join-Path $AppDir 'src\codex_auto_resume\__init__.py') -PathType Leaf)
     if ($editionChange) {
@@ -3223,7 +3238,9 @@ try {
     $fresh = -not $upgrade -and (($pending -and $pending.Fresh) -or
         -not (Test-Path -LiteralPath (Join-Path $OwnedHome 'config\state.sqlite')))
     $retainStartup = -not $upgrade -and -not $fresh -and -not $script:SignInAnswered -and
-        (($pending -and $pending.Keep) -or (-not $pending -and -not (Get-SignInLeft)))
+        (($pending -and $pending.Keep) -or ((-not $pending -or -not $pending.Answered) -and -not (Get-SignInLeft)))
+    # Without a usable choice, preserve existing startup unless the uninstall or this run supplied an answer.
+    if ($pending) { $pending.Keep = $retainStartup }
     Save-PendingInstall -Keep:$retainStartup -From $origin -Running $watcherWasRunning -Version $installedVersion -Fresh:$fresh
     # An uninstall that stopped half way is over: what is here is being installed again.
     $removing = Join-Path $OwnedHome $RemovalNote
@@ -3646,30 +3663,13 @@ try {
     # From here the new version's setup starts the watcher, and nothing else does.
     $script:WatcherStoppedForUpdate = $false
     $setupArgs = @('setup')
-    # An upgrade repairs an installation; it does not get to decide anything for its owner.
-    # Plain `setup` runs the engine's `enable` and registers the sign-in entry, so upgrading
-    # over an installation whose owner had paused recovery switched it back on, and put back
-    # a sign-in entry they had removed - silently, under the name of an update. `--keep-state`
-    # leaves the pause switch alone and only re-registers an autostart that is already ours,
-    # which still repairs a stale path after the runtime moves.
-    #
-    # Missing app files can also mean a damaged installation. Keep its startup choice unless
-    # the reinstall has an answer of its own. Setup preserves an existing pause independently.
+    # Preserve startup on upgrades and on silent repairs of a missing app with retained data.
     $keepStartup = $upgrade -or ($pending -and $pending.Keep -and -not $script:SignInAnswered) -or
         (-not $pending -and -not $script:SignInAnswered -and
         (Test-Path -LiteralPath (Join-Path $OwnedHome 'config\state.sqlite')) -and -not (Get-SignInLeft))
     if ($keepStartup) { $setupArgs += '--keep-state' }
-    # An edition change is the new edition's to act on, and only it knows what that means for it:
-    # entering the advanced edition starts every advanced feature off, whatever an earlier advanced
-    # installation left on. Setup carries the edition it replaced across to `install --edition-from`.
-    #
-    # A home with no program in it but advanced state in config\advanced is the other way in. An
-    # uninstall keeps config\ unless it purges, so the state of an advanced installation that was
-    # armed, moved to the standard edition and then uninstalled is still there, and nothing says
-    # which edition ran here last. The advanced archive installed over it enters from standard as
-    # far as setup is told, so every advanced feature starts off rather than coming back on.
-    # Unless the uninstall said it took the advanced edition away (config\edition-left.txt, v0.6.16): then this is the
-    # same edition coming back, and its choices stay as an update keeps them (K2, amended by the maintainer on 2026-10-18).
+    # Pass the former edition so setup can disable features on entry. Kept data alone cannot
+    # identify that edition. Only an explicit removal note proves a return to the same edition.
     if ($editionChange) { $setupArgs += @('--edition-from', $previousEdition) }
     if ($fromPython -and $editionChange -and $edition -eq 'advanced') { $script:MigrationEditionFrom = $true }
     elseif (-not $upgrade -and $edition -eq 'advanced' -and $advancedLeft -and $leftBy -cne 'advanced') {
@@ -3692,10 +3692,7 @@ try {
     # seen running (plugin_setup.py ended_by_itself, v0.6.24): a success, whose last word says why a watcher that was not running runs now. Said only
     # when asked (CODEX_AUTO_RESUME_SETUP_SAYS_STARTED_AGAIN), as 4 is.
     $SETUP_STARTED_AGAIN = 5
-    # This run looks at the watcher again after the health check (watcher-running, below) and says the last word, so a
-    # watcher setup could not confirm within its wait is "not confirmed yet" in setup's own line, not a verdict
-    # the last word then contradicts (v0.6.17, the live acceptance's second round). Said as a variable for this one
-    # call, the way the bootstrap says it to an installed setup that may be older.
+    # Setup reports provisional watcher status until the archive checks again.
     $env:CODEX_AUTO_RESUME_SETUP_WILL_LOOK_AGAIN = '1'
     $env:CODEX_AUTO_RESUME_SETUP_SAYS_LEFT_STOPPED = '1'
     $env:CODEX_AUTO_RESUME_SETUP_SAYS_STARTED_AGAIN = '1'

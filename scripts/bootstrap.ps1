@@ -2095,10 +2095,7 @@ function Test-Archive {
 
 function Get-Edition {
     param([string]$Src)
-    # The package's directory in exactly this case. Python's import finds a package by its
-    # directory's own name, case and all, so a tree that spells it otherwise is the standard
-    # edition to the product; Test-Path, which ignores case, called it advanced. Its __init__.py
-    # may be in any case, as it may for Python, which asks the file system for that file.
+    # Case-sensitive package name, case-insensitive __init__.py.
     $package = @(Get-ChildItem -LiteralPath $Src -Directory -Force -ErrorAction SilentlyContinue |
                  Where-Object { $_.Name -ceq 'codex_auto_resume_advanced' })
     if ($package.Count -and (Test-Path -LiteralPath (Join-Path $package[0].FullName '__init__.py') -PathType Leaf)) {
@@ -2116,6 +2113,8 @@ function Get-InstalledVersion {
         $version = (Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).version
         if ($version -is [string] -and $version) { return $version }
     } catch { }
+    # A copy in progress has no version until its manifest arrives.
+    if ((Test-Path -LiteralPath (Join-Path $Home_ '.codex-auto-resume-installing')) -and (Get-PendingInstall $Home_)) { return $null }
     return 'unreadable'
 }
 
@@ -2147,17 +2146,28 @@ function Get-PendingInstall {
         throw 'The unfinished installation record cannot be read. No program files were replaced. Uninstall, which keeps your settings, and install again.'
     }
     $fresh = $Matches[2].EndsWith('-new')
+    $keep = $Matches[2].EndsWith('-keep')
+    $answered = $false
+    if (-not ($fresh -or $keep) -and $Matches[1].StartsWith('first')) {
+        try {
+            $side = [IO.FileInfo]::new($path + '.choice')
+            if ($side.Exists -and $side.Length -le 32 -and -not ($side.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                $stamp = [IO.File]::GetLastWriteTimeUtc($path).ToFileTimeUtc()
+                $choice = [IO.File]::ReadAllText($side.FullName)
+                $fresh = $choice -ceq "new $stamp"
+                $keep = $choice -ceq "keep $stamp"
+                $answered = $choice -ceq "set $stamp"
+            }
+        } catch { }
+    }
     $returning = $Matches[1] -ceq 'first-advanced'
     $from = if ($returning) { 'first' } else { $Matches[1] }
-    return @{ From = $from; Returning = $returning; Fresh = $fresh; Keep = $Matches[2].EndsWith('-keep'); Running = $Matches[2].StartsWith('running')
-              Skip = $Matches[3] -ceq 'off'; Version = $Matches[4] }
+    return @{ Record = $line; From = $from; Returning = $returning; Fresh = $fresh; Keep = $keep; Running = $Matches[2].StartsWith('running')
+              Answered = $answered; Skip = $Matches[3] -ceq 'off'; Version = $Matches[4] }
 }
 
 function Get-InstalledEdition {
-    # The edition installed at $Home_, or $null where nothing is - by the rule the installer
-    # applies before it replaces anything (src/setup/python/install.ps1): an `app` folder there,
-    # and the edition of its `src`. So the two always agree about whether a run changes the
-    # edition, and the installer's own refusal is never where anyone first hears of it.
+    # Match install.ps1 even during a partial copy.
     param([string]$Home_)
     $app = Join-Path $Home_ 'app'
     if (-not (Test-Path -LiteralPath $app)) { return $null }
@@ -2173,16 +2183,7 @@ function Get-TreeEdition {
 }
 
 function Resolve-Edition {
-    <#
-        The edition this run installs, and what that means for the installation already here.
-
-        The edition -Edition names, where it names one; otherwise the installed one, so that a
-        repair or an update stays in the edition a person chose; otherwise the plugin tree's own.
-        The answer carries one of three words: 'same' - nothing is installed, or this edition
-        is; 'change' - the other edition is installed and -Force says to replace it; 'refused' -
-        the other edition is installed and nothing said to replace it. Only a named edition can
-        differ from the installed one, so a change always takes -Edition and -Force together.
-    #>
+    # Prefer the requested edition, then the installed edition, then the tree. Changes need -Force.
     param([string]$Asked, [string]$Installed, [string]$Tree, [switch]$Force)
     $chosen = $Tree
     if ($Installed) { $chosen = $Installed }
@@ -2840,12 +2841,7 @@ function Resume-InterruptedPick {
 }
 
 function Get-ReplacedMeanwhile {
-    <#
-        The installation as it is now, in words, where it is not the one this run looked at when it began and going on would
-        put an older version or the other edition over it, which nobody was asked about: an update that waited for its
-        download while a newer version was installed (REV-INST-6). $null where this run may go on. -Any: for a pick,
-        whose row was judged - and its state converted - for the version that was there, any other one stops it.
-    #>
+    # A pick is tied to the exact original version. An update may still replace an older one.
     param([string]$Home_, [string]$Was, [string]$WasEdition, [string]$Target, [string]$Edition, [switch]$Any)
     $now = [string](Get-InstalledVersion -Home_ $Home_)
     $nowEdition = [string](Get-InstalledEdition -Home_ $Home_)
@@ -3518,6 +3514,7 @@ try {
         # Both launchers run from this private extraction. No new argument for older setup programs.
         if ($Pick -or -not $Force) {
             $expected = @{ version = $foundVersion; edition = $foundEdition }
+            if (-not $foundVersion -and $pending) { $expected.pending = $pending.Record }
             # Older installers observe an empty version without either executable.
             if (-not (Test-Path -LiteralPath (Join-Path $installHome 'runtime\python.exe') -PathType Leaf) -and
                 -not (Test-Path -LiteralPath (Join-Path $installHome 'app\bin\codex-auto-resume.exe') -PathType Leaf)) {

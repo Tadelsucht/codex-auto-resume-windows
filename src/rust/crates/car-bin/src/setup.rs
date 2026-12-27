@@ -342,6 +342,8 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
             .host
             .startup_install(&cli::watcher_command(&home))
             .map_err(|raised| CliError(raised.message))?;
+    } else if first.is_some() && !keep_state {
+        first::clear_startup(machine, &home)?;
     }
     progress(machine, io, "setup", 4, SETUP_STEPS);
     let _ = machine
