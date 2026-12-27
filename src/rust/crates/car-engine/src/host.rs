@@ -88,6 +88,13 @@ impl Host for Engine {
     fn valid_interruption(&mut self, row: &Row) -> Py<bool> {
         Engine::valid_interruption(self, row)
     }
+    fn superseded(&mut self, row: &Row) -> Result<bool, Fault> {
+        // A missing turn during a rebuild is a wait, just as it is before a claim.
+        Ok(self
+            .unsendable(row)
+            .map_err(Fault::from_class)?
+            .is_some_and(|(_, _, delay)| delay == 0.0))
+    }
     fn loaded(&mut self, thread_id: &str) -> Py<Value> {
         Engine::loaded(self, thread_id)
     }

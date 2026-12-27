@@ -56,7 +56,11 @@ pub(super) fn without_history<H: Host>(
     error: Option<&'static str>,
 ) -> Result<(), Fault> {
     let unavailable = || error.map_or(Ok(()), |class| Err(Fault::from_class(class)));
-    let Some(reason) = requested(host, row)? else {
+    let reason = if settling(row) {
+        None
+    } else if let Some(reason) = requested(host, row)? {
+        Some(reason)
+    } else {
         return unavailable();
     };
     let queued = host
@@ -64,8 +68,22 @@ pub(super) fn without_history<H: Host>(
         .queued_rows(&thread_of(row), &host.proof(row))
         .map_err(Fault::from_class)?;
     if queued.is_empty() {
+        // When a returned item is gone, its old id must not keep the
+        // one-second watch alive throughout a history outage.
+        if reason.is_none()
+            && state_of(row) == Some(RecordState::SubmissionUnknown)
+            && !matches!(get(row, "queue_id"), Value::Null)
+        {
+            let changes = row_of(vec![("queue_id", Value::Null)]);
+            host.watch_store()
+                .update(&key_of(row), &changes, Some(host.clock()), None, 0)
+                .map_err(Fault::from_class)?;
+        }
         return unavailable();
     }
+    let Some(reason) = reason else {
+        return returned(host, row, &queued);
+    };
     host.sighted(&key_of(row));
     let reason = match reason.as_str() {
         "paused" => "paused_unknown",
@@ -75,12 +93,61 @@ pub(super) fn without_history<H: Host>(
     guard(host, row, &queued, Some(reason))
 }
 
+fn settling(row: &Row) -> bool {
+    state_of(row) == Some(RecordState::WithdrawnUnconfirmed)
+        || (state_of(row) == Some(RecordState::SubmissionUnknown)
+            && text_of(row, "last_error") == Some("withdraw_unconfirmed"))
+}
+
+/// GFR-1: commit the no-release decision before another delete. Even if the watcher
+/// ends during that delete, a second window can never be mistaken for the first.
+pub(super) fn returned<H: Host>(host: &mut H, row: &Row, queued: &[Map]) -> Result<(), Fault> {
+    host.sighted(&key_of(row));
+    let retry = state_of(row) == Some(RecordState::SubmissionUnknown);
+    let Some(first) = queued.first() else {
+        return Ok(());
+    };
+    let id = get(first, "id");
+    let pace = host.option("delete_retry_seconds");
+    let left = or_zero(get(row, "next_retry_at")) - host.clock();
+    if retry && pyval::eq(id, get(row, "queue_id")) && left > 0.0 && left <= pace {
+        return Ok(());
+    }
+    let extra = row_of(vec![("queue_id", id.clone())]);
+    host.transition(
+        row,
+        RecordState::SubmissionUnknown.as_str(),
+        Some("withdraw_unconfirmed"),
+        Some(host.option("conservative_poll_seconds")),
+        None,
+        extra,
+    )
+    .map_err(Fault::from_class)?;
+    let thread = thread_of(row);
+    let mut failed = false;
+    for item in queued {
+        failed |= !delete(host, row, &thread, get(item, "id"));
+    }
+    if failed {
+        // Pace another deletion as usual, without opening a new settlement window.
+        let now = host.clock();
+        let wait = row_of(vec![("next_retry_at", Value::Float(now + pace))]);
+        host.watch_store()
+            .update(&key_of(row), &wait, Some(now), None, 0)
+            .map_err(Fault::from_class)?;
+    }
+    Ok(())
+}
+
 pub(super) fn guard<H: Host>(
     host: &mut H,
     row: &Row,
     queued: &[Map],
     stop: Option<&str>,
 ) -> Result<(), Fault> {
+    if settling(row) && !queued.is_empty() {
+        return returned(host, row, queued);
+    }
     if host.watch_source().queue_fingerprints()
         && ownership::edited(host, row, queued).map_err(Fault::from_class)?
     {

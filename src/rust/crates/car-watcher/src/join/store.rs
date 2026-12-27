@@ -179,6 +179,10 @@ impl car_engine::Store for EngineStore {
             .map_or(Value::Null, Value::Float))
     }
 
+    fn default_owner(&self, row: &Map) -> Option<String> {
+        self.0.default_owner(row)
+    }
+
     reads! {
         fn claimed_on_thread(thread_id: &str) -> Vec<Map>;
         fn thread_tier(thread_id: &str) -> Value;
@@ -324,6 +328,20 @@ impl car_engine::Store for EngineStore {
     }
     fn raise_notice(&self, notice_key: &str, thread_id: &str, kind: &str, now: f64) -> Py<bool> {
         py(self.0.raise_notice(notice_key, thread_id, kind, now))
+    }
+    fn usage_snapshot(&self, _: f64) -> Map {
+        self.0.usage_snapshot().unwrap_or_default()
+    }
+    fn usage_left(
+        &self,
+        key: &str,
+        token: &Value,
+        now: f64,
+        why: Option<&str>,
+    ) -> Result<(), Fault> {
+        self.0
+            .usage_left(key, token, now, why)
+            .map_err(|error| Fault::from_class(error.class()))
     }
     fn usage_not_checked(&self, interruption_id: &str, now: f64, why: &str) -> Py<()> {
         py(self.0.usage_not_checked(interruption_id, now, why))

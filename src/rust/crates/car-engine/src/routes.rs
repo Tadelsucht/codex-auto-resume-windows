@@ -213,7 +213,7 @@ impl Engine {
             return self.refused(current, refusing.as_deref(), reason.as_deref());
         }
         self.moved(current, "submitting");
-        let (claim, problem) = self.presend_look(current, forced)?;
+        let (claim, problem) = self.presend_look(current, forced, at)?;
         if let Some((target, why, delay)) = problem {
             self.release(&key, Some(&claim), &target, &why, delay)?;
             self.log(
@@ -239,7 +239,7 @@ impl Engine {
                 // session started stops it here, before anything changes in Codex.
                 let mut permitted = false;
                 let entered = self.store.submission_guard(&key, &mut |allowed| {
-                    permitted = self.launch_now(allowed);
+                    permitted = self.continuation_now(allowed);
                     Value::Null
                 });
                 if entered.is_err() {
@@ -270,9 +270,9 @@ impl Engine {
             // `plughands.Route.resume(thread, launch_guard=store.submission_guard(key), ...)`: the guard entered
             // first - a raise is the route's raise - and the route called only where it permitted the launch.
             let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let permitted = self
-                    .store
-                    .submission_guard(&key, &mut |allowed| Value::Bool(self.launch_now(allowed)))?;
+                let permitted = self.store.submission_guard(&key, &mut |allowed| {
+                    Value::Bool(self.continuation_now(allowed))
+                })?;
                 if !matches!(permitted, Value::Bool(true)) {
                     return Ok(crate::plugrecords::refused_launch());
                 }
@@ -397,8 +397,7 @@ impl Engine {
                 Ok(())
             }
             Some("not_started") => {
-                let refused = text(get(response, "error_code")) == Some("queue_consent_refused");
-                let target = if refused && truthy(get(&reserved, "cancel_requested")) {
+                let target = if truthy(get(&reserved, "cancel_requested")) {
                     "cancelled".to_owned()
                 } else {
                     self.waiting_state(&reserved)?

@@ -404,7 +404,7 @@ impl Engine {
     /// said not checked at its end.
     pub fn tick(&mut self) -> Py<()> {
         let now = self.now();
-        let before = self.store.usage_checks_asked(now).unwrap_or_default();
+        let before = self.store.usage_snapshot(now);
         // `try: self._tick() finally: self._usage_checks_left(before)`: run however the tick ends, a panic included,
         // which then goes on to the caller as the exception would.
         // Lend one value to all the looks. Restore the public map before
@@ -578,12 +578,22 @@ impl Engine {
 
     /// `_claimed(thread_id)`: this home's records that may have put a continuation into `thread_id`.
     pub fn claimed(&self, thread_id: &str) -> Py<Vec<Row>> {
-        Ok(self
-            .store
-            .claimed_on_thread(thread_id)?
-            .into_iter()
-            .filter(|row| py::text_of(row, "home_key") == Some(self.home_key.as_str()))
-            .collect())
+        let mut matches = Vec::new();
+        for row in self.store.claimed_on_thread(thread_id)? {
+            let Some(home) = py::text_of(&row, "home_key") else {
+                continue;
+            };
+            // A change of role changes the key, but the old marker still belongs to this folder.
+            let ours = if home.is_empty() && !self.home_key.is_empty() {
+                self.store.default_owner(&row).as_deref() == Some(self.home_key.as_str())
+            } else {
+                home == self.home_key || (self.home_key.is_empty() && home == self.default_home_key)
+            };
+            if ours {
+                matches.push(row);
+            }
+        }
+        Ok(matches)
     }
 }
 

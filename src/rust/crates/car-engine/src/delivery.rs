@@ -93,6 +93,7 @@ impl Engine {
         &mut self,
         current: &Row,
         forced: bool,
+        at: f64,
     ) -> Py<(Row, Option<Problem>)> {
         let back = Some((
             "waiting_retry".into(),
@@ -100,7 +101,15 @@ impl Engine {
             self.options.state_poll_seconds,
         ));
         let Ok(Some(claim)) = self.store.get(&s(current, "interruption_id")) else {
-            return Ok((with(current, vec![("state", "submitting".into())]), back));
+            let claim = with(
+                current,
+                vec![
+                    ("state", "submitting".into()),
+                    ("submitted_at", Value::Float(at)),
+                    ("last_claim_at", Value::Float(at)),
+                ],
+            );
+            return Ok((claim, back));
         };
         let problem = match self.presend_problem_replaced.as_mut() {
             Some(replaced) => replaced(Some(&claim), forced)?,
@@ -469,6 +478,9 @@ impl Engine {
                 self.release(&key, Some(&reserved), &target, reason, poll)?;
                 self.log(Some(&thread), &target, Value::from(reason));
                 return Ok(());
+            }
+            if truthy(get(&reserved, "cancel_requested")) {
+                return self.release(&key, Some(&reserved), "cancelled", "user_cancelled", 0.0);
             }
             let retry = py::plus_one(get(&reserved, "retry_count"))?;
             let count = py::int_of(&retry)?;

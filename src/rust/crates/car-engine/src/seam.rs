@@ -24,6 +24,7 @@
 use std::collections::BTreeSet;
 
 use car_machine::json::{Map, Str, Value};
+use car_machine::lax::Fault;
 use car_machine::pyval::Py;
 use car_policy::classify::gates::{Limits, Vector};
 use car_policy::plug::Point;
@@ -136,6 +137,9 @@ pub trait Store: car_scheduler::Store {
         now: f64,
         next_retry_at: Option<f64>,
     ) -> Py<bool>;
+    fn default_owner(&self, _row: &Row) -> Option<String> {
+        None
+    }
     fn claimed_on_thread(&self, thread_id: &str) -> Py<Vec<Row>>;
     fn chain_parent(
         &self,
@@ -154,6 +158,22 @@ pub trait Store: car_scheduler::Store {
     fn raise_notice(&self, notice_key: &str, thread_id: &str, kind: &str, now: f64) -> Py<bool>;
     fn watcher_status(&self) -> Py<Option<Row>>;
     fn usage_checks_asked(&self, now: f64) -> Py<Row>;
+    fn usage_snapshot(&self, now: f64) -> Row {
+        self.usage_checks_asked(now).unwrap_or_default()
+    }
+    fn usage_left(
+        &self,
+        key: &str,
+        _token: &Value,
+        now: f64,
+        why: Option<&str>,
+    ) -> Result<(), Fault> {
+        match why {
+            Some(why) => self.usage_not_checked(key, now, why),
+            None => self.usage_check_taken(key).map(|_| ()),
+        }
+        .map_err(Fault::from_class)
+    }
     fn usage_not_checked(&self, interruption_id: &str, now: f64, why: &str) -> Py<()>;
     fn usage_check_taken(&self, interruption_id: &str) -> Py<Value>;
     /// What a reading said, written of the record, and the request of `asked` it answers taken once it is: the

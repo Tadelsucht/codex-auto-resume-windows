@@ -74,6 +74,7 @@ struct World {
     later: RefCell<Vec<Map>>,
     rows: RefCell<HashMap<String, Row>>,
     enabled: Cell<bool>,
+    outage: Cell<bool>,
     /// Codex's queue: (queue id, thread, proof).
     queue: RefCell<Vec<(String, String, String)>>,
     /// Codex's history rows that hold a proof: (proof, row).
@@ -171,8 +172,10 @@ impl Store for World {
 }
 
 impl Source for World {
-    fn marker_rows(&self, thread: &str, proof: &str) -> Py<Vec<Map>> {
-        let _ = thread;
+    fn marker_rows(&self, _: &str, proof: &str) -> Py<Vec<Map>> {
+        if self.outage.get() {
+            return Err("SourceError");
+        }
         Ok(self
             .history
             .borrow()
@@ -562,30 +565,7 @@ fn f7b_deleted_then_back_in_the_queue_is_deleted_again_and_ends_unknown() {
     assert_eq!(core.world.released.get(), 0);
 }
 
-/// A continuation withdrawn at +10 s with `reason` stored and `shown` its last error, our delete confirmed; its item
-/// back in Codex's queue at +100 s or not.
-fn withdrawn(reason: &str, shown: &str, back: bool) -> Core {
-    let (plug, _) = stub(false);
-    let mut core = Core::new(plug);
-    core.queued(&[
-        ("state", Value::from("withdrawn_unconfirmed")),
-        ("withdraw_reason", Value::from(reason)),
-        ("last_error", Value::from(shown)),
-        ("withdrawn_at", Value::Float(T0 + 10.0)),
-        ("withdraw_deleted", Value::Bool(true)),
-    ]);
-    core.world.queue.borrow_mut().clear();
-    core.at(50.0);
-    assert_eq!(core.state(), "withdrawn_unconfirmed", "{reason}");
-    if back {
-        core.world
-            .queue
-            .borrow_mut()
-            .push((QUEUE_ID.into(), THREAD.into(), MARKER.into()));
-    }
-    core.at(100.0);
-    core
-}
+use receipts::withdrawn;
 
 /// DECISIONS.md "GFR-1's rule goes core-wide (maintainer, 2026-12-02 ~04:10)": every family of withdrawal - the releasable ones
 /// (a Pause, Observe only, a window ended, queue_for_open's / other_sessions' not_delivered_on_open, the Goal try's
