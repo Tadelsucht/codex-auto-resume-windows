@@ -263,13 +263,31 @@ impl Router {
                 let next = (index + if k.held.shift { len - 1 } else { 1 }) % len;
                 return Some(Action::Page(s.names[next]));
             }
-            let stops = s
+            let mut stops = s
                 .tabs
                 .iter()
                 .copied()
                 .chain(s.nodes.stops.iter().copied())
                 .chain(s.footer.into_iter().flatten())
                 .collect::<Vec<_>>();
+            // The edition adds the shared slot last, then moves it visually to the
+            // front. Its tab order remains after Cancel all and Rescan.
+            if current == "pending" && s.nodes.id("pending.kind").is_some() {
+                let at = |key| {
+                    s.nodes
+                        .id(key)
+                        .and_then(|id| stops.iter().position(|n| *n == id))
+                };
+                if let (Some(list), Some(cancel), Some(rescan)) = (
+                    at("records"),
+                    at("pending.cancel_all"),
+                    at("pending.rescan"),
+                ) && list < cancel
+                    && cancel < rescan
+                {
+                    stops[list + 1..=rescan].rotate_left(cancel - list - 1);
+                }
+            }
             // From where the keyboard is, also where that went off under it.
             let len = stops.len();
             let step = if k.held.shift { len - 1 } else { 1 };
@@ -457,4 +475,51 @@ impl Router {
         }
         None
     }
+}
+
+#[test]
+fn pending_tabs_through_the_shared_slot_after_rescan() {
+    use crate::actions::tests::{data, matrix, mount, view};
+    matrix(false, |layout, _, _| {
+        let d = data("pending");
+        let mut shell = mount(layout, &d, &mut super::Book::default());
+        let records = shell.nodes.id("records").unwrap();
+        let cancel = shell.nodes.id("pending.cancel_all").unwrap();
+        let rescan = shell.nodes.id("pending.rescan").unwrap();
+        let retry = shell.nodes.id("pending.retry").unwrap();
+        for button in [cancel, rescan, retry] {
+            view(&mut shell, &d, layout).enable(button, true);
+        }
+        let mut router = Router {
+            focus: Some(records),
+            ..Default::default()
+        };
+        let tab = |router: &mut Router, s: &mut Shell, shift| {
+            router.key(
+                s,
+                layout.clock,
+                Key {
+                    code: 9,
+                    down: true,
+                    again: false,
+                    held: car_platform::ui::window::Held {
+                        shift,
+                        ..Default::default()
+                    },
+                },
+                "pending",
+            );
+            router.focus.unwrap()
+        };
+        assert_eq!(tab(&mut router, &mut shell, false), retry);
+        let slot = shell.nodes.id("pending.note").unwrap();
+        shell.nodes.name("pending.kind", slot);
+        router.focus = Some(records);
+        for expected in [cancel, rescan, retry] {
+            assert_eq!(tab(&mut router, &mut shell, false), expected);
+        }
+        for expected in [rescan, cancel, records] {
+            assert_eq!(tab(&mut router, &mut shell, true), expected);
+        }
+    });
 }

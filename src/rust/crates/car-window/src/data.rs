@@ -12,6 +12,7 @@ use car_surface::wire::{Dashboard, Part, PendingRow, Reply, StatusSnapshot, Stri
 use std::collections::{HashMap, HashSet};
 
 mod demo;
+mod settings;
 pub use demo::Demo;
 #[cfg(test)]
 mod gaps;
@@ -195,6 +196,7 @@ pub struct Data {
     visited: HashSet<String>,
     stats_days: Option<u32>,
     last_seen: Option<u64>,
+    failure_through: f64,
     last_good: u64,
     refreshing_again: bool,
     stats_again: bool,
@@ -300,6 +302,9 @@ impl Data {
             self.dashboards += 1
         }
         let mut call = Call::read(r.command());
+        if r == Read::Seen {
+            call.argument = format!(r#"{{"through":{}}}"#, self.failure_through);
+        }
         if r == Read::Statistics {
             call.argument = self
                 .stats_days
@@ -398,28 +403,6 @@ impl Data {
             self.ask(Read::Dashboard)
         }
     }
-    fn retry_initial(&mut self) {
-        if self.settings_failed && self.settings.is_none() && !self.busy.waiting() {
-            use Read::{Describe, Settings};
-            self.ask(if self.schema.is_some() {
-                Settings
-            } else {
-                Describe
-            });
-        }
-    }
-    pub fn f5(&mut self) {
-        if self.page == "settings"
-            && self.settings_failed
-            && self.schema.is_some()
-            && !self.busy.waiting()
-        {
-            self.ask(Read::Settings);
-        } else {
-            self.retry_initial();
-        }
-        self.refresh()
-    }
     fn refresh(&mut self) {
         self.ask(Read::Dashboard);
         self.supplement()
@@ -452,6 +435,8 @@ impl Data {
     fn acknowledge(&mut self, now: u64) {
         if self.active
             && self.unseen != (false, false)
+            && self.failure_through > 0.
+            && self.failure_through.is_finite()
             && !self.loading(Read::Seen)
             && self
                 .last_seen
@@ -462,6 +447,7 @@ impl Data {
         }
     }
     fn flags(&mut self, status: &StatusSnapshot) {
+        self.failure_through = crate::display::number(status.as_map(), "failure_through");
         self.unseen = (
             matches!(status.failure_unseen(), Lax::Typed(true)),
             matches!(status.unconfirmed_unseen(), Lax::Typed(true)),
@@ -505,7 +491,7 @@ impl Data {
         };
         self.last_good = now;
         if let Part::Got(status) = &dash.status {
-            if matches!(status.as_map().get("settings"), Some(Value::Object(_))) {
+            if self.message_settings().is_some() {
                 let read = self.dashboards;
                 self.saved_messages.retain(|_, (_, at)| *at >= read);
             }
@@ -516,6 +502,19 @@ impl Data {
             self.separate_status = false;
             self.status = Some(status);
             self.acknowledge(now)
+        }
+    }
+    pub(crate) fn message_settings(&self) -> Option<&Map> {
+        let Part::Got(status) = &self.snapshot.as_ref()?.status else {
+            return None;
+        };
+        match status.as_map().get("settings") {
+            Some(Value::Object(settings))
+                if status.as_map().get("settings_unreadable") != Some(&Value::Bool(true)) =>
+            {
+                Some(settings)
+            }
+            _ => None,
         }
     }
     pub fn counts(&self) -> Option<Counts> {

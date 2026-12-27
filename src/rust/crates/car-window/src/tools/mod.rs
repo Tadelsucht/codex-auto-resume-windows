@@ -209,6 +209,14 @@ impl Tools {
                     return;
                 };
                 let Some(draft) = Draft::new(&w, key, &row) else {
+                    if matches!(key, "message" | "conversation-message")
+                        && !yes(&row, "demo")
+                        && d.snapshot_revision != 0
+                        && d.message_settings().is_none()
+                    {
+                        let reason = "settings.load_failed";
+                        out.push(prompts::say(&self.locale, reason, w.s(reason), None));
+                    }
                     return;
                 };
                 self.pending_id = text(&row, "interruption_id").map(str::to_owned);

@@ -154,7 +154,7 @@ impl Watch {
             reopening,
             // The submitted draft is still dirty until its last answer.
             // leave checks again for failures and edits made meanwhile.
-            book.dirty() && !book.saving(),
+            book.composing || (book.dirty() && !book.saving()),
             close,
         ) {
             Decision::Wait => false,
@@ -195,7 +195,7 @@ impl Watch {
             return false;
         }
         let closed = self.leaving.replace(Leaving::No) == Leaving::Closed;
-        if book.dirty() {
+        if book.composing || book.dirty() {
             // Something was typed since: the window stays, as it would have.
             let _ = std::fs::remove_file(&path);
             self.signal.refused = raised;

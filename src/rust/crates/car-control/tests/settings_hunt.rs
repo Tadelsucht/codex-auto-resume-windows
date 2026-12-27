@@ -211,3 +211,79 @@ fn a_saved_list_takes_the_word_away_or_is_not_saved() {
     assert!(m.control.update_settings(&none).is_ok());
     assert!(!lost.exists());
 }
+
+#[test]
+fn editor_read_refuses_an_unavailable_file_until_the_same_file_opens() {
+    use car_control::{bridge::Command, commands};
+    use std::os::windows::fs::OpenOptionsExt;
+    let m = made("editor-read");
+    let path = m.control.settings_path();
+    let args = from_str(r#"{"editing":true}"#)
+        .unwrap()
+        .into_object()
+        .unwrap();
+    let read = || commands::run(&m.control, Command::Settings, &args);
+    assert!(read().is_ok());
+    fs::write(&path, r#"{"observe_only":true}"#).unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    assert!(read().is_err());
+    assert_eq!(
+        m.control.get_settings().unwrap()["observe_only"],
+        Value::Bool(false)
+    );
+    drop(held);
+    let reply = read().unwrap().into_value().into_object().unwrap();
+    let Value::Object(settings) = &reply["settings"] else {
+        panic!()
+    };
+    assert_eq!(settings["observe_only"], Value::Bool(true));
+}
+
+#[test]
+fn dashboard_marks_an_unreadable_message_instead_of_an_empty_one() {
+    use car_control::{bridge::Command, commands};
+    use std::os::windows::fs::OpenOptionsExt;
+    let m = made("editor-snapshot");
+    let path = m.control.settings_path();
+    let args = from_str(r#"{"editing":true}"#)
+        .unwrap()
+        .into_object()
+        .unwrap();
+    let status = || {
+        let reply = commands::run(&m.control, Command::Dashboard, &args)
+            .unwrap()
+            .into_value()
+            .into_object()
+            .unwrap();
+        reply["status"].clone().into_object().unwrap()
+    };
+    let thread = "0a1b2c3d-0001-7000-8000-000000000001";
+    fs::write(
+        &path,
+        format!(r#"{{"custom_message_by_thread":{{"{thread}":"A"}}}}"#),
+    )
+    .unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    assert_eq!(
+        status().get("settings_unreadable"),
+        Some(&Value::Bool(true))
+    );
+    drop(held);
+    let recovered = status();
+    assert!(!recovered.contains_key("settings_unreadable"));
+    let Value::Object(settings) = &recovered["settings"] else {
+        panic!()
+    };
+    let Value::Object(messages) = &settings["custom_message_by_thread"] else {
+        panic!()
+    };
+    assert_eq!(messages[thread], Value::from("A"));
+}

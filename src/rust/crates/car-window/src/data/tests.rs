@@ -281,6 +281,7 @@ fn busy_is_counted_and_acknowledgment_is_throttled() {
     d.busy.change(false, false);
     assert!(d.busy.start());
     d.unseen = (true, false);
+    d.failure_through = 100.;
     d.tick(0, 0, false);
     assert!(d.drain().is_empty());
     d.active = true;
@@ -380,4 +381,49 @@ fn first_hour_edit_invalidates_preview_before_debounce() {
     d.schedule_preview(355, "b".into());
     d.complete(first, good(r#"{"ok":true,"result":{}}"#), 360);
     assert!(!d.results.contains_key(&Preview(0)));
+}
+
+#[test]
+fn editor_reads_request_real_settings_even_on_retry() {
+    let mut d = Data::new();
+    for read in [Dashboard, Status, Failure] {
+        d.ask(read);
+        let (_, call) = d.drain().into_iter().find(|(r, _)| *r == read).unwrap();
+        assert_eq!(call.argument, r#"{"editing":true}"#);
+    }
+    d.settings = Some(Map::new());
+    d.ask(Settings);
+    for read in [Settings, Observe, Observe] {
+        if read == Observe {
+            d.tick(0, 1, false);
+            d.tick(0, 1, false);
+        }
+        let (_, call) = d.drain().into_iter().find(|(r, _)| *r == read).unwrap();
+        assert_eq!(call.argument, r#"{"editing":true}"#);
+        d.complete(read, Err(Error::Lost), 0);
+    }
+}
+
+#[test]
+fn seen_is_bounded_before_the_request_waits_in_the_queue() {
+    let mut d = Data::new();
+    d.active = true;
+    d.complete(Dashboard,good(r#"{"ok":true,"status":{"failure_unseen":true,"failure_through":201.5},"pending":[],"history":[],"week":{}}"#),1);
+    d.active = false;
+    d.complete(
+        Failure,
+        good(r#"{"ok":true,"status":{"unconfirmed_unseen":true,"failure_through":202}}"#),
+        2,
+    );
+    let (_, call) = d.drain().into_iter().find(|(r, _)| *r == Seen).unwrap();
+    assert_eq!(call.argument, r#"{"through":201.5}"#);
+    d.complete(Seen, good(r#"{"ok":true}"#), 3);
+    d.complete(
+        Failure,
+        good(r#"{"ok":true,"status":{"failure_unseen":true}}"#),
+        4,
+    );
+    d.active = true;
+    d.tick(12000, 0, false);
+    assert!(d.unseen.0 && !commands(&mut d).contains(&Seen));
 }

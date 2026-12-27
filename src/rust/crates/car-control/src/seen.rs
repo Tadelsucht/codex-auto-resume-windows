@@ -93,7 +93,7 @@ fn replace_seen(host: &dyn Host, path: &Path, value: f64) -> bool {
     false
 }
 
-fn number(value: &Value) -> Option<f64> {
+pub(crate) fn number(value: &Value) -> Option<f64> {
     match value {
         Value::Float(x) => Some(*x),
         Value::Int(int) => match int.as_i64() {
