@@ -2,6 +2,7 @@
   "about": "v0.6.26's own test files that differ from the tag on the Rust branch, each by a maintainer decision (DECISIONS.md 'Gate check 2 and the tag's edited tests', maintainer 2026-11-29; plans/v0627-rust/TEST-EDITS.md). tests/test_tag_amendments.py holds every tag file under tests/ and advanced/tests/ (tests/rustdiff excluded) to this list. sha256 is of the file with CRLF read as LF: a later edit fails until the entry is updated on purpose.",
   "tag": "v0.6.26",
   "decisions": {
+    "csharp1228": "Retire managed windows while retaining each observable contract on the Rust windows or shipped artifacts (maintainer 2026-12-25).",
     "D8": "the Python picker is retired in the Rust edition (DECISIONS.md D8, P7 Q1 (a))",
     "D16": "CI in stages: rust.yml beside test.yml (DECISIONS.md D16)",
     "D18": "the MCP launcher is Rust (car-bin) in the alpha, not the C# one (DECISIONS.md D18)",
@@ -61,6 +62,33 @@
     "A": "additive only"
   },
   "amended": {
+    "tests/test_tray_reuses_window.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "d6d65fc0519348816c95d04e445f3de9f7e79f2654aa4056da493a232f3dced8",
+      "keeps": "csharp1228: Follow native first-show filtering, deferred activation and shared handover constants, with all page acceptances and refusals exercised in car-window reopen tests."
+    },
+    "tests/test_edition_audit.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "b6cba3ee9"
+      ],
+      "sha256": "dea73dfe8e45208ccfad1de9307075df556018d46ac74af5d155f8db9524bff6",
+      "keeps": "csharp1228: Verify both newline digests for every native edition window source and every remaining managed source alongside package and skill files."
+    },
+    "advanced/tests/test_advanced_window_findings.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "ebdb30dfff03152c9ec7b0af4565e986af06451d3bd565257b7977a20871e055",
+      "keeps": "csharp1228: Check refreshed selections in checked_rows.rs, the card landing in opening.rs and paste expiry in pictures_tests.rs while retaining listing, editor-order and language assertions."
+    },
     "advanced/tests/test_advanced_state.py": {
       "class": "W-i",
       "decision": "asked1227",
@@ -291,15 +319,15 @@
     },
     "tests/test_consumer_fields.py": {
       "class": "S",
-      "decision": "repository-shape",
+      "decision": "csharp1228",
       "commits": [
         "0622dbeb3",
         "2017a395d",
         "5b583edb0",
         "8c5539850",
         "d0da80e95", "5484fb714"],
-      "sha256": "01ef5db9d58c22ca346f45d29477c33a3dc9a00ad12c0fce923b0b6e22565031",
-      "keeps": "every member a window source reads is a bridge/MCP field or a listed local; the host's surfaces (gui/host.sources [surface]) read the core's events and are skipped by name; additions only: the Dashboard's unknown-label sentence (seat nu5, 5b583edb0) and, beta.3, the Worked here and Send route reads (seat nusurf, 8c5539850) are named in KNOWN_DRIFT as carried by the Rust core's view and not by the tag's goldens, their receivers `local` and `checks` are placed, and a read named in KNOWN_DRIFT is not asked of a typed contract the goldens bind (pinned by car-control's tests/nu5_status_text.rs); and (seat memnow, 2026-12-17) the dashboard reply's watcher.memory_now, carried by the Rust core alone, joins KNOWN_DRIFT",
+      "sha256": "b61204794e4ace43a822e3044421f9cba180fce94b41871c9fd329704b6dfe01",
+      "keeps": "every member a window source reads is a bridge/MCP field or a listed local; the host's surfaces (gui/host.sources [surface]) read the core's events and are skipped by name; additions only: the Dashboard's unknown-label sentence (seat nu5, 5b583edb0) and, beta.3, the Worked here and Send route reads (seat nusurf, 8c5539850) are named in KNOWN_DRIFT as carried by the Rust core's view and not by the tag's goldens, their receivers `local` and `checks` are placed, and a read named in KNOWN_DRIFT is not asked of a typed contract the goldens bind (pinned by car-control's tests/nu5_status_text.rs); and (seat memnow, 2026-12-17) the dashboard reply's watcher.memory_now, carried by the Rust core alone, joins KNOWN_DRIFT csharp1228: Scan native field accesses and dynamic keys against bridge fixtures and typed views and keep the panel tool and request checks.",
       "also": [
         "maintainerword"
       ],
@@ -406,20 +434,20 @@
     },
     "tests/test_edition_build.py": {
       "class": "W-i",
-      "decision": "D18",
+      "decision": "csharp1228",
       "commits": [
         "604c87c20",
         "0c4eab0b5",
         "110ecc936",
         "91ae9dd0d"
       ],
-      "sha256": "fc8ed43fd3e872b36abb49c34f619683c14c103da4018a9e933043a75deef3c9",
-      "keeps": "the edition build's assertions are the tag's; the launcher stand-in is make_release.RUST_BUILT's, unstamped, and make_gui.ps1 reads three source lists (the host's added)",
+      "sha256": "9ac391fe3c8439d17d1d645b00f12d75c109e57020cc9a0696ffbc5e7ffa4c24",
+      "keeps": "the edition build's assertions are the tag's; the launcher stand-in is make_release.RUST_BUILT's, unstamped, and make_gui.ps1 reads three source lists (the host's added) csharp1228: Exercise the native workspace selection and Cargo placements and retain both archive builds and the source-independent standard rebuild using stamped native fixture inputs.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout. Checks the same advanced output directory is ignored by the anchored build rule."
     },
     "tests/test_edition_window.py": {
       "class": "W-d",
-      "decision": "D18",
+      "decision": "csharp1228",
       "commits": [
         "604c87c20",
         "cec10a859",
@@ -428,8 +456,8 @@
         "b90739265",
         "d0da80e95"
       ],
-      "sha256": "4ceb5bc6bb55e7304988db1218fa0bd4faa8df657c73b62f450c01aa2636ec9a",
-      "keeps": "the window's overlay, normalisation, version resource and its [2, 2] subsystems are the tag's; the audit reads a launcher stand-in; the two tables of the window's partial points also list the beta's TimelineLineWritten (one declaration, one call) and the cut-out count is 23 + 25, every other assertion unchanged",
+      "sha256": "94055643e3512a120ddba4ac74d3335afcbfe6d591ea9f65e3c0756611b513ed",
+      "keeps": "the window's overlay, normalisation, version resource and its [2, 2] subsystems are the tag's; the audit reads a launcher stand-in; the two tables of the window's partial points also list the beta's TimelineLineWritten (one declaration, one call) and the cut-out count is 23 + 25, every other assertion unchanged csharp1228: Verify native extension points, paired binary audits, reproducible build inputs and both linked window resources in the program tests.",
       "twin": "rust/crates/car-bin/tests/mcp_launcher_image.rs (subsystem 3) and advanced/rust/tools/check_rebuild.sh (the launcher's bytes the same with and without the advanced tree, codex-auto-resume-mcp.exe required)",
       "also": [
         "maintainerword"
@@ -600,7 +628,7 @@
     },
     "tests/test_no_console_windows.py": {
       "class": "W-i",
-      "decision": "rustwindows",
+      "decision": "csharp1228",
       "commits": [
         "01107f390",
         "6393da369",
@@ -610,8 +638,8 @@
         "fa2358bdb", "2de97b537",
         "8b2d023a8"
       ],
-      "sha256": "29c31a517cf7282d780d1d057e25215aed809f1d568766ea4effbbdd6d0b39a2",
-      "keeps": "Before v0.6.29 (S6.2a): every start in the window's sources still carries CREATE_NO_WINDOW; the four core starts replace the McpLauncher.cs/Dashboard.cs python starts and the launcher's build line is Rust's SystemStarter.start_listed (seat spawnfix); make_gui places the Rust launcher and builds no C# one (D18; the main session's wording, Integration 16); the setup's Dashboard start goes through HandOver.OpenOnce, whose one start is HostApp.StartInFront with no Process.Start (under decision 'open-once', fa2358bdb; stricter); and, under decision 'nopowershell': the one-file Setup's source check held one start, cmd.exe's, and now holds two, each with no shell and no window set before it starts; and, under decision 'rustwindows', the shipped setup program is still a Windows program, now by its Rust source and by the reader that refuses a console build, and its build's one start still has CREATE_NO_WINDOW, now cargo's in rust_release.standard_build; Setup.cs's and make_gui.ps1's own checks are untouched; rustwindows (v0.6.29): Check all five native crate trees, every starter site, flags, the launcher subsystems, setup and Dashboard handoff. Keep the full Python and PowerShell checks.",
+      "sha256": "fd550dba2a1890ce245f34c85451121012db9b0eccf4cede4ab9ed996d6b93df",
+      "keeps": "Before v0.6.29 (S6.2a): every start in the window's sources still carries CREATE_NO_WINDOW; the four core starts replace the McpLauncher.cs/Dashboard.cs python starts and the launcher's build line is Rust's SystemStarter.start_listed (seat spawnfix); make_gui places the Rust launcher and builds no C# one (D18; the main session's wording, Integration 16); the setup's Dashboard start goes through HandOver.OpenOnce, whose one start is HostApp.StartInFront with no Process.Start (under decision 'open-once', fa2358bdb; stricter); and, under decision 'nopowershell': the one-file Setup's source check held one start, cmd.exe's, and now holds two, each with no shell and no window set before it starts; and, under decision 'rustwindows', the shipped setup program is still a Windows program, now by its Rust source and by the reader that refuses a console build, and its build's one start still has CREATE_NO_WINDOW, now cargo's in rust_release.standard_build; Setup.cs's and make_gui.ps1's own checks are untouched; rustwindows (v0.6.29): Check all five native crate trees, every starter site, flags, the launcher subsystems, setup and Dashboard handoff. Keep the full Python and PowerShell checks. csharp1228: Check all launch sites including the borrowed Dashboard command and restrict fixture exceptions to the two isolated counters and the test composer.",
       "also": [
         "maintainerword"
       ],
@@ -914,14 +942,14 @@
     },
     "tests/test_install_motion.py": {
       "class": "W-i",
-      "decision": "pyword",
+      "decision": "csharp1228",
       "commits": [
         "0f3bc1a35",
         "d0da80e95",
         "8b2d023a8"
       ],
-      "sha256": "715605ccc56b775ca8e4a4f134de5a2ee451b759359acdc67d05ebbeb3b7f94d",
-      "keeps": "every plan check is the tag's: the scripted lines are an installer's own in its order, each progress count comes from the step's printer and reaches its fixed total - read from build/rust_install/install.ps1 and car-bin's setup.rs SETUP_STEPS and cli.rs DOCTOR_CHECKS, the installer a release ships from v0.6.27; the '[ok] Bundled Python <minor>' branch is gone with the line it held (the Rust installer prints none); and, under decision 'rustwindows', the setup build is still caught before its compiler and shown to be handed no picture shim: exactly the setup program's own cargo target with no feature, so the Rust picture job stays out too; the generator's C# compile list is untouched",
+      "sha256": "2a85aea00bfbca4e93a96f66364ba3f1740182314a8838b6c487af4509d94edc",
+      "keeps": "every plan check is the tag's: the scripted lines are an installer's own in its order, each progress count comes from the step's printer and reaches its fixed total - read from build/rust_install/install.ps1 and car-bin's setup.rs SETUP_STEPS and cli.rs DOCTOR_CHECKS, the installer a release ships from v0.6.27; the '[ok] Bundled Python <minor>' branch is gone with the line it held (the Rust installer prints none); and, under decision 'rustwindows', the setup build is still caught before its compiler and shown to be handed no picture shim: exactly the setup program's own cargo target with no feature, so the Rust picture job stays out too; the generator's C# compile list is untouched csharp1228: Read the picture fixture only when checking its milestones and page order so discovery does not require the picture build.",
       "also": [
         "maintainerword"
       ],
@@ -978,13 +1006,13 @@
     },
     "tests/test_edition_label.py": {
       "class": "W-i",
-      "decision": "pill",
+      "decision": "csharp1228",
       "commits": [
         "fe90bae36",
         "d0da80e95"
       ],
-      "sha256": "b03ca048a506bf4bcd53c3edb0f2a114cd056e84c7cee0785446ed112cfc64be",
-      "keeps": "every tag check of ShowVersion; the pill's text is WithoutPreRelease(number), the edition's word and Diagnostics' 'v' + number stay as the tag pins them",
+      "sha256": "023bb8da76b55d164f40224e26c400c5b3dfa787bcfdf4d067c805656acab58f",
+      "keeps": "every tag check of ShowVersion; the pill's text is WithoutPreRelease(number), the edition's word and Diagnostics' 'v' + number stay as the tag pins them csharp1228: Keep labels, typography, colours and the screen reader line under the native beside and diagnostics tests and compare Rust to the panel.",
       "also": [
         "maintainerword"
       ]
@@ -2205,12 +2233,12 @@
     },
     "tests/test_gui_own_values.py": {
       "class": "W-i",
-      "decision": "#76",
+      "decision": "csharp1228",
       "commits": [
         "075579008"
       ],
-      "sha256": "fec37208abce7c0806c2ca8f88809706d04cc4a3f69faaeba97fb46c3d1f41b4",
-      "keeps": "every test and assertion is the tag's; History's filter drop-downs (HistoryFilter.combo) join the list of drop-downs that hold no setting's value - a view of the list, never kept"
+      "sha256": "5913d1400ac23cecb39371429cf095a3b0690857ad5ba789cca6c9e2c4ecae59",
+      "keeps": "every test and assertion is the tag's; History's filter drop-downs (HistoryFilter.combo) join the list of drop-downs that hold no setting's value - a view of the list, never kept csharp1228: Check custom dialogs, labels, validation, retry steps and layout in Rust settings tests while retaining the schema, panel and guide checks."
     },
     "tests/test_gui_pages_ready_ahead.py": {
       "class": "W-i",
@@ -2475,13 +2503,13 @@
     },
     "tests/test_gui_v0624_setup_corner.py": {
       "class": "W-i",
-      "decision": "setup-progress",
+      "decision": "csharp1228",
       "commits": [
         "d0da80e95",
         "6c35076dc"
       ],
-      "sha256": "30e7d33d8575e8ce9d4faee7299e3867721009b902e8586d9a9042daf7fa4a69",
-      "keeps": "every test and assertion is the tag's; comments, docstrings and messages name the maintainer where they named the owner (maintainerword); and, under decision 'setup-progress' (6c35076dc): the list of the sources that make an InstallerWindow names gui/SetupHandover.cs, where the setup program's handover window is made, every assertion kept",
+      "sha256": "542d01d088d089f82b075b8d284b6ba333510b1303c279ba0cc7d3ac7d9886ef",
+      "keeps": "every test and assertion is the tag's; comments, docstrings and messages name the maintainer where they named the owner (maintainerword); and, under decision 'setup-progress' (6c35076dc): the list of the sources that make an InstallerWindow names gui/SetupHandover.cs, where the setup program's handover window is made, every assertion kept csharp1228: Check fixed style, monitor transitions, dimensions, caption hits and rendered corners with platform and installer tests and retain the motion job assertions.",
       "also": [
         "maintainerword"
       ],
@@ -2661,15 +2689,15 @@
     },
     "tests/test_mcpui_v065.py": {
       "class": "W-i",
-      "decision": "rustwindows",
+      "decision": "csharp1228",
       "also": [
         "maintainerword"
       ],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "a530cacc5392001cc5c35e4926893467f5ad038c2775577edd356d35141366a7",
-      "keeps": "Before v0.6.29 (maintainerword): every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; rustwindows (v0.6.29): Cross-check the panel directly against Rust list metrics, type-ahead, high contrast, radius and scrollbar. Pin each row limit independently."
+      "sha256": "59545375638c7ed7ffea93c4a2396971111d51b31c0f61d6b64bfb336a421f9d",
+      "keeps": "Before v0.6.29 (maintainerword): every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; rustwindows (v0.6.29): Cross-check the panel directly against Rust list metrics, type-ahead, high contrast, radius and scrollbar. Pin each row limit independently. csharp1228: Require the Rust picker to show the same ten rows as the panel."
     },
     "tests/test_motion_cadence.py": {
       "class": "W-i",
@@ -4099,10 +4127,6 @@
         "sha256": "f028399385e2a1b3fe5b6665d1d01285aa97825ecc49afa5eb6391aa4dd2bd9c",
         "keeps": "paths"
       },
-      "advanced/tests/test_advanced_window_findings.py": {
-        "sha256": "b2b0f6aa466605cf8d564dab28727e945d2d5232d5591d7c10de67f8bb06795a",
-        "keeps": "paths"
-      },
       "advanced/tests/test_advanced_word_keys.py": {
         "sha256": "f6862f33d8bfa56b2855480e14b16f9d0c1492bf9467aaf70ce7bcb796ab8f68",
         "keeps": "paths"
@@ -4177,10 +4201,6 @@
       },
       "tests/test_doctor_closed_app.py": {
         "sha256": "63cf1e865cb56d4fa1279ab4b933d8bd4dce08b9ea6ac3994ffb97c02989a78f",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
-      "tests/test_edition_audit.py": {
-        "sha256": "f2c518106d91484134b0c290340bf1f07d472c28ca6cf9002b258c725ee3a8e5",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
       "tests/test_edition_bootstrap.py": {
@@ -4626,10 +4646,6 @@
       "tests/test_surface_properties.py": {
         "sha256": "16a02455baa0f9e696498a7660f9b3c437a59b0578f8d2cb9befc0235aae42bf",
         "keeps": "Reads the same shipped Python, scripts and window sources for each surface assertion. Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
-      "tests/test_tray_reuses_window.py": {
-        "sha256": "caa00e8a295b5c341a8ea1406fca6fb3934caa0ea5cbed1a16859b73f4521a42",
-        "keeps": "paths"
       },
       "tests/test_unread_keys_removed.py": {
         "sha256": "b0794dcb5e59a9a127b16f54dc95dc06e04569d638065445aa03ae8a4571b646",

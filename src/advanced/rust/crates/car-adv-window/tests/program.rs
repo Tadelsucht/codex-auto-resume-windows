@@ -1,8 +1,12 @@
 //! The built Dashboard of the advanced edition (tests/test_edition_window.py): a Windows program with no console, that holds the
 //! edition's commands.
+#[path = "../../../../../rust/crates/car-window/tests/common/version.rs"]
+mod version;
+
 #[test]
 fn it_opens_no_console_and_holds_the_editions_commands() {
     let program = std::fs::read(env!("CARGO_BIN_EXE_CodexAutoResumeSettingsAdvanced")).unwrap();
+    version::check(&program, "Codex Auto Resume settings (Advanced edition)");
     let u32_at = |at: usize| u32::from_le_bytes(program[at..at + 4].try_into().unwrap()) as usize;
     let header = u32_at(0x3c);
     assert_eq!(&program[header..header + 4], b"PE\0\0");

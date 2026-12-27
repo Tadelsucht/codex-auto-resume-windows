@@ -391,3 +391,31 @@ fn both_exit_paths_wait_alongside_the_closed_acknowledgement() {
         assert_eq!(finished.recv().unwrap(), code);
     }
 }
+
+#[test]
+fn shutdown_delivers_all_two_hundred_lines_without_fallback() {
+    #[derive(Default)]
+    struct Accept(Mutex<Vec<Action>>);
+    impl Core for Accept {
+        fn next(&self, _: u32) -> Option<String> {
+            unreachable!()
+        }
+        fn stop(&self) -> i32 {
+            unreachable!()
+        }
+        fn post(&self, action: Action) -> Value {
+            self.0.lock().unwrap().push(action);
+            object([("ok", true.into())])
+        }
+    }
+    let core = Arc::new(Accept::default());
+    let (tx, rx) = mpsc::channel();
+    let log = Log::start(core.clone(), move |line| tx.send(line).unwrap());
+    for n in 0..200 {
+        log.write(format!("line {n}"));
+    }
+    log.flush(Duration::from_secs(5));
+    let expected: Vec<_> = (0..200).map(|n| Action::Log(format!("line {n}"))).collect();
+    assert_eq!(*core.0.lock().unwrap(), expected);
+    assert!(rx.try_recv().is_err());
+}

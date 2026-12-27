@@ -28,7 +28,7 @@ import make_install_motion as motion  # noqa: E402
 import make_setup  # noqa: E402
 import motion_plan  # noqa: E402
 
-FLOW = (ROOT / "src" / "gui" / "InstallerFlow.cs").read_text(encoding="utf-8")
+
 # The installer a release ships from v0.6.27: the Rust one, whose setup and health check are the core's (car-bin).
 INSTALL_PS1 = (ROOT / "src" / "setup" / "rust" / "install.ps1").read_text(encoding="utf-8")
 SETUP_CS = (ROOT / "src" / "setup" / "window" / "Setup.cs").read_text(encoding="utf-8")
@@ -51,20 +51,25 @@ COUNTED = {
 }
 
 
+def flow_source():
+    return (ROOT / "src" / "gui" / "InstallerFlow.cs").read_text(encoding="utf-8")
+
+
 def plans() -> dict:
     return {name: motion.load(name) for name in motion.PLAN_NAMES}
 
 
 def milestones(table: str = "Installing") -> list:
     """(starts, place, step) of the window's table for a first installation (InstallerProgress)."""
-    body = FLOW[FLOW.index("Milestone[] %s =" % table):]
+    source = flow_source()
+    body = source[source.index("Milestone[] %s =" % table):]
     body = body[:body.index("};")]
     return [(starts, float(at), step) for starts, at, step in
             re.findall(r'new Milestone\("([^"]+)", ([0-9.]+), "([a-z_]+)"\)', body)]
 
 
 def unpacked_at() -> float:
-    return float(re.search(r"const double UnpackedAt = ([0-9.]+);", FLOW).group(1))
+    return float(re.search(r"const double UnpackedAt = ([0-9.]+);", flow_source()).group(1))
 
 
 def advance(line: str, at: float, step: str) -> tuple:
@@ -77,7 +82,7 @@ def advance(line: str, at: float, step: str) -> tuple:
 
 
 def ceiling() -> float:
-    return float(re.search(r"const double Ceiling = ([0-9.]+);", FLOW).group(1))
+    return float(re.search(r"const double Ceiling = ([0-9.]+);", flow_source()).group(1))
 
 
 def within(begun: float, done: int, total: int) -> float:
@@ -165,7 +170,7 @@ class PlanTests(unittest.TestCase):
                 self.assertLessEqual(plan["budget"]["cap"], 9000000)
 
     def test_the_scenes_walk_the_pages_in_the_windows_order(self):
-        order = re.search(r"return new\[\] \{ (Welcome, Options, Progress, Finish) \};", FLOW)
+        order = re.search(r"return new\[\] \{ (Welcome, Options, Progress, Finish) \};", flow_source())
         self.assertIsNotNone(order, "InstallerFlow.Pages no longer goes Welcome, Options, Progress, Finish")
         for name, plan in plans().items():
             with self.subTest(name):

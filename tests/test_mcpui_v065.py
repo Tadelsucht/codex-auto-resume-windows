@@ -742,7 +742,7 @@ class OneListTests(unittest.TestCase):
         self.assertEqual((ROWS, TYPING_MS), (10, 1000))
         self.assertIn("corner: Corner::Small", (UI / "combo/draw.rs").read_text(encoding="utf-8"))
         picker = UI.parents[1] / "car-window/src/settings/dropdown.rs"
-        self.assertIn("room.flow, count, 8, self.line, self.widest", picker.read_text(encoding="utf-8"))
+        self.assertIn("room.flow, count, 10, self.line, self.widest", picker.read_text(encoding="utf-8"))
 
     def test_the_card_holds_its_items_a_pad_in_from_its_edge(self):
         # The window's pad, SPACING s: the card's hairline and its padding, then the room around the items

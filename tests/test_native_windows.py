@@ -13,6 +13,12 @@ import guiscan  # noqa: E402
 
 
 class NativeWindowTests(unittest.TestCase):
+    def test_workers_do_not_intercept_compiler_calls_for_the_old_window(self):
+        runner = (ROOT / "scripts/test_parts.py").read_text(encoding="utf-8")
+        self.assertNotIn("CAR_GUI_CACHE", runner)
+        self.assertNotIn("guibuild.py", runner)
+        self.assertFalse((ROOT / "tests/guibuild.py").exists())
+
     def test_every_tracked_window_module_is_reachable_from_a_crate_root(self):
         for crate in [CRATES / name for name in ("car-window", "car-ui", "car-tray", "car-installer")] + [ADVANCED]:
             with self.subTest(crate=crate.name):

@@ -91,6 +91,7 @@ fn double_click_and_repeated_enter_only_open_once() {
     m.snapshot(&snapshot(true));
     g.open(Open::Double, ms(1));
     assert!(g.present(m.field.as_ref(), ms(1)));
+    assert_eq!(g.count, 1);
     g.open(SELECT, ms(600));
     assert!(g.visible);
     g.open(SELECT, ms(601));
@@ -100,7 +101,8 @@ fn double_click_and_repeated_enter_only_open_once() {
     g.open(key, ms(1499));
     assert!(g.present(m.field.as_ref(), ms(1600)));
     g.open(key, ms(1799));
-    assert!(!g.visible)
+    assert!(!g.visible);
+    assert_eq!(g.count, 2);
 }
 #[test]
 fn pressed_row_cannot_be_retargeted_to_its_replacement() {

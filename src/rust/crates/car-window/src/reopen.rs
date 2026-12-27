@@ -357,6 +357,27 @@ mod tests {
     use crate::start::{Start, hand_over, parse};
     use car_platform::handover::*;
     #[test]
+    fn only_a_shown_dashboard_accepts_its_six_pages_or_no_page() {
+        for page in [
+            "overview",
+            "pending",
+            "history",
+            "statistics",
+            "diagnostics",
+            "settings",
+            "",
+        ] {
+            let ask = peer::Request::read(page);
+            assert_eq!(ask.page.as_deref(), (!page.is_empty()).then_some(page));
+            assert!(accepts(&ask, true), "{page}");
+            assert!(!accepts(&ask, false), "{page}");
+        }
+        for bad in ["advanced", "Pending", "--page=pending", "x", "<null>"] {
+            assert!(!accepts(&peer::Request::read(bad), true), "{bad}");
+        }
+    }
+
+    #[test]
     fn released_peer() {
         assert_eq!(
             (OPEN_REQUEST_MARK, OPEN_REQUEST_TAKEN, ANSWER_MILLISECONDS),

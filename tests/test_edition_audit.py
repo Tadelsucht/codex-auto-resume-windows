@@ -199,7 +199,10 @@ class InventoryTests(unittest.TestCase):
         import hashlib
         tree = audit.inventory()
         self.assertTrue({PACKAGE, SKILL, SENTINEL, "AdvancedPlug"} <= tree.names)
-        shipped = audit.tracked(ROOT, *("src/advanced/" + name for name in audit.SHIPPED))
+        shipped = audit.tracked(ROOT, "src/advanced/src", "src/advanced/skills",
+                                "src/advanced/rust/crates/car-adv-window/src")
+        shipped += [name for name in audit.tracked(ROOT, "src/advanced") if name.startswith("src/advanced/gui/")]
+        self.assertIn("src/advanced/rust/crates/car-adv-window/src/main.rs", shipped)
         self.assertIn("src/advanced/src/%s/plug.py" % PACKAGE, shipped)
         for name in shipped:
             with self.subTest(name):

@@ -532,6 +532,7 @@ class WindowStartTests(unittest.TestCase):
 
     def test_the_scan_finds_the_windows_starts(self):
         self.assertEqual({name for name, text in self.sources.items() if "SystemStarter" in text}, {
+            "car-installer/src/contracts.rs", "car-installer/src/carrier/tests.rs",
             "car-installer/src/dashboard.rs", "car-installer/src/install.rs", "car-installer/src/remove.rs",
             "car-installer/src/start.rs", "car-window/src/app/replacement.rs", "car-window/src/bootstrap.rs",
             "car-window/src/bootstrap/tests.rs", "car-window/src/bridge/process.rs", "car-window/src/maintenance/worker.rs",
@@ -543,6 +544,12 @@ class WindowStartTests(unittest.TestCase):
                 # The bridge's negative cases feed the old interpreter to the path check.
                 if name == "car-window/src/bridge/process.rs":
                     source = source.split("#[cfg(test)]\nmod lifetime {")[0]
+                if name == "car-installer/src/render_job/plans.rs":
+                    # The test-only composer fixture probes Python, never the shipped renderer.
+                    self.assertIn('#[path = "plans.rs"]', self.sources["car-installer/src/render_job/tests.rs"])
+                    self.assertIn("#[cfg(test)]\nmod tests;", self.sources["car-installer/src/render_job.rs"])
+                    self.assertEqual(source.count('folder.join("python.exe")'), 1)
+                    source = source.replace('folder.join("python.exe")', '')
                 self.assertNotRegex(source, r'(?i)"pythonw?\.exe"')
         self.assertFalse(any(name.endswith(("McpLauncher.cs", "HookLauncher.cs")) for name in SHIPPED))
 
@@ -555,9 +562,10 @@ class WindowStartTests(unittest.TestCase):
     def test_the_window_reaches_no_other_process_api(self):
         for name, source in self.sources.items():
             with self.subTest(name):
-                if name == "car-adv-window/src/ledger_tests/window.rs":
+                if name in ("car-adv-window/src/ledger_tests/window.rs", "car-adv-window/src/work_tests/waits.rs"):
                     # The memory test runs itself in an isolated process.
                     self.assertEqual(source.count("Command::new"), 1)
+                    self.assertIn("Command::new(std::env::current_exe().unwrap())", source)
                     self.assertIn(".creation_flags(0x0800_0000)", source)
                 else:
                     self.assertNotIn("Command::new", source)
@@ -664,7 +672,7 @@ class SetupStartTests(unittest.TestCase):
         self.assertIn('Spawn::new([program.as_ref(), "-Answers"])', install)
         dashboard = _read("src/rust/crates/car-installer/src/dashboard.rs")
         self.assertIn("Spawn::new(args).with_program_quoted().with_cwd(home)", dashboard)
-        self.assertRegex(dashboard, r"SystemStarter\s*\.launch\(&start\)")
+        self.assertRegex(dashboard, r"SystemStarter\s*\.launch\(start\)")
         start = _read("src/rust/crates/car-installer/src/start.rs")
         self.assertIn("SystemStarter.launch(spawn)", start)
 

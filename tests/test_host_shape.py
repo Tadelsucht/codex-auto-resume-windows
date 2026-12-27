@@ -240,16 +240,14 @@ def rust_words(text: str, constant: str) -> tuple[str, ...]:
 
 
 class EditionTwinTests(unittest.TestCase):
-    """Twins of tests/test_edition_label.py's rules that name the icon's unnamed edition (`tray.UNNAMED_EDITION`) or read
-    the Python icon's source: the panel's heading and the Dashboard's version line name no edition where the host's icon
-    names none (src/gui/TrayWords.cs `UnnamedEdition`), and the watcher hands the host's icon the edition that runs, which every
-    tooltip it makes is given."""
+    """The panel, native Dashboard and every tray tooltip agree on the unnamed edition."""
 
     @staticmethod
     def unnamed() -> str:
-        found = re.search(r'internal const string UnnamedEdition = "([^"]*)";', code(source("src/gui/TrayWords.cs")))
+        words = rust("crates/car-tray/src/words.rs")
+        found = re.search(r'if !edition\.is_empty\(\) && edition != "([^"]+)"', words)
         if found is None:
-            raise AssertionError("src/gui/TrayWords.cs has no UnnamedEdition")
+            raise AssertionError("the tray has no unnamed edition")
         return found.group(1)
 
     def test_the_hosts_unnamed_edition_is_the_standard_edition_the_core_shows(self):
@@ -267,11 +265,9 @@ class EditionTwinTests(unittest.TestCase):
                       "t('edition.' + status.edition, status.edition)));", heading)
 
     def test_the_dashboards_version_line_names_no_edition_where_the_hosts_icon_names_none(self):
-        window = guiscan.whole()
-        method = guiscan.member_body("SettingsForm", "ShowVersion")
-        self.assertIn('private const string UnnamedEdition = "%s";' % self.unnamed(), window)
-        self.assertIn("bool named = !string.IsNullOrEmpty(edition) && edition != UnnamedEdition;", method)
-        self.assertIn('named ? S("edition." + edition, edition) : null', method)
+        hero = rust("crates/car-window/src/hero.rs")
+        self.assertIn('.filter(|s| !s.is_empty() && *s != "%s")' % self.unnamed(), hero)
+        self.assertIn('.map(|s| text(&format!("edition.{s}")))', hero)
 
     def test_the_watcher_hands_the_hosts_icon_the_edition_that_runs(self):
         """Twin of TooltipTests.test_the_watcher_hands_its_icon_the_edition_that_runs: the core's surfaces event carries
@@ -280,26 +276,28 @@ class EditionTwinTests(unittest.TestCase):
         self.assertIn("let edition = car_policy::plug::edition::shown(&self.plug);", app)
         events = rust("crates/car-watcher/src/events.rs")
         self.assertIn('("edition", Value::from(edition)),', events)
-        self.assertIn('Edition = Text(found, "edition"),', code(source("src/gui/HostPump.cs")))
-        self.assertIn("tray.Edition = surfaces.Edition;", code(source("src/gui/HostSurfaces.cs")))
-        icon = code(source("src/gui/TrayIcon.cs"))
-        calls = icon.count("TrayWords.Tooltip(") + icon.count("TrayWords.TooltipParts(")
-        self.assertGreaterEqual(calls, 2)
-        self.assertEqual(calls, icon.count("Now(), Edition)"))
-        self.assertEqual(icon.count("TrayWords.TooltipParts("), 1)
+        surfaces = rust("crates/car-tray/src/surfaces.rs")
+        self.assertIn("Icon::create(event, self.actions.clone())", surfaces)
+        icon = rust("crates/car-tray/src/icon.rs")
+        self.assertIn("content: Content::new(e)", icon)
+        self.assertIn('edition: text(event, "edition").into()', icon)
+        self.assertEqual(icon.count("words::parts("), 1)
+        self.assertRegex(icon, r"words::parts\([^)]*self.shown\(\),\s*&self.content.catalog,\s*now\(\),\s*&self.content.edition,")
+        self.assertGreaterEqual(icon.count(".tooltip()"), 3)
+        self.assertEqual(icon.count(".tooltip()"), icon.count("self.parts().tooltip()"))
 
 
 class VocabularyTwinTests(unittest.TestCase):
     """Twin of tests/test_vocabulary.py's three UI lists (ListTests' frozen members, HomeTests' homes and the attention
     overlays beside `Overlay`): the port's own lists - car-surface's popup model (STATES, ATTENTION_OVERLAYS) and the
-    host's icon (src/gui/TrayMotion.cs IconStates) - have the members the Python UI's had, by the same digest."""
+    host's icon (car-brand ICON_STATES) - have the members the Python UI's had, by the same digest."""
 
     def test_the_ports_lists_are_the_vocabularys(self):
         import test_vocabulary as vocabulary
         v = vocabulary.v
         model = rust("crates/car-surface/src/popup/model.rs")
-        icon = re.search(r"internal static readonly string\[\] IconStates = \{(.*?)\};", code(source("src/gui/TrayMotion.cs")),
-                         re.S)
+        icon = re.search(r"pub static ICON_STATES: D = D::L\(&\[(.*?)\]\);",
+                         rust("crates/car-brand/src/tables_gen.rs"), re.S)
         self.assertIsNotNone(icon)
         port = {"ui.tray.ICON_STATES": tuple(re.findall(r'"([^"\\]*)"', icon.group(1))),
                 "ui.popup.STATES": rust_words(model, "STATES"),
@@ -320,23 +318,21 @@ class HandoverTwinTests(unittest.TestCase):
     takes, as they were win/handover.py's."""
 
     def test_the_mark_and_the_answer_are_the_same_on_both_sides(self):
-        window = guiscan.type_body("SettingsForm", "src/gui/WindowReopen.cs")
         handover = rust("crates/car-platform/src/handover.rs")
-
-        def constant(name):
-            found = re.search(r"internal const (?:int|long) %s = (0x[0-9A-Fa-f]+);" % name, window)
-            self.assertIsNotNone(found, name)
-            return int(found.group(1), 16)
+        peer = rust("crates/car-platform/src/ui/peer.rs")
+        answer = rust("crates/car-platform/src/ui/window/answer.rs")
 
         def port(name):
             found = re.search(r"pub const %s: usize = (0x[0-9A-Fa-f_]+);" % name, handover)
             self.assertIsNotNone(found, name)
             return int(found.group(1).replace("_", ""), 16)
 
-        self.assertEqual(constant("OpenRequestMark"), port("OPEN_REQUEST_MARK"))
-        self.assertEqual(constant("OpenRequestTaken"), port("OPEN_REQUEST_TAKEN"))
-        # WM_COPYDATA is Windows' own number; the port takes it from the Windows bindings by name and sends under it.
-        self.assertEqual(constant("WM_COPYDATA"), 0x004A)
+        self.assertEqual(port("OPEN_REQUEST_MARK"), 0x43415250)
+        self.assertEqual(port("OPEN_REQUEST_TAKEN"), 0x4F50454E)
+        self.assertIn("copy.dwData != OPEN_REQUEST_MARK", peer)
+        self.assertIn("WM_COPYDATA =>", answer)
+        self.assertIn("peer::received(l)", answer)
+        self.assertIn("LRESULT(crate::handover::OPEN_REQUEST_TAKEN as isize)", answer)
         self.assertRegex(handover, r"\bWM_COPYDATA\b,")
         self.assertIn("dwData: OPEN_REQUEST_MARK,", handover)
         self.assertIn("answer == OPEN_REQUEST_TAKEN", handover)
