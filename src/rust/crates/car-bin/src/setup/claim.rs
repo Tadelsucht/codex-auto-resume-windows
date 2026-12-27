@@ -15,6 +15,37 @@ use super::{
     EXIT_ERROR, EXIT_OK, ICON_NAME, LAUNCHER_NAME, RUNTIME_CONFIG, recursion, runtime_home,
 };
 
+pub(super) fn before_launcher(machine: &Machine, home: &str) -> Result<(), CliError> {
+    let paths = machine.paths(Some(home)).map_err(CliError)?;
+    if !paths.claim_home()
+        || [ICON_NAME, RUNTIME_CONFIG]
+            .iter()
+            .any(|name| car_config::paths::is_link(&Path::new(home).join(name).to_string_lossy()))
+    {
+        return Err(CliError(super::words(machine, "setup_incomplete")));
+    }
+    Ok(())
+}
+
+/// Compare resolved locations so redirected profile folders count too.
+pub(super) fn location(
+    home: String,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, CliError> {
+    let profile = env("USERPROFILE")
+        .filter(|s| !s.is_empty())
+        .map(|s| Path::new(&s).join("AppData").to_string_lossy().into_owned());
+    for folder in [profile, env("LOCALAPPDATA"), env("APPDATA")]
+        .into_iter()
+        .flatten()
+    {
+        if !folder.is_empty() && car_platform::startup::inside(&home, &folder) {
+            return Err(CliError(super::NO_HOME.to_owned()));
+        }
+    }
+    Ok(home)
+}
+
 /// What an installation has at the top of its home, and the installer moves, writes over or deletes there.
 pub const OCCUPIED_NAMES: &[&str] = &[
     "app",

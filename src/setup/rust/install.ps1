@@ -557,6 +557,15 @@ function Test-PathInside {
     return $c.StartsWith($p + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
 }
 
+function Test-InstallationLocation {
+    param([string]$HomePath)
+    if (-not (Resolve-Canonical $HomePath)) { return $false }
+    foreach ($folder in @((Join-Path $env:USERPROFILE 'AppData'), $env:LOCALAPPDATA, $env:APPDATA)) {
+        if ($folder -and (-not (Resolve-Canonical $folder) -or (Test-PathInside $HomePath $folder))) { return $false }
+    }
+    return $true
+}
+
 function Get-SetupClaim {
     <#
         The installation root the setup program had the new core claim before it started this script, or $null, and then
@@ -1620,9 +1629,8 @@ function Remove-OwnUninstallEntry {
         (CODEX_AUTO_RESUME_KEEP_ENTRY) so that this is the only place it goes.
 
         An entry is this installation's when it is installed at this root and its command runs this root's
-        kept uninstaller - the engine's own rule, in the same two conditions (addremove.owned): one of the
-        command's arguments after the program it starts is the kept script. Both forms the engine writes are
-        that: PowerShell's `-File "<root>\uninstall\install.ps1"`, and since v0.6.16 the installation's own
+        kept uninstaller. Check the program and the positions of the arguments in both forms:
+        PowerShell's `-File "<root>\uninstall\install.ps1"`, and since v0.6.16 the installation's own
         program, `"<root>\CodexAutoResumeSettings.exe" "--uninstall" "<root>\uninstall\install.ps1"`, which
         the first version of this read only as the first and so left behind after every uninstall. One of the
         two fixed names, which differ by edition and never exist together; an entry that says anything else is
@@ -1634,14 +1642,25 @@ function Remove-OwnUninstallEntry {
         try {
             $entry = Read-UninstallEntry $name
             if ($null -eq $entry) { continue }
-            $here = (Resolve-Canonical $entry.InstallLocation) -eq (Resolve-Canonical $Root)
+            $location = Resolve-Canonical $entry.InstallLocation
+            $here = $location -and $location -eq (Resolve-Canonical $Root)
             $runs = $false
             # The command's words as Windows reads them: a quoted one whole, any other up to a space. The first is
             # the program it starts, and is never the script.
             $words = @([regex]::Matches([string]$entry.UninstallString, '"([^"]*)"|(\S+)') |
                        ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })
-            foreach ($word in @($words | Select-Object -Skip 1)) {
-                if ($kept -and (Resolve-Canonical $word) -eq $kept) { $runs = $true }
+            if ($words.Count -eq 3 -and $words[1] -eq '--uninstall') {
+                $window = Resolve-Canonical (Join-Path $Root 'CodexAutoResumeSettings.exe')
+                $runs = $window -and $kept -and (Resolve-Canonical $words[0]) -eq $window -and
+                        (Resolve-Canonical $words[2]) -eq $kept
+            } elseif ($words.Count -ge 3) {
+                $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                $program = $words[0] -eq 'powershell.exe' -or $words[0] -eq $shell
+                $runs = $program -and $kept -and (
+                    ($words.Count -eq 3 -and $words[1] -eq '-File' -and (Resolve-Canonical $words[2]) -eq $kept) -or
+                    ($words.Count -in @(5, 8) -and $words[-1] -eq '-Uninstall' -and
+                     ($words[1..($words.Count - 3)] -join ' ') -in @('-NoLogo -File', '-NoLogo -NoProfile -ExecutionPolicy Bypass -File') -and
+                     (Resolve-Canonical $words[-2]) -eq $kept))
             }
             if ($here -and $runs) {
                 Step 'Removing the entry in Add or remove programs'
@@ -1651,6 +1670,28 @@ function Remove-OwnUninstallEntry {
             Fail ('Could not remove the entry in Add or remove programs: ' + $_.Exception.Message)
         }
     }
+}
+
+function Remove-PurgeRemainder {
+    # The engine knows the full list. Retry only its ordinary database, settings and log files here.
+    # A marker left with other files can mean the engine met a sharing violation. Keep the proof for retry.
+    param($Item)
+    $dir = $Item.FullName
+    $marker = Join-Path $dir $OwnerMarker
+    if (-not $Item.PSIsContainer -or -not (Test-PathInside $dir $OwnedHome) -or
+        -not (Test-OrdinaryFile $marker)) { return $true }
+    foreach ($child in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction Stop)) {
+        $known = ($Item.Name -eq 'config' -and $child.Name -cmatch '^(settings\.json|state\.sqlite(-journal|-wal|-shm)?)\z') -or
+                 ($Item.Name -eq 'logs' -and $child.Name -cmatch '^(auto-resume|errors|numbers)\.log(\.\d+)?\z')
+        if (-not $known -or $child.LinkType -or -not (Test-OrdinaryFile $child.FullName)) { continue }
+        try { [IO.File]::Delete($child.FullName) } catch { return $false }
+    }
+    if (@(Get-ChildItem -LiteralPath $dir -Force -ErrorAction Stop).Count -gt 1) { return $true }
+    try {
+        [IO.File]::Delete($marker)
+        [IO.Directory]::Delete($dir)
+    } catch { return $false }
+    return $true
 }
 
 function Remove-HomeLocks {
@@ -1663,22 +1704,28 @@ function Remove-HomeLocks {
         of them in one line; nothing where there is no folder.
     #>
     param([string]$Local)
-    if (-not $Local) { return }
+    if (-not $Local -or $Local -notmatch '^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+)') { return }
     $top = Join-Path $Local 'codex-auto-resume'
     $folder = Join-Path $top 'homes'
     $topItem = Get-Item -LiteralPath $top -Force -ErrorAction SilentlyContinue
     if (-not $topItem -or -not $topItem.PSIsContainer) { return }
-    if ($topItem.LinkType) { Step ('Left ' + $top + ': it is a link, not followed.'); return }
+    if (($topItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Step ('Left ' + $top + ': it is a link, not followed.'); return }
     $held = 0
     $folderItem = Get-Item -LiteralPath $folder -Force -ErrorAction SilentlyContinue
-    if ($folderItem -and $folderItem.PSIsContainer -and $folderItem.LinkType) {
+    if ($folderItem -and $folderItem.PSIsContainer -and ($folderItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         Step ('Left ' + $folder + ': it is a link, not followed.')
         return
     }
     if ($folderItem -and $folderItem.PSIsContainer) {
         foreach ($file in @(Get-ChildItem -LiteralPath $folder -File -Force -ErrorAction SilentlyContinue)) {
             if ($file.LinkType -or $file.Name -notmatch '^([0-9a-f]{64}|id-[0-9a-f]{8}-[0-9a-f]{16})\.lock$') { continue }
-            try { [IO.File]::Delete($file.FullName) } catch { $held++ }
+            if ($file.Length -ne 0 -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+            try {
+                # Deny readers and writers through deletion. A watcher already holding it refuses this open.
+                $stream = [IO.File]::Open($file.FullName, 'Open', 'Read', 'Delete')
+                try { if ($stream.Length -eq 0) { [IO.File]::Delete($file.FullName) } }
+                finally { $stream.Dispose() }
+            } catch { $held++ }
         }
         if (@(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue).Count -eq 0) {
             try { [IO.Directory]::Delete($folder) } catch { }
@@ -2747,14 +2794,8 @@ if ($Uninstall) {
             if (-not $item) { continue }
             # A folder that is a link or a junction is never followed, and is not removed: said as kept, not skipped in
             # silence under "Removed, including settings" (v0.6.23 audit, N3 - b13c22d99 had made the skip silent).
-            if ($item.LinkType) { $kept += $dir; $linkedKept = $true; continue }
-            # Keep each directory's proof until its contents are gone. In particular,
-            # the core may have left a locked state.sqlite and its marker for this retry.
-            $held = $false
-            foreach ($child in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction Stop)) {
-                if ($child.Name -ne $OwnerMarker -and -not (Remove-OwnedItem $child.FullName)) { $held = $true }
-            }
-            if ($held -or -not (Remove-OwnedItem $dir)) { $kept += $dir }
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { $kept += $dir; $linkedKept = $true; continue }
+            if (-not (Remove-PurgeRemainder $item)) { $kept += $dir }
         }
         if ($kept.Count -gt 0) {
             Fail 'Some settings or recovery history could not be removed:'
@@ -2926,6 +2967,10 @@ if ($Uninstall) {
 }
 
 # -------------------------------------------------------------------------- install
+if (-not (Test-InstallationLocation $InstallHome)) {
+    Fail 'This directory holds files no installation of ours has claimed; nothing was installed.'
+    exit 1
+}
 if (-not (Test-Path -LiteralPath $Payload)) { Fail 'This installer is missing its payload folder.'; exit 1 }
 
 # Said before anything is done: which edition this archive installs. Every route in - Install.cmd,

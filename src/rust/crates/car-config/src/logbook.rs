@@ -360,13 +360,18 @@ pub type Console = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
 impl Logbook {
     /// `setup_logging(log_file, mark=...)`: the folder made, the file opened for appending when the first line is written.
     pub fn open(log_file: &str, mark: &str, state_codes: &[&str]) -> Logbook {
-        if let Some(parent) = Path::new(log_file).parent() {
+        Self::checked(Some(log_file), mark, state_codes)
+    }
+
+    /// A failed directory check leaves only the console mirror.
+    pub fn checked(log_file: Option<&str>, mark: &str, state_codes: &[&str]) -> Logbook {
+        let log_file = log_file.filter(|path| pyfile::ordinary(Path::new(path), false));
+        if let Some(parent) = log_file.and_then(|path| Path::new(path).parent()) {
             let _ = fs::create_dir_all(parent);
         }
-        // The handler opens the file as it is made, so a log with no line yet exists, and holds it.
-        let stream = append(log_file);
+        let stream = log_file.and_then(append);
         Logbook {
-            file: log_file.to_owned(),
+            file: log_file.unwrap_or_default().to_owned(),
             stream: Mutex::new(stream),
             rename: |from, to| pyfile::rename(from, to),
             mark: mark.to_owned(),
@@ -437,6 +442,12 @@ impl Logbook {
             })
             .unwrap_or_else(|| "0000-00-00 00:00:00".to_owned());
         let message = format!("[{stamp}] {}{line}", self.mark);
+        if self.file.is_empty() {
+            if let Some(console) = &self.console {
+                console(&format!("{message}\n"));
+            }
+            return;
+        }
         let mut stream = self
             .stream
             .lock()
@@ -462,6 +473,9 @@ impl Logbook {
     }
 
     fn already_said(&mut self) -> &mut Vec<(String, String)> {
+        if self.file.is_empty() {
+            return self.said.get_or_insert_with(Vec::new);
+        }
         if self.said.is_none() {
             let mut said = Vec::new();
             for path in [format!("{}.1", self.file), self.file.clone()] {

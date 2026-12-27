@@ -142,7 +142,16 @@ impl Control {
 
     /// The settings held for an edit made from what is stored: a list or a table with one entry changed (PLAT-5).
     pub(crate) fn hold_settings(&self) -> Res<settings::Held> {
-        settings::hold(&self.settings_path())
+        self.paths.ensure().map_err(|error| {
+            Failure::Control(ControlError::new(error.message(), "request_failed"))
+        })?;
+        let path = self.settings_path();
+        if !car_machine::pyfile::ordinary(&path, false)
+            || !car_machine::pyfile::ordinary(&path.with_extension("json.lock"), false)
+        {
+            return refuse("the state is busy", "state_busy");
+        }
+        settings::hold(&path)
             .map_err(|error| Failure::Control(ControlError::new(error.message(), "request_failed")))
     }
 
@@ -168,7 +177,7 @@ impl Control {
         };
         // What is refused or merged below follows from the file as it is, up to the save (PLAT-5), and Observe only is
         // in the state as it is in the file before another edit is let in.
-        let _whole = settings::hold(&path).map_err(refused)?;
+        let _whole = self.hold_settings()?;
         if held.active() {
             // Checked as ever first, so a wrong value is refused in the validator's own words; then a setting a
             // key decides keeps what the key says (managed.admit).
@@ -439,7 +448,7 @@ impl Control {
                 other(error)
             }
         };
-        let _whole = settings::hold(&path).map_err(refused)?;
+        let _whole = self.hold_settings()?;
         // The Codex homes are where to watch, not a preference: Restore defaults keeps them.
         let (mut backup, mut lost) = (None, None);
         let keep = |mut found: Map| {

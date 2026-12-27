@@ -10,6 +10,22 @@ use std::process::Command;
 use car_platform::links::{MOUNT_POINT_TAG, SYMLINK_TAG, is_symlink, reparse_tag};
 
 #[test]
+fn unusable_home_never_takes_a_path_lock() {
+    use car_platform::homelock::HomeLock;
+    let base = std::env::temp_dir().join(format!("car-lock-owner-{}", std::process::id()));
+    std::fs::create_dir_all(&base).unwrap();
+    let wrong = base.join("not-a-folder");
+    std::fs::write(&wrong, b"keep").unwrap();
+    let locks = base.join("locks");
+    let mut lock = HomeLock::new(wrong.to_str().unwrap(), locks.to_str(), false).unwrap();
+    let result = lock.enter();
+    lock.exit();
+    let untouched = !locks.exists();
+    std::fs::remove_dir_all(base).unwrap();
+    assert!(result.is_err() && untouched);
+}
+
+#[test]
 fn a_late_junction_needs_the_targets_lock_before_a_send() {
     use car_platform::homelock::HomeLock;
     let base = std::env::temp_dir().join(format!("car-hunt-lock-{}", std::process::id()));
