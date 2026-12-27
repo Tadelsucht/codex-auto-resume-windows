@@ -44,18 +44,18 @@ fn failed_save(fallback: bool) {
         leaving: Rc::default(),
     };
     b.flush(&mut d, 0);
-    assert!(!watch.answer(true, &root, &mut b, false, String::new));
+    assert!(!watch.answer(true, &root, &mut b, false, String::new, || true));
     assert!(watch.leaving());
     if fallback {
         b.close = true;
         b.flush(&mut d, 0);
-        assert!(!watch.answer(true, &root, &mut b, false, String::new));
+        assert!(!watch.answer(true, &root, &mut b, false, String::new, || true));
     }
     let Read::Page(id) = d.drain().pop().unwrap().0 else {
         panic!()
     };
     b.reply(id, Err(crate::bridge::Error::Lost), &mut d);
     b.flush(&mut d, 0);
-    assert!(!watch.answer(true, &root, &mut b, false, String::new));
+    assert!(!watch.answer(true, &root, &mut b, false, String::new, || true));
     assert!(!watch.leaving());
 }
