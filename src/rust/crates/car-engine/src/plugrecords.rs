@@ -122,7 +122,7 @@ impl Engine {
             let id = text_field(&record, "record_id")?.to_owned();
             self.flying()
                 .insert(Str::from(id.as_str()), Value::Object(record.clone()));
-            self.watch_record(&record)
+            self.watch_record(&record, false)
         } else if Engine::worded(&record) {
             self.try_record(record)
         } else {
@@ -268,7 +268,7 @@ impl Engine {
                 _ => None,
             };
             let watched = match &record {
-                Value::Object(record) => self.watch_record(record),
+                Value::Object(record) => self.watch_record(record, false),
                 _ => Err("TypeError"),
             };
             if watched.is_err() {
@@ -603,7 +603,7 @@ impl Engine {
 
     /// `_watch_record(record)`: a record of the plug's in flight - delivered, handed over, taken back, kept while Codex
     /// holds it, or unproven a day after it was sent or last seen in Codex's queue.
-    pub(crate) fn watch_record(&mut self, record: &Map) -> Py<()> {
+    pub(crate) fn watch_record(&mut self, record: &Map, replacing: bool) -> Py<()> {
         let thread = text_field(record, "thread_id")?.to_owned();
         let proof = Engine::record_proof(record)?;
         if !self.source.marker_rows(&thread, &proof)?.is_empty() {
@@ -631,7 +631,7 @@ impl Engine {
             return self.record_told(record, RecordMove::HandedOver, None);
         }
         // One whose queue id is not known - lost at a restart, or never told by the send - is asked for as well.
-        if (exists || matches!(queue_id, Value::Null)) && self.take_back(record)? {
+        if (exists || matches!(queue_id, Value::Null)) && self.take_back(record, replacing)? {
             return Ok(());
         }
         if exists

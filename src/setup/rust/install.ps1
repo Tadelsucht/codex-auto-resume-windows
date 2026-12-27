@@ -2429,18 +2429,12 @@ function Get-StateForm {
 }
 
 function Restore-PickedState {
-    <#
-        Install another version... converted the state for an older version, and a restart ended it before that version's
-        installer ran (scripts/bootstrap.ps1, Save-PickRecord): the copy it took of the state goes back before this version
-        opens the converted one, which has lost what the older version cannot hold (REV-INST-5). Only while nothing has
-        opened it since - it is still on the older schema - and only for the installation that record is of. The entry in
-        Settings > Apps, its uninstaller and the watcher are this installation's own to make again.
-    #>
+    # Restore only this pick's untouched conversion. Keep a transient failure retryable.
     param([string]$Root, [string]$Installed, [switch]$WasRunning)
     $path = Join-Path $Root $PickRecord
     if (-not $Installed -or -not (Test-OrdinaryFile $path)) { return }
-    $record = $null
-    try { $record = [IO.File]::ReadAllText($path) | ConvertFrom-Json | Select-Object -Property installed, before, change, stopped } catch { return }
+    $text = [IO.File]::ReadAllText($path)
+    try { $record = $text | ConvertFrom-Json | Select-Object -Property installed, before, change, stopped } catch { return }
     if (-not $record -or [string]$record.installed -cne $Installed) { return }
     if ($WasRunning) { return ($record.stopped -is [bool] -and -not $record.stopped -and $record.before -is [array]) }
     $config = Join-Path $Root 'config'
@@ -2451,10 +2445,12 @@ function Restore-PickedState {
                              -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
                              $known -cnotcontains ($_.Name + '|' + $_.LastWriteTimeUtc.Ticks + '|' + $_.Length) } |
               Sort-Object -Property Name -Descending) | Select-Object -First 1
+    if (-not $copy) { return }
     $form = Get-StateForm $state
-    if (-not $copy -or $null -eq $form -or $form -ge (Get-StateForm $copy.FullName)) { return }
-    $log = New-Object IO.FileInfo ($state + '-wal')
-    if ($log.Exists -and $log.Length -gt 0) { return }
+    $original = Get-StateForm $copy.FullName
+    $warning = 'The recovery history stays as "Install another version..." left it; its copy is ' + $copy.FullName
+    if ($null -eq $form -or $null -eq $original) { throw $warning }
+    if ($form -ge $original) { return }
     $writing = $state + '.restoring'
     # More than once: a virus scan holds a file that was just written for a moment.
     for ($try = 1; $try -le 5; $try++) {
@@ -2462,12 +2458,11 @@ function Restore-PickedState {
         try {
             # The single commit Save-PickRecord allowed, with writers excluded until Replace.
             $guard = [IO.File]::Open($state, 'Open', 'Read', 'Read, Delete')
-            if ($null -eq $record.change -or (Get-StateForm $state -Change) -ne $record.change -or
-                [IO.File]::Exists($state + '-journal') -or [IO.File]::Exists($state + '-wal')) {
-                break
-            }
+            $current = Get-StateForm $state -Change
+            if ($null -eq $record.change) { Warn $warning; return }
+            if ($null -eq $current -or [IO.File]::Exists($state + '-journal') -or [IO.File]::Exists($state + '-wal')) { throw $warning }
+            if ($current -ne $record.change) { Warn $warning; return }
             [IO.File]::Copy($copy.FullName, $writing, $true)
-            # [NullString]: a plain $null reaches .NET as an empty path, which Replace refuses.
             [IO.File]::Replace($writing, $state, [System.Management.Automation.Language.NullString]::Value)
             Ok 'The recovery history was put back as it was before "Install another version..." was interrupted'
             return
@@ -2475,7 +2470,7 @@ function Restore-PickedState {
         finally { if ($guard) { $guard.Dispose() } }
     }
     Remove-Item -LiteralPath $writing -Force -ErrorAction SilentlyContinue
-    Warn ('The recovery history stays as "Install another version..." left it; its copy is ' + $copy.FullName)
+    throw $warning
 }
 
 # The record of the "Run at Windows sign-in" choice an uninstall that keeps the data leaves beside edition-left.txt
@@ -2654,14 +2649,11 @@ if ($Uninstall) {
     if (-not (Write-RemovalFile $OwnerMarker 'Created by codex-auto-resume. Deleting this file makes `uninstall` skip this directory.')) {
         Warn 'The installation folder could not be marked as this program''s; if this uninstall stops half way, delete the folder yourself.'
     }
-    # The installed engine: the core of a Rust installation, the plugin_setup.py of a Python one this archive removes.
     if ($finishing) {
         Step 'Finishing an uninstall that was interrupted'
     } elseif (Test-Path -LiteralPath $verifier -PathType Leaf) {
         Step 'Removing the watcher, autostart, notification identity and Start Menu entry'
-        # Without -Purge this keeps settings and pending recoveries, which is what the
-        # message at the end of this branch promises. It used to call plain `uninstall`,
-        # which deletes them - so a reinstall silently lost everything that was waiting.
+        # Only an explicit purge may discard pending recoveries.
         $setupArgs = @('uninstall')
         if ($Purge) {
             $setupArgs += '--purge'
@@ -2706,6 +2698,10 @@ if ($Uninstall) {
     if (-not (Write-RemovalFile $RemovalNote $removal -Replace:$Purge)) {
         Fail 'The uninstall could not be recorded. Run this uninstaller again.'
         exit 1
+    }
+    if (-not $Purge) {
+        try { Restore-PickedState -Root $OwnedHome -Installed (Get-AppVersion -Root $AppDir) }
+        catch { Fail $_.Exception.Message; exit 1 }
     }
     $unfinished = Join-Path $OwnedHome '.codex-auto-resume-installing'
     if (Test-OrdinaryFile $unfinished) { [IO.File]::Delete($unfinished) }
@@ -3459,7 +3455,9 @@ try {
         }
     }
 
-    Restore-PickedState -Root $OwnedHome -Installed $installedVersion
+    try {
+        Restore-PickedState -Root $OwnedHome -Installed $installedVersion
+    } catch { $script:WatcherStoppedForUpdate = $false; throw }
 
     # Move everything aside first, copy second, and undo the whole thing on any failure -
     # including a failure during the copy. An upgrade that stops half way is worse than one

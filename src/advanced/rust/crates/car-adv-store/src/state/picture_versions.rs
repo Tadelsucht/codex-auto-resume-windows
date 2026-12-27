@@ -54,7 +54,19 @@ fn interrupted(legacy: bool, first: bool) {
     }
     s.close();
     let state = || outgoing(s.folder().parent().unwrap(), &Fixed, true).unwrap();
+    // beta.4 had no reason check. Only the placement option protected a held row.
+    let db = rusqlite::Connection::open(s.folder().join("advanced.sqlite")).unwrap();
+    let releasable = super::super::sql::exists(
+        &db,
+        "SELECT 1 FROM prompts WHERE prompt_id=? AND state='held' AND NOT EXISTS
+        (SELECT 1 FROM options WHERE capability='prompt_queue' AND choice='placing:'||prompt_id)",
+        std::slice::from_ref(&id),
+    )
+    .unwrap();
+    drop(db);
+    assert_eq!(releasable, legacy);
     if legacy {
+        assert_eq!(state(), Outgoing::Blocked);
         assert!(!s.go_on_prompt(&id, &Value::Null).unwrap());
         assert!(!s.placed_prompt(&id).unwrap());
     } else {
@@ -92,4 +104,27 @@ fn a_cut_before_placement_refuses_the_old_reader() {
 #[test]
 fn a_cut_after_one_rename_refuses_the_old_reader() {
     interrupted(false, true)
+}
+
+#[test]
+fn an_unused_older_ledger_has_records_but_no_prompts() {
+    use super::super::schema::{STATEMENTS_V2, STATEMENTS_V3};
+    for (version, statements) in [(2, STATEMENTS_V2), (3, STATEMENTS_V3)] {
+        let home = scratch(&format!("old-ledger-{version}"));
+        let folder = home.0.folder();
+        std::fs::create_dir_all(folder).unwrap();
+        let db = rusqlite::Connection::open(folder.join("advanced.sqlite")).unwrap();
+        for sql in statements {
+            db.execute_batch(sql).unwrap();
+        }
+        let check = || outgoing(folder.parent().unwrap(), &Fixed, true);
+        assert_eq!(check().unwrap(), Outgoing::Idle);
+        assert_eq!(
+            db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+                .unwrap(),
+            version
+        );
+        db.execute_batch("DROP TABLE records").unwrap();
+        assert!(check().is_err());
+    }
 }

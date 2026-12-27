@@ -907521,5 +907521,50 @@
    }
   },
   "summary": "F2. Run and protocol ownership requires the executable and arguments of this installation. A foreign interpreter with a script inside the home or an unrelated program with --home no longer qualifies."
+ },
+ {
+  "id": "pick-before-first-state",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_cli",
+  "test": "CommandsDiff.test_pick_before_the_first_state",
+  "cases": {
+   "an installed home without a state": {
+    "reference": {
+     "calls": [
+      [
+       "signal",
+       "stop"
+      ],
+      [
+       "watcher_mutex",
+       60.0
+      ]
+     ],
+     "code": 1,
+     "stdout": "downgrade: failed\r\n"
+    },
+    "rust": {
+     "calls": [
+      [
+       "signal",
+       "stop"
+      ],
+      [
+       "watcher_running"
+      ],
+      [
+       "watcher_mutex",
+       60.0
+      ]
+     ],
+     "code": 0,
+     "stdout": "downgrade: nothing\r\n"
+    }
+   }
+  },
+  "summary": "An installation can have program files before the first state database. After checking outstanding work there is nothing to convert. As with other stop requests the watcher is probed once before waiting on its mutex."
  }
 ]

@@ -90,6 +90,36 @@ Restore-AfterFailedPick -Home_ $OwnedHome -Installed '0.6.29' -Converted 'conver
             self.assertEqual(actual, wanted, said)
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3 if sql else 5, said)
 
+    def test_a_file_hold_leaves_the_conversion_for_a_clean_retry(self):
+        self.prepare()
+        rollback = region(bootstrap, "    $restored = $null", "    exit $code\n} catch")
+        hold = r"""
+$state = Join-Path $OwnedHome 'config\state.sqlite'
+$hold = [IO.File]::Open($state, 'Open', 'Read', 'Read')
+$Pick = $RestartAfterCheck = $true
+$code = 9
+$installed = '0.6.29'
+$converted = 'converted 1 0 0 0 0'
+$pickSince = [datetime]::MinValue
+$pickBackup = (Get-ChildItem -LiteralPath (Join-Path $OwnedHome 'config') -Filter 'state.v*').FullName
+$pickKeptCopy = ''
+$NoStartup = $pickWatcherStopped = $false
+function Start-CurrentWatcher { Write-Host 'RESTARTED' }
+function Start-WatcherAfterOlder { Write-Host 'RESTARTED' }
+try {
+"""
+        for source, action in ((BOOT, rollback + "Write-Host $restored"),
+                               (BOOT, "Resume-InterruptedPick -Home_ $OwnedHome"),
+                               (INSTALL, "Restore-PickedState -Root $OwnedHome -Installed '0.6.29'")):
+            out = self.run_body(source, hold + action + "\n} catch { Write-Host 'incomplete' } finally { $hold.Dispose() }")
+            self.assertTrue((self.home / pick.RECORD).exists(), out)
+            self.assertNotIn("RESTARTED", out)
+            self.assertIn("incomplete", out)
+        self.run_body(BOOT, "Resume-InterruptedPick -Home_ $OwnedHome")
+        self.assertFalse((self.home / pick.RECORD).exists())
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
+
     def test_pause_after_conversion(self):
         self.check("UPDATE settings SET enabled=0", "failure", (0, "waiting"))
 
@@ -232,7 +262,7 @@ def region(source, start, end):
 
 
 class Outgoing(Scratch):
-    def test_an_older_archive_waits_for_the_outgoing_reader(self):
+    def reader(self):
         # Only a PowerShell stand-in can be started. The real installation lock is never opened.
         core = self.root / "car-v0629-lset2-check.ps1"
         core.write_text('Write-Host ($args -join " ")\nexit ([int]$env:CODE)\n', encoding="utf-8")
@@ -255,6 +285,65 @@ function Stop-WatcherBeforeConversion { Write-Host 'STOP'; return $true }
 function Start-WatcherAfterOlder { Write-Host 'START' }
 try {
 """ + gate + "Write-Host 'REPLACE'\n} finally {\n" + restart + "}\n"
+        return body
+
+    def test_a_second_stop_probe_does_not_forget_a_running_watcher(self):
+        body = self.reader().replace("function Test-CurrentWatcherStopped { return ($env:WAS -eq 'off') }",
+                                     "$script:off = $env:WAS -eq 'off'\nfunction Test-CurrentWatcherStopped { $script:off }")
+        body = body.replace("function Stop-WatcherBeforeConversion { Write-Host 'STOP'; return $true }", """
+function Invoke-InstalledSetup { $script:off = $true; return @{Printed=@('stop requested; watcher exited')} }
+function Start-CurrentWatcher { param([switch]$WasStopped) if (-not $WasStopped) { Write-Host 'START' } }
+function Convert-StateForOlder { return $env:CONVERSION }
+$work = $installHome
+$pickConvert = $true
+$pickSchema = 3
+$installed = $foundVersion
+$code = 9
+""")
+        converting = region(bootstrap, "        $pickSince = Get-Date", "    # The install lock on every other route")
+        rollback = region(bootstrap, "    $restored = $null", "    exit $code\n} catch")
+        body = body.replace("Write-Host 'REPLACE'", "if ($Pick) {\n" + converting + rollback)
+        for was in ("on", "off"):
+            for failed in ("conversion", "installer"):
+                with self.subTest(was=was, failed=failed):
+                    out = self.run_body(BOOT, body, 15 if failed == "conversion" else 0, WAS=was, CODE="0",
+                                        CONVERSION="failed" if failed == "conversion" else "nothing")
+                    self.assertEqual(out.count("START"), int(was == "on"), out)
+
+    def test_beta_four_cannot_release_a_legacy_save(self):
+        pick.installation(self.home, "0.6.29", "advanced")
+        body = self.reader().replace("= 'standard'", "= 'advanced'").replace("'0.6.28'", "'0.6.29-beta.4'")
+        ledger = self.config / "advanced/advanced.sqlite"
+        ledger.parent.mkdir()
+        with closing(sqlite3.connect(ledger)) as db:
+            db.executescript("""
+                PRAGMA user_version=9;
+                CREATE TABLE prompts(prompt_id, state, reason);
+                CREATE TABLE options(capability, choice);
+                INSERT INTO prompts VALUES (10, 'held', NULL);
+            """)
+            self.assertIn("refused state", self.run_body(BOOT, body, 15, WAS="off", CODE="2"))
+            db.executescript("INSERT INTO options VALUES ('prompt_queue','placing:10');")
+            self.assertIn("REPLACE", self.run_body(BOOT, body, WAS="off", CODE="2"))
+
+    def test_released_beta_four_has_no_prepare_role(self):
+        pick.installation(self.home, "0.6.29-beta.4")
+        body = self.reader().replace("'0.6.29'", "'0.6.29-beta.4'")
+        for stage in ("absent", "idle", "active"):
+            if stage != "absent":
+                with closing(sqlite3.connect(self.db)) as db, db:
+                    if stage == "idle":
+                        db.execute("CREATE TABLE interruptions(state,gate_eval,queue_id,submitted_at,detected_at)")
+                        db.execute("INSERT INTO interruptions VALUES ('recovered',?,NULL,1,1)", ('{"words_hash":"digest"}',))
+                    else:
+                        db.execute("UPDATE interruptions SET state='queued'")
+            active = stage == "active"
+            out = self.run_body(BOOT, body, 15 if active else 0, WAS="off", CODE="2")
+            self.assertNotIn("prepare-change", out)
+            self.assertEqual("REPLACE" in out, not active)
+
+    def test_an_older_archive_waits_for_the_outgoing_reader(self):
+        body = self.reader()
         for was, code in (("on", 0), ("off", 0), ("on", 1), ("off", 1)):
             with self.subTest(was=was, code=code):
                 out = self.run_body(BOOT, body, 15 if code else 0, WAS=was, CODE=str(code))
@@ -518,6 +607,17 @@ function Invoke-Codex {
         self.remove("missing", 0)
         for name in self.chain:
             self.assertFalse((self.home / name).exists(), name)
+
+    def test_keep_data_resolves_a_cut_conversion_before_removing_its_record(self):
+        self.save, self.backup = Pick.save, Pick.backup
+        Pick.prepare(self)
+        self.remove("missing", 0)
+        self.assertFalse((self.home / pick.RECORD).exists())
+        pick.installation(self.home, "0.6.29")
+        self.run_body(INSTALL, "Restore-PickedState -Root $OwnedHome -Installed '0.6.29'")
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
+            self.assertEqual(db.execute("SELECT state FROM interruptions").fetchone()[0], "waiting")
 
     def test_all_followups_have_a_deadline(self):
         got = self.remove("ok", 0)

@@ -283,6 +283,11 @@ class CommandsDiff(CliBase):
             self.run_cli(["--home", H, "uninstall"], world={"watcher_running": False},
                          meant="an uninstall with no word about the data")
 
+    def test_pick_before_the_first_state(self):
+        self.run_cli(["--home", H, "downgrade-state", "--to", "3", "--stop-watcher"],
+                     kind="empty", tune=make(*INSTALLED, ".owned-by-codex-auto-resume"),
+                     meant="an installed home without a state")
+
     def test_activate_diagnostics_downgrade(self):
         nonce = "0123456789abcdef"
         uris = ["codex-auto-resume:cancel?i=%s" % BACKOFF, "codex-auto-resume:cancel?i=%s&c=1" % RECOVERED,

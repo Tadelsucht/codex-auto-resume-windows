@@ -701,21 +701,8 @@ function Release-PickLockForRunOutside {
 }
 
 function Get-Sha256 {
-    <#
-        The digest of a downloaded archive, computed with .NET rather than `Get-FileHash`.
-
-        This is the one number that decides whether anything is installed, so it must not
-        depend on a cmdlet resolving. `Get-FileHash` has now failed to resolve twice while
-        every other cmdlet in the same script still worked: once under the release runner's
-        PSModulePath, where `scripts/build/make_gui.ps1` moved off it for the same reason, and once
-        in the process the Dashboard's update button starts on a user's machine, where the
-        archive downloaded and then could not be verified. The second one is why this
-        exists: the update refused to install, which was right, but the feature was
-        unusable and the message named a cmdlet rather than anything a person could act on.
-
-        `[Security.Cryptography.SHA256]` is part of the runtime PowerShell is already
-        hosted in. There is nothing left to autoload.
-    #>
+    # Hash archives and pending requests with .NET. Get-FileHash can be unavailable in the
+    # Dashboard's PowerShell environment even when the other cmdlets resolve.
     param([string]$Path)
     $sha = [Security.Cryptography.SHA256]::Create()
     try {
@@ -1195,32 +1182,10 @@ function Get-NewerPrerelease {
 }
 
 function Get-ReleasePages {
-    <#
-        Every release GitHub's list of this repository's releases names as published, read page by
-        page for the picker - or a throw where any page cannot be read, so the answer is never a
-        part of the list taken for all of it.
-
-        Page 1, 2, ... of the constant `release_pages` in scripts/release.json, whose `{page}` is the
-        one thing put into it, each read by Read-ReleasesPage within what is left of
-        $PickBudgetSeconds, at most $PickPageTimeoutMax. A page with fewer than $PickPageSize entries
-        is the last, and so is a full one whose last entry that counts is older than $PickFloor: the
-        list is newest first, so the pages after it hold only versions the picker never offers (an
-        old release named earlier on a page, out of its place, ends nothing). No more than
-        $PickMaxPages are asked for - and a last one asked for that is as full as the rest and ends
-        neither way is a throw, since more may follow it, and the oldest would be left out unsaid. An entry
-        counts only when it is published (`draft` false), tagged `v` and a version
-        Get-ChosenVersion accepts, marked a pre-release exactly when its version is one, and has a
-        list of assets; of the assets only their names are kept, and only names that are text. A version the list names twice is taken where it is named first.
-        Each comes back as Version, Prerelease and Assets.
-
-        Each page's deadline, and $PickBudgetSeconds, bound the reading of its entries as well as its request (v0.6.26
-        audit4 D2): a page whose entries are not gone through by then, or an entry with more than the 1,000 files GitHub
-        lets a release carry, is a throw - nothing listed - never a reader left running past the window's wait.
-
-        A page with more than $PickPageSize entries is a throw too (v0.6.26 review R1): GitHub never sends more than
-        the per_page it was asked for, and a list that long is what kept Get-VersionTable busy past every wait.
-        $Clock, when given, is the run's own stopwatch, which Get-VersionTable is held to afterwards.
-    #>
+    # Read complete release pages within the shared request and parsing budget (D2, R1).
+    # Only a short page or its last qualifying release below the floor ends the list. Reject a
+    # truncation at the page limit, an oversized page or more than 1000 assets per release.
+    # Keep the first published entry for each valid version with matching prerelease flag.
     param($Release, [Diagnostics.Stopwatch]$Clock = $null)
     foreach ($name in @('owner', 'repo', 'release_pages')) {
         if (-not $Release.PSObject.Properties.Match($name).Count) {
@@ -1316,26 +1281,9 @@ function Get-SinceValue {
 }
 
 function Get-VersionVerdict {
-    <#
-        What the picker says of one version in one edition, from the list's $Entry, the installed
-        $Installed and $InstalledEdition, scripts/release.json's $Release, whether a policy is in
-        force ($Policy, Get-PolicyInForce), the update check's own offer of a pre-release ($Offer)
-        and the newest release ($Latest). $null where the row is not shown at all: below
-        $PickFloor, or advanced below $EditionsSince. Otherwise Version, Edition, Answer and Detail,
-        the first that applies:
-          installed -            the version and edition installed
-          refused no-archive     no archive of this edition was published under this number
-          refused no-checksum    neither a pinned digest nor a published .sha256 to check it by
-          refused edition-first  another edition, and its installer predates editions
-          refused managed-policy a policy is in force, and this version would stop applying it
-          refused older-prerelease  a pre-release older than what is installed
-          refused not-offered    a pre-release, not older than what is installed, that is not the
-                                 update check's own offer (the version installed, in the other
-                                 edition, never is)
-          offered <words>        newer|older|same, release|prerelease, kept|convert3 (converted first,
-                                 to the target's schema), and any of
-                                 latest, edition, advanced-off - comma-joined, in that order
-    #>
+    # Omit versions below the floor and editions before their introduction. Return the first
+    # applicable verdict, preserving the picker's wire order for version, edition, answer and detail.
+    # A prerelease must be the update check's own offer. The conversion word names the schema step.
     param($Entry, [string]$Edition, [string]$Installed, [string]$InstalledEdition, $Release,
           [bool]$Policy, $Offer, $Latest)
     $number = [string]$Entry.Version
@@ -1382,15 +1330,8 @@ function Get-VersionVerdict {
 }
 
 function Get-VersionTable {
-    <#
-        Every row the picker shows, newest first and, at one version, the installed edition first -
-        from the list Get-ReleasePages read - with the newest release ($null where the list names
-        none) and the update check's own offer: the rule of Get-NewerPrerelease applied to this list,
-        the newest pre-release newer than both what is installed and the newest release.
-
-        With $Clock (the run's stopwatch, which Get-ReleasePages read the pages by), it throws once $PickBudgetSeconds
-        has passed (v0.6.26 review R1): a table is never made past the budget the window waits longer than.
-    #>
+    # Newest first, installed edition first within a version. The offer must beat both the installed
+    # version and latest stable release. Building the table shares the page budget (R1).
     param($Listed, [string]$Installed, [string]$InstalledEdition, $Release, [bool]$Policy,
           [Diagnostics.Stopwatch]$Clock = $null)
     $latest = $null
@@ -2175,9 +2116,7 @@ function Get-InstalledEdition {
 }
 
 function Get-TreeEdition {
-    # The edition of the plugin tree this script came in. Main's tree on GitHub has no advanced
-    # package in `src`, so a plugin added from there is the standard edition; the copy inside
-    # an advanced installation, which its settings window runs, is the advanced one.
+    # Use the edition of this plugin tree as the first-install default.
     param([string]$Root)
     return Get-Edition -Src (Join-Path $Root 'src')
 }
@@ -2483,15 +2422,86 @@ function Stop-WatcherBeforeConversion {
     }
 }
 
+# Released beta.4 has no prepare-change role. Ask Windows SQLite only whether
+# an older reader would inherit work it cannot safely follow. Never migrate.
+function Test-ReaderIdle {
+    param([string]$Path, [string]$Sql)
+    if (-not (Test-Path -LiteralPath $Path -ErrorAction Stop)) { return $true }
+    if (-not ('CarReadOnly' -as [type])) {
+        Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+[assembly:DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+public static class CarReadOnly {
+    const string Lib = "winsqlite3.dll";
+    [DllImport(Lib)] static extern int sqlite3_open_v2(byte[] path, out IntPtr db, int flags, IntPtr vfs);
+    [DllImport(Lib)] static extern int sqlite3_prepare_v2(IntPtr db, byte[] sql, int n, out IntPtr stmt, IntPtr tail);
+    [DllImport(Lib)] static extern int sqlite3_step(IntPtr stmt);
+    [DllImport(Lib)] static extern int sqlite3_finalize(IntPtr stmt);
+    [DllImport(Lib)] static extern int sqlite3_close(IntPtr db);
+    public static bool Empty(string path, string sql) {
+        IntPtr db = IntPtr.Zero, stmt = IntPtr.Zero;
+        try {
+            return sqlite3_open_v2(Encoding.UTF8.GetBytes(path+"\0"), out db, 1, IntPtr.Zero)==0
+                && sqlite3_prepare_v2(db, Encoding.UTF8.GetBytes(sql+"\0"), -1, out stmt, IntPtr.Zero)==0
+                && sqlite3_step(stmt)==101;
+        } finally {
+            if (stmt!=IntPtr.Zero) sqlite3_finalize(stmt);
+            if (db!=IntPtr.Zero) sqlite3_close(db);
+        }
+    }
+}
+'@
+    }
+    return [CarReadOnly]::Empty($Path, $Sql)
+}
+
+function Test-BetaFourIdle {
+    param([string]$Home_, [string]$Mode)
+    $folder = Join-Path $Home_ 'config'
+    $parts = @('.', 'advanced', 'advanced\advanced.sqlite')
+    if ($Mode -eq 'older') { $parts += @('state.sqlite', 'usage-checks', 'usage-answers.sqlite') }
+    foreach ($part in $parts) {
+        $item = Join-Path $folder $part
+        if ((Test-Path -LiteralPath $item -ErrorAction Stop) -and
+            ([IO.File]::GetAttributes($item) -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    }
+    $ledger = Join-Path $folder 'advanced\advanced.sqlite'
+    if ($Mode -eq 'pictures') {
+        if ((Get-StateForm $ledger) -in 1,2,3) { return $true }
+        return Test-ReaderIdle $ledger "SELECT 1 FROM prompts WHERE state='held' AND reason IS NULL AND NOT EXISTS
+            (SELECT 1 FROM options WHERE capability='prompt_queue' AND choice='placing:'||prompt_id) LIMIT 1"
+    }
+    if (-not (Test-ReaderIdle $ledger "SELECT 1 FROM records WHERE state='in_flight' LIMIT 1")) { return $false }
+    if ($Mode -ne 'older') { return $true }
+    if ((Get-StateForm $ledger) -notin 1,2,3 -and
+        -not (Test-ReaderIdle $ledger "SELECT 1 FROM prompts WHERE state='held' AND reason IS NULL LIMIT 1")) { return $false }
+    $sql = "SELECT 1 FROM interruptions WHERE state IN ('queued','submission_unknown','submitting','withdrawn_unconfirmed')
+            AND instr(gate_eval,'""words_hash""')>0 AND (state!='submission_unknown' OR queue_id IS NOT NULL OR
+            coalesce(nullif(submitted_at,0),nullif(detected_at,0),strftime('%s','now'))>=strftime('%s','now')-86400) LIMIT 1"
+    if (-not (Test-ReaderIdle (Join-Path $folder 'state.sqlite') $sql)) { return $false }
+    $requests = Join-Path $folder 'usage-checks'
+    $answers = Join-Path $folder 'usage-answers.sqlite'
+    if ((Test-Path -LiteralPath $requests) -and (Test-Path -LiteralPath $answers)) {
+        $left = 1000
+        foreach ($file in [IO.Directory]::EnumerateFiles($requests)) {
+            $id = [IO.Path]::GetFileName($file)
+            if ($id -cnotmatch '^[0-9a-f]{64}\z') { continue }
+            $info = [IO.FileInfo]::new($file)
+            if (--$left -lt 0 -or $info.Length -gt 4096 -or ($info.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+            $token = Get-Sha256 $file
+            if (-not (Test-ReaderIdle $answers "SELECT 1 FROM answers WHERE id='$id' AND token='$token'")) { return $false }
+        }
+    }
+    return $true
+}
+
 function Confirm-OlderReader {
-    # The outgoing watcher alone can still compare the queued words. Stop it under the
-    # installation lock, then have its own core finish one watch-only pass. An older
-    # archive with its own setup takes the lock itself, so this must precede handover too.
+    # Finish the outgoing watch under the lock even when the incoming installer takes its own.
     param([string]$Home_, [string]$Was, [string]$Edition, [string]$Mode)
     $lock = [Threading.Mutex]::new($false, 'Local\CodexAutoResume.Install')
-    try { $held = $lock.WaitOne(0) }
-    catch [System.Threading.AbandonedMutexException] { $held = $true }
-    if (-not $held) { $lock.Dispose(); return $false }
+    if (-not (Enter-InstallMutex $lock)) { $lock.Dispose(); return $false }
     # Watcher starts check for the handle, not ownership. Keep it open across the handover.
     $script:ReaderLock = $lock
     try {
@@ -2505,10 +2515,25 @@ function Confirm-OlderReader {
             $script:RestartAfterCheck = $true
         }
         $core = Join-Path $Home_ 'app\bin\codex-auto-resume.exe'
+        if ($Mode -eq 'pictures') { try { return Test-BetaFourIdle $Home_ $Mode } catch { return $false } }
+        if ($Was -ceq '0.6.29-beta.4') {
+            $source = Join-Path $Home_ 'app\scripts\bootstrap.ps1'
+            if (-not (Test-Path -LiteralPath $source -PathType Leaf) -or
+                -not (Select-String -LiteralPath $source -Encoding UTF8 -SimpleMatch "'prepare-change'" -Quiet)) {
+                try { return Test-BetaFourIdle $Home_ $Mode } catch { return $false }
+            }
+        }
         $global:LASTEXITCODE = 1
         try { $null = @(& $core 'prepare-change' $Mode 2>$null) } catch { return $false }
         return ($LASTEXITCODE -eq 0)
     } finally { $lock.ReleaseMutex() }
+}
+
+function Enter-InstallMutex {
+    # The outgoing check and the installer must agree on an abandoned lock.
+    param([Threading.Mutex]$Lock)
+    try { return $Lock.WaitOne(0) }
+    catch [Threading.AbandonedMutexException] { return $true }
 }
 
 function Remove-EntryBeforeOlder {
@@ -2597,16 +2622,12 @@ function Test-PathInside {
 }
 
 function Stop-WatcherBeforeOlder {
-    # A Python installer cannot see a Rust watcher. Even for -ArchivePath -Force, ask the
-    # installed core directly to stop and confirm within a minute using a monotonic clock.
-    # car-legacy has no such stop command. A missing core with a live host requires repair.
+    # Older Python installers cannot see a Rust watcher. Ask its core directly even under -Force.
     param([string]$Home_, [string]$Unpacked, [int]$WaitSeconds = 60)
     if (Test-Path -LiteralPath (Join-Path $Unpacked 'payload\app\bin\codex-auto-resume.exe') -PathType Leaf) { return 'not-needed' }
     $core = Join-Path $Home_ 'app\bin\codex-auto-resume.exe'
     if (-not (Test-Path -LiteralPath $core -PathType Leaf)) {
-        # The host of this installation, by its image's folder, both paths canonical (as install.ps1's
-        # Get-OwnedWatcherProcess finds it): the image path of a host whose home is reached through a junction names the
-        # junction's target, so a comparison of the spellings missed it (review of the beta.2 line's installer, 2026-12-08).
+        # Compare canonical folders because a host image may name a junction's target.
         $bin = Join-Path $Home_ 'app\bin'
         $hosts = @(Get-CimInstance Win32_Process -Filter "Name='CodexAutoResume.exe'" -Property ExecutablePath -ErrorAction SilentlyContinue |
                    Where-Object { $_.ExecutablePath -and (Test-PathInside ([string]$_.ExecutablePath) $bin) })
@@ -2614,10 +2635,7 @@ function Stop-WatcherBeforeOlder {
         return 'not-needed'
     }
     $ErrorActionPreference = 'Continue'
-    # Whether one runs at all, by the core's own answer (O2): 0 one runs, 1 none can (its mutex was free), 2 it cannot
-    # tell. Only 1 is "not running": a 2, or a core that fails some other way, is asked to stop and watched like a
-    # running one, so the older version's installer never runs beside a Rust watcher this could not see (review of the
-    # beta.2 line's installer, 2026-12-08).
+    # Only code 1 proves the mutex free. Ask for a stop on every other answer.
     $global:LASTEXITCODE = 0
     $null = @(& $core 'watcher-running' 2>$null)
     if ($LASTEXITCODE -eq 1) { return 'not-running' }
@@ -2659,12 +2677,7 @@ function Get-StateBackupKeys {
 }
 
 function Find-NewStateBackup {
-    <#
-        The copy of the state this run's conversion took: a state.v<N>-backup-*.sqlite that was not in the config folder,
-        as it is now, before the conversion (-Before, from Get-StateBackupKeys) - never one chosen by its time, which an
-        earlier pick's copy passes when the clock was set back since, and then sorts first by its later name (review of
-        the beta.2 line's installer, 2026-12-08). Its full path, or '' when there is none.
-    #>
+    # Identify a conversion's copy by the pre-conversion inventory. A clock change can reorder backups.
     param([string]$Home_, [hashtable]$Before)
     $config = Join-Path $Home_ 'config'
     $new = @(Get-ChildItem -LiteralPath $config -File -Filter 'state.v*-backup-*.sqlite' -ErrorAction SilentlyContinue |
@@ -2697,6 +2710,7 @@ function Restore-AfterFailedPick {
                     Where-Object { if ($byName) { $Backup -and $_.FullName -ceq $Backup }
                                    else { $_.LastWriteTimeUtc -ge $Since.ToUniversalTime().AddSeconds(-2) } } |
                     Sort-Object -Property Name -Descending)
+        $retry = $true
         if ($copies.Count -eq 0) {
             Fail 'The state stays converted for the older version: the copy taken before the conversion was not found.'
         } elseif ((Test-CurrentWatcherStopped -Home_ $Home_) -eq $false) {
@@ -2712,19 +2726,24 @@ function Restore-AfterFailedPick {
                     $record = [IO.File]::ReadAllText((Join-Path $Home_ $PickRecordName)) | ConvertFrom-Json |
                               Select-Object -Property change
                     $guard = [IO.File]::Open($state, 'Open', 'Read', 'Read, Delete')
-                    if ($null -eq $record.change -or (Get-StateForm $state -Change) -ne $record.change -or
-                        [IO.File]::Exists($state + '-journal') -or [IO.File]::Exists($state + '-wal')) {
+                    $current = Get-StateForm $state -Change
+                    $busy = [IO.File]::Exists($state + '-journal') -or [IO.File]::Exists($state + '-wal')
+                    # A later commit wins. An unreadable counter or a file hold can be retried.
+                    if ($null -eq $record.change -or $current -ne $record.change -or $busy) {
+                        $retry = $null -ne $record.change -and ($busy -or $null -eq $current)
                         throw 'the state changed or could not be checked'
                     }
                 }
                 # [NullString]: a plain $null reaches .NET as an empty path, which Replace refuses.
                 [IO.File]::Replace($writing, $state, [NullString]::Value)
+                $retry = $false
                 Ok 'The state was put back as it was before the conversion'
             } catch {
                 Remove-Item -LiteralPath $writing -Force -ErrorAction SilentlyContinue
                 Fail ('The state stays converted for the older version: ' + $_.Exception.Message)
             } finally { if ($guard) { $guard.Dispose() } }
         }
+        if ($retry) { $script:RestartAfterCheck = $false; return 'incomplete' }
     }
     $folder = Join-Path $Home_ 'uninstall'
     $kept = Join-Path $folder 'install.ps1'
@@ -2749,10 +2768,7 @@ function Restore-AfterFailedPick {
     return 'restored'
 }
 
-# What Install another version... writes down before it changes anything, at the root of the installation: the version
-# that is installed, whether its watcher ran, and which copies of the state were there already; and beside it the
-# uninstaller kept for Settings > Apps. A PC that lost power between the conversion and the older version's installer had
-# neither the entry nor its state back, for what to put back was known to that run alone (REV-INST-5).
+# Keep the original version, watcher state, backup inventory and uninstaller through a restart (REV-INST-5).
 $PickRecordName = '.codex-auto-resume-pick.json'
 $PickUninstallerName = '.codex-auto-resume-pick-uninstaller.ps1'
 
@@ -2814,11 +2830,10 @@ function Resume-InterruptedPick {
     $now = Get-InstalledVersion -Home_ $Home_
     if (-not $now) { return }
     # Each of the three is $null where the record lacks it, so a record cut short is no record.
-    $record = $null
-    try {
-        $record = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json |
-            Select-Object -Property installed, stopped, before
-    } catch { $record = $null }
+    try { $text = Get-Content -LiteralPath $path -Raw -Encoding UTF8 -ErrorAction Stop }
+    catch { throw 'the state changed or could not be checked' }
+    try { $record = $text | ConvertFrom-Json | Select-Object -Property installed, stopped, before }
+    catch { $record = $null }
     $was = ''
     if ($record) { $was = [string]$record.installed }
     if ($was -ceq [string]$now) {
@@ -2827,15 +2842,19 @@ function Resume-InterruptedPick {
         foreach ($key in @($record.before | Where-Object { $_ })) { $before[[string]$key] = $true }
         $backup = Find-NewStateBackup -Home_ $Home_ -Before $before
         $state = Join-Path (Join-Path $Home_ 'config') 'state.sqlite'
-        $log = New-Object IO.FileInfo ($state + '-wal')
         $converted = 'nothing'
         $form = Get-StateForm -Path $state
-        if ($backup -and $null -ne $form -and $form -lt (Get-StateForm -Path $backup) -and -not ($log.Exists -and $log.Length -gt 0)) {
+        if ($backup) {
+            $original = Get-StateForm -Path $backup
+            if ($null -eq $form -or $null -eq $original) { throw 'the state changed or could not be checked' }
+        }
+        if ($backup -and $form -lt $original) {
             $converted = 'converted before it was interrupted'
         }
         $wasStopped = [bool]$record.stopped
-        $null = Restore-AfterFailedPick -Home_ $Home_ -Installed $was -Converted $converted -Since ([datetime]::MinValue) `
+        $answer = Restore-AfterFailedPick -Home_ $Home_ -Installed $was -Converted $converted -Since ([datetime]::MinValue) `
             -KeptCopy (Join-Path $Home_ $PickUninstallerName) -NoStartup:$NoStartup -WasStopped:$wasStopped -Backup $backup
+        if ($answer -ceq 'incomplete') { throw 'the state changed or could not be checked' }
     }
     Remove-PickRecord -Home_ $Home_
 }
@@ -3311,18 +3330,10 @@ if ($null -ne $standing -and $standing -ge 0 -and -not $Force) {
         Step 'Nothing was downloaded, and nothing was replaced with an older version.'
         Step 'Add -Force to install this version over it.'
     }
-    # Still converge. Re-running setup is the repair path: it re-registers the sign-in
-    # entry and the notification handler against the installed runtime and starts the
-    # watcher if it is not running. All of that is cheap, and any of it can be missing
-    # on a machine where the last install was interrupted.
+    # Repair interrupted registration even when the installed version is current.
     Step 'Checking it over'
     Write-Host ''
-    # This branch writes to the installation without going through install.ps1, so it
-    # has to take install.ps1's lock itself. It used to take none at all, which meant a
-    # repair and a running installer could rewrite the same registrations at once - the
-    # one case the lock exists for. Windows releases it when this process ends, moments
-    # from now; an abandoned lock means the previous holder died, so it is taken rather
-    # than treated as contention.
+    # Repair runs without install.ps1, so it must take the same lock itself.
     $lock = New-Object System.Threading.Mutex($false, 'Local\CodexAutoResume.Install')
     $held = $false
     try { $held = $lock.WaitOne(0) }
@@ -3340,17 +3351,10 @@ if ($null -ne $standing -and $standing -ge 0 -and -not $Force) {
     Resume-InterruptedPick -Home_ $installHome -NoStartup:$NoStartup
     $python = Join-Path $installHome 'runtime\python.exe'
     $setup = Join-Path $installHome 'app\scripts\plugin_setup.py'
-    # `--keep-state`, always: this branch is reached only when the installation is already
-    # at this version or past it, so it is a repair and never a first install. Plain
-    # `setup` runs the engine's `enable` and re-registers the sign-in entry, which would
-    # switch recovery back on for someone who paused it and put back a sign-in entry they
-    # removed - a decision, taken while claiming to check the installation over.
+    # Repair must preserve both Pause and the existing sign-in choice.
     $arguments = @('-X', 'disable-remote-debug', $setup, 'setup', '--keep-state')
     if ($NoStartup) { $arguments += '--no-startup' }
-    # This branch looks at the watcher again below (watcher-running) and says the last word, so a watcher setup could
-    # not confirm within its wait is "not confirmed yet" in setup's own line (v0.6.17). Said as a variable for this
-    # one call, never an argument: the setup that runs is the INSTALLED one, which may be older than this script and
-    # rejects an argument it does not know - so it would not run at all - while it ignores a variable it does not read.
+    # The final watcher check is here. Older setup ignores this hint but rejects unknown arguments.
     $lookAgain = @{ CODEX_AUTO_RESUME_SETUP_WILL_LOOK_AGAIN = '1' }
     # Inside another app's private view, the setup runs outside it instead, with this lock still held here, and its
     # code is this run's (the outside gate above).
@@ -3476,6 +3480,8 @@ try {
         (Compare-ProductVersion -Left $foundVersion -Right '0.6.29-beta.4') -ge 0) {
         if ($target -cne '0.6.29-beta.4') { $check = 'older' }
         elseif ($foundEdition -ceq 'advanced' -and $targetEdition -ceq 'standard') { $check = 'edition' }
+        elseif ($targetEdition -ceq 'advanced' -and $foundVersion -cne $target -and
+                (Test-Path -LiteralPath (Join-Path $installHome 'config\advanced\advanced.sqlite'))) { $check = 'pictures' }
     }
     if ($check -and -not (Confirm-OlderReader -Home_ $installHome -Was $foundVersion -Edition $foundEdition -Mode $check)) {
         Fail 'The state could not be converted for that version, so it is as it was.'
@@ -3562,9 +3568,7 @@ try {
     }
 
     if ($Pick) {
-        # The install lock, from before the state is converted until this process ends: the
-        # installer below runs on this thread and takes it again, which a Mutex allows its owner. A
-        # repair or another install cannot come between the conversion and the installer.
+        # The install lock covers conversion and installation. An abandoned mutex is ours.
         $pickLock = New-Object System.Threading.Mutex($false, 'Local\CodexAutoResume.Install')
         $pickHeld = $false
         try { $pickHeld = $pickLock.WaitOne(0) }
@@ -3609,7 +3613,7 @@ try {
             # A watcher that ran writes its end into the state, so the record is written again once it has stopped.
             $pickStopped = $true
             $pickRecorded = $true
-            if ($pickWatcherStopped -ne $true) {
+            if ($pickWatcherStopped -ne $true -and -not ((Test-Path variable:RestartAfterCheck) -and $RestartAfterCheck)) {
                 $pickStopped = Stop-WatcherBeforeConversion -Home_ $installHome -WasStopped ([ref]$pickWatcherStopped)
                 if ($pickStopped -eq $true) {
                     try {
@@ -3643,15 +3647,10 @@ try {
         }
     }
 
-    # The install lock on every other route too, taken before a Rust watcher is stopped below and held through the
-    # installer, which takes it again on this thread: a Dashboard Repair or a start at sign-in cannot start the watcher
-    # again between the stop and the older version's installer (review of the beta.2 line's installer, 2026-12-08). A
-    # pick holds it already, from before its conversion.
+    # The install lock on every other route too, through setup, to keep watcher starts out.
     if (-not $Pick) {
         $installLock = New-Object System.Threading.Mutex($false, 'Local\CodexAutoResume.Install')
-        $installHeld = $false
-        try { $installHeld = $installLock.WaitOne(0) }
-        catch [System.Threading.AbandonedMutexException] { $installHeld = $true }
+        $installHeld = Enter-InstallMutex $installLock
         if (-not $installHeld) {
             Fail 'Another Codex Auto Resume installation is already running.'
             Step 'Wait for it to finish, then try again.'
@@ -3728,18 +3727,12 @@ try {
             Warn '-DeleteSavedAccounts only goes with a pick that changes to the standard edition in a version that has it, so the saved Codex accounts were kept.'
         }
     }
-    # From here on "nothing was installed" would be a lie: the installer moves the old
-    # payload aside before it copies, so a failure inside it leaves a machine that has
-    # been touched. It reports and rolls back its own work; this script must not claim
-    # otherwise on its way out.
-    # `$installLock` and `$pickBackup` below are read only where they exist, so this region runs on its own as v0.6.26's
-    # tests run it (StrictMode 2.0), as `$older` is further down.
+    # The installer can now change files. Report its outcome even on a throw.
+    # Older standalone callers may omit installLock and pickBackup under StrictMode.
     $started = $true
     if ($Pick) { $pickHeld = Release-PickLockForRunOutside -Lock $pickLock -Held $pickHeld }
     elseif (Test-Path variable:installLock) { $installHeld = Release-PickLockForRunOutside -Lock $installLock -Held $installHeld }
-    # A throw out of the installer - an unreadable journal, a codex.exe that cannot start - is a failed installer like a
-    # non-zero code, so a pick below puts back what it changed in either case (v0.6.23 audit, N2); it used to cross
-    # this line into the catch at the end, which only reports, and left the watcher off and the state converted.
+    # A throw also requires pick rollback, just like a nonzero installer exit (N2).
     try {
         if ($progressLines) { $env:CODEX_AUTO_RESUME_PROGRESS_LINES = '1' }
         & $installer @arguments
@@ -3763,15 +3756,16 @@ try {
                                             -Since $pickSince -KeptCopy $pickKeptCopy -NoStartup:$NoStartup `
                                             -WasStopped:($pickWatcherStopped -eq $true) @restoreFrom
     }
-    # The installer ended, and a failed one's changes are put back: nothing is left for a later run to put right.
-    if ($Pick -and (Test-Path variable:PickRecordName)) { Remove-PickRecord -Home_ $installHome }
+    if ($restored -cne 'incomplete') {
+        if ($Pick -and (Test-Path variable:PickRecordName)) { Remove-PickRecord -Home_ $installHome }
+    }
     # The Rust watcher stopped for the older installer runs again unless repair restarted it.
     # Conversion can also stop it before the older installer sees it.
     $startAgain = (Test-Path variable:older) -and $older -ceq 'stopped'
     $convertedForOlder = (Test-Path variable:converted) -and $converted -clike 'converted *'
     if ($convertedForOlder -and (Test-Path variable:pickWatcherStopped) -and $pickWatcherStopped -eq $false) { $startAgain = $true }
     if ($startAgain -or $restored -ceq 'restored') { $script:RestartAfterCheck = $false }
-    if ($startAgain -and -not ($restored -ceq 'restored')) {
+    if ($startAgain -and $restored -cnotin 'restored','incomplete') {
         # A start that throws - a TEMP folder it cannot write to - is a watcher not started, never the install's failure:
         # the exit code stays the installer's (review of the beta.2 line's installer, 2026-12-08).
         try { $after = Start-WatcherAfterOlder -Home_ $installHome -NoStartup:$NoStartup }
