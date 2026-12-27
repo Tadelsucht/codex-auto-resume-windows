@@ -88,6 +88,9 @@ fn ledger_card_light_and_cut_shadow() {
         }
         assert!(count > w * h / 2)
     }
+    let released = card.layer.release_check();
+    drop(card);
+    released();
 }
 #[test]
 fn ledger_popup_lone_omits_just_the_shadow() {

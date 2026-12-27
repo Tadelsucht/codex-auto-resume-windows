@@ -1971,21 +1971,17 @@
    ]
   },
   "test_surface_parity.py": {
-   "holds": "Comparison A (P6-DESIGN 3.3): the C# host's surfaces laid out exactly as the Python reference lays them out.",
-   "tests": 21,
-   "ui_tests": 20,
-   "unaffected": 1,
+   "holds": "Check the reference plans and measurements consumed by the native tray tests.",
+   "tests": 2,
+   "ui_tests": 2,
+   "unaffected": 0,
    "kind": "drawn",
    "by_kind": {
-    "window": 18,
-    "scan": 2
+    "window": 2
    },
    "parts": {
     "window": {
-     "SurfaceParityTests": 18
-    },
-    "scan": {
-     "SurfaceSourceTests": 2
+     "SurfaceParityTests": 2
     }
    },
    "route": "plan",
@@ -1993,33 +1989,15 @@
    "why": "",
    "needs": "",
    "host_tests": [
-    "SurfaceParityTests.test_a_cards_life_is_the_references_step_for_step",
-    "SurfaceParityTests.test_a_special_days_pieces_and_the_icons_mark_are_the_references_frame_for_frame",
-    "SurfaceParityTests.test_every_plan_is_painted_with_the_references_colours_and_corners_in_every_look",
-    "SurfaceParityTests.test_the_card_is_laid_out_as_the_reference_lays_it_out",
-    "SurfaceParityTests.test_the_cards_stack_shadow_and_text_size_are_the_references",
-    "SurfaceParityTests.test_the_corner_outline_and_its_tables_are_the_references",
-    "SurfaceParityTests.test_the_first_strong_direction_is_the_references_over_the_whole_code_space",
-    "SurfaceParityTests.test_the_icons_frames_are_the_references_position_level_and_pixel",
-    "SurfaceParityTests.test_the_menu_and_the_icons_card_are_drawn_as_the_reference_draws_them_byte_for_byte",
-    "SurfaceParityTests.test_the_menu_is_laid_out_placed_and_keyed_as_the_reference_does_it",
-    "SurfaceParityTests.test_the_notification_card_is_cut_shadowed_and_breathes_as_the_reference_does_it_byte_for_byte",
-    "SurfaceParityTests.test_the_painters_gdiplus_calls_make_the_references_pixels_and_leak_nothing",
-    "SurfaceParityTests.test_the_popup_is_drawn_into_memory_as_the_reference_draws_it_byte_for_byte",
-    "SurfaceParityTests.test_the_popup_is_laid_out_as_the_reference_lays_it_out",
-    "SurfaceParityTests.test_the_popup_is_placed_hit_and_focused_as_the_reference_does_it",
-    "SurfaceParityTests.test_the_popups_motion_is_the_references_frame_for_frame",
-    "SurfaceParityTests.test_the_shadows_masks_and_recipes_are_the_references",
-    "SurfaceParityTests.test_the_tip_card_is_laid_out_as_the_reference_lays_it_out",
-    "SurfaceSourceTests.test_the_hosts_json_is_the_windows_json_byte_for_byte",
-    "SurfaceSourceTests.test_the_surfaces_are_on_the_hosts_list_and_not_the_windows"
+    "SurfaceParityTests.test_menu_and_tip_plans_and_measurements",
+    "SurfaceParityTests.test_popup_card_motion_paint_and_geometry"
    ],
    "twins": {},
    "no_twin": {},
    "port": [
     "tests/test_surface_parity.py"
    ],
-   "note": "comparison A: the C# plans against the reference's, exact"
+   "note": "Native comparisons use the committed tray cases and in-memory frames."
   },
   "test_surface_properties.py": {
    "holds": "Properties the product claims about itself that nothing was executing.",
@@ -2102,17 +2080,17 @@
    "note": "the picture makers retargeted to the render mode"
   },
   "test_surface_windows.py": {
-   "holds": "Comparison A for what the host's surface windows decide (P6-DESIGN 3.3; seat S6.3c).",
-   "tests": 8,
-   "ui_tests": 8,
+   "holds": "The same cases feed the native tray comparisons and lifecycle checks.",
+   "tests": 3,
+   "ui_tests": 3,
    "unaffected": 0,
    "kind": "window",
    "by_kind": {
-    "window": 8
+    "window": 3
    },
    "parts": {
     "window": {
-     "SurfaceWindowTests": 8
+     "SurfaceWindowTests": 3
     }
    },
    "route": "probe",
@@ -2120,21 +2098,16 @@
    "why": "",
    "needs": "",
    "host_tests": [
-    "SurfaceWindowTests.test_the_drawn_menu_window_opens_steps_and_closes_as_the_references_offscreen",
-    "SurfaceWindowTests.test_the_icon_lives_ticks_moves_and_answers_the_shell_as_the_references_offscreen",
-    "SurfaceWindowTests.test_the_icons_card_window_lives_and_paints_as_the_references_offscreen",
-    "SurfaceWindowTests.test_the_icons_words_are_the_references_in_every_language",
-    "SurfaceWindowTests.test_the_notification_cards_stack_and_end_as_the_references_offscreen",
-    "SurfaceWindowTests.test_the_popup_window_lives_and_paints_as_the_references_offscreen",
-    "SurfaceWindowTests.test_the_surfaces_class_starts_in_the_events_language_and_ends_with_closed",
-    "SurfaceWindowTests.test_where_windows_keeps_the_icon_is_read_as_the_reference_reads_it"
+    "SurfaceWindowTests.test_placement_uses_the_supplied_folders_and_bounds_the_search",
+    "SurfaceWindowTests.test_shell_and_full_card_in_every_catalog",
+    "SurfaceWindowTests.test_the_lifecycle_checks_follow_the_live_frames"
    ],
    "twins": {},
    "no_twin": {},
    "port": [
     "tests/test_surface_windows.py"
    ],
-   "note": "the windows' halves against the reference, over windows never shown"
+   "note": "Native comparisons use the committed tray cases and in-memory frames."
   },
   "test_tray.py": {
    "holds": "The watcher's notification-area icon.",

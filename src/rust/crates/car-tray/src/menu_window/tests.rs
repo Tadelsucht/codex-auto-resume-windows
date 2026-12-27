@@ -147,6 +147,7 @@ fn ledger_menu_lifecycle() {
     let entries = menu::items(&c.snapshot, &c.catalog, 0., true, true);
     let clock = Clock::new(Motion::All);
     let mut m = MenuWindow::open(entries, c, (900, 670), false, &clock).unwrap();
+    let released = m.pages[0].layer.release_check();
     let frame = |m: &MenuWindow| m.pages[0].layer.frames.borrow().last().unwrap().1;
     assert_eq!(frame(&m), 0);
     clock.tick(Duration::from_millis(160));
@@ -169,6 +170,8 @@ fn ledger_menu_lifecycle() {
     clock.tick(Duration::from_millis(240));
     m.tick(&clock).unwrap();
     assert!(m.done() && m.take().is_none());
+    drop(m);
+    released();
 }
 #[test]
 fn ledger_menu_english_fallback() {

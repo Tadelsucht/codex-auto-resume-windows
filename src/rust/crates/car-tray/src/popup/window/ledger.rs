@@ -129,8 +129,10 @@ fn ledger_popup_fit_and_held_scene() {
     let reduced = win.display.surface.as_ref().unwrap().fit.unwrap();
     assert!(reduced < fit);
     assert!(win.painted().unwrap().layout.plan.size[1] <= 940);
+    let released = win.display.surface.as_ref().unwrap().layer.release_check();
     win.hide();
     assert!(win.display.surface.is_none() && !win.visible());
+    released();
     win.open(Open::Show, icon.rect()).unwrap();
     assert!(win.tick(&clock, &icon).unwrap().1);
     assert_eq!(win.openings(), 2);

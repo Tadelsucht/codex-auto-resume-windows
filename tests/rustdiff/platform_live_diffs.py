@@ -361,6 +361,26 @@ json.dump(kernel.processes_named(["example.exe"]), sys.stdout)
         want = ref(script, {"faces": faces, "pairs": pairs}, self.profile)
         with self.probe() as probe:
             self.assertEqual(probe.ask("typeface_live", faces=faces, pairs=pairs), want)
+            # Compare the entire catalog of each language, including the old Dashboard probe cases.
+            from codex_auto_resume import l10n
+            from codex_auto_resume.win import typeface
+            import test_glyph_coverage as coverage
+
+            installed = [face for face in coverage.MESSAGE_FACES if typeface.installed(face)]
+            self.assertTrue(installed)
+            for locale in l10n.LOCALES:
+                texts = list(l10n.catalog(locale).values())
+                letters = typeface.letters(texts)
+                with self.subTest(locale=locale):
+                    self.assertEqual(probe.ask("letters", texts=texts), letters)
+                    pairs = [[f, letters] for f in installed]
+                    native = probe.ask("typeface_live", faces=installed, pairs=pairs)
+                    self.assertEqual(native["lacks"], [typeface.lacks(f, letters) for f in installed])
+                    missing = dict(zip(installed, native["lacks"]))
+                    for face in installed:
+                        self.assertEqual(probe.ask("face_for", face=face, text=letters, lacks=missing),
+                                         typeface.face_for(face, letters, typeface.lacks))
+
 
 
 # ------------------------------------------------------------------------------------- objects held across

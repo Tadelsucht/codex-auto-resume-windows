@@ -118,14 +118,24 @@ thread_local! {
 pub struct Layer {
     pub events: RefCell<VecDeque<Input>>,
     pub requests: RefCell<Vec<Request>>,
-    pub nodes: RefCell<Vec<Node<'static>>>,
+    pub nodes: std::rc::Rc<RefCell<Vec<Node<'static>>>>,
     pub focus: Cell<Option<Key>>,
     pub closing: Cell<bool>,
-    pub frames: RefCell<Vec<((i32, i32), u8)>>,
+    pub frames: std::rc::Rc<RefCell<Vec<((i32, i32), u8)>>>,
     pub body: Cell<Pixels>,
     pub plain_rows: Cell<Option<i32>>,
 }
 impl Layer {
+    // Observe the actual collections without keeping a window alive for the assertion.
+    pub fn release_check(&self) -> impl FnOnce() + use<> {
+        let nodes = std::rc::Rc::downgrade(&self.nodes);
+        let frames = std::rc::Rc::downgrade(&self.frames);
+        move || {
+            assert!(nodes.upgrade().is_none(), "accessibility nodes still held");
+            assert!(frames.upgrade().is_none(), "presented frames still held");
+        }
+    }
+
     pub fn new(_: Kind, _: &str, _: &str, _: bool) -> Drawn<Self> {
         if let Some(step) = ERROR.take() {
             return Err(DrawError { step, code: 0 });

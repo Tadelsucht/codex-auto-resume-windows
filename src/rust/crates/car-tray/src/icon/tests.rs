@@ -390,3 +390,44 @@ fn tray_registration_updates_the_shell_with_the_whole_paused_label() {
     icon.set_settings(&crate::wire::decode(r#"{"show_tray":false}"#));
     assert_eq!(icon.tray.calls.take(), [Delete]);
 }
+
+/// The committed first APNG frame, five 48px cells on the light taskbar.
+/// The monitoring timer last ticked at 4368 ms when the strip starts (4400 ms).
+#[test]
+fn each_icon_pixel_matches_the_kept_strip() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../docs/images/icon-motion.png");
+    let strip = car_platform::ui::Drawing::new()
+        .unwrap()
+        .read_png(&path)
+        .unwrap();
+    assert_eq!((strip.width, strip.height), (360, 72));
+    let reference = strip.bytes;
+    let mut motion = Motion {
+        frames: Some(IconFrames::new(48, ICON_MOTION.at("tray_fine").i(), None).unwrap()),
+        moving: true,
+        ..Default::default()
+    };
+    for (column, state) in ["watching", "recovering", "attention", "failed", "idle"]
+        .into_iter()
+        .enumerate()
+    {
+        motion.state = state;
+        motion.key = None;
+        let elapsed = if column == 0 { 4368. } else { 0. };
+        let image = motion.pixels(elapsed).unwrap().unwrap().0;
+        assert_eq!(image.len(), 48 * 48 * 4);
+        for (i, pixel) in image.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (i % 48, i / 48);
+            let offset = 4 * ((y + 12) * 360 + column * 72 + x + 12);
+            let alpha = u32::from(pixel[3]);
+            let mut shown = [0xf3_u8, 0xf0, 0xee, 255];
+            for channel in 0..3 {
+                let over = u32::from(pixel[channel]) * alpha;
+                let under = u32::from(shown[channel]) * (255 - alpha);
+                shown[channel] = ((over + under + 127) / 255) as u8;
+            }
+            assert_eq!(shown, reference[offset..offset + 4], "{state} at {x},{y}");
+        }
+    }
+}

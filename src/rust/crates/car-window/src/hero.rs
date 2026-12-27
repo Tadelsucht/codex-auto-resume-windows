@@ -462,6 +462,13 @@ fn all_released_light_vectors_and_each_catalog_headline() {
     .unwrap()
     .into_object()
     .unwrap();
+    // test_light_parity checks the same causes against the panel in both languages.
+    let causes = json::from_slice(include_bytes!(
+        "../../../../../tests/data/light_causes.json"
+    ))
+    .unwrap()
+    .into_object()
+    .unwrap();
     let now = number(&table, "now");
     let vectors = items(&table, "vectors");
     assert!(!vectors.is_empty());
@@ -520,6 +527,22 @@ fn all_released_light_vectors_and_each_catalog_headline() {
             assert_eq!(h.headline, word(locale, key), "{locale} {name}");
             let (why, pending) = h.detail.split_once("   ·   ").unwrap();
             assert!(!why.is_empty() && !pending.is_empty(), "{locale} {name}");
+            if matches!(locale, "en" | "ko") {
+                let count = number(status, "pending") as i64;
+                let expected = match count {
+                    0 => word(locale, "status.pending_none"),
+                    1 => word(locale, "status.pending_one"),
+                    _ => word(locale, "status.pending_many").replace("{n}", &count.to_string()),
+                };
+                assert_eq!(pending, expected, "{locale} {name}");
+                let cause = match light {
+                    "idle" => "status.recovery_idle",
+                    "attention" => text(&causes, name).unwrap(),
+                    _ if yes(status, "enabled") => "status.recovery_on",
+                    _ => "status.recovery_paused",
+                };
+                assert_eq!(why, word(locale, cause), "{locale} {name}");
+            }
             if light == "idle" {
                 assert_eq!(why, word(locale, "status.recovery_idle"))
             }
@@ -527,5 +550,13 @@ fn all_released_light_vectors_and_each_catalog_headline() {
                 assert_ne!(why, word(locale, "status.recovery_on"))
             }
         }
+    }
+}
+
+#[test]
+fn the_first_headline_is_in_the_windows_language() {
+    for &locale in l10n::LOCALES {
+        let loading = Hero::read(locale, &Data::new(), 0.);
+        assert_eq!(loading.headline, word(locale, "status.loading"), "{locale}");
     }
 }

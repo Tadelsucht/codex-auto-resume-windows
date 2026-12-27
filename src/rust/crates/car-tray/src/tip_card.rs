@@ -402,6 +402,9 @@ fn ledger_tip_lifecycle_has_no_action() {
     clock.tick(TRANSITION + PRESS);
     assert_eq!(tip.tick(&icon, &clock).unwrap(), None);
     assert!(tip.done());
+    let released = tip.layer.release_check();
+    drop(tip);
+    released();
 }
 
 #[test]
