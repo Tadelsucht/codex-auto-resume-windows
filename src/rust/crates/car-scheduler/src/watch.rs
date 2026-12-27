@@ -165,8 +165,10 @@ pub fn watch_needed<H: Host>(host: &H) -> Py<bool> {
         };
         if queued
             || (record.state().typed() == Some(&RecordState::SubmissionUnknown)
-                && host.clock() - submitted_or(record.to_row(), 0.0)?
-                    <= host.option("conservative_poll_seconds")
+                && stops::recent(
+                    host.clock() - submitted_or(record.to_row(), 0.0)?,
+                    host.option("conservative_poll_seconds"),
+                )
                 && stops::requested(host, record.to_row())
                     .map_err(|fault| fault.class())?
                     .is_some())
@@ -212,7 +214,11 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
         {
             continue;
         }
-        if host.for_open_rests(row)? {
+        if host.for_open_rests(row)?
+            && stops::requested(host, row)
+                .map_err(|f| f.class())?
+                .is_none()
+        {
             continue;
         }
         let looked = crate::caught(|| -> Py<()> {
@@ -682,18 +688,4 @@ pub fn settle<H: Host>(host: &mut H, row: &Row) -> Py<()> {
 mod correlate;
 mod ownership;
 mod stops;
-pub use correlate::correlate;
-
-/// Private evidence attached to the gate vector of an Agents submission.
-pub fn session_owner(gates: &Value) -> Option<(String, i64)> {
-    let Value::Object(map) = car_machine::json::from_str(text(gates)?).ok()? else {
-        return None;
-    };
-    let Value::Array(pair) = map.get("session_owner")? else {
-        return None;
-    };
-    let [Value::Str(identity), Value::Int(version)] = pair.as_slice() else {
-        return None;
-    };
-    Some((identity.as_str()?.to_owned(), version.as_i64()?))
-}
+pub use correlate::{correlate, session_owner};

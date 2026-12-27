@@ -602,7 +602,7 @@ impl Store {
         {
             return Err(Error::store("Invalid record update"));
         }
-        self.transaction(|connection| {
+        let entered = self.transaction(|connection| {
             let Some(old) = self.row(connection, interruption_id)? else {
                 return Err(Error::store("Unknown interruption"));
             };
@@ -685,7 +685,11 @@ impl Store {
             {
                 entry(connection, "state")?;
             }
-            Ok(())
-        })
+            Ok((old_state != new_state).then_some(row))
+        })?;
+        if let Some(row) = entered {
+            let _ = self.remember_entry(interruption_id, &row);
+        }
+        Ok(())
     }
 }

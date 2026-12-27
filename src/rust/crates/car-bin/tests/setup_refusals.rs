@@ -469,3 +469,20 @@ fn repair_after_remove_entry_restores_the_kept_script_before_registering() {
     }
     assert_eq!(std::fs::read_to_string(script).unwrap(), "# kept");
 }
+
+#[test]
+fn reinstalling_over_kept_state_does_not_enable_it() {
+    let _one = held();
+    let place = guards("kept-pause");
+    let home = laid_out(&place, "kept");
+    let host = Knobs::new();
+    let here = on(&host, &home, car_watcher::api::null);
+    assert_eq!(asked(&here, &["disable"]).0, 0);
+    let answer = asked(&here, &["setup", "--no-startup"]);
+    assert!(matches!(answer.0, 0 | 2), "{answer:?}");
+    let db = car_store::Store::open(&home.join("config"), here.host.links()).unwrap();
+    assert_eq!(
+        db.settings().unwrap().get("enabled"),
+        Some(&car_machine::json::Value::Bool(false))
+    );
+}

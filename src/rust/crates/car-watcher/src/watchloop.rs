@@ -549,13 +549,13 @@ fn keep_awake(
     }
 }
 
-/// `_after_work(afterwork, store, engine, ok, waking)`: one look of the power action, on the same thread. A failure
-/// here ends any countdown and costs nothing else.
+/// Any failure checking the PC and all homes ends the countdown.
 fn after_work(
     world: &mut dyn World,
     afterwork: Option<&mut AfterWork>,
     store: &Store,
     engine: Option<&mut Box<dyn TickEngine>>,
+    homes: &mut Homes,
     ok: bool,
     waking: Option<&mut Waking>,
 ) {
@@ -568,14 +568,13 @@ fn after_work(
     let log = |line: &str| seen.info(line);
     let notice = |event: &str, detail: Map, last: bool| seen.watcher_notice(event, detail, last);
     let clock = LinesClock(seen.log_clock());
-    let engine: Option<&mut dyn crate::afterwork::Activity> = match engine {
-        Some(engine) => Some(&mut **engine),
-        None => None,
-    };
+    let mut every = homes.power_activity(engine);
     let result = guarded(|| {
         afterwork.look(crate::afterwork::Look {
             store,
-            engine,
+            engine: every
+                .as_mut()
+                .map(|all| all as &mut dyn crate::afterwork::Activity),
             ok,
             waking,
             settings: &values,
@@ -858,6 +857,7 @@ fn run_loop(
             afterwork.as_mut(),
             &store,
             engine.as_mut(),
+            &mut state.homes,
             ok,
             waking.as_mut(),
         );

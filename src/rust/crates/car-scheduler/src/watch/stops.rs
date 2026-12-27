@@ -15,8 +15,17 @@ pub(super) fn requested<H: Host>(host: &H, row: &Row) -> Result<Option<String>, 
         return take("thread_disabled");
     }
     let settings = host.watch_store().settings().map_err(Fault::from_class)?;
-    let enabled = truthy(get(&settings, "enabled"));
-    if !enabled || host.observing(&settings) {
+    let retained = text_of(row, "withdraw_reason");
+    // A late reappearance after an unconfirmed withdrawal cannot turn it
+    // back into an ordinary queue entry, even if its original switch is off.
+    if state_of(row) == Some(RecordState::SubmissionUnknown)
+        && let Some(reason @ ("paused_unknown" | "observe_only_unknown" | "projection_stale")) =
+            retained
+    {
+        return take(reason);
+    }
+    let enabled = truthy(get(&settings, "enabled")) && retained != Some("paused");
+    if !enabled || retained == Some("observe_only") || host.observing(&settings) {
         let reason = if !enabled { "paused" } else { "observe_only" };
         // v0.6.14: or one resent.
         let uncertain = state_of(row) == Some(RecordState::SubmissionUnknown) || was_resent(row);
@@ -140,4 +149,14 @@ pub(super) fn guard<H: Host>(
     }
     let ids: Vec<Value> = queued.iter().map(|item| get(item, "id").clone()).collect();
     withdraw(host, row, &ids, &reason).map_err(Fault::from_class)
+}
+
+pub(super) fn recent(age: f64, limit: f64) -> bool {
+    (0.0..=limit).contains(&age)
+}
+#[test]
+fn a_clock_rollback_does_not_extend_fast_watch() {
+    assert!(!recent(-86000., 900.));
+    assert!(recent(0., 900.) && recent(900., 900.));
+    assert!(!recent(901., 900.));
 }

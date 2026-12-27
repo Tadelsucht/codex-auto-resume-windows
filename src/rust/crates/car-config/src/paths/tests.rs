@@ -122,3 +122,22 @@ fn ensure_refuses_a_junction_at_config_or_logs() {
     assert!(scratch.join("config").join(OWNER_MARKER).is_file());
     let _ = std::fs::remove_dir_all(&scratch);
 }
+
+#[test]
+fn purge_recognizes_only_an_empty_report_marker() {
+    let scratch = std::env::temp_dir().join(format!("car-config-marker-{}", std::process::id()));
+    let paths = Paths::new(
+        scratch.to_str(),
+        "C:\\root",
+        &env,
+        Os::here(false, Arc::new(NoLinks)),
+    )
+    .unwrap();
+    paths.ensure().unwrap();
+    let marker = format!("{}.unavailable", paths.compat_report_file);
+    std::fs::write(&marker, b"").unwrap();
+    assert!(paths.owned_state_files().contains(&marker));
+    std::fs::write(&marker, b"other").unwrap();
+    assert!(!paths.owned_state_files().contains(&marker));
+    std::fs::remove_dir_all(scratch).unwrap();
+}

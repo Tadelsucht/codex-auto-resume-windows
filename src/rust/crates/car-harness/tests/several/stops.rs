@@ -305,3 +305,6 @@ fn the_note_of_the_default_home_does_not_grow_with_the_history() {
     fail(&mut w);
     assert_eq!(w.store.all_records().unwrap().len(), 5);
 }
+
+#[path = "retirement.rs"]
+mod retirement;

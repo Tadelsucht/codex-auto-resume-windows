@@ -116,6 +116,7 @@ impl Store for Caught<dyn Store> {
         fn open_objection_window(interruption_id: &str, until: f64, now: f64) -> bool;
         fn raise_notice(notice_key: &str, thread_id: &str, kind: &str, now: f64) -> bool;
         fn watcher_status() -> Option<Row>;
+        fn entered_before(id: &str, state: &str) -> bool;
         fn usage_checks_asked(now: f64) -> Row;
         fn usage_not_checked(interruption_id: &str, now: f64, why: &str) -> ();
         fn usage_check_taken(interruption_id: &str) -> Value;

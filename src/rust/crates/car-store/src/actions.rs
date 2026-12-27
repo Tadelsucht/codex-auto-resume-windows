@@ -67,6 +67,19 @@ pub(crate) fn not_waiting(state: &str) -> &'static str {
 /// (accepted, detail): the answer of a person's action.
 pub type Answer = (bool, Value);
 
+// At the last instant of reconciliation a late queue receipt can still change the row.
+fn followed(row: &Row, now: f64) -> Result<bool> {
+    if text_of(row, "state") != Some(RecordState::SubmissionUnknown.as_str()) {
+        return Ok(false);
+    }
+    car_machine::domain::states::still_followed(
+        &Value::Object(row.clone()),
+        &Value::Float(now),
+        &Value::Float(UNKNOWN_WINDOW),
+    )
+    .map_err(|class| Error::Python(class, String::new()))
+}
+
 impl Store {
     /// `cancel_interruption(interruption_id, now, actor="gui")`: one recovery stopped, and its whole chain.
     pub fn cancel_interruption(
@@ -184,10 +197,10 @@ impl Store {
             )?;
             for row in self.records(connection, " WHERE thread_id=?", &[string(thread_id)])? {
                 let state = text_of(&row, "state").unwrap_or_default();
-                if has(TERMINAL, state) {
+                if has(TERMINAL, state) && !followed(&row, now)? {
                     continue;
                 }
-                if !matches!(get(&row, "submitted_at"), Value::Null) {
+                if state == RecordState::SubmissionUnknown.as_str() || !matches!(get(&row, "submitted_at"), Value::Null) {
                     if !truthy(get(&row, "cancel_requested")) {
                         execute(connection, "UPDATE interruptions SET cancel_requested=1 WHERE interruption_id=?", &[get(&row, "interruption_id").clone()])?;
                         event(connection, now, "cancel_requested", Event {
@@ -380,19 +393,9 @@ impl Store {
             let (mut hidden, mut kept) = (0i64, 0i64);
             for row in self.records(connection, " WHERE history_hidden_at IS NULL", &[])? {
                 let state = text_of(&row, "state").unwrap_or_default();
-                if !has(TERMINAL, state) {
+                if !has(TERMINAL, state) || followed(&row, now)? {
                     kept += 1;
                     continue;
-                }
-                if state == RecordState::SubmissionUnknown.as_str() {
-                    let sent =
-                        crate::value::or(get(&row, "submitted_at"), get(&row, "detected_at"));
-                    if !matches!(get(&row, "queue_id"), Value::Null)
-                        || now - crate::value::arithmetic(&sent).unwrap_or(0.0) < UNKNOWN_WINDOW
-                    {
-                        kept += 1;
-                        continue;
-                    }
                 }
                 execute(
                     connection,

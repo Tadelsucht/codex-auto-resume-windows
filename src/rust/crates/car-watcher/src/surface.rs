@@ -1,7 +1,4 @@
-//! The host's surfaces seam (S6.2b; P6-DESIGN 1.5, DECISIONS.md "The popup's model at the host boundary" and its
-//! addendum): what the reference's icon thread read or asked for itself, and the C# host cannot, computed here and
-//! carried in the events.
-//!
+//! The catalog, popup and icon actions shared with the host through events.
 //! * the catalog's locale and letters (`locale_of(strings)`, `fonts._letters(locale)`), in `surfaces` and `strings`;
 //! * the popup's model (car-surface `PopupModel`): read as `perform(("read",), control, source=names)` reads it, its
 //!   `view(now)`, each task's row menu and `attention()` - the snapshot's `popup` field
@@ -40,9 +37,21 @@ pub struct Catalog {
 /// `interface.catalog()` and its locale and letters, for the language a `system` choice resolves to: Windows' preferred
 /// UI languages (car-platform `languages`, as v0.6.26's `l10n._windows_preferred`), then the environment's.
 pub fn catalog() -> Catalog {
-    let environ = |name: &str| std::env::var(name).ok();
-    let language =
-        car_words::interface::language(&environ, &car_platform::languages::preferred_ui_languages);
+    catalog_for(&Map::new())
+}
+
+pub(crate) fn language(settings: &Map) -> &'static str {
+    car_words::interface::resolve(
+        settings
+            .get("interface_language")
+            .and_then(car_machine::pyval::text),
+        &|name: &str| std::env::var(name).ok(),
+        &car_platform::languages::preferred_ui_languages,
+    )
+}
+
+pub(crate) fn catalog_for(settings: &Map) -> Catalog {
+    let language = language(settings);
     let table = car_words::l10n::catalog(language);
     let mut strings = Map::new();
     for (key, value) in table.iter() {
@@ -438,16 +447,12 @@ pub fn activate_with(
     paths: &car_config::Paths,
     uri: &Value,
 ) -> String {
-    let environ = |name: &str| std::env::var(name).ok();
-    let locale =
-        car_words::interface::language(&environ, &car_platform::languages::preferred_ui_languages);
+    let values = control.get_settings().unwrap_or_default();
+    let locale = language(&values);
     let clock = crate::notices::local_clock();
     let speech = car_surface::speech::Speech::new(locale, clock.as_ref());
     let home = std::path::PathBuf::from(&paths.home);
-    let settings = control
-        .get_settings()
-        .map(Value::Object)
-        .unwrap_or_else(|_| Value::Object(Map::new()));
+    let settings = Value::Object(values);
     let stay = Value::Array(
         car_policy::settings::notice_kinds::chosen(&settings)
             .into_iter()
@@ -537,6 +542,16 @@ mod tests {
         let found = catalog();
         assert_eq!(found.letters, letters_of(&found.locale));
         assert!(!found.strings.is_empty());
+    }
+
+    #[test]
+    fn the_catalog_follows_each_saved_interface_language() {
+        for language in ["ko", "de", "en"] {
+            let settings = Map::from([("interface_language".into(), language.into())]);
+            let found = catalog_for(&settings);
+            assert_eq!(found.locale, language);
+            assert_eq!(found.letters, letters_of(language));
+        }
     }
 
     #[test]

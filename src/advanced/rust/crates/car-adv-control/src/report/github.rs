@@ -15,11 +15,7 @@
 //! `inspect` is everything before the first write, and only reads; `publish` makes the writes, asking `before` before
 //! each one whether it may still go on. A refusal is one closed word ([`GhError::Refused`]).
 //!
-//! SEAT S7.3c. Starting gh is the seam [`Runner`]: the tag's `runner=` parameter. [`ProcessRunner`] is the production
-//! one - gh started windowless and suspended, put in this process's one job object with KILL_ON_JOB_CLOSE, resumed, and
-//! ended alone when it has not answered in `TIMEOUT` seconds - over [`Jobs`], the job object itself, which is S7.3b's
-//! car-platform `job.rs` and is not here. The diffs never start anything: they hand [`inspect`] and [`publish`] a runner
-//! that answers a recorded script (`tests/rustdiff/diffs_advreport_github.py`), as the tag's tests hand them ghfake.
+//! The runner starts the process in the job. Tests supply recorded answers.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -193,6 +189,7 @@ pub struct Call {
 /// `subprocess.SubprocessError` (all of which are `gh_failed`), or any other exception, which goes on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunError {
+    Refused(ReportRefusal),
     Timeout,
     Failed(&'static str),
     Raised(String),
@@ -452,6 +449,7 @@ impl GhSession<'_> {
         };
         match self.runner.run(&call) {
             Ok(answer) => Ok(answer),
+            Err(RunError::Refused(reason)) => Err(GhError::Refused(reason)),
             Err(RunError::Timeout) => Err(GhError::refused(ReportRefusal::GhTimeout)),
             Err(RunError::Failed(_)) => Err(GhError::refused(ReportRefusal::GhFailed)),
             Err(RunError::Raised(class)) => Err(GhError::Raised(class)),

@@ -611,3 +611,76 @@ fn a_new_tier_follows_a_withdrawal_or_an_exhausted_budget_back_to_waiting() {
     drop(store);
     std::fs::remove_dir_all(home).unwrap();
 }
+
+fn uncertain(store: &Store) {
+    store.set_enabled(true, NOW).unwrap();
+    store
+        .register(&record(0, "server_5xx"), NOW, &Register::default())
+        .unwrap();
+    assert!(
+        store
+            .reserve(&key(0), NOW + 10., &Claim::default())
+            .unwrap()
+    );
+    store
+        .update(
+            &key(0),
+            &Map::from([("state".into(), Value::from("submission_unknown"))]),
+            &Default::default(),
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_conversation_cancel_reaches_an_uncertain_submission_still_followed() {
+    let home = scratch("cancel-followed");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    uncertain(&store);
+    store.cancel_thread(THREAD, NOW + 11., "gui").unwrap();
+    store
+        .set_thread_enabled(THREAD, true, "gui", Some(NOW + 12.))
+        .unwrap();
+    let row = store.get(&key(0)).unwrap().unwrap();
+    assert_eq!(row["state"], Value::from("submission_unknown"));
+    assert!(car_machine::pyval::truthy(&row["cancel_requested"]));
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn history_keeps_the_last_instant_of_follow_up() {
+    let home = scratch("follow-boundary");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    uncertain(&store);
+    let through = NOW + 10. + car_store::actions::UNKNOWN_WINDOW;
+    assert_eq!(
+        store.hide_history(through, "gui").unwrap()["kept"],
+        Value::from(1)
+    );
+    assert_eq!(
+        store.hide_history(through + 1., "gui").unwrap()["hidden"],
+        Value::from(1)
+    );
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_resume_preserves_the_take_back_of_the_previous_period() {
+    let home = scratch("pause-between-looks");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    uncertain(&store);
+    store.set_enabled(false, NOW + 11.).unwrap();
+    store.set_enabled(true, NOW + 11.).unwrap();
+    drop(store);
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    assert_eq!(
+        store.get(&key(0)).unwrap().unwrap()["withdraw_reason"],
+        Value::from("paused")
+    );
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[path = "store/stop_memory.rs"]
+mod stop_memory;

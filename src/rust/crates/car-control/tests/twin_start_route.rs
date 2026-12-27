@@ -45,6 +45,7 @@ impl StartRoute for Route {
 
 struct Asked {
     names: Names,
+    pause: Arc<Mutex<Option<car_control::Control>>>,
     asked: Arc<Mutex<Vec<String>>>,
     started: Arc<Mutex<Vec<Vec<String>>>>,
 }
@@ -55,6 +56,9 @@ impl Plug for Asked {
             .lock()
             .unwrap()
             .push(format!("start_route {}", words(request)));
+        if let Some(control) = self.pause.lock().unwrap().take() {
+            control.set_enabled(false).unwrap();
+        }
         match &self.names {
             Names::Nothing => Ok(Answer::Defer),
             Names::Failure => Err(HookFailed),
@@ -92,6 +96,7 @@ fn job() -> Value {
 }
 
 struct Case {
+    pause: Arc<Mutex<Option<car_control::Control>>>,
     made: twin_common::Made,
     asked: Arc<Mutex<Vec<String>>>,
     started: Arc<Mutex<Vec<Vec<String>>>>,
@@ -100,10 +105,12 @@ struct Case {
 fn case(name: &str, names: Option<Names>, setting_on: bool, context: Value) -> Case {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let started = Arc::new(Mutex::new(Vec::new()));
+    let pause = Arc::new(Mutex::new(None));
     let plug = match names {
         None => Guarded::null(),
         Some(names) => Guarded::new(Box::new(Asked {
             names,
+            pause: Arc::clone(&pause),
             asked: Arc::clone(&asked),
             started: Arc::clone(&started),
         })),
@@ -126,6 +133,7 @@ fn case(name: &str, names: Option<Names>, setting_on: bool, context: Value) -> C
     }
     Case {
         made,
+        pause,
         asked,
         started,
     }
@@ -273,4 +281,52 @@ fn an_unreadable_setting_never_selects_the_plugins_route() {
     let decision = test.decision();
     assert!(test.asked().is_empty(), "{decision}");
     assert_eq!(test.launched(), 0);
+}
+
+#[test]
+fn a_pause_while_choosing_the_route_stops_the_create() {
+    let case = case("route-pause", Some(Names::Route(job())), true, job());
+    case.made.control.set_enabled(true).unwrap();
+    *case.pause.lock().unwrap() = Some(car_control::Control::new(
+        case.made.control.paths.clone(),
+        case.made.host.clone(),
+        Arc::new(Guarded::null()),
+    ));
+    assert_eq!(case.decision(), "not started: recovery is paused");
+    assert!(case.started.lock().unwrap().is_empty());
+    assert_eq!(case.launched(), 0);
+}
+
+#[test]
+fn an_unreadable_switch_does_not_allow_a_create() {
+    let case = case("route-unreadable", Some(Names::Route(job())), true, job());
+    std::fs::write(
+        case.made.control.state_dir().join("state.sqlite"),
+        b"broken",
+    )
+    .unwrap();
+    let _ = case.decision();
+    assert!(case.started.lock().unwrap().is_empty());
+    assert_eq!(case.launched(), 0);
+}
+
+#[test]
+fn a_pause_during_the_install_check_stops_a_direct_start() {
+    let case = case(
+        "direct-pause",
+        None,
+        true,
+        object(&[("in_job", Value::Bool(false))]),
+    );
+    case.made.control.set_enabled(true).unwrap();
+    let control = car_control::Control::new(
+        case.made.control.paths.clone(),
+        case.made.host.clone(),
+        Arc::new(Guarded::null()),
+    );
+    *case.made.host.on_install_check.lock().unwrap() = Some(Box::new(move || {
+        control.set_enabled(false).map(|_| ()).unwrap()
+    }));
+    assert_eq!(case.decision(), "not started: recovery is paused");
+    assert_eq!(case.launched(), 0);
 }

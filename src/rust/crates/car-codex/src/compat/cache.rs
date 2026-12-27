@@ -19,6 +19,7 @@ use super::standing::{RESULTS, Source, UNAVAILABLE, accepted_word, document_stan
 pub struct Cache {
     /// Set only when its data may apply (a restricting standing).
     pub document: Option<Document>,
+    pub unreadable: bool,
     pub state: &'static str,
     pub sequence: Option<i64>,
     pub fetched_at: Option<f64>,
@@ -58,6 +59,7 @@ impl Cache {
 pub fn cache_empty(state: &'static str) -> Cache {
     Cache {
         document: None,
+        unreadable: false,
         state,
         sequence: None,
         fetched_at: None,
@@ -77,8 +79,14 @@ fn get<'a>(value: &'a Value, key: &str) -> &'a Value {
 
 /// `read_cache(path, bundled=, product=, now=)`: validated whole, then judged against the baseline and the clock.
 pub fn read_cache(path: &str, bundled: Option<&Document>, product: &str, now: f64) -> Cache {
-    if !Path::new(path).exists() {
-        return cache_empty("absent");
+    let unavailable = || Cache {
+        unreadable: true,
+        ..cache_empty("rejected")
+    };
+    match Path::new(path).try_exists() {
+        Ok(false) => return cache_empty("absent"),
+        Err(_) => return unavailable(),
+        Ok(true) => {}
     }
     let read = (|| {
         let envelope = decode(&read_capped(path, MAX_CACHE_BYTES)?, MAX_CACHE_BYTES)?;
@@ -95,12 +103,16 @@ pub fn read_cache(path: &str, bundled: Option<&Document>, product: &str, now: f6
         let document = validate_document(get(&envelope, "document"))?;
         Ok::<_, car_machine::compat::model::DocumentError>(Some((envelope.clone(), document)))
     })();
+    if matches!(&read,Err(e) if e.code=="unreadable") {
+        return unavailable();
+    }
     let Ok(Some((envelope, document))) = read else {
         return cache_empty("rejected");
     };
     let fetched = pyval::Num::of(get(&envelope, "fetched_at")).map(pyval::Num::as_f64);
     let cache = Cache {
         document: None,
+        unreadable: false,
         state: "absent",
         sequence: Some(document.sequence),
         fetched_at: fetched,
@@ -116,7 +128,11 @@ pub fn judge_cache(cache: &Cache, bundled: Option<&Document>, product: &str, now
     let Some(validated) = &cache.validated else {
         return cache.clone();
     };
-    let standing = document_standing(validated, product, bundled, now, false);
+    // The one-day clock allowance admits an import, never a grant of trust.
+    let standing = match document_standing(validated, product, bundled, now, false) {
+        "ok" if validated.published_at > now => "from_the_future",
+        state => state,
+    };
     Cache {
         state: standing,
         document: words::RESTRICTING_STATES
@@ -159,6 +175,9 @@ pub fn engine_word(
     now: f64,
 ) -> &'static str {
     let (bundled, cache) = data_in_force(bundled_path, cache_path, product, now);
+    if cache.unreadable {
+        return "unknown";
+    }
     accepted_word(version, &sources_of(bundled.as_ref(), &cache))
 }
 
@@ -223,12 +242,19 @@ pub fn import_document(
         "rejected" => return refused("invalid_field", sequence),
         _ => {}
     }
-    let current = read_cache(cache_path, bundled.as_ref(), product, now);
-    if let Some(held) = current.sequence
-        && current.state != "rejected"
-        && document.sequence < held
-    {
-        return refused("rollback", sequence);
+    let refusal = || {
+        let current = read_cache(cache_path, bundled.as_ref(), product, now);
+        if current.unreadable {
+            return Some("unreadable");
+        }
+        (current.state != "rejected"
+            && current
+                .sequence
+                .is_some_and(|held| document.sequence < held))
+        .then_some("rollback")
+    };
+    if let Some(reason) = refusal() {
+        return refused(reason, sequence);
     }
     let mut envelope = Map::new();
     envelope.insert(Str::from("format"), Value::from(words::CACHE_FORMAT));
@@ -244,14 +270,31 @@ pub fn import_document(
     if encoded.len() > MAX_CACHE_BYTES {
         return refused("too_large", sequence);
     }
-    if !ensure() || write_json_atomic(cache_path, &envelope, "compat-cache.").is_err() {
+    if !ensure() {
+        return refused("write_failed", sequence);
+    }
+    // Hold the config folder's existing settings lock across the last comparison and replace.
+    // Preparation can take long enough for a second importer to have put a newer document there.
+    let settings = Path::new(cache_path).with_file_name("settings.json");
+    let Ok(_held) = car_policy::settings::hold(&settings) else {
+        return refused("write_failed", sequence);
+    };
+    if let Some(reason) = refusal() {
+        return refused(reason, sequence);
+    }
+    if write_json_atomic(cache_path, &envelope, "compat-cache.").is_err() {
         return refused("write_failed", sequence);
     }
     let mut out = Map::new();
     out.insert(Str::from("imported"), Value::Bool(true));
     out.insert(Str::from("reason"), Value::Null);
     out.insert(Str::from("sequence"), Value::from(document.sequence));
-    out.insert(Str::from("cache"), Value::from(standing));
+    let state = if standing == "ok" && document.published_at > now {
+        "from_the_future"
+    } else {
+        standing
+    };
+    out.insert(Str::from("cache"), Value::from(state));
     Value::Object(out)
 }
 
@@ -262,4 +305,113 @@ pub fn coerce(result: &Value) -> &'static str {
         .copied()
         .find(|word| pyval::is(result, word))
         .unwrap_or(UNAVAILABLE)
+}
+
+#[cfg(test)]
+mod standards {
+    use super::*;
+    use std::fs;
+
+    const PUBLISHED: f64 = 1_735_689_600.;
+    const PRODUCT: &str = "0.6.26";
+
+    fn scratch(label: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("car-registry-{}-{label}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for seq in [1, 2, 3] {
+            let doc = r#"{"format":"codex-auto-resume-compat/1","sequence":SEQ,"min_product":"0.6.5",
+                "published_at":"2025-01-01T00:00:00Z","expires_at":"2025-01-03T00:00:00Z"}"#;
+            fs::write(
+                dir.join(format!("{seq}.json")),
+                doc.replace("SEQ", &seq.to_string()),
+            )
+            .unwrap();
+        }
+        dir
+    }
+
+    fn import(dir: &Path, seq: i64, ensure: &dyn Fn() -> bool) -> Value {
+        import_document(
+            dir.join("1.json").to_str().unwrap(),
+            dir.join("cache.json").to_str().unwrap(),
+            ensure,
+            dir.join(format!("{seq}.json")).to_str(),
+            &Value::from("file"),
+            PRODUCT,
+            PUBLISHED - 3600.,
+        )
+    }
+
+    #[test]
+    fn a_locked_cache_neither_grants_access_nor_allows_an_import() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = scratch("locked");
+        let file = dir.join("cache.json");
+        assert_eq!(
+            get(&import(&dir, 3, &|| true), "imported"),
+            &Value::Bool(true)
+        );
+        let lock = fs::File::options()
+            .read(true)
+            .share_mode(0)
+            .open(&file)
+            .unwrap();
+        let word = engine_word(
+            dir.join("1.json").to_str().unwrap(),
+            file.to_str().unwrap(),
+            &Value::from("0.1.0"),
+            PRODUCT,
+            PUBLISHED,
+        );
+        let called = std::cell::Cell::new(false);
+        let answer = import(&dir, 2, &|| {
+            called.set(true);
+            true
+        });
+        drop(lock);
+        let seq = read_cache(file.to_str().unwrap(), None, PRODUCT, PUBLISHED).sequence;
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(word, "unknown");
+        assert!(!called.get());
+        assert_eq!(get(&answer, "reason"), &Value::from("unreadable"));
+        assert_eq!(seq, Some(3));
+    }
+
+    #[test]
+    fn importing_tomorrows_document_does_not_grant_trust_today() {
+        let dir = scratch("future");
+        let answer = import(&dir, 2, &|| true);
+        let cache = read_cache(
+            dir.join("cache.json").to_str().unwrap(),
+            None,
+            PRODUCT,
+            PUBLISHED - 3600.,
+        );
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(get(&answer, "imported"), &Value::Bool(true), "{answer:?}");
+        assert_eq!(get(&answer, "cache"), &Value::from(cache.state));
+        assert_eq!(cache.state, "from_the_future");
+        assert!(cache.document.is_some());
+        assert!(!sources_of(None, &cache)[1].2);
+        assert_eq!(judge_cache(&cache, None, PRODUCT, PUBLISHED).state, "ok");
+    }
+
+    #[test]
+    fn a_newer_import_during_preparation_cannot_be_rolled_back() {
+        let dir = scratch("race");
+        let older = import(&dir, 2, &|| {
+            let newer = import(&dir, 3, &|| true);
+            assert_eq!(get(&newer, "imported"), &Value::Bool(true), "{newer:?}");
+            true
+        });
+        let cache = read_cache(
+            dir.join("cache.json").to_str().unwrap(),
+            None,
+            PRODUCT,
+            PUBLISHED,
+        );
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(cache.sequence, Some(3));
+        assert_eq!(get(&older, "reason"), &Value::from("rollback"));
+    }
 }

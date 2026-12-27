@@ -47,11 +47,10 @@ impl App {
                         field(car_policy::classify::vocab_gen::needsyou::SOUND_FIELD),
                         Value::Bool(true)
                     );
-                let environ = |name: &str| std::env::var(name).ok();
-                let locale = car_words::interface::language(
-                    &environ,
-                    &car_platform::languages::preferred_ui_languages,
-                );
+                let locale = match &values {
+                    Value::Object(settings) => crate::surface::language(settings),
+                    _ => crate::surface::language(&Map::new()),
+                };
                 let clock = crate::notices::local_clock();
                 let speech = car_surface::speech::Speech::new(locale, clock.as_ref());
                 let stay = Value::Array(

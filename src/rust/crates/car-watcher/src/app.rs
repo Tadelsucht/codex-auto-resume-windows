@@ -637,6 +637,12 @@ impl World for App {
         if !reread && held == self.managed {
             if let Some(store) = engine.and_then(|reload| reload.store) {
                 self.managed_pause(store);
+                if store.settings_facts().is_ok_and(|s| {
+                    s.observe_only
+                        != matches!(self.settings.get("observe_only"), Some(Value::Bool(true)))
+                }) {
+                    self.observe_only(store);
+                }
             }
             return;
         }
@@ -688,7 +694,7 @@ impl World for App {
         let settings = Value::Object(self.settings.clone());
         self.events.queue_settings(&settings);
         if self.settings.get("interface_language") != previous.as_ref() && self.tray {
-            self.pending_words = Some(crate::surface::catalog());
+            self.pending_words = Some(crate::surface::catalog_for(&self.settings));
             crate::surface::refresh_words(&self.popup, &mut self.pending_words, &self.events);
         }
         self.info("settings reloaded");
@@ -791,7 +797,7 @@ impl World for App {
                 .into_owned()
         };
         let edition = car_policy::plug::edition::shown(&self.plug);
-        let catalog = crate::surface::catalog();
+        let catalog = crate::surface::catalog_for(&self.settings);
         crate::surface::held(&self.popup).adopt(&catalog);
         self.tray = self.events.start_surfaces(
             &icon,
@@ -876,42 +882,9 @@ impl App {
         };
         self.notices.edition_notices(added, &mut notice)
     }
-
-    /// `_observe_only(engine)`: Observe only written into the state as the settings file says it; a write that
-    /// fails is recorded and changes nothing that is sent.
-    fn observe_only(&self, store: &Store) {
-        let result = crate::fail::guarded(|| {
-            let (file, known) = (self.paths.path(Which::SettingsFile), &self.settings);
-            car_policy::settings::observed(&*self.os, file, &self.managed, known, |on| {
-                store.set_observe_only(on)
-            })?;
-            Ok(())
-        });
-        if let Err(failed) = result {
-            self.record_failure("observe-only switch", &failed);
-        }
-    }
-
-    /// `_managed_pause(engine)`: an administrator's DisableAutoResume written into the state as a Pause.
-    fn managed_pause(&mut self, store: &Store) {
-        if !self.managed.disable_auto_resume {
-            return;
-        }
-        let result = crate::fail::guarded(|| {
-            if store.settings_facts()?.enabled {
-                store.set_enabled(false, crate::clock::wall())?;
-                self.info(
-                    "auto-resume paused: an administrator's policy key says so (DisableAutoResume)",
-                );
-            }
-            Ok(())
-        });
-        if let Err(failed) = result {
-            self.record_failure("administrator's pause", &failed);
-        }
-    }
 }
 
 mod announce;
+mod switches;
 mod traystore;
 use traystore::StoreTray;

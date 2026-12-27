@@ -47,7 +47,7 @@ mod reading;
 mod typed;
 use FieldDefault as D;
 pub use fields::*;
-pub use reading::{Stamp, read, read_stamped, stamp};
+pub use reading::{Stamp, read, read_for_power, read_stamped, stamp};
 pub use typed::Settings;
 
 pub const CONFIG_VERSION: i64 = 2;

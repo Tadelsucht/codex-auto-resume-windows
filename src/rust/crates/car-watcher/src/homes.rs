@@ -108,8 +108,10 @@ pub struct Homes {
     pub runs: Vec<HomeRun>,
     /// key -> HomeState of a configured home not watched now.
     pub states: Vec<(String, &'static str)>,
+    activity_failed: bool,
     tried: Vec<(String, f64)>,
     swept: bool,
+    retirement_check: Option<f64>,
     // Remember configured homes even where the Codex database could not be opened.
     previous: Vec<(String, Str)>,
     /// Homes out of Settings whose waiting recoveries are still to be cancelled: a busy store leaves one for the next look.
@@ -325,22 +327,7 @@ impl Homes {
             let present = find(&wanted, &key).is_some();
             let run = &mut self.runs[index];
             if run.retiring {
-                let watched: Vec<String> = WATCHED
-                    .iter()
-                    .chain(OBSERVING)
-                    .map(|each| (*each).to_owned())
-                    .collect();
-                let mut in_flight = false;
-                for row in store.records_in(&watched, Some(&key))? {
-                    let state = row.get("state").cloned().unwrap_or(Value::Null);
-                    let queue = row.get("queue_id").cloned().unwrap_or(Value::Null);
-                    if OBSERVING.iter().any(|s| car_machine::pyval::is(&state, s))
-                        || car_store::machine::may_be_queued(&state, &queue)?
-                    {
-                        in_flight = true;
-                        break;
-                    }
-                }
+                let in_flight = retiring::in_flight(store, &key, app.now())?;
                 if !in_flight {
                     if present {
                         run.retiring = false;
@@ -398,6 +385,8 @@ impl Homes {
             let state = self.start(app, store, key, path, alias, exe.as_deref())?;
             put(&mut self.states, key, state);
         }
+        self.tried.retain(|(key, _)| find(&wanted, key).is_some());
+        self.resume_retiring(app, store, exe.as_deref(), now)?;
         self.states.retain(|(key, _)| find(&wanted, key).is_some());
         Ok(())
     }
@@ -456,6 +445,9 @@ impl Homes {
             }
         };
         engine.set_retiring(false);
+        if find(&self.previous, key).is_some() && store.remember_folder(key, path).is_err() {
+            app.info("could not remember a watched folder for reconciliation after restart");
+        }
         self.runs.push(HomeRun {
             key: key.to_owned(),
             path: path.to_owned(),
@@ -480,6 +472,7 @@ impl Homes {
         store: &Rc<Store>,
         first: &mut dyn FnMut(&dyn HomesApp, &mut Homes) -> Res<()>,
     ) -> Res<()> {
+        self.activity_failed = false;
         let result = guarded(|| {
             self.sync(world, store)?;
             self.tick(world, first)?;
@@ -488,6 +481,7 @@ impl Homes {
         match result {
             Err(failed) if failed.is_newer() => Err(failed),
             Err(failed) => {
+                self.activity_failed = true;
                 world.record_failure("other Codex homes", &failed);
                 Ok(())
             }
@@ -505,6 +499,7 @@ impl Homes {
         for index in 0..self.runs.len() {
             first(&*app, self)?;
             if let Err(failed) = guarded(|| self.runs[index].engine.tick()) {
+                self.activity_failed = true;
                 app.record_failure("tick of another Codex home", &failed);
             }
         }
@@ -598,3 +593,95 @@ impl Homes {
         self.runs.clear();
     }
 }
+
+/// The default home and the other homes share one PC.
+pub(crate) struct PowerActivity<'a> {
+    pub default: &'a mut dyn crate::afterwork::Activity,
+    pub homes: &'a mut Homes,
+}
+
+impl Homes {
+    pub(crate) fn power_activity<'a>(
+        &'a mut self,
+        engine: Option<&'a mut Box<dyn TickEngine>>,
+    ) -> Option<PowerActivity<'a>> {
+        engine.map(|engine| PowerActivity {
+            default: &mut **engine,
+            homes: self,
+        })
+    }
+}
+
+impl crate::afterwork::Activity for PowerActivity<'_> {
+    fn activity(&mut self, threads: &[String]) -> Res<Value> {
+        use car_policy::settings::poweraction::judge_activity;
+        let homes = &mut self.homes;
+        if homes.activity_failed
+            || !homes.lost.is_empty()
+            || homes
+                .states
+                .iter()
+                .any(|(_, state)| !matches!(*state, "watched" | "duplicate"))
+            || homes.previous.iter().any(|(key, _)| {
+                !homes.runs.iter().any(|run| run.key == *key)
+                    && find(&homes.states, key) != Some(&"duplicate")
+            })
+        {
+            return Ok(Value::Null);
+        }
+        let default = self.default.activity(threads)?;
+        if judge_activity(&default).is_none() {
+            for run in &mut homes.runs {
+                if !run.lock.borrow().held() {
+                    return Ok(Value::Null);
+                }
+                let found = run.engine.activity(threads)?;
+                if judge_activity(&found).is_some() {
+                    return Ok(found);
+                }
+            }
+        }
+        Ok(default)
+    }
+
+    fn follow_option(&self) -> Option<Value> {
+        self.default.follow_option()
+    }
+}
+
+#[cfg(test)]
+mod power_tests {
+    use super::*;
+    use crate::afterwork::Activity;
+
+    struct Idle;
+    impl Activity for Idle {
+        fn activity(&mut self, _: &[String]) -> Res<Value> {
+            Ok(Value::Object(Map::from([
+                ("history".into(), true.into()),
+                ("running".into(), 0.into()),
+                ("queued".into(), 0.into()),
+            ])))
+        }
+        fn follow_option(&self) -> Option<Value> {
+            None
+        }
+    }
+
+    #[test]
+    fn an_unreadable_extra_home_cannot_be_counted_as_idle() {
+        let mut homes = Homes::new();
+        homes.states.push(("other".into(), "unavailable"));
+        let mut every = PowerActivity {
+            default: &mut Idle,
+            homes: &mut homes,
+        };
+        let found = every.activity(&[]).unwrap();
+        assert_eq!(
+            car_policy::settings::poweraction::judge_activity(&found),
+            Some("codex_unknown")
+        );
+    }
+}
+
+mod retiring;

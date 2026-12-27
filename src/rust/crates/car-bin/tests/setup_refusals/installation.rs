@@ -154,3 +154,31 @@ fn repair_of_an_interrupted_first_setup_commits_before_starting_too() {
     let record = fs::read_to_string(home.join(RECORD)).unwrap();
     assert!(record.starts_with("standard running off "), "{record}");
 }
+
+#[test]
+fn retry_distinguishes_a_fresh_database_from_a_stopped_repair() {
+    let _one = held();
+    let place = guards("retry-install");
+    for fresh in [true, false] {
+        let _ = car_platform::startup::uninstall(&registry());
+        let home = laid_out(&place, "retry");
+        fs::write(home.join(".owned-by-codex-auto-resume"), "ours").unwrap();
+        let host = Knobs::new();
+        let here = on(&host, &home, car_watcher::api::null);
+        let state = |cmd| asked(&here, &["--home", &home.to_string_lossy(), cmd]);
+        assert_eq!(state("disable").0, 0);
+        if fresh {
+            pending(&home, "first stopped-new off ");
+            let answer = asked(&here, &["setup", "--no-startup"]);
+            assert!(matches!(answer.0, 0 | 2), "{answer:?}");
+            assert!(state("install").1.contains("auto-resume is enabled"));
+        } else {
+            pending(&home, "first stopped-keep off ");
+            let answer = asked(&here, &["setup", "--keep-state", "--watcher-was-stopped"]);
+            assert_eq!(answer.0, 0, "{answer:?}");
+            assert!(host.launched.lock().unwrap().is_empty());
+            let record = fs::read_to_string(home.join(RECORD)).unwrap();
+            assert!(record.starts_with("standard stopped off "), "{record}");
+        }
+    }
+}

@@ -112,3 +112,21 @@ fn a_message_inside_somebody_elses_turn_is_handed_over_and_inside_the_failed_one
         }
     }
 }
+
+#[test]
+fn an_unsettled_withdrawal_keeps_its_stop_if_the_item_returns() {
+    for reason in ["paused_unknown", "observe_only_unknown", "projection_stale"] {
+        let mut core = Core::new(stub(false).0);
+        core.queued(&[
+            ("state", "submission_unknown".into()),
+            ("queue_id", Value::Null),
+            ("withdraw_reason", reason.into()),
+            ("withdrawn_at", Value::Float(T0)),
+            ("last_error", "withdraw_unconfirmed".into()),
+            ("next_retry_at", Value::Float(T0 + 900.)),
+        ]);
+        core.at(42.);
+        assert_eq!(core.world.deleted.get(), 1, "{reason}");
+        assert_eq!(core.state(), "withdrawn_unconfirmed");
+    }
+}
