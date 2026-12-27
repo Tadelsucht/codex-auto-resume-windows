@@ -229,6 +229,8 @@ fn the_core_claims_the_home_and_the_answer_is_four_lines() {
 #[test]
 fn the_installer_is_handed_the_cores_answer_and_no_other() {
     let scratch = Scratch::new("handed", Some(0));
+    std::fs::create_dir_all(scratch.home().join("app")).unwrap();
+    std::fs::write(scratch.home().join(MARKER), "ours").unwrap();
     let stale = [
         (CLAIMED_HOME, r"C:\elsewhere"),
         (CLAIMED_CORE, r"C:\other.exe"),
@@ -242,6 +244,15 @@ fn the_installer_is_handed_the_cores_answer_and_no_other() {
     let written = std::fs::read_to_string(scratch.home().join(TOKEN_FILE))
         .expect("the token beside the marker");
     assert_eq!(handed[2], written, "{handed:?}");
+
+    let scratch = Scratch::new("gone", Some(0));
+    let done = scratch.run(&["-Handover", "update", "-Silent"], &stale);
+    assert_eq!(done.status.code(), Some(0), "{}", scratch.log());
+    assert_eq!(
+        scratch.handed(),
+        Some(vec!["-".into(), "-".into(), "-".into()])
+    );
+    assert!(!scratch.home().exists());
 
     let scratch = Scratch::new("stale", None);
     let done = scratch.run(&["-Handover", "update", "-Silent"], &stale);

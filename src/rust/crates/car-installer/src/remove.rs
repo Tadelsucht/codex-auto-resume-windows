@@ -88,7 +88,11 @@ fn copy(
     folder.leave();
     Ok(())
 }
-fn powershell(temp: &Path, run: pwsh::Run<'_>, vars: [(&str, OsString); 2]) -> io::Result<Spawn> {
+fn powershell<const N: usize>(
+    temp: &Path,
+    run: pwsh::Run<'_>,
+    vars: [(&str, OsString); N],
+) -> io::Result<Spawn> {
     let exe =
         car_platform::setup::system_directory()?.join(r"WindowsPowerShell\v1.0\powershell.exe");
     let cmd = pwsh::argv(
@@ -131,7 +135,14 @@ fn plan(home: &Path, script: &Path, flow: &Flow) -> io::Result<Spawn> {
     powershell(
         &std::env::temp_dir(),
         pwsh::Run::File(script, &words),
-        [(HOME, home.into()), (crate::progress::VARIABLE, "1".into())],
+        [
+            (HOME, home.into()),
+            (crate::progress::VARIABLE, "1".into()),
+            (
+                crate::install::CONFIRM,
+                flow.confirmation().unwrap_or_default().into(),
+            ),
+        ],
     )
 }
 fn uninstall(home: &Path, script: &Path, flow: &Flow, updates: &live::Updates) -> i32 {

@@ -138,14 +138,14 @@ fn repair_retires_a_failed_removal_and_refuses_a_held_note() {
 }
 
 #[test]
-fn repair_of_an_interrupted_first_setup_commits_before_starting_too() {
+fn archive_finishing_a_kept_install_commits_before_starting_too() {
     let _one = held();
     let place = guards("repair-first");
     let _ = car_platform::startup::uninstall(&registry());
     let home = laid_out(&place, "first");
     fs::write(home.join(".owned-by-codex-auto-resume"), "ours").unwrap();
     let host = Knobs::new();
-    let here = on(&host, &home, car_watcher::api::null);
+    let here = archive(&host, &home);
     assert_eq!(asked(&here, &["disable"]).0, 0);
     pending(&home, "first stopped-new on ");
     let answer = asked(&here, &["setup", "--keep-state"]);
@@ -164,7 +164,7 @@ fn retry_distinguishes_a_fresh_database_from_a_stopped_repair() {
         let home = laid_out(&place, "retry");
         fs::write(home.join(".owned-by-codex-auto-resume"), "ours").unwrap();
         let host = Knobs::new();
-        let here = on(&host, &home, car_watcher::api::null);
+        let here = archive(&host, &home);
         let state = |cmd| asked(&here, &["--home", &home.to_string_lossy(), cmd]);
         assert_eq!(state("disable").0, 0);
         if fresh {
@@ -182,3 +182,20 @@ fn retry_distinguishes_a_fresh_database_from_a_stopped_repair() {
         }
     }
 }
+
+// The installer promises a final watcher check. A standalone repair cannot make that promise.
+fn archive(host: &Arc<Knobs>, home: &Path) -> Machine {
+    machine(
+        Arc::clone(host),
+        Recording::new(),
+        car_watcher::api::null,
+        &[
+            (car_bin::setup::ENV_RUNTIME_HOME, home.to_str().unwrap()),
+            (car_bin::setup::ENV_ENGLISH, "1"),
+            (car_bin::setup::ENV_WILL_LOOK_AGAIN, "1"),
+        ],
+    )
+}
+
+#[path = "first.rs"]
+mod first;

@@ -124,9 +124,12 @@ impl Outside for WorldOutside {
         self.acts.call("shortcut_install", vec![opens_value(opens)]);
         self.shortcut("shortcut_install")
     }
-    fn shortcut_uninstall(&self) -> bool {
+    fn shortcut_uninstall(&self) -> std::io::Result<bool> {
         self.acts.call("shortcut_uninstall", vec![]);
-        !matches!(self.get("shortcut_uninstall"), Value::Bool(false))
+        Ok(!matches!(
+            self.get("shortcut_uninstall"),
+            Value::Bool(false)
+        ))
     }
     fn desktop_install(&self, home: &str, opens: &Opens) -> Result<bool, ShortcutFailure> {
         self.acts.call(

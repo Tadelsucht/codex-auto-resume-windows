@@ -2461,14 +2461,16 @@ function Convert-StateForOlder {
 }
 
 function Stop-WatcherBeforeConversion {
-    # Wait for the final state write before Save-PickRecord. Fall back to the stop reply on older engines.
-    # True means stopped, false a timeout, null an unknown result.
-    param([string]$Home_, [int]$WaitSeconds = 60)
+    # True means stopped, false a timeout, null an unknown result. Older engines may answer only stop.
+    param([string]$Home_, [int]$WaitSeconds = 60, [ref]$WasStopped)
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $asked = $false
     while ($true) {
         $stopped = Test-CurrentWatcherStopped -Home_ $Home_
-        if ($stopped -eq $true) { return $true }
+        if ($stopped -eq $true) {
+            if ($WasStopped -and -not $asked) { $WasStopped.Value = $true }
+            return $true
+        }
         if (-not $asked -or $null -eq $stopped) {
             $first = -not $asked
             $asked = $true
@@ -2479,6 +2481,7 @@ function Stop-WatcherBeforeConversion {
                 if (Test-Path -LiteralPath $core -PathType Leaf) { $said = @(& $core 'stop' 2>$null) }
                 else { $said = @((Invoke-InstalledSetup -Home_ $Home_ -Arguments @('stop')).Printed) }
             } catch { }
+            if ($WasStopped -and $first -and $said -contains 'no running watcher found') { $WasStopped.Value = $true }
             if ($null -eq $stopped) {
                 if ($said -contains 'no running watcher found' -or $said -contains 'stop requested; watcher exited') { return $true }
                 if ($said -notcontains 'stop requested; watcher still finishing') { return $null }
@@ -2493,14 +2496,7 @@ function Stop-WatcherBeforeConversion {
 }
 
 function Remove-EntryBeforeOlder {
-    <#
-        Before the installer of a version that does not know the entry in Add or remove programs runs over one
-        that does: the installed version's own `remove-entry`, which takes the entry and the uninstaller kept
-        for it away. 'removed' (or nothing there to remove), 'kept' when the target keeps the entry itself,
-        'none' when the installed version has no such command, 'failed' when it could not. A pre-release of the
-        entry's own release may or may not have the command yet, so it is tried, and an engine that does not
-        know it (argparse's 2) answers 'none'.
-    #>
+    # Versions before Apps registration do not know remove-entry (exit 2).
     param([string]$Home_, [string]$Installed, [string]$Target)
     try {
         $has = @(Get-VersionParts $Installed)
@@ -2689,19 +2685,8 @@ function Find-NewStateBackup {
 }
 
 function Restore-AfterFailedPick {
-    <#
-        After Install another version...'s installer failed (-Pick, a non-zero exit) while the version that was
-        installed still is - it stopped before it moved anything, or put its copy back - what this run changed
-        before it is put back as it was (v0.6.18 installer audit, R4): the state the conversion rewrote, from the copy
-        the conversion took of it moments before (the newest state.v<N>-backup-*.sqlite written since -Since, and only
-        while the watcher is not running); the uninstaller kept for the entry in Add or remove programs, from the copy
-        saved before remove-entry took it (-KeptCopy); and then the installed version's own `setup --keep-state`,
-        which writes the entry again and starts the watcher (only where it would run at sign-in when none ran before:
-        -WasStopped). Where the installer replaced the program files before it failed, the version it installed
-        owns the converted state, and nothing is put back. Returns 'restored', or 'replaced' for that case.
-        -Backup: the copy this run's conversion took (Find-NewStateBackup), the only one taken when it is given ('' when
-        none was found); the pick route always gives it, so a clock set back never puts an earlier pick's copy back.
-    #>
+    # Only for the same installed version. Restore this conversion's backup, the kept script and its
+    # Apps registration. An explicit empty backup means no copy was found. Older callers supply a time.
     param([string]$Home_, [string]$Installed, [string]$Converted, [datetime]$Since, [string]$KeptCopy,
           [switch]$NoStartup, [switch]$WasStopped, [string]$Backup)
     $now = Get-InstalledVersion -Home_ $Home_
@@ -3628,10 +3613,10 @@ try {
             $pickStopped = $true
             $pickRecorded = $true
             if ($pickWatcherStopped -ne $true) {
-                $pickStopped = Stop-WatcherBeforeConversion -Home_ $installHome
+                $pickStopped = Stop-WatcherBeforeConversion -Home_ $installHome -WasStopped ([ref]$pickWatcherStopped)
                 if ($pickStopped -eq $true) {
                     try {
-                        Save-PickRecord -Home_ $installHome -Installed ([string]$installed) -WasStopped $false `
+                        Save-PickRecord -Home_ $installHome -Installed ([string]$installed) -WasStopped ($pickWatcherStopped -eq $true) `
                                         -Before $pickBackupsBefore -KeptCopy $pickKeptCopy
                     } catch { $pickRecorded = $false }
                 }
@@ -3649,7 +3634,7 @@ try {
             }
             if ($converted -cnotlike 'converted *' -and $converted -cne 'nothing') {
                 Fail 'The state could not be converted for that version, so it is as it was.'
-                Start-CurrentWatcher -Home_ $installHome -NoStartup:$NoStartup -WasStopped:($pickWatcherStopped -eq $true)
+                if ($pickWatcherStopped -ne $true) { Start-CurrentWatcher -Home_ $installHome -NoStartup:$NoStartup }
                 Write-Host 'pick: refused state'
                 if ($pickWatcherStopped -eq $true) { Step 'Nothing was installed, and the state was not converted.' }
                 else { Step 'Nothing was installed, and the watcher was started again.' }
@@ -3716,8 +3701,14 @@ try {
 
     if ($Pick) {
         $entry = Remove-EntryBeforeOlder -Home_ $installHome -Installed ([string]$installed) -Target $target
+        if ($entry -ceq 'failed' -or ($entry -ceq 'removed' -and (Test-Path -LiteralPath $pickKept))) {
+            Fail 'The entry in Add or remove programs could not be removed first; it may name a version that is no longer installed.'
+            $restored = Restore-AfterFailedPick -Home_ $installHome -Installed ([string]$installed) -Converted $converted `
+                -Since $pickSince -KeptCopy $pickKeptCopy -NoStartup:$NoStartup -WasStopped:($pickWatcherStopped -eq $true) -Backup $pickBackup
+            if ($restored -ceq 'restored') { Remove-PickRecord -Home_ $installHome }
+            exit 1
+        }
         if ($entry -ceq 'removed') { Step 'The entry in Add or remove programs and its uninstaller were removed; that version has neither.' }
-        elseif ($entry -ceq 'failed') { Fail 'The entry in Add or remove programs could not be removed first; it may name a version that is no longer installed.' }
     }
 
     Step 'Installing'

@@ -819,6 +819,7 @@ fn cmd_run(machine: &Machine, global: &Global, args: &Namespace) -> Done {
 
 fn cmd_stop(machine: &Machine, global: &Global, io: &mut Io) -> Done {
     let app = app_of(machine, global)?;
+    car_control::lifecycle::cancel_owed_start(&app.paths);
     // Asked again while the mutex is held and no signal has landed (car-control `StopAsking`, seat stopfix).
     let (signalled, running) =
         car_control::lifecycle::stop_and_wait(app.host(), app.state_dir(), 40, 0.25);
@@ -1751,17 +1752,14 @@ fn cmd_uninstall(
             Ok(false) => {}
             Err(raised) => io.say(&format!("warning: {}", raised.message)),
         }
-        if machine.outside.shortcut_uninstall() {
-            removed.push("start menu entry".to_owned());
-        }
     }
-    match machine.outside.desktop_uninstall(&paths.home) {
-        Ok(true) => removed.push("desktop shortcut".to_owned()),
-        Ok(false) => {}
-        Err(ShortcutFailure::Taken(text) | ShortcutFailure::Failed(text)) => {
-            io.say(&format!("warning: {text}"))
-        }
-    }
+    crate::left::remove_links(
+        machine.outside.as_ref(),
+        &paths.home,
+        owner != Some(false),
+        io,
+        &mut removed,
+    )?;
     match host.protocol_value() {
         Ok(Some(registered)) if !registered.is_empty() => {
             if car_platform::startup::belongs_to(&registered, &paths.home) {

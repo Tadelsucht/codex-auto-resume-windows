@@ -225,6 +225,53 @@ impl<'a> StopAsking<'a> {
     }
 }
 
+/// A completed installation whose watcher could not be confirmed leaves a retry
+/// record without the app tag. An explicit stop supersedes that request, even
+/// when the watcher has already exited. Shutdown of the host alone does not.
+pub fn cancel_owed_start(paths: &car_config::Paths) {
+    use car_config::paths::is_link;
+    use std::{fs, io::Read};
+    const NAME: &str = ".codex-auto-resume-installing";
+    let root = Path::new(&paths.home);
+    let record = root.join(NAME);
+    let app = root.join("app");
+    if !paths.owns(&paths.home)
+        || is_link(&app.to_string_lossy())
+        || is_link(&record.to_string_lossy())
+        || !paths.confined(&record.to_string_lossy())
+        || !fs::symlink_metadata(&record).is_ok_and(|m| m.is_file() && m.len() <= 512)
+    {
+        return;
+    }
+    let Some(id) = car_platform::files::file_identity(&record) else {
+        return;
+    };
+    let mut line = String::new();
+    if fs::File::open(&record)
+        .and_then(|f| f.take(513).read_to_string(&mut line))
+        .is_err()
+        || line.len() > 512
+    {
+        return;
+    }
+    let mut words = line.split(' ');
+    if matches!(words.next(), Some("standard" | "advanced"))
+        && words.next() == Some("running")
+        && matches!(words.next(), Some("on" | "off"))
+        && words.next().is_some_and(|v| {
+            !v.is_empty()
+                && v.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".+-".contains(&b))
+        })
+        && words.next().is_none()
+        && fs::symlink_metadata(app.join(NAME))
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        && car_platform::files::file_identity(&record) == Some(id)
+    {
+        let _ = fs::remove_file(record);
+    }
+}
+
 /// The CLI's `stop` and `uninstall`: the stop asked ([`StopAsking`]), then, where a signal landed, v0.6.26's wait - a
 /// look, and a wait of `interval` after each that found the mutex held, `tries` waits in all, the asking's included -
 /// and a last look. Returns whether a signal landed and the last look, if any was made.
@@ -406,6 +453,7 @@ impl Control {
 
     /// `stop_watcher()`: ask a running watcher to stop, and report only what the probe can prove.
     pub fn stop_watcher(&self) -> Res<Value> {
+        cancel_owed_start(&self.paths);
         if self.watcher_running() == Some(false) {
             return Ok(Value::Object(object(vec![
                 ("stopped", Value::Bool(false)),

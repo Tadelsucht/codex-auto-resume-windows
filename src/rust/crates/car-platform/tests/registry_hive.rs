@@ -171,3 +171,59 @@ fn the_real_writer_on_a_private_hive_does_what_the_stand_in_does() {
     drop(hive);
     let _ = std::fs::remove_dir_all(&scratch);
 }
+
+#[test]
+fn a_cut_before_the_first_value_can_only_be_finished_by_the_creator() {
+    use car_platform::registry::{Open, Root};
+    let base = std::env::temp_dir().join(format!("car-empty-entry-{}", std::process::id()));
+    let home = base.join("home");
+    let other = base.join("other");
+    for path in [&home, &other] {
+        std::fs::create_dir_all(path.join("uninstall")).unwrap();
+        std::fs::write(addremove::kept_script(path), "# kept").unwrap();
+    }
+    let hive = PrivateHive::load(&base.join("private.hiv")).unwrap();
+    let reg = hive.registry();
+    let path = addremove::key_path("standard");
+    let register = |home: &std::path::Path| {
+        addremove::register(&reg, home, "standard", &EDITIONS, "1", None).unwrap()
+    };
+    let root = Root::CurrentUser;
+    drop(Open::create(&reg, root, &path, 2).unwrap());
+    assert!(register(&home).is_empty());
+    reg.delete_key(root, &path).unwrap();
+    assert!(!register(&home).is_empty());
+    let full = addremove::read(&reg, "standard").unwrap().unwrap();
+    // A legacy first write is enough for repair, never for deletion on its own.
+    reg.delete_key(root, &path).unwrap();
+    let first = full
+        .iter()
+        .find(|(name, _)| name == "UninstallString")
+        .unwrap();
+    startup::write_key(&reg, &path, std::slice::from_ref(first)).unwrap();
+    assert!(!addremove::remove_edition(&reg, "standard", &home).unwrap());
+    assert!(!register(&home).is_empty());
+    reg.delete_key(root, &path).unwrap();
+    assert!(!register(&home).is_empty());
+    let key = Open::read(&reg, root, &path, 2).unwrap();
+    // Leave only what Windows persisted at key creation.
+    for (name, _) in &full {
+        key.delete_value(name).unwrap();
+    }
+    drop(key);
+    assert!(register(&other).is_empty());
+    assert_eq!(addremove::read(&reg, "standard").unwrap(), Some(vec![]));
+    let result = register(&home);
+    let after = addremove::read(&reg, "standard").unwrap();
+    let key = Open::read(&reg, root, &path, 2).unwrap();
+    for (name, _) in full.iter().filter(|(name, _)| name != "UninstallString") {
+        key.delete_value(name).unwrap();
+    }
+    drop(key);
+    assert!(!addremove::remove_edition(&reg, "standard", &other).unwrap());
+    assert!(addremove::remove_edition(&reg, "standard", &home).unwrap());
+    drop(hive);
+    let _ = std::fs::remove_dir_all(base);
+    assert!(!result.is_empty());
+    assert_eq!(after, Some(full));
+}
