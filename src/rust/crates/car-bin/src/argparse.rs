@@ -438,7 +438,7 @@ pub fn parse_args(
     Ok(namespace)
 }
 
-fn error(parser: &Parser, message: &str) -> Exit {
+pub(crate) fn error(parser: &Parser, message: &str) -> Exit {
     Exit::Error(format!(
         "{}{}: error: {message}\n",
         parser.usage, parser.prog
@@ -484,7 +484,7 @@ fn parse_known(
             .collect(),
     };
     match run.go() {
-        Ok(()) => Ok((run.namespace, run.extras)),
+        Ok(()) => crate::exclusive::checked(parser, run.namespace, run.extras),
         Err(Stop::Message(message)) => Err(error(parser, &message)),
         Err(Stop::Exit(exit)) => Err(exit),
     }

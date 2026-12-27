@@ -7,6 +7,9 @@ read from the tag (`released.package`), every action with its option strings, de
 metavar, and every parser's usage and help text as argparse formats them in a pipe (no COLUMNS: 80 wide), so car-bin's
 parser (`argparse.rs`) accepts, refuses and prints exactly what the tag's does.
 
+One parser is no longer the tag's (`uninstall_keeps`, the maintainer, 2026-12-27): auto_resume's `uninstall` keeps settings,
+history and logs, and takes `--purge` to delete them.
+
     python -X utf8 tests/rustdiff/gen_cli.py --write [--reference v0.6.26]
     python -X utf8 tests/rustdiff/gen_cli.py --check     # exit 1 when the committed file is stale
 """
@@ -51,6 +54,19 @@ def kind(action):
 def typed(action):
     return {None: "str", int: "int", float: "float"}[action.type]
 
+def uninstall_keeps(parser):
+    """`uninstall` keeps the data unless --purge is given (STANDARDS D10; the maintainer, 2026-12-27)."""
+    commands = next(each for each in parser._actions if isinstance(each, argparse._SubParsersAction))
+    next(each for each in commands._choices_actions if each.dest == "uninstall").help = (
+        "remove autostart and stop watcher; settings, history and logs are kept (--purge deletes them)")
+    uninstall = commands.choices["uninstall"]
+    said = {each.dest: each for each in uninstall._actions}
+    said["keep_logs"].help = "with --purge: keep the logs"
+    said["keep_state"].help = "the default: settings, pending recoveries, history and logs stay"
+    uninstall.add_argument("--purge", action="store_true",
+                           help="also delete settings, pending recoveries, history and logs")
+    return parser
+
 parsers = []
 def add(parser):
     index = len(parsers)
@@ -69,7 +85,7 @@ def add(parser):
         entry["actions"].append(made)
     return index
 
-roots = {name: add(parser) for name, parser in (("cli", cli.build_parser()), ("setup", plugin_setup.build_parser()),
+roots = {name: add(parser) for name, parser in (("cli", uninstall_keeps(cli.build_parser())), ("setup", plugin_setup.build_parser()),
                                                 ("bridge", controlcli.build_parser()), ("mcp", mcp))}
 print(json.dumps({"roots": roots, "parsers": parsers, "python": sys.version.split()[0]}))
 '''
@@ -91,7 +107,6 @@ def render(dump: dict, tag: str) -> str:
         "#![allow(clippy::all)]", "use crate::argparse::{Action, Kind, Nargs, Parser, Ty};", ""]
     for name, index in sorted(dump["roots"].items()):
         lines.append("pub const %s: usize = %d;" % (name.upper(), index))
-    lines.append("")
     lines.append("pub static PARSERS: &[Parser] = &[")
     for parser in dump["parsers"]:
         lines.append("    Parser {")

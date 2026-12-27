@@ -29,7 +29,7 @@ CHANGED = {
     "function renderPending": UNREAD, "function unreadPending": UNREAD,
     "var REFUSED": NO_STATE, "function initialData": NO_STATE, "function handed": NO_STATE,
     "function hostChanged": NO_STATE,
-    "function readAgain": ROWS, "function readRowsAgain": ROWS, "function readState": ROWS, "function busy": ROWS,
+    "function readAgain": ROWS, "function readRowsAgain": ROWS, "function stateAgain": ROWS, "function busy": ROWS,
     "function handsOn": ROWS,
     "function render": "; ".join((SAVE, KEYBOARD, UNREAD, NO_STATE, ROWS)),
 }

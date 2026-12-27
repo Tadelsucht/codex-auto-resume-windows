@@ -14,8 +14,8 @@ files it installs from, with that file's own name and its own `.sha256`:
 
 The commands below use the standard names; for the advanced edition, put its names in their place.
 One attestation names all four, so `gh attestation verify` finds it for whichever file you give it,
-and it is worth running on the setup program and on the archive alike. Each edition's archive has a
-pin of its own in `scripts/release.json` (step 3 below). Releases up to v0.6.10 have the standard
+and it is worth running on the setup program and on the archive alike. For final releases, each edition's archive gets a separate
+pin in `scripts/release.json` (step 3 below). Releases up to v0.6.10 have the standard
 archive alone.
 
 ## Why it is worth doing
@@ -236,8 +236,8 @@ itself, before anything from the archive runs:
   were on `main` when Codex last fetched it. If it was added before the pin commit landed,
   it falls back to the `.sha256` and says so. Installing, by either route, normally
   re-registers the plugin from the installed copy, whose `release.json` comes from the archive and so
-  cannot hold its own version's digest. A later `-Force` or `-ArchivePath` run through
-  that copy falls back to the `.sha256`, or compares against nothing, and says so.
+  cannot hold its own version's digest. Without a pin, a download is checked against the published
+  `.sha256`. For a local `-ArchivePath` file the script says it cannot compare the hash and checks only the contents.
 - It checks that the archive holds the files every release must contain (`runtime\python.exe`,
   the MCP server's file, its launcher and `.mcp.json`, the settings window, the plugin manifest,
   the setup script, the installer and `Install.cmd`; from v0.6.27 `runtime\python.exe` is
@@ -265,7 +265,7 @@ not use the file at all and re-runs setup instead, unless you also pass `-Force`
 The v0.6.3 archive is checked like any other, before it is extracted: the steps above, with
 v0.6.3's own file and values. v0.6.2's pin on `main` vouches for v0.6.2's file and nothing
 else. v0.6.3 is published and its own pin is committed, so step 3 has a digest to compare
-with, and so are v0.6.4, v0.6.5, v0.6.6, v0.6.7, v0.6.8, v0.6.9, v0.6.10, v0.6.11, v0.6.12, v0.6.13, v0.6.14, v0.6.15, v0.6.16, v0.6.17, v0.6.18, v0.6.19, v0.6.20, v0.6.21, v0.6.22, v0.6.23, v0.6.24, v0.6.25, v0.6.26, v0.6.27, v0.6.28 and their pins. A release that has just been published has no
+with, and so are v0.6.4, v0.6.5, v0.6.6, v0.6.7, v0.6.8, v0.6.9, v0.6.10, v0.6.11, v0.6.12, v0.6.13, v0.6.14, v0.6.15, v0.6.16, v0.6.17, v0.6.18, v0.6.19, v0.6.20, v0.6.21, v0.6.22, v0.6.23, v0.6.24, v0.6.25, v0.6.26, v0.6.27, v0.6.28 and their pins. Pre-releases have no pins. A final release that has just been published has no
 pin for a little while - until the pin is committed, step 3 has nothing to compare its archive
 with, which is the case [a new release has no pin for a while](#what-is-not-verified)
 describes.

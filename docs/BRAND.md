@@ -55,9 +55,10 @@ duration as well.
 
 From v0.6.27 the shipped programs take these numbers from `src/rust/crates/car-brand`, the Rust crate that
 replaces that package and `scripts/build/make_brand.py` and is held to them value for value
-(`tests/rustdiff/diffs_leaves_brand.py`); the panel's CSS comes from it, and the popup, its menu, the icon's
-frames and the notification card are drawn by the watcher's host in C# (`src/gui/`). The table below names the
-Python package, which the repository keeps as the reference the crate is held to.
+(`tests/rustdiff/diffs_leaves_brand.py`); the panel's CSS comes from it, and since v0.6.29-beta.4 so do
+the Dashboard and the setup window, and the popup, its menu, the icon's frames and the notification card, which the watcher's host
+draws: all of them Rust programs that draw with the crate `car-ui`. The table below names the C# window of earlier releases and the
+Python package, which the repository keeps as the reference the crates are held to.
 
 | Surface | How it gets the palette |
 | --- | --- |

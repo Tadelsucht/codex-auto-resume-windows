@@ -7,7 +7,7 @@ use rusqlite::Connection;
 
 use crate::errors::{Error, Result};
 use crate::journal::{Event, event};
-use crate::machine::vocab::{HOLDS, TERMINAL, WAITING};
+use crate::machine::vocab::{EXHAUSTED, HOLDS, TERMINAL, WAITING};
 use crate::machine::{has, hold_for_tier, ids};
 use crate::session::{Store, read_settings};
 use crate::validate::{flag, now as check_now, uuid_text, validated_tier};
@@ -235,13 +235,22 @@ impl Store {
             }
             let mut held = 0;
             if let Some(hold) = hold {
-                let waiting = words(WAITING);
+                // A claim or a confirmed deletion can still return to waiting, as can
+                // a restored budget. Carry a newly chosen hold through that return.
+                let mut waiting = words(WAITING);
+                let changed = !crate::value::py_eq(tier, &before);
+                if changed {
+                    waiting.extend(words(EXHAUSTED));
+                }
                 let mut parameters = vec![string(thread_id)];
                 parameters.extend(waiting.iter().cloned());
+                parameters.push(Value::Bool(changed));
                 let found = self.records(
                     connection,
                     &format!(
-                        " WHERE thread_id=? AND hold IS NULL AND submitted_at IS NULL AND cancel_requested=0 AND state IN ({})",
+                        " WHERE thread_id=? AND hold IS NULL AND cancel_requested=0 AND
+                        ((submitted_at IS NULL AND state IN ({})) OR
+                        (? AND state IN ('submitting','queued','withdrawn_unconfirmed')))",
                         marks(waiting.len())
                     ),
                     &parameters,

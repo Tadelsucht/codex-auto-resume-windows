@@ -29,7 +29,7 @@ use car_platform::{
 use std::{
     path::Path,
     sync::mpsc::{self, Receiver},
-    time::{Instant, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 const SECOND: usize = 1;
 const FRAME: usize = 2;
@@ -124,13 +124,33 @@ impl Session {
 #[derive(Default)]
 struct Motion {
     frames: Option<IconFrames>,
-    pending: Option<Receiver<Result<IconFrames, &'static str>>>,
+    pending: Option<Receiver<Result<Built, &'static str>>>,
+    retry: Option<Instant>,
     key: Option<(i64, [i64; 3])>,
     pace: Option<u32>,
     state: &'static str,
     moving: bool,
 }
+struct Built {
+    frames: IconFrames,
+    slow: bool,
+}
+
 impl Motion {
+    fn needs_build(&self, now: Instant, look: Option<&str>) -> bool {
+        if self.pending.is_some() {
+            return false;
+        }
+        if let Some(at) = self.retry {
+            return now >= at;
+        }
+        self.frames
+            .as_ref()
+            .is_none_or(|f| f.look.as_deref() != look)
+    }
+    fn back_off(&mut self) {
+        self.retry = Some(Instant::now() + Duration::from_secs(60));
+    }
     fn build(&mut self, size: i32, look: Option<&'static str>, actions: &Actions) {
         let (tx, rx) = mpsc::channel();
         let bell = actions.waker();
@@ -138,10 +158,9 @@ impl Motion {
             let result = catch(|| {
                 let start = Instant::now();
                 let frames = IconFrames::new(size.into(), ICON_MOTION.at("tray_fine").i(), look)?;
-                if start.elapsed().as_secs_f64() * 1000. > ICON_MOTION.at("build_budget_ms").f() {
-                    return Err("over its time budget");
-                }
-                Ok(frames)
+                let slow =
+                    start.elapsed().as_secs_f64() * 1000. > ICON_MOTION.at("build_budget_ms").f();
+                Ok(Built { frames, slow })
             })
             .unwrap_or(Err("RuntimeError"));
             let _ = tx.send(result);
@@ -150,6 +169,7 @@ impl Motion {
         if started.is_ok() {
             self.pending = Some(rx)
         } else {
+            self.back_off();
             actions.log.write("tray motion unavailable (RuntimeError)")
         }
     }
@@ -248,6 +268,7 @@ pub struct Icon {
     version4: bool,
     /// The shell took the last change. Whether the icon is there where it did not, only the next answer tells.
     registered: bool,
+    retry_delete: bool,
     hover: Hover,
     session: Session,
     ambient: std::cell::RefCell<car_ui::still::Ambient>,
@@ -262,12 +283,14 @@ pub struct Icon {
 impl Icon {
     pub fn create(e: &Value, actions: Actions) -> Option<Self> {
         let tray = Tray::new(Path::new(text(e, "icon"))).ok()?;
+        tray.on_session_end(actions.session_end());
         let mut this = Self {
             tray,
             actions,
             content: Content::new(e),
             version4: false,
             registered: false,
+            retry_delete: false,
             hover: Hover::default(),
             session: Session::default(),
             ambient: Default::default(),
@@ -323,6 +346,24 @@ impl Icon {
         self.content.strings(e);
         self.last.clear()
     }
+    pub fn enabled(&self) -> bool {
+        get(&self.content.settings, "show_tray") != &Value::Bool(false)
+    }
+    pub fn set_settings(&mut self, settings: &Value) {
+        let was = self.enabled();
+        self.content.settings = settings.clone();
+        if self.enabled() != was {
+            if was {
+                self.retry_delete = !self.tray.notify(Change::Delete, "", false) && self.registered;
+                self.tray.timer(PROBE, None);
+                self.record(false, "");
+            } else {
+                self.retry_delete = false;
+                self.add();
+                self.refresh(false);
+            }
+        }
+    }
     pub fn add(&mut self) {
         let tip = self.parts().tooltip();
         let (mut added, mut applied) = (false, false);
@@ -371,6 +412,9 @@ impl Icon {
         self.modify();
     }
     pub fn refresh(&mut self, attention: bool) {
+        if !self.enabled() {
+            return;
+        }
         (self.failed, self.unconfirmed) = self.content.alerts();
         let marks = get(&self.content.snapshot, "failures");
         self.through = [
@@ -382,12 +426,14 @@ impl Icon {
         .filter_map(|(_, key)| crate::wire::number(get(marks, key)))
         .reduce(f64::max);
         let shown = self.shown();
-        if let Some(frames) = &self.motion.frames {
-            let contrast = desktop::contrast().is_some();
-            let look = if contrast { None } else { day() };
-            if frames.look.as_deref() != look && self.motion.pending.is_none() {
-                self.motion.build(frames.size as i32, look, &self.actions)
-            }
+        let contrast = desktop::contrast().is_some();
+        let look = if contrast { None } else { day() };
+        if self.motion.needs_build(Instant::now(), look)
+            && let Some(size) = self.tray.frame_size()
+        {
+            self.motion.build(size, look, &self.actions)
+        }
+        if self.motion.frames.is_some() {
             self.motion.state = ICON_FOR_LIGHT
                 .at(words::light(&shown, now(), attention))
                 .s();
@@ -395,6 +441,7 @@ impl Icon {
                 .ok()
                 .flatten()
                 .is_some()
+                && self.motion.retry.is_none()
                 // The soak's light moves whoever is there: it is the frames that are measured.
                 && (cfg!(feature = "soak")
                     || icon_motion_allowed(
@@ -422,6 +469,7 @@ impl Icon {
             Err(e) => {
                 self.actions.log.write(format!("tray motion failed ({e})"));
                 self.motion = Motion::default();
+                self.motion.back_off();
                 self.tray.timer(FRAME, None);
                 Some(None)
             }
@@ -467,30 +515,50 @@ impl Icon {
         }
     }
     pub fn built(&mut self, attention: bool) {
-        if let Some(result) = self
-            .motion
-            .pending
-            .as_ref()
-            .and_then(|rx| rx.try_recv().ok())
-        {
-            self.motion.pending = None;
-            match result {
-                Ok(frames) => {
-                    self.motion.frames = Some(frames);
-                    self.motion.key = None;
-                    self.refresh(attention)
-                }
-                Err(reason) => {
+        let Some(rx) = &self.motion.pending else {
+            return;
+        };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err("RuntimeError"),
+        };
+        self.motion.pending = None;
+        match result {
+            Ok(Built { frames, slow }) => {
+                self.motion.frames = Some(frames);
+                self.motion.key = None;
+                self.motion.retry = None;
+                if slow {
+                    self.motion.back_off();
                     self.actions
                         .log
-                        .write(format!("tray motion unavailable ({reason})"));
-                    self.motion.frames = None;
-                    self.tray.timer(FRAME, None)
+                        .write("tray motion unavailable (over its time budget)");
                 }
             }
+            Err(reason) => {
+                self.actions
+                    .log
+                    .write(format!("tray motion unavailable ({reason})"));
+                self.motion.back_off();
+            }
         }
+        self.refresh(attention);
+    }
+    pub(crate) fn away(&self) -> bool {
+        self.session.held()
     }
     pub fn message(&mut self, message: Message, attention: bool) -> Option<Input> {
+        if !self.enabled() && !matches!(message, Message::Close | Message::Session(_)) {
+            match message {
+                Message::Timer(SECOND) if self.retry_delete => {
+                    self.retry_delete = !self.tray.notify(Change::Delete, "", false);
+                }
+                Message::Restart => self.retry_delete = false,
+                _ => {}
+            }
+            return None;
+        }
         match message {
             Message::Callback { note, point } => match callback(self.version4, note, point)? {
                 Input::Move => {

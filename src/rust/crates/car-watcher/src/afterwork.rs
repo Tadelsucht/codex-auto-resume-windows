@@ -37,36 +37,10 @@ pub trait PowerControl {
     fn power_batch_end(&self, nonce: &Value, result: &str, now: f64) -> Res<bool>;
     fn power_batch_finish(&self, nonce: &Value, now: f64) -> Res<Option<String>>;
     fn power_refused(&self, now: f64) -> Res<bool>;
+    fn power_withheld(&self, finished: f64, by_person: bool, now: f64) -> Res<bool>;
     fn power_show(&self, nonce: &Value, shown: &Value) -> Res<bool>;
     /// `control.plug.power(facts)`: P21's checked answer, or None.
     fn plug_power(&self, facts: &Value) -> Res<Option<Value>>;
-}
-
-impl PowerControl for car_control::Control {
-    fn read_power_action(&self, now: f64) -> Res<(String, Value)> {
-        let (why, document) = self.read_power_action_at(now)?;
-        Ok((why.to_owned(), document))
-    }
-    fn power_batch_end(&self, nonce: &Value, result: &str, now: f64) -> Res<bool> {
-        Ok(car_control::Control::power_batch_end(
-            self,
-            nonce,
-            &Value::from(result),
-            Some(now),
-        ))
-    }
-    fn power_batch_finish(&self, nonce: &Value, now: f64) -> Res<Option<String>> {
-        Ok(car_control::Control::power_batch_finish(self, nonce, Some(now)).map(str::to_owned))
-    }
-    fn power_refused(&self, now: f64) -> Res<bool> {
-        Ok(car_control::Control::power_refused(self, Some(now)))
-    }
-    fn power_show(&self, nonce: &Value, shown: &Value) -> Res<bool> {
-        Ok(car_control::Control::power_show(self, nonce, shown, None))
-    }
-    fn plug_power(&self, facts: &Value) -> Res<Option<Value>> {
-        Ok(self.plug().power(facts))
-    }
 }
 
 /// `win/powerdown.py`, or a test's stand-in with the same names.
@@ -136,7 +110,7 @@ pub struct AfterWork {
     countdown: Option<Countdown>,
     seen: (Value, bool),
     said: Option<(Value, String)>,
-    shown: Option<(Value, Vec<(String, Value)>)>,
+    shown: Option<(Value, Value)>,
     known: Value,
     invalid: bool,
 }
@@ -552,13 +526,16 @@ impl AfterWork {
         let until = now + number(&grace)?;
         let nonce = key(armed, "nonce")?;
         let action = key(armed, "action")?;
+        if !self.show(armed, shown_map("grace", None, Some(until)))? {
+            return Ok(());
+        }
         self.countdown = Some(Countdown {
             nonce: nonce.clone(),
             started: now,
             last_look: now,
             until,
         });
-        self.show(armed, shown_map("grace", None, Some(until)))?;
+
         self.said = None;
         let seconds = Some(py_str(&grace));
         self.line("power_countdown", Some(py_str(&action)), seconds, look);
@@ -606,13 +583,21 @@ impl AfterWork {
         let _ =
             crate::fail::guarded(|| (look.notice)(NOW, map([("action", action.clone())]), true));
         let result = if Self::paused(look.store, look.settings, look.managed).unwrap_or(true) {
-            Ok(Value::Null)
+            Ok("paused".into())
         } else {
             crate::fail::guarded(|| self.port.act(&action))
         };
-        if matches!(result, Ok(Value::Null)) {
-            self.control.power_refused((self.clock)())?;
-            self.line("power_countdown_ended", Some(INPUT.into()), None, look);
+        if let Ok(reason) = &result
+            && (matches!(reason, Value::Null)
+                || matches!(
+                    pyval::text(reason),
+                    Some("person_active" | "paused" | "other_people" | "idle_unknown")
+                ))
+        {
+            let person = matches!(pyval::text(reason), Some("person_active" | "paused"));
+            self.control.power_withheld(now, person, (self.clock)())?;
+            let why = pyval::text(reason).unwrap_or(STOPPING);
+            self.line("power_countdown_ended", Some(why.into()), None, look);
         } else if !matches!(result, Ok(Value::Bool(true))) {
             let error = crate::fail::guarded(|| self.port.last_error()).unwrap_or(Value::Null);
             let error = match &error {
@@ -673,26 +658,21 @@ impl AfterWork {
     }
 
     /// `_show(armed, shown)`: what the Dashboard shows, written only when it changed for this nonce.
-    fn show(&mut self, armed: &Value, shown: Map) -> Res<()> {
+    fn show(&mut self, armed: &Value, shown: Map) -> Res<bool> {
         let nonce = key(armed, "nonce")?;
-        let mut sorted: Vec<(String, Value)> = shown
-            .iter()
-            .map(|(name, value)| (crate::fail::lossy(name), value.clone()))
-            .collect();
-        sorted.sort_by(|a, b| a.0.cmp(&b.0));
-        let same = self.shown.as_ref().is_some_and(|(was, items)| {
-            pyval::eq(was, &nonce)
-                && items.len() == sorted.len()
-                && items
-                    .iter()
-                    .zip(&sorted)
-                    .all(|(a, b)| a.0 == b.0 && pyval::eq(&a.1, &b.1))
-        });
-        if !same {
-            self.control.power_show(&nonce, &Value::Object(shown))?;
-            self.shown = Some((nonce, sorted));
+        let value = Value::Object(shown);
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|(was, old)| pyval::eq(was, &nonce) && pyval::eq(old, &value))
+        {
+            return Ok(true);
         }
-        Ok(())
+        if !self.control.power_show(&nonce, &value)? {
+            return Ok(false);
+        }
+        self.shown = Some((nonce, value));
+        Ok(true)
     }
 
     fn line(&self, code: &str, reason: Option<String>, detail: Option<String>, look: &Look) {

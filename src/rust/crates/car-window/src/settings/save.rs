@@ -168,9 +168,14 @@ impl Settings {
                 Work::Beside,
             ))
         } else if let Some(Value::Array(schema)) = ok(a).and_then(|m| m.get("schema")) {
-            self.reload = Some((schema.clone(), d.settings_generation));
+            self.reload = Some((Some(schema.clone()), d.settings_generation));
             out.push(Effect::Settings(schema.clone()))
         } else {
+            self.ready = false;
+            self.rebuild = true;
+            self.continuation = None;
+            self.reload = Some((None, d.settings_generation));
+            out.push(Effect::DescriptionFailed);
             self.failed("settings.load_failed", d, a, out)
         }
     }

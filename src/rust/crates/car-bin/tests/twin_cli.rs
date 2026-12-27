@@ -490,6 +490,25 @@ fn a_power_stop_from_a_toast_writes_the_stop_and_raises_the_stopped_toast() {
     };
     let word = car_surface::notifier::activate(&speech, &Value::from(uri.as_str()), &with).unwrap();
     assert_eq!(word, "stopped");
+    // Card, then history. Success is idempotent, the announcement is not repeated.
+    let history = || {
+        cli(
+            &asked,
+            &["--quiet", "--home", &text(&home), "activate", &uri],
+        )
+        .0
+    };
+    let before = twin_machine::toasts_refused(&place);
+    assert_eq!(history(), 0);
+    assert_eq!(twin_machine::toasts_refused(&place), before);
+    // History, then card, on another countdown.
+    std::fs::write(home.join("config/power-action.json"), armed.to_string()).unwrap();
+    assert_eq!(history(), 0);
+    assert_eq!(twin_machine::toasts_refused(&place), before + 1);
+    assert_eq!(
+        car_surface::notifier::activate(&speech, &Value::from(uri.as_str()), &with).unwrap(),
+        "stopped"
+    );
     let raised = raised.into_inner().unwrap();
     assert_eq!(raised.len(), 1);
     let expected = speech.message("toast_power_stopped").unwrap();
@@ -574,4 +593,96 @@ fn recovery_an_administrator_holds_off_is_not_said_to_be_enabled() {
     assert!(!status.contains("enabled since"), "{status}");
     assert!(at("install").1.contains("auto-resume is disabled"));
     clear_registrations();
+}
+
+#[test]
+fn busy_notification_buttons_raise_one_retry_each() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let _one = held();
+    let place = guards("cli");
+    let home = fresh(&place, "busy-notices");
+    let asked = machine(Knobs::new(), Recording::new(), car_watcher::api::null, &[]);
+    let home_name = text(&home);
+    assert_eq!(
+        cli(&asked, &["--quiet", "--home", &home_name, "disable"]).0,
+        0
+    );
+    let cancel = car_surface::notice_uris::cancel_uri(&Value::from("a".repeat(64)));
+    let stop = car_surface::notice_uris::power_stop_uri(&Value::from("0123456789abcdef"));
+    let before = twin_machine::toasts_refused(&place);
+    let mut counts = Vec::new();
+    for (file, uri) in [("power-action.json", stop), ("state.sqlite", cancel)] {
+        let path = home.join("config").join(file);
+        let _busy = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0)
+            .open(path)
+            .unwrap();
+        assert_eq!(
+            cli(&asked, &["--quiet", "--home", &home_name, "activate", &uri]).0,
+            1
+        );
+        counts.push(twin_machine::toasts_refused(&place) - before);
+    }
+    assert_eq!(counts, [1, 2]);
+}
+
+#[test]
+fn notification_history_reports_a_request_after_submission() {
+    use car_store::open::Windows;
+    let _one = held();
+    let place = guards("cli");
+    let host = Knobs::new();
+    let asked = machine(host.clone(), Recording::new(), car_watcher::api::null, &[]);
+    for state in ["waiting_reset", "queued", "turn_started"] {
+        let home = fresh(&place, state);
+        let name = text(&home);
+        assert_eq!(cli(&asked, &["--quiet", "--home", &name, "disable"]).0, 0);
+        pending_record(&home, &host);
+        let id = "a".repeat(64);
+        let sent = state != "waiting_reset";
+        if sent {
+            let store = car_store::Store::open(&home.join("config"), host.links()).unwrap();
+            store.set_enabled(true, 1788645828.).unwrap();
+            assert!(
+                store
+                    .reserve(&id, 1788645828., &Default::default())
+                    .unwrap()
+            );
+            store
+                .update(
+                    &id,
+                    &Map::from([
+                        ("state".into(), state.into()),
+                        (
+                            "recovery_turn_id".into(),
+                            if state == "turn_started" {
+                                "0a1b2c3d-0003-7000-8000-000000000003".into()
+                            } else {
+                                Value::Null
+                            },
+                        ),
+                        ("submitted_at".into(), Value::Float(1788645828.)),
+                    ]),
+                    &Default::default(),
+                )
+                .unwrap();
+        }
+        let uri = car_surface::notice_uris::cancel_uri(&id.into());
+        let before = twin_machine::toasts_refused(&place);
+        let (code, out, _) = cli(&asked, &["--home", &name, "activate", &uri]);
+        assert_eq!(code, 0);
+        assert_eq!(
+            out.contains("cancellation requested"),
+            sent,
+            "{state}: {out}"
+        );
+        assert_eq!(twin_machine::toasts_refused(&place), before + 1);
+        assert_eq!(
+            record_state(&home, &host),
+            Value::from(if sent { state } else { "cancelled" })
+        );
+    }
 }

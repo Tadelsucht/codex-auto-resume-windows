@@ -140,3 +140,54 @@ fn a_failed_history_costs_neither_the_status_nor_the_week() {
     assert_eq!(week.get("period_days"), Some(&Value::from(7)), "{week:?}");
     assert!(!reply.contains_key("week_error"), "{reply:?}");
 }
+
+#[test]
+fn delayed_seen_leaves_a_later_failure_unseen_across_restart() {
+    let (made, _, state) = opened("seen-through");
+    let control = &made.control;
+    control.acknowledge_failure(Some(100.), true).unwrap();
+    let db = rusqlite::Connection::open(state.join("state.sqlite")).unwrap();
+    let fail = |thread, at: f64| {
+        db.execute(
+            "UPDATE interruptions SET state='failed', outcome_at=?1 WHERE thread_id=?2",
+            (at, thread),
+        )
+        .unwrap()
+    };
+    let args = Map::from([("editing".into(), true.into())]);
+    let status = |cmd| {
+        run(control, cmd, &args)
+            .unwrap()
+            .into_value()
+            .into_object()
+            .unwrap()["status"]
+            .clone()
+            .into_object()
+            .unwrap()
+    };
+    fail(THREAD, 201.5);
+    let shown = status(Command::Dashboard);
+    assert_eq!(shown.get("failure_through"), Some(&Value::Float(201.5)));
+    fail(OTHER, 202.);
+    assert_eq!(
+        status(Command::Status)["failure_through"],
+        Value::Float(202.)
+    );
+    let seen = |through| {
+        run(
+            control,
+            Command::FailureSeen,
+            &Map::from([("through".into(), through)]),
+        )
+    };
+    assert!(seen(Value::Null).is_err());
+    seen(shown["failure_through"].clone()).unwrap();
+    let restarted = car_control::Control::new(
+        control.paths.clone(),
+        made.host.clone(),
+        std::sync::Arc::new(car_policy::plug::Guarded::null()),
+    );
+    assert_eq!(restarted.failure_seen_at().unwrap(), Some(201.5));
+    let status = restarted.get_status().unwrap().into_object().unwrap();
+    assert_eq!(status["failure_unseen"], Value::Bool(true));
+}

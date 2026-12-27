@@ -162,6 +162,18 @@ impl PowerControl for StepControl {
         }
         Ok(get(&self.0, "finish").as_str_value().map(str::to_owned))
     }
+    fn power_withheld(&self, finished: f64, active: bool, now: f64) -> Res<bool> {
+        call(
+            &self.1,
+            vec![
+                "withheld".into(),
+                finished.into(),
+                active.into(),
+                now.into(),
+            ],
+        );
+        Ok(true)
+    }
     fn power_refused(&self, now: f64) -> Res<bool> {
         call(&self.1, vec!["refused".into(), Value::Float(now)]);
         Ok(true)

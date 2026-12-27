@@ -97,3 +97,39 @@ pub fn has_non_space(text: &Str) -> bool {
 pub fn strip(text: &str) -> &str {
     car_machine::pytext::strip(text)
 }
+
+/// An explicit refusal in an unstructured failure message (A14).
+pub(super) fn refusal(lowered: &[u32]) -> bool {
+    let mut words = Vec::with_capacity(lowered.len());
+    for &point in lowered {
+        if char::from_u32(point).is_some_and(car_machine::pytext::is_space) {
+            if words.last() != Some(&32) {
+                words.push(32);
+            }
+        } else {
+            words.push(point);
+        }
+    }
+    search_bounded(
+        &words,
+        &[
+            "permission denied",
+            "access denied",
+            "approval required",
+            "approval denied",
+            "user cancelled",
+            "user canceled",
+            "cancelled by user",
+            "canceled by user",
+            "cancelled by the user",
+            "canceled by the user",
+            "content policy",
+            "invalid request",
+            "bad request",
+            "context length",
+            "context window exceeded",
+            "unauthorized",
+            "forbidden",
+        ],
+    )
+}

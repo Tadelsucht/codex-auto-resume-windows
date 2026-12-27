@@ -32,15 +32,16 @@ impl LocalSource {
         Ok(chain)
     }
 
-    /// `marker_rows(thread_id, marker)`: every history row that holds our marker, with the facts about its own turn:
+    /// `marker_rows(thread_id, marker)`: up to two history matches for our marker, with the facts about its own turn:
     /// the turn a continuation started is that row's, never "the latest turn" - a person may already have started
     /// another.
     pub fn marker_rows(&self, thread_id: &str, marker: &str) -> Result<Vec<Map>> {
         let chain = self.following(thread_id, marker)?;
-        let rows = self.with_db("history", |connection| {
+        let mut found = Vec::new();
+        self.with_db("history", |connection| {
             let mut parameters = texts(&chain);
             parameters.push(Param::Text(marker));
-            Ok(sql::query(
+            sql::visit(
                 connection,
                 &format!(
                     "SELECT i.thread_id, i.turn_id, i.item_id, i.item_json, t.rollout_ordinal, t.status, \
@@ -52,20 +53,23 @@ impl LocalSource {
                     of(&chain, "i.thread_id")
                 ),
                 &parameters,
-            )?)
+                |row| -> Result<bool> {
+                    let index = row
+                        .get("thread_id")
+                        .text()
+                        .and_then(|id| chain.iter().position(|each| each == id))
+                        .ok_or(Error::Python("ValueError"))?;
+                    let placed = rollout::placed(&row.dict(), &Value::from(thread_id), index);
+                    if let Some((one, repeated)) = payload::marker_evidence(&placed, marker)? {
+                        if repeated && found.is_empty() {
+                            found.push(one.clone());
+                        }
+                        found.push(one);
+                    }
+                    Ok(found.len() < 2)
+                },
+            )
         })?;
-        let mut found = Vec::new();
-        for row in &rows {
-            let index = row
-                .get("thread_id")
-                .text()
-                .and_then(|id| chain.iter().position(|each| each == id))
-                .ok_or(Error::Python("ValueError"))?;
-            let placed = rollout::placed(&row.dict(), &Value::from(thread_id), index);
-            if let Some(one) = marker_row(&placed, marker)? {
-                found.push(one);
-            }
-        }
         Ok(found)
     }
 

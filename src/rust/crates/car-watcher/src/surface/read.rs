@@ -147,6 +147,89 @@ impl<R: Read> PopupControl for ControlPopup<'_, R> {
     }
 }
 
+pub(crate) fn unavailable(popup: &Popup, events: &crate::events::Events, before: u64) {
+    let Some(mut shared) = turn(popup) else {
+        return;
+    };
+    if shared.acted.count() != before {
+        return;
+    }
+    shared.read = true;
+    shared.model.read_failed = true;
+    let snapshot = Map::from([("unavailable".into(), true.into())]);
+    let field = shared.draw(&snapshot, crate::clock::wall());
+    events.queue_snapshot(Value::Object(snapshot), field);
+}
+
+impl Shared {
+    /// A click can change the pending set and its earliest deadline as well as the switch.
+    pub(crate) fn sync_counts(&self, snapshot: &mut Map) {
+        if self.model.read_failed {
+            return;
+        }
+        snapshot.shift_remove("unavailable");
+        if let Some(Value::Object(status)) = &self.model.status
+            && let Some(on @ Value::Bool(_)) = status.get("enabled")
+        {
+            snapshot.insert("enabled".into(), on.clone());
+        }
+        let Some(rows) = &self.model.rows else { return };
+        let (mut waiting, mut held, mut unmatched) = (0usize, 0usize, 0usize);
+        let mut next = Value::Null;
+        for row in rows {
+            if !model::is_waiting(row).unwrap_or(false) {
+                continue;
+            }
+            waiting += 1;
+            let Value::Object(row) = row else { continue };
+            if row.get("hold").is_some_and(|v| !matches!(v, Value::Null)) {
+                held += 1;
+                continue;
+            }
+            if row.get("thread_enabled") != Some(&Value::Bool(false))
+                && matches!(row.get("overlays"), Some(Value::Array(tags)) if tags.contains(&"app_server_unmatched".into()))
+            {
+                unmatched += 1;
+            }
+            if let Some(due) = row.get("eligible_at")
+                && car_machine::pyval::truthy(due)
+                && (matches!(next, Value::Null)
+                    || car_machine::pyval::less(due, &next).unwrap_or(false))
+            {
+                next = due.clone();
+            }
+        }
+        for (key, count) in [
+            ("waiting", waiting),
+            ("running", rows.len() - waiting),
+            ("held", held),
+            ("unmatched", unmatched),
+        ] {
+            snapshot.insert(key.into(), Value::from(count as i64));
+        }
+        snapshot.insert("next_at".into(), next);
+        recovery_label(
+            snapshot,
+            rows.iter()
+                .filter_map(|row| car_machine::pyval::get(row, "state").ok()),
+        );
+    }
+}
+
+// The historical running count also includes submitting, queued and unconfirmed work.
+fn recovery_label<'a>(snapshot: &mut Map, states: impl Iterator<Item = &'a Value>) {
+    let mixed = states.into_iter().any(|state| {
+        !car_machine::pyval::is(state, "turn_started")
+            && !car_machine::pyval::in_set(state, car_machine::vocab_gen::domain_states::WAITING)
+                .unwrap_or(false)
+    });
+    if mixed {
+        snapshot.insert("recovering".into(), true.into());
+    } else {
+        snapshot.shift_remove("recovering");
+    }
+}
+
 /// The tick's snapshot and the popup's view with it, sent - or nothing, while a click holds the popup.
 pub(crate) fn tick_view(
     popup: &Popup,
@@ -166,8 +249,12 @@ pub(crate) fn tick_view(
         shared.read(&live, now);
         // What was asked before the click is of before it, the icon's own answers too.
         icon_answers(live.control, &mut snapshot);
-        shared.sync_switch(&mut snapshot);
+        shared.sync_counts(&mut snapshot);
     } else {
+        recovery_label(
+            &mut snapshot,
+            look.pending.iter().map(|row| row.field("state")),
+        );
         shared.read(
             &ControlPopup {
                 control: live.control,
@@ -183,4 +270,57 @@ pub(crate) fn tick_view(
     let field = shared.draw(&snapshot, now);
     // Sent before the popup is let go: a click after this one sends its own behind it, never before.
     events.queue_snapshot(Value::Object(snapshot), field);
+}
+
+impl Shared {
+    // Only the host needs these. Keep the ordinary popup model and its reference answers unchanged.
+    pub(super) fn deadlines(&self, view: &mut Value, now: f64) {
+        use car_machine::pyval;
+        use car_surface::popup::words::{kept, say};
+        let Value::Object(view) = view else { return };
+        if matches!(view.get("notice"), Some(Value::Str(_))) {
+            view.insert("notice_until".into(), Value::Float(self.model.notice_until));
+        }
+        let Some(Value::Array(tasks)) = view.get_mut("tasks") else {
+            return;
+        };
+        let keep = kept(&self.model.strings, &self.language);
+        let mut next: Option<f64> = None;
+        for row in self.model.rows.iter().flatten() {
+            if model::is_waiting(row) != Ok(true) {
+                continue;
+            }
+            let Value::Object(fields) = row else { continue };
+            let Some(at) = fields
+                .get("eligible_at")
+                .and_then(|at| pyval::minus(at, &Value::from(0)).ok())
+            else {
+                continue;
+            };
+            next = Some(next.map_or(at, |n| n.min(at)));
+            // Let task_item select the localized pattern, including RTL isolation and overlay precedence.
+            let id = fields.get("interruption_id");
+            let task = tasks
+                .iter_mut()
+                .find(|t| matches!(t, Value::Object(m) if m.get("interruption_id") == id));
+            if let Some(Value::Object(task)) = task
+                && let Ok(template) =
+                    model::task_item(row, &self.model.strings, &Value::Float(now), &|_| {
+                        keep("{time}")
+                    })
+                && let Some(Value::Str(status)) = template.get("status")
+                && status.as_str().is_some_and(|s| s.contains("{time}"))
+            {
+                task.insert("pattern".into(), Value::Str(status.clone()));
+                task.insert("due".into(), Value::Float(at));
+            }
+        }
+        if let Some(next) = next {
+            view.insert("next_at".into(), Value::Float(next));
+            view.insert(
+                "zero_text".into(),
+                Value::from(say(&self.model.strings, "popup.zero_note", &[])),
+            );
+        }
+    }
 }

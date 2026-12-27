@@ -117,7 +117,7 @@ pub struct Homes {
     /// Those of them whose removal is still to be said, with how many it cancelled.
     unsaid: std::collections::BTreeSet<String>,
     /// Homes that are not in Settings because the list was lost with a file nobody could read (`configured::LOST`): not
-    /// sent to and not cancelled, until they are back or a person saved a list without them.
+    /// sent to and not cancelled, until each one is back.
     lost: std::collections::BTreeSet<String>,
     exe: Option<String>,
 }
@@ -173,7 +173,10 @@ impl Homes {
     /// `configured()`: key -> (path, alias) for each home Settings name beside the default, as the settings coerced
     /// them, in Settings' order (a key named twice keeps its first place and its last value).
     pub fn configured(app: &dyn HomesApp) -> Vec<(String, (String, Value))> {
-        let values = app.values();
+        Self::listed(app, app.values())
+    }
+
+    fn listed(app: &dyn HomesApp, values: Value) -> Vec<(String, (String, Value))> {
         let field = match &values {
             Value::Object(map) => map
                 .get(configured::FIELD)
@@ -285,19 +288,36 @@ impl Homes {
                 self.removed.insert(run.key.clone());
             }
         }
-        if !self.removed.is_empty() && configured::lost(&store.state_dir) {
-            self.lost = std::mem::take(&mut self.removed);
-        }
-        // Before any engine can be watched again. An error leaves the key for the next look.
-        while let Some(key) = self.removed.first() {
-            let cancelled = store.cancel_home(key, app.now(), REMOVED)?;
-            if self.unsaid.remove(key) {
-                app.info(&format!(
+        if !self.removed.is_empty() {
+            // A restore and the next Add can both finish during the default engine's
+            // tick. Check the saved list and its loss note under the same settings hold.
+            let path = store.state_dir.join("settings.json");
+            let edit = car_policy::settings::hold(&path);
+            let saved = edit
+                .as_ref()
+                .ok()
+                .and_then(|_| car_policy::settings::read(&*os, &path).ok())
+                .map(|map| Self::listed(app, Value::Object(map)));
+            let missing = car_control::aside::unresolved_homes(&store.state_dir);
+            self.lost = self
+                .removed
+                .extract_if(.., |key| {
+                    missing.as_ref().is_none_or(|keys| keys.contains(key))
+                        || (changed(key)
+                            && saved.as_ref().is_none_or(|list| find(list, key).is_some()))
+                })
+                .collect();
+            // Before any engine can be watched again. An error leaves the key for the next look.
+            while let Some(key) = self.removed.first() {
+                let cancelled = store.cancel_home(key, app.now(), REMOVED)?;
+                if self.unsaid.remove(key) {
+                    app.info(&format!(
                     "a Codex home was removed from Settings; {cancelled} waiting recover{} cancelled, and it is watched until what was sent there settles",
                     if cancelled == 1 { "y" } else { "ies" }
                 ));
+                }
+                self.removed.pop_first();
             }
-            self.removed.pop_first();
         }
         let mut index = 0;
         while index < self.runs.len() {

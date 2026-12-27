@@ -55,6 +55,18 @@ impl Host {
             Kind::Own(own) => own.drawing(),
         })
     }
+    pub fn can_open(owner: &Window) -> bool {
+        owner.free() && owner.stance() != Stance::Minimised
+    }
+    pub(super) fn composing(&self) -> bool {
+        self.live.iter().any(|live| match &live.kind {
+            Kind::Native(..) => false,
+            Kind::Own(own) => own
+                .session
+                .with_dialog(|d| super::editing::unfinished(&d.tree, d.focus))
+                .unwrap_or(false),
+        })
+    }
     pub fn active(&self) -> bool {
         !self.live.is_empty()
     }
@@ -118,7 +130,7 @@ impl Host {
         let Desk { owner, data, .. } = desk;
         let focus = s.router.focus;
         let (next, under) = match self.live.last() {
-            None if owner.free() && owner.stance() != Stance::Minimised => (
+            None if Self::can_open(owner) => (
                 surface.book.next_dialog(surface.plug),
                 Under::Window(owner, focus),
             ),

@@ -484,7 +484,11 @@ class KeepDataKeepsTheLogTests(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "scripts"))
         import plugin_setup
         from codex_auto_resume import addremove, cli
+        # The Rust command line deletes only where it is told --purge (tests/tag_amendments.json, "asked1227").
+        purges = ["--purge"] if purge and os.environ.get("CODEX_AR_CORE") == "rust" else []
+        core = plugin_setup._cli
         with patch.dict(os.environ, {plugin_setup.ENV_RUNTIME_HOME: str(self.home)}), \
+             patch.object(plugin_setup, "_cli", lambda home, argv: core(home, argv + purges)), \
              patch.object(cli.startup, "current_value", return_value=None), \
              patch.object(cli.startup, "notification_identity_owner", return_value=True), \
              patch.object(cli.startup, "unregister_aumid", return_value=False), \

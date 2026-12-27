@@ -2,6 +2,45 @@ use car_machine::json::{Map, Str, Value};
 use car_policy::classify::{failures, ladder};
 
 #[test]
+fn words_that_cannot_be_one_process_argument_are_refused_before_claim() {
+    use car_policy::classify::continuation::validate_custom;
+    assert!(validate_custom(&Value::from("a\0b")).is_err());
+    assert_eq!(validate_custom(&Value::from("a\nb")).unwrap(), "a\nb");
+}
+
+#[test]
+fn a_transport_word_does_not_overrule_an_explicit_refusal() {
+    for message in [
+        "Permission denied: timeout",
+        "approval required (connection closed)",
+        "User cancelled: deadline exceeded",
+        "User  cancelled: timeout",
+        "Permission\r\n denied: connection closed",
+        "stream disconnected: canceled by user",
+        "content policy violation: timed out",
+        "invalid request: timeout",
+        "context length exceeded: connection reset",
+    ] {
+        assert_eq!(
+            failures::classify(&Value::Null, &Value::from(message)),
+            "unknown",
+            "{message}"
+        );
+    }
+    assert_eq!(
+        failures::classify(&Value::Null, &Value::from("connection refused")),
+        "network_transient"
+    );
+    assert_eq!(
+        failures::classify(
+            &Value::from("usageLimitExceeded"),
+            &Value::from("permission denied")
+        ),
+        "usage_limit"
+    );
+}
+
+#[test]
 fn an_http_auth_refusal_is_never_a_retryable_connection_failure() {
     // GUIDE 868-872 and STANDARDS A14. Codex can carry the HTTP status inside its variant.
     let mut retryable = Vec::new();

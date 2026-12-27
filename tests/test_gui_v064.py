@@ -856,7 +856,8 @@ class SoftScrollTests(unittest.TestCase):
     def test_the_bar_is_the_panels_material_and_darkens_a_step_under_the_pointer(self):
         light = self.answer["light"]
         self.assertEqual(light["track"], [argb(brand.LIGHT["inset"]), argb(brand.LIGHT["line"])])
-        self.assertEqual(light["thumb"], [argb(brand.LIGHT["raised"])] * 3)
+        # No lighter than the cards since 2026-12-27 (the maintainer): it was the brightest thing in the window.
+        self.assertEqual(light["thumb"], [argb(brand.elevation.card_ground("light"))] * 3)
         rest, hover, drag = (luminance(value) for value in light["edge"])
         self.assertEqual(light["edge"][0], argb(brand.LIGHT["line"]))
         self.assertGreater(rest, hover)

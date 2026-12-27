@@ -217,16 +217,44 @@ pub fn catalogued(found: &Value) -> bool {
         && matches!(get(found, "shape"), Value::Str(text) if text.as_str().is_some_and(is_shape))
 }
 
-/// `_word(value)`: printable ASCII of 1 to 64 characters, or None.
+/// A bounded version, optionally prefixed as the engine reports it.
+pub fn version_label(label: &str) -> bool {
+    if !(1..=64).contains(&label.len()) {
+        return false;
+    }
+    let label = label.strip_prefix("codex-cli ").unwrap_or(label);
+    let (numbers, suffix) = label
+        .split_once(['-', '+'])
+        .map_or((label, None), |(n, s)| (n, Some(s)));
+    numbers
+        .split('.')
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        && suffix.is_none_or(|s| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+        })
+}
+
 pub fn word(value: &Value) -> Value {
     match value {
-        Value::Str(text)
-            if (1..=64).contains(&text.len())
-                && text.as_bytes().iter().all(|b| (0x20..=0x7e).contains(b)) =>
-        {
-            value.clone()
-        }
+        Value::Str(text) if text.as_str().is_some_and(version_label) => value.clone(),
         _ => Value::Null,
+    }
+}
+
+#[test]
+fn the_layout_keeps_versions_without_other_text() {
+    for text in ["codex-cli 0.177.0-alpha.3", "26.1122", "0.6.29-beta.4"] {
+        assert_eq!(word(&Value::from(text)), Value::from(text));
+    }
+    for text in [
+        "codex-cli 1.0\nuntrusted",
+        "not a version",
+        "codex-cli 1.0 private",
+        "26.11/x",
+    ] {
+        assert_eq!(word(&Value::from(text)), Value::Null);
     }
 }
 

@@ -29,7 +29,7 @@ import tempfile
 import time
 import unittest
 
-from rustdiff import core, intended, pace, reference
+from rustdiff import core, intended, pace, reference, retry_stamp
 
 HERE = Path(__file__).resolve().parent
 RECORD: list[str] = []
@@ -630,6 +630,9 @@ class EngineTraceDiff(unittest.TestCase):
         steps = sends = moves = 0
         problems = []
         for name in scenarios:
+            if name == "s_retry_now_reads_usage":
+                columns = _SCHEMA["fresh"]["tables"]["interruptions"]["columns"]
+                retry_stamp.trace(self, expected[name], actual[name], [c["name"] for c in columns].index("gate_eval"))
             found = first_difference(expected.get(name), actual.get(name))
             if found and links_only(self, name, expected.get(name), actual.get(name)):
                 found = None

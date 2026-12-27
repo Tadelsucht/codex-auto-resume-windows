@@ -22,7 +22,6 @@ use car_platform::spawn::{Spawn, Stream, SystemStarter};
 use car_policy::classify::continuation::{
     COMMAND_LINE_UNITS, PROMPT_SEND_LIMIT, command_line_units,
 };
-use car_policy::classify::text::is_word;
 
 use crate::appserver::{AddAnswer, Helper, PendingAdd, Protocol, Results};
 use crate::errors::{Error, Result};
@@ -35,6 +34,7 @@ use crate::usage::parse_usage;
 mod output;
 mod route;
 mod telemetry;
+pub use output::offers;
 pub(crate) use output::*;
 pub use route::*;
 pub use telemetry::telemetry_off;
@@ -52,18 +52,6 @@ pub const VERSION_SECONDS: f64 = 10.0;
 pub const HELP_SECONDS: f64 = 20.0;
 pub const SEND_SECONDS: f64 = 45.0;
 pub const KILLED_SECONDS: f64 = 5.0;
-
-/// `offers(help_text, flag)`: whether a `--help` text lists `flag` as an option of its own.
-pub fn offers(help_text: &str, flag: &str) -> bool {
-    let text = points(help_text);
-    let wanted = points(flag);
-    let fence = |c: Option<&u32>| c.is_some_and(|c| is_word(*c) || *c == u32::from(b'-'));
-    (0..text.len()).any(|at| {
-        text[at..].starts_with(&wanted)
-            && !fence(at.checked_sub(1).and_then(|before| text.get(before)))
-            && !fence(text.get(at + wanted.len()))
-    })
-}
 
 /// `canonical_uuid(value)`: the value, where it is a canonical UUID; a ValueError otherwise.
 pub fn canonical_uuid(value: &str) -> Result<()> {
@@ -249,50 +237,6 @@ impl Backend {
         Ok(REQUIRED_QUEUE_FLAGS
             .iter()
             .all(|flag| offers(&result.stdout, flag)))
-    }
-
-    /// `_queue_daemon_remote()`: whether a managed daemon of this home runs, so a send names it with `--remote`.
-    pub fn queue_daemon_remote(&self) -> Result<bool> {
-        if !self.queue_remote_supported {
-            return Ok(false);
-        }
-        let folder = winpath::path_str(&winpath::join(
-            &winpath::join(
-                &winpath::join(&self.codex_home, "packages"),
-                "app-server-daemon",
-            ),
-            "releases",
-        ));
-        let mut prefix = refold::casefold_points(&points(&folder));
-        prefix.push(u32::from(b'\\'));
-        pairing::forget_inventory();
-        let rows = match pairing::inventory(self.system.as_ref()) {
-            Ok(rows) => rows,
-            Err(Error::Adapter(_) | Error::Os | Error::Python("ValueError")) => {
-                return Err(Error::Adapter("process_inventory_unavailable"));
-            }
-            Err(other) => return Err(other),
-        };
-        Ok(rows.iter().any(|row| {
-            let Value::Object(map) = row else {
-                return false;
-            };
-            let pid_ok = matches!(map.get("pid"), Some(pid @ Value::Int(_))
-                if pyval::greater(pid, &Value::from(0)).unwrap_or(false));
-            let Some(Value::Str(path)) = map.get("path") else {
-                return false;
-            };
-            let path: Vec<u32> = path.code_points().collect();
-            if !pid_ok || !refold::casefold_points(&path).starts_with(&prefix) {
-                return false;
-            }
-            // `row["path"][len(prefix):]`: the original text cut at the folded prefix's length.
-            let rest = path.get(prefix.len()..).unwrap_or(&[]);
-            let Some(end) = rest.iter().position(|c| *c == u32::from(b'\\')) else {
-                return false;
-            };
-            end > 0 && refold::exactly(rest, end, "\\bin\\codex.exe")
-        }))
     }
 
     fn keep(&mut self, checks: &Map) -> Map {
@@ -759,7 +703,12 @@ impl Backend {
             }
             Ok((text, remote, Some(Route::Cli)))
         })();
-        let (text, remote, route) = preflight.map_err(|_| not_started("queue_preflight_failed"))?;
+        let (text, remote, route) = preflight.map_err(|error| match error {
+            Error::Adapter("engine_incompatible" | "process_inventory_unavailable") => {
+                not_started("engine_incompatible")
+            }
+            _ => not_started("queue_preflight_failed"),
+        })?;
         if route != Some(Route::AppServer) {
             return Ok(Prepared::Cli { text, remote });
         }

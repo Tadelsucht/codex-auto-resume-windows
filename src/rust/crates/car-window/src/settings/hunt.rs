@@ -346,3 +346,181 @@ fn renaming_the_other_home_does_not_undo_a_removal() {
         Effect::Call("homes.write",c,_) if c.argument.contains("Renamed") && !c.argument.contains("C:/A")
     )));
 }
+
+#[test]
+fn a_failed_restore_description_cannot_revive_a_draft() {
+    let mut d = data(0);
+    let mut s = restoring(&d);
+    send(&mut s, &d, Message::Reply("defaults", golden("defaults")));
+    let effects = send(
+        &mut s,
+        &d,
+        Message::Reply("restore.describe", Err(crate::bridge::Error::Lost)),
+    );
+    assert!(!s.dirty());
+    assert!(send(&mut s, &d, Message::Press("save")).is_empty());
+    assert!(matches!(effects.first(), Some(Effect::DescriptionFailed)));
+    d.description_failed();
+    d.f5();
+    assert!(d.loading(Read::Describe));
+    d.complete(Read::Describe, golden("describe"), 1);
+    assert!(d.loading(Read::Settings));
+    d.complete(Read::Settings, golden("settings"), 2);
+    s.sync(&d);
+    assert!(s.ready && !s.model.on("observe_only"));
+    s.model.set("reduce_motion", true.into());
+    assert!(!sent(&send(&mut s, &d, Message::Press("save")), "update").contains("observe_only"));
+}
+
+#[test]
+fn an_edit_during_validation_outlives_success_and_refusal() {
+    for answer in [
+        reply(r#"{"ok":true,"result":{"value":"07:00"}}"#),
+        Err(crate::bridge::Error::Lost),
+    ] {
+        let d = data(0);
+        let mut s = settings(&d);
+        let name = "quiet_hours_start";
+        let mut o = own::Own::new(
+            &s.model,
+            &Words {
+                locale: "en",
+                data: &d,
+            },
+            "setting.quiet_hours_start",
+            name,
+        )
+        .unwrap();
+        o.input = own::InputValue::Time(7, 0);
+        s.own = Some(o);
+        s.routing.live = true;
+        s.check_own(true, &mut vec![]);
+        s.own.as_mut().unwrap().input = own::InputValue::Time(8, 30);
+        let asked_again = answer.is_ok();
+        if asked_again {
+            s.check_own(true, &mut vec![]);
+        }
+        send(&mut s, &d, Message::Reply("check-setting", answer));
+        assert_ne!(s.model.get(name), "07:00");
+        let o = s.own.as_ref().unwrap();
+        assert!(!o.refused);
+        let mut out = vec![];
+        s.check_own(false, &mut out);
+        if !asked_again {
+            assert!(out.is_empty());
+            s.check_own(true, &mut out);
+        }
+        assert!(sent(&out, "check-setting").contains("08:30"));
+        send(
+            &mut s,
+            &d,
+            Message::Reply(
+                "check-setting",
+                reply(r#"{"ok":true,"result":{"value":"08:30"}}"#),
+            ),
+        );
+        assert_eq!(s.model.get(name), "08:30");
+    }
+}
+
+#[test]
+fn live_dialog_edits_hold_an_update_until_cancelled_or_accepted() {
+    let mut d = data(0);
+    d.complete(Read::Status, reply(r#"{"ok":true,"status":{"codex_homes":{"homes":[{"key":"a","path":"C:/A","alias":"A"}]}}}"#),0);
+    let mut s = settings(&d);
+    send(&mut s, &d, Message::Press("homes.rename.0"));
+    assert!(!s.dirty());
+    s.homes.alias.as_mut().unwrap().1 = "unfinished".into();
+    assert!(s.dirty());
+    s.homes.answered(false, &mut vec![]);
+    assert!(!s.dirty());
+    for answer in [false, true] {
+        s.own = own::Own::new(
+            &s.model,
+            &Words {
+                locale: "en",
+                data: &d,
+            },
+            "setting.quiet_hours_start",
+            "quiet_hours_start",
+        );
+        assert!(!s.dirty());
+        s.own.as_mut().unwrap().input = own::InputValue::Time(7, 13);
+        assert!(s.dirty());
+        if answer {
+            s.check_own(true, &mut vec![]);
+            assert!(s.dirty());
+            send(
+                &mut s,
+                &d,
+                Message::Reply(
+                    "check-setting",
+                    reply(r#"{"ok":true,"result":{"value":"07:13"}}"#),
+                ),
+            );
+            assert!(s.own.is_none() && s.dirty());
+        } else {
+            send(
+                &mut s,
+                &d,
+                Message::Answered("own", ResultOf::Dialog(Outcome::Cancel, None)),
+            );
+            assert!(!s.dirty());
+        }
+    }
+}
+
+#[test]
+fn provider_writes_reach_the_time_validator_just_as_typed() {
+    use car_ui::{access, controls::number::Number};
+    interaction::page(&data(0), |s, v, skin, setter| {
+        let w = words(v);
+        let own = own::Own::new(
+            &s.model,
+            &w,
+            "setting.quiet_hours_start",
+            "quiet_hours_start",
+        )
+        .unwrap();
+        let Effect::Ask(_, Ask::Dialog(build)) = dialogs::own(&w, &own) else {
+            panic!()
+        };
+        let mut d = build(setter, v.measure, v.room, skin).unwrap();
+        s.own = Some(own);
+        let mut providers = car_ui::list::providers::Providers::default();
+        let fields: Vec<_> = providers
+            .read(&d.tree, v.clock, "Time", d.focus, d.room.flow)
+            .0
+            .into_iter()
+            .filter_map(|node| {
+                d.tree.get::<Number>(providers.node(node.key)?)?;
+                assert!(matches!(node.said.value, access::Value::Text(..)));
+                Some(node.key)
+            })
+            .collect();
+        assert_eq!(fields.len(), 2);
+        for (index, words, expected) in
+            [(0, "-1", "-1:00"), (0, "１２", "12:00"), (1, "75", "12:75")]
+        {
+            let request = access::Request {
+                key: providers.node(fields[index]).unwrap().key(),
+                act: Act::Write(words.into()),
+            };
+            let (id, act) = access::perform(&mut d.tree, v.clock, request).unwrap();
+            assert!(s.access_field(
+                "own",
+                &mut d,
+                v.clock,
+                &crate::page::DialogAction {
+                    id,
+                    act,
+                    part: None
+                }
+            ));
+            let mut out = vec![];
+            s.own.clone().unwrap().check(&mut out);
+            let received = sent(&out, "check-setting");
+            assert!(received.contains(expected), "{received}");
+        }
+    });
+}

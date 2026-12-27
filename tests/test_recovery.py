@@ -218,14 +218,17 @@ class NoProgressTests(ChainBase):
 
     def test_visible_progress_adds_nothing_to_the_count(self):
         """§4.4: the child keeps its parent's count, plus one only when the failed
-        recovery turn produced nothing."""
+        recovery turn produced nothing. The Rust store counts recoveries in a row (standard A21; the maintainer,
+        2026-12-27; tests/tag_amendments.json, "asked1227"): there, progress starts the count over."""
+        import os
         harness = self.harness()
         self.start(harness)
         empty = self.continuation_fails(harness, progress=False)
         self.assertEqual(empty["no_progress_count"], 1)
         worked = self.continuation_fails(harness, progress=True)
         self.assertEqual(worked["parent_interruption_id"], empty["interruption_id"])
-        self.assertEqual(worked["no_progress_count"], 1)
+        rust_store = os.environ.get("CODEX_AR_CORE") == "rust" and os.environ.get("CODEX_AR_COREPROXY") == "1"
+        self.assertEqual(worked["no_progress_count"], 0 if rust_store else 1)
         self.assertNotIn(worked["state"], machine.TERMINAL)
 
     def test_an_exhausted_chain_stops_instead_of_recovering_again(self):

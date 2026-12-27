@@ -189,6 +189,15 @@ fn an_open_card_tracks_changes_in_motion() {
     }
 }
 
+impl Card {
+    pub(crate) fn pending_for_test(&mut self, rx: std::sync::mpsc::Receiver<Value>) {
+        self.reply = Some(rx);
+    }
+    pub(crate) fn failed_for_test(&self) -> bool {
+        text(&self.vm, "line") == text(&stage::catalog("en"), "action.failed")
+    }
+}
+
 #[test]
 fn a_refused_card_stop_remains_available_for_retry() {
     let (actions, _rx) = stage::actions();
@@ -233,4 +242,15 @@ fn a_worker_that_never_started_leaves_the_cancel_button_on_screen() {
     let cancel = Action::NoticeAction(format!("codex-auto-resume:cancel?i={}", "a".repeat(64)));
     slot.clicked(&actions, 11., Some(cancel.clone()));
     assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), cancel);
+}
+
+#[test]
+fn presence_changes_after_a_partial_frame() {
+    let mut slot = standing_card();
+    let clock = Clock::new(Motion::All);
+    slot.present(&clock, 60.).unwrap();
+    assert!(slot.body.last.is_some_and(|k| k.2 > 0) && !slot.seen);
+    stage::presence::ALLOWED.set(false);
+    assert!(slot.present(&clock, 500.).is_err());
+    assert!(!slot.seen);
 }

@@ -108,11 +108,9 @@ fn powershell(temp: &Path, run: pwsh::Run<'_>, vars: [(&str, OsString); 2]) -> i
         .with_cwd(temp)
         .with_env(env))
 }
-fn tidy(folder: &Path, temp: &Path) {
-    let Some(folder) = copy_folder(folder, temp) else {
-        return;
-    };
-    if let Ok(s) = powershell(
+fn cleanup(folder: &Path, temp: &Path) -> Option<Spawn> {
+    let folder = copy_folder(folder, temp)?;
+    powershell(
         temp,
         pwsh::Run::Command(TIDY),
         [
@@ -122,9 +120,8 @@ fn tidy(folder: &Path, temp: &Path) {
             ),
             ("CODEX_AR_UNINSTALL_FOLDER", folder.into()),
         ],
-    ) {
-        let _ = SystemStarter.launch(&s);
-    }
+    )
+    .ok()
 }
 /// The kept script's uninstall, for the installation at `home` and no other.
 fn plan(home: &Path, script: &Path, flow: &Flow) -> io::Result<Spawn> {
@@ -153,17 +150,19 @@ fn uninstall(home: &Path, script: &Path, flow: &Flow, updates: &live::Updates) -
     )
 }
 fn window(home: &Path) -> Window {
+    observed_window(home, look::shortcut)
+}
+pub(crate) fn observed_window(home: &Path, observe: impl FnOnce(&Path) -> bool) -> Window {
     let app = home.join("app");
     let mut facts = look::facts(home, look::edition(&app), look::version(&app));
     facts.installed = None;
-    facts.shortcut = look::shortcut(home);
+    facts.shortcut = observe(home);
     Window::new(
         Flow::new(Mode::Uninstall, facts),
         look::Look::read(home).words(false),
     )
 }
-fn refuse(home: &Path, where_: &str) -> i32 {
-    let mut w = window(home);
+fn refusal(mut w: Window, where_: &str) -> Window {
     w.page = crate::Page::Finish;
     w.code = Some(NOT_STARTED);
     w.log = NOT_OURS.into();
@@ -172,6 +171,10 @@ fn refuse(home: &Path, where_: &str) -> i32 {
         w.log.push_str(where_)
     }
     w.focus = Some(crate::window::Action::Forward);
+    w
+}
+fn refuse(home: &Path, where_: &str) -> i32 {
+    let w = refusal(window(home), where_);
     let _ = live::present(w, |_, _| NOT_STARTED);
     1
 }
@@ -193,18 +196,34 @@ trait Acts {
     fn show(&mut self, home: &Path, script: &Path) -> io::Result<Option<i32>>;
     fn tidy(&mut self, folder: &Path, temp: &Path);
 }
+fn start_copy(
+    plan: &Spawn,
+    launch: impl FnOnce(&Spawn) -> io::Result<u32>,
+    grant: impl FnOnce(u32),
+) -> io::Result<()> {
+    let pid = launch(plan)?;
+    grant(pid);
+    Ok(())
+}
 struct Windows;
 impl Acts for Windows {
     fn refuse(&mut self, home: &Path, where_: &str) -> i32 {
         refuse(home, where_)
     }
     fn start(&mut self, copy: &Spawn) -> io::Result<()> {
-        let child = SystemStarter.launch(copy).map_err(|e| match e {
-            SpawnError::Os(e) => e,
-            other => io::Error::other(other),
-        })?;
-        installer::allow_foreground(child.id());
-        Ok(())
+        start_copy(
+            copy,
+            |plan| {
+                SystemStarter
+                    .launch(plan)
+                    .map(|child| child.id())
+                    .map_err(|e| match e {
+                        SpawnError::Os(e) => e,
+                        other => io::Error::other(other),
+                    })
+            },
+            installer::allow_foreground,
+        )
     }
     fn wait(&mut self, parent: u32) {
         car_platform::setup::wait_parent(parent)
@@ -219,7 +238,9 @@ impl Acts for Windows {
         .map_err(|e| io::Error::other(e.to_string()))
     }
     fn tidy(&mut self, folder: &Path, temp: &Path) {
-        tidy(folder, temp)
+        if let Some(plan) = cleanup(folder, temp) {
+            let _ = SystemStarter.launch(&plan);
+        }
     }
 }
 
@@ -269,6 +290,10 @@ fn the_first_program_starts_its_copy_and_the_copy_waits_shows_and_tidies() {
     }
     impl Acts for Told {
         fn refuse(&mut self, home: &Path, where_: &str) -> i32 {
+            let w = refusal(observed_window(home, |_| false), where_);
+            assert_eq!((w.page, w.code), (crate::Page::Finish, Some(NOT_STARTED)));
+            assert!(!w.closed && !w.running());
+            assert_eq!(w.log, format!("{NOT_OURS}\n{where_}"));
             self.said
                 .push(format!("refuse {} {where_}", home.display()));
             1
@@ -438,6 +463,13 @@ fn only_the_kept_script_and_the_direct_copy_qualify() {
     assert!(!ours(&home.join("uninstall"), home));
     let w = Flow::new(Mode::Uninstall, crate::Facts::default());
     let plan = plan(home, &file, &w).unwrap();
+    assert_eq!(
+        Path::new(&plan.argv()[0]),
+        car_platform::setup::system_directory()
+            .unwrap()
+            .join(r"WindowsPowerShell\v1.0\powershell.exe")
+    );
+    assert_eq!(plan.flags() & 0x08000018, 0x08000000);
     assert_ne!(plan.flags() & 0x08000000, 0);
     assert!(plan.argv().ends_with(&[
         file.to_string_lossy().to_string(),
@@ -447,4 +479,63 @@ fn only_the_kept_script_and_the_direct_copy_qualify() {
     let env = plan.env().unwrap();
     assert!(env.contains(&(crate::progress::VARIABLE.into(), "1".into())));
     assert!(env.contains(&(HOME.into(), home.into())));
+}
+
+#[test]
+fn cleanup_only_passes_the_direct_copy_through_the_environment() {
+    let folder = crate::contracts::scratch("tidy");
+    let temp = &folder.path;
+    let copy = temp.join(format!("{PREFIX}reader's copy"));
+    let foreign = temp.join("other");
+    let nested = foreign.join(format!("{PREFIX}copy"));
+    fs::create_dir(&copy).unwrap();
+    fs::create_dir_all(&nested).unwrap();
+    assert!(cleanup(&nested, temp).is_none());
+    assert!(cleanup(&foreign, temp).is_none());
+    let plan = cleanup(&copy, temp).unwrap();
+    assert_eq!(
+        Path::new(&plan.argv()[0]),
+        car_platform::setup::system_directory()
+            .unwrap()
+            .join(r"WindowsPowerShell\v1.0\powershell.exe")
+    );
+    assert_eq!(plan.flags() & 0x08000018, 0x08000000);
+    assert_ne!(plan.flags() & car_platform::spawn::CREATE_NO_WINDOW, 0);
+    assert_eq!(plan.argv().last().unwrap(), TIDY);
+    assert!(TIDY.contains("(Split-Path -Leaf $f) -like 'CodexAutoResume-Uninstall-*'"));
+    assert!(TIDY.contains("(Split-Path -Parent $f) -eq $t"));
+    assert!(plan.argv().iter().all(|s| !s.contains("reader's copy")));
+    let env = plan.env().unwrap();
+    assert!(env.contains(&("CODEX_AR_UNINSTALL_FOLDER".into(), copy.into_os_string())));
+    assert!(env.contains(&(
+        "CODEX_AR_UNINSTALL_PID".into(),
+        std::process::id().to_string().into()
+    )));
+}
+
+#[test]
+fn only_the_started_copy_gets_foreground_rights() {
+    let folder = crate::contracts::scratch("foreground");
+    let temp = &folder.path;
+    let exe = temp.join("setup.exe");
+    fs::write(&exe, "sample").unwrap();
+    for blocked in [false, true] {
+        let mut grant = None;
+        let result = copy(&exe, temp, temp, |plan| {
+            start_copy(
+                plan,
+                |p| {
+                    assert_eq!(p.argv()[1], "--uninstall-from");
+                    if blocked {
+                        Err(io::ErrorKind::PermissionDenied.into())
+                    } else {
+                        Ok(1234)
+                    }
+                },
+                |pid| grant = Some(pid),
+            )
+        });
+        assert_eq!(result.is_err(), blocked);
+        assert_eq!(grant, (!blocked).then_some(1234));
+    }
 }

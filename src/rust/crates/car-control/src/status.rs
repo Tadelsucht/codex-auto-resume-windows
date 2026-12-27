@@ -364,12 +364,12 @@ impl Control {
 
     /// The panel sets its language as soon as settings are known, even if opening state fails.
     pub(crate) fn observe_configured(&self, configured: impl FnOnce(&Map)) -> Res<Observed> {
-        self.observe_from(configured, || self.open_status())
+        self.observe_from(None, configured, || self.open_status())
     }
 
     /// The same host questions and base status without reopening state.
     pub fn observe_with(&self, _store: &Store, look: &Look) -> Res<Observed> {
-        self.observe_from(|_| {}, || self.tick_status(look))
+        self.observe_from(None, |_| {}, || self.tick_status(look))
     }
 
     /// The popup needs the edition's answer too, exactly once per successful status.
@@ -377,14 +377,33 @@ impl Control {
         self.render_status(self.observe_with(store, look)?)
     }
 
+    pub(crate) fn window_status(&self) -> Res<Value> {
+        let mut extra = Map::new();
+        let facts = self.observe_from(Some(&mut extra), |_| {}, || self.open_status())?;
+        let mut status = self.render_status(facts)?;
+        if let Value::Object(map) = &mut status {
+            map.extend(extra);
+        }
+        Ok(status)
+    }
+
     fn observe_from(
         &self,
+        mut extra: Option<&mut Map>,
         configured: impl FnOnce(&Map),
         read: impl FnOnce() -> Res<StateFacts>,
     ) -> Res<Observed> {
         let held = self.managed();
         let os = self.host.os();
-        let loaded = car_policy::settings::load(&*os, &self.settings_path()).map_err(other)?;
+        let loaded = match car_policy::settings::read(&*os, &self.settings_path()) {
+            Err(car_policy::settings::SettingsError::Unreadable { .. }) => {
+                if let Some(fields) = extra.as_deref_mut() {
+                    fields.insert("settings_unreadable".into(), Value::Bool(true));
+                }
+                car_policy::settings::defaults()
+            }
+            result => result.map_err(other)?,
+        };
         let values = managed::clamp(&loaded, &held);
         configured(&values);
         let StateFacts {
@@ -406,6 +425,14 @@ impl Control {
         } else {
             Value::Array(Vec::new())
         };
+        let seen = self.failure_seen_at()?;
+        let failure = crate::seen::unseen_failure(marks.as_ref(), seen);
+        let unconfirmed = crate::seen::unseen_unconfirmed(marks.as_ref(), seen);
+        if let Some(fields) = extra
+            && let Some(at) = failure.into_iter().chain(unconfirmed).reduce(f64::max)
+        {
+            fields.insert("failure_through".into(), Value::Float(at));
+        }
         Ok(Observed {
             version: self.host.version(),
             edition: edition::shown(self.plug()),
@@ -417,8 +444,8 @@ impl Control {
             pending,
             states: observed::counts(counts),
             codes,
-            failure_unseen: self.failure_unseen(marks.as_ref())?,
-            unconfirmed_unseen: self.unconfirmed_unseen(marks.as_ref())?,
+            failure_unseen: failure.is_some(),
+            unconfirmed_unseen: unconfirmed.is_some(),
             settings: values,
             managed: held
                 .active()

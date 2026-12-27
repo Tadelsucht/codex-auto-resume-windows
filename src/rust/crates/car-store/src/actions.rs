@@ -292,8 +292,8 @@ impl Store {
             }
             execute(
                 connection,
-                "UPDATE interruptions SET next_retry_at=?, retry_now_count=retry_now_count+1 WHERE interruption_id=?",
-                &[Value::Float(now), string(interruption_id)],
+                "UPDATE interruptions SET next_retry_at=?, retry_now_count=retry_now_count+1, gate_eval=? WHERE interruption_id=?",
+                &[Value::Float(now), crate::schedule::clicked(&row, now), string(interruption_id)],
             )?;
             event(connection, now, "retry_now", Event {
                 record: Some(&row),

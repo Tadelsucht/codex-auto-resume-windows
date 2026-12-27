@@ -8,6 +8,7 @@ use car_machine::domain::states::{BOOT_MARGIN, ended_by_boot, still_followed};
 use car_machine::json::Value;
 use car_machine::pyval::{self, Py};
 use car_policy::classify::failures::USAGE_LIMIT;
+use car_policy::plug::ReadFailed;
 
 use crate::impossible::usage_reason;
 use crate::py::{self, field, get, s, text, text_of, truthy};
@@ -17,6 +18,47 @@ use crate::{Engine, Row};
 pub const CUT_OFF_BOOT_MARGIN: f64 = BOOT_MARGIN;
 
 impl Engine {
+    // A sole possible parent still supplies stops and budgets, even when the watch
+    // cannot confirm a receipt. Multiple candidates must wait for better evidence.
+    pub(crate) fn lineage(
+        &self,
+        thread_id: &str,
+        turn_id: &str,
+    ) -> Result<(Option<String>, bool), ReadFailed> {
+        let candidates: Vec<Row> = self
+            .claimed(thread_id)
+            .map_err(ReadFailed)?
+            .into_iter()
+            .filter(|row| matches!(get(row, "recovery_turn_id"), Value::Null))
+            .collect();
+        if candidates.is_empty() {
+            return Ok((None, false));
+        }
+        let proofs: Vec<String> = candidates.iter().map(|row| self.proof(row)).collect();
+        let present = self
+            .source
+            .turn_markers(thread_id, turn_id, &proofs)
+            .map_err(ReadFailed)?;
+        let owners: Vec<_> = candidates
+            .iter()
+            .filter(|row| present.contains(&self.proof(row)))
+            .collect();
+        match owners.as_slice() {
+            [] => Ok((None, false)),
+            [one] => {
+                let confirmed = !matches!(
+                    text_of(one, "last_error"),
+                    Some("ambiguous_receipt" | "duplicate_marker")
+                );
+                if confirmed && present.len() != 1 {
+                    return Err(ReadFailed("SourceError"));
+                }
+                Ok((Some(s(one, "interruption_id")), confirmed))
+            }
+            _ => Err(ReadFailed("SourceError")),
+        }
+    }
+
     // A failure can arrive between observe and collect. Give observe a chance
     // to record a person's handover before register inherits the counters.
     pub(crate) fn child_ready(

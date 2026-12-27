@@ -277,6 +277,11 @@ impl Store {
                     ..Event::default()
                 },
             )?;
+            if options.home_key == string("") {
+                // Where that cannot be written the record is kept all the same.
+                let made = get(&row, "detected_at");
+                let _ = self.note_record_home(&record_key, made, &options.folder);
+            }
             Ok(true)
         })
     }
@@ -344,7 +349,12 @@ impl Store {
         let Some(mut owner) = owner else {
             return Ok(None);
         };
-        if text_of(&owner, "interruption_id") != owner_id {
+        if text_of(&owner, "interruption_id") != owner_id
+            || matches!(
+                text_of(&owner, "last_error"),
+                Some("ambiguous_receipt" | "duplicate_marker")
+            )
+        {
             return Ok(Some(owner));
         }
         if matches!(get(&owner, "recovery_turn_id"), Value::Null) {

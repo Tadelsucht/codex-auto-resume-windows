@@ -31,6 +31,32 @@ pub struct SharedLog {
     pub clock: Arc<LogClock>,
 }
 
+#[test]
+fn registered_states_and_events_keep_their_original_codes() {
+    for &code in car_config::vocab_gen::logbook::STATE_CODES.iter().chain(&[
+        "notification_failed",
+        "projection_check_unavailable",
+        "released_after_withdrawal",
+        "transient_failure_detected",
+        "category_recovery_disabled",
+        "continuation_text_fallback",
+        "post_send_bookkeeping_failed",
+    ]) {
+        assert_eq!(car_config::logbook::watcher_code(code), code);
+    }
+}
+
+#[test]
+fn unregistered_event_text_cannot_make_a_watcher_log_line() {
+    let path = std::env::temp_dir().join(format!("car-watch-code-{}.log", std::process::id()));
+    let book = Logbook::open(path.to_str().unwrap(), "", &[]);
+    SharedLog::new(book, LogClock::here()).engine(None, "untrusted\nsecond", &Value::Null);
+    let said = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(said.lines().count(), 1);
+    assert!(!said.contains("untrusted"));
+}
+
 impl SharedLog {
     pub fn new(book: Logbook, clock: LogClock) -> SharedLog {
         SharedLog {
@@ -50,6 +76,7 @@ impl SharedLog {
     /// `EngineLog(logger)(thread_id, code, detail)`.
     pub fn engine(&self, thread_id: Option<&str>, code: &str, detail: &Value) {
         crate::numbers::COUNTS.reached(code);
+        let code = car_config::logbook::watcher_code(code);
         let thread = thread_id.map_or(Value::Null, Value::from);
         let _ = self
             .book
@@ -91,6 +118,7 @@ pub struct Bound {
     /// `self._home_lock is not None and self._home_lock.held`.
     pub home_lock: std::rc::Rc<dyn Fn() -> bool>,
     pub announce: Announce,
+    pub pending: car_surface::notice_inbox::Pending,
     /// The process's one plug: told the Codex found here (`plug.codex(exe, home)`).
     pub plug: Arc<car_policy::plug::Guarded>,
 }

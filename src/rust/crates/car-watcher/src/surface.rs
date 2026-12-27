@@ -80,14 +80,10 @@ fn raised(failure: Failure) -> Raised {
 
 mod read;
 pub use read::ControlPopup;
-pub(crate) use read::{Acted, tick_view};
+pub(crate) use read::{Acted, tick_view, unavailable};
 
-/// The three answers the icon asked its control layer, written into the snapshot it is sent.
-///
-/// * `failure_unseen` / `unconfirmed_unseen`: `control.failure_unseen(snapshot["failures"]) is True` where the
-///   snapshot has failures, false without them or when the control layer cannot say (`_failure_unseen`);
-/// * `power_armed`: the armed power action's word (`power_view()["armed"]["action"]`) where it is one of
-///   [`POWER_OFF_WORDS`], else null (`_power_armed`).
+/// Read the failure flags and the power action, its batch nonce and countdown together.
+/// An unreadable power document cannot confirm the countdown has ended.
 pub fn icon_answers(control: &Control, snapshot: &mut Map) {
     let marks = snapshot
         .get("failures")
@@ -102,7 +98,25 @@ pub fn icon_answers(control: &Control, snapshot: &mut Map) {
     };
     snapshot.insert("failure_unseen".into(), Value::Bool(failed));
     snapshot.insert("unconfirmed_unseen".into(), Value::Bool(unconfirmed));
-    let power = control.power_view().ok().flatten();
+    use car_policy::settings::poweraction::{READ_OK, READ_UNREADABLE};
+    let power = match control.read_power_action() {
+        Ok((why, doc)) if why == READ_OK => Some(doc),
+        Ok((why, _)) if why != READ_UNREADABLE => None,
+        _ => {
+            for k in ["power_countdown", "power_nonce", "power_armed"] {
+                snapshot.shift_remove(k);
+            }
+            return;
+        }
+    };
+    let nonce = power.as_ref().and_then(|doc| {
+        let Value::Object(doc) = doc else { return None };
+        let Value::Object(armed) = doc.get("armed")? else {
+            return None;
+        };
+        armed.get("nonce").cloned()
+    });
+    snapshot.insert("power_nonce".into(), nonce.unwrap_or(Value::Null));
     let counting = matches!(&power,Some(Value::Object(view)) if matches!(view.get("shown"),
         Some(Value::Object(shown)) if shown.get("phase")==Some(&Value::from("grace"))));
     snapshot.insert("power_countdown".into(), counting.into());
@@ -219,14 +233,6 @@ pub struct Field {
 }
 
 impl Shared {
-    pub(crate) fn sync_switch(&self, snapshot: &mut Map) {
-        if !self.model.read_failed
-            && let Some(Value::Object(status)) = &self.model.status
-            && let Some(on @ Value::Bool(_)) = status.get("enabled")
-        {
-            snapshot.insert("enabled".into(), on.clone());
-        }
-    }
     fn draw(&mut self, snapshot: &Map, now: f64) -> Value {
         let field = self.field(now);
         self.snapshot = Some(snapshot.clone());
@@ -270,6 +276,7 @@ impl Shared {
             Ok(view) => Value::Object(view),
             Err(_) => Value::Null,
         };
+        self.deadlines(&mut view, now);
         let mut menus = Vec::new();
         if self.model.read_failed
             && let Value::Object(found) = &mut view
@@ -388,7 +395,7 @@ impl car_surface::seam::CardControl for CardButtons<'_> {
     }
     fn stop_power_countdown(&self, nonce: &str, actor: &str) -> Result<Value, Raised> {
         self.0
-            .stop_power_countdown(&Value::from(nonce), actor)
+            .stop_power_once(&Value::from(nonce), actor)
             .map(Value::from)
             .map_err(raised)
     }

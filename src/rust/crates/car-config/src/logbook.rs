@@ -129,6 +129,29 @@ fn safe_detail(detail: &Value) -> String {
     }
 }
 
+/// Only registered event names can reach the watcher's log.
+pub fn watcher_code(code: &str) -> &str {
+    if code == SKIPPED
+        || crate::vocab_gen::logbook::STATE_CODES.contains(&code)
+        || MESSAGES.iter().any(|(name, _, _)| *name == code)
+        // Engine events without a dedicated sentence in the logbook.
+        || matches!(
+            code,
+            "category_recovery_disabled"
+                | "continuation_text_fallback"
+                | "notification_failed"
+                | "post_send_bookkeeping_failed"
+                | "projection_check_unavailable"
+                | "released_after_withdrawal"
+                | "transient_failure_detected"
+        )
+    {
+        code
+    } else {
+        "unknown_event"
+    }
+}
+
 fn template(code: &str, reason: Option<&str>) -> Option<&'static str> {
     MESSAGES
         .iter()

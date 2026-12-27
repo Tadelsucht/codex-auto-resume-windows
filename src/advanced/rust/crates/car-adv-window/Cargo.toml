@@ -21,5 +21,16 @@ car-machine = { path = "../../../../rust/crates/car-machine" }
 car-platform = { path = "../../../../rust/crates/car-platform", features = ["ui"] }
 car-words = { path = "../../../../rust/crates/car-words" }
 
+# tests/repeat_advanced.rs: the real window again and again on a desktop of its own.
+[dev-dependencies]
+car-platform = { path = "../../../../rust/crates/car-platform", features = ["repeat-probe"] }
+
+[[test]]
+name = "repeat_advanced"
+path = "tests/repeat_advanced.rs"
+harness = false
+# Minutes long, and read optimized: tests/fastcheck.py runs it (rust.yml's fast-check).
+test = false
+
 [build-dependencies]
 serde_json = { version = "1", default-features = false, features = ["std"] }

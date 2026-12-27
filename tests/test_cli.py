@@ -147,6 +147,12 @@ def run_cli(*argv):
     return code, out.getvalue(), err.getvalue()
 
 
+def purging(argv: tuple) -> tuple:
+    """An `uninstall` that deletes the data, in the words of the core that runs: v0.6.26's Python one needs none."""
+    asks = argv[:1] == ("uninstall",) and "--keep-state" not in argv and os.environ.get("CODEX_AR_CORE") == "rust"
+    return (*argv, "--purge") if asks else argv
+
+
 class CliTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -333,12 +339,12 @@ class CliTests(unittest.TestCase):
         # Both calls must stay inside the registry patch: cmd_uninstall deletes the
         # HKCU Run value, so an unpatched call would wipe the real user's autostart.
         with patch.object(startup, "_winreg", return_value=FakeWinreg()):
-            code, out, _ = self.cli("uninstall")
+            code, out, _ = self.cli(*purging(("uninstall",)))
             self.assertEqual(code, 0)
             self.assertFalse((self.home / "config" / "state.sqlite").exists())
             self.assertFalse((self.home / "logs" / "auto-resume.log").exists())
             self.assertTrue(keep.exists(), "unknown files are never deleted")
-            code, out, _ = self.cli("uninstall")
+            code, out, _ = self.cli(*purging(("uninstall",)))
         self.assertEqual(code, 0)
         self.assertIn("nothing", out)
 
@@ -466,7 +472,9 @@ class UninstallSafetyTests(unittest.TestCase):
             self.addCleanup(guard.stop)
 
     def cli(self, *argv):
-        return run_cli("--quiet", *argv)
+        # v0.6.29 (tests/tag_amendments.json, "asked1227"): the Rust command line keeps the data unless it is told
+        # --purge, so what these tests say of an uninstall that deletes is asked of it with that word.
+        return run_cli("--quiet", *purging(argv))
 
     def test_uninstall_refuses_directories_it_did_not_create(self):
         # A pre-existing config/ and logs/ that this tool never made: user files with

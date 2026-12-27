@@ -46,6 +46,16 @@ def own_version() -> str:
 OWN_VERSION = "<this tree's version>"
 
 
+def own_version_named(value):
+    """`value` (what an answer or a state holds) with this tree's own version as OWN_VERSION wherever it is a whole text:
+    an intended entry says the same on the next version."""
+    if isinstance(value, dict):
+        return {key: own_version_named(each) for key, each in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [own_version_named(each) for each in value]
+    return OWN_VERSION if value == own_version() else value
+
+
 def lines(*requests) -> bytes:
     """Request lines as a stream: each a JSON object (or the text as given) and a newline."""
     out = []
@@ -155,6 +165,11 @@ class BridgeBase(Base):
                           actual[max(0, at - 200):at + 200].decode("utf-8", "replace")))
         self.assertEqual(actual_code, code, "%s: the exit code differs" % label)
         if files:
+            # H14.2: judge the extra marker (including its bytes) separately. Every other file still
+            # has to be present on both sides with the very same contents.
+            marker = "config/homes-lost.txt"
+            if marker in mine or marker in theirs:
+                intended.held(self, label + ": homes lost", theirs.pop(marker, None), mine.pop(marker, None))
             self.assertEqual(sorted(mine), sorted(theirs), "%s: the files written differ" % label)
             for name, data in theirs.items():
                 self.assertEqual(mine[name], data, "%s: %s differs" % (label, name))

@@ -43,8 +43,11 @@ pub(crate) fn open_attributes(name: &[u16], flags: u32) -> windows::core::Result
 /// `GetFileInformationByHandle` of what `path` names, links followed (opened for FILE_READ_ATTRIBUTES with every
 /// share and FILE_FLAG_BACKUP_SEMANTICS, so a folder opens too); None where it cannot be opened or read.
 pub(crate) fn information(path: &Path) -> Option<BY_HANDLE_FILE_INFORMATION> {
-    let name = wide_file(path);
-    let handle = open_attributes(&name, FILE_FLAG_BACKUP_SEMANTICS.0).ok()??;
+    information_at(&wide_file(path))
+}
+
+fn information_at(name: &[u16]) -> Option<BY_HANDLE_FILE_INFORMATION> {
+    let handle = open_attributes(name, FILE_FLAG_BACKUP_SEMANTICS.0).ok()??;
     mapped::inspect(handle.raw(), None)
 }
 
@@ -78,6 +81,13 @@ pub fn file_index(path: &Path) -> Option<u128> {
 /// the volume's serial number and the file index, links followed. None where `stat` would raise OSError.
 pub fn file_identity(path: &Path) -> Option<(u32, u64)> {
     information(path).map(identity)
+}
+
+/// Prepare an absolute image path once for the host pump. Reopen it on
+/// each look so an installer replacing the file is still detected.
+pub fn image_probe(path: &Path) -> impl Fn() -> Option<(u32, u64)> + use<> {
+    let name = wide_file(path);
+    move || information_at(&name).map(identity)
 }
 
 fn identity(found: BY_HANDLE_FILE_INFORMATION) -> (u32, u64) {

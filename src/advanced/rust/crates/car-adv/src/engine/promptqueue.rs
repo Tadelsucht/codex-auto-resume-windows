@@ -318,14 +318,6 @@ impl PromptQueue {
         Ok(running != Some(false))
     }
 
-    /// `_images_held(row)`: a copy no longer sendable, or MIMG failed; False for a message with none.
-    fn images_held(&self, scoped: &Scoped<'_>, row: &Row) -> bool {
-        let prompt = thread_key(sql::get(row, "prompt_id"));
-        scoped.state.pictures_missing(&prompt)
-            || (!crate::images::of(&self.folder(), &prompt).is_empty()
-                && scoped.failed(&word(Measurement::Mimg.as_str())))
-    }
-
     /// `_sweep(rows)`: every copy whose prompt is no longer still to go removed.
     fn sweep(&self, scoped: &Scoped<'_>, rows: &[Row]) {
         let pending: Vec<String> = rows
@@ -389,16 +381,22 @@ impl PromptQueue {
             return Ok(None);
         }
         let mut used = column_int(row, "sent_count")?;
-        if used >= column_int(row, "occurrences")? {
+        let prompt = thread_key(&prompt_id);
+        // Keep a mismatched save editable even past the ordinary expiry window.
+        if used >= column_int(row, "occurrences")? || scoped.state.pictures_missing(&prompt) {
             return Ok(None);
         }
+        let images_held = || {
+            !crate::images::of(&self.folder(), &prompt).is_empty()
+                && scoped.failed(&word(Measurement::Mimg.as_str()))
+        };
         if state_in(row, &[PromptState::Ready]) {
             if !matches!(sql::get(row, "due_at"), Value::Null)
                 && now - could_go(row, queue)? >= DUE_FOR
             {
                 return self.expired(scoped, row, now);
             }
-            if self.held_for_turn(scoped, row).map_err(|_| ())? || self.images_held(scoped, row) {
+            if self.held_for_turn(scoped, row).map_err(|_| ())? || images_held() {
                 return Ok(None);
             }
             return Ok(handed(&Value::Object(row.clone())));
@@ -442,7 +440,7 @@ impl PromptQueue {
             return Ok(None);
         }
         let turn = self.held_for_turn(scoped, row).map_err(|_| ())?;
-        if turn || self.images_held(scoped, row) {
+        if turn || images_held() {
             let recurring = sql::py_eq(
                 sql::get(row, "trigger"),
                 &word(PromptTrigger::Recurring.as_str()),

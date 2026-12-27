@@ -209,21 +209,9 @@ impl Engine {
     // --------------------------------------------------------------- collect
     /// `_owner(thread_id, turn_id)`: which of our records put its continuation into this turn, if any.
     pub fn owner(&mut self, thread_id: &str, turn_id: &str) -> Py<Option<String>> {
-        let candidates: Vec<Row> = self
-            .claimed(thread_id)?
-            .into_iter()
-            .filter(|row| matches!(get(row, "recovery_turn_id"), Value::Null))
-            .collect();
-        if candidates.is_empty() {
-            return Ok(None);
-        }
-        let proofs: Vec<String> = candidates.iter().map(|row| self.proof(row)).collect();
-        let present = self.source.turn_markers(thread_id, turn_id, &proofs)?;
-        let present: BTreeSet<String> = present.into_iter().collect();
-        Ok(candidates
-            .iter()
-            .find(|row| present.contains(&self.proof(row)))
-            .map(|row| s(row, "interruption_id")))
+        self.lineage(thread_id, turn_id)
+            .map(|(id, confirmed)| id.filter(|_| confirmed))
+            .map_err(|err| err.0)
     }
 
     /// `_legacy_carry(detection)`: the v0.5 no-progress carry, for a predecessor recorded before chains existed.
@@ -379,6 +367,9 @@ impl Engine {
             return Ok(Some((record, hint)));
         }
         let now = self.now();
+        if completed > now {
+            return Ok(None); // A clock correction can bring it into the window on a later look.
+        }
         if !quiet
             && failures::snapshot_high(&snapshot)
             && now - completed <= failures::CORROBORATION_SECONDS
@@ -388,6 +379,7 @@ impl Engine {
             if self.offline() {
                 return Ok(None);
             }
+            self.usage_after(completed, 0.0);
             let Ok(reading) = self.usage() else {
                 return Ok(None);
             };
@@ -487,9 +479,17 @@ impl Engine {
             ("category", Value::from(category.as_str())),
         ]);
         let reset = get(&detection, "reset_at").clone();
-        let owner = self.owner(&thread, &turn)?;
-        let progress = self.source.turn_progress(&thread, &turn)?;
-        if !self.child_ready(&thread, &turn, owner.as_deref(), progress)? {
+        // Defer just this turn. A local read failure must not poison corroboration either.
+        let Ok((owner, _)) = self.lineage(&thread, &turn) else {
+            return Ok(());
+        };
+        let Ok(progress) = self.source.turn_progress(&thread, &turn) else {
+            return Ok(());
+        };
+        if !matches!(
+            self.child_ready(&thread, &turn, owner.as_deref(), progress),
+            Ok(true)
+        ) {
             return Ok(());
         }
         let carry = if owner.is_some() {

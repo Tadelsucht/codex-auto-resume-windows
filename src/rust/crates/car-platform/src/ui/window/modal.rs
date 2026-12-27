@@ -449,6 +449,10 @@ impl Window {
         // SAFETY: the live dialog owns this timer until destruction.
         unsafe { SetTimer(Some(self.handle()), PULSE, 15, None) != 0 }
     }
+    /// Unlike visible(), a minimised window still has WS_VISIBLE.
+    pub fn is_shown(&self) -> bool {
+        shown(self.handle())
+    }
     pub fn visible(&self) -> bool {
         shown(self.handle()) && self.stance() != Stance::Minimised
     }

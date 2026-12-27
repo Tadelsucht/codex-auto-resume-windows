@@ -14,7 +14,7 @@ use crate::machine::vocab::{
     TURN_STATUSES, WITHDRAW_REASONS,
 };
 use crate::machine::{epoch_store, has};
-use crate::value::{Row, get, is_in, py_eq, set, text, text_of};
+use crate::value::{Row, get, is_in, or_zero, py_eq, set, text, text_of};
 
 /// `_uuid(value, name)`.
 pub fn uuid(value: &Value, name: &str) -> Result<()> {
@@ -77,7 +77,10 @@ pub fn short_text(value: &Value, name: &str, maximum: usize, nullable: bool) -> 
     let ok = match value {
         Value::Str(found) => {
             let points: Vec<u32> = found.code_points().collect();
-            points.len() <= maximum && points.iter().all(|point| *point >= 32 && *point != 127)
+            points.len() <= maximum
+                && points
+                    .iter()
+                    .all(|point| *point >= 32 && !(127..=159).contains(point))
         }
         _ => false,
     };
@@ -275,16 +278,15 @@ pub fn is_usage(row: &Row) -> bool {
 
 /// `progress_link(row, parent)` (v0.6.27, issue #73, maintainer 2026-12-05): whether a claim of `row` spends no link of its
 /// chain - a usage limit that ended, after it had made progress, a turn its `parent`'s own continuation started (the
-/// sign the no-progress count took at its birth: its parent's count, unchanged, `inherited`), its budget not given back
-/// since. A usage limit after a turn with no progress, a chain's first record and every other kind spend one link; a
+/// sign the no-progress count took at its birth, `inherited`: no more than its parent's - 0 from v0.6.29, its parent's
+/// own in a row of v0.6.27 or v0.6.28 - where a turn with no progress left one more), its budget not given back since. A usage limit after a turn with no progress, a chain's first record and every other kind spend one link; a
 /// chain already at its cap stays blocked (`gate_budgets`).
 pub fn progress_link(row: &Row, parent: Option<&Row>) -> bool {
     is_usage(row)
         && parent.is_some_and(|parent| {
-            py_eq(
-                get(row, "no_progress_count"),
-                get(parent, "no_progress_count"),
-            ) && py_eq(get(row, "budget_resets"), get(parent, "budget_resets"))
+            let count = |of: &Row| or_zero(get(of, "no_progress_count"));
+            count(row) <= count(parent)
+                && py_eq(get(row, "budget_resets"), get(parent, "budget_resets"))
         })
 }
 

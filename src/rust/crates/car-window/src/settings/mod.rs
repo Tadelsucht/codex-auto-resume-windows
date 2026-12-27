@@ -56,6 +56,7 @@ mod tests;
 use continuation::{Continuation, GLOBAL, LOCAL};
 #[doc(hidden)]
 pub use dropdown::row_boxes;
+use input::blocked;
 use model::*;
 pub(crate) use power::PowerSwitch;
 use rows::*;
@@ -118,7 +119,7 @@ struct Settings {
     saving: Option<save::Saving>,
     restoring: bool,
     confirming_restore: bool,
-    reload: Option<(Vec<Value>, u64)>,
+    reload: Option<(Option<Vec<Value>>, u64)>,
     rendered: Option<(Key, String)>,
     face: Option<(Id, bool)>,
     appearing: std::time::Duration,
@@ -144,7 +145,7 @@ impl Settings {
             && let (Some(schema), Some(settings)) = (
                 self.reload
                     .as_ref()
-                    .map(|(schema, _)| schema)
+                    .and_then(|(schema, _)| schema.as_ref())
                     .or(d.schema.as_ref()),
                 d.settings.as_ref(),
             )
@@ -482,17 +483,6 @@ impl Settings {
         }
     }
 }
-impl Settings {
-    fn check_own(&mut self, asked: bool, out: &mut Vec<Effect>) {
-        let Some(own) = &mut self.own else { return };
-        own.wanted |= asked && !own.checking;
-        if own.wanted && !self.own_out {
-            own.wanted = false;
-            self.own_out = true;
-            own.check(out)
-        }
-    }
-}
 impl Page for Settings {
     fn dialog_access(
         &mut self,
@@ -503,6 +493,9 @@ impl Page for Settings {
         self.access_editor(key, s, r)
     }
     fn perform(&mut self, m: Message, v: &mut View<'_>, out: &mut Vec<Effect>) {
+        if self.restoring && blocked(&m) {
+            return;
+        }
         if matches!(
             m,
             Message::Access(STAY, Act::Press | Act::Toggle | Act::Choose)
@@ -564,16 +557,16 @@ impl Page for Settings {
         self.update_controls(v);
     }
     fn dirty(&self) -> bool {
-        self.ready && self.model.dirty()
+        (self.ready && self.model.dirty())
+            || self.homes.unfinished()
+            || self.own.as_ref().is_some_and(own::Own::unfinished)
     }
     fn reopen_note(&self) -> bool {
         self.dirty() && self.model.note
     }
     fn receive(&mut self, m: Message, d: &Data, out: &mut Vec<Effect>) {
         self.sync(d);
-        if self.restoring
-            && matches!(m, Message::Press(k) | Message::Access(k, _) if k != power::SWITCH)
-        {
+        if self.restoring && blocked(&m) {
             return;
         }
         if let Some(c) = &mut self.continuation
@@ -639,6 +632,7 @@ impl Page for Settings {
                 match &self.own {
                     None => session.reviewed(true),
                     Some(o) if o.checking || o.wanted => {}
+                    Some(o) if !o.refused => session.reviewed(false),
                     Some(o) => {
                         let w = Words {
                             locale: &self.locale,
@@ -672,7 +666,10 @@ impl Page for Settings {
                 }
             }
         }
-        self.route_dialog(k, session, e)
+        self.route_dialog(k, session, e);
+        if k == "own" && self.own.as_mut().is_some_and(own::Own::edited) {
+            session.reviewed(false);
+        }
     }
     fn input(
         &mut self,

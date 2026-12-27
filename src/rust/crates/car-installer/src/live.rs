@@ -66,10 +66,14 @@ pub fn setup(archive: Carried<'static>, args: Vec<String>, outside: bool) -> i32
         return carrier::NOT_UNPACKED;
     };
     let root = carrier::home();
-    let mut facts = look::facts(&root, zip.edition(), zip.version());
-    facts.shortcut = look::shortcut(&root);
-    facts.inside = host.app;
-    let mut flow = Flow::setup(facts, &refs(&args));
+    let mut flow = look::interactive(
+        &root,
+        zip.edition(),
+        zip.version(),
+        host.app,
+        &refs(&args),
+        look::shortcut,
+    );
     let words = Look::read(&root).words(true);
     if flow.upgrade() && flow.mode == crate::Mode::Install && !flow.maintaining {
         flow.notes = zip.notes(words.0);
@@ -180,6 +184,10 @@ impl Updates {
     }
 }
 
+mod delivery;
+use delivery::Target;
+#[cfg(test)]
+mod visibility;
 #[derive(Default)]
 struct Follow {
     last: Option<Duration>,
@@ -202,8 +210,19 @@ impl Follow {
         self.aside = hide;
         Some(hide)
     }
+    fn restore(&self, w: &Window, hidden: bool) -> Option<bool> {
+        (!w.closed).then_some(w.modal && !self.aside && hidden)
+    }
     fn tick(&mut self, n: &Native, now: Duration) {
         let s = n.scene.borrow();
+        let Some(restore) = self.restore(&s.window, !n.handle.is_shown()) else {
+            return;
+        };
+        if restore {
+            drop(s);
+            n.handle.show(Show::Beside);
+            return;
+        }
         let Some(folder) = &s.window.notices.handed_to else {
             return;
         };
@@ -243,6 +262,8 @@ struct Session {
     send: mpsc::Sender<Message>,
     answer: Option<mpsc::Sender<bool>>,
     root: PathBuf,
+    observe: fn(&std::path::Path) -> bool,
+    change: fn(&std::path::Path, Shortcut) -> (i32, String),
     run: Run,
 }
 impl Session {
@@ -252,10 +273,11 @@ impl Session {
         let root = self.root.clone();
         let updates = Updates(send);
         let relay = flow.relay;
+        let observe = self.observe;
         let result = car_machine::stack::try_spawn_deep("setup run", move || {
             let (code, shortcut) = catch_unwind(AssertUnwindSafe(|| {
                 let code = work(flow, &updates);
-                let shortcut = code == 0 && look::shortcut(&root);
+                let shortcut = code == 0 && observe(&root);
                 (code, shortcut)
             }))
             .unwrap_or((crate::NOT_STARTED, false));
@@ -272,9 +294,9 @@ impl Session {
             })
         }
     }
-    fn effect(&mut self, n: &mut Native, effect: Effect) {
+    fn effect(&mut self, n: &mut impl Target, effect: Effect) {
         match effect {
-            Effect::Start => self.start(n.scene.borrow().window.flow.clone()),
+            Effect::Start => self.start(n.flow()),
             Effect::Shortcut(change) => self.shortcut(n, change),
             Effect::Guide => installer::guide(),
             Effect::Answer(yes) => {
@@ -285,12 +307,12 @@ impl Session {
             Effect::Language | Effect::Closed | Effect::None => {}
         }
     }
-    fn shortcut(&mut self, n: &mut Native, change: Shortcut) {
+    fn shortcut(&mut self, n: &mut impl Target, change: Shortcut) {
         let send = self.send.clone();
         let root = self.root.clone();
+        let run = self.change;
         self.changing = car_machine::stack::try_spawn_deep("setup shortcut", move || {
-            let (code, said) = catch_unwind(|| crate::install::shortcut::change(&root, change))
-                .unwrap_or((1, String::new()));
+            let (code, said) = catch_unwind(|| run(&root, change)).unwrap_or((1, String::new()));
             let _ = send.send(Message::Changed(code, said));
         })
         .ok();
@@ -301,7 +323,7 @@ impl Session {
     fn batch(receive: &mpsc::Receiver<Message>) -> impl Iterator<Item = Message> {
         receive.try_iter().take(1024)
     }
-    fn turn(&mut self, n: &mut Native, receive: &mpsc::Receiver<Message>) {
+    fn turn(&mut self, n: &mut impl Target, receive: &mpsc::Receiver<Message>) {
         for message in Self::batch(receive) {
             match message {
                 Message::Tell(d) => self.run.tell(d),
@@ -310,7 +332,7 @@ impl Session {
                         w.ask(c, notes);
                         Effect::None
                     });
-                    if n.scene.borrow().window.page == crate::Page::Notes && self.answer.is_none() {
+                    if n.notes() && self.answer.is_none() {
                         self.answer = Some(answer)
                     } else {
                         let _ = answer.send(false);
@@ -481,6 +503,8 @@ impl Live {
                 send,
                 answer: None,
                 root,
+                observe: look::shortcut,
+                change: crate::install::shortcut::change,
                 run: Run::default(),
             },
             receive,
@@ -546,16 +570,13 @@ impl Live {
         let still = car_platform::presence::still;
         self.ambient
             .keep(&n.scene.borrow().clock, self.motion, still);
+        let seen = n.handle.seen();
+        n.scene.borrow_mut().window.visibility(seen);
         n.tick(now);
         let batch = std::mem::take(&mut self.mail.borrow_mut().0);
         for event in batch {
             if matches!(event, Event::Close) {
-                let why = match self.watch.take() {
-                    installer::Close::User => Close::User,
-                    installer::Close::TaskManager => Close::TaskManager,
-                    installer::Close::Owner => Close::Owner,
-                };
-                let effect = n.deliver(|w, _| w.close(why));
+                let effect = n.close_from(self.watch.take());
                 self.session.effect(n, effect);
                 continue;
             }

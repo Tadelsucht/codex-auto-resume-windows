@@ -249,7 +249,7 @@ pub(super) fn drive(
     script_text: &str,
     limit: Duration,
     request: &Request,
-    window: &Window,
+    window: &dyn Hearing,
 ) -> Output {
     let folder = Folder::new();
     let file = script(&folder.0);
@@ -301,4 +301,49 @@ fn putting_it_off_starts_nothing_and_the_wait_for_an_answer_is_not_the_runs() {
     let output = drive(waits, Duration::from_millis(1500), &update(None), &window);
     assert_eq!(output.end, End::Running);
     assert!(output.printed.is_empty());
+}
+
+#[test]
+fn the_verified_download_waits_for_one_explicit_install_answer() {
+    assert_eq!(
+        Request::update("2", false, None).flags,
+        ["-Update", "-AskFirst"]
+    );
+    assert_eq!(
+        Request::update("2-beta.1", true, None).flags,
+        ["-Version", "2-beta.1", "-AskFirst"]
+    );
+    let script = include_str!("../../../../../../scripts/bootstrap.ps1");
+    let lines: Vec<_> = script.lines().map(str::trim).collect();
+    let mut rest = lines.as_slice();
+    for line in [
+        "$ExitLater = 16",
+        "Ok ('Archive contents verified as Codex Auto Resume v' + $target)",
+        "if ($AskFirst -and -not $Pick) {",
+        r"Write-Host ('notes: ' + (Join-Path $unpacked 'payload\app\docs'))",
+        "Write-Host ('ask: install v' + $target)",
+        "$answer = [Console]::In.ReadLine()",
+        "if ($answer -cne 'install') {",
+        "Write-Host ('update: later ' + $installed + ' ' + $target)",
+        "exit $ExitLater",
+        r"$installer = Join-Path $unpacked 'install\install.ps1'",
+    ] {
+        if !line.starts_with("$answer =") {
+            assert_eq!(lines.iter().filter(|&&l| l == line).count(), 1, "{line}");
+        }
+        let at = rest
+            .iter()
+            .position(|&l| l == line)
+            .unwrap_or_else(|| panic!("out of order: {line}"));
+        rest = &rest[at + 1..];
+    }
+    let card = include_str!("../maintenance.rs")
+        .split_once("fn install(")
+        .unwrap()
+        .1
+        .split_once("fn ended(")
+        .unwrap()
+        .0;
+    assert_eq!(card.matches("Effect::Setup(").count(), 1);
+    assert_eq!(card.matches("worker::update(").count(), 1);
 }

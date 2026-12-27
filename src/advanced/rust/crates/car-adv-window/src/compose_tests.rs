@@ -23,6 +23,10 @@ struct Bench {
 }
 impl Bench {
     fn new() -> Self {
+        Self::with(r#"{"generation":11}"#)
+    }
+    /// With this answer of the bridge's about the messages.
+    fn with(prompts: &str) -> Self {
         let mut c = Catalog {
             words: crate::tests::english(),
             locale: "en".into(),
@@ -31,7 +35,7 @@ impl Bench {
         c.adopt(crate::tests::map(
             r#"{"done":true,"capabilities":[{"id":"steer_send","state":"armed"}],"generation":11}"#,
         ));
-        let p = crate::tests::map(r#"{"generation":11}"#);
+        let p = crate::tests::map(prompts);
         let names = vec![("a".into(), "A".into()), ("b".into(), "B".into())];
         let draft = Rc::new(RefCell::new(Draft::new(&c, &p, names, None).unwrap()));
         let mut form = Form::default();
@@ -448,4 +452,29 @@ fn steer_cannot_drop_a_picture_the_editor_still_shows() {
         b.draft.command(0., Value::from(11)).unwrap().0,
         "advanced-steer"
     );
+}
+
+/// Discussion #84: a person who met the 2,000 characters found nothing here that says where more is turned on.
+#[test]
+fn the_ordinary_length_says_where_a_longer_one_is_turned_on() {
+    let said = |limits: &str| {
+        let b = Bench::with(&format!(r#"{{"generation":11,"limits":{limits}}}"#));
+        let mut said = vec![];
+        b.dialog.tree.walk(|n| {
+            if let Some(label) = b.dialog.tree.get::<Label>(n.id) {
+                said.push(label.name().to_owned());
+            }
+        });
+        said
+    };
+    let hint =
+        r#"Turn on "Longer messages" under Advanced features to write up to 29962 characters."#;
+    let ordinary = said(r#"{"words":2000}"#);
+    let at = ordinary
+        .iter()
+        .position(|each| each == "0 of 2000 characters");
+    assert_eq!(ordinary[at.unwrap() + 1], hint);
+    let longer = said(r#"{"words":29962}"#);
+    assert!(longer.iter().any(|each| each == "0 of 29962 characters"));
+    assert!(!longer.iter().any(|each| each == hint));
 }

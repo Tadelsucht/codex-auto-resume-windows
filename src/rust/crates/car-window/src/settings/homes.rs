@@ -12,6 +12,7 @@ pub struct Homes {
     suggestion: Option<String>,
     full: bool,
     refusal: Option<String>,
+    initial_alias: String,
     pub alias: Option<(String, String)>,
     pub picker: bool,
     renaming: bool,
@@ -19,7 +20,8 @@ pub struct Homes {
     writing: Option<Vec<(String, String)>>,
     saved: Option<Vec<(String, String)>>,
     next_homes: Option<Vec<(String, String)>>,
-    toggling: bool,
+    toggling: Option<bool>,
+    confirmed: Option<bool>,
     next_toggle: Option<bool>,
 }
 impl Homes {
@@ -35,10 +37,13 @@ impl Homes {
             .map(|v| items(v, "homes").iter().filter_map(map).cloned().collect())
             .unwrap_or_default();
         self.warning = view.is_some_and(|v| yes(v, "unmeasured"));
-        self.suggesting = Some(
-            object(status, "settings").and_then(|s| s.get("home_suggestions"))
-                != Some(&Value::Bool(false)),
-        );
+        if self.toggling.is_none() {
+            self.suggesting = Some(
+                object(status, "settings").and_then(|s| s.get("home_suggestions"))
+                    != Some(&Value::Bool(false)),
+            );
+            self.confirmed = self.suggesting;
+        }
         old.0 != self.shown || old.1 != self.warning || old.2 != self.suggesting
     }
     pub fn suggest(&mut self, r: &Map) {
@@ -101,6 +106,7 @@ impl Homes {
             line(v, card, shown, Token::Ink);
             if extra && text(home, "path").is_some() && index < MAX {
                 let r = buttons(v, card);
+                v.tree.belongs(r, text(home, "path").unwrap_or_default());
                 action(v, r, RENAME[index], "homes.rename", true);
                 action(v, r, REMOVE[index], "homes.remove", true);
                 index += 1;
@@ -221,8 +227,14 @@ impl Homes {
             .unwrap_or(&path);
         self.renaming = name.is_some();
         let name = alias(name.as_deref().unwrap_or(suggested));
+        self.initial_alias.clone_from(&name);
         self.alias = Some((path, name.clone()));
         out.push(dialogs::alias(w, name));
+    }
+    pub fn unfinished(&self) -> bool {
+        self.alias
+            .as_ref()
+            .is_some_and(|(_, alias)| alias != &self.initial_alias)
     }
     pub fn answered(&mut self, accept: bool, out: &mut Vec<Effect>) {
         let Some((path, name)) = self.alias.take() else {
@@ -246,10 +258,11 @@ impl Homes {
         self.write(entries, out)
     }
     fn toggle(&mut self, on: bool, out: &mut Vec<Effect>) {
-        if std::mem::replace(&mut self.toggling, true) {
+        if self.toggling.is_some() {
             self.next_toggle = Some(on);
             return;
         }
+        self.toggling = Some(on);
         out.push(call(
             "homes.toggle",
             "update",
@@ -295,7 +308,14 @@ impl Homes {
                     out.push(Effect::Refresh);
                 }
             }
-            "homes.toggle" => self.toggling = false,
+            "homes.toggle" => {
+                if let Some(sent) = self.toggling.take() {
+                    if ok(a).is_some() {
+                        self.confirmed = Some(sent);
+                    }
+                    self.suggesting = Some(self.next_toggle.or(self.confirmed).unwrap_or(true));
+                }
+            }
             _ => {}
         }
         if key == "homes.write"

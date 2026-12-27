@@ -793,21 +793,6 @@ pub struct Memo {
     owed: Kept<BTreeMap<String, (f64, Option<f64>)>>,
 }
 
-#[cfg(feature = "soak-probe")]
-impl Memo {
-    /// Counts for the runtime memory probe. Keep both collections private.
-    pub fn probe_owed(&self) -> usize {
-        self.owed.borrow().len()
-    }
-
-    pub fn probe_leaked_ids() -> usize {
-        LEAKED
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len()
-    }
-}
-
 /// A view for one call. Copies see the same pending work and explanations.
 /// A view can be recreated even on a nested entry into the runtime.
 #[derive(Clone, Copy)]
@@ -1537,10 +1522,7 @@ impl<'a> Arming<'a> {
         if state != SUBMISSION_UNKNOWN || self.registry.is_empty() {
             return false;
         }
-        self.memo
-            .owed
-            .borrow_mut()
-            .insert(key.to_owned(), (self.now(), claimed_at(record)));
+        self.memo.owe(key, self.now(), claimed_at(record));
         self.settle(None)
     }
 
@@ -2811,6 +2793,8 @@ mod localproof_view;
 #[cfg(test)]
 #[path = "arming_nu9_tests.rs"]
 mod nu9_tests;
+#[path = "arming_owed.rs"]
+mod owed;
 
 #[cfg(test)]
 #[path = "arming_nur_tests.rs"]

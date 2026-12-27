@@ -5,17 +5,14 @@ use car_machine::json::Value;
 use rusqlite::Connection;
 
 use crate::errors::Result;
-use crate::machine::vocab::{STATES, TERMINAL};
+use crate::machine::vocab::STATES;
 use crate::machine::{actor_code, event_code, has, reason_code};
 use crate::session::Store;
-use crate::value::{
-    Row, float_or_null, get, int, integer, marks, number, optional, rows, string, text, words_but,
-};
+use crate::value::{Row, float_or_null, get, int, number, optional, rows, string, text};
 
-/// The journal is bounded both ways, and never loses the story of a record still running.
+/// Retain the newest entries within both limits, including those of active records.
 pub const EVENT_LIMIT: i64 = 5000;
 pub const EVENT_MAX_AGE: f64 = 90.0 * 86400.0;
-pub const PRUNE_EVERY: i64 = 256;
 
 /// One journal entry's fields beside its time and code (`_event`'s keywords).
 #[derive(Clone, Debug)]
@@ -97,41 +94,14 @@ pub fn event(connection: &Connection, at: f64, code: &str, entry: Event<'_>) -> 
         "INSERT INTO events (at, interruption_id, chain_origin_id, code, from_state, to_state, reason, actor, turn_ref, flags, value) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         &parameters,
     )?;
-    let event_id = integer(connection, "SELECT last_insert_rowid()", &[])?;
-    if event_id % PRUNE_EVERY == 0 {
-        prune(connection, at)?;
-    }
-    Ok(())
-}
-
-/// `_prune(connection, now)`.
-fn prune(connection: &Connection, now: f64) -> Result<()> {
-    let running = words_but(STATES, TERMINAL);
-    let keep = format!(
-        "interruption_id IS NOT NULL AND interruption_id IN (SELECT interruption_id FROM interruptions WHERE state IN ({}))",
-        marks(running.len())
-    );
-    let mut parameters = vec![Value::Float(
-        finite(Some(now), Some(0.0)).unwrap_or(0.0) - EVENT_MAX_AGE,
-    )];
-    parameters.extend(running.iter().cloned());
-    crate::value::execute(
-        connection,
-        &format!("DELETE FROM events WHERE at < ? AND NOT ({keep})"),
-        &parameters,
+    connection.execute(
+        "DELETE FROM events WHERE at < ?",
+        [finite(Some(at), Some(0.0)).unwrap_or(0.0) - EVENT_MAX_AGE],
     )?;
-    let excess = integer(connection, "SELECT count(*) FROM events", &[])? - EVENT_LIMIT;
-    if excess > 0 {
-        let mut parameters = running.clone();
-        parameters.push(int(excess));
-        crate::value::execute(
-            connection,
-            &format!(
-                "DELETE FROM events WHERE event_id IN (SELECT event_id FROM events WHERE NOT ({keep}) ORDER BY event_id LIMIT ?)"
-            ),
-            &parameters,
-        )?;
-    }
+    connection.execute(
+        "DELETE FROM events WHERE event_id <= (SELECT event_id FROM events ORDER BY event_id DESC LIMIT 1 OFFSET ?)",
+        [EVENT_LIMIT],
+    )?;
     Ok(())
 }
 

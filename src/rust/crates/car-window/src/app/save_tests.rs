@@ -79,3 +79,56 @@ fn a_window_built_anew_keeps_the_caret_in_its_number() {
         assert_eq!(place(s, None), before);
     })
 }
+
+#[test]
+fn first_hour_notice_focus_after_maximize() {
+    with_settings_scene(|surface, s, d| {
+        ready(surface, s, d);
+        let stay = "setting.notices_stay";
+        let keys = |s: &super::super::Scene| {
+            s.shell
+                .nodes
+                .named
+                .iter()
+                .filter(|(k, _)| *k == stay)
+                .map(|(_, id)| *id)
+                .collect::<Vec<_>>()
+        };
+        let last = *keys(s).last().unwrap();
+        assert!(keys(s).len() > 1);
+        s.router
+            .focus(&mut s.shell, &s.clock, last, car_ui::controls::By::Keyboard);
+        assert_eq!(s.router.focus, Some(last));
+        surface.room.width += 300;
+        surface.rebuild(s, d, s.hero.clone());
+        surface.contents(s, d);
+        assert_eq!(s.router.focus, keys(s).last().copied());
+    })
+}
+
+#[test]
+fn second_pass_notice_focus_is_restored_only_once() {
+    with_settings_scene(|surface, s, d| {
+        ready(surface, s, d);
+        let stay = "setting.notices_stay";
+        let last = s
+            .shell
+            .nodes
+            .named
+            .iter()
+            .rev()
+            .find(|(k, _)| *k == stay)
+            .unwrap()
+            .1;
+        s.router
+            .focus(&mut s.shell, &s.clock, last, car_ui::controls::By::Keyboard);
+        surface.rebuild(s, d, s.hero.clone());
+        surface.contents(s, d);
+        let first = s.shell.nodes.id(stay).unwrap();
+        assert_ne!(s.router.focus, Some(first));
+        s.shell.nodes.aim(first);
+        surface.book.focus = Some(stay);
+        surface.contents(s, d);
+        assert_eq!(s.router.focus, Some(first));
+    })
+}

@@ -25,9 +25,7 @@ use crate::eligibility::{self, ThreadRow};
 use crate::errors::{Error, Result};
 use crate::labels::label;
 use crate::paths::{DB_KINDS, Kind, child, name_of, newest_generation, parent_of, safe_path};
-use crate::payload::{
-    self, detect, judge, later_turn, marker_row, queue_has_marker, unknown_reset,
-};
+use crate::payload::{self, detect, judge, later_turn, queue_has_marker, unknown_reset};
 use crate::rollout::{self, SPAN};
 use crate::sql::{self, Cell, Param, Row};
 use crate::values::{

@@ -165,6 +165,57 @@ impl RequestBackend for StandBackend {
     }
 }
 
+/// The diff starts its own Python, not a signed Codex engine. Keep the real file hold and the real-engine
+/// guard, checking the interpreter against the driver's digest where the ACL calls for another look.
+fn python_start(digest: String) -> anchor::Start {
+    use car_platform::spawn::{Spawn, Stream, SystemStarter};
+    Box::new(move |backend, folder, plain| {
+        let spawn = Spawn::new(anchor::argv_for(backend, plain))
+            .with_env(backend.environment())
+            .with_cwd(folder)
+            .with_streams(Stream::Null, Stream::Piped, Stream::Piped);
+        let program = spawn.argv().first().ok_or(Raised::new("OSError"))?;
+        let _held = car_platform::engine::held(program, true, &|path| {
+            std::fs::read(path).is_ok_and(|bytes| car_platform::paths::sha256_hex(&bytes) == digest)
+        })
+        .map_err(|_| Raised::new("OSError"))?;
+        let child = SystemStarter
+            .start_listed_guarded(&spawn, true)
+            .map_err(|_| Raised::new("OSError"))?;
+        Ok(Box::new(Python(Some(child))))
+    })
+}
+
+struct Python(Option<car_platform::spawn::Child>);
+
+impl Communicate for Python {
+    fn communicate(&mut self, timeout: f64) -> Result<(i64, Vec<u8>, Vec<u8>), bool> {
+        // The scripted child prints just the fixture's short reply on each pipe.
+        let limit = std::time::Duration::from_secs_f64(timeout);
+        self.0
+            .as_mut()
+            .ok_or(false)?
+            .wait_timeout(limit)
+            .map_err(|_| false)?
+            .ok_or(true)?;
+        let output = self
+            .0
+            .take()
+            .ok_or(false)?
+            .wait_with_output()
+            .map_err(|_| false)?;
+        Ok((
+            i64::from(output.status.code().ok_or(false)?),
+            output.stdout,
+            output.stderr,
+        ))
+    }
+
+    fn kill(&mut self) -> bool {
+        self.0.as_mut().is_some_and(|child| child.kill().is_ok())
+    }
+}
+
 /// A request a case scripts in place of the process (`asked`: its exit code, what it printed and its errors) - the Rust
 /// tests' own (seat fix72), so no child is started; the reference's diffs never set it.
 struct Asked(i64, Vec<u8>, Vec<u8>);
@@ -279,6 +330,9 @@ fn capability(case: &Map) -> Value {
             anchor_code.starting_with(Box::new(move |_, _, _| {
                 Ok(Box::new(Asked(code, out.clone(), err.clone())) as Box<dyn Communicate>)
             }))
+        }
+        _ if case.contains_key("python_digest") => {
+            anchor_code.starting_with(python_start(text(get(case, "python_digest"))))
         }
         _ => anchor_code,
     };

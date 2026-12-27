@@ -155,9 +155,12 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           if [ "${{ matrix.workspace }}" = src/rust ]; then
             cargo clippy --locked -p car-harness --test repeat_days -- -D warnings
+            cargo clippy --locked -p car-installer --test repeat_setup -- -D warnings
             cargo clippy --locked -p car-tray --test repeat_tray -- -D warnings
+            cargo clippy --locked -p car-window --test repeat_dashboard -- -D warnings
           else
             cargo clippy --locked -p car-adv --test repeat_days --test repeat_engine -- -D warnings
+            cargo clippy --locked -p car-adv-window --test repeat_advanced -- -D warnings
           fi
 
       - name: cargo test
@@ -624,7 +627,8 @@ jobs:
     # it but the rest of `actions`, once (tests/test_fastcheck_parts.py). Twenty-four days take the advanced edition about 48
     # minutes, 22 more than sixteen (reckoned from run 51910954288): a day grows with the recoveries kept. The tray's real
     # windows on a desktop of their own, and the leaks planted in them, go with the shortest of the three: about eight minutes,
-    # and an account runs forty jobs at once (tests/test_split_runs.py).
+    # and an account runs forty jobs at once (tests/test_split_runs.py). The Dashboard's and the setup window's go with them,
+    # and those of the advanced edition's pages with that edition's rest.
     runs-on: windows-latest
     timeout-minutes: 150
     strategy:
@@ -632,9 +636,9 @@ jobs:
       matrix:
         part: [standard, advanced-days, advanced-rest]
         include:
-          - {part: standard, runs: --edition standard --part past --part days --part real --step repeat_tray --step repeatrust-tray}
+          - {part: standard, runs: --edition standard --part past --part days --part real --step repeat_tray --step repeatrust-tray --step repeat_dashboard --step repeat_setup --step repeatrust-windows}
           - {part: advanced-days, runs: --edition advanced --part days}
-          - {part: advanced-rest, runs: --edition advanced --part past --part real --step repeat_engine}
+          - {part: advanced-rest, runs: --edition advanced --part past --part real --step repeat_engine --step repeat_advanced --step repeatrust-windows}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

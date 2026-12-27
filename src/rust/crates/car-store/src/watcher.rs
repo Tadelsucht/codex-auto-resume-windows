@@ -45,12 +45,10 @@ fn bytes(value: &Value) -> Value {
     }
 }
 
-/// `_sign_in(value)`: `re.compile(r"^[0-9a-f]{16}$").match`, whose `$` also matches before a final newline: a
-/// sign-in of 16 digits and a `\n` is kept as it is, as the reference keeps it (Windows' value never ends in one).
+/// The sign-in id is exactly sixteen lowercase hexadecimal digits.
 fn sign_in(value: &Value) -> Value {
     match text(value) {
-        Some(found) => {
-            let digits = found.strip_suffix('\n').unwrap_or(found);
+        Some(digits) => {
             if digits.len() == 16
                 && digits
                     .bytes()
@@ -63,6 +61,13 @@ fn sign_in(value: &Value) -> Value {
         }
         _ => Value::Null,
     }
+}
+
+#[test]
+fn a_sign_in_has_exactly_sixteen_hex_digits() {
+    let good = Value::from("0123456789abcdef");
+    assert_eq!(sign_in(&good), good);
+    assert_eq!(sign_in(&Value::from("0123456789abcdef\n")), Value::Null);
 }
 
 /// `homes_text(homes)`: compact JSON of 2 to 4 {key, state}, or None.

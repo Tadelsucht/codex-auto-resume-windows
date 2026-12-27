@@ -12,6 +12,32 @@ use car_ui::{
     dialog::{self, Dialog, Prompt},
 };
 
+#[cfg(test)]
+pub(crate) fn body(effect: Effect) -> String {
+    use car_platform::ui::{
+        Drawing,
+        text::{Reading, Typesetter},
+    };
+    use car_ui::{
+        paint::Skin,
+        theme::{Appearance, Design, Theme},
+        tree::Room,
+    };
+    let Effect::Ask(_, Ask::Dialog(build)) = effect else {
+        panic!("missing report")
+    };
+    let drawing = Drawing::new().unwrap();
+    let setter = Typesetter::new(&drawing, "en", Reading::LeftToRight);
+    let skin = Skin::new(&drawing, Theme::new(Appearance::Light, Design::Soft, None));
+    let room = Room {
+        width: 1100,
+        height: 750,
+        scale: 1.,
+        flow: Default::default(),
+    };
+    let d = build(&setter, crate::page::measure(&setter, room), room, &skin).unwrap();
+    d.tree.widget(d.body).unwrap().said().name.to_string()
+}
 pub fn say(locale: &str, key: Key, body: String, affirm: Option<&str>) -> Effect {
     question(locale, key, body, affirm, false)
 }

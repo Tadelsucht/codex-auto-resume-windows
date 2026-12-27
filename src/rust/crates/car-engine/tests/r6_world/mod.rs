@@ -5,73 +5,21 @@ use car_engine::seam::{Claimed, Correlate, Withdrawn, WorkerSend};
 use car_engine::{
     Backend, Claim, Engine, Given, LaunchGuard, OnceWords, Register, Row, Source, Store,
 };
+use car_machine::json::{Map, Str, Value};
+use car_machine::pyval::Py;
 use car_machine::vocab_gen::domain_states::{OBSERVING, WAITING, WATCHED};
-use car_machine::{
-    json::{Map, Str, Value},
-    pyval::Py,
-};
-use car_policy::{
-    classify::{
-        clock::{LocalClock, Tm},
-        gates::Vector,
-    },
-    plug::Guarded,
-    settings::os::Os,
-};
+use car_policy::classify::clock::{LocalClock, Tm};
+use car_policy::classify::gates::Vector;
+use car_policy::plug::Guarded;
+use car_policy::settings::os::Os;
 use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, sync::Arc};
 
+pub use fixtures::for_thread;
 pub fn record() -> Row {
     for_thread(Value::from("fixture-thread"))
 }
-
-pub fn for_thread(id: Value) -> Row {
-    row(vec![
-        (
-            "interruption_id",
-            Value::from("00000000000000000000000000000000000000000000000000000000000000a1"),
-        ),
-        ("thread_id", id),
-        ("state", Value::from("waiting_retry")),
-        ("category", Value::from("server_5xx")),
-        ("marker", Value::from("[codex-auto-resume:00000000a1]")),
-    ])
-}
-struct Clock;
-impl LocalClock for Clock {
-    fn localtime(&self, _seconds: f64) -> Py<Tm> {
-        panic!("unexpected localtime")
-    }
-    fn mktime(
-        &self,
-        _year: i64,
-        _mon: i64,
-        _mday: i64,
-        _hour: i64,
-        _min: i64,
-        _sec: i64,
-    ) -> Py<f64> {
-        panic!("unexpected mktime")
-    }
-}
-struct Paths;
-impl Os for Paths {
-    fn is_symlink(&self, _path: &Path) -> bool {
-        false
-    }
-    fn is_junction(&self, _path: &Path) -> bool {
-        false
-    }
-    fn normcase(&self, text: &[u16]) -> Vec<u16> {
-        text.to_vec()
-    }
-    fn abspath(&self, text: &[u16]) -> Vec<u16> {
-        text.to_vec()
-    }
-    fn resolve(&self, text: &[u16]) -> Result<Vec<u16>, &'static str> {
-        Ok(text.to_vec())
-    }
-}
-
+mod fixtures;
+use fixtures::{Clock, Paths};
 pub const NOW: f64 = 1_790_000_000.0;
 
 #[derive(Clone, Default)]
@@ -87,20 +35,28 @@ pub struct World {
     pub odd_settings: bool,
     pub failed: bool,
     pub markers_error: bool,
+    pub duplicate_proof: bool,
     pub parent: Option<Row>,
     pub progress: Option<bool>,
     pub marker_error: bool,
+    pub fail_claim_read: Rc<std::cell::Cell<bool>>,
+    pub during_preflight: Option<&'static str>,
     pub once: Rc<RefCell<Option<Value>>>,
     pub sent: Rc<RefCell<Option<Str>>>,
     pub missing: bool,
     pub lagging: Rc<std::cell::Cell<bool>>,
     pub listed: bool,
+    pub unknown_age: Option<f64>,
     pub settings_error: bool,
     pub agent: bool,
     pub panic_in_listing: bool,
 }
 
 impl World {
+    fn changed(&self, name: &str) -> bool {
+        self.during_preflight == Some(name) && self.calls.borrow().iter().any(|call| call == "send")
+    }
+
     fn note(&self, name: &str) {
         self.calls.borrow_mut().push(name.to_owned());
         assert!(!self.explode, "{name}");
@@ -135,7 +91,7 @@ impl World {
                 language: Some("en".into()),
                 home_lock: Some(Box::new(move || {
                     lock.note("home_lock");
-                    Ok(true)
+                    Ok(!lock.changed("lock"))
                 })),
                 engine_state: Some(Box::new(move || {
                     state.note("engine_state");
@@ -166,6 +122,16 @@ impl car_scheduler::Store for World {
             return Ok(None);
         }
         self.note("get");
+        if self.fail_claim_read.get()
+            && self
+                .current
+                .borrow()
+                .as_ref()
+                .is_some_and(|row| row.get("state") == Some(&Value::from("submitting")))
+        {
+            self.fail_claim_read.set(false);
+            return Err("StoreError");
+        }
         Ok(self.current.borrow().clone())
     }
     fn update(&self, _: &str, changes: &Row, _: Option<f64>, _: Option<&str>, _: i64) -> Py<()> {
@@ -314,7 +280,17 @@ impl Store for World {
         }
         Ok(Value::Null)
     }
-    fn release_claim(&self, _: &str, _: &str, _: &str, _: f64, _: Option<f64>) -> Py<bool> {
+    fn release_claim(
+        &self,
+        _: &str,
+        target: &str,
+        reason: &str,
+        _: f64,
+        _: Option<f64>,
+    ) -> Py<bool> {
+        if self.changed("daemon") {
+            assert_eq!((target, reason), ("waiting_for_app", "engine_incompatible"));
+        }
         self.note("release_claim");
         Ok(Default::default())
     }
@@ -322,11 +298,17 @@ impl Store for World {
         self.note("claimed_on_thread");
         Ok(self.parent.iter().cloned().collect())
     }
-    fn chain_parent(&self, _: &str, _: &str, _: Option<&str>) -> Py<Option<Row>> {
+    fn chain_parent(&self, _: &str, turn: &str, owner: Option<&str>) -> Py<Option<Row>> {
         self.note("chain_parent");
-        Ok(self.parent.clone())
+        Ok(self
+            .parent
+            .clone()
+            .filter(|p| s(p, "recovery_turn_id") == turn || owner == Some("parent")))
     }
-    fn register(&self, _: &Row, _: f64, _: &Register) -> Py<bool> {
+    fn register(&self, _: &Row, _: f64, options: &Register) -> Py<bool> {
+        if options.owner_id.as_deref() == Some("parent") {
+            self.note("inherited");
+        }
         self.note("register");
         Ok(Default::default())
     }
@@ -431,7 +413,10 @@ impl car_scheduler::Source for World {
     }
     fn foreign_queued(&self, _: &str, _: &str) -> Py<i64> {
         self.note("foreign_queued");
-        Ok(Default::default())
+        if self.calls.borrow().iter().any(|s| s == "send") {
+            self.note("drained");
+        }
+        Ok(i64::from(self.changed("queued")))
     }
 }
 
@@ -442,10 +427,16 @@ impl Source for World {
     }
     fn latest(&self, _: &str) -> Py<Option<Map>> {
         self.note("latest");
-        if self.missing {
+        if self.missing
+            || self.changed("latest")
+            || (self.changed("drained") && self.calls.borrow().iter().any(|s| s == "drained"))
+        {
             return Ok(None);
         }
         let mut row = record();
+        if self.changed("reprojected") && self.calls.borrow().iter().any(|s| s == "drained") {
+            row.insert("ordinal".into(), Value::from(555));
+        }
         if self.channel {
             let opened = self.calls.borrow().iter().any(|s| s == "opening");
             row.insert(
@@ -463,6 +454,16 @@ impl Source for World {
         self.note("latest_failures");
         if self.failed {
             Err("OSError")
+        } else if let Some(age) = self.unknown_age {
+            let mut failure = record();
+            failure.insert("turn_id".into(), "new-turn".into());
+            failure.insert("category".into(), "unknown".into());
+            failure.insert("completed_at".into(), Value::Float(NOW - age));
+            failure.insert(
+                "shape".into(),
+                car_policy::classify::failures::shape(&"weeklyLimitReached".into(), &Value::Null),
+            );
+            Ok(vec![failure])
         } else if self.listed {
             Ok(vec![record()])
         } else {
@@ -483,22 +484,27 @@ impl Source for World {
     }
     fn failure_snapshot(&self, _: &str, _: &str) -> Py<Map> {
         self.note("failure_snapshot");
-        Ok(Default::default())
+        Ok(row(vec![("limit_type", "codex:primary_hint".into())]))
     }
     fn corroborates(&self) -> bool {
         self.note("corroborates");
         assert!(!self.panic_in_listing, "listing");
-        false
+        self.unknown_age.is_some()
     }
     fn turn_markers(&self, _: &str, _: &str, _: &[String]) -> Py<Vec<String>> {
         self.note("turn_markers");
         if self.markers_error {
             return Err("SourceError");
         }
-        Ok(self.parent.iter().map(|row| s(row, "marker")).collect())
+        let copies = 1 + usize::from(self.duplicate_proof);
+        let proof = self.parent.iter().map(|row| s(row, "marker"));
+        Ok(proof.cycle().take(copies).collect())
     }
     fn turn_progress(&self, _: &str, _: &str) -> Py<Option<bool>> {
         self.note("turn_progress");
+        if self.during_preflight == Some("progress") {
+            return Err("SourceError");
+        }
         Ok(self.progress)
     }
     fn turn_observation(&self, _: &str, _: &str, _: &str) -> Py<Map> {
@@ -507,15 +513,18 @@ impl Source for World {
     }
     fn marker_presence(&self, _: &str, _: &str) -> Py<Map> {
         self.note("marker_presence");
-        if self.marker_error {
+        if self.marker_error || self.changed("error") {
             return Err("SourceError");
         }
         Ok(Default::default())
     }
     fn projection(&self, thread_id: &str) -> Py<Map> {
         self.note("projection");
+        let late =
+            self.changed("lag_after_queue") && self.calls.borrow().iter().any(|s| s == "drained");
+        let fresh = !self.lagging.get() && !self.changed("lag") && !late;
         Ok(row(vec![
-            ("fresh", Value::Bool(!self.lagging.get())),
+            ("fresh", Value::Bool(fresh)),
             ("id", Value::from(thread_id)),
         ]))
     }
@@ -548,6 +557,9 @@ impl Source for World {
     }
     fn detect(&self, _: &Value) -> Py<Option<Map>> {
         self.note("detect");
+        if self.unknown_age.is_some() {
+            return Ok(None);
+        }
         let mut row = record();
         if self.parent.is_some() {
             row.insert("turn_id".into(), "child".into());
@@ -566,9 +578,15 @@ impl Source for World {
 }
 
 impl Backend for World {
+    fn queue_ready(&self) -> bool {
+        self.during_preflight != Some("old_cli")
+    }
     fn app_identity(&self) -> Py<Value> {
         self.note("app_identity");
-        Ok(Value::from("fixture-app"))
+        if self.changed("app") {
+            return Ok("new".into());
+        }
+        Ok("fixture-app".into())
     }
     fn worker_send(&self) -> Option<WorkerSend> {
         self.note("worker_send");
@@ -576,7 +594,12 @@ impl Backend for World {
     }
     fn loaded(&self, _: &str, _: &Value) -> Py<Value> {
         self.note("loaded");
-        Ok(Value::from("loaded"))
+        let status = if self.changed("loaded") {
+            "unknown"
+        } else {
+            "loaded"
+        };
+        Ok(status.into())
     }
     fn usage(&self) -> Py<Value> {
         self.note("usage");
@@ -585,6 +608,18 @@ impl Backend for World {
     fn send(&self, _: &str, words: &Str, launch_guard: &dyn LaunchGuard) -> Py<Value> {
         self.note("send");
         self.sent.replace(Some(words.clone()));
+        if self.changed("daemon") {
+            return Ok(Value::Object(row(vec![
+                ("outcome", "not_started".into()),
+                ("error_code", "engine_incompatible".into()),
+            ])));
+        }
+        if self.during_preflight.is_some() && !launch_guard.prepared() {
+            return Ok(Value::Object(row(vec![
+                ("outcome", "not_started".into()),
+                ("error_code", "queue_consent_refused".into()),
+            ])));
+        }
         launch_guard.enter(&mut |allowed| {
             assert!(allowed);
             self.note("launch");

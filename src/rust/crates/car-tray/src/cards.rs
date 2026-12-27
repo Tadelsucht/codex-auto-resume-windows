@@ -78,21 +78,21 @@ fn try_admit<T>(
     slots: &mut Vec<Slot<T>>,
     new: Slot<T>,
     now: f64,
-    finish: impl FnOnce(&mut [Slot<T>], f64),
-) -> Result<(), ()> {
+    finish: impl FnOnce(&mut [Slot<T>], f64) -> bool,
+) -> Result<bool, ()> {
     let before: Vec<_> = slots
         .iter()
         .map(|s| (s.motion.clone(), s.replaced, s.pushed, s.edge))
         .collect();
     let (index, delay) = admit(slots, new, now);
-    if catch(|| finish(slots, delay)).is_err() {
+    let admitted = catch(|| finish(slots, delay)).map_err(|_| ());
+    if admitted != Ok(true) {
         slots.remove(index);
         for (s, saved) in slots.iter_mut().zip(before) {
             (s.motion, s.replaced, s.pushed, s.edge) = saved;
         }
-        return Err(());
     }
-    Ok(())
+    admitted
 }
 fn admit<T>(slots: &mut Vec<Slot<T>>, mut new: Slot<T>, now: f64) -> (usize, f64) {
     let replacement = slots
@@ -244,7 +244,7 @@ impl Stack {
     fn now(&self) -> f64 {
         self.epoch.elapsed().as_secs_f64() * 1000.
     }
-    fn add(&mut self, notice: &Value, icon: &Icon) -> Result<(), ()> {
+    fn add(&mut self, notice: &Value, icon: &Icon) -> Result<bool, ()> {
         let screen = Screen::read(icon)?;
         let card = Card::new(notice, screen, icon, self.now())?;
         if self.slots.is_empty() {
@@ -263,7 +263,12 @@ impl Stack {
         let slot = Slot::new(card, size, notice, now, reduced, hold);
         try_admit(&mut self.slots, slot, now, |slots, delay| {
             restack(slots, screen, now, delay);
+            // Roll back a replacement or overflow that would discard a pending reply.
+            if slots.iter().any(|s| !s.living() && s.body.awaiting_reply()) {
+                return false;
+            }
             hover(slots, now);
+            true
         })
     }
     fn step(&mut self, clock: &Clock, icon: &Icon) -> Option<Duration> {
@@ -273,7 +278,11 @@ impl Stack {
         let now = self.now();
         let mut refresh = self.settings != icon.content.settings;
         for s in &mut self.slots {
-            refresh |= s.messages(&self.actions, now)
+            refresh |= s.messages(&self.actions, now) || s.body.suspended()
+        }
+        if icon.away() {
+            self.away();
+            return None;
         }
         let screen = if refresh || self.screen.is_none() {
             Screen::read(icon).ok()
@@ -335,6 +344,17 @@ impl Stack {
     }
 }
 impl Cards for Stack {
+    fn away(&mut self) {
+        self.settle();
+        self.slots.retain_mut(|s| {
+            s.complete(s.seen || s.replaced, &mut |a| self.actions.post(a));
+            if s.body.awaiting_reply() || s.body.suspended() && s.living() {
+                s.body.suspend();
+                return true;
+            }
+            false
+        });
+    }
     fn snapshot(&mut self, snapshot: &Value) {
         // A start and its withdrawal can arrive between two paints.
         if get(snapshot, "power_countdown") == &Value::Bool(false) {
@@ -353,17 +373,21 @@ impl Cards for Stack {
     }
     fn show(&mut self, notice: &Value, icon: &Icon) {
         let before = sample();
-        if matches!(catch(|| self.add(notice, icon)), Ok(Ok(()))) {
-            self.focus.shown(before, self.epoch.elapsed());
-        } else {
-            self.actions
+        match catch(|| self.add(notice, icon)) {
+            Ok(Ok(true)) => {
+                self.focus.shown(before, self.epoch.elapsed());
+                return;
+            }
+            Ok(Ok(false)) => {} // The stack is protecting an outstanding reply.
+            _ => self
+                .actions
                 .log
-                .write("notification card unavailable (RuntimeError)");
-            self.actions.post(Action::NoticeComplete {
-                id: get(notice, "id").clone(),
-                shown: false,
-            })
+                .write("notification card unavailable (RuntimeError)"),
         }
+        self.actions.post(Action::NoticeComplete {
+            id: get(notice, "id").clone(),
+            shown: false,
+        })
     }
     fn tick(&mut self, clock: &Clock, icon: &Icon) -> Option<Duration> {
         let focus = self

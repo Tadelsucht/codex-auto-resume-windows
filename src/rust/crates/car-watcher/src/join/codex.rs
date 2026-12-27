@@ -250,6 +250,10 @@ fn results(kept: &[(String, (String, u64))]) -> Value {
 }
 
 impl Backend for Transport {
+    fn queue_ready(&self) -> bool {
+        self.held().queue_ready()
+    }
+
     fn app_identity(&self) -> Py<Value> {
         match self.held().app_identity() {
             Ok(found) => Ok(found.unwrap_or(Value::Null)),
@@ -349,6 +353,12 @@ fn shared_send(
     launch_guard: &dyn LaunchGuard,
 ) -> Py<Value> {
     let mut scope = |body: &mut dyn FnMut(bool)| -> Result<(), Raised> {
+        // send_shared has dropped the transport mutex, so the guard can safely ask it again.
+        car_codex::pairing::forget_inventory();
+        if !launch_guard.prepared() {
+            body(false);
+            return Ok(());
+        }
         launch_guard
             .enter(&mut |permitted| {
                 body(permitted);

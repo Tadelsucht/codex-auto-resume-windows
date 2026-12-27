@@ -288,3 +288,38 @@ fn a_matching_snapshot_and_reply_unlock_in_either_order() {
         assert!(m.begin(&parts).is_some());
     }
 }
+
+#[test]
+fn popup_clock_advances_from_one_snapshot_even_on_reopen() {
+    let mut m = Model::default();
+    let snapshot = decode(
+        r#"{
+        "view":{"notice":"Failed","notice_until":105,"next_at":110,
+            "zero_text":"Checking","counts":[[],[],["Next","10s"]],
+            "tasks":[{"status":"Retry · 10s","pattern":"Retry · {time}","due":110},{"status":"Held"}]},
+        "menus":[],"attention":false,"read":true
+    }"#,
+    );
+    assert!(m.display_snapshot(&snapshot));
+    let draw = |now| m.overlay_at(None, None, now).unwrap().into_value();
+    let first = draw(102.);
+    assert_eq!(text(&first, "notice"), "Failed");
+    assert_eq!(get(&first, "zero_note"), &Value::Null);
+    assert_eq!(text(&list(get(&first, "tasks"))[0], "status"), "Retry · 8s");
+    let later = draw(112.);
+    assert_eq!(get(&later, "notice"), &Value::Null);
+    assert_eq!(text(&later, "zero_note"), "Checking");
+    assert_eq!(list(&list(get(&later, "counts"))[2])[1], Value::from("0s"));
+    let tasks = list(get(&later, "tasks"));
+    assert_eq!(text(&tasks[0], "status"), "Retry · 0s");
+    assert_eq!(text(&tasks[1], "status"), "Held");
+    // A snapshot taken at zero can still be on screen when the wall clock moves back.
+    let mut zero = snapshot;
+    if let Value::Object(fields) = &mut zero {
+        fields.insert("view".into(), later);
+    }
+    assert!(m.display_snapshot(&zero));
+    let back = m.overlay_at(None, None, 102.).unwrap().into_value();
+    assert_eq!(get(&back, "zero_note"), &Value::Null);
+    assert_eq!(text(&list(get(&back, "tasks"))[0], "status"), "Retry · 8s");
+}

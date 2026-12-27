@@ -281,6 +281,13 @@ impl Outside for WorldOutside {
         );
         0
     }
+    fn activation_failed(&self, _app: &App, uri: &str) {
+        self.acts.call("activation_failed", vec![Value::from(uri)]);
+    }
+    fn announce_request(&self, _app: &App, thread_id: &str) {
+        self.acts
+            .call("announce_request", vec![Value::from(thread_id)]);
+    }
     fn announce_cancelled(&self, _app: &App, thread_id: &str, open_codex: bool) {
         self.acts.call(
             "announce_cancelled",
@@ -411,4 +418,52 @@ pub fn run(request: &Map) -> Value {
         ("code", Value::from(i64::from(code))),
         ("calls", acts.calls()),
     ])
+}
+
+#[test]
+fn a_global_option_before_uninstall_preserves_pending_state() {
+    let root = std::env::temp_dir().join(format!("car-uninstall-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let home = root.join("home");
+    let path = home.to_str().unwrap();
+    let environ = object([
+        ("USERPROFILE", Value::from(root.to_str().unwrap())),
+        ("LOCALAPPDATA", Value::from(path)),
+        ("CODEX_HOME", Value::from(path)),
+        ("CODEX_AUTO_RESUME_PLUGIN_HOME", Value::from(path)),
+    ]);
+    let world = object([
+        ("environ", environ),
+        ("watcher_running", Value::Bool(false)),
+    ]);
+    let (machine, _) = machine_for(&world.clone().into_object().unwrap(), path);
+    machine.paths(Some(path)).unwrap().ensure().unwrap();
+    let state = home.join("config/state.sqlite");
+    let settings = home.join("config/settings.json");
+    std::fs::write(&state, b"pending").unwrap();
+    std::fs::write(&settings, b"{}").unwrap();
+    let ask = |argv: &[&str]| {
+        let request = object([
+            ("project_root", Value::from(path)),
+            ("world", world.clone()),
+            (
+                "argv",
+                Value::Array(argv.iter().copied().map(Value::from).collect()),
+            ),
+        ]);
+        let answer = run(&request.into_object().unwrap()).into_object().unwrap();
+        assert_eq!(answer.get("code"), Some(&Value::from(0i64)), "{answer:?}");
+    };
+    for argv in [
+        &["--quiet", "--home", path, "uninstall"][..],
+        &["--home", path, "uninstall", "--keep-state"],
+        &["uninstall"],
+    ] {
+        ask(argv);
+        assert_eq!(std::fs::read(&state).unwrap(), b"pending");
+        assert_eq!(std::fs::read(&settings).unwrap(), b"{}");
+    }
+    ask(&["uninstall", "--purge"]);
+    assert!(!state.exists() && !settings.exists());
+    std::fs::remove_dir_all(root).unwrap();
 }

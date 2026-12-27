@@ -1092,7 +1092,11 @@ pub fn thread_spawn(run: Box<dyn FnOnce() + Send>) -> Result<Worker, Raised> {
 
 #[derive(Default)]
 struct Pass {
-    came_to: Option<(&'static str, usize, Option<i64>)>,
+    came_to: Option<(&'static str, usize)>,
+    /// When a write that went through was made, late or not, until it is kept (`own::keep_written`).
+    wrote: Option<i64>,
+    /// When the watcher before this one began its last pass, until this one has written.
+    left: Option<Value>,
     touched: Option<f64>,
     late: bool,
 }
@@ -1205,6 +1209,7 @@ impl FleetView {
             .clone()
             .ok_or_else(|| Raised::new("AttributeError"))?;
         let whole = super::anchor::whole(now).map_err(Raised::new)?;
+        self.keep_written(&bound)?;
         let last =
             bound.read(|scoped| scoped.stamped(&word(OptionKey::LastFleetWrite.as_str())))?;
         bound.read(|scoped| {
@@ -1215,12 +1220,13 @@ impl FleetView {
         })?;
         let wrote_before =
             bound.read(|scoped| scoped.stamped(&word(OptionKey::FleetWroteAt.as_str())))?;
-        let wrote_before = Value::Array(vec![wrote_before, last]);
-        {
+        let wrote_before = {
             let mut pass = lock(&self.inner.pass);
             pass.late = false;
             pass.touched = Some((self.inner.clock)());
-        }
+            let left = pass.left.get_or_insert(last).clone();
+            Value::Array(vec![wrote_before, left])
+        };
         let passing = self.clone();
         let worker = (self.inner.spawn)(Box::new(move || {
             passing.run_pass(now, &alias, &folder, &wrote_before)
@@ -1235,7 +1241,7 @@ impl FleetView {
 
     /// `_pass(now, alias, folder, wrote_before)`: one pass, off the watcher's tick; never raises.
     pub fn run_pass(&self, now: f64, alias: &Value, folder: &Value, wrote_before: &Value) {
-        let (mut word_found, mut ignored, mut wrote) = (HELD, 0usize, None);
+        let (mut word_found, mut ignored) = (HELD, 0usize);
         let outcome = (|| -> Result<(), Access> {
             self.step();
             word_found =
@@ -1253,7 +1259,7 @@ impl FleetView {
                 }
                 if word_found == OK {
                     let at = crate::control::meter::number(field(&value, "written_at"));
-                    wrote = Some((at.unwrap_or(1.0).trunc() as i64).max(1));
+                    lock(&self.inner.pass).wrote = Some((at.unwrap_or(1.0).trunc() as i64).max(1));
                 }
                 let mut step = || self.step();
                 let (kept, found_ignored, held) = read_peers(&folder, alias, &mut step)?;
@@ -1275,7 +1281,7 @@ impl FleetView {
         }
         let mut pass = lock(&self.inner.pass);
         if !pass.late {
-            pass.came_to = Some((word_found, ignored, wrote));
+            pass.came_to = Some((word_found, ignored));
         }
     }
 
@@ -1300,14 +1306,15 @@ impl FleetView {
             }
             pass.late = true;
             let ignored = lock(&self.inner.memory).ignored;
-            pass.came_to = Some((LATE, ignored, None));
+            pass.came_to = Some((LATE, ignored));
         }
         self.take_up(bound)
     }
 
     /// `_take_up()`: what the last pass came to, into the stamps and the journal.
     fn take_up(&self, bound: &Bound) -> Result<(), Raised> {
-        let Some((found, ignored, wrote)) = lock(&self.inner.pass).came_to else {
+        self.keep_written(bound)?;
+        let Some((found, ignored)) = lock(&self.inner.pass).came_to else {
             return Ok(());
         };
         if found == OK {
@@ -1322,14 +1329,6 @@ impl FleetView {
                 scoped.stamp(
                     &word(OptionKey::FleetWaiting.as_str()),
                     &Value::Int(index.into()),
-                )
-            })?;
-        }
-        if let Some(wrote) = wrote {
-            bound.read(|scoped| {
-                scoped.stamp(
-                    &word(OptionKey::FleetWroteAt.as_str()),
-                    &Value::Int(wrote.into()),
                 )
             })?;
         }

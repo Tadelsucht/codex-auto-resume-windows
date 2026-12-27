@@ -4,8 +4,9 @@
 //!
 //! [`Canvas::draw`] is the whole of it for a caller: it hands the areas that changed, `paint` is asked to draw each,
 //! and the frame is shown. When the device is lost anywhere in between, everything on it is made again and `paint` is
-//! asked for the whole surface in the same call. Three losses within a minute mean the card or its driver does not
-//! hold, and the canvas draws with WARP, Windows' software device, for the rest of its life ([`LossRule`]).
+//! asked for the whole surface in the same call. Our windows draw with WARP, Windows' software device ([`Driver::OURS`]).
+//! On a card, three losses within a minute mean that it or its driver does not hold, and the canvas goes over to WARP
+//! for the rest of its life ([`LossRule`]).
 //!
 //! The swap chain keeps two buffers and turns them over, so the one drawn on holds the frame before last: what changed
 //! in the last frame is drawn again with what changes in this one. (Windows was seen to carry the rest over by itself,
@@ -54,6 +55,21 @@ pub enum Driver {
     Warp,
 }
 
+impl Driver {
+    /// What every window of ours draws with. A card's driver keeps tens of megabytes for each process that draws with it,
+    /// more with every page looked at: the Dashboard stood at 58 to 72 MiB with its first page and at 100 to 146 after a
+    /// hundred rounds of all its pages, with 3 of them ours; with WARP at 18 and at 39. A page still comes in within the
+    /// time of a frame, on a window of 3840 by 2160 too, for some 1 to 5 hundredths more of one processor (2026-12-27).
+    pub const OURS: Driver = Driver::Warp;
+
+    fn other(self) -> Driver {
+        match self {
+            Driver::Hardware => Driver::Warp,
+            Driver::Warp => Driver::Hardware,
+        }
+    }
+}
+
 /// Where the frames go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Host {
@@ -97,6 +113,8 @@ struct Held {
     kit: Kit,
     context: ID2D1DeviceContext,
     ready: OwnedHandle,
+    #[cfg(feature = "repeat-probe")]
+    pace: super::elsewhere::Pace,
     chain: IDXGISwapChain2,
     graphics: Rc<Graphics>,
 }
@@ -200,6 +218,8 @@ impl Held {
             kit,
             context,
             ready,
+            #[cfg(feature = "repeat-probe")]
+            pace: Default::default(),
             chain,
             graphics,
         };
@@ -287,7 +307,14 @@ impl Held {
         // SAFETY: the rectangles outlive the call and lie inside the buffers (`Canvas::draw` cuts them to the size).
         let answer = unsafe { self.chain.Present1(1, DXGI_PRESENT(0), &parameters) };
         answer.ok().step("Present1")?;
-        let shown = if answer == DXGI_STATUS_OCCLUDED {
+        // A desktop nobody looks at has nothing on a screen; a test that stands on one is drawn as if it were looked at.
+        #[cfg(feature = "repeat-probe")]
+        let looked_at = super::elsewhere::here();
+        #[cfg(feature = "repeat-probe")]
+        self.pace.shown();
+        #[cfg(not(feature = "repeat-probe"))]
+        let looked_at = false;
+        let shown = if answer == DXGI_STATUS_OCCLUDED && !looked_at {
             Shown::Covered
         } else {
             Shown::Yes
@@ -454,6 +481,10 @@ impl Canvas {
     /// draws is the newest. None before the first frame.
     pub fn ready(&self) -> Option<BorrowedHandle<'_>> {
         use std::os::windows::io::AsHandle;
+        #[cfg(feature = "repeat-probe")]
+        if super::elsewhere::here() {
+            return self.held.as_ref().map(|held| held.pace.0.as_handle());
+        }
         self.held.as_ref().map(|held| held.ready.as_handle())
     }
 
@@ -527,6 +558,10 @@ impl Canvas {
         }
         let all = areas == [whole];
         let mut answer = held.frame(&areas, all, self.scale, paint);
+        #[cfg(feature = "repeat-probe")]
+        {
+            self.lose_next |= super::elsewhere::loses();
+        }
         if std::mem::take(&mut self.lose_next) {
             answer = Err(asked_for());
         }
@@ -549,14 +584,16 @@ impl Canvas {
     }
 
     fn make(&mut self) -> Drawn<Held> {
-        let made = Held::new(&self.drawing, self.driver, self.host, self.size, self.scale);
-        match (made, self.driver) {
-            // No card that Direct2D can draw with (a virtual machine, a remote session): Windows' own.
-            (Err(error), Driver::Hardware) if !error.is_loss() => {
-                self.driver = Driver::Warp;
-                Held::new(&self.drawing, self.driver, self.host, self.size, self.scale)
+        let made = |driver| Held::new(&self.drawing, driver, self.host, self.size, self.scale);
+        match made(self.driver) {
+            // No card that Direct2D can draw with (a virtual machine, a remote session), or a Windows without its own
+            // device: the other one, where there is that.
+            Err(error) if !error.is_loss() => {
+                let held = made(self.driver.other()).map_err(|_| error)?;
+                self.driver = self.driver.other();
+                Ok(held)
             }
-            (made, _) => made,
+            made => made,
         }
     }
 

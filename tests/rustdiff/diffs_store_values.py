@@ -10,7 +10,7 @@ carries it, `{"\\u0000bytes": hex}` (the reference's runner's `plain`).
   x'' False; every other column not a number or a text); a legacy store's `enabled`, `armed_at` and thread ids as BLOBs
   through `settings`, `thread_enabled`, `set_enabled` (the BLOB `armed_at` written back as itself), `disabled_threads`
   and `thread_of`.
-* SignInDiff - the sign-ins a heartbeat keeps: `$` matches before one final newline, so 16 digits and a `\\n` are kept.
+* SignInDiff - D2 rejects the final newline that the reference accepted after sixteen digits.
 * NoSettingsDiff - a legacy state with no settings row: `set_enabled` raises TypeError and leaves the file as it was.
 """
 from __future__ import annotations
@@ -116,8 +116,7 @@ class SignInDiff(StoreBase):
             self.ops += [beat, op("watcher_status")]
         self.both("script", (theirs, mine), label="sign-ins", open={"clock": CLOCK, "migrate": True}, ops=self.ops)
         self.same_files(theirs, mine, "sign-ins")
-        RECORD.append("sign-ins: %d written by heartbeat and read by watcher_status equal (16 digits and one final "
-                      "newline kept)" % len(signs))
+        RECORD.append("sign-ins: %d checked including the D2 final newline refusal" % len(signs))
 
 
 class NoSettingsDiff(StoreBase):

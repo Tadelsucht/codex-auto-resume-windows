@@ -141,11 +141,28 @@ pub fn check_with(
     assert_eq!(store.borrow().strong_count(), 0);
     if code == 0 {
         let mut snapshots = 0;
+        let mut unavailable = 0;
         while let Some(Value::Object(event)) = events.next(std::time::Duration::ZERO) {
             if event.get("kind") == Some(&Value::from("snapshot")) {
-                snapshots += 1;
+                if event.get("snapshot")
+                    == Some(&Value::Object(Map::from([(
+                        "unavailable".into(),
+                        true.into(),
+                    )])))
+                {
+                    unavailable += 1;
+                    let Some(Value::Object(popup)) = event.get("popup") else {
+                        panic!("missing read failure")
+                    };
+                    assert_eq!(popup.get("read"), Some(&true.into()));
+                    assert_eq!(popup.get("menus"), Some(&Value::Array(Vec::new())));
+                } else {
+                    snapshots += 1;
+                }
             }
         }
+        // Exactly one ordinary snapshot or an explicit failure, never a stale display.
+        assert_eq!(snapshots + unavailable, 1, "{log}");
         assert_eq!(
             snapshots,
             usize::from(calls.lock().unwrap().contains(&Surface::Tray)),

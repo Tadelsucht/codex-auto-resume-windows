@@ -97,9 +97,16 @@ pub fn facts(root: &Path, edition: Edition, to: String) -> Facts {
         app.join(PENDING).is_file(),
         app.join(".codex-plugin/plugin.json").is_file(),
     );
-    // Get-PendingInstall wins over the removal note. Without a current
-    // install record, leftover program files do not identify an upgrade.
-    if facts.interrupted.is_none() && ordinary(&root.join(".codex-auto-resume-removing"), true) {
+    // Match install.ps1: an unfinished purge with surviving state still needs
+    // edition consent. A pending install takes precedence over either removal.
+    let removal = root.join(".codex-auto-resume-removing");
+    if facts.interrupted.is_none()
+        && ordinary(&removal, true)
+        && !(config.join("state.sqlite").exists()
+            && small(&removal)
+                .and_then(|b| crate::flow::record_text(&b))
+                .is_some_and(|s| s.trim() == "purge"))
+    {
         facts.installed = None;
         facts.from.clear();
     }
@@ -111,15 +118,43 @@ pub fn facts(root: &Path, edition: Edition, to: String) -> Facts {
     facts
 }
 
+pub(crate) fn interactive(
+    root: &Path,
+    edition: Edition,
+    version: String,
+    inside: Option<String>,
+    args: &[&str],
+    observe: impl FnOnce(&Path) -> bool,
+) -> crate::Flow {
+    let mut observed = facts(root, edition, version);
+    observed.shortcut = observe(root);
+    observed.inside = inside;
+    crate::Flow::setup(observed, args)
+}
 pub(crate) fn shortcut(root: &Path) -> bool {
     let Some(path) = car_platform::shortcut::desktop_path() else {
         return false;
     };
     ours(root, &path, &car_platform::shortcut::SystemShell)
 }
-fn ours(root: &Path, path: &Path, shell: &dyn car_platform::shortcut::Shell) -> bool {
+fn desktop_file(attributes: u32) -> bool {
+    // Reparse files include hydrated cloud shortcuts. The shell check below
+    // rejects symlinks and verifies the target before reporting ownership.
+    const DIRECTORY: u32 = 0x10;
+    attributes & DIRECTORY == 0
+}
+
+#[test]
+fn a_hydrated_desktop_file_can_be_checked_by_the_shell() {
+    const REPARSE: u32 = 0x400;
+    const DIRECTORY: u32 = 0x10;
+    assert!(desktop_file(REPARSE | 0x20));
+    assert!(!desktop_file(REPARSE | DIRECTORY));
+}
+
+pub(crate) fn ours(root: &Path, path: &Path, shell: &dyn car_platform::shortcut::Shell) -> bool {
     !root.as_os_str().is_empty()
-        && ordinary(path, true)
+        && fs::symlink_metadata(path).is_ok_and(|m| desktop_file(m.file_attributes()))
         && car_platform::shortcut::inside(shell, path, root).unwrap_or(false)
 }
 
@@ -172,6 +207,17 @@ impl Look {
     }
     pub fn display(&self, m: &Monitor) -> (Theme, Motion, f32) {
         let reg = WinRegistry::current_user();
+        let (theme, motion) = self.preferences(&reg, desktop::contrast(), desktop::animations());
+        let text = TextSize::new(car_platform::registry_reads::text_size(&reg) as f32);
+        (theme, motion, Self::scale(m, text))
+    }
+
+    fn preferences(
+        &self,
+        reg: &dyn car_platform::registry::Registry,
+        colours: Option<[car_platform::ui::Colour; 7]>,
+        animations: bool,
+    ) -> (Theme, Motion) {
         let appearance = if let Some(
             [
                 window,
@@ -182,7 +228,7 @@ impl Look {
                 highlight,
                 highlight_text,
             ],
-        ) = desktop::contrast()
+        ) = colours
         {
             Appearance::Contrast(SystemColours {
                 window,
@@ -197,7 +243,7 @@ impl Look {
             || self.theme != "light"
                 && matches!(
                     Open::read(
-                        &reg,
+                        reg,
                         Root::CurrentUser,
                         r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
                         KEY_READ
@@ -218,16 +264,11 @@ impl Look {
         };
         let motion = Motion::of(Quiet {
             reduced: self.reduce || self.design == "still",
-            animations_off: !desktop::animations(),
+            animations_off: !animations,
             contrast,
             ..Default::default()
         });
-        let text = TextSize::new(car_platform::registry_reads::text_size(&reg) as f32);
-        (
-            Theme::new(appearance, design, None),
-            motion,
-            Self::scale(m, text),
-        )
+        (Theme::new(appearance, design, None), motion)
     }
 
     fn scale(m: &Monitor, text: TextSize) -> f32 {
@@ -435,6 +476,104 @@ fn setup_takes_its_scale_from_the_monitor_under_the_pointer() {
             assert_eq!(
                 Look::scale(monitor, TextSize::new(factor)),
                 display * factor
+            );
+        }
+    }
+}
+
+#[test]
+fn interrupted_purge_still_asks_for_edition_consent_while_state_survives() {
+    let dir = crate::folder::Folder::fresh(
+        &std::env::temp_dir(),
+        &format!("car-purge-{}", car_platform::random::token_hex(8).unwrap()),
+    )
+    .unwrap();
+    let root = &dir.path;
+    let package = root.join("app/src").join(ADVANCED_PACKAGE);
+    fs::create_dir_all(&package).unwrap();
+    fs::create_dir(root.join("config")).unwrap();
+    fs::write(root.join(".codex-auto-resume-removing"), "purge\r\n").unwrap();
+    let db = root.join("config/state.sqlite");
+    for target in [Edition::Advanced, Edition::Standard] {
+        if target == Edition::Standard {
+            fs::write(package.join("__init__.py"), "").unwrap();
+        }
+        let flow = |args: &[&str]| crate::Flow::setup(facts(root, target, "2".into()), args);
+        fs::write(&db, "").unwrap();
+        assert!(!flow(&[]).can_start());
+        assert!(
+            flow(&["-AllowEditionChange"])
+                .switches(&[])
+                .contains(&"-AllowEditionChange".into())
+        );
+        fs::remove_file(&db).unwrap();
+        assert!(!flow(&[]).upgrade());
+    }
+}
+
+#[test]
+fn setup_and_removal_read_only_user_preferences_before_the_first_frame() {
+    use car_platform::registry::{Call, FakeRegistry};
+    let temp = crate::contracts::scratch("look");
+    let root = &temp.path;
+    fs::create_dir(root.join("config")).unwrap();
+    for (settings, appearance, design, motion) in [
+        ("", Appearance::Dark, Design::Soft, Motion::All),
+        (
+            r#"{"theme":"light","design":"classic"}"#,
+            Appearance::Light,
+            Design::Classic,
+            Motion::All,
+        ),
+        (
+            r#"{"theme":"dark","design":"soft"}"#,
+            Appearance::Dark,
+            Design::Soft,
+            Motion::All,
+        ),
+        (
+            r#"{"reduce_motion":true}"#,
+            Appearance::Dark,
+            Design::Soft,
+            Motion::Nothing,
+        ),
+    ] {
+        if !settings.is_empty() {
+            fs::write(root.join("config/settings.json"), settings).unwrap()
+        }
+        for switches in [&[][..], &["-Uninstall"][..]] {
+            let reg = FakeRegistry::new();
+            reg.seed(
+                Root::CurrentUser,
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                &[("AppsUseLightTheme", Stored::Int(0), TYPE_DWORD)],
+            );
+            let saved = reg.dump();
+            let f = crate::Flow::setup(facts(root, Edition::Standard, "2".into()), switches);
+            let look = Look::read(Path::new(&f.facts.home));
+            let (theme, m) = look.preferences(&reg, None, true);
+            assert_eq!(
+                (theme.appearance(), theme.design(), m),
+                (appearance, design, motion)
+            );
+            let colours = [theme.colour(car_ui::theme::Token::Canvas); 7];
+            let (contrast, m) = look.preferences(&reg, Some(colours), true);
+            assert!(contrast.is_contrast());
+            assert_eq!((contrast.design(), m), (Design::Soft, Motion::Nothing));
+            assert_eq!(reg.dump(), saved);
+            assert!(reg.calls().iter().all(|call| matches!(
+                call,
+                Call::OpenKey {
+                    root: Root::CurrentUser,
+                    access: KEY_READ,
+                    ..
+                } | Call::QueryValueEx { .. }
+                    | Call::Close { .. }
+            )));
+            assert!(
+                !f.switches(switches)
+                    .iter()
+                    .any(|s| s.eq_ignore_ascii_case("-Verb") || s.eq_ignore_ascii_case("RunAs"))
             );
         }
     }

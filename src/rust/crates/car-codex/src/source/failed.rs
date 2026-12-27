@@ -649,18 +649,21 @@ fn identity_in(connection: &Connection, columns: &[String], thread_id: &str) -> 
         return Ok(blank_identity());
     };
     let mut project = Value::Null;
-    let project_id = if row.has("project_id") {
-        row.get("project_id").clone()
-    } else {
-        Cell::Null
-    };
-    if project_id != Cell::Null {
+    let project_id = row.get("project_id");
+    if *project_id != Cell::Null {
         let has_projects = sql::first(
             connection,
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='projects'",
             &[],
         )?;
         if has_projects.is_some() {
+            let columns = sql::columns(connection, "projects")?;
+            if !["id", "name"]
+                .iter()
+                .all(|wanted| columns.iter().any(|name| name == wanted))
+            {
+                return Err(Error::Sqlite);
+            }
             let named = sql::first(
                 connection,
                 "SELECT name FROM projects WHERE id=?",
@@ -671,24 +674,16 @@ fn identity_in(connection: &Connection, columns: &[String], thread_id: &str) -> 
             }
         }
     }
-    let cwd = if row.has("cwd") {
-        row.get("cwd").clone()
-    } else {
-        Cell::Null
-    };
+    let cwd = row.get("cwd");
     let mut base = Value::Null;
-    if let Cell::Text(cwd) = &cwd
+    if let Cell::Text(cwd) = cwd
         && !car_machine::pytext::strip(cwd).is_empty()
     {
         // SQLite stores Windows extended paths; the prefix is not part of a name.
         let plain = cwd.strip_prefix("\\\\?\\").unwrap_or(cwd);
         base = label(&Value::from(name_of(plain).as_str())).map_or(Value::Null, Value::from);
     }
-    let name = if row.has("name") {
-        row.value("name")
-    } else {
-        Value::Null
-    };
+    let name = row.value("name");
     Ok(obj(vec![
         ("name", label(&name).map_or(Value::Null, Value::from)),
         ("project", project),

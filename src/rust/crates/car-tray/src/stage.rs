@@ -47,6 +47,7 @@ pub struct Tray {
     pub refused: RefCell<VecDeque<Change>>,
 }
 impl Tray {
+    pub fn on_session_end(&self, _: impl FnOnce() + 'static) {}
     pub fn new(_: &Path) -> Drawn<Self> {
         Ok(Self::default())
     }
@@ -136,6 +137,7 @@ impl Layer {
     pub fn body(&self, body: Pixels) {
         self.body.set(body)
     }
+    pub fn hide_card(&self) {}
     pub fn closing(&self, _: bool) {
         self.closing.set(true)
     }

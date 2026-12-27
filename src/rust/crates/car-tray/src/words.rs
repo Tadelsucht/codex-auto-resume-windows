@@ -39,7 +39,7 @@ pub fn light(snapshot: &Value, now: f64, attention: bool) -> &'static str {
     let has = |k| flag(snapshot, k);
     if has("failed") {
         "failed"
-    } else if attention || has("held") || has("unconfirmed") {
+    } else if attention || has("held") || has("unconfirmed") || has("unavailable") {
         "attention"
     } else if paused(snapshot) {
         "paused"
@@ -77,7 +77,12 @@ pub fn parts(snapshot: &Value, catalog: &Value, now: f64, edition: &str) -> Part
     }
     let has = |k| flag(snapshot, k);
     let attention = || word("activity.attention", "Needs your attention");
-    if has("failed") {
+    if has("unavailable") {
+        p.line.push((
+            word("pending.unavailable", "This cannot be read right now"),
+            false,
+        ))
+    } else if has("failed") {
         p.line
             .push((word("tray.failed", "A recovery failed"), false))
     } else if has("unconfirmed") {
@@ -92,7 +97,16 @@ pub fn parts(snapshot: &Value, catalog: &Value, now: f64, edition: &str) -> Part
             ("running", "tray.running", "{n} running in Codex"),
             ("waiting", "tray.waiting", "{n} waiting"),
         ] {
-            if has(key) {
+            if key == "running" && has("recovering") && has(key) {
+                p.line.push((
+                    format!(
+                        "{} {}",
+                        word("popup.count_recovering", "Recovering"),
+                        count(get(snapshot, key))
+                    ),
+                    false,
+                ));
+            } else if has(key) {
                 p.line.push((
                     word(label, fallback).replace("{n}", &count(get(snapshot, key))),
                     false,
@@ -236,5 +250,22 @@ mod tests {
         ] {
             assert_eq!(light(&decode(s), 42., false), state)
         }
+    }
+}
+
+#[test]
+fn tooltip_uses_the_recovery_label_for_a_mixed_count() {
+    for locale in car_words::l10n::LOCALES {
+        let catalog = crate::stage::catalog(locale);
+        let p = parts(
+            &crate::wire::decode(r#"{"running":2,"recovering":true}"#),
+            &catalog,
+            0.,
+            "",
+        );
+        assert_eq!(
+            p.line[0].0,
+            format!("{} 2", text(&catalog, "popup.count_recovering"))
+        );
     }
 }

@@ -180,7 +180,7 @@ impl<'a> Server<'a> {
             }
             "restore_default_settings" => Ok(reply(
                 "Settings restored to their defaults.",
-                &object([("settings", Value::Object(control.restore_defaults()?))]),
+                &object([("settings", Value::Object(control.restore_settings(true)?))]),
                 None,
             )),
             "pause_auto_recovery" => {

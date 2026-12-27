@@ -382,7 +382,8 @@ class PageTests(PageCase):
         self.assertEqual(sent(result, "advanced-send-now"),
                          [{"interruption_id": pending[0]["interruption_id"]},
                           {"interruption_id": pending[1]["interruption_id"]}], "declined, nothing is sent")
-        self.assertEqual(result["asked"], [words["page.confirm.send_now"]] * 3)
+        self.assertEqual(result["asked"], [words["page.confirm.send_now"].replace("{name}", pending[index]["name"])
+                                           for index in (0, 1, 1)], "the question names the conversation it sends to")
         self.assertEqual(after["note"], words["page.done.send_now"])
         self.assertEqual(result["told"], [words["page.refused.not_on"]])
         self.assertEqual(result["disabled"], ["send_now"], "a recovery whose turn is running is not offered")

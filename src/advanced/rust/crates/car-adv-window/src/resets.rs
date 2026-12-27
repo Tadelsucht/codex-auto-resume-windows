@@ -237,7 +237,10 @@ impl Features {
                 Style::default(),
                 Label::new("", Role::Body, Token::Secondary),
             );
-            v.nodes.name("reset.count", count)
+            v.nodes.name("reset.count", count);
+            if let Some(more) = c.longer(limit(m)) {
+                line(v, panel, more, Token::Secondary)
+            }
         }
         let key = if credit {
             "credit.family"

@@ -344,17 +344,59 @@ mod tests {
         assert!(held(&dir.path.join("gone.exe")).unwrap().is_none());
     }
     #[test]
+    fn live_outside_gates_are_identical_and_repair_first_holds_the_lock() {
+        let bootstrap = include_str!("../../../../../scripts/bootstrap.ps1").replace("\r\n", "\n");
+        let setup = include_str!("../../../../setup/rust/install.ps1").replace("\r\n", "\n");
+        fn gate(s: &str) -> &str {
+            s.split_once("$script:HostAppSource = @'")
+                .unwrap()
+                .1
+                .split_once("# <<< the outside gate")
+                .unwrap()
+                .0
+        }
+        assert_eq!(gate(&bootstrap), gate(&setup));
+        let repair = bootstrap.split_once("Step 'Checking it over'").unwrap().1;
+        let (_, after) = repair.split_once("$held = $lock.WaitOne(0)").unwrap();
+        let (before, _) = after
+            .split_once("$outsideCode = Resolve-OutsideRun")
+            .unwrap();
+        assert!(before.contains("if (-not $held)") && before.contains("exit 1"));
+        assert!(
+            !repair
+                .split_once("$held = $lock.WaitOne(0)")
+                .unwrap()
+                .0
+                .contains("Resolve-OutsideRun")
+        );
+    }
+    #[test]
     fn once_only_and_a_refusal_has_no_retry() {
         use std::sync::mpsc;
         let (tx, rx) = mpsc::channel();
         let g = gate("-Update");
         let answer = move |s: &str| tx.send(s.to_string()).unwrap();
-        let plan = |_: &str| Some(Spawn::new(["setup.exe"]));
+        let valid = line(&g, "update -Edition standard");
+        type Child = (u32, fn() -> i32);
+        let plan = |words: &str| g.program(words, Path::new(r"C:\temp"), |_, _| true);
         g.dispatch(
-            "",
+            &valid,
             true,
             plan,
-            |_| Ok((71, || 19)),
+            |spawn| {
+                let dir = Path::new(&spawn.argv()[0]).parent().unwrap();
+                assert!(format!("{spawn:?}").contains(&format!("cwd: Some({dir:?})")));
+                assert_eq!(
+                    spawn.argv()[1..],
+                    ["-Handover", "update", "-Edition", "standard"]
+                );
+                let env = spawn.env().unwrap();
+                assert!(env.contains(&(COMPAT.into(), "RunAsInvoker".into())));
+                for key in [VARIABLE, PAGE, crate::progress::VARIABLE] {
+                    assert!(!env.iter().any(|(k, _)| k.eq_ignore_ascii_case(key)));
+                }
+                Ok((71, || 19))
+            },
             answer.clone(),
             &mut |_| panic!(),
         );
@@ -364,10 +406,10 @@ mod tests {
             "ended 19"
         );
         g.dispatch(
-            "",
+            &valid,
             true,
             plan,
-            |_| Ok((0, || panic!())),
+            |_| -> Result<Child, i32> { panic!("duplicate launch") },
             answer.clone(),
             &mut |_| panic!(),
         );
@@ -377,8 +419,8 @@ mod tests {
         g.dispatch(
             "",
             true,
-            plan,
-            |_| Err::<(u32, fn() -> i32), _>(225),
+            |_| Some(Spawn::new(["setup.exe"])),
+            |_| Err::<Child, _>(225),
             answer,
             &mut |s| refused.push(s.to_string()),
         );

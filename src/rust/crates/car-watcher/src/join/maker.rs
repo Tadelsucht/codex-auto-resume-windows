@@ -219,7 +219,7 @@ impl Joined {
         );
         bound.log.info(&format!(
             "engine {} {}. Delivery is still proven per interruption before anything is marked resumed.",
-            engine_version.as_deref().unwrap_or("None"),
+            engine_version.as_deref().filter(|v| car_codex::layout::version_label(v)).unwrap_or("None"),
             crate::cliengine::engine_log_words(Some(word), app_server)
         ));
         self.backend_stamp = file_stamp(&backend.codex_exe);
@@ -282,6 +282,7 @@ impl Joined {
         let log = bound.log.clone();
         let notifier = self.source(bound, home)?;
         let announce = Arc::clone(&bound.announce);
+        let toast_log = log.clone();
         let toasts = crate::toasts::Toasts::new(
             Arc::new(move |event: &str, detail: &Map| {
                 let identity = || {
@@ -290,11 +291,9 @@ impl Joined {
                 };
                 announce(event, detail, &identity)
             }),
-            {
-                let log = log.clone();
-                Arc::new(move |line: &str| log.info(line))
-            },
-        );
+            Arc::new(move |line: &str| toast_log.info(line)),
+        )
+        .tracked(&bound.pending);
         let state = Rc::clone(&self.state);
         let backend = Rc::clone(&self.backend);
         let host = Arc::clone(&bound.host);
