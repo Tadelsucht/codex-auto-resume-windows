@@ -9,6 +9,9 @@ use rusqlite::Connection;
 use super::{USAGE_BY_RESCAN, USAGE_BY_RETRY, read_ascii};
 use crate::{Error, Result, Store};
 
+const HAS_ANSWERS: &str =
+    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='answers')";
+
 pub(super) fn unique() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     format!(
@@ -68,6 +71,62 @@ impl Request {
 }
 
 impl Store {
+    /// A reader without receipts would ask again for every file. Walk at most the
+    /// receipt retention limit and compare the complete request under its writer's lock.
+    pub fn finish_usage_requests(&self) -> Result<()> {
+        let refused = || Error::store("The state could not be downgraded");
+        let folder = self.usage_checks().map_err(|_| refused())?;
+        if self.links.is_name_surrogate(&folder) {
+            return Err(refused());
+        }
+        if !folder.try_exists().map_err(|_| refused())? {
+            return Ok(());
+        }
+        let path = self.receipts()?;
+        if !path.try_exists().map_err(|_| refused())? {
+            return Ok(());
+        }
+        let db = Connection::open_with_flags(
+            pyfile::extended(&path),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        db.execute_batch("PRAGMA trusted_schema=OFF")?;
+        if !db.query_row(HAS_ANSWERS, [], |row| row.get(0))? {
+            return Ok(());
+        }
+        let mut query = db.prepare("SELECT id,token FROM answers LIMIT 1001")?;
+        let mut rows = query.query([])?;
+        let mut left = 1000;
+        let start = std::time::Instant::now();
+        while let Some(row) = rows.next()? {
+            if left == 0 || start.elapsed().as_secs() >= 5 {
+                return Err(refused());
+            }
+            left -= 1;
+            let key: String = row.get(0)?;
+            if !crate::machine::ids::is_digest_text(&key) {
+                return Err(refused());
+            }
+            let file = folder.join(&key);
+            if !file.try_exists().map_err(|_| refused())? {
+                continue;
+            }
+            let _held = lock(&file).map_err(|_| refused())?;
+            if self.links.is_name_surrogate(&file)
+                || !file.is_file()
+                || file.metadata().map_err(|_| refused())?.len() > 4096
+            {
+                return Err(refused());
+            }
+            let request = Request::read(&file, &key).ok_or_else(refused)?;
+            if request.fingerprint == row.get::<_, String>(1)? {
+                pyfile::unlink(file).map_err(|_| refused())?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn standing(&self, key: &str) -> Option<Request> {
         Request::read(&self.usage_request(key)?, key)
     }
@@ -97,9 +156,7 @@ impl Store {
         db.busy_timeout(std::time::Duration::ZERO)?;
         db.execute_batch("PRAGMA trusted_schema=OFF")?;
         // A file without the table was made by an answer that could not be written: no request has one yet.
-        let made =
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='answers')";
-        if !db.query_row(made, [], |row| row.get(0))? {
+        if !db.query_row(HAS_ANSWERS, [], |row| row.get(0))? {
             return Ok(false);
         }
         Ok(db.query_row(

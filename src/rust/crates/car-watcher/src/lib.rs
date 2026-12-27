@@ -17,6 +17,7 @@ pub mod demo;
 pub mod enginemoved;
 pub mod events;
 pub mod fail;
+pub mod handover;
 pub mod health;
 pub mod homes;
 pub mod join;

@@ -71,6 +71,18 @@ pub fn downgrade_state_at(
     now: f64,
     links: &dyn Links,
 ) -> Result<Row> {
+    downgrade_after(state_dir, target, now, links, || true)
+}
+
+/// The outgoing watcher runs under the caller's watcher mutex, only for a real
+/// conversion from this schema and before taking the copy for a possible return.
+pub fn downgrade_after(
+    state_dir: &Path,
+    target: i64,
+    now: f64,
+    links: &dyn Links,
+    prepare: impl FnOnce() -> bool,
+) -> Result<Row> {
     if !TARGETS.contains(&target) {
         return Err(Error::store(
             "A state can be downgraded to schema 4, 3 or 2 only",
@@ -81,7 +93,7 @@ pub fn downgrade_state_at(
         return Err(Error::store("Cannot open valid auto-resume state"));
     }
     let connection = connect(&path)?;
-    let outcome = downgrade_open(&connection, state_dir, target, now);
+    let outcome = downgrade_open(&connection, state_dir, target, now, prepare);
     drop(connection);
     match outcome {
         Err(Error::Sqlite(_)) => Err(Error::store("The state could not be downgraded")),
@@ -89,7 +101,13 @@ pub fn downgrade_state_at(
     }
 }
 
-fn downgrade_open(connection: &Connection, state_dir: &Path, target: i64, now: f64) -> Result<Row> {
+fn downgrade_open(
+    connection: &Connection,
+    state_dir: &Path,
+    target: i64,
+    now: f64,
+    prepare: impl FnOnce() -> bool,
+) -> Result<Row> {
     execute(connection, "PRAGMA trusted_schema=OFF", &[])?;
     execute(connection, "PRAGMA foreign_keys=OFF", &[])?;
     let version = integer(connection, "PRAGMA user_version", &[])?;
@@ -103,6 +121,9 @@ fn downgrade_open(connection: &Connection, state_dir: &Path, target: i64, now: f
         return Err(Error::store(
             "Only a schema-5, schema-4 or schema-3 state can be downgraded",
         ));
+    }
+    if version == 5 && !prepare() {
+        return Err(Error::store("The state could not be downgraded"));
     }
     let backup = state_dir.join(format!(
         "state.v{version}-backup-{}.sqlite",
@@ -431,4 +452,55 @@ fn to_v2(connection: &Connection) -> Result<i64> {
     }
     execute(connection, "PRAGMA user_version=2", &[])?;
     Ok(kept)
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum Outgoing {
+    Idle,
+    InFlight,
+    Blocked,
+}
+
+/// The outgoing edition's ledger, read without opening it for migration. The plug's
+/// watch-only batch is bounded, and an unavailable plug can return no batch at all.
+/// Older installations without the handover command can only pass this read-only check.
+pub fn outgoing(state: &Path, links: &dyn Links, older: bool) -> Result<Outgoing> {
+    let folder = state.join("advanced");
+    let path = folder.join("advanced.sqlite");
+    if [state, &folder, &path]
+        .into_iter()
+        .any(|p| links.is_name_surrogate(p))
+    {
+        return Ok(Outgoing::Blocked);
+    }
+    match path.try_exists() {
+        Ok(false) => return Ok(Outgoing::Idle),
+        Err(_) => return Ok(Outgoing::Blocked),
+        Ok(true) => {}
+    }
+    let db = Connection::open_with_flags(
+        car_machine::pyfile::extended(&path),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    db.busy_timeout(std::time::Duration::ZERO)?;
+    db.execute_batch("PRAGMA trusted_schema=OFF")?;
+    if older
+        && db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM prompts WHERE state='held' AND reason IS NULL)",
+            [],
+            |r| r.get(0),
+        )?
+    {
+        return Ok(Outgoing::Blocked);
+    }
+    let active = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM records WHERE state='in_flight')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    Ok(if active {
+        Outgoing::InFlight
+    } else {
+        Outgoing::Idle
+    })
 }

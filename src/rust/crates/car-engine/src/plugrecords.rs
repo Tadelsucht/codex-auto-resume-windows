@@ -626,7 +626,7 @@ impl Engine {
 
     /// `_watch_record(record)`: a record of the plug's in flight - delivered, handed over, taken back, kept while Codex
     /// holds it, or unproven a day after it was sent or last seen in Codex's queue.
-    fn watch_record(&mut self, record: &Map) -> Py<()> {
+    pub(crate) fn watch_record(&mut self, record: &Map) -> Py<()> {
         let thread = text_field(record, "thread_id")?.to_owned();
         let proof = Engine::record_proof(record)?;
         if !self.source.marker_rows(&thread, &proof)?.is_empty() {

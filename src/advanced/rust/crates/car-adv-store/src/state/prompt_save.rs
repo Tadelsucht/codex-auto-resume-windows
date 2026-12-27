@@ -3,9 +3,9 @@ use super::{Result, prompts::When, sql};
 use car_machine::json::Value;
 use rusqlite::Connection;
 
-/// A prompt whose save stopped before its pictures were in place.
-pub(super) const PLACING: &str = "(state='held' AND reason IS NULL AND EXISTS \
-    (SELECT 1 FROM options WHERE capability='prompt_queue' AND choice='placing:'||prompt_id))";
+/// Only placement holds have no reason. The older writer left no placing option,
+/// even after renaming the first of several pictures. Allow an explicit repair edit.
+pub(super) const PLACING: &str = "(state='held' AND reason IS NULL)";
 
 impl super::AdvancedState {
     /// The list of pictures kept of a prompt, as it stands before an edit: for [`Self::undo_edit`].
@@ -148,7 +148,12 @@ impl When {
 }
 
 pub(super) fn placed(db: &Connection, id: &Value, folder: &std::path::Path) -> Result<bool> {
-    if pictures_missing(db, "main", folder, &super::py::py_str(id), None)? {
+    if !sql::exists(
+        db,
+        "SELECT 1 FROM options WHERE capability='prompt_queue' AND choice='placing:'||?",
+        std::slice::from_ref(id),
+    )? || pictures_missing(db, "main", folder, &super::py::py_str(id), None)?
+    {
         return Ok(false);
     }
     let arg = std::slice::from_ref(id);

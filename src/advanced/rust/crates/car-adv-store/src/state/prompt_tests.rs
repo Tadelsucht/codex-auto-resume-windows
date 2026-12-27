@@ -1,3 +1,6 @@
+#[path = "picture_versions.rs"]
+mod picture_versions;
+
 use super::AdvancedState;
 use super::prompts::When;
 use super::seam::Tokens;

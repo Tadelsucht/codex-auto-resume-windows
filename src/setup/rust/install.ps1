@@ -3284,20 +3284,9 @@ try {
     $retryCopy = $upgrade -and $pending -and -not $fromPython -and (Test-Path -LiteralPath $Journal -PathType Leaf)
     if (-not $retryCopy) { Resolve-MigratingCopies -PythonInstalled $fromPython }
 
-    # Hand over from a running watcher before its files are replaced.
-    #
-    # Renaming app\ and runtime\ under a live watcher succeeds - Windows allows it - and the
-    # old process carries on running the old code from the renamed copy, while setup below
-    # sees the watcher mutex held, reports it already running and starts nothing. For an
-    # ordinary upgrade that only delays the new version until the next sign-in. For a
-    # security fix it means the fix is installed and not in effect. So the running watcher
-    # is asked to stop through its own stop event - the same request "stop" and uninstall
-    # make - and waited for.
-    #
-    # It is asked, never killed. A watcher stopped mid-submission would leave that recovery
-    # unable to prove whether it was sent, and the product then refuses to send it again.
-    # If it does not finish within the wait, the upgrade still completes and says plainly
-    # that the old version is still running and how to replace it.
+    # Hand over from a running watcher before its files are replaced. Windows can rename the
+    # trees under a live watcher. Ask it to stop and never kill it mid-submission. An ordinary
+    # update can warn and continue, but an edition change cannot abandon a queued message.
     $previousWatcherStillRunning = $false
     # Whether a watcher of this installation ran before the update: the setup below starts the new version's again only
     # then, or where it runs at sign-in anyway - never one the person had stopped (--watcher-was-stopped, v0.6.16).
@@ -3391,13 +3380,8 @@ try {
         Resolve-MigratingCopies -PythonInstalled $retryCopy
     }
     $pairs = @(@{ src = 'app'; dst = $AppDir }, @{ src = 'runtime'; dst = $RunDir })
-    # The files the payload carries at its root, by name - the settings window and its icon,
-    # which is exactly what build/make_release.py puts there. Named rather than enumerated:
-    # copying whatever happened to be at the payload root wrote every stray file into the
-    # installation home, including names this product reads as proof that the home is ours
-    # (`runtime.json`, `.owned-by-codex-auto-resume`) or as state. An installer authors
-    # neither. Checked here, before anything is moved, so a payload missing one of them
-    # fails while putting it back is still free.
+    # Copy only these root files. Stray files could claim ownership or overwrite state.
+    # Verify the payload before moving either tree.
     $rootFiles = @('CodexAutoResumeSettings.exe', 'codex-auto-resume.ico')
     foreach ($pair in $pairs) {
         if (-not (Test-Path -LiteralPath (Join-Path $Payload $pair.src))) { Fail ('Payload is incomplete: ' + $pair.src); exit 1 }
@@ -3410,6 +3394,20 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $Payload $name))) { Fail ('Payload is incomplete: ' + $name); exit 1 }
     }
 
+    # Settle before moving either tree. An earlier engine cannot do that, so the payload
+    # checks its ledger read-only and refuses a change that would orphan a queue item.
+    if ($editionChange -and $previousEdition -eq 'advanced' -and
+        ($previousWatcherStillRunning -or (Test-Path -LiteralPath (Join-Path $OwnedHome 'config\advanced\advanced.sqlite') -ErrorAction Stop))) {
+        $checker = $PayloadCore
+        $outgoing = Join-Path $AppDir 'scripts\bootstrap.ps1'
+        if ((Test-Path -LiteralPath $Core -PathType Leaf) -and (Test-Path -LiteralPath $outgoing -PathType Leaf) -and
+            (Select-String -LiteralPath $outgoing -Encoding UTF8 -SimpleMatch "'prepare-change'" -Quiet)) { $checker = $Core }
+        if ($previousWatcherStillRunning -or (Invoke-Setup @('prepare-change', 'edition') -Program $checker) -ne 0) {
+            $script:PutBackWhole = $upgrade -and -not $pending
+            Fail 'The state could not be converted for that version, so it is as it was.'
+            exit 1
+        }
+    }
     # Advanced settings an earlier advanced installation left here, entered again from the standard edition: every
     # advanced feature goes off BEFORE any file of the advanced edition is in place, asked of the archive's own core.
     # Setup is told the same below, but the start at sign-in names app\bin: a PC restarted between the copy and setup

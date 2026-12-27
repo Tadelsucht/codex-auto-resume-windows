@@ -349,3 +349,59 @@ fn the_installers_own_setup_switches_through_the_older_store_and_its_watcher_upg
     assert_eq!(upgraded(&state).len(), 1);
     twin_machine::nothing_else_reached(&place);
 }
+
+#[test]
+fn both_the_installer_and_a_direct_conversion_require_a_readable_outgoing_ledger() {
+    let _one = twin_machine::ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let home = fresh(&guards("downgrade"), "outgoing");
+    let state = home.join("config");
+    let host = Knobs::new();
+    let here = text(&home);
+    let asked = machine(
+        host.clone(),
+        Recording::new(),
+        car_watcher::api::null,
+        &[("CODEX_AUTO_RESUME_PLUGIN_HOME", &here)],
+    );
+    assert!(asked.paths(Some(&here)).unwrap().claim_home());
+    drop(car_store::Store::open(&state, host.links()).unwrap());
+    let ready = |mode: &str| {
+        let mut io = car_bin::cli::Io {
+            out: &mut Vec::new(),
+            err: &mut Vec::new(),
+            silent: false,
+        };
+        car_bin::roles::dispatch(
+            &asked,
+            &[],
+            &["prepare-change".into(), mode.into()],
+            &mut io,
+            &mut std::io::empty(),
+        )
+    };
+    assert_eq!(ready("wrong"), 2);
+    assert_eq!(ready("older"), 0);
+    assert_eq!(ready("edition"), 0);
+    let folder = state.join("advanced");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("advanced.sqlite"), b"not a ledger").unwrap();
+    assert_eq!(ready("older"), 1);
+    assert_eq!(ready("edition"), 1);
+    let (code, out, _) = cli(
+        &asked,
+        &[
+            "--quiet",
+            "--home",
+            &here,
+            "downgrade-state",
+            "--to",
+            "3",
+            "--stop-watcher",
+        ],
+    );
+    assert_eq!(code, 1);
+    assert_eq!(out.trim(), "downgrade: failed");
+    assert_eq!(schema(&state), 5);
+}

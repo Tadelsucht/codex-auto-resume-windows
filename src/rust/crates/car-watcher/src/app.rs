@@ -24,8 +24,7 @@ use crate::homes::{HeldLock, HomeBackend, HomesApp};
 use crate::waking::Waking;
 use crate::watchloop::{Adapter, Fired, Reload, TickEngine, World};
 
-/// The engine and everything it is built from, as App builds it (`backend`, `engine`, `engine_moved`,
-/// `_compatibility_tick`, `engine_state`, `home_backend`, `home_engine`).
+/// Builds the default and extra homes' engines and checks their compatibility.
 pub trait EngineMaker {
     /// Told once, as App is made: what the engine and its backend are built from.
     fn bind(&mut self, _bound: crate::join::Bound) {}
@@ -97,7 +96,6 @@ impl EngineMaker for NotJoined {
     }
 }
 
-/// The links probe for the store and the paths.
 #[derive(Clone, Copy, Debug)]
 pub struct Probe;
 
@@ -596,9 +594,10 @@ impl World for App {
     }
     fn open_store(&mut self) -> Res<(Rc<Store>, Option<i64>)> {
         let mut options = car_store::Options::new(Arc::new(Probe));
-        options.migrate = true;
-        options.check = true;
-        let store = Store::open_with(self.paths.path(Which::StateDir), options)?;
+        let state = self.paths.path(Which::StateDir);
+        options.migrate =
+            !car_store::pick::pending(state) || !car_platform::homelock::install_in_progress();
+        let store = Store::open_with(state, options)?;
         let from = store.migrated_from;
         Ok((Rc::new(store), from))
     }
