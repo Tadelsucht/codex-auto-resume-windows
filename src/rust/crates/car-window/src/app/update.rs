@@ -144,7 +144,9 @@ impl Watch {
             book.installation(),
             UpdateNotice::install_running,
             reopening,
-            book.dirty(),
+            // The submitted draft is still dirty until its last answer.
+            // leave checks again for failures and edits made meanwhile.
+            book.dirty() && !book.saving(),
             close,
         ) {
             Decision::Wait => false,
@@ -184,15 +186,16 @@ impl Watch {
         if book.stopping() || reopening {
             return false;
         }
-        if self.leaving.replace(Leaving::No) == Leaving::Closed {
-            return true;
-        }
+        let closed = self.leaving.replace(Leaving::No) == Leaving::Closed;
         if book.dirty() {
             // Something was typed since: the window stays, as it would have.
             let _ = std::fs::remove_file(&path);
             self.signal.refused = raised;
             self.signal.retry = raised && !write(root, true, "unsaved");
             return false;
+        }
+        if closed {
+            return true;
         }
         // Where it is now, unless the installer has read the first word and opened another in its place.
         let now = record();
@@ -469,3 +472,6 @@ mod tests {
         assert_eq!(file(true, 456), "update-unsaved-456.txt");
     }
 }
+
+#[cfg(test)]
+mod save_tests;

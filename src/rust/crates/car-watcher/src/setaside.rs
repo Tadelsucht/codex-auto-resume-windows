@@ -70,8 +70,29 @@ pub fn candidates(home: &str) -> Vec<String> {
         .into_iter()
         .filter(|name| is_set_aside(name))
         .map(|name| join(home, &name))
-        .filter(|path| !car_config::paths::is_link(path))
+        .filter(|path| !car_config::paths::is_link(path) && installer_backup(Path::new(path)))
         .collect()
+}
+
+// A timestamp alone does not identify an installer backup. Only the two
+// program trees can be renamed to .sweep while being removed.
+fn installer_backup(path: &Path) -> bool {
+    let Some((base, tail)) = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.split_once(".old-"))
+    else {
+        return false;
+    };
+    let stamp = tail.strip_suffix(".sweep").unwrap_or(tail);
+    if !stamp.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    match base {
+        "app" | "runtime" => path.is_dir(),
+        "CodexAutoResumeSettings.exe" | "codex-auto-resume.ico" => stamp == tail && path.is_file(),
+        _ => false,
+    }
 }
 
 fn join(home: &str, name: &str) -> String {
@@ -436,6 +457,31 @@ mod tests {
         assert!(ended.is_ok(), "the wait's panic was not caught");
         assert!(old.exists(), "swept after a wait that raised");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn startup_keeps_unrelated_timestamped_backups() {
+        let (home, paths) = owned_home("backups");
+        let backup = home.join("config.old-20261227091500");
+        std::fs::create_dir(&backup).unwrap();
+        let kept = [
+            backup.join("notes"),
+            home.join("notes.old-20261227091500"),
+            home.join("a.old-20261227091500.sweep"),
+            home.join("app.old-20261227091501"),
+        ];
+        for file in &kept {
+            std::fs::write(file, b"manual").unwrap();
+        }
+        let moved = home.join("runtime.old-20261227091500.sweep");
+        std::fs::create_dir(&moved).unwrap();
+        assert_eq!(sweep(&paths, None, &Gate(Some(false))).unwrap(), (1, 0));
+        assert!(!moved.exists());
+        assert_eq!(waits(paths, Some(false)), vec![SWEEP_AFTER[0]]);
+        for file in &kept {
+            assert_eq!(std::fs::read(file).unwrap(), b"manual");
+        }
+        let _ = std::fs::remove_dir_all(home);
     }
 
     #[test]

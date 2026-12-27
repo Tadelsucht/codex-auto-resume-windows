@@ -88,13 +88,7 @@ impl Inner {
             WM_SETFOCUS => Event::Focus(true),
             WM_KILLFOCUS => Event::Focus(false),
             WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP => {
-                let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
-                let key = Event::Key(Key {
-                    code: w.0 as u16,
-                    down,
-                    again: down && l.0 >> 30 & 1 == 1,
-                    held: held(),
-                });
+                let key = key_event(message, w, l, held())?;
                 if self.sessions.input(&key) {
                     return DONE;
                 }
@@ -257,4 +251,39 @@ fn held() -> Held {
         control: down(VK_CONTROL),
         alt: down(VK_MENU),
     }
+}
+
+fn key_event(message: u32, w: WPARAM, l: LPARAM, held: Held) -> Option<Event> {
+    let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
+    let key = Event::Key(Key {
+        code: w.0 as u16,
+        down,
+        again: down && l.0 >> 30 & 1 == 1,
+        held,
+    });
+    // Bit 30 follows the physical key across focus and window changes.
+    // Keep key-up (Space releases its original button) and translated text.
+    if matches!(
+        key,
+        Event::Key(Key {
+            code: 13 | 32,
+            again: true,
+            ..
+        })
+    ) {
+        return None;
+    }
+    Some(key)
+}
+
+#[test]
+fn first_hour_held_activation_never_reaches_the_next_window_or_control() {
+    let send = |msg, code, flags| key_event(msg, WPARAM(code), LPARAM(flags), Held::default());
+    for code in [13, 32] {
+        assert!(send(WM_KEYDOWN, code, 1).is_some());
+        assert!(send(WM_KEYDOWN, code, 1 << 30).is_none());
+        assert!(send(WM_KEYUP, code, 1 << 30).is_some());
+        assert!(send(WM_KEYDOWN, code, 1).is_some());
+    }
+    assert!(send(WM_KEYDOWN, 0x28, 1 << 30).is_some());
 }

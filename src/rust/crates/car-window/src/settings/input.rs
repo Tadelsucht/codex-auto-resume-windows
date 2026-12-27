@@ -492,3 +492,7 @@ impl Settings {
         taken || clicked
     }
 }
+
+pub(super) fn blocked(m: &Message) -> bool {
+    matches!(m, Message::Press(k) | Message::Access(k, _) | Message::Virtual(k, _, _) if *k != power::SWITCH)
+}

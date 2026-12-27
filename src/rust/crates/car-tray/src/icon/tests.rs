@@ -2,6 +2,60 @@ use super::*;
 use std::time::Duration;
 
 #[test]
+fn tray_failed_rebuild_keeps_a_frame_for_a_new_failure() {
+    let mut icon = crate::stage::icon();
+    icon.motion.frames = Some(IconFrames::new(16, ICON_MOTION.at("tray_fine").i(), day()).unwrap());
+    icon.refresh(false);
+    let old = icon.motion.key;
+    let (tx, rx) = std::sync::mpsc::channel();
+    icon.motion.pending = Some(rx);
+    tx.send(Err("over its time budget")).unwrap();
+    icon.built(false);
+    icon.content.snapshot =
+        crate::wire::decode(r#"{"failures":{"failed_at":10},"failure_unseen":true}"#);
+    icon.refresh(false);
+    assert!(icon.motion.frames.is_some());
+    assert_ne!(icon.motion.key, old);
+    assert!(icon.motion.retry.is_some());
+    assert!(!icon.motion.moving);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let frames = icon.motion.frames.take().unwrap();
+    icon.motion.pending = Some(rx);
+    assert!(tx.send(Ok(Built { frames, slow: true })).is_ok());
+    icon.built(false);
+    assert!(icon.motion.frames.is_some() && icon.motion.retry.is_some());
+    icon.content.snapshot = Value::Null;
+    icon.refresh(false);
+    assert_eq!(icon.motion.key, old);
+    let retry = icon.motion.retry.unwrap();
+    assert!(
+        !icon
+            .motion
+            .needs_build(retry - Duration::from_secs(1), day())
+    );
+    assert!(icon.motion.needs_build(retry, day()));
+    let (tx, rx) = std::sync::mpsc::channel();
+    icon.motion.pending = Some(rx);
+    drop(tx);
+    icon.built(false);
+    assert!(icon.motion.pending.is_none());
+    assert!(icon.motion.frames.is_some());
+}
+
+#[test]
+fn tray_retries_a_refused_hide_without_reviving_the_icon() {
+    let mut icon = crate::stage::icon();
+    icon.tray.calls.take();
+    icon.tray.refused.borrow_mut().push_back(Change::Delete);
+    icon.set_settings(&crate::wire::decode(r#"{"show_tray":false}"#));
+    assert_eq!(icon.tray.calls.take(), [Change::Delete]);
+    icon.message(Message::Timer(SECOND), false);
+    assert_eq!(icon.tray.calls.take(), [Change::Delete]);
+    icon.message(Message::Timer(SECOND), false);
+    assert!(icon.tray.calls.take().is_empty());
+}
+
+#[test]
 fn a_restarting_shell_gets_one_add_per_second_until_it_answers() {
     use Change::*;
     let mut icon = crate::stage::icon();

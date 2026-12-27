@@ -56,6 +56,7 @@ mod tests;
 use continuation::{Continuation, GLOBAL, LOCAL};
 #[doc(hidden)]
 pub use dropdown::row_boxes;
+use input::blocked;
 use model::*;
 pub(crate) use power::PowerSwitch;
 use rows::*;
@@ -503,6 +504,9 @@ impl Page for Settings {
         self.access_editor(key, s, r)
     }
     fn perform(&mut self, m: Message, v: &mut View<'_>, out: &mut Vec<Effect>) {
+        if self.restoring && blocked(&m) {
+            return;
+        }
         if matches!(
             m,
             Message::Access(STAY, Act::Press | Act::Toggle | Act::Choose)
@@ -571,9 +575,7 @@ impl Page for Settings {
     }
     fn receive(&mut self, m: Message, d: &Data, out: &mut Vec<Effect>) {
         self.sync(d);
-        if self.restoring
-            && matches!(m, Message::Press(k) | Message::Access(k, _) if k != power::SWITCH)
-        {
+        if self.restoring && blocked(&m) {
             return;
         }
         if let Some(c) = &mut self.continuation

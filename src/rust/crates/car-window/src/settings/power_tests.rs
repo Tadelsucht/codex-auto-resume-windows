@@ -357,3 +357,36 @@ fn map_of(s: &str) -> Map {
         .into_object()
         .unwrap()
 }
+
+#[test]
+fn first_hour_off_during_read_is_an_order_before_leaving_page() {
+    let mut d = offers(4);
+    d.ask(Read::Power);
+    page(&offers(4), |s, v, _, _| {
+        let v = &mut with(v, &d);
+        assert!(on(v));
+        let out = send(s, v, Message::Press(power::SWITCH));
+        assert_eq!(calls(&out), ["power-disarm"]);
+        assert!(!s.power.held);
+        assert!(!on(v));
+    });
+}
+
+#[test]
+fn first_hour_off_during_post_arm_read_stays_off_until_its_reply() {
+    page(&offers(4), |s, v, _, _| {
+        s.power.pending = Some(true);
+        s.power.reading = true;
+        assert_eq!(
+            calls(&send(s, v, Message::Press(power::SWITCH))),
+            ["power-disarm"]
+        );
+        send(
+            s,
+            v,
+            Message::Reply("power-action", case("power-action", 4)),
+        );
+        assert!(!on(v));
+        assert!(send(s, v, Message::Press(power::SWITCH)).is_empty());
+    });
+}

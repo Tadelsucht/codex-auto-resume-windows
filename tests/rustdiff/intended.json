@@ -905225,5 +905225,46 @@
    }
   },
   "summary": "A line of the advanced journal older than the journal keeps goes with the next line written; v0.6.26 looked for such lines at one write in many."
+ },
+ {
+  "id": "J3-22-final-power-page",
+  "source": {"file": "AUDIT-v0628.md", "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_surface_notifier",
+  "test": "BuildDiff.test_build",
+  "cases": {
+   "power_now click and launch": {
+    "reference": "codex-auto-resume:open?page=overview",
+    "rust": "codex-auto-resume:open?page=settings"
+   }
+  },
+  "summary": "The final power notification opens Settings from the card or the Windows notification body, as documented in GUIDE.md."
+ },
+ {
+  "id": "sweep-only-installer-backups",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_watcher_pieces",
+  "test": "SweepDiff.test_sweep",
+  "cases": {
+   "sweep 1": {
+    "reference": {"ok": [2, 1, ["set-aside copies an update left: 2 removed, 1 still in use"]]},
+    "rust": {"ok": [1, 1, ["set-aside copies an update left: 1 removed, 1 still in use"]]}
+   },
+   "sweep 1: what is left": {
+    "reference": [".owned-by-codex-auto-resume", "app.old-20261126010203", "app.old-20261126010203\\inner", "app.old-20261126010203\\inner\\deeper", "app.old-20261126010203\\inner\\deeper\\file.txt", "app.old-20261126010203\\top.bin"],
+    "rust": [".owned-by-codex-auto-resume", "Dashboard.exe.old-20261126010203", "app.old-20261126010203", "app.old-20261126010203\\inner", "app.old-20261126010203\\inner\\deeper", "app.old-20261126010203\\inner\\deeper\\file.txt", "app.old-20261126010203\\top.bin"]
+   },
+   "sweep 11": {
+    "reference": {"ok": [2, 0, ["set-aside copies an update left: 2 removed, 0 still in use"]]},
+    "rust": {"ok": [0, 0, []]}
+   },
+   "sweep 11: what is left": {
+    "reference": [".owned-by-codex-auto-resume"],
+    "rust": [".owned-by-codex-auto-resume", "a.old-20261126010203", "b.old-20261126010203.sweep"]
+   }
+  },
+  "summary": "Startup deletes only backups of installer payloads and leaves unrelated timestamped files alone."
  }
 ]
