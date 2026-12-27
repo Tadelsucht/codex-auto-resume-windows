@@ -70,6 +70,7 @@ fn progress_keeps_its_steps_and_speaks_the_count_and_links() {
                 assert_eq!((least, most), (0., 100.));
                 assert_eq!(at, (w.bar.shown(&clock) * 100.).round_ties_even());
                 assert!(at > 0.);
+                assert_eq!(bar.said.help, format!("{at}%"));
                 let steps = nodes
                     .iter()
                     .filter(|n| n.said.role == Role::Image && NodeId::of(n.key) != v.light)

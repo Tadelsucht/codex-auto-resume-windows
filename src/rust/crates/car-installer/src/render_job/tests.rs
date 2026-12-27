@@ -1,3 +1,5 @@
+#[path = "plans.rs"]
+mod plans;
 use super::*;
 
 #[test]
@@ -33,7 +35,10 @@ fn the_picture_clock_visits_the_real_pages_and_waits_for_the_bar() {
     let options = put(r#"{"page":"options","pressed":"button.forward","moment":200}"#).unwrap();
     assert_eq!(options.page, Page::Options);
     assert!(options.node(Action::SignIn).is_none());
-    assert!(put(r#"{"page":"welcome"}"#).is_err());
+    assert_eq!(
+        put(r#"{"page":"welcome"}"#).err().as_deref(),
+        Some("the window is on options and cannot go back to welcome")
+    );
     assert!(put(r#"{"page":"progress","progress":4}"#).is_err());
     let working = put(r#"{"page":"progress","progress":1,"log":false,"moment":500}"#).unwrap();
     assert!(working.node(Action::Log).is_none());
@@ -132,6 +137,28 @@ fn setup_cuts_the_still_from_the_client() {
     assert!(png.bytes == expected.bytes);
 }
 
+#[test]
+fn still_and_edge_apply_the_dashboard_mask_at_both_dpis() {
+    let drawing = Drawing::new().unwrap();
+    let theme = Theme::new(Appearance::Light, Design::Soft, None);
+    for dpi in [96u32, 144] {
+        let dir = folder();
+        let mut job:Json=r#"{"theme":"light","locale":"en","still":{"corner":"squircle"},"frames":[{"index":0,"page":"welcome"}]}"#.parse().unwrap();
+        job["scale"] = (f64::from(dpi) / 96.).into();
+        job["still"]["dpi"] = dpi.into();
+        let mut writer = Writer::default();
+        writer.draw(&job, &dir.path).unwrap();
+        let mut expected = writer.before.unwrap();
+        assert!(chrome::cut(&mut expected, &theme, Corner::Own, dpi));
+        let still = drawing.read_png(&dir.path.join("still-00000.png")).unwrap();
+        assert!(still.bytes == expected.bytes);
+        job["still"] = Json::Null;
+        job["edge_dpi"] = dpi.into();
+        let mut edge = Writer::default();
+        edge.draw(&job, &dir.path).unwrap();
+        assert!(edge.before.unwrap().bytes == expected.bytes);
+    }
+}
 #[test]
 fn a_pinned_job_sets_the_script_face_and_default_text_at_the_given_scale() {
     let d = Drawing::new().unwrap();

@@ -76,6 +76,17 @@ ENTRY = "CodexAutoResume.InstallerRender"
 # What the picture is made from, beside the setup program's sources, the catalogs and the still: these files.
 CODE = ("scripts/build/make_install_motion.py", SHIM, "scripts/build/motion_plan.py", "scripts/build/motion_compose.py", "scripts/build/motion_apng.py",
         "scripts/build/motion_fidelity.py")
+# The native job and the sources that lay out and draw its frames. Keep the
+# compiled shim in CODE while it still supplies the reference frames.
+RUST_INPUTS = (
+    "src/rust/crates/car-installer/examples/installer_job.rs",
+    *(f"src/rust/crates/car-installer/src/{name}.rs" for name in (
+        "render_job", "view", "sheet", "window", "pages", "flow", "words", "progress", "lines", "log",
+    )),
+    *(f"src/rust/crates/car-ui/src/{name}.rs" for name in (
+        "chrome", "theme", "clock", "light", "controls/button", "controls/progress", "edit/installer",
+    )),
+)
 # The captured stills of the real setup window the drawing is held to, by language: its Welcome page on a first
 # installation, light, as the main session captures it or `--still` draws it. Whichever exist are held; each plan is
 # framed by its own language's (`window.still`), so both languages are held before their pictures are made.
@@ -488,6 +499,7 @@ def render_input(plan: dict, root: Path = ROOT) -> str:
     for _locale, name in FIDELITY:
         if (root / name).is_file():
             parts.append(shots.input_digest(root / name))
+    parts += ["%s\0%s" % (name, shots.input_digest(root / name)) for name in RUST_INPUTS]
     parts += [shots.input_digest(root / name) for name in CODE]
     return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()
 

@@ -153,10 +153,9 @@ fn open(
         Window::new(plan, &mail)?
     });
     window.set_dark(prefs.theme.appearance() == Appearance::Dark);
-    let behind = probe.is_none() && request.behind(false);
-    if behind {
+    let behind = position(&request, probe.is_some(), || {
         window.stand_behind_front();
-    }
+    });
     let mut surface = Surface {
         book,
         locale: &locale,
@@ -189,6 +188,7 @@ fn open(
         preferences::local_version(root, &data, &locale, &mut hero);
     }
     let shell = surface.build(&data, &clock, &hero);
+    window.track_caption_hover();
     window.set_caption(shell.header.caption.clone());
     surface.book.send(Message::Shown, &data);
     let mut dialogs = dialogs::Host::default();

@@ -189,8 +189,10 @@ impl View {
                 }
             }
             if Some(id) == self.bar {
+                let at = (w.bar.shown(c) * 100.).round_ties_even();
+                n.said.help = format!("{at}%").into();
                 n.said.value = access::Value::Range {
-                    at: (w.bar.shown(c) * 100.).round_ties_even(),
+                    at,
                     least: 0.,
                     most: 100.,
                     step: 1.,
@@ -251,6 +253,14 @@ impl View {
         w.focus.and_then(|a| self.node(a))
     }
     pub fn plan(&self, theme: &Theme, work: Pixels) -> Plan<'static> {
+        self.plan_for(theme, work, None)
+    }
+    pub(crate) fn plan_for<'a>(
+        &self,
+        theme: &Theme,
+        work: Pixels,
+        owner: Option<&'a car_platform::ui::window::Window>,
+    ) -> Plan<'a> {
         let Room {
             width,
             height,
@@ -258,7 +268,7 @@ impl View {
             ..
         } = self.room;
         Plan {
-            kind: Kind::Installer { owner: None },
+            kind: Kind::Installer { owner },
             title: TITLE,
             at: Pixels::new(
                 work.x + (work.w - width) / 2,

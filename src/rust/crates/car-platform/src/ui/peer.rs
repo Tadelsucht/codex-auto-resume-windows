@@ -207,11 +207,52 @@ fn judge(window: HWND, search: &mut Search) -> bool {
 pub(super) fn come_forward(window: HWND) {
     // SAFETY: calls on a window of this thread's.
     unsafe {
-        if IsIconic(window).as_bool() {
-            let _ = ShowWindow(window, SW_RESTORE);
-        }
-        if !SetForegroundWindow(window).as_bool() {
-            raise(window);
+        forward(
+            IsIconic(window).as_bool(),
+            || {
+                let _ = ShowWindow(window, SW_RESTORE);
+            },
+            || SetForegroundWindow(window).as_bool(),
+            || raise(window),
+        );
+    }
+}
+fn forward(
+    iconic: bool,
+    restore: impl FnOnce(),
+    activate: impl FnOnce() -> bool,
+    above: impl FnOnce(),
+) {
+    if iconic {
+        restore()
+    }
+    if !activate() {
+        above()
+    }
+}
+#[test]
+fn restore_before_activation_and_raise_only_on_denial() {
+    for iconic in [false, true] {
+        for allowed in [false, true] {
+            let trace = std::cell::RefCell::new(String::new());
+            let record = |s| trace.borrow_mut().push(s);
+            forward(
+                iconic,
+                || record('R'),
+                || {
+                    record('F');
+                    allowed
+                },
+                || record('A'),
+            );
+            assert_eq!(
+                trace.into_inner(),
+                format!(
+                    "{}F{}",
+                    if iconic { "R" } else { "" },
+                    if allowed { "" } else { "A" }
+                )
+            );
         }
     }
 }

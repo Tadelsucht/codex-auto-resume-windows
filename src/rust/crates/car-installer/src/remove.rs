@@ -153,17 +153,19 @@ fn uninstall(home: &Path, script: &Path, flow: &Flow, updates: &live::Updates) -
     )
 }
 fn window(home: &Path) -> Window {
+    observed_window(home, look::shortcut)
+}
+pub(crate) fn observed_window(home: &Path, observe: impl FnOnce(&Path) -> bool) -> Window {
     let app = home.join("app");
     let mut facts = look::facts(home, look::edition(&app), look::version(&app));
     facts.installed = None;
-    facts.shortcut = look::shortcut(home);
+    facts.shortcut = observe(home);
     Window::new(
         Flow::new(Mode::Uninstall, facts),
         look::Look::read(home).words(false),
     )
 }
-fn refuse(home: &Path, where_: &str) -> i32 {
-    let mut w = window(home);
+fn refusal(mut w: Window, where_: &str) -> Window {
     w.page = crate::Page::Finish;
     w.code = Some(NOT_STARTED);
     w.log = NOT_OURS.into();
@@ -172,6 +174,10 @@ fn refuse(home: &Path, where_: &str) -> i32 {
         w.log.push_str(where_)
     }
     w.focus = Some(crate::window::Action::Forward);
+    w
+}
+fn refuse(home: &Path, where_: &str) -> i32 {
+    let w = refusal(window(home), where_);
     let _ = live::present(w, |_, _| NOT_STARTED);
     1
 }
@@ -269,6 +275,10 @@ fn the_first_program_starts_its_copy_and_the_copy_waits_shows_and_tidies() {
     }
     impl Acts for Told {
         fn refuse(&mut self, home: &Path, where_: &str) -> i32 {
+            let w = refusal(observed_window(home, |_| false), where_);
+            assert_eq!((w.page, w.code), (crate::Page::Finish, Some(NOT_STARTED)));
+            assert!(!w.closed && !w.running());
+            assert_eq!(w.log, format!("{NOT_OURS}\n{where_}"));
             self.said
                 .push(format!("refuse {} {where_}", home.display()));
             1
