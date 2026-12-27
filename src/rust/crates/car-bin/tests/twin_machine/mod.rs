@@ -460,7 +460,7 @@ impl Outside for Recording {
         self.note("shortcut_install".into());
         self.inner.shortcut_install(opens)
     }
-    fn shortcut_uninstall(&self) -> bool {
+    fn shortcut_uninstall(&self) -> std::io::Result<bool> {
         self.note("shortcut_uninstall".into());
         self.inner.shortcut_uninstall()
     }

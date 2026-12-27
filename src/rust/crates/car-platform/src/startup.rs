@@ -411,9 +411,21 @@ pub fn write_key(
     path: &str,
     values: &[(String, Value)],
 ) -> Result<(), StartupError> {
+    write_tagged(registry, path, values, None)
+}
+
+pub(crate) fn write_tagged(
+    registry: &dyn Registry,
+    path: &str,
+    values: &[(String, Value)],
+    class: Option<&str>,
+) -> Result<(), StartupError> {
     let error = StartupError("Cannot write the current user's registry key");
-    let key = Open::create(registry, Root::CurrentUser, path, KEY_SET_VALUE)
-        .map_err(|_| error.clone())?;
+    let key = match class {
+        Some(tag) => Open::tagged(registry, path, tag),
+        None => Open::create(registry, Root::CurrentUser, path, KEY_SET_VALUE),
+    }
+    .map_err(|_| error.clone())?;
     for (name, value) in values {
         key.set(name, value).map_err(|_| error.clone())?;
     }

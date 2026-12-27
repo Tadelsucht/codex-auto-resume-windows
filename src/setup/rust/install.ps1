@@ -438,11 +438,9 @@ if ([string]::IsNullOrWhiteSpace($InstallHome)) {
 $AppDir      = Join-Path $InstallHome 'app'
 $RunDir      = Join-Path $InstallHome 'runtime'
 $ChosenRuntimes = Join-Path $InstallHome 'runtimes'
-# The longest the uninstall waits for Codex to list its plugins (v0.6.27-beta.4, the maintainer's decision 6 of 2026-12-10):
-# the beta's live acceptance measured 135.7 s and about 150 s for one `codex plugin list --json`, and v0.6.26 waited
-# without a limit (Invoke-Codex's $script:CodexWaitSeconds, Get-InstalledPluginSource).
+# Each Codex call has the same budget as plugin listing (which took up to 150 s in live acceptance).
 $CodexListSeconds = 300
-$script:CodexWaitSeconds = 0
+$script:CodexWaitSeconds = $CodexListSeconds
 # Where Codex keeps its copy of this plugin. The MCP launcher runs from there rather than
 # from the installation, so recognising our own process needs both roots.
 $codexHomeDir = $env:CODEX_HOME
@@ -1162,10 +1160,7 @@ function Invoke-Codex {
     # before this call's own arguments; the variable for this call alone. `codex -c ... plugin ...` measured on
     # codex-cli 0.163.0-alpha.11 against a scratch CODEX_HOME (tests/test_installer_codex_telemetry.py).
     #
-    # $script:CodexWaitSeconds (decision 6), where a caller sets it for its call: the longest this waits; past it the
-    # codex.exe this call started - that one process, by its own handle, never a pattern - is ended and the answer is
-    # TimedOut, with no code. Unset, as before. (A variable, not a parameter: the installer doubles stand in for this
-    # function with their own two parameters.)
+    # Bound each request. End only the process this call started.
     param([string]$Exe, [string[]]$Arguments)
     $TimeoutSeconds = [int]$script:CodexWaitSeconds
     $telemetryOff = @('-c', 'analytics.enabled=false', '-c', 'otel.exporter="none"', '-c', 'otel.trace_exporter="none"',
@@ -1177,20 +1172,14 @@ function Invoke-Codex {
     $otelBefore = $env:OTEL_SDK_DISABLED
     try {
         $env:OTEL_SDK_DISABLED = 'true'
-        if ($TimeoutSeconds -gt 0) {
-            $p = Start-Process -FilePath $Exe -ArgumentList $line -NoNewWindow -PassThru `
-                 -RedirectStandardOutput $out -RedirectStandardError $err
-            # The handle taken now, so the exit code can still be read once it has ended.
-            $null = $p.Handle
-            if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
-                try { $p.Kill() } catch { }
-                $null = $p.WaitForExit(10000)
-                return @{ Code = $null; TimedOut = $true; Out = $null; Err = $null }
-            }
-            $p.WaitForExit()
-        } else {
-            $p = Start-Process -FilePath $Exe -ArgumentList $line -NoNewWindow -Wait -PassThru `
-                 -RedirectStandardOutput $out -RedirectStandardError $err
+        $p = Start-Process -FilePath $Exe -ArgumentList $line -NoNewWindow -PassThru `
+             -RedirectStandardOutput $out -RedirectStandardError $err
+        # The handle taken now, so the exit code can still be read once it has ended.
+        $null = $p.Handle
+        if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
+            try { $p.Kill() } catch { }
+            $null = $p.WaitForExit(10000)
+            return @{ Code = $null; TimedOut = $true; Out = $null; Err = $null }
         }
         # A native program writes UTF-8 to the file its output is redirected to, and Windows PowerShell 5.1 reads a file
         # without a byte-order mark in the ANSI code page (949 on a Korean PC): a path with Korean letters in codex's
@@ -1291,14 +1280,7 @@ function Get-MarketplaceRoot {
 }
 
 function Get-InstalledPluginSource {
-    <#
-        Where the installed plugin was installed from, or $null if it cannot be told.
-
-        `codex plugin list --json` returns installed entries carrying `source.path`. Waited for at most
-        $CodexListSeconds (decision 6): past it $script:CodexTimedOut is set, and the answer is $null.
-        Note that the sibling `marketplaceSource.source` arrives with a `\\?\` prefix;
-        Resolve-Canonical strips it, but `source.path` is the field this reads.
-    #>
+    # Only a valid array can establish absence. Timeout has its own removal policy.
     param([string]$Exe, [string]$Plugin, [string]$Marketplace)
     $script:CodexTimedOut = $false
     $script:CodexWaitSeconds = $CodexListSeconds
@@ -1308,16 +1290,22 @@ function Get-InstalledPluginSource {
     if ($result['TimedOut']) { $script:CodexTimedOut = $true; return $null }
     if ($result.Code -ne 0 -or [string]::IsNullOrWhiteSpace($result.Out)) { return $null }
     try { $parsed = $result.Out | ConvertFrom-Json } catch { return $null }
-    if (-not $parsed.PSObject.Properties.Match('installed').Count) { return $null }
+    if ($null -eq $parsed -or -not $parsed.PSObject.Properties.Match('installed').Count -or
+        $parsed.installed -isnot [array]) { return $null }
+    $path = ''
     foreach ($entry in $parsed.installed) {
-        if ($entry.name -eq $Plugin -and $entry.marketplaceName -eq $Marketplace) {
-            if ($entry.PSObject.Properties.Match('source').Count -and $entry.source) {
-                return $entry.source.path
-            }
-            return $null
-        }
+        if ($null -eq $entry -or -not $entry.PSObject.Properties.Match('name').Count -or
+            $entry.name -isnot [string] -or [string]::IsNullOrWhiteSpace($entry.name)) { return $null }
+        if ($entry.name -ne $Plugin) { continue }
+        if (-not $entry.PSObject.Properties.Match('marketplaceName').Count -or
+            $entry.marketplaceName -isnot [string] -or [string]::IsNullOrWhiteSpace($entry.marketplaceName)) { return $null }
+        if ($entry.marketplaceName -ne $Marketplace) { continue }
+        if ($path -or -not $entry.PSObject.Properties.Match('source').Count -or -not $entry.source -or
+            -not $entry.source.PSObject.Properties.Match('path').Count -or $entry.source.path -isnot [string] -or
+            $entry.source.path -notmatch '\A(?:[a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)') { return $null }
+        $path = $entry.source.path
     }
-    return ''               # configured marketplace, but this plugin is not installed
+    return $path
 }
 
 function Remove-OwnedItem {
@@ -2516,26 +2504,25 @@ if ($env:OS -ne 'Windows_NT') { Fail 'This tool targets Windows only.'; exit 1 }
 
 # ----------------------------------------------------------------------- uninstall
 if ($Uninstall) {
-    # Nothing is deleted until this installation can prove the root belongs to it.
-    #
-    # $InstallHome comes from an environment variable, so it can point anywhere, and
-    # this branch used to delete `app`, `runtime`, every `*.old-*`, and - with -Purge -
-    # `config` and `logs` beneath it, with no check at all. A directory that happened to
-    # contain folders with those names was indistinguishable from an installation.
-    #
-    # The question is answered by the engine rather than re-implemented here: `verify-home`
-    # applies the same provenance rule the Python uninstall has always applied, and prints
-    # the canonical root. Every deletion below is confined to that canonical path, not to
-    # the string this script started from - so a junction cannot widen the target after
-    # the check has passed.
-    # Ask the *payload's* copy of the core, not the installed one.
-    #
-    # `verify-home` arrived in v0.5.4, and this uninstaller has to work against an
-    # installation made by an earlier version - where asking the installed copy gets an
-    # argparse error, a non-zero exit, and a refusal to uninstall a perfectly legitimate
-    # installation. The payload travels with this script and is always its own version,
-    # so it can always answer. Measured, by running exactly that against a v0.5.3 tree.
-    # The kept uninstaller has no payload beside it, and asks the installation's own core.
+    # Nothing is deleted until the locked installation matches the confirmation, including the purge answer.
+    if ($env:CODEX_AR_REMOVE_CONFIRM) {
+        $rootStamp = (Get-Item -LiteralPath $InstallHome -Force -ErrorAction Stop).CreationTimeUtc.ToFileTimeUtc()
+        $stamp = 0; $kind = ''
+        if (Test-Path -LiteralPath $AppDir -PathType Container -ErrorAction Stop) {
+            $stamp = (Get-Item -LiteralPath $AppDir -Force -ErrorAction Stop).CreationTimeUtc.ToFileTimeUtc()
+            $kind = Get-Edition -Src (Join-Path $AppDir 'src')
+        }
+        $accounts = Join-Path $InstallHome 'accounts'
+        $saved = (Test-Path -LiteralPath $accounts -PathType Container -ErrorAction Stop) -and
+            @(Get-ChildItem -LiteralPath $accounts -File -Force -ErrorAction Stop | Where-Object { $_.Extension -ieq '.dat' } | Select-Object -First 1).Count -gt 0
+        $current = @($rootStamp,$stamp,$kind,[string](Get-AppVersion -Root $AppDir),[int]$saved,[int][bool]$Purge) -join '|'
+        $proof = $env:CODEX_AR_REMOVE_CONFIRM -split '\|',2
+        if ($proof.Count -ne 2 -or $proof[0] -cnotmatch '^\d+-\d+-\d+$' -or $proof[1] -cne $current) {
+            Fail 'The installation changed while this version was being prepared.'
+            exit 1
+        }
+    }
+    # Verify ownership using the payload core or, for a kept script, the installed core.
     $verifier = $PayloadCore
     if (-not (Test-Path -LiteralPath $verifier -PathType Leaf)) { $verifier = $Core }
     # Unless an uninstall here already did what the core does, and a restart ended it among the program files, the core
@@ -2572,6 +2559,7 @@ if ($Uninstall) {
         exit 1
     }
     if ($LASTEXITCODE -ne 0) {
+        if (@($verify)[0] -ceq 'changed') { Fail 'The installation changed while this version was being prepared.'; exit 1 }
         Fail 'This directory is not a Codex Auto Resume installation, so nothing was removed.'
         Write-Host ('       ' + $InstallHome)
         Write-Host '       Refusing to delete anything here: no installation of ours has ever'
@@ -2643,6 +2631,7 @@ if ($Uninstall) {
             exit 1
         }
         if ($code -ne 0) {
+            if ($script:SetupLines -contains 'The installed runtime was kept so this uninstall can be retried.') { exit 1 }
             Fail 'The watcher could not be stopped, so nothing was removed.'
             Write-Host '       Close the ChatGPT/Codex app, wait a moment, and run this again.'
             exit 1
@@ -2682,7 +2671,7 @@ if ($Uninstall) {
             Write-Host ('       codex plugin remove ' + $PluginName + '@' + $MarketplaceName)
             Write-Host ('       codex plugin marketplace remove ' + $MarketplaceName)
         } elseif ($null -eq $pluginSource) {
-            Warn 'Could not tell where the installed Codex plugin came from; leaving it alone.'
+            Fail 'Could not tell where the installed Codex plugin came from; leaving it alone.'
         } elseif ($pluginSource -eq '') {
             Step 'The Codex plugin is not installed; nothing to remove'
         } elseif (Test-PathInside $pluginSource $AppDir) {
@@ -2701,6 +2690,10 @@ if ($Uninstall) {
             Write-Host ('       leaving it installed. Source: ' + $pluginSource)
         }
 
+        if ($script:Failed -and -not $script:CodexTimedOut) {
+            Write-Host 'The installed runtime was kept so this uninstall can be retried.'
+            exit 1
+        }
         # Codex that did not answer the list is not asked again: the commands above remove the marketplace too.
         $marketplaceRoot = $null
         if (-not $script:CodexTimedOut) { $marketplaceRoot = Get-MarketplaceRoot $codex $MarketplaceName }
@@ -2928,11 +2921,12 @@ if (-not (Test-Path -LiteralPath $Payload)) { Fail 'This installer is missing it
 $edition = Get-Edition -Src (Join-Path $Payload 'app\src')
 Write-Host ('edition: ' + $edition)
 
-# The bootstrap's last look was before the handover. Under the install lock and before
-# claim-home or any move, check that the installation it was asked to replace is still here.
+# Also check pre-gate update handovers before claiming anything.
 $gate = Join-Path (Split-Path -Parent $Payload) '.codex-auto-resume-expected.json'
-if (Test-Path -LiteralPath $gate) {
-    $expected = [IO.File]::ReadAllText($gate) | ConvertFrom-Json
+$updating = $env:CODEX_AR_HANDOVER_UPDATE -ceq 'update'
+$env:CODEX_AR_HANDOVER_UPDATE = $null
+$gated = Test-Path -LiteralPath $gate
+if ($updating -or $gated) {
     $nowEdition = ''
     if (Test-Path -LiteralPath $AppDir) { $nowEdition = Get-Edition -Src (Join-Path $AppDir 'src') }
     # The bootstrap sends the manifest separately when neither engine exists.
@@ -2941,6 +2935,16 @@ if (Test-Path -LiteralPath $gate) {
         (Test-Path -LiteralPath (Join-Path $AppDir 'bin\codex-auto-resume.exe') -PathType Leaf)) {
         $nowVersion = [string](Get-AppVersion -Root $AppDir)
     }
+    if ($gated) { $expected = [IO.File]::ReadAllText($gate) | ConvertFrom-Json }
+    # A current bootstrap may have seen a damaged installation before download.
+    $repair = $gated -and $expected.PSObject.Properties.Match('manifest').Count -and $expected.manifest
+    if ($updating -and -not $nowVersion -and -not $repair) {
+        Fail 'The installation changed while this version was being prepared.'
+        Write-Host 'Nothing was installed or changed.'
+        exit 1
+    }
+}
+if ($gated) {
     if ($expected.edition -cne $nowEdition -or $expected.version -cne $nowVersion -or
         ($expected.PSObject.Properties.Match('manifest').Count -and $expected.manifest -cne [string](Get-AppVersion -Root $AppDir))) {
         Fail 'The installation changed while this version was being prepared.'
@@ -2961,22 +2965,13 @@ Ok 'Found Codex'
 
 # An engine still to be asked about ($script:EngineUnproven) is not started: the setup program, which did ask, has seen
 # that it takes plugins.
-if (-not $script:EngineUnproven -and (Invoke-Codex $codex @('plugin', '--help')).Code -ne 0) {
-    Fail 'This Codex build has no plugin support. Update Codex and try again.'; exit 1
+if (-not $script:EngineUnproven) {
+    $support = Invoke-Codex $codex @('plugin', '--help')
+    if ($support['TimedOut']) { $codex = $null }
+    elseif ($support.Code -ne 0) { Fail 'This Codex build has no plugin support. Update Codex and try again.'; exit 1 }
 }
 
 # Nothing under this root is destroyed unless the installation can claim it.
-#
-# `$InstallHome` comes from an environment variable, and three deletions below act on
-# whatever is beneath it: the `*.old-*` sweep, the move-aside of `app` and `runtime`, and
-# the removal of the copies moved aside. The uninstall branch above already refuses a
-# directory no installation of ours has claimed - and an install into that same directory
-# used to delete inside it and finish with "Installed and running."
-#
-# `claim-home` answers the install-side half of the question, in the same engine and by
-# the same rule: ours already, or empty of anything of ours - in which case it is claimed
-# now, before a byte is written. That ordering is the whole point. A marker written after
-# the deletions would authorise them backwards, which is not authorisation.
 # The archive's own core asks it, as the uninstall branch asks verify-home - started by the setup program before this
 # script where there is one ($script:SetupClaim: the marker is there, and this is the root), and here everywhere else.
 # Either way the new core has started and answered on this PC before the first file moves (issue #80).

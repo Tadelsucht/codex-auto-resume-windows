@@ -67,6 +67,7 @@ pub struct Facts {
     pub from: String,
     pub shortcut: bool,
     pub accounts: bool,
+    pub removal_identity: String,
     pub sign_in_left: Option<bool>,
     pub choices_left: bool,
     pub inside: Option<String>,
@@ -290,6 +291,16 @@ impl Flow {
             Shortcut::Make
         } else {
             Shortcut::Remove
+        })
+    }
+    pub(crate) fn confirmation(&self) -> Option<String> {
+        (self.mode == Mode::Uninstall).then(|| {
+            format!(
+                "{}|{}|{}",
+                self.facts.removal_identity,
+                u8::from(self.facts.accounts),
+                u8::from(self.answers.purge)
+            )
         })
     }
     /// The window owns these six switches. Unanswered words keep their order.

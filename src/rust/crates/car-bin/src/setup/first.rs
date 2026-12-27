@@ -8,7 +8,7 @@ pub(super) struct First {
     pub fresh: bool,
 }
 
-pub(super) fn read(home: &str, keep_state: bool) -> Result<Option<First>, CliError> {
+pub(super) fn read(home: &str) -> Result<Option<First>, CliError> {
     let root = Path::new(home);
     if !root
         .join("app")
@@ -18,11 +18,10 @@ pub(super) fn read(home: &str, keep_state: bool) -> Result<Option<First>, CliErr
     {
         return Ok(None);
     }
-    // Repair can finish an interrupted first setup. A tag left after the root
-    // record was retired carries no choices of its own.
+    // A tag left after the root record was retired carries no choices of its own.
     let record = match fs::read_to_string(root.join(RECORD)) {
         Ok(text) => text,
-        Err(e) if keep_state && e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(CliError(e.to_string())),
     };
     let mut fields = record.split(' ');
@@ -50,6 +49,12 @@ pub(super) fn commit(
     use std::io::Write;
     let root = Path::new(home);
     let temp = root.join(format!("{RECORD}.writing"));
+    // A cut before rename may have left this one staging file behind. Never open it for writing.
+    if fs::symlink_metadata(&temp).is_ok_and(|m| m.is_file())
+        && !car_config::paths::is_link(&temp.to_string_lossy())
+    {
+        fs::remove_file(&temp).map_err(|e| CliError(e.to_string()))?;
+    }
     let mut file = fs::File::create_new(&temp).map_err(|e| CliError(e.to_string()))?;
     let save = || -> std::io::Result<()> {
         let sign_in = if startup { "on" } else { "off" };

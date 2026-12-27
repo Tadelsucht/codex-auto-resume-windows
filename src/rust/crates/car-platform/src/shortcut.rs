@@ -470,11 +470,22 @@ pub fn install(
 
 /// Remove only the shortcut at our own name and location. Idempotent.
 pub fn uninstall() -> bool {
-    let destination = shortcut_path();
-    let is_link = std::fs::symlink_metadata(&destination)
-        .map(|m| m.file_type().is_symlink())
-        .unwrap_or(false);
-    destination.is_file() && !is_link && std::fs::remove_file(&destination).is_ok()
+    try_uninstall().unwrap_or(false)
+}
+
+pub fn try_uninstall() -> std::io::Result<bool> {
+    let path = shortcut_path();
+    match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() => (),
+        Ok(_) => return Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    }
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// The person's Desktop, where Windows says it is (a Desktop redirected to OneDrive is there, never under the
@@ -607,6 +618,8 @@ pub fn install_desktop(
     )
 }
 
+pub const DESKTOP_DELETE_FAILED: &str = "The Desktop shortcut could not be removed";
+
 /// Remove the shortcut on the Desktop if it is this installation's, and nothing else. Idempotent.
 pub fn uninstall_desktop(shell: &dyn Shell, home: &Path) -> Result<bool, ShortcutError> {
     let Some(link) = desktop_path() else {
@@ -615,6 +628,6 @@ pub fn uninstall_desktop(shell: &dyn Shell, home: &Path) -> Result<bool, Shortcu
     if !present(&link) || !inside(shell, &link, home)? {
         return Ok(false);
     }
-    std::fs::remove_file(&link).map_err(|_| failed("The Desktop shortcut could not be removed"))?;
+    std::fs::remove_file(&link).map_err(|_| failed(DESKTOP_DELETE_FAILED))?;
     Ok(true)
 }

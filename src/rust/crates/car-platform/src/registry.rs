@@ -13,6 +13,7 @@
 //! The call shape is `winreg`'s own - `OpenKey`, `CreateKeyEx`, `QueryValueEx`, `SetValueEx`, `DeleteValue`,
 //! `DeleteKey`, close - so a recorded sequence can be held equal to the reference's call by call.
 
+mod creation;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -82,6 +83,12 @@ pub struct KeyId(pub u64);
 pub trait Registry {
     fn open_key(&self, root: Root, path: &str, access: u32) -> Result<KeyId, RegError>;
     fn create_key_ex(&self, root: Root, path: &str, access: u32) -> Result<KeyId, RegError>;
+    fn create_tagged(&self, path: &str, _class: &str) -> Result<KeyId, RegError> {
+        self.create_key_ex(Root::CurrentUser, path, KEY_SET_VALUE)
+    }
+    fn tagged_with_count(&self, _path: &str, _class: &str, _count: u32) -> Result<bool, RegError> {
+        Ok(false)
+    }
     fn query_value(&self, key: KeyId, name: &str) -> Result<Typed, RegError>;
     /// `SetValueEx(key, name, 0, kind, value)` with `kind` REG_SZ for a string and REG_DWORD for a number.
     fn set_value(&self, key: KeyId, name: &str, value: &Value) -> Result<(), RegError>;
@@ -444,47 +451,23 @@ impl WinRegistry {
 
 impl Registry for WinRegistry {
     fn open_key(&self, root: Root, path: &str, access: u32) -> Result<KeyId, RegError> {
-        let name = wide(path);
-        let mut handle = HKEY::default();
-        // SAFETY: `name` is NUL-terminated and outlives the call.
-        let code = unsafe {
-            RegOpenKeyExW(
-                self.root(root),
-                PCWSTR(name.as_ptr()),
-                None,
-                REG_SAM_FLAGS(access),
-                &mut handle,
-            )
-        };
-        if code != ERROR_SUCCESS {
-            return Err(failure(code));
-        }
-        Ok(self.keep(handle))
+        self.access(root, path, access, creation::Mode::Open)
     }
 
     fn create_key_ex(&self, root: Root, path: &str, access: u32) -> Result<KeyId, RegError> {
-        let name = wide(path);
-        let mut handle = HKEY::default();
-        // SAFETY: `name` is NUL-terminated and outlives the call.
-        let code = unsafe {
-            RegCreateKeyExW(
-                self.root(root),
-                PCWSTR(name.as_ptr()),
-                None,
-                PCWSTR::null(),
-                REG_OPTION_NON_VOLATILE,
-                REG_SAM_FLAGS(access),
-                None,
-                &mut handle,
-                None,
-            )
-        };
-        if code != ERROR_SUCCESS {
-            return Err(failure(code));
-        }
-        Ok(self.keep(handle))
+        self.access(root, path, access, creation::Mode::Create(None))
     }
-
+    fn create_tagged(&self, path: &str, class: &str) -> Result<KeyId, RegError> {
+        self.access(
+            Root::CurrentUser,
+            path,
+            KEY_SET_VALUE,
+            creation::Mode::Create(Some(class)),
+        )
+    }
+    fn tagged_with_count(&self, path: &str, class: &str, count: u32) -> Result<bool, RegError> {
+        self.has_class_and_count(path, class, count)
+    }
     fn query_value(&self, key: KeyId, name: &str) -> Result<Typed, RegError> {
         let handle = self.handle(key);
         let name = wide(name);
@@ -598,10 +581,7 @@ impl Registry for WinRegistry {
 
     fn close(&self, key: KeyId) {
         if let Some(handle) = self.open.borrow_mut().remove(&key.0) {
-            // SAFETY: a handle this registry opened and has not closed.
-            unsafe {
-                let _ = RegCloseKey(handle);
-            }
+            close_owned_key(handle);
         }
     }
 }
@@ -679,10 +659,14 @@ impl PrivateHive {
 
 impl Drop for PrivateHive {
     fn drop(&mut self) {
-        // SAFETY: the handle `load` opened.
-        unsafe {
-            let _ = RegCloseKey(self.handle);
-        }
+        close_owned_key(self.handle);
+    }
+}
+
+fn close_owned_key(handle: HKEY) {
+    // SAFETY: callers take the handle out of the open keys or drop its owning private hive.
+    unsafe {
+        let _ = RegCloseKey(handle);
     }
 }
 
