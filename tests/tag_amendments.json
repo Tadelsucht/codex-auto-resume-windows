@@ -867,6 +867,15 @@
         "maintainerword"
       ]
     },
+    "tests/test_recovery.py": {
+      "class": "W-i",
+      "decision": "asked1227",
+      "commits": [
+        "967df23a4"
+      ],
+      "sha256": "29743b5d9e8cc1d90ec6e28ee9f2d9ddc961333fbd62fdd970e40b2edea1136b",
+      "keeps": "every test and assertion is the tag's but one figure: after a recovery turn that made progress the no-progress count is 0 from the Rust store (CODEX_AR_COREPROXY=1), which counts recoveries in a row, and the parent's 1 from the Python store as before"
+    },
     "tests/test_released_calls.py": {
       "class": "W-i",
       "decision": "#73",
@@ -875,8 +884,8 @@
         "501250d7f",
         "d0da80e95"
       ],
-      "sha256": "55c228b746396550a2bada45357d25d38b50e819454703ccbf21997ddc40c4d6",
-      "keeps": "every check is the tag's; AMENDED gains the one T18 usage-chain scenario test_outcomes.py amends for #73, dated, so v0.6.10's calls must begin this checkout's for it; AMENDED_MODULES (no-upkeep Q3) admits test_compat_io as nu1 623ef607c left it, pinned by its sha256, both runs taking that module",
+      "sha256": "4d942f55381a8ddd495e3d6098d1ba91e85a5221a1cce856cbe52031d525c309",
+      "keeps": "every check is the tag's; AMENDED gains the one T18 usage-chain scenario test_outcomes.py amends for #73, dated, so v0.6.10's calls must begin this checkout's for it; AMENDED_MODULES (no-upkeep Q3) admits test_compat_io as nu1 623ef607c left it, pinned by its sha256, both runs taking that module; AMENDED gains test_recovery's one count (asked1227), whose calls stay v0.6.10's",
       "also": [
         "maintainerword"
       ],

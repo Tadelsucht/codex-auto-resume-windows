@@ -102,6 +102,10 @@ AMENDED = {
     # turns fail at once with no progress, the no-progress budget set past the cap.
     "test_outcomes.T18ChainTests.test_T18_a_usage_chain_stops_at_the_chain_cap_whatever_the_attempt_budget":
         "turns with no progress, max_no_progress 10: three sends and chain_cap as before",
+    # 2026-12-27, the maintainer ("연속일 때만 세기"; STANDARDS A21, "recoveries in a row with no progress"): in the Rust store a
+    # turn that made progress starts the no-progress count over; the Python store keeps v0.6.26's sum. No call differs.
+    "test_recovery.NoProgressTests.test_visible_progress_adds_nothing_to_the_count":
+        "the count after progress: 0 from the Rust store, the parent's own (1) from the Python store as before",
 }
 # Scenario modules amended outside any test's body: the date, why, and the sha256 of the module's text (CRLF read as LF)
 # the amendment is of - one more edit and the module is a changed scenario module again. Both runs take this checkout's
