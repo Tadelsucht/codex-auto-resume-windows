@@ -33,7 +33,7 @@ pub(crate) struct Request {
     pub(super) key: String,
     pub(super) source: &'static str,
     pub(super) at: f64,
-    fingerprint: String,
+    pub(super) fingerprint: String,
 }
 
 impl Request {

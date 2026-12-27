@@ -351,15 +351,45 @@ impl<'a> OnceWords<'a> {
         Ok(cleared == Some(true) && written)
     }
 
-    // This empty file holds no words. Only the watcher that just spent them
-    // can restore its in-memory copy, and a clearing writer can revoke that right.
+    // This stays empty unless a proven non-launch could not put its words back.
+    // Clearing the ticket revokes restoration, including after a watcher restart.
     fn ticket(&self, key: &str) -> Option<PathBuf> {
         (ids::read_interruption_id(key).as_deref() == Some(key))
             .then(|| self.path.with_file_name(format!("once-words-{key}.spent")))
     }
 
-    /// Tickets of sends whose watcher ended before it knew what came of them: nobody holds their words any more.
+    /// Never create a ticket here. A concurrent Clear that removed it wins.
+    fn defer(&self, ticket: &Path, key: &str, text: &str, now: f64) {
+        use std::os::windows::fs::OpenOptionsExt;
+        if car_config::paths::is_link(&ticket.to_string_lossy()) {
+            return;
+        }
+        const OPEN_REPARSE_POINT: u32 = 0x00200000;
+        let Ok(mut file) = std::fs::OpenOptions::new()
+            .append(true)
+            .custom_flags(OPEN_REPARSE_POINT)
+            .open(ticket)
+        else {
+            return;
+        };
+        if !file.metadata().is_ok_and(|m| m.is_file() && m.len() == 0) {
+            return;
+        }
+        if let Some(body) = written_bytes(&vec![(key.to_owned(), (Str::from(text), now))]) {
+            let _ = file
+                .write_all(body.as_bytes())
+                .and_then(|_| file.sync_all());
+        }
+    }
+
     pub fn sweep_tickets(&self) {
+        self.sweep(|_| None);
+    }
+
+    /// At startup and daily, restore proven non-launches in one locked change.
+    /// Old, empty tickets prove nothing and expire as before.
+    pub fn sweep(&self, mut keep: impl FnMut(&str) -> Option<bool>) {
+        let mut pending = Vec::new();
         const OVER: std::time::Duration = std::time::Duration::from_secs(86400);
         let listed = self
             .path
@@ -367,12 +397,72 @@ impl<'a> OnceWords<'a> {
             .and_then(|folder| std::fs::read_dir(folder).ok());
         for entry in listed.into_iter().flatten().flatten() {
             let name = entry.file_name();
-            let ours = name
+            let Some(key) = name
                 .to_str()
-                .is_some_and(|name| name.starts_with("once-words-") && name.ends_with(".spent"));
-            let made = || entry.metadata().ok()?.modified().ok()?.elapsed().ok();
-            if ours && made().is_some_and(|age| age > OVER) {
-                let _ = std::fs::remove_file(entry.path());
+                .and_then(|n| n.strip_prefix("once-words-"))
+                .and_then(|n| n.strip_suffix(".spent"))
+            else {
+                continue;
+            };
+            let Some(ticket) = self.ticket(key) else {
+                continue;
+            };
+            let Ok(info) = entry.metadata() else { continue };
+            if info.len() > 0 {
+                match keep(key) {
+                    Some(true) if pending.len() < MAX_ENTRIES => {
+                        pending.push((key.to_owned(), ticket))
+                    }
+                    Some(false) => {
+                        self.forget(key);
+                    }
+                    _ => {}
+                }
+            } else if info
+                .modified()
+                .ok()
+                .and_then(|at| at.elapsed().ok())
+                .is_some_and(|age| age > OVER)
+            {
+                self.forget(key);
+            }
+        }
+        self.recover(&pending);
+    }
+
+    pub fn recover_one(&self, key: &str) {
+        if let Some(ticket) = self.ticket(key)
+            && ticket.metadata().is_ok_and(|info| info.len() > 0)
+        {
+            self.recover(&[(key.to_owned(), ticket)]);
+        }
+    }
+
+    fn recover(&self, pending: &[(String, PathBuf)]) {
+        if pending.is_empty() {
+            return;
+        }
+        let mut restored = Vec::new();
+        let written = self.change(|held| {
+            for (key, ticket) in pending {
+                let Ok((READ_OK, mut words)) = read_file(self.host, ticket) else {
+                    continue;
+                };
+                let Some(entry) = words.pop().filter(|entry| &entry.0 == key) else {
+                    continue;
+                };
+                if !held.iter().any(|(id, _)| id == key) {
+                    if held.len() == MAX_ENTRIES {
+                        continue;
+                    }
+                    held.push(entry);
+                }
+                restored.push(key);
+            }
+        });
+        if matches!(written, Ok((_, true))) {
+            for key in restored {
+                self.forget(key);
             }
         }
     }
@@ -419,13 +509,21 @@ impl<'a> OnceWords<'a> {
             return Ok(self.forget(key));
         };
         let now = self.host.now();
-        let (_, written) = self.change(|held| {
-            let taken = held.iter().any(|(each, _)| each == key) || held.len() >= MAX_ENTRIES;
-            if ticket.exists() && !taken {
-                held.push((key.to_owned(), (Str::from(text.as_str()), now)));
+        let result = self.change(|held| {
+            if !ticket.exists() || held.iter().any(|(each, _)| each == key) {
+                return true;
             }
-        })?;
-        Ok(written && self.forget(key))
+            if held.len() == MAX_ENTRIES {
+                return false;
+            }
+            held.push((key.to_owned(), (Str::from(text.as_str()), now)));
+            true
+        });
+        if !matches!(result, Ok((Some(true), true))) {
+            self.defer(&ticket, key, &text, now);
+            return result.map(|_| false);
+        }
+        Ok(self.forget(key))
     }
 
     /// `unchanged(key, seen)`: whether this interruption's words are still `seen`, read under the file's lock.

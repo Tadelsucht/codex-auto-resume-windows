@@ -654,7 +654,9 @@ impl Store {
             if has(WAITING, new_state) && was_resent(&old) {
                 return Err(Error::store("A resent continuation never waits again"));
             }
-            let names: Vec<&str> = changes.keys().filter_map(|name| name.as_str()).collect();
+            let mut names: Vec<&str> = changes.keys().filter_map(|name| name.as_str()).collect();
+            let row = self.finish_unsent(&old, row, &mut names, options.at)?;
+            let new_state = text_of(&row, "state").expect("validated");
             let assignments = names
                 .iter()
                 .map(|name| format!("{name}=?"))

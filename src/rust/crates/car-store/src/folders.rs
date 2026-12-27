@@ -206,7 +206,7 @@ impl Store {
 
     /// The folder that was the default home when `row` was made, or None where that cannot be read: then another folder's
     /// record is never taken for this one's, as in v0.6.28.
-    fn default_owner(&self, row: &Row) -> Option<String> {
+    pub fn default_owner(&self, row: &Row) -> Option<String> {
         let (_, homes) = self.default_homes().ok()?;
         let id = text_of(row, "interruption_id")?;
         let own = homes.owners.iter().rev().find(|(known, _)| known == id);

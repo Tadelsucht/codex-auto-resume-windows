@@ -509,7 +509,7 @@ impl Homes {
     /// A person's request to read usage for a recovery of a home no engine of this watcher looks at (its lock is another
     /// watcher's, its folder cannot be read): taken and said not checked, once every home watched has had its look.
     pub fn requests_left(&self, store: &Store, now: f64) -> Res<()> {
-        for key in store.usage_checks_asked(now)?.keys() {
+        for (key, token) in &store.usage_snapshot()? {
             let Some(key) = key.as_str() else {
                 continue;
             };
@@ -522,7 +522,7 @@ impl Homes {
                 _ => "",
             };
             if !home.is_empty() && self.runs.iter().all(|run| run.key != home) {
-                store.usage_not_checked(key, now, "held")?;
+                store.usage_left(key, token, now, Some("held"))?;
             }
         }
         Ok(())

@@ -413,7 +413,7 @@ pub fn withdraw_reason<H: Host>(host: &mut H, row: &Row) -> Py<Reason> {
     if host.watch_source().foreign_queued(&thread, &marker)? != 0 {
         return take("user_queued_input");
     }
-    if turns.is_empty() && !host.valid_interruption(row)? {
+    if turns.is_empty() && host.superseded(row).map_err(|fault| fault.class())? {
         return take("superseded");
     }
     let loaded = host.loaded(&thread)?;
@@ -588,27 +588,7 @@ pub fn settle<H: Host>(host: &mut H, row: &Row) -> Py<()> {
     let key = key_of(row);
     let queued = host.watch_source().queued_rows(&thread, &marker)?;
     if !queued.is_empty() {
-        host.sighted(&key);
-        stops::remember(host, row, &queued).map_err(|fault| fault.class())?;
-        // Back in the queue, or never really gone: take it back again.
-        for item in &queued {
-            delete(host, row, &thread, get(item, "id"));
-        }
-        // v0.6.27 beta (seat GF2, REVIEW-gf GFR-1; DECISIONS.md "GFR-1's rule goes core-wide (maintainer, 2026-12-02 ~04:10)"):
-        // an item that came back after Codex said it was deleted is never released - the window below counts from the
-        // FIRST delete, so a release could follow the second by seconds and two continuations run. Every withdrawn row
-        // (a Pause, Observe only, a window ended, queue_for_open, other_sessions, the Goal try's take-back) ends unknown,
-        // never sent again. v0.6.26 (reconcile.py:262-270) deleted it again and kept the window: the intended difference
-        // GFR1-returned-item-unknown.
-        host.transition(
-            row,
-            RecordState::SubmissionUnknown.as_str(),
-            Some("withdraw_unconfirmed"),
-            Some(host.option("conservative_poll_seconds")),
-            None,
-            Row::new(),
-        )?;
-        return Ok(());
+        return stops::returned(host, row, &queued).map_err(|fault| fault.class());
     }
     // Looked at on every pass of the window, so a lag anywhere in it is known - to a watcher started after it too: the
     // row keeps that its history was behind, which is never released below.
