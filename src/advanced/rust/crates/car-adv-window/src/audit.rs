@@ -202,7 +202,23 @@ fn state(words: &Map, id: &str) -> Features {
     }
     f
 }
-fn check(mut f: Features, locale: &str, room: Room, skin: &Skin, setter: &Typesetter) {
+fn check(f: Features, locale: &str, room: Room, skin: &Skin, setter: &Typesetter) {
+    let lines = findings(f, locale, room, skin, setter, false);
+    assert!(
+        lines.is_empty(),
+        "{locale} {} {:?} {lines:?}",
+        room.scale,
+        skin.theme().design()
+    );
+}
+fn findings(
+    mut f: Features,
+    locale: &str,
+    room: Room,
+    skin: &Skin,
+    setter: &Typesetter,
+    canary: bool,
+) -> Vec<String> {
     let mut data = Data::default();
     data.now = 1800000000.;
     let plug = Advanced::default();
@@ -256,6 +272,30 @@ fn check(mut f: Features, locale: &str, room: Room, skin: &Skin, setter: &Typese
     for &id in &nodes.stops {
         assert!(nodes.key(id).is_some(), "{locale} {} {id:?}", f.c.open);
     }
+    if canary {
+        // Freeze the real page's layout first. Changing the catalog itself
+        // would widen the list column as well as the open card's heading.
+        let mut edits = Vec::new();
+        let labels = [
+            (f.c.w("limits"), "W"),
+            (f.c.name("early_reset"), "N"),
+            (f.c.w("nav"), "T"),
+        ];
+        tree.walk(|node| {
+            if let Some(widget) = node.widget {
+                for (original, letter) in &labels {
+                    if widget.said().name == original.as_str() {
+                        edits.push((node.id, letter.repeat(400)));
+                    }
+                }
+            }
+        });
+        for (id, text) in edits {
+            if tree.get::<car_ui::tree::Label>(id).is_some() {
+                tree.change::<car_ui::tree::Label>(id, |label| label.set_text(&text));
+            }
+        }
+    }
     let mut lines = audit::audit(&f.c.open, &tree, skin, m, room.flow);
     for (_, o) in f.c.choices() {
         if let Some(dialog) = crate::usage::Custom::new(&f.c, o) {
@@ -269,12 +309,7 @@ fn check(mut f: Features, locale: &str, room: Room, skin: &Skin, setter: &Typese
             lines.extend(audit::audit(tag, &d.tree, skin, m, room.flow));
         }
     }
-    assert!(
-        lines.is_empty(),
-        "{locale} {} {:?} {lines:?}",
-        room.scale,
-        skin.theme().design()
-    );
+    lines
 }
 fn words(locale: &str) -> Map {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
@@ -668,6 +703,72 @@ fn timeline_fallback_and_row_overlays_in_every_catalog() {
             "chat.cancel",
         ] {
             w(key);
+        }
+    }
+}
+
+// pagecase.LayoutCase splits the 110 locale/DPI pairs across five CI jobs.
+// This runs on the retained tree, with the same data and checks as matrix().
+// The two full matrices above always run independently of these shares.
+#[test]
+fn dealt_layouts() {
+    let drawing = Drawing::new().unwrap();
+    let skin = Skin::new(
+        &drawing,
+        Theme::new(Appearance::Light, Design::ALL[0], None),
+    );
+    let requested = std::env::var("CAR_LAYOUT_PAIRS").unwrap_or_else(|_| "en:100 canary".into());
+    assert!(!requested.trim().is_empty());
+    for spec in requested.split_whitespace() {
+        let (locale, percent) = if spec == "canary" {
+            ("en", "100")
+        } else {
+            spec.split_once(':').unwrap()
+        };
+        assert!(l10n::LOCALES.contains(&locale));
+        let percent = percent.parse::<u32>().unwrap();
+        assert!([100, 125, 150, 175, 200].contains(&percent));
+        let scale = percent as f32 / 100.;
+        let room = Room {
+            width: (960. * scale).round_ties_even() as i32,
+            height: (484. * scale).round_ties_even() as i32,
+            scale,
+            flow: Flow::of(locale),
+        };
+        let setter = Typesetter::new(
+            &drawing,
+            locale,
+            if room.flow == Flow::RightToLeft {
+                Reading::RightToLeft
+            } else {
+                Reading::LeftToRight
+            },
+        );
+        setter.set_scale(scale);
+        let w = words(locale);
+        if spec == "canary" {
+            let mut report = findings(state(&w, "early_reset"), locale, room, &skin, &setter, true);
+            report.extend(findings(state(&w, ""), locale, room, &skin, &setter, true));
+            for needle in ["WWWW", "NNNN", "TTTT"] {
+                assert!(
+                    report
+                        .iter()
+                        .any(|s| s.contains(needle) && s.contains(" :: needs ")),
+                    "{needle}: {report:?}"
+                );
+            }
+            println!("audited {spec} WWWW NNNN TTTT");
+        } else {
+            let ids = w
+                .keys()
+                .filter_map(|k| k.as_str()?.strip_prefix("name."))
+                .chain([WEB, ""]);
+            let mut count = 0;
+            for id in ids {
+                check(state(&w, id), locale, room, &skin, &setter);
+                count += 1;
+            }
+            println!("audited {spec} {count}");
         }
     }
 }

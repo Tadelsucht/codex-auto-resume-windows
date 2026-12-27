@@ -26,7 +26,7 @@ from codex_auto_resume_advanced.engine import updatecheck  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 ENGLISH = json.loads((ROOT / "src" / "codex_auto_resume" / "locales" / "en.json").read_text(encoding="utf-8"))
-DASHBOARD = (ROOT / "src" / "gui" / "DashboardMaintenance.cs").read_text(encoding="utf-8")
+DASHBOARD = (ROOT / "src/rust/crates/car-window/src/maintenance/answer.rs").read_text(encoding="utf-8")
 
 
 class LogCase(base.CheckCase):
@@ -159,7 +159,9 @@ class WhyTests(unittest.TestCase):
         for key, (catalog_key, english) in updatecheck.COULD_NOT.items():
             with self.subTest(key):
                 self.assertEqual(ENGLISH[catalog_key], english, "the fallback is the catalog's English")
-                self.assertIn('S("%s", "%s"' % (catalog_key, english), DASHBOARD, "the Dashboard's own words")
+                arm = {"unavailable": '"unavailable"', updatecheck.MISSING: '"incomplete"',
+                       updatecheck.RUNNING: '"running"', "failed": "_"}[key]
+                self.assertIn('%s => w.s("%s"),' % (arm, catalog_key), DASHBOARD, "the Dashboard's own words")
 
     def test_the_real_run_is_asked_why(self):
         asked = []

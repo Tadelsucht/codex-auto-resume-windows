@@ -1,27 +1,8 @@
-"""The fast check (v0.6.28): every action of the host's surfaces repeated, what the process holds read, the grower named.
+"""Run the Rust tray repeat check or report its coverage.
 
-A 24-hour run finds growth late and cannot say what grew. This repeats each action N, 2N and 4N times in seconds, over the
-host's own sources (src/gui/host.sources) compiled with an entry of their own (RepeatCheck.cs, RepeatActions.cs), and judges
-
-* what is HELD after a full collection, from 2N to 4N: managed bytes, GDI and USER objects, kernel handles, GDI+ objects,
-  and the bytes the heaps' blocks hold (HeapSummary's allocated, not committed). Each number's quantum is what it moved over
-  an empty loop of the same shape in the same process, or QUANTUM's floor where that is more. Private memory is printed,
-  never judged: it moves by whole segments;
-* every collection, array, chain or event whose count rose from 2N to 4N, by its path, found by walking the object graph
-  (RepeatGraph): nobody lists what may grow. A walk cut short by its limits is a failure, never a pass;
-* where either of those rose, two stretches more of 2N each in the same process: what grows goes on, and a step Windows or the
-  runtime makes once, late, does not (`lasting`; CI run 50660388882 met one, 11,104 bytes over 6 repetitions);
-* that the action did its work: nothing in the surfaces' log (they log their own errors and go on), the calls it must make made;
-* for an action that changes nothing (`look`), the bytes handed out too: garbage nobody keeps, made four times a second, is
-  what the host's private memory climbed with between two rare collections (tests/test_host_memory.py). What is held
-  cannot see it.
-
-It is a filter before a pre-release, not the judge: a leak smaller than a quantum over 2N repetitions that is in no
-collection passes, and so does one in an action not here (tests/data/repeat_coverage.json says which those are). Nothing is
-shown: no window on screen, no notification-area icon, no registry write, no network.
-
-    python tests/repeatcheck/repeatcheck.py [--action popup ...] [--times 24] [--json] [--plant NAME]
-    python tests/repeatcheck/repeatcheck.py --coverage
+The live repeat and seeded leaks belong to car-tray/tests/repeat_tray.rs
+and repeatrust.py. The fixture writer also supplies the recorded Rust input.
+The growth judge remains usable for old samples and the window probes.
 """
 from __future__ import annotations
 
@@ -31,8 +12,6 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
-import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -40,9 +19,6 @@ for _folder in (ROOT / "tests", ROOT / "scripts" / "build", ROOT / "src"):
     if str(_folder) not in sys.path:
         sys.path.insert(0, str(_folder))
 
-import test_host_shell  # noqa: E402
-
-HARNESS = ("RepeatCheck.cs", "RepeatActions.cs")
 # Beside a person's work and, on the maintainer's PC, beside a measurement: never in front of either.
 # One process of ours at a time, the runner itself included: see lowered().
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
@@ -92,57 +68,6 @@ JUDGED = ("managed", "gdi", "user", "handles", "gdiplus", "heap", "heaps", "comm
 # keeps nothing moved it here was 638,976 (`opened` at N=2, 2026-12-21), with `shown` 380,928 and `widgets` 110,592.
 QUANTUM = {"managed": 4096, "gdi": 0, "user": 0, "handles": 0, "gdiplus": 0, "heap": 4096, "heaps": 4096, "given": 65536, "committed": 1 << 20}
 
-# Leaks planted in a scratch copy of the sources, each behind its own switch (RepeatPlant.On): the action that meets it, the
-# file, a text that is there once, and what takes its place. The first four are this host's own past causes put back; the
-# rest are one of each kind a surface could keep.
-PLANTS = {
-    # v0.6.28: the notice of a card that could not be shown, and a window a screen reader had asked about (d9da37c7a).
-    "refusal": ("refused", "src/gui/CardStack.cs", "                Drop(card);\n                notices.Remove(card);\n                return null;",
-                "                Drop(card);\n                if (!RepeatPlant.Is(\"refusal\")) notices.Remove(card);\n                return null;"),
-    "reader": ("asked", "src/gui/SurfaceAccess.cs", "                made.Add(surface, found);",
-               "                made.Add(surface, found);\n                if (RepeatPlant.Is(\"reader\")) madeBefore[surface] = found;"),
-    "names": ("icon", "src/gui/TrayIcon.cs", "            iconNames.Remove(handle.ToInt64());",
-              "            if (!RepeatPlant.Is(\"names\")) iconNames.Remove(handle.ToInt64());"),
-    "strings": ("look", "src/gui/HostPump.cs", "                return new Id\n                {",
-                "                if (RepeatPlant.Is(\"strings\")) GC.KeepAlive(information.VolumeSerialNumber + \":\" + information.FileIndexLow);\n"
-                "                return new Id\n                {"),
-    "list": ("popup", "src/gui/PopupWindow.cs", "            ReadLook();\n            RequestRead();",
-             "            if (RepeatPlant.Is(\"list\")) openings.Add(Keyboard);\n            ReadLook();\n            RequestRead();"),
-    "event": ("menu", "src/gui/MenuWindow.cs", "            OnChoose = onChoose;\n            Owner = owner;",
-              "            if (RepeatPlant.Is(\"event\")) Opened += Destroy;\n            OnChoose = onChoose;\n            Owner = owner;"),
-    "gdi": ("card", "src/gui/CardWindow.cs", "                DrawCard();\n                if (windows) CreateWindows();",
-            "                if (RepeatPlant.Is(\"gdi\")) SurfaceNative.CreateRoundRectRgn(0, 0, 9, 9, 3, 3);\n"
-            "                DrawCard();\n                if (windows) CreateWindows();"),
-    "window": ("menu", "src/gui/MenuWindow.cs", "            Entries = new List<object>(entries);",
-               "            if (RepeatPlant.Is(\"window\"))\n"
-               "                SurfaceNative.CreateWindowExW(0, \"STATIC\", \"\", 0, 0, 0, 0, 0, new IntPtr(-3), IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);\n"
-               "            Entries = new List<object>(entries);"),
-    "timer": ("menu", "src/gui/MenuWindow.cs", "            renderer.Letters = Letters;\n            Selected = null;",
-              "            if (RepeatPlant.Is(\"timer\")) SurfaceNative.SetTimer(IntPtr.Zero, UIntPtr.Zero, 0x7FFFFFFF, IntPtr.Zero);\n"
-              "            renderer.Letters = Letters;\n            Selected = null;"),
-    "handle": ("look", "src/gui/HostPump.cs", "                CloseHandle(file);",
-               "                if (!RepeatPlant.Is(\"handle\")) CloseHandle(file);"),
-    "native": ("icon", "src/gui/TrayIcon.cs", "            string name = \"frame\" + (++iconsMade);",
-               "            if (RepeatPlant.Is(\"native\")) Marshal.AllocHGlobal(48);\n            string name = \"frame\" + (++iconsMade);"),
-}
-# What the planted text needs declared: file, the text it goes after, the declaration.
-DECLARED = (
-    ("src/gui/SurfaceAccess.cs", "        private const int RPC_E_CHANGED_MODE = -2147417850;\n",
-     "        private static readonly Dictionary<object, AccessObject> madeBefore = new Dictionary<object, AccessObject>();\n"),
-    ("src/gui/PopupWindow.cs", "        internal bool Days;\n", "        private readonly List<object> openings = new List<object>();\n"),
-    ("src/gui/MenuWindow.cs", "        private static int made;\n", "#pragma warning disable 67\n        private static event Action Opened;\n#pragma warning restore 67\n"),
-)
-PLANT_SOURCE = """namespace CodexAutoResume
-{
-    internal static class RepeatPlant
-    {
-        internal static string On = "";
-        internal static bool Is(string name) { return On == name; }
-    }
-}
-"""
-
-
 class CheckError(RuntimeError):
     pass
 
@@ -168,39 +93,6 @@ def ended(command: list, seconds: float, told: dict | None = None) -> subprocess
     return done
 
 
-def planted(folder: Path) -> list[Path]:
-    """The host's sources copied to `folder` with every leak of PLANTS in them, each behind its own switch."""
-    texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in test_host_shell.sources()}
-    edits = [(name, old, new) for _action, name, old, new in PLANTS.values()]
-    edits += [(name, after, after + added) for name, after, added in DECLARED]
-    for name, old, new in edits:
-        if texts[name].count(old) != 1:
-            raise CheckError("the planted leak's place in %s is there %d times, not once: %r" % (name, texts[name].count(old), old))
-        texts[name] = texts[name].replace(old, new)
-    paths = []
-    for name, text in texts.items():
-        path = folder / "planted" / Path(name).name
-        path.parent.mkdir(exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        paths.append(path)
-    plant = folder / "planted" / "RepeatPlant.cs"
-    plant.write_text(PLANT_SOURCE, encoding="utf-8")
-    return paths + [plant]
-
-
-def build(folder: Path, plants: bool = False) -> Path:
-    """The harness compiled with the host's sources as make_gui.ps1 compiles them, under the host's own manifest (its heap)."""
-    exe = folder / ("RepeatPlanted.exe" if plants else "RepeatCheck.exe")
-    sources = planted(folder) if plants else [ROOT / name for name in test_host_shell.sources()]
-    ended([str(test_host_shell.CSC), "-nologo", "-utf8output", "-target:exe", "-platform:x64", "-optimize+", "-warnaserror",
-           "-reference:System.dll", "-reference:System.Core.dll", "-reference:System.Drawing.dll",
-           "-win32manifest:" + str(test_host_shell.GUI / "host.manifest"),
-           "-main:CodexAutoResume.RepeatCheck", "-out:" + str(exe)]
-          + [str(path) for path in sources] + [str(HERE / name) for name in HARNESS], 120)
-    return exe
-
-
-# ---------------------------------------------------------------------------------------------- what the surfaces are given
 NOW = 1_800_000_000.0                                  # an ordinary day (2027-01-15)
 CHRISTMAS, NEW_YEAR = 1_798_200_000.0, 1_798_804_800.0  # noon-ish of 2026-12-25 and 2027-01-01, UTC
 LOOKS = (None, "christmas", "new_year", "birthday", "seollal", "chuseok")
@@ -272,11 +164,9 @@ def given(folder: Path) -> Path:
 
 
 # ---------------------------------------------------------------------------------------------- one action, and its verdict
-def run(exe: Path, task: Path, action: str, times: int | None = None, plant: str | None = None, seconds: float = 1800) -> dict:
-    times = ACTIONS[action][0] if times is None else times
+def turns(times: int) -> None:
     if times < TURN or times % TURN:
         raise CheckError("N is a whole number of turns of the %d variants: %d is not" % (TURN, times))
-    return json.loads(ended([str(exe), str(task), action, str(times)] + ([plant] if plant else []), seconds, asked_again(action, times)).stdout)
 
 
 def asked_again(action: str, times: int, table: dict | None = None, bounded: dict | None = None, *, sampled: tuple = ()) -> dict:
@@ -377,37 +267,40 @@ def line(found: dict) -> str:
             "\n    measured again: " + once for once in found.get("once", ()))
 
 
+
 def main(arguments=None) -> int:
-    parser = argparse.ArgumentParser(description="Repeat the host's surfaces and name what grows.")
-    parser.add_argument("--action", action="append", choices=sorted(ACTIONS), help="one action (again for more); all by default")
-    parser.add_argument("--times", type=int, help="N, a multiple of %d (4N repetitions in all); each action's own by default" % TURN)
-    parser.add_argument("--json", action="store_true", help="every reading, as JSON")
-    parser.add_argument("--plant", choices=sorted(PLANTS), help="with a leak planted in a scratch copy of the sources")
-    parser.add_argument("--coverage", action="store_true", help="what in the app repeats and is not repeated here yet")
+    import repeatrust
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--action", action="append", choices=sorted(set(ACTIONS) | {"image", "refused"}))
+    parser.add_argument("--times", type=int, help="a whole number of turns of the six variants")
+    parser.add_argument("--json", action="store_true", help="write the native report as JSON")
+    parser.add_argument("--plant", choices=sorted(repeatrust.SURFACES), help="exercise one native leak in a scratch copy")
+    parser.add_argument("--coverage", action="store_true", help="report what still needs a repeat check")
     options = parser.parse_args(arguments)
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    lowered()
     if options.coverage:
         import test_repeat_coverage
         return 0 if test_repeat_coverage.report() else 1
-    failed, every = False, []
-    with tempfile.TemporaryDirectory(prefix="car-repeat-") as scratch:
-        folder = Path(scratch)
-        started = time.monotonic()
-        exe, task = build(folder, plants=options.plant is not None), given(folder)
-        print("built in %.1f s" % (time.monotonic() - started), file=sys.stderr)
-        for action in options.action or list(ACTIONS):
-            found = run(exe, task, action, options.times, options.plant)
-            found["wrong"] = judge(found)
-            failed = failed or bool(found["wrong"])
-            every.append(found)
-            if not options.json:
-                print(line(found))
-                for wrong in found["wrong"]:
-                    print("    " + wrong)
+    if options.plant:
+        if options.action or options.times or options.json:
+            parser.error("a native plant supplies its own action, counts and report")
+        return repeatrust.main(["--plant", options.plant])
+    env = dict(os.environ, CAR_REPEAT_JOBS="1")
+    if options.action:
+        env["CAR_REPEAT_ONLY"] = ",".join(options.action)
+    if options.times is not None:
+        try:
+            turns(options.times)
+        except CheckError as exc:
+            parser.error(str(exc))
+        env["CAR_REPEAT_TIMES"] = str(options.times)
+    lowered()
+    command = ["cargo", "test", "--release", "--locked", "-j", "2", "-p", "car-tray", "--test", "repeat_tray"]
+    done = subprocess.run(command, cwd=ROOT / "src" / "rust", env=env, creationflags=FLAGS,
+                          stdout=subprocess.PIPE if options.json else None, encoding="utf-8", errors="replace")
     if options.json:
-        print(json.dumps(every, ensure_ascii=False, indent=1))
-    return 1 if failed else 0
+        print(json.dumps({"exit": done.returncode, "lines": done.stdout.splitlines()}))
+    return done.returncode
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ Maintainer 2026-12-05: "설치 프로그램 로그 같은거도 다 수정했어
 파이썬 언급이 있길래". From v0.6.27 no Python is installed: src/setup/rust/install.ps1 printed "[ok] Bundled Python is
 not needed any more: runtime\\ keeps only the two stand-ins earlier versions start" on every install and update, and the
 install motion (scripts/build/motion/install-scenes.json, update-preview-scenes.json) showed "[ok] Bundled Python 3.14 (no system
-Python needed)" over 333 files. The line is "[ok] The program files are in place" now; src/gui/InstallerFlow.cs keeps the
+Python needed)" over 333 files. The line is "[ok] The program files are in place" now; car-installer/src/progress.rs keeps the
 "[ok] Bundled Python" milestones (an earlier version's own installer, run through Install another version..., still
 prints them) and reads the new line at the same place and step. Seat pyword, rust/PYWORD-AUDIT.md.
 
@@ -25,8 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts" / "build") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts" / "build"))
 
+from setup_native import milestones  # noqa: E402
+
 RUST_PS1 = (ROOT / "src" / "setup" / "rust" / "install.ps1").read_text(encoding="utf-8")
-FLOW = (ROOT / "src" / "gui" / "InstallerFlow.cs").read_text(encoding="utf-8")
 MOTION = ROOT / "scripts" / "build" / "motion"
 LINE = "The program files are in place"
 OLD = "[ok] Bundled Python"
@@ -53,13 +54,6 @@ TRUE_OF_A_PYTHON_VERSION = {
     "Removed the Pythons chosen in the advanced edition, which this version does not use",
     "A Python chosen in the advanced edition is still in use; it is removed by the next update or repair",
 }
-
-
-def milestones(table: str) -> list:
-    body = FLOW[FLOW.index("Milestone[] %s =" % table):]
-    body = body[:body.index("};")]
-    return [(starts, float(at), step) for starts, at, step in
-            re.findall(r'new Milestone\("([^"]+)", ([0-9.]+), "([a-z_]+)"\)', body)]
 
 
 def advance(table: str, line: str, at: float, step: str) -> tuple:

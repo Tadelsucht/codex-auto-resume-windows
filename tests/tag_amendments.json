@@ -132,7 +132,7 @@
     },
     "tests/guiscan.py": {
       "class": "H",
-      "decision": "D18",
+      "decision": "rustwindows",
       "commits": [
         "c2db2ba59",
         "d3ef8a263",
@@ -141,8 +141,8 @@
         "e44a74af2",
         "793a74402"
       ],
-      "sha256": "77604a0a5a23440d811685dd6d5937d91c444733588ce004aa0efa0f1db3dd5b",
-      "keeps": "every reader of the window's sources is the tag's; SEPARATE names gui/host.sources' groups instead of the two retired C# launchers (host_group added); WINDOW_CS still reads every tracked gui/*.cs",
+      "sha256": "35ef9c038d7b34e52e19fa8ea05405d017537627c1aa469bf207feec048e0ee0",
+      "keeps": "Before v0.6.29 (D18): every reader of the window's sources is the tag's; SEPARATE names gui/host.sources' groups instead of the two retired C# launchers (host_group added); WINDOW_CS still reads every tracked gui/*.cs; rustwindows (v0.6.29): Use a shared Rust module walker for product checks. Read legacy lists only on demand.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/released.py": {
@@ -325,15 +325,15 @@
     },
     "tests/test_desktop_shortcut.py": {
       "class": "W-d",
-      "decision": "rust twins",
+      "decision": "rustwindows",
       "commits": [
         "23aacba3b",
         "1e99f97f8",
         "d0da80e95",
         "4a58a79a7"
       ],
-      "sha256": "3223a4c90bc9cc9797eb7b98d8f4f7841942949aa22259cf3485b9f2ac61820f",
-      "keeps": "the box's behaviour is the tag's; the stand-in is the core at app\bin and the words it is given are `desktop-shortcut make|remove` (S6.2a, 23aacba3b); on the Rust core EngineTests' check of an uninstall past a shortcut it cannot read (pwsh.run patched to answer 1) is skipped (W-d), the check before it running on both",
+      "sha256": "b183bbd48711da1887da0a4bb372c732ac11ddff401063be3fbcef97e9018e76",
+      "keeps": "Before v0.6.29 (rust twins): the box's behaviour is the tag's; the stand-in is the core at app\bin and the words it is given are `desktop-shortcut make|remove` (S6.2a, 23aacba3b); on the Rust core EngineTests' check of an uninstall past a shortcut it cannot read (pwsh.run patched to answer 1) is skipped (W-d), the check before it running on both; rustwindows (v0.6.29): the real script and native window share failure lines, shortcut path and variable, and the Finish keys are verified in every locale (LED8)",
       "twin": "rust/crates/car-bin/tests/twin_desktop_uninstall.rs: car-bin's uninstall --keep-state in process, the Desktop removal car-platform's own with a shell that answers 1: another installation's shortcut is left as it is, and one that cannot be read is a warning the uninstall goes on past (exit 0)",
       "also": [
         "maintainerword"
@@ -521,7 +521,7 @@
     },
     "tests/test_guiscan.py": {
       "class": "W-i",
-      "decision": "D18",
+      "decision": "rustwindows",
       "commits": [
         "01107f390",
         "0aa2fea3e",
@@ -529,8 +529,8 @@
         "46afb3196",
         "93d46a06c", "7fbdeb2f4"
       ],
-      "sha256": "a857336f644146605ec5d9c48571c7727409057bc8368257372f410b1430d27c",
-      "keeps": "the scan's assertions are the tag's; gui\\McpLauncher.cs is asserted absent (D18) and RuntimeChoice.cs leaves the non-form list (D8); the window's type count is 129, not the tag's 123, with the skeleton's three new types (seat skel, beta.2) and HandOver (seat setupfin, beta.4: the Dashboard's ask-then-start, moved out of SettingsForm into gui/HostApp.cs so the setup program compiles it too); and InstallerHandover and SetupHandover (seat setupsmall, beta.4: the setup program's progress window), SetupHandover.cs joining the non-form sources (setup-progress); and, under decision 'nopowershell': gui/SetupStart.cs joins the window sources that are not the form, and the window has 130 types with it",
+      "sha256": "a25078db3e9847a0118bd3d57fa08b9678984331be435dde685385eb2f254e65",
+      "keeps": "Before v0.6.29 (D18): the scan's assertions are the tag's; gui\\McpLauncher.cs is asserted absent (D18) and RuntimeChoice.cs leaves the non-form list (D8); the window's type count is 129, not the tag's 123, with the skeleton's three new types (seat skel, beta.2) and HandOver (seat setupfin, beta.4: the Dashboard's ask-then-start, moved out of SettingsForm into gui/HostApp.cs so the setup program compiles it too); and InstallerHandover and SetupHandover (seat setupsmall, beta.4: the setup program's progress window), SetupHandover.cs joining the non-form sources (setup-progress); and, under decision 'nopowershell': gui/SetupStart.cs joins the window sources that are not the form, and the window has 130 types with it; rustwindows (v0.6.29): the four native crates are checked for unreachable source files, and ambiguity, empty readings and partial classes remain covered on isolated inputs",
       "also": [
         "maintainerword"
       ],
@@ -553,15 +553,15 @@
     },
     "tests/test_installer_window.py": {
       "class": "W-i",
-      "decision": "S6.2a",
+      "decision": "rustwindows",
       "commits": [
         "9975cbd2a",
         "b3797d0ca",
         "d0da80e95", "8eadd9640",
         "8b2d023a8"
       ],
-      "sha256": "b5ed7796186b755c5f86a48a80000f2cdd3f3caef93dc269dfb2c05509c4f9d2",
-      "keeps": "the installer window's assertions are the tag's; gui/CoreExe.cs joins the [installer] group (slice 3 -> 4); pyword (maintainer 2026-12-05): the script check also reads build/rust_install/install.ps1, so the bar's '[ok] The program files are in place' milestone is a line an installer prints - every milestone still must be; nopsci (v0.6.28-beta.2): the Notes page's limit still returns \"running\", now read in the block the limit opens; and, under decision 'rustwindows', every window, flow and audit check is the tag's on the same C# window, built by tests/csharp_setup.py since make_setup.py builds the Rust program; the shipped setup program is still held to the Windows subsystem, now in its Rust source",
+      "sha256": "31eadf4d7ba13be525aa8606cc431d866fae1e82eb06cfacab7ad2dbb0e3e8b4",
+      "keeps": "Before v0.6.29 (S6.2a): the installer window's assertions are the tag's; gui/CoreExe.cs joins the [installer] group (slice 3 -> 4); pyword (maintainer 2026-12-05): the script check also reads build/rust_install/install.ps1, so the bar's '[ok] The program files are in place' milestone is a line an installer prints - every milestone still must be; nopsci (v0.6.28-beta.2): the Notes page's limit still returns \"running\", now read in the block the limit opens; and, under decision 'rustwindows', every window, flow and audit check is the tag's on the same C# window, built by tests/csharp_setup.py since make_setup.py builds the Rust program; the shipped setup program is still held to the Windows subsystem, now in its Rust source; rustwindows (v0.6.29): native PE with a scratch archive, shared window crate, all milestones and catalog checks (LED8)",
       "also": [
         "maintainerword"
       ],
@@ -579,7 +579,7 @@
     },
     "tests/test_no_console_windows.py": {
       "class": "W-i",
-      "decision": "S6.2a",
+      "decision": "rustwindows",
       "commits": [
         "01107f390",
         "6393da369",
@@ -589,8 +589,8 @@
         "fa2358bdb", "2de97b537",
         "8b2d023a8"
       ],
-      "sha256": "8fe4df9c66d4631aec8f515042822544e9dc21995a3f5c1e7f97ba9aa4ea27b8",
-      "keeps": "every start in the window's sources still carries CREATE_NO_WINDOW; the four core starts replace the McpLauncher.cs/Dashboard.cs python starts and the launcher's build line is Rust's SystemStarter.start_listed (seat spawnfix); make_gui places the Rust launcher and builds no C# one (D18; the main session's wording, Integration 16); the setup's Dashboard start goes through HandOver.OpenOnce, whose one start is HostApp.StartInFront with no Process.Start (under decision 'open-once', fa2358bdb; stricter); and, under decision 'nopowershell': the one-file Setup's source check held one start, cmd.exe's, and now holds two, each with no shell and no window set before it starts; and, under decision 'rustwindows', the shipped setup program is still a Windows program, now by its Rust source and by the reader that refuses a console build, and its build's one start still has CREATE_NO_WINDOW, now cargo's in rust_release.standard_build; Setup.cs's and make_gui.ps1's own checks are untouched",
+      "sha256": "29c31a517cf7282d780d1d057e25215aed809f1d568766ea4effbbdd6d0b39a2",
+      "keeps": "Before v0.6.29 (S6.2a): every start in the window's sources still carries CREATE_NO_WINDOW; the four core starts replace the McpLauncher.cs/Dashboard.cs python starts and the launcher's build line is Rust's SystemStarter.start_listed (seat spawnfix); make_gui places the Rust launcher and builds no C# one (D18; the main session's wording, Integration 16); the setup's Dashboard start goes through HandOver.OpenOnce, whose one start is HostApp.StartInFront with no Process.Start (under decision 'open-once', fa2358bdb; stricter); and, under decision 'nopowershell': the one-file Setup's source check held one start, cmd.exe's, and now holds two, each with no shell and no window set before it starts; and, under decision 'rustwindows', the shipped setup program is still a Windows program, now by its Rust source and by the reader that refuses a console build, and its build's one start still has CREATE_NO_WINDOW, now cargo's in rust_release.standard_build; Setup.cs's and make_gui.ps1's own checks are untouched; rustwindows (v0.6.29): Check all five native crate trees, every starter site, flags, the launcher subsystems, setup and Dashboard handoff. Keep the full Python and PowerShell checks.",
       "also": [
         "maintainerword"
       ],
@@ -1070,12 +1070,15 @@
     },
     "advanced/tests/pagecase.py": {
       "class": "H",
-      "decision": "maintainerword",
+      "decision": "rustwindows",
+      "also": [
+        "maintainerword"
+      ],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "0dd0a08b302b2a365f065fe01d17f3c9cc3240e17e11eb45941ac40a2ba0a8a7",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "b6d6e4f0421dd67f566e7e0e93e035c4b865a8efcdb6af2104d08a2fc8049b36",
+      "keeps": "Before v0.6.29 (maintainerword): every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; rustwindows (v0.6.29): LayoutCase passes the same five shares to car-adv-window's retained-tree audit. Other scenarios still use PageCase.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "advanced/tests/test_advanced_account_narrowing.py": {
@@ -2421,12 +2424,15 @@
     },
     "tests/test_gui_v0624_setup_600.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "rustwindows",
+      "also": [
+        "maintainerword"
+      ],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "74c9f7fbdca9b2f56abba88a806c395ac82113ac4c62ac1682bf55ffcb479296",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "dd8e715a527927be003748cebdcc8ff28b15a945c1c42c7f1980e28359c41c44",
+      "keeps": "Before v0.6.29 (maintainerword): every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; rustwindows (v0.6.29): native opening dimensions, floor, work area and tallest page calculation (LED8)"
     },
     "tests/test_gui_v0624_setup_corner.py": {
       "class": "W-i",
@@ -2529,26 +2535,29 @@
     },
     "tests/test_installer_page_fill.py": {
       "class": "W-i",
-      "decision": "welcomedisc",
+      "decision": "rustwindows",
       "commits": [
         "d0da80e95",
         "f7ea0a2e8",
         "09f1707bb"
       ],
-      "sha256": "87dcd5c8bdcac3518708dd4033da27e1b34f42750ec5216999ff49c5328c4184",
-      "keeps": "every test and assertion is the tag's; the Welcome points' discs are held beside the whole point (title top to its line's bottom) rather than the title alone (welcomedisc); comments, docstrings and messages name the maintainer where they named the owner (maintainerword); under decision 'codex-wait' (seat setupsmall): the uninstall runs list codex_wait after unregister and the uninstall's lines carry install.ps1's 'Asking Codex which plugins it has' line, every assertion kept",
+      "sha256": "e71dc26e1bc214866e146d7b2b5f08f2c5f821ef2966ea4f52aa1c13597b41a7",
+      "keeps": "Before v0.6.29 (welcomedisc): every test and assertion is the tag's; the Welcome points' discs are held beside the whole point (title top to its line's bottom) rather than the title alone (welcomedisc); comments, docstrings and messages name the maintainer where they named the owner (maintainerword); under decision 'codex-wait' (seat setupsmall): the uninstall runs list codex_wait after unregister and the uninstall's lines carry install.ps1's 'Asking Codex which plugins it has' line, every assertion kept; rustwindows (v0.6.29): the same set of listed steps and states must exist in every locale, using the Rust contract table (LED8)",
       "also": [
         "maintainerword"
       ]
     },
     "tests/test_installer_progress_lines.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "rustwindows",
+      "also": [
+        "maintainerword"
+      ],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "5a52c1f8ae2bec5610192e6f660b37f99fb689a8b28368d1c6e37ab87b0fcebb",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "75bb6cb8a964d14bdcadff77af2157211b73d97e8ee7a383456933427b94784e",
+      "keeps": "Before v0.6.29 (maintainerword): every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; rustwindows (v0.6.29): progress counts, opt-in and log filtering stay pinned across PowerShell, Python and native launch routes (LED8)",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_installer_window_answers.py": {
@@ -2609,12 +2618,15 @@
     },
     "tests/test_mcpui_v065.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "rustwindows",
+      "also": [
+        "maintainerword"
+      ],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "9c4ed2a746678f511cb8384be17a2a354ea97edc28e6c559652e4edde2364ae3",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "a530cacc5392001cc5c35e4926893467f5ad038c2775577edd356d35141366a7",
+      "keeps": "Before v0.6.29 (maintainerword): every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; rustwindows (v0.6.29): Cross-check the panel directly against Rust list metrics, type-ahead, high contrast, radius and scrollbar. Pin each row limit independently."
     },
     "tests/test_motion_cadence.py": {
       "class": "W-i",
@@ -3065,8 +3077,8 @@
         "49ecb616e",
         "b05e2baba"
       ],
-      "sha256": "b21f58a6281c8f72f0bc85f3e5148f26019afb9afc799fce8f40cf4bd546dcd1",
-      "keeps": "every test is the tag's; the Setup's source check held one start, cmd.exe's, and now holds two, cmd.exe's unchanged and the archive's own setup program by its full path with the switch that only asks; no shell and no window is held for each; and, under decision 'maintainerword', comments, docstrings and messages name the maintainer where they named the owner; and, under decision 'rustwindows', every build, hand-over, DLL, long-folder, damage, refusal, exit-code and -Silent case is the tag's, asked of the Rust setup program around the same TEST archive (built without fat LTO); the digest is looked for as the program holds it (ASCII, not UTF-16); the second build is from a copy in another folder, so cargo links again; the loaded modules show CNG and none of .NET's in place of .NET's own; every source test of Setup.cs stays, the DLLs put beside it are every one it names and all that come with them, not PLANTED alone; its own starts leave CAR_NO_REAL_LAUNCH out, which the C# program never knew, and are given scratch folders; a TEMP spelled short is named whole (added); and CarrierSourceTests asks the Rust source the order of its start, its two starts, its elevation and its codes",
+      "sha256": "16ecbc10d4a42ee654d545f97b1ead32f9566dab4dfa46373dc174e58c0863fb",
+      "keeps": "Before v0.6.29 (nopowershell): every test is the tag's; the Setup's source check held one start, cmd.exe's, and now holds two, cmd.exe's unchanged and the archive's own setup program by its full path with the switch that only asks; no shell and no window is held for each; and, under decision 'maintainerword', comments, docstrings and messages name the maintainer where they named the owner; and, under decision 'rustwindows', every build, hand-over, DLL, long-folder, damage, refusal, exit-code and -Silent case is the tag's, asked of the Rust setup program around the same TEST archive (built without fat LTO); the digest is looked for as the program holds it (ASCII, not UTF-16); the second build is from a copy in another folder, so cargo links again; the loaded modules show CNG and none of .NET's in place of .NET's own; every source test of Setup.cs stays, the DLLs put beside it are every one it names and all that come with them, not PLANTED alone; its own starts leave CAR_NO_REAL_LAUNCH out, which the C# program never knew, and are given scratch folders; a TEMP spelled short is named whole (added); and CarrierSourceTests asks the Rust source the order of its start, its two starts, its elevation and its codes; rustwindows (v0.6.29): carrier startup, exit codes, cleanup and archive checks follow the Rust build (LED9, including car-platform/src/setup/tests.rs for setup-27 and setup-28)",
       "also": [
         "maintainerword"
       ],
@@ -3256,12 +3268,15 @@
     },
     "tests/test_update_ended_by_itself.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "rustwindows",
+      "also": [
+        "maintainerword"
+      ],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "bf7d82c0fd30b8e0648da05e4a8f9d0eb6bf467a9460a556aba31505a731d9a0",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "8e43aeb2057075ddf957405c211524967a82dc27ddc7a61db2460a8b9371360b",
+      "keeps": "Before v0.6.29 (maintainerword): every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; rustwindows (v0.6.29): same PowerShell and update outcomes"
     },
     "tests/test_upgrade_handover.py": {
       "class": "W-i",
@@ -3754,24 +3769,24 @@
         "keeps": "paths"
       },
       "advanced/tests/test_advanced_page_layout_1.py": {
-        "sha256": "08ea52759fe8c453e7561a5eeb291db7e9b29e7ed9fd0dbba8459fc877a0c65e",
-        "keeps": "paths"
+        "sha256": "d01836b87abacfaf193ee2250493f06238f4fcec249313991f1d9476a4a5551c",
+        "keeps": "paths; rustwindows (v0.6.29): Retain this exact share, checking every capability, the web report and unread state at each scale."
       },
       "advanced/tests/test_advanced_page_layout_2.py": {
-        "sha256": "e769c45a0eac428113350d20548e81ba385edf0e1f18245e03125dd641b3bc57",
-        "keeps": "paths"
+        "sha256": "e16def5ea2dc27a6b1bb9e649b20172ead0989828000ea1f66f376e823a7d30c",
+        "keeps": "paths; rustwindows (v0.6.29): Retain this exact share, checking every capability, the web report and unread state at each scale."
       },
       "advanced/tests/test_advanced_page_layout_3.py": {
-        "sha256": "13eac7ab12e7df7be7ef22630b4aa7b913b1fa8611a03f3a443386c68ef81ffe",
-        "keeps": "paths"
+        "sha256": "cc7261eb2d6c1ca25a9c6e5fb01c1667c5d32846cfb4adbb2d26c9bee2bf3038",
+        "keeps": "paths; rustwindows (v0.6.29): Retain this exact share, checking every capability, the web report and unread state at each scale."
       },
       "advanced/tests/test_advanced_page_layout_4.py": {
-        "sha256": "78e0c14f11f4639af353a7a850603f76bb2554819999d255376ae6cf5b73779c",
-        "keeps": "paths"
+        "sha256": "961b8330a067f2d691e1588447f4fed8042212482ca5e079eb0490715b82f9ec",
+        "keeps": "paths; rustwindows (v0.6.29): Retain this exact share, checking every capability, the web report and unread state at each scale."
       },
       "advanced/tests/test_advanced_page_layout_5.py": {
-        "sha256": "be2f1cb98422cc9fda9ad985a09888b00538c4a96ebecb4c05fbd988e3f1f664",
-        "keeps": "paths"
+        "sha256": "c0da3d5547bb9408d27cd699ed1bd88c53dbc18abbc1d5f584af4b7351522809",
+        "keeps": "paths; rustwindows (v0.6.29): Retain this exact share, checking every capability, the web report and unread state at each scale. Demand all three planted overflows."
       },
       "advanced/tests/test_advanced_page_mirrored.py": {
         "sha256": "6d9410bdd1de419a3a1603e813a67db09d88846668d96eccd69803ac423d5ed5",
@@ -3974,8 +3989,8 @@
         "keeps": "paths"
       },
       "advanced/tests/test_advanced_update_check_log.py": {
-        "sha256": "7b53b8126f7adaeb873ee71ca7dd9f44503a2a19634ad4e9e2230aab9123c280",
-        "keeps": "paths"
+        "sha256": "344d3e8f30f2c919093b2741849b840ce799ee4db862cb51a32a1074016be856",
+        "keeps": "paths; rustwindows (v0.6.29): Keep each English fallback equal to its catalog entry and check the native outcome-to-key mapping."
       },
       "advanced/tests/test_advanced_usage.py": {
         "sha256": "f41cfdeb0bb8f17145ba748dd63494b30c4f39be16d9db65c4b3d62db5bbd9db",
@@ -4134,8 +4149,8 @@
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Keeps the advanced scratch home separate when checking bootstrap classification."
       },
       "tests/test_edition_change_accounts.py": {
-        "sha256": "1f6d7cefef337c2ed2481ba97e8aa7e92656e37e4567c917179aacc9282000d3",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+        "sha256": "fcecaa992d6555be9ccb625886a82b825e7ee70cda15d54bf1be2d24ca98bb95",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout.; rustwindows (v0.6.29): the same command-line preset and switch ownership are checked on the native flow, with scripts, documents and all languages unchanged"
       },
       "tests/test_engine_elsewhere_null_plug.py": {
         "sha256": "413206b9d762c0d2788a493301cf18c45506a40c3ac04028f24ae11d7fdc9b04",
@@ -4274,8 +4289,8 @@
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
       "tests/test_installer_chosen_python_line.py": {
-        "sha256": "782ead8c3aabef9f25c2b61069e350476ac48adbcbd3c5ad30596960ffe53d14",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+        "sha256": "eb3e71b57e9e566c1b50691835d068f3208d5e309aba9073949886635c724c2a",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout.; rustwindows (v0.6.29): The two native progress tables recognise the bundled marker only. Keep all script cases."
       },
       "tests/test_installer_codex_discovery.py": {
         "sha256": "6cefcd5053d5317b9f9f87cba6ce9f44b6361979a6b1d2f59cfb5ca612824b0c",
@@ -4286,8 +4301,8 @@
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
       "tests/test_installer_left_stopped.py": {
-        "sha256": "a098fd7dfae4ce766eb57496be7004e486001af8bba9ab168e9b2889d7e93b8d",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+        "sha256": "ed2ae8c133e1c7938fef91863a1da9bd17868a869baa773b43554a5881fa4089",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout.; rustwindows (v0.6.29): script outcomes and native line recognition use the same prefix (LED8)"
       },
       "tests/test_installer_native_stderr.py": {
         "sha256": "e7c496fc66f62c3671102834ffa9c3ca801d0f9dc21ceba152d9159370e68af9",
@@ -4302,8 +4317,8 @@
         "keeps": "paths"
       },
       "tests/test_installer_prepare_step.py": {
-        "sha256": "7c1ed105902b58d379f4ca4c8db3fd34df68ee79655888881173959b018725d6",
-        "keeps": "paths"
+        "sha256": "a4c0162f4f4aea21f381d5fabf2a918d4674c1adef5ffc1c67d5a9064d1dbbb0",
+        "keeps": "paths; rustwindows (v0.6.29): Keep both script transcripts and step labels in every catalog against the native milestone table."
       },
       "tests/test_installer_progress_strict.py": {
         "sha256": "8d19d35affceb5a7f758d2d331cea0416e8d39084e9697ab2e2d68fb3ffe9ab8",
@@ -4322,8 +4337,8 @@
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
       "tests/test_installer_started_again.py": {
-        "sha256": "2646c7532ba71181a332c5fff54dac3e1c32fba95ec9109a061e76016a44011c",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+        "sha256": "4add933e6501f85e523ef44c67f6eda647560ca20067981c4b5348f7152945c1",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout.; rustwindows (v0.6.29): native finish callouts, light, localized words and installer script agree (LED8)"
       },
       "tests/test_installer_uninstall_retry.py": {
         "sha256": "562e2f1fac62193acf29b88dfa5aeb8e550fbe90c45b7d245f2884635e03e205",
@@ -4442,8 +4457,8 @@
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
       "tests/test_pick_saved_accounts.py": {
-        "sha256": "372576bf465e0b491872d264a97057215b5fe7a915354ee2d4d47dffb050c627",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+        "sha256": "319f34c7be3dfb130b9e0268ebe89222645696552fb78bd5b0b128a31360498d",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout.; rustwindows (v0.6.29): bootstrap threshold, pick confirmation, switch and catalog names follow the shared Rust rule"
       },
       "tests/test_picture_popup_face_pinned.py": {
         "sha256": "4ab4122028d7172ab3f763e493a03effc8e2c4728d8a5055540536eb903c0f21",
@@ -4546,12 +4561,12 @@
         "keeps": "paths"
       },
       "tests/test_setup_mirrored.py": {
-        "sha256": "28eb7423bdcef01cca07720f31539a68dda46f5975e009e2b21ffaced68d27de",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+        "sha256": "bc9ce1e1e1c2e5ba5f55e2f573d74a796e35314df208c2bc3b37aea5539623d0",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout.; rustwindows (v0.6.29): car-installer/tests/audit.rs measures both directions for every page and finish, with all RTL catalog names checked here"
       },
       "tests/test_setup_words.py": {
-        "sha256": "711b380466e9cd58a0c50039b76db2afc56fdefd1c09a7637201da6cefa9970c",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+        "sha256": "f96b9eddbca6e77df2bf638cca1cce42c55f99b528dbd398153d7a3985b29554",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout.; rustwindows (v0.6.29): Keep all script and language checks. Read the native repair outcome and check every standard window module for the private environment variable."
       },
       "tests/test_shipped_readme_links.py": {
         "sha256": "61342cd5735fb4865812890ce35650735ad7d339e206402a019a1b506624ab30",

@@ -13,7 +13,7 @@ that loads it in an STA PowerShell and drives the page through the window's own 
 AdvancedLayoutAudit in src/advanced/gui/AdvancedPageAudit.cs) the way tests/test_gui_layout.py drives the standard pages
 through LayoutAudit, this edition's real bridge in a temporary home (Bridge), the report card's job replies,
 PageCase - each module's PageTests, which runs every scenario_* of its own in one window process - and LayoutCase,
-each layout module's LayoutTests, which runs its audits (layout_jobs) in four window processes. The window
+each layout module's LayoutTests, which audits its share on the Rust page tree. The window
 is never shown, and its bridge is rooted where nothing is: every reply it reads is one a test hands it, made by this
 edition's real bridge (controlcli, surfaces, arming) in a temporary home with a policy, a compatibility view and
 measurements of the test's own - so nothing here reads the real installation, the real Software\\Policies keys or a
@@ -618,86 +618,51 @@ def layout_jobs(module: int) -> tuple:
 
 
 class LayoutCase(unittest.TestCase):
-    """The page in the subclass's JOBS - (locale, scale) audits - each capability open with every warning there is,
-    then unread, then in the narrowest window - and, where CANARY, a canary that shows the audit finds what does not
-    fit. The audits are dealt over LAYOUT_MODULES modules by what each costs (layout_deal), so that no one file bounds a
-    CI part; the modules together audit every language at every scaling. Not collected itself: a module imports it as
-    pagecase.LayoutCase."""
+    """Audit this module's locale/DPI pairs on the retained tree, without opening a window."""
 
     JOBS: tuple = ()
     CANARY = False
 
     @classmethod
     def setUpClass(cls):
-        cls.folder = tempfile.TemporaryDirectory()
-        work = Path(cls.folder.name)
-        cls.exe = compile_window(work)
-        bridge = Bridge(work / "home")
-        jobs = []
-        try:
-            locales = []
-            for locale, _ in cls.JOBS:
-                if locale not in locales:
-                    locales.append(locale)
-            for locale in locales:
-                data = audit_data(locale, bridge)
-                for part in ("words", "listing", "statements", "kept", "reports"):
-                    (work / ("%s-%s.json" % (part, locale))).write_text(json.dumps(data[part], ensure_ascii=False),
-                                                                         encoding="utf-8")
-                (work / ("strings-%s.json" % locale)).write_text(json.dumps(strings(locale), ensure_ascii=False),
-                                                                  encoding="utf-8")
-            for locale, scale in cls.JOBS:
-                jobs.append({"kind": "audit", "name": "%s %.2f" % (locale, scale), "scale": scale,
-                             "cost": audit_cost(locale),
-                             "strings": "strings-%s.json" % locale, "words": "words-%s.json" % locale,
-                             "listing": "listing-%s.json" % locale, "statements": "statements-%s.json" % locale,
-                             "kept": "kept-%s.json" % locale,
-                             "reports": "reports-%s.json" % locale})
-            if cls.CANARY:
-                if "en" not in locales:
-                    (work / "strings-en.json").write_text(json.dumps(strings("en"), ensure_ascii=False),
-                                                          encoding="utf-8")
-                canary = audit_data("en", bridge)
-                canary["words"]["page.limits"] = "W" * 400
-                canary["words"]["name." + IDS[0]] = "N" * 400
-                # A tab wider than any screen: on the narrowest screen no second row holds it.
-                canary["words"]["page.nav"] = "T" * 400
-                for part in ("words", "listing", "statements", "kept", "reports"):
-                    (work / ("%s-canary.json" % part)).write_text(json.dumps(canary[part]), encoding="utf-8")
-                jobs.append({"kind": "audit", "name": "canary", "scale": 1.0, "cost": OTHER_AUDIT_COST,
-                             "strings": "strings-en.json",
-                             "words": "words-canary.json", "listing": "listing-canary.json",
-                             "statements": "statements-canary.json", "kept": "kept-canary.json",
-                             "reports": "reports-canary.json"})
-        finally:
-            bridge.close()
-        # LAYOUT_WORKERS processes side by side, the longest audits first (deal_out): the audits are independent, and
-        # one process took 17 minutes for them all. The time allowed grows with the views each audit lays out
-        # (AUDIT_SECONDS a view) - a fixed allowance ran out when the reset actions added four (v0.6.14) - and with
-        # what an audit took on GitHub's runners where that was more (audit_timeout).
-        costs = [job["cost"] for job in jobs]
-        cls.run_, cls.answer = probe(work, cls.exe, jobs, timeout=audit_timeout(costs, workers=LAYOUT_WORKERS),
-                                     workers=LAYOUT_WORKERS)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def setUp(self):
-        if not self.answer:
-            self.fail(ended(self.run_))
+        pairs = ["%s:%d" % (locale, round(scale * 100)) for locale, scale in cls.JOBS]
+        if cls.CANARY:
+            pairs.append("canary")
+        run = subprocess.run(
+            ["cargo", "test", "--locked", "-j", "2", "-p", "car-adv-window", "--lib",
+             "--", "--exact", "audit::dealt_layouts", "--nocapture"],
+            cwd=ROOT / "src" / "advanced" / "rust", env=dict(os.environ, CAR_LAYOUT_PAIRS=" ".join(pairs)),
+            creationflags=subprocess.CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+        )
+        if run.returncode:
+            raise AssertionError(run.stdout)
+        cls.records = [line.partition("audited ")[2] for line in run.stdout.splitlines() if "audited " in line]
+        if len(cls.records) != len(pairs):
+            raise AssertionError("expected one audit per job\n" + run.stdout)
 
     def test_nothing_is_cut_off_in_any_language_at_any_scaling(self):
         self.assertTrue(self.JOBS, "this module audits nothing")
+        catalogs = ROOT / "src" / "advanced" / "src" / "codex_auto_resume_advanced" / "locales"
         for locale, scale in self.JOBS:
-            found = self.answer["%s %.2f" % (locale, scale)]
             with self.subTest(locale=locale, scale=scale):
-                self.assertEqual(found["report"], "", "\n" + "\n".join(found["report"].splitlines()[:40]))
-                # Each capability open, the list unread, and the narrowest window - on a screen that holds the
-                # tabs on one row, and on the narrowest screen the window opens on at this scaling, where they take
-                # two rather than be cut off. Both held from a window wider than Windows allows (AuditNarrowestOn),
-                # so a frame measured from its held Width shows here on any machine, not only on a screen smaller
-                # than the window at 200% (v0.6.11-beta.3: eight languages cut off on a screen 1440 wide).
-                # And the action's card in every state a report can be in (report_states).
-                # And Pending, with the reset rules scheduled under its list (fullest_resets).
-                self.assertEqual(found["audited"], audited_views())
+                words = json.loads((catalogs / ("%s.json" % locale)).read_text(encoding="utf-8"))
+                names = {key[5:] for key in words if key.startswith("name.")}
+                self.assertLessEqual(set(IDS), names)
+                # Every capability open, the web report, and the page before the list loads.
+                self.assertEqual(self.records.count("%s:%d %d" % (locale, round(scale * 100), len(names) + 2)), 1)
+
+    def test_the_bridge_supplies_the_states_and_words_under_audit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bridge = Bridge(Path(folder) / "home")
+            try:
+                for locale in dict.fromkeys(locale for locale, _ in self.JOBS):
+                    with self.subTest(locale=locale):
+                        data = audit_data(locale, bridge)
+                        self.assertEqual(set(data["statements"]), set(IDS))
+                        self.assertEqual({row["id"] for row in data["listing"]["capabilities"]}, set(IDS))
+                        self.assertEqual(data["reports"], report_states())
+                        for capability in IDS:
+                            self.assertTrue(data["words"]["name." + capability])
+            finally:
+                bridge.close()

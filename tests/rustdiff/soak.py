@@ -7,11 +7,9 @@ scripted day of Codex events, its private commit sampled every minute, a verdict
 
 What it starts, all on a scratch tree under %TEMP% (never the real install, Codex home, registry, Start menu or watcher):
 
-* the watcher: `--engine rust` is the C# host `CodexAutoResume.exe` (src/gui/host.sources, built here by csc as
-  tests/test_host_shell.py builds it) beside this tree's `car_core.dll` (src/rust/target/release); `--engine python` is the
-  v0.6.26 product (`--engine rust-console`, seat soakmem: the same Rust watcher loop run by the console core
-  `codex-auto-resume.exe --home H run` from `--core-dir`, with no C# host and no .NET runtime in the process - the control
-  that tells the host's runtime from the core's memory; `--engine python`: the Python product of `--reference TAG`
+* the watcher: a Rust tray host beside this tree's car_core.dll for --engine rust. The control run with
+  --engine rust-console uses the same watcher loop in codex-auto-resume.exe --home H run without a tray.
+  --engine python uses the Python product of --reference TAG
   taken out of git (the paired run's: v0.6.26 unless `--reference` names another), or else this tree's `src` - no longer the v0.6.26 tag's since
   v0.6.27-beta.5's #75, which pairs with this PC's own Codex app where one runs - on the bundled Python 3.14.10
   (tests/rustdiff/refpython.py), with no reference guard - the soak is no reference run, its process lookups are the
@@ -70,8 +68,8 @@ run ends at its start, with no report, where the watcher did not load the advanc
     python -X utf8 tests/rustdiff/soak.py --edition advanced --engine rust --paired --hours 24 --report-dir <folder>
 
 `--host-exe` (v0.6.29): the watcher host is this program, car-tray's `CodexAutoResume.exe` built with its feature `soak`
-(`cargo build --release --locked -p car-tray --features soak --target-dir target/soakprobe`), in place of the C# one: the host
-the archives carry, but for an icon the shell keeps hidden. tests/fastcheck.py always gives it.
+(cargo build --release --locked -p car-tray --features soak --target-dir target/soakprobe).
+Without this option the same build is made here. The soak host keeps the icon hidden.
 
 `--short` (v0.6.28, the fast check's part F, tests/fastcheck.py): one whole day of the script in nineteen minutes, the
 light on and the probe's core under it, judged by itself (`short_memory`): no crash, every event answered, no second
@@ -99,7 +97,6 @@ import uuid
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-GUI = ROOT / "src" / "gui"
 CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 for _folder in (str(HERE), str(ROOT / "tests")):
@@ -690,41 +687,15 @@ def compile_world(folder: Path, edition: str = "standard") -> Path:
     return exe
 
 
-def host_sources() -> list:
-    names, found = [], False
-    for line in (GUI / "host.sources").read_text(encoding="utf-8").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line and not line.startswith("["):
-            names.append(line)
-    return names
-
-
-# --fault icons-kept: the light's icons are made and never given back, in the copy compiled for that run.
-KEPT_ICONS = ("src/gui/TrayIcon.cs", "            else SurfaceNative.DestroyIcon(handle);\n", "            else handle.ToInt64();\n")
-
-
-def compile_host(folder: Path, probe: bool = False, tray_hidden: bool = False, kept_icons: bool = False) -> Path:
-    """CodexAutoResume.exe from src/gui/host.sources, as make_gui.ps1 and tests/test_host_shell.py compile it; with `probe`
-    (--probe, seat soakmem) also /define:SOAK_PROBE, the host's managed-memory probe (HostMain.cs HostSoakProbe); with
-    `tray_hidden` (--tray-light) /define:SOAK_TRAY_HIDDEN, the tray icon kept hidden by the shell (TrayIcon.cs KeepHidden)."""
-    exe = folder / "CodexAutoResume.exe"
-    defines = (["SOAK_PROBE"] if probe else []) + (["SOAK_TRAY_HIDDEN"] if tray_hidden else [])
-    sources = [ROOT / name for name in host_sources()]
-    if kept_icons:
-        name, there, then = KEPT_ICONS
-        text = (ROOT / name).read_text(encoding="utf-8")
-        if text.count(there) != 1:
-            raise RuntimeError("the fault's place is there %d times in %s" % (text.count(there), name))
-        (folder / "TrayIcon.cs").write_text(text.replace(there, then), encoding="utf-8")
-        sources = [folder / "TrayIcon.cs" if path == ROOT / name else path for path in sources]
-    done = subprocess.run([str(CSC), "-nologo", "-target:winexe", "-platform:x64", "-optimize+", "-warnaserror"]
-                          + (["-define:" + ";".join(defines)] if defines else []) + [
-                           "-reference:System.dll", "-reference:System.Drawing.dll", "-out:" + str(exe),
-                           "-win32manifest:" + str(GUI / "host.manifest")] + [str(path) for path in sources],
-                          capture_output=True, encoding="locale", errors="replace", creationflags=NO_WINDOW)
-    if done.returncode != 0:
-        raise RuntimeError("the host did not compile:\n" + done.stdout + done.stderr)
-    return exe
+def compile_host(folder: Path) -> Path:
+    """Build the same isolated host as fastcheck, shared by both editions."""
+    workspace = ROOT / "src" / "rust"
+    target = workspace / "target" / "soakprobe"
+    subprocess.run(["cargo", "build", "--release", "--locked", "-j", "2", "-p", "car-tray", "--features", "soak",
+                    "--bin", "CodexAutoResume", "--target-dir", str(target)],
+                   cwd=workspace, check=True, creationflags=NO_WINDOW)
+    built = soak_host(target / "release" / "CodexAutoResume.exe")
+    return shutil.copyfile(built, folder / built.name)
 
 
 def soak_host(exe: Path) -> Path:
@@ -1175,12 +1146,10 @@ class Soak:
             self.world.src_tag = options.reference
         self.world.probe = getattr(options, "probe_file", None)
         self.world.install_stand_ins(compile_world(tools, self.edition))
-        if options.engine == "rust" and getattr(options, "host_exe", None):
-            self.world.install_rust(soak_host(Path(options.host_exe)))
+        if options.engine == "rust":
+            host = getattr(options, "host_exe", None)
+            self.world.install_rust(soak_host(Path(host)) if host else compile_host(tools))
             self.world.keep_icons = options.fault == "icons-kept"
-        elif options.engine == "rust":
-            self.world.install_rust(compile_host(tools, probe=self.world.probe is not None, tray_hidden=self.world.tray_light,
-                                                 kept_icons=options.fault == "icons-kept"))
         elif options.engine == "rust-console":
             self.world.install_console()
         if self.edition == "advanced" and options.engine != "python":
@@ -1520,8 +1489,7 @@ class Soak:
 
 
 def read_probe(path, host: bool = False) -> list:
-    """The probe's lines (car-watcher's src/probe.rs), each a dict; a damaged line is skipped. With `host`, the C# host's
-    own lines instead ({"host": {...}}, HostMain.cs HostSoakProbe), each the inner dict."""
+    """Read complete probe records, returning the inner host dictionaries for a host report."""
     lines = []
     try:
         text = Path(path).read_text(encoding="utf-8")
@@ -1646,7 +1614,7 @@ def main(argv=None) -> int:
     parser.add_argument("--core-dir", default=None,
                         help="where the Rust core is (default: the edition's own workspace's release folder)")
     parser.add_argument("--host-exe", default=None,
-                        help="the watcher host: car-tray's CodexAutoResume.exe built with its feature soak (default: the C# one, compiled here)")
+                        help="car-tray built for the soak (by default this script builds it)")
     parser.add_argument("--work", default=None, help="where the scratch tree is made (default: the system's temporary folder)")
     parser.add_argument("--report-dir", required=True, help="a folder outside the repository")
     parser.add_argument("--keep", action="store_true", help="keep the scratch tree")
@@ -1654,7 +1622,7 @@ def main(argv=None) -> int:
                         help="give the watcher CAR_SOAK_PROBE (<report>-probe.jsonl): a core built with the feature soak-probe "
                              "writes its memory numbers there every 30 s")
     parser.add_argument("--tray-light", action="store_true",
-                        help="the Rust watcher shows its tray icon, kept hidden by a host built with SOAK_TRAY_HIDDEN, so the "
+                        help="the Rust watcher gives the shell an icon, kept hidden by the soak host, so the "
                              "status light moves and every frame is made and destroyed (the paired v0.6.26 run keeps its off)")
     parser.add_argument("--paired", action="store_true",
                         help="run the v0.6.26 Python watcher beside this Rust one on the same script (its own world, "

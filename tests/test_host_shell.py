@@ -29,30 +29,9 @@ WORKSPACE = ROOT / "src" / "rust"
 CRATES = WORKSPACE / "crates"
 TRAY = CRATES / "car-tray" / "src"
 HOST_MANIFEST = CRATES / "car-bin" / "host.manifest"
-# Only the legacy repeat and allocation probes still compile the old host sources.
-GUI = ROOT / "src" / "gui"
-CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 sys.path.insert(0, str(ROOT / "scripts" / "build"))
 import rust_release  # noqa: E402
-
-
-def groups() -> dict:
-    found, group = {}, None
-    for line in (GUI / "host.sources").read_text(encoding="utf-8").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        if line.startswith("["):
-            group = line[1:-1]
-            found[group] = []
-        else:
-            found[group].append(line)
-    return found
-
-
-def sources() -> list:
-    return [name for names in groups().values() for name in names]
 
 
 def core_dll() -> Path | None:

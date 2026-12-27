@@ -5,12 +5,10 @@ installation had not started at sign-in, for the choice lived only in the Run va
 * src/setup/rust/install.ps1 Save-SignInLeft writes config\sign-in-left.txt (`on`/`off`) from the engine's
   `removed:` line after an uninstall that keeps the data, and Remove-SignInLeft takes it away once an installation has
   been set up again - lifted out of the script and run against scratch folders (no registry, no engine, no Codex).
-* src/setup/window/SetupWindow.cs FlowFor starts the switch from it (src/gui/InstallerFlow.cs SignInLeftAt): compiled into a
-  setup program around a TEST archive and called through reflection, as tests/test_installer_window.py does, no window.
+* The Rust carrier reads that same sign-in record.
 """
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import shutil
@@ -23,7 +21,7 @@ _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import test_installer_window as window_tests  # noqa: E402
+from setup_native import source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = ROOT / "src" / "setup" / "rust" / "install.ps1"
@@ -111,67 +109,5 @@ class InstallerSourceTests(unittest.TestCase):
                       else "    Remove-LeftLauncher\n    Remove-SignInLeft\n", INSTALL_PS1)
 
     def test_the_window_and_the_installer_name_the_same_file(self):
-        flow = (ROOT / "src" / "gui" / "InstallerFlow.cs").read_text(encoding="utf-8")
-        self.assertIn('internal const string SignInLeftFile = "sign-in-left.txt";', flow)
+        self.assertIn('small(&config.join("sign-in-left.txt")).as_deref()', source("look"))
         self.assertIn("$SignInLeftName = 'sign-in-left.txt'", INSTALL_PS1)
-
-
-PROBE = r"""
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$any = [Reflection.BindingFlags]'Static,Instance,NonPublic,Public'
-$FlowType = $assembly.GetType('CodexAutoResume.InstallerFlow', $true)
-$SetupType = $assembly.GetType('CodexAutoResumeSetup.SetupWindow', $true)
-$out = @{}
-foreach ($case in (ConvertFrom-Json $env:CAR_CASES)) {
-    $given = [string[]]@($case.given)
-    $flow = $SetupType.GetMethod('FlowFor', $any).Invoke($null, [object[]]@($given, [string]$case.home, 'standard', $null, '9.9.9', ''))
-    $switches = @($FlowType.GetMethod('Switches', $any).Invoke($flow, [object[]]@(,[string[]]@($given))))
-    $out[[string]$case.name] = @([bool]$FlowType.GetField('StartAtSignIn', $any).GetValue($flow), ($switches -join ' '))
-}
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
-
-
-@unittest.skipUnless(window_tests.CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
-class SetupWindowTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.work = Path(tempfile.mkdtemp(prefix="car-signin-window-"))
-        exe = window_tests._build(cls.work)
-        cases = []
-        for name, record, given in (("none", None, []), ("off", "off\r\n", []), ("on", "on\r\n", []),
-                                    ("other", "maybe\r\n", []), ("on_skip", "on\r\n", ["-SkipStartup"])):
-            home = cls.work / "homes" / name
-            (home / "config").mkdir(parents=True)
-            if record is not None:
-                (home / "config" / "sign-in-left.txt").write_text(record, encoding="utf-8", newline="")
-            cases.append({"name": name, "home": str(home), "given": given})
-        cls.result = window_tests._powershell(PROBE, cls.work, 300, CAR_EXE=str(exe), CAR_CASES=json.dumps(cases))
-        cls.answer = json.loads(cls.result.stdout) if cls.result.returncode == 0 and cls.result.stdout.strip() else {}
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.work, ignore_errors=True)
-
-    def setUp(self):
-        if not self.answer:
-            self.fail("the probe did not run: " + (self.result.stderr or self.result.stdout)[-3000:])
-
-    def test_a_kept_off_choice_starts_the_switch_off_and_passes_skip_startup(self):
-        self.assertEqual(self.answer["off"][0], False)
-        self.assertIn("-SkipStartup", self.answer["off"][1].split())
-
-    def test_with_no_record_or_a_kept_on_choice_the_switch_starts_on(self):
-        for name in ("none", "on", "other"):
-            with self.subTest(name):
-                self.assertEqual(self.answer[name][0], True)
-                self.assertNotIn("-SkipStartup", self.answer[name][1].split())
-
-    def test_the_command_lines_skip_startup_still_wins(self):
-        self.assertEqual(self.answer["on_skip"][0], False)
-
-
-if __name__ == "__main__":
-    unittest.main()

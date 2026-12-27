@@ -1,7 +1,7 @@
 """tests/guibuild.py: one CI job's compiled-window cache (CI-SPEED-PLAN S1).
 
 What it may serve (a compile of the whole window, one /out:, nothing written or read beside it), what it must pass to
-csc (the host built twice by test_reproducible, a probe's own program, a compile writing a pdb), that its key follows
+csc (a separate host, a probe's own program, a compile writing a pdb), that its key follows
 every input and not the /out: folder, that a hit hands back a copy and the CompletedProcess the compile gave, that a
 failed compile is never kept, that the part's next worker finds what the first kept - and, with the real compiler, that
 the exe it serves is the program csc makes from the same sources (equal once normalised, scripts/build/normalize_pe.py).
@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "build"))
 
 import guibuild  # noqa: E402
 import guiscan  # noqa: E402
+from guifixture import setUpModule  # noqa: E402,F401
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 CSC = guibuild.CSC
@@ -32,7 +33,7 @@ REFERENCES = ["/reference:System.dll", "/reference:System.Drawing.dll", "/refere
 
 
 def window_argv(out: Path, *extra: str) -> list:
-    """The window's compile as the tests' compile_window copies spell it (test_gui_theme.compile_window)."""
+    """A complete compile of the fixture's two partial classes and entry point."""
     return [str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/out:" + str(out), *REFERENCES,
             *[str(path) for path in guiscan.sources()], *extra]
 
@@ -96,8 +97,8 @@ class KeyTests(unittest.TestCase):
     def test_a_compile_that_is_not_the_whole_window_is_not_served(self):
         out = self.work / "W.exe"
         host = [str(CSC), "/nologo", "/target:winexe", "/out:" + str(out),
-                *[str(ROOT / name) for name in guiscan.SEPARATE]]
-        self.assertIsNone(guibuild.key_of(host, {}), "the host: test_reproducible builds it twice to see them differ")
+                *[str(guiscan.ROOT / name) for name in guiscan.SEPARATE]]
+        self.assertIsNone(guibuild.key_of(host, {}), "the host is separate")
         self.assertIsNone(guibuild.key_of(window_argv(out)[:-1], {}), "one source short")
         self.assertIsNone(guibuild.key_of([str(CSC), "/out:" + str(out), str(self.work / "Program.cs")], {}))
 

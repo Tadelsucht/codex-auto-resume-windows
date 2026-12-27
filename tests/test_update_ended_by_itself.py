@@ -34,7 +34,7 @@ import test_plugin
 from test_installer import block
 import test_installer_left_stopped as left_stopped  # the module, not its TestCase: a TestCase named here is
 from test_installer_left_stopped import INSTALL, left_stopped_line  # discovered again under this module's name
-from test_installer_window import POWERSHELL
+from setup_native import POWERSHELL
 
 from codex_auto_resume import config, l10n
 from codex_auto_resume.domain.vocabulary import WatcherEnd

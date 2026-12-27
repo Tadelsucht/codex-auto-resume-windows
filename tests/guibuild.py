@@ -53,7 +53,7 @@ RECORD = "record.pickle"     # beside each kept exe: its name and what csc print
 
 def _window_sources() -> frozenset:
     import guiscan
-    return frozenset(str(path) for path in guiscan.sources())
+    return frozenset(str(path) for path in guiscan.sources()) if guiscan.MANIFEST.is_file() else frozenset()
 
 
 def _is_csc(first) -> bool:

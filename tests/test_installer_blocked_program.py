@@ -9,7 +9,6 @@ raw error, $LASTEXITCODE kept the 0 of the call before and the run ended with a 
 * InstallerTests - the whole installer on a scratch PC (tests/test_rust_install.py's stages, stand-ins and double): the
   program vanishes between the look and the start (a line added to the staged script removes it there), or its start is
   refused (execution denied by its ACL), at each place it is started. What is said, that no raw error is, what is left.
-* WindowTests - the setup window's Finish page, built and never shown: the callout with the file's name.
 * BootstrapTests - scripts/bootstrap.ps1's own start of the archive's setup program.
 
 Nothing real is touched, and nothing here looks like malware: a stand-in program is removed or denied, never detected.
@@ -29,13 +28,12 @@ _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import test_installer_window as window_tests  # noqa: E402
+from setup_native import NO_WINDOW, POWERSHELL  # noqa: E402
 import test_rust_install as proofs  # noqa: E402
 import test_setup_handover as handover_tests  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL_PS1 = (ROOT / "src" / "setup" / "rust" / "install.ps1").read_text(encoding="utf-8").replace("\r\n", "\n")
-POWERSHELL, NO_WINDOW = window_tests.POWERSHELL, window_tests.NO_WINDOW
 MAY = "[x]  A security program on this PC may have stopped or removed codex-auto-resume.exe: "
 GONE = MAY + "the file was there and is gone."
 DENIED = MAY + "Windows did not allow it to start (access denied)."
@@ -224,50 +222,6 @@ for _name in [name for name in dir(proofs.InstallerProofs) if name.startswith("t
     setattr(InstallerTests, _name, None)
 
 
-FINISH = r"""
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$any = [Reflection.BindingFlags]'Static,Instance,NonPublic,Public'
-function T($name) { $assembly.GetType('CodexAutoResume.' + $name, $true) }
-$english = (T 'InstallerWords').GetConstructors($any)[0].Invoke([object[]]@($null, 'en'))
-function Callouts($code, $lines) {
-    $flow = (T 'InstallerFlow').GetConstructors($any)[0].Invoke([object[]]@('update', 'C:\Users\ExampleUser\.codex-auto-resume', 'standard', 'standard', '9.9.9'))
-    $window = (T 'InstallerWindow').GetConstructors($any)[0].Invoke([object[]]@($flow, $english, $null, $null, $null, [System.Drawing.SystemFonts]::MessageBoxFont))
-    $null = $window.GetType().GetMethod('Finished', $any).Invoke($window, [object[]]@([int]$code, [string]$lines))
-    ,@($window.GetType().GetMethod('ShownRows', $any).Invoke($window, [object[]]@()) | Where-Object { $_.GetType().Name -eq 'SoftCallout' } |
-       ForEach-Object { [string]$_.GetType().GetField('notice', $any).GetValue($_) })
-}
-$out = @{}
-foreach ($case in (ConvertFrom-Json $env:CAR_CASES)) { $out[$case.name] = Callouts $case.code $case.line }
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
-
-
-@unittest.skipUnless(window_tests.CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
-class WindowTests(unittest.TestCase):
-    def test_the_finish_page_names_the_file_of_every_form_of_the_sentence(self):
-        work = Path(tempfile.mkdtemp(prefix="car-blocked-window-"))
-        self.addCleanup(shutil.rmtree, work, True)
-        program = "codex-auto-resume.exe"
-        cases = [{"name": name, "code": code, "line": line} for name, code, line in (
-            ("gone", 1, "  " + GONE),
-            ("sure", 1, "  [x]  A security program on this PC stopped or removed %s (Windows error 225)." % program),
-            ("policy", 1, "  [x]  A security program on this PC, or a policy set on it, stopped or removed %s (Windows error 1260)." % program),
-            ("setup", 1, "  " + GONE.replace(program, "codex-auto-resume-setup.exe")),
-            ("another failure", 1, "  [x]  The installation root could not be resolved; nothing was installed."),
-            ("ended well", 0, "  " + GONE))]
-        done = window_tests._powershell(FINISH, work, 300, CAR_EXE=str(window_tests._build(work)), CAR_CASES=json.dumps(cases))
-        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
-        said = json.loads(done.stdout)
-        words = ("A security program on this PC may have stopped or removed %s. The log below says whether anything was "
-                 "changed, and where to read more.")
-        for name in ("gone", "sure", "policy"):
-            self.assertEqual(said[name], [words % program], name)
-        self.assertEqual(said["setup"], [words % "codex-auto-resume-setup.exe"])
-        self.assertEqual((said["another failure"], said["ended well"]), ([], []))
-
-
 @unittest.skipUnless(os.name == "nt" and POWERSHELL.is_file(), "needs Windows PowerShell")
 class BootstrapTests(unittest.TestCase):
     def test_a_setup_program_that_does_not_start_is_said_in_the_installers_words(self):
@@ -327,8 +281,3 @@ class BootstrapTests(unittest.TestCase):
                       done.stdout)
         self.assertIn("The repair did not run, so nothing was changed.", done.stdout)
         self.assertNotIn("Exception", done.stderr)
-
-
-
-if __name__ == "__main__":
-    unittest.main()

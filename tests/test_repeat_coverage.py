@@ -1,12 +1,12 @@
 """What repeats in the app, read from the code, and which action of the fast check repeats it (v0.6.28).
 
 The fast check (tests/repeatcheck) can only find growth in what it repeats, and a list a person keeps forgets. So the code
-says what repeats: every timer, thread and piece of thread-pool work of src/gui/ and src/advanced/gui/, every entry of the icon's menu, every Dashboard page,
+says what repeats, including the native timers, every entry of the icon's menu and every Dashboard page,
 every command of the bridge (both editions'), every state of a recovery, every kind of failure, every action the host posts to the core, and every thread
 the shipped Rust crates start. tests/data/repeat_coverage.json
 gives each one an answer:
 
-* an action of tests/repeatcheck (ACTIONS) or of the Rust checks (src/rust/crates/car-harness/tests/repeat, rust_actions), or several;
+* one or more actions of the Rust checks (rust_actions)
 * `not yet: <why>` - it repeats, no action here repeats it, and why (after the actions, where they repeat a part);
 * `excluded: <why>` - nothing that repeats in the app.
 
@@ -31,12 +31,8 @@ for _folder in (ROOT / "tests", ROOT / "tests" / "repeatcheck"):
     if str(_folder) not in sys.path:
         sys.path.insert(0, str(_folder))
 
-KINDS = ("timer", "thread", "menu", "page", "bridge", "state", "failure", "post", "rust-thread")
-# A timer, or a piece of work on another thread. `void SetTimer(` and its like declare one and set none.
-CSHARP = re.compile(r"new\s+(?:[\w.]+\.)?Timer\s*[({]|(?<!void )(?<!UIntPtr )\bSetTimer\s*\("
-                    r"|new\s+(?:System\.Threading\.)?Thread\s*[({]|\bQueueUserWorkItem\s*\("
-                    r"|\bRegisterWaitForSingleObject\s*\(|\bTask\.Run\s*\(|\bTask\.Factory\.StartNew\b")
-TYPE = re.compile(r"\b(?:class|struct|interface)\s+(\w+)")
+KINDS = ("timer", "menu", "page", "bridge", "state", "failure", "post", "rust-thread")
+TIMER = re.compile(r"\bSetTimer\s*\(\s*Some\([^,]*\)\s*,\s*([\w:]+)|\btray\.timer\(\s*(\w+),\s*(?!None)\w+")
 RUST = re.compile(r"\bthread::spawn\s*\(|\bthread::Builder::new\s*\(|\bthread::scope\s*\(|\bscope\.spawn\s*\("
                   r"|\b(?:try_)?spawn_deep\s*\(|\brun_deep\s*\(")
 NOT_YET = re.compile(r"not yet: (?!stage)\S[^,]{9,}$")
@@ -66,19 +62,6 @@ def block_end(text: str, start: int) -> int:
     raise ScanError("no block that closes opens after %d" % start)
 
 
-def inside(code: str, at: int) -> str:
-    """The innermost type the position is in."""
-    name = ""
-    for found in TYPE.finditer(code, 0, at):
-        if code.find("{", found.end()) < at and block_end(code, found.end()) > at:
-            name = found.group(1)
-    return name
-
-
-def line_at(text: str, at: int) -> str:
-    return " ".join(text[text.rfind("\n", 0, at) + 1:(text + "\n").find("\n", at)].split())
-
-
 class Items:
     """The items found, each name once: the second of one text in one type is " #2"."""
 
@@ -93,40 +76,33 @@ class Items:
         self.names.append(name)
 
 
-def csharp(items: Items) -> None:
-    for folder in ("src/gui", "src/advanced/gui"):
-        paths = sorted((ROOT / folder).rglob("*.cs"))
-        if not paths:
-            raise ScanError("no C# source under " + folder)
-        for path in paths:
-            text = path.read_text(encoding="utf-8")
-            code = bare(text)
-            for found in CSHARP.finditer(code):
-                kind = "timer" if "Timer" in found.group() else "thread"
-                items.add(kind, "%s | %s | %s" % (path.relative_to(ROOT).as_posix(), inside(code, found.start()),
-                                                  line_at(text, found.start())))
-
-
 def menu(items: Items) -> None:
-    code = bare((ROOT / "src" / "gui" / "TrayMenu.cs").read_text(encoding="utf-8"))
-    declared = re.findall(r"\b(Menu\w+)\s*=\s*\d+", re.search(r"const int MenuStatus[^;]*;", code).group())
-    start = code.index("List<object> MenuItems(")
-    offered = set(re.findall(r"\bitem\((Menu\w+)", code[start:block_end(code, start)]))
-    if not offered or offered != set(declared):
-        raise ScanError("the icon's menu offers %s and declares %s" % (sorted(offered), sorted(declared)))
-    for name in declared:
-        items.add("menu", name)
+    tray = ROOT / "src/rust/crates/car-tray/src"
+    code = bare((tray / "menu.rs").read_text(encoding="utf-8"), rust=True)
+    start = code.index("pub fn items(")
+    offered = re.findall(r"\bitem\(\s*(\d+),", code[start:block_end(code, start)])
+    commands = ("Status", "Open", "Toggle", "Stop", "Pending", "PowerOff", "Popup")
+    if sorted(map(int, offered)) != list(range(len(commands))):
+        raise ScanError("unexpected tray menu ids %s" % offered)
+    for name in commands:
+        items.add("menu", "Menu" + name)
 
 
 def pages(items: Items) -> None:
-    order = re.search(r"string\[\] PageOrder = \{([^}]*)\}", (ROOT / "src" / "gui" / "Dashboard.cs").read_text(encoding="utf-8")).group(1)
-    found = re.findall(r'"(\w+)"', order)
-    # The pages the advanced edition adds (its own and Chat), each named by a constant of its own.
-    added = []
-    for path in sorted((ROOT / "src" / "advanced" / "gui").glob("*.cs")):
-        added += re.findall(r'\bconst string \w+PageName = "(\w+)"', path.read_text(encoding="utf-8"))
-    for name in dict.fromkeys(found + added):
+    standard = ROOT / "src/rust/crates/car-window/src"
+    advanced = ROOT / "src/advanced/rust/crates/car-adv-window/src"
+    pages = (standard / "pages.rs").read_text(encoding="utf-8").split("pub const STANDARD:", 1)[1].split("];", 1)[0]
+    order = (standard / "reopen.rs").read_text(encoding="utf-8").split("pub const PAGES:", 1)[1].split("];", 1)[0]
+    names = re.findall(r'name: "(\w+)"', pages)
+    if not names or names != re.findall(r'"(\w+)"', order):
+        raise ScanError("the pages the window opens differ from those it can reopen")
+    added = (advanced / "lib.rs").read_text(encoding="utf-8").split("const PAGES:", 1)[1].split("];", 1)[0]
+    if "chat_page::PAGE" not in added:
+        raise ScanError("the advanced window's page list changed")
+    chat = (advanced / "chat_page.rs").read_text(encoding="utf-8").split("pub const PAGE:", 1)[1].split("};", 1)[0]
+    for name in names + re.findall(r'name: "(\w+)"', added + chat):
         items.add("page", name)
+
 
 
 def bridge(items: Items) -> None:
@@ -208,9 +184,11 @@ def rust(items: Items) -> None:
     if len(texts) < 100:
         raise ScanError("only %d Rust sources read" % len(texts))
     for path, text in texts.items():
-        if path.resolve() in tests or not RUST.search(text) or re.search(r"(?m)^#!\[cfg\(test\)\]", text):
+        if path.resolve() in tests or not (RUST.search(text) or TIMER.search(text)) or re.search(r"(?m)^#!\[cfg\(test\)\]", text):
             continue
         code = without_tests(bare(text, rust=True))
+        for timer in TIMER.finditer(code):
+            items.add("timer", "%s | %s" % (path.relative_to(ROOT).as_posix(), timer[1] or timer[2]))
         for found in RUST.finditer(code):
             if re.search(r"\bfn\s+$", code[:found.start()]):
                 continue                                                    # its declaration, not a thread
@@ -222,7 +200,7 @@ def rust(items: Items) -> None:
 def scan() -> list[str]:
     """Every item the code has, in a stable order."""
     items = Items()
-    for read in (csharp, menu, pages, bridge, vocabulary, rust):
+    for read in (menu, pages, bridge, vocabulary, rust):
         read(items)
     return items.names
 
@@ -252,13 +230,14 @@ def rust_actions() -> set:
     tray = {"tray-" + name for name in re.findall(r'\(\s*"([a-z]+)",\s*\d+,\s*\w+,', listed)}
     if len(tray) < 10:
         raise ScanError("only %d actions of the tray read" % len(tray))
-    return set(events) | {"bridge-" + name for name in commands} | (set(watcher) - set(commands)) | days | threads | tray
+    window = (ROOT / "src/rust/crates/car-window/tests/repeat_window.rs").read_text(encoding="utf-8")
+    pages = {"window-pages"} if re.search(r"= PAGES\s*\.iter\(\)", window) else set()
+    return pages | set(events) | {"bridge-" + name for name in commands} | (set(watcher) - set(commands)) | days | threads | tray
+
 
 
 def actions() -> set:
-    import repeatcheck
-    import repeatwindow
-    return set(repeatcheck.ACTIONS) | set(repeatwindow.ACTIONS) | set(repeatwindow.EDITION) | rust_actions()
+    return rust_actions()
 
 
 def problems(code: list[str], answers: dict, known: set) -> list[str]:
@@ -312,8 +291,8 @@ class CoverageTests(unittest.TestCase):
         # A mixture is the others again, in another order, and these events end in no record: they cover nothing the list has.
         spare = {"mixed", "host-mixed", "event-tick", "event-watch", "event-new-conversation", "event-history-unreadable",
                  "event-turned-off-and-on"}
-        # The Rust tray has one loop with one clock, and no timer of its own that the list could name for these.
-        spare |= {"tray-mixed", "tray-frames", "tray-tip"}
+        # The tray mixture and tooltip have no timer or worker of their own.
+        spare |= {"tray-mixed", "tray-tip"}
         self.assertEqual(sorted(actions() - named - spare), [], "an action that covers nothing the code has")
 
 
@@ -332,8 +311,10 @@ class RuleTests(unittest.TestCase):
                 self.assertEqual(len(problems(["timer: a"], {"timer: a": answer}, {"popup", "menu"})), 1)
 
     def test_a_comment_or_a_text_is_no_timer_and_a_test_is_no_thread(self):
-        code = bare('// new Timer()\nvar a = "new Timer()"; /* SetTimer( */ var b = new Timer(); char c = \'"\'; var d = new Timer();')
-        self.assertEqual(len(CSHARP.findall(code)), 2)
+        code = bare('// SetTimer(Some(w), A, 5, None);\nlet a = "SetTimer(Some(w), B, 5, None)"; '
+                    '/* tray.timer(OLD, pace) */ SetTimer(Some(w), C, 5, None); self.tray.timer(D, Some(3)); '
+                    'self.tray.timer(D, None);', rust=True)
+        self.assertEqual(TIMER.findall(code), [("C", ""), ("", "D")])
         rust_code = ('fn a<\'a>(x: &\'a str) { std::thread::spawn(|| {}); }\n// thread::spawn(\nconst T: &str = r#"thread::spawn("#;\n'
                      '#[cfg(test)]\nmod tests { fn b() { std::thread::spawn(|| { }); } }\nfn c() { try_spawn_deep("x", f); }\n')
         found = [one.group() for one in RUST.finditer(without_tests(bare(rust_code, rust=True)))]

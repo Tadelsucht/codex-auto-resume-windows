@@ -10,8 +10,7 @@ the notification button all run under pythonw.exe, so one plain start of git, Po
 python.exe anywhere beneath them is a window on the maintainer's screen, and the maintainer never wants
 one.
 
-So, over everything the release ships (scripts/build/make_release.py's APP_TREES, the installer, the
-window's C#):
+So, over the shipped programs and launchers:
 
 * PythonStartTests - every subprocess start passes CREATE_NO_WINDOW, or is one of the three
   DETACHED starts of pythonw.exe (a GUI program: Windows makes no console for it) running the
@@ -21,12 +20,10 @@ window's C#):
 * StdlibTests - no standard-library module that starts a program by itself: `platform`
   (uname() and all that is built on it fall back to `cmd /c ver`), `multiprocessing`,
   `webbrowser`, `pydoc`.
-* WindowStartTests - every ProcessStartInfo in the window's C# sets UseShellExecute=false and
-  CreateNoWindow=true, except the two GUI targets named below with their reason.
+* WindowStartTests - the Rust windows use only the platform starter, with CREATE_NO_WINDOW.
 * PowerShellTests - in the PowerShell the product runs, no Start-Process without -NoNewWindow
   or -WindowStyle Hidden, and none of the other ways to open a console.
-* SetupStartTests - the one-file setup program is a console program the person starts, as they
-  start Install.cmd, and the one program it starts - that archive's Install.cmd - shares its console.
+* SetupStartTests - the native carrier is a GUI process. Its builder and children get no console window.
 * LiveChainTests - under pythonw, two real chains: `pwsh.run` (PowerShell with CREATE_NO_WINDOW
   starting python.exe with `&` and with Start-Process -NoNewWindow, as the bootstrap and the
   installer do), and the Codex adapter's own `codex queue --help`, with a stand-in that starts a
@@ -107,8 +104,6 @@ SHIPPED_PY = tuple(name for name in SHIPPED if name.endswith(".py"))
 # The installer ships beside the payload (make_release.LAUNCHER_FILES), and bootstrap.ps1 in it.
 POWERSHELL = tuple(name for name in SHIPPED + _tracked("src/setup/python") if name.endswith(".ps1"))
 CMD = tuple(name for name in _tracked("src/setup/python") if name.endswith((".cmd", ".bat")))
-WINDOW_CS = tuple(name for name in guiscan.tracked() if name.endswith(".cs")) + tuple(
-    name for name in _tracked("src/advanced/gui") if name.endswith(".cs"))
 
 
 def _read(name: str) -> str:
@@ -522,113 +517,57 @@ class PowerShellTests(unittest.TestCase):
 
 
 class WindowStartTests(unittest.TestCase):
-    # Starts in the window's C# that set no CreateNoWindow, because the target is a GUI program
-    # and Windows makes no console for one: (file, target as written) -> why.
-    GUI_TARGETS = {
-        ("src/gui/WindowReopen.cs", "typeof(SettingsForm).Assembly.Location"):
-            "the window starting itself again, compiled /target:winexe by scripts/build/make_gui.ps1",
-        ("src/gui/DashboardMaintenance.cs", '"explorer.exe"'):
-            "File Explorer on the logs folder the person asked to open, through the shell",
-        # v0.6.16, the installer window's three.
-        # v0.6.17: the Dashboard after Finish and after an update, started in front from one place.
-        ("src/gui/HostApp.cs", "exe"):
-            "the installation's Dashboard after Finish or an update, CodexAutoResumeSettings.exe, built /target:winexe",
-        ("src/gui/SettingsRemove.cs", "copy"):
-            "the window's own copy in the temporary folder, which shows the uninstall: the same /target:winexe program",
-        ("src/gui/InstallerWindow.cs", "Guide"):
-            "the guide's web page the person asked to read, in their browser, through the shell",
-    }
+    """All window starts pass through the platform starter, including the two editions' shared code."""
 
-    @staticmethod
-    def first_argument(text: str, start: int) -> str:
-        """The first argument of the call whose `(` ends just before `start`, brackets balanced."""
-        depth, index = 0, start
-        while index < len(text):
-            character = text[index]
-            if character in "([{":
-                depth += 1
-            elif character in ")]}":
-                if depth == 0:
-                    break
-                depth -= 1
-            elif character == "," and depth == 0:
-                break
-            index += 1
-        return text[start:index].strip()
-
-    def starts(self):
-        """(file, variable or None, target, text from the declaration to the start)."""
-        found = []
-        for name in WINDOW_CS:
-            text = _read(name)
-            checked = set()
-            for made in re.finditer(r"(?:var|ProcessStartInfo)\s+(\w+)\s*=\s*new\s+ProcessStartInfo\s*\(", text):
-                variable = made.group(1)
-                started = re.compile(r"Process\.Start\(\s*%s\s*\)" % re.escape(variable)).search(text, made.end())
-                self.assertIsNotNone(started, "%s: %s is never started" % (name, variable))
-                body = text[made.start():started.end()]
-                assigned = re.search(r"\b%s\.FileName\s*=\s*([^;]+);" % re.escape(variable), body)
-                target = self.first_argument(text, made.end()) or (assigned.group(1).strip() if assigned else None)
-                found.append((name, variable, target, body))
-                checked.add(variable)
-            for call in re.finditer(r"\bProcess\.Start\(", text):
-                argument = self.first_argument(text, call.end())
-                if argument not in checked:
-                    found.append((name, None, argument, text[call.start():call.end()]))
-        return found
+    @classmethod
+    def setUpClass(cls):
+        crates = ROOT / "src" / "rust" / "crates"
+        roots = [crates / name for name in ("car-window", "car-tray", "car-ui", "car-installer")]
+        roots.append(ROOT / "src" / "advanced" / "rust" / "crates" / "car-adv-window")
+        cls.sources = {}
+        for root in roots:
+            for path in guiscan.modules(root / "src"):
+                base = crates if path.is_relative_to(crates) else root.parent
+                cls.sources[path.relative_to(base).as_posix()] = path.read_text(encoding="utf-8")
 
     def test_the_scan_finds_the_windows_starts(self):
-        targets = {(name, target) for name, _, target, _ in self.starts()}
-        # v0.6.27 (P6 S6.2a): the four starts of the installation's core (src/gui/CoreExe.cs), each a console program.
-        for start in (("src/gui/SettingsApp.cs", "core"), ("src/gui/Dashboard.cs", "once.Core"),
-                      ("src/gui/DashboardMaintenance.cs", "core"), ("src/gui/InstallerFlow.cs", "core")):
-            self.assertIn(start, targets)
-        self.assertGreaterEqual(len(targets), 7)
+        self.assertEqual({name for name, text in self.sources.items() if "SystemStarter" in text}, {
+            "car-installer/src/dashboard.rs", "car-installer/src/install.rs", "car-installer/src/remove.rs",
+            "car-installer/src/start.rs", "car-window/src/app/replacement.rs", "car-window/src/bootstrap.rs",
+            "car-window/src/bootstrap/tests.rs", "car-window/src/bridge/process.rs", "car-window/src/maintenance/worker.rs",
+        })
 
     def test_the_window_starts_no_interpreter_and_no_c_sharp_launcher_is_left(self):
-        """v0.6.27: the core is the one console program the window starts of the installation's; the MCP and Stop hook
-        launchers are Rust (car-bin, car-adv-bin). Fails with a python.exe start or a C# launcher put back."""
-        for name, variable, target, body in self.starts():
-            with self.subTest(name=name, target=target):
-                self.assertNotIn("python", (target or "").lower())
-        self.assertFalse(any(name.endswith(("McpLauncher.cs", "HookLauncher.cs")) for name in WINDOW_CS))
+        for name, source in self.sources.items():
+            with self.subTest(name):
+                # The bridge's negative cases feed the old interpreter to the path check.
+                if name == "car-window/src/bridge/process.rs":
+                    source = source.split("#[cfg(test)]\nmod lifetime {")[0]
+                self.assertNotRegex(source, r'(?i)"pythonw?\.exe"')
+        self.assertFalse(any(name.endswith(("McpLauncher.cs", "HookLauncher.cs")) for name in SHIPPED))
 
     def test_every_console_program_the_window_starts_gets_a_hidden_console(self):
-        offenders, gui = [], set()
-        for name, variable, target, body in self.starts():
-            if (name, target) in self.GUI_TARGETS:
-                gui.add((name, target))
-                continue
-            if variable is None:
-                offenders.append("%s: Process.Start(%s) with no ProcessStartInfo" % (name, target))
-                continue
-            for setting in (r"UseShellExecute\s*=\s*false", r"CreateNoWindow\s*=\s*true"):
-                if not re.search(r"\b%s\.%s\s*;" % (re.escape(variable), setting), body):
-                    offenders.append("%s: %s (%s) does not set %s" % (name, variable, target, setting))
-        self.assertEqual(offenders, [], "\n".join(offenders))
-        self.assertEqual(gui, set(self.GUI_TARGETS), "a GUI target listed here is gone or renamed")
+        source = _read("src/rust/crates/car-platform/src/spawn.rs")
+        self.assertIn("pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;", source)
+        self.assertIn("self.extra_flags | CREATE_NO_WINDOW", source)
+        self.assertEqual(source.count("spawn.flags()"), 3)
 
     def test_the_window_reaches_no_other_process_api(self):
-        for name in WINDOW_CS:
-            with self.subTest(name=name):
-                self.assertIsNone(re.search(r"\b(CreateProcess\w*|ShellExecute(Ex)?W?|WinExec)\s*\(",
-                                            _read(name)))
+        for name, source in self.sources.items():
+            with self.subTest(name):
+                if name == "car-adv-window/src/ledger_tests/window.rs":
+                    # The memory test runs itself in an isolated process.
+                    self.assertEqual(source.count("Command::new"), 1)
+                    self.assertIn(".creation_flags(0x0800_0000)", source)
+                else:
+                    self.assertNotIn("Command::new", source)
+                self.assertNotRegex(source, "CreateProcess|ShellExecute|AllocConsole|WinExec|CREATE_NEW_CONSOLE|DETACHED_PROCESS")
 
     def test_the_window_is_a_gui_program_and_the_mcp_launcher_a_console_one(self):
-        # The tray and WindowReopen start the window; a console build of it would open a console.
-        # The MCP launcher is a console program on purpose - it speaks to Codex over stdio - and
-        # Codex starts it windowless (measured 2026-09-26). v0.6.27: it is car-bin's Rust one (D18),
-        # and the advanced Stop hook launcher car-adv-bin's, both console programs (no
-        # windows_subsystem attribute) whose child, the core, car-platform's starter starts with
-        # CREATE_NO_WINDOW.
-        script = _read("scripts/build/make_gui.ps1")
-        self.assertRegex(script, r"Build -Name 'CodexAutoResumeSettings\.exe' -Target 'winexe'")
-        # make_gui places the Rust launcher and builds no C# one (Integration 16, tests/tag_amendments.json): the
-        # release build of the standard workspace copied into the output, and no console (-Target 'exe') C# build.
-        self.assertRegex(script, r"Join-Path \$workspace 'target\\release\\codex-auto-resume-mcp\.exe'")
-        self.assertRegex(script, r"\$placed = Join-Path \$Out 'codex-auto-resume-mcp\.exe'")
-        self.assertNotRegex(script, r"Build -Name 'codex-auto-resume-mcp\.exe'")
-        self.assertNotRegex(script, r"-Target 'exe'")
+        for crate in ("car-window", "car-tray", "car-adv-window"):
+            source = self.sources[crate + "/src/main.rs"]
+            self.assertIn('#![windows_subsystem = "windows"]', source)
+            self.assertEqual(source.count("windows_subsystem"), 1)
         for main in ("src/rust/crates/car-bin/src/bin/mcp.rs", "src/advanced/rust/crates/car-adv-bin/src/bin/hook.rs"):
             with self.subTest(main):
                 self.assertNotIn("windows_subsystem", _read(main))
@@ -694,18 +633,9 @@ except Exception as exc:
 
 
 class SetupStartTests(unittest.TestCase):
-    """src/setup/window/Setup.cs, the setup program each release ships beside its archive (scripts/build/make_setup.py).
-
-    Until v0.6.16 it was a console program, and Install.cmd shared the console Windows gave it. Since then it is a
-    Windows program: double-clicked it is the installer window (src/setup/window/SetupWindow.cs), and no console window
-    opens at all - a console program gets one from Windows before its first line runs. Setup.cs starts the archive's
-    Install.cmd, through cmd.exe, and before it the archive's setup program with the switch that only asks
-    (v0.6.28-beta.2), and neither gets a window: CREATE_NO_WINDOW, their output read through pipes. The window starts one program more once it has finished, the Dashboard, which is a
-    Windows program too."""
+    """The carrier, its command, and the Dashboard it opens."""
 
     def setUp(self):
-        self.source = _read("src/setup/window/Setup.cs")
-        self.window = _read("src/setup/window/SetupWindow.cs")
         self.builder = _read("scripts/build/make_setup.py")
         # v0.6.29: the setup program a release ships is cargo's (car-installer), started by rust_release.standard_build.
         self.carrier = _read("src/rust/crates/car-installer/src/bin/car-setup-carrier.rs")
@@ -728,29 +658,15 @@ class SetupStartTests(unittest.TestCase):
             rust_release.WindowImage(bytes(console))
 
     def test_its_one_start_has_no_window(self):
-        starts = self.source.split("new ProcessStartInfo(")[1:]
-        self.assertEqual(len(starts), 2)
-        self.assertEqual(len(re.findall(r"\bProcess\.Start\(", self.source)), 2)
-        for start in starts:
-            before = start[:start.index("Process.Start(start)")]
-            self.assertIn("start.UseShellExecute = false;", before)
-            self.assertIn("start.CreateNoWindow = true;", before)
-        for other in ("CREATE_NEW_CONSOLE", "DETACHED_PROCESS", "WindowStyle", "AllocConsole", "CreateProcess",
-                      "WinExec"):
-            with self.subTest(other):
-                self.assertNotIn(other, self.source + self.window)
-        self.assertIsNone(re.search(r"(?<!Use)ShellExecute", self.source + self.window))
-        # The Dashboard, a Windows program, by its full path in the installation it has just made - started in front
-        # by HostApp.StartInFront since v0.6.17, which WindowStartTests holds to UseShellExecute false.
-        self.assertEqual(len(re.findall(r"\bProcess\.Start\(", self.window)), 0)
-        # v0.6.27-beta.4 (seat setupfin): opened once, through HandOver.OpenOnce (src/gui/HostApp.cs), whose one start is
-        # that same HostApp.StartInFront - with no page from the setup.
-        self.assertIn("HandOver.OpenOnce(exe, home, null);", self.window)
-        host = _read("src/gui/HostApp.cs")
-        once = host[host.index("internal static bool OpenOnce("):]
-        once = once[:once.index("\n        }\n")]
-        self.assertIn("return HostApp.StartInFront(exe, arguments, directory);", once)
-        self.assertNotIn("Process.Start(", once)
+        install = _read("src/rust/crates/car-installer/src/install.rs")
+        self.assertIn("Spawn::install_cmd(folder, args)", install)
+        self.assertIn("SystemStarter.launch(spawn)?", install)
+        self.assertIn('Spawn::new([program.as_ref(), "-Answers"])', install)
+        dashboard = _read("src/rust/crates/car-installer/src/dashboard.rs")
+        self.assertIn("Spawn::new(args).with_program_quoted().with_cwd(home)", dashboard)
+        self.assertRegex(dashboard, r"SystemStarter\s*\.launch\(&start\)")
+        start = _read("src/rust/crates/car-installer/src/start.rs")
+        self.assertIn("SystemStarter.launch(spawn)", start)
 
     def test_its_build_gets_no_window(self):
         self.assertTrue(self.no_window)
