@@ -88,6 +88,29 @@ impl Links for JunctionAt {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn an_older_installation_can_reclaim_its_root_while_a_scanner_holds_the_markers() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let home = std::env::temp_dir().join(format!("car-config-held-{}", std::process::id()));
+    let os = Os::here(false, Arc::new(NoLinks));
+    let paths = Paths::new(home.to_str(), "root", &env, os).unwrap();
+    paths.ensure().unwrap();
+    assert!(paths.owns_home().unwrap());
+    assert!(paths.claim_home());
+    let markers = [home.clone(), home.join("config"), home.join("logs")].map(|dir| {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.join(OWNER_MARKER))
+            .unwrap()
+    });
+    let accepts = paths.claim_home() && paths.ensure().is_ok();
+    drop(markers);
+    std::fs::remove_dir_all(home).unwrap();
+    assert!(accepts);
+}
+
 #[test]
 fn ownership_requires_a_file_for_each_marker() {
     let home = std::env::temp_dir().join(format!("car-config-owner-{}", std::process::id()));

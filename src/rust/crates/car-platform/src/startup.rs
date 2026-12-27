@@ -25,7 +25,8 @@ pub const PROTOCOL_COMMAND_KEY: &str = "Software\\Classes\\codex-auto-resume\\sh
 pub const AUMID: &str = "CodexAutoResume.Watcher";
 pub const AUMID_KEY: &str = "Software\\Classes\\AppUserModelId\\CodexAutoResume.Watcher";
 pub const AUMID_DISPLAY_NAME: &str = "Codex Auto Resume";
-/// The installation's own interpreter, relative to its home (`scripts/plugin_setup.bundled_python`).
+/// The installed launchers a legacy registry command may name (`scripts/plugin_setup.bundled_python`).
+const BUNDLED_PYTHON: [&str; 2] = ["runtime", "python.exe"];
 pub const BUNDLED_PYTHONW: [&str; 2] = ["runtime", "pythonw.exe"];
 /// `-X disable-remote-debug`: what the reference puts right after an interpreter (PEP 768), hyphens and all.
 pub const NO_REMOTE_DEBUG: [&str; 2] = ["-X", "disable-remote-debug"];
@@ -170,7 +171,10 @@ fn owned_command(command: &str, home: &str, protocol: bool) -> bool {
             && verb == "run"
             && same_path(program, &host_program(Path::new(home)).to_string_lossy());
     }
-    if !at(program, r"runtime\pythonw.exe") && !at(program, r"runtime\python.exe") {
+    if ![BUNDLED_PYTHONW, BUNDLED_PYTHON]
+        .iter()
+        .any(|parts| at(program, &parts.join("\\")))
+    {
         return false;
     }
     let args = match args {

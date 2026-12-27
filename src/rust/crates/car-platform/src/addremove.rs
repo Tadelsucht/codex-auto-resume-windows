@@ -435,13 +435,11 @@ pub fn owned(values: Option<&[(String, Value)]>, home: &Path) -> bool {
                 && flag == WINDOW_SWITCH
                 && startup::same_path(file, &script)
         }
-        [program, switches @ .., flag, file, uninstall] => {
+        [program, .., file, uninstall] => {
             startup::same_path(program, &text(&powershell()))
-                && (switches == ["-NoLogo"]
-                    || switches == ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass"])
-                && flag == "-File"
                 && startup::same_path(file, &script)
                 && uninstall == "-Uninstall"
+                && pwsh::matches_file(&argv, file, &[uninstall])
         }
         _ => false,
     }
