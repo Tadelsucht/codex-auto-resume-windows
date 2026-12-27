@@ -85,7 +85,12 @@ fn the_groove_is_a_step_deeper_than_the_ground_it_runs_over() {
                 let off = parts(drawn)[c].abs_diff(parts(groove)[c]);
                 assert!(off <= 3, "{appearance:?} {token:?} {drawn:?} {groove:?}");
             }
-            assert_eq!(pill, theme.colour(Token::Raised));
+            // In the light it is no lighter than the cards: nothing that is only there to be read or found outshines them.
+            let face = match appearance {
+                Appearance::Dark => Token::Raised,
+                _ => Token::Card,
+            };
+            assert_eq!(pill, theme.colour(face));
             let most = step.iter().max().unwrap();
             let apart = (0..3).map(|c| (parts(pill)[c] - parts(groove)[c]).abs());
             assert!(apart.max().unwrap() >= *most, "two colours, never one");

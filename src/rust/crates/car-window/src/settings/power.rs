@@ -28,6 +28,7 @@ pub struct Power {
     confirming: Option<([String; 4], String)>,
     pub pending: Option<bool>,
     pub reading: bool,
+    disarming: bool,
 }
 fn action(s: &Map) -> Key {
     ACTIONS
@@ -292,14 +293,12 @@ impl Power {
         if w.data.busy.waiting() || !self.can_switch() || self.confirming.is_some() {
             return;
         }
-        if self.reading || w.data.loading(Read::Power) {
-            self.held = true;
+        if self.pending.is_some() && !(self.reading && self.pending == Some(true)) {
             return;
         }
-        if self.pending.is_some() {
-            return;
-        }
-        if self.armed() {
+        if self.pending.unwrap_or_else(|| self.armed()) {
+            self.held = false;
+            self.disarming = true;
             self.pending = Some(false);
             out.push(call(
                 "power-disarm",
@@ -307,6 +306,10 @@ impl Power {
                 "{}".into(),
                 Work::Action,
             ));
+            return;
+        }
+        if self.reading || w.data.loading(Read::Power) {
+            self.held = true;
             return;
         }
         if self
@@ -380,6 +383,7 @@ impl Power {
         }
     }
     pub fn finish(&mut self, w: &Words<'_>, a: &Answer, out: &mut Vec<Effect>) {
+        self.disarming = false;
         prompts::report(w.locale, a, out);
         if let Some(result) = ok(a).and_then(|m| object(m, "result")) {
             if result.contains_key("armed") {
@@ -401,7 +405,9 @@ impl Power {
     }
     pub fn reread(&mut self, a: &Answer) {
         self.reading = false;
-        self.pending = None;
+        if !self.disarming {
+            self.pending = None;
+        }
         if let Some(m) = ok(a).and_then(|m| object(m, "result")) {
             self.options(m)
         }

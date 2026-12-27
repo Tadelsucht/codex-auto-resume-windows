@@ -293,12 +293,22 @@ fn ledger_numbers_failure_does_not_break_actions() {
 
 #[test]
 fn closed_waits_for_a_write_that_is_still_running() {
+    check_close(Action::Toggle(false));
+}
+#[test]
+fn closed_waits_for_card_fallback() {
+    check_close(Action::NoticeComplete {
+        id: 1.into(),
+        shown: false,
+    });
+}
+fn check_close(action: Action) {
     let core = Arc::new(Fake::default());
     let actions = Actions::isolated(core.clone());
     let (release, wait) = mpsc::channel();
     let (entered, inside) = mpsc::channel();
     let (done, finished) = mpsc::channel();
-    actions.ask(Action::Toggle(false), move |_| {
+    actions.ask(action, move |_| {
         entered.send(()).unwrap();
         let _ = wait.recv_timeout(Duration::from_secs(5));
         done.send(()).unwrap();
@@ -318,4 +328,23 @@ fn closed_waits_for_a_write_that_is_still_running() {
         std::thread::yield_now();
     }
     assert!(finished.recv_timeout(Duration::from_secs(5)).is_ok());
+}
+
+#[test]
+fn sign_out_gives_an_outstanding_cancel_time_to_finish() {
+    let actions = Actions::isolated(Arc::new(Fake::default()));
+    let (release, wait) = mpsc::channel();
+    actions.ask(Action::NoticeAction("cancel".into()), move |_| {
+        let _ = wait.recv_timeout(Duration::from_secs(4));
+    });
+    let settle = actions.session_end();
+    let (send, done) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        settle();
+        send.send(()).unwrap();
+    });
+    assert!(done.recv_timeout(Duration::from_millis(100)).is_err());
+    release.send(()).unwrap();
+    done.recv_timeout(Duration::from_secs(1)).unwrap();
+    worker.join().unwrap();
 }

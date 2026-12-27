@@ -10,10 +10,10 @@ use std::any::Any;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use crate::engine::{
-    compact::CompactContinue, earlyreset::EarlyReset, emptyreply::EmptyResponse,
-    fallback::ModelFallback, foropen::QueueForOpen, goal::GoalContinuation,
-    headless::HeadlessRunCode, localproof::LocalProof, subagent::SubagentParent,
-    usagestop::UsageStop,
+    compact::CompactContinue, credits::ResetCredit, earlyreset::EarlyReset,
+    emptyreply::EmptyResponse, fallback::ModelFallback, foropen::QueueForOpen,
+    goal::GoalContinuation, headless::HeadlessRunCode, localproof::LocalProof,
+    subagent::SubagentParent, usagestop::UsageStop,
 };
 use crate::runtime::{Runtime, Shared};
 
@@ -70,6 +70,9 @@ fn of_code(code: &dyn Any) -> Sizes {
     if let Some(code) = code.downcast_ref::<CompactContinue>() {
         return vec![("compact_routes", code.routes.len())];
     }
+    if let Some(code) = code.downcast_ref::<ResetCredit>() {
+        return vec![("credit_tried", code.tried().len())];
+    }
     if let Some(code) = code.downcast_ref::<EarlyReset>() {
         return vec![("early_released", code.released.len())];
     }
@@ -80,6 +83,7 @@ fn of_code(code: &dyn Any) -> Sizes {
         return vec![
             ("fallback_routes", code.routes.len()),
             ("fallback_tried", held(&code.tried).len()),
+            ("fallback_on_default", code.on_default.len()),
         ];
     }
     if let Some(code) = code.downcast_ref::<QueueForOpen>() {

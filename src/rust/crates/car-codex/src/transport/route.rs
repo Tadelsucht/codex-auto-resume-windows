@@ -198,6 +198,53 @@ impl Backend {
         made
     }
 
+    /// `_queue_daemon_remote()`: whether a managed daemon of this home runs, so a send names it with `--remote`.
+    pub fn queue_daemon_remote(&self) -> Result<bool> {
+        pairing::forget_inventory();
+        self.daemon_route()
+    }
+
+    /// Before claiming, use the current inventory. Launch always takes a fresh one.
+    pub fn queue_ready(&self) -> bool {
+        self.last_route == Some(Route::AppServer) || self.daemon_route().is_ok()
+    }
+
+    fn daemon_route(&self) -> Result<bool> {
+        let folder = winpath::path_str(&winpath::join(
+            &self.codex_home,
+            r"packages\app-server-daemon\releases",
+        ));
+        let mut prefix = refold::casefold_points(&points(&folder));
+        prefix.push(u32::from(b'\\'));
+        // No usable route yet. Release the unstarted claim without a launch retry.
+        let rows = pairing::inventory(self.system.as_ref())
+            .map_err(|_| Error::Adapter("process_inventory_unavailable"))?;
+        let running = rows.iter().any(|row| {
+            let Value::Object(map) = row else {
+                return false;
+            };
+            let pid_ok = matches!(map.get("pid"), Some(pid @ Value::Int(_))
+                if pyval::greater(pid, &Value::from(0)).unwrap_or(false));
+            let Some(Value::Str(path)) = map.get("path") else {
+                return false;
+            };
+            let path: Vec<u32> = path.code_points().collect();
+            if !pid_ok || !refold::casefold_points(&path).starts_with(&prefix) {
+                return false;
+            }
+            // `row["path"][len(prefix):]`: the original text cut at the folded prefix's length.
+            let rest = path.get(prefix.len()..).unwrap_or(&[]);
+            let Some(end) = rest.iter().position(|c| *c == u32::from(b'\\')) else {
+                return false;
+            };
+            end > 0 && refold::exactly(rest, end, "\\bin\\codex.exe")
+        });
+        if running && !self.queue_remote_supported {
+            return Err(Error::Adapter("engine_incompatible"));
+        }
+        Ok(running)
+    }
+
     /// NU11: the route the last `engine_checks()` accepted (None where it accepted none).
     pub fn last_route(&self) -> Option<Route> {
         self.last_route

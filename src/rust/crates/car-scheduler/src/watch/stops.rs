@@ -1,0 +1,143 @@
+//! An explicit stop follows even a late receipt, independently of the history database.
+use super::*;
+
+pub(super) fn requested<H: Host>(host: &H, row: &Row) -> Result<Option<String>, Fault> {
+    let thread = thread_of(row);
+    let take = |reason: &str| Ok(Some(reason.to_owned()));
+    if truthy(get(row, "cancel_requested")) {
+        return take("cancel");
+    }
+    if !host
+        .watch_store()
+        .thread_enabled(&thread)
+        .map_err(Fault::from_class)?
+    {
+        return take("thread_disabled");
+    }
+    let settings = host.watch_store().settings().map_err(Fault::from_class)?;
+    let enabled = truthy(get(&settings, "enabled"));
+    if !enabled || host.observing(&settings) {
+        let reason = if !enabled { "paused" } else { "observe_only" };
+        // v0.6.14: or one resent.
+        let uncertain = state_of(row) == Some(RecordState::SubmissionUnknown) || was_resent(row);
+        return if uncertain {
+            take(&format!("{reason}_unknown"))
+        } else {
+            take(reason)
+        };
+    }
+    Ok(None)
+}
+
+pub(super) fn following<H: Host>(host: &H, row: &Row, now: f64) -> Result<bool, Fault> {
+    let window = Value::Float(host.option("unknown_reconcile_window_seconds"));
+    still_followed(&Value::Object(row.clone()), &Value::Float(now), &window)
+        .map_err(Fault::from_class)
+}
+
+/// Keep the receipt before a later read, delete or second queue lookup can fail.
+pub(super) fn remember<H: Host>(host: &H, row: &Row, queued: &[Map]) -> Result<(), Fault> {
+    let Some(item) = queued.first() else {
+        return Ok(());
+    };
+    if !pyval::eq(get(row, "queue_id"), get(item, "id")) {
+        let changes = row_of(vec![("queue_id", get(item, "id").clone())]);
+        host.watch_store()
+            .update(&key_of(row), &changes, Some(host.clock()), None, 0)
+            .map_err(Fault::from_class)?;
+    }
+    Ok(())
+}
+
+/// No history is no proof of non-delivery. A pause here must not release a second send.
+pub(super) fn without_history<H: Host>(
+    host: &mut H,
+    row: &Row,
+    error: Option<&'static str>,
+) -> Result<(), Fault> {
+    let unavailable = || error.map_or(Ok(()), |class| Err(Fault::from_class(class)));
+    let Some(reason) = requested(host, row)? else {
+        return unavailable();
+    };
+    let queued = host
+        .watch_source()
+        .queued_rows(&thread_of(row), &host.proof(row))
+        .map_err(Fault::from_class)?;
+    if queued.is_empty() {
+        return unavailable();
+    }
+    host.sighted(&key_of(row));
+    let reason = match reason.as_str() {
+        "paused" => "paused_unknown",
+        "observe_only" => "observe_only_unknown",
+        other => other,
+    };
+    guard(host, row, &queued, Some(reason))
+}
+
+pub(super) fn guard<H: Host>(
+    host: &mut H,
+    row: &Row,
+    queued: &[Map],
+    stop: Option<&str>,
+) -> Result<(), Fault> {
+    if host.watch_source().queue_fingerprints()
+        && ownership::edited(host, row, queued).map_err(Fault::from_class)?
+    {
+        return Ok(());
+    }
+    remember(host, row, queued)?;
+    let reason = if queued.len() > 1 {
+        Ok(Some("duplicate_owner".to_owned()))
+    } else if let Some(stop) = stop {
+        Ok(Some(stop.to_owned()))
+    } else {
+        withdraw_reason(host, row).map_err(Fault::from_class)?
+    };
+    let reason = match reason {
+        Err(Undetermined) => return Ok(()),
+        Ok(reason) => reason,
+    };
+    let Some(reason) = reason else {
+        let Some(item) = queued.first() else {
+            return Ok(());
+        };
+        let mut changes = Row::new();
+        if matches!(get(row, "recovery_client_id"), Value::Null) && truthy(get(item, "client_id")) {
+            changes.insert(
+                Str::lit("recovery_client_id"),
+                get(item, "client_id").clone(),
+            );
+        }
+        if state_of(row) == Some(RecordState::Submitting) {
+            let first = get(row, "first_queued_at");
+            let first = if truthy(first) {
+                first.clone()
+            } else {
+                Value::Float(host.clock())
+            };
+            changes.insert(Str::lit("first_queued_at"), first);
+            return host
+                .transition(
+                    row,
+                    RecordState::Queued.as_str(),
+                    None,
+                    Some(1.0),
+                    Some("submitted"),
+                    changes,
+                )
+                .map_err(Fault::from_class);
+        }
+        if !changes.is_empty() {
+            host.watch_store()
+                .update(&key_of(row), &changes, Some(host.clock()), None, 0)
+                .map_err(Fault::from_class)?;
+        }
+        return Ok(());
+    };
+    if truthy(get(row, "withdraw_failures")) && or_zero(get(row, "next_retry_at")) > host.clock() {
+        return Ok(()); // the last delete failed; the next one is paced
+    }
+    let ids: Vec<Value> = queued.iter().map(|item| get(item, "id").clone()).collect();
+    withdraw(host, row, &ids, &reason).map_err(Fault::from_class)
+}

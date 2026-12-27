@@ -246,6 +246,11 @@ impl Model {
             // A simultaneous local edit wins in the editor. Diff it against what
             // is on disk now, even if the person changes it back before Save.
             if self.values.get(&key) == self.baseline.get(&key) {
+                if let Some(name) = key.as_str()
+                    && let Some(custom) = latest.previous.get(name)
+                {
+                    self.previous.insert(name.to_owned(), custom.clone());
+                }
                 self.values.insert(key.clone(), value.clone());
                 changed = true;
             }

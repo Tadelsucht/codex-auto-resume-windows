@@ -31,9 +31,9 @@ pub(super) fn readline<R: BufRead>(stream: &mut R, limit: usize) -> std::io::Res
 /// `session_meta(path)`: the payload of the file's first line where it is a session_meta event, or None. An OSError is
 /// the caller's: a file that cannot be opened now is not a file that says nothing.
 pub fn session_meta(path: &str) -> Result<Option<Map>> {
-    let mut stream = BufReader::new(car_machine::pyfile::open(path)?);
-    let first = readline(&mut stream, MAX_META_BYTES + 1)?;
-    if first.len() > MAX_META_BYTES || !first.ends_with(b"\n") {
+    let mut stream = BufReader::new(car_machine::pyfile::open(path)?.take(MAX_META_BYTES as u64));
+    let first = readline(&mut stream, MAX_META_BYTES)?;
+    if !first.ends_with(b"\n") {
         return Ok(None);
     }
     let Ok(text) = String::from_utf8(first) else {
@@ -148,21 +148,15 @@ fn read_scan(
     let data = (|| -> std::io::Result<Option<Vec<u8>>> {
         // The verified end offset is immediately after the failure event. Never include a subsequent turn's
         // unrelated rate-limit snapshot.
-        let mut stream = BufReader::new(car_machine::pyfile::open(path)?);
         let start = end.saturating_sub(MAX_SCAN_BYTES as u64);
-        stream.seek(SeekFrom::Start(start))?;
+        let mut file = car_machine::pyfile::open(path)?;
+        file.seek(SeekFrom::Start(start))?;
+        let mut stream = BufReader::new(file.take(end - start));
         if start != 0 {
             readline(&mut stream, MAX_ITEM_BYTES + 1)?;
         }
-        let position = stream.stream_position()?;
-        if end <= position {
-            return Ok(None);
-        }
-        let remaining = end - position;
         let mut data = Vec::new();
-        stream
-            .take(remaining.min(MAX_SCAN_BYTES as u64))
-            .read_to_end(&mut data)?;
+        stream.read_to_end(&mut data)?;
         Ok(Some(data))
     })();
     let Ok(Some(data)) = data else {
@@ -232,9 +226,10 @@ fn read_scan(
 pub fn turn_end(path: &str, turn_id: &str) -> Option<u64> {
     let find = || -> std::io::Result<Option<u64>> {
         let size = std::fs::metadata(path)?.len();
-        let mut stream = BufReader::new(car_machine::pyfile::open(path)?);
         let mut at = size.saturating_sub(RESCAN_BYTES);
-        stream.seek(SeekFrom::Start(at))?;
+        let mut file = car_machine::pyfile::open(path)?;
+        file.seek(SeekFrom::Start(at))?;
+        let mut stream = BufReader::new(file.take(size - at));
         if at > 0 {
             // The line cut at the start is not read: its rest is passed over.
             let mut line = readline(&mut stream, MAX_ITEM_BYTES + 1)?;
@@ -310,7 +305,7 @@ pub fn superseded_in(path: &str, turn_id: &str, limit: Option<u64>) -> &'static 
             return Ok((true, false, false, false));
         }
         let (mut anchored, mut later, mut doubt, mut read) = (false, false, false, 0u64);
-        let mut stream = BufReader::new(car_machine::pyfile::open(path)?);
+        let mut stream = BufReader::new(car_machine::pyfile::open(path)?.take(size));
         while read < size {
             let mut line = readline(&mut stream, MAX_ITEM_BYTES + 1)?;
             if line.is_empty() {
@@ -422,18 +417,31 @@ pub fn turn_trigger(path: &str, turn_id: Option<&str>) -> Result<Option<String>>
         Some(size) => size,
         None => std::fs::metadata(path)?.len(),
     };
+    let found = trigger_within(path, turn_id, size)?;
+    if key.2 != Stamp::File(None) && (found.is_some() || turn_id.is_none()) {
+        let mut held = caches();
+        if held.triggers.len() >= 4096 {
+            held.triggers.shift_remove_index(0);
+        }
+        held.triggers.insert(key, found.clone());
+    }
+    Ok(found)
+}
+
+fn trigger_within(path: &str, turn_id: Option<&str>, size: u64) -> Result<Option<String>> {
     let wanted = turn_id.map(str::as_bytes);
     let mut found: Option<String> = None;
-    let mut stream = BufReader::new(car_machine::pyfile::open(path)?);
+    let mut file = car_machine::pyfile::open(path)?;
+    let start = size.saturating_sub(RESCAN_BYTES);
+    file.seek(SeekFrom::Start(start))?;
+    let mut stream = BufReader::new(file.take(size - start));
     if size > RESCAN_BYTES {
-        // From RESCAN_BYTES before the end, the line cut there dropped unless the cut falls on a line's start.
-        stream.seek(SeekFrom::Start(size - RESCAN_BYTES - 1))?;
-        let mut line = vec![0u8; 0];
-        let mut one = [0u8; 1];
-        let read = stream.read(&mut one)?;
-        line.extend_from_slice(&one[..read]);
-        while !line.is_empty() && !line.ends_with(b"\n") {
-            line = readline(&mut stream, MAX_ITEM_BYTES + 1)?;
+        // Without the preceding byte we cannot prove the first fragment is complete.
+        loop {
+            let line = readline(&mut stream, MAX_ITEM_BYTES + 1)?;
+            if line.is_empty() || line.ends_with(b"\n") {
+                break;
+            }
         }
     }
     loop {
@@ -467,12 +475,33 @@ pub fn turn_trigger(path: &str, turn_id: Option<&str>) -> Result<Option<String>>
             break;
         }
     }
-    if key.2 != Stamp::File(None) && (found.is_some() || turn_id.is_none()) {
-        let mut held = caches();
-        if held.triggers.len() >= 4096 {
-            held.triggers.shift_remove_index(0);
-        }
-        held.triggers.insert(key, found.clone());
-    }
     Ok(found)
+}
+
+#[test]
+fn trigger_never_uses_the_byte_before_the_tail() {
+    use std::io::Write;
+    let path = std::env::temp_dir().join(format!("car-trigger-cut-{}", std::process::id()));
+    let mut file = std::fs::File::create(&path).unwrap();
+    file.write_all(b"\n").unwrap();
+    let event = r#"{"type":"event_msg","payload":{"type":"task_started","turn_attribution":{"turn_trigger":"human"}}}"#;
+    writeln!(file, "{event}").unwrap();
+    file.set_len(RESCAN_BYTES + 1).unwrap();
+    drop(file);
+    let read = trigger_within(path.to_str().unwrap(), None, RESCAN_BYTES + 1);
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(read.unwrap(), None);
+}
+
+#[test]
+fn a_trigger_appended_after_the_stat_is_not_read() {
+    let path = std::env::temp_dir().join(format!("car-trigger-growth-{}", std::process::id()));
+    let start = |how: &str| {
+        r#"{"type":"event_msg","payload":{"type":"task_started","turn_attribution":{"turn_trigger":"HOW"}}}"#.replace("HOW", how)
+    };
+    let first = start("human") + "\n";
+    std::fs::write(&path, first.clone() + &start("later") + "\n").unwrap();
+    let result = trigger_within(path.to_str().unwrap(), None, first.len() as u64);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(result.unwrap().as_deref(), Some("human"));
 }

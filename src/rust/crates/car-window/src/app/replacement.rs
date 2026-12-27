@@ -14,14 +14,11 @@ use preferences::string;
 fn drawn(theme: &Theme, language: Option<String>) -> Look {
     Look {
         language,
-        theme: Some(
-            match theme.appearance() {
-                Appearance::Dark => "dark",
-                Appearance::Light => "light",
-                Appearance::Contrast(_) => "contrast",
-            }
-            .into(),
-        ),
+        theme: Some(match theme.appearance() {
+            Appearance::Dark => "dark".into(),
+            Appearance::Light => "light".into(),
+            Appearance::Contrast(colours) => format!("contrast:{colours:?}"),
+        }),
         design: Some(theme.design().name().into()),
     }
 }
@@ -109,6 +106,10 @@ impl Follow {
             quiet.reduced = reduced;
             clock.set_motion(Motion::of(*quiet));
         }
+    }
+    pub fn monitor_scale(&mut self, dpi: Dpi, factor: f32, fitted: f32) -> f32 {
+        self.text_changed(factor, fitted);
+        dpi.scale() * factor
     }
     pub fn text_changed(&mut self, from: f32, to: f32) {
         self.scale = Some((from.into(), to.into()));
@@ -323,6 +324,16 @@ pub(super) fn hold(
     })
 }
 
+pub(super) fn battery(quiet: &mut Quiet, clock: &Clock, on: bool) {
+    if quiet.battery_saver == on {
+        return;
+    }
+    quiet.battery_saver = on;
+    clock.set_motion(Motion::of(*quiet));
+}
+
+#[cfg(test)]
+mod changes;
 #[cfg(test)]
 mod tests {
     use super::*;

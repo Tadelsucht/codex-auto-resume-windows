@@ -12,6 +12,7 @@ use car_surface::wire::{Dashboard, Part, PendingRow, Reply, StatusSnapshot, Stri
 use std::collections::{HashMap, HashSet};
 
 mod demo;
+mod settings;
 pub use demo::Demo;
 #[cfg(test)]
 mod gaps;
@@ -195,11 +196,13 @@ pub struct Data {
     visited: HashSet<String>,
     stats_days: Option<u32>,
     last_seen: Option<u64>,
+    failure_through: f64,
     last_good: u64,
     refreshing_again: bool,
     stats_again: bool,
     preview: Option<(u64, String)>,
     preview_token: u64,
+    retry_strings: bool,
     loading: HashSet<Read>,
     out: Vec<(Read, Call)>,
 }
@@ -299,6 +302,9 @@ impl Data {
             self.dashboards += 1
         }
         let mut call = Call::read(r.command());
+        if r == Read::Seen {
+            call.argument = format!(r#"{{"through":{}}}"#, self.failure_through);
+        }
         if r == Read::Statistics {
             call.argument = self
                 .stats_days
@@ -363,34 +369,6 @@ impl Data {
         self.cards();
         self.ask(Read::Status);
     }
-    pub fn schedule_preview(&mut self, now: u64, payload: String) {
-        self.preview = Some((now + 350, payload))
-    }
-    pub(crate) fn wait(
-        &self,
-        tick: std::time::Duration,
-        elapsed: std::time::Duration,
-    ) -> std::time::Duration {
-        let deadline = self.preview.as_ref().map_or(tick, |(ms, _)| {
-            tick.min(std::time::Duration::from_millis(*ms))
-        });
-        deadline.saturating_sub(elapsed)
-    }
-    pub fn preview_due(&mut self, now: u64) {
-        if self.preview.as_ref().is_some_and(|(at, _)| now >= *at) {
-            let (_, argument) = self.preview.take().unwrap();
-            self.preview_token += 1;
-            let r = Read::Preview(self.preview_token);
-            self.loading.insert(r);
-            self.out.push((
-                r,
-                Call {
-                    argument,
-                    ..Call::read(r.command())
-                },
-            ));
-        }
-    }
     fn supplement(&mut self) {
         match self.page.as_str() {
             "statistics" => self.ask(Read::Statistics),
@@ -425,28 +403,6 @@ impl Data {
             self.ask(Read::Dashboard)
         }
     }
-    fn retry_initial(&mut self) {
-        if self.settings_failed && self.settings.is_none() && !self.busy.waiting() {
-            use Read::{Describe, Settings};
-            self.ask(if self.schema.is_some() {
-                Settings
-            } else {
-                Describe
-            });
-        }
-    }
-    pub fn f5(&mut self) {
-        if self.page == "settings"
-            && self.settings_failed
-            && self.schema.is_some()
-            && !self.busy.waiting()
-        {
-            self.ask(Read::Settings);
-        } else {
-            self.retry_initial();
-        }
-        self.refresh()
-    }
     fn refresh(&mut self) {
         self.ask(Read::Dashboard);
         self.supplement()
@@ -456,6 +412,9 @@ impl Data {
         self.ticks += 1;
         self.acknowledge(now);
         if self.ticks.is_multiple_of(5) {
+            if self.retry_strings {
+                self.ask(Read::Strings);
+            }
             if self.page == "settings" {
                 self.ask(Read::Failure)
             } else {
@@ -476,6 +435,8 @@ impl Data {
     fn acknowledge(&mut self, now: u64) {
         if self.active
             && self.unseen != (false, false)
+            && self.failure_through > 0.
+            && self.failure_through.is_finite()
             && !self.loading(Read::Seen)
             && self
                 .last_seen
@@ -486,6 +447,7 @@ impl Data {
         }
     }
     fn flags(&mut self, status: &StatusSnapshot) {
+        self.failure_through = crate::display::number(status.as_map(), "failure_through");
         self.unseen = (
             matches!(status.failure_unseen(), Lax::Typed(true)),
             matches!(status.unconfirmed_unseen(), Lax::Typed(true)),
@@ -529,7 +491,7 @@ impl Data {
         };
         self.last_good = now;
         if let Part::Got(status) = &dash.status {
-            if matches!(status.as_map().get("settings"), Some(Value::Object(_))) {
+            if self.message_settings().is_some() {
                 let read = self.dashboards;
                 self.saved_messages.retain(|_, (_, at)| *at >= read);
             }
@@ -540,6 +502,19 @@ impl Data {
             self.separate_status = false;
             self.status = Some(status);
             self.acknowledge(now)
+        }
+    }
+    pub(crate) fn message_settings(&self) -> Option<&Map> {
+        let Part::Got(status) = &self.snapshot.as_ref()?.status else {
+            return None;
+        };
+        match status.as_map().get("settings") {
+            Some(Value::Object(settings))
+                if status.as_map().get("settings_unreadable") != Some(&Value::Bool(true)) =>
+            {
+                Some(settings)
+            }
+            _ => None,
         }
     }
     pub fn counts(&self) -> Option<Counts> {
@@ -578,7 +553,10 @@ impl Data {
         };
         let mut take = |key: &str| map.as_mut()?.shift_remove(key);
         match r {
-            Read::Strings => self.words = map.and_then(|m| Strings::read(Value::Object(m))),
+            Read::Strings => {
+                self.words = map.and_then(|m| Strings::read(Value::Object(m)));
+                self.retry_strings = self.words.is_none();
+            }
             Read::Describe => {
                 self.busy.change(false, false);
                 self.schema = take("schema").and_then(|v| v.into_array().ok());
@@ -610,7 +588,10 @@ impl Data {
                 } else {
                     self.apply(map, now);
                     if self.page == "pending"
-                        && self.snapshot.is_some()
+                        && self
+                            .snapshot
+                            .as_ref()
+                            .is_some_and(|s| matches!(s.pending, Part::Got(_)))
                         && self.queued_row.is_some()
                     {
                         self.row_generation += 1;
@@ -690,3 +671,5 @@ impl Data {
         }
     }
 }
+
+mod preview;

@@ -257,6 +257,19 @@ if mode in ("cli", "dispatch"):
 '''
 
 
+def same_uninstall(argv, side: str) -> list:
+    """`argv` as `side` is asked it, so that both are asked for the same uninstall: from v0.6.29 the command line's own
+    keeps settings, history and logs unless `--purge` is given, where v0.6.26's deletes what neither `--keep-state` nor
+    `--keep-logs` names (the maintainer, 2026-12-27). The setup's `uninstall [--purge]`, with no --home before it, is one
+    on both. What the bare word does now is a case of its own (diffs_cli, "an uninstall with no word about the data")."""
+    argv = list(argv)
+    if "uninstall" not in argv or "--home" not in argv[:argv.index("uninstall")]:
+        return argv
+    if "--keep-state" not in argv:
+        return argv + ["--purge"] if side == "rust" else argv
+    return argv + ["--keep-logs"] if side == "reference" and "--keep-logs" not in argv else argv
+
+
 def run_reference(home: Path, world: dict, argv, *, mode="dispatch", stdin: bytes = b"", tag=None, tree=None):
     """The tag's command line (mode "cli") or `codex-auto-resume.exe`'s dispatch (mode "dispatch") on `home`, from the
     tag's own tree (src, scripts), or from `tree` (a copy of it a diff has changed: the advanced package beside src, seat

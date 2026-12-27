@@ -383,3 +383,35 @@ fn a_clock_rollback_does_not_discard_the_stop_button() {
     let (_, doc) = m.control.read_power_action_at(NOW + 600.).unwrap();
     assert_eq!(field(field(&doc, "armed"), "stop_at"), &Value::Float(NOW));
 }
+
+#[test]
+fn final_notice_distinguishes_return_from_stop_and_windows_refusal() {
+    let m = made("power-return");
+    let nonce = Value::from("a".repeat(car_machine::domain::ids::POWER_NONCE_LENGTH));
+    // Each in a word v0.6.26 knows: it drops a file with any other, and the armed action with it.
+    for (case, result) in [
+        ("back at the PC", "skipped"),
+        ("held by something else", "unavailable"),
+        ("stopped", "skipped"),
+        ("refused", "failed"),
+    ] {
+        armed(&m);
+        if case == "stopped" {
+            m.control.stop_power_countdown(&nonce, "toast").unwrap();
+        }
+        let ended = m.control.power_batch_finish(&nonce, Some(NOW));
+        assert_eq!(
+            ended,
+            Some(if case == "stopped" { "skipped" } else { "done" })
+        );
+        assert!(!m.control.power_withheld(NOW - 1., true, NOW + 1.));
+        match case {
+            "stopped" => assert!(!m.control.power_withheld(NOW, true, NOW + 1.)),
+            "refused" => assert!(m.control.power_refused(Some(NOW + 1.))),
+            _ => assert!(m.control.power_withheld(NOW, result == "skipped", NOW + 1.)),
+        }
+        let (why, view) = m.control.read_power_action_at(NOW + 2.).unwrap();
+        assert_eq!(why, "ok");
+        assert_eq!(field(field(&view, "last"), "result"), &Value::from(result));
+    }
+}

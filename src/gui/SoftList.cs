@@ -657,7 +657,7 @@ namespace CodexAutoResume
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             SetStyle(ControlStyles.Selectable, false);
             TabStop = false;
-            BackColor = Palette.Raised;
+            BackColor = Palette.Card;  // the cards' own: a control's lighter face made it the brightest thing here (2026-12-27)
             this.label = label;
             // As wide as its words, in the middle of the pill (OnLayout): the layout audit holds it to what it asks for.
             label.AutoSize = true;
@@ -665,7 +665,7 @@ namespace CodexAutoResume
             label.TextAlign = ContentAlignment.MiddleLeft;
             label.Margin = new Padding(0);
             label.Padding = new Padding(0);
-            label.BackColor = Palette.Raised;
+            label.BackColor = Palette.Card;
             label.TabStop = false;
             Controls.Add(label);
             AccessibleRole = AccessibleRole.StaticText;
@@ -794,7 +794,7 @@ namespace CodexAutoResume
             else Ground.PaintArea(this, e.Graphics, ClientRectangle);
             GraphicsState state = e.Graphics.Save();
             if (shift > 0.01f) e.Graphics.TranslateTransform(0f, shift);
-            Soft.Body(e.Graphics, ClientRectangle, radius, Palette.Raised, Palette.Line, (string)null);
+            Soft.Body(e.Graphics, ClientRectangle, radius, Palette.Card, Palette.Line, (string)null);
             if (Hint != null) Hint.PaintRing(e.Graphics, ClientRectangle, radius);
             e.Graphics.Restore(state);
         }

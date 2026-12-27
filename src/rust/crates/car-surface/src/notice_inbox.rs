@@ -9,7 +9,44 @@
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+
+/// Outstanding work across the queues of one watcher or one tray.
+/// A failed spawn or unwinding a worker releases its ticket too.
+#[derive(Default, Clone)]
+pub struct Pending(Arc<Outstanding>);
+#[derive(Default)]
+struct Outstanding {
+    count: Mutex<usize>,
+    ready: Condvar,
+}
+pub struct Ticket(Pending);
+impl Pending {
+    pub fn begin(&self) -> Ticket {
+        *self.0.count.lock().unwrap() += 1;
+        Ticket(self.clone())
+    }
+    pub fn wait(&self, limit: std::time::Duration) {
+        let state = &self.0;
+        let count = state.count.lock().unwrap();
+        drop(
+            state
+                .ready
+                .wait_timeout_while(count, limit, |n| *n != 0)
+                .unwrap(),
+        );
+    }
+}
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        let Pending(state) = &self.0;
+        let mut count = state.count.lock().unwrap();
+        *count -= 1;
+        if *count == 0 {
+            state.ready.notify_all();
+        }
+    }
+}
 
 /// `wake()`: true when the host was woken.
 pub type Wake = Arc<dyn Fn() -> bool + Send + Sync>;

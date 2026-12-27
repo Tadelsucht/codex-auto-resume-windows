@@ -38,7 +38,7 @@ fn lifecycle_hidden_dialog_waits_for_visibility_after_its_first_frame() {
 
 pub(super) struct Own {
     first: bool,
-    text: f32,
+    pub(super) text: f32,
     editing: Option<Box<editing::Editing>>,
     pub session: Rc<Session>,
     floats: Box<crate::app::floating::Floating>,
@@ -120,7 +120,7 @@ impl Own {
                 Canvas::new(
                     drawing,
                     w.host(),
-                    Driver::Hardware,
+                    Driver::OURS,
                     r.width as u32,
                     r.height as u32,
                     r.scale,
@@ -265,7 +265,9 @@ impl Own {
             if outside || (!opened && session.dispatch(&event)) {
                 continue;
             }
-            surface.book.dialog(page, key, session, Some(&event), data);
+            if opened || !session.with_dialog(|d| turns(d, &event)).unwrap_or(false) {
+                surface.book.dialog(page, key, session, Some(&event), data);
+            }
             if opened {
                 match &event {
                     Event::Key(k) if k.code == 9 => {
@@ -624,21 +626,67 @@ fn observe(
             across: false,
             ..
         }) => {
-            let mut node = d.tree.at(*at);
-            while let Some(id) = node {
-                if d.tree.page(id).is_some() {
-                    d.tree.scroll(id, |p| {
-                        p.wheel(
-                            clock,
-                            (120. * notches) as i32,
-                            car_ui::scroll::Wheel::system(),
-                        )
-                    });
-                    break;
-                }
-                node = d.tree.holder(id)
-            }
+            wheel(d, clock, *at, *notches, car_ui::scroll::Wheel::system());
         }
         _ => {}
     });
 }
+
+/// Whether an editor or a list is under a turn of the wheel. [`observe`] turns them, once: a page that did it too made
+/// every notch two.
+fn turns(d: &car_ui::dialog::Dialog, event: &Event) -> bool {
+    let Event::Pointer(Pointer::Wheel {
+        at, across: false, ..
+    }) = event
+    else {
+        return false;
+    };
+    let mut node = d.tree.at(*at);
+    while let Some(id) = node {
+        if d.tree.get::<car_ui::edit::Editor>(id).is_some()
+            || d.tree.get::<car_ui::list::List>(id).is_some()
+        {
+            return true;
+        }
+        node = d.tree.holder(id)
+    }
+    false
+}
+
+fn wheel(
+    d: &mut car_ui::dialog::Dialog,
+    clock: &Clock,
+    at: ui::Point,
+    notches: f32,
+    policy: car_ui::scroll::Wheel,
+) {
+    let mut node = d.tree.at(at);
+    while let Some(id) = node {
+        let mut moved = false;
+        d.tree.change::<car_ui::edit::Editor>(id, |editor| {
+            moved = editor.wheel(notches, policy);
+            moved.then_some(Change::Look)
+        });
+        let place = car_ui::controls::Where {
+            clock,
+            rect: d.tree.rect(id),
+            flow: d.room.flow,
+            scale: d.room.scale,
+        };
+        d.tree.change::<car_ui::list::List>(id, |list| {
+            moved = list.wheel(place, (120. * notches) as i32, policy, false);
+            moved.then_some(Change::Look)
+        });
+        if moved {
+            return;
+        }
+        if d.tree.page(id).is_some() {
+            d.tree
+                .scroll(id, |p| p.wheel(clock, (120. * notches) as i32, policy));
+            break;
+        }
+        node = d.tree.holder(id)
+    }
+}
+#[cfg(test)]
+mod wheel_tests;

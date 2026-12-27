@@ -125,6 +125,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tray_final_power_body_opens_settings() {
+        assert_eq!(crate::notifier::notice_page("power_now", &[]), "settings");
+        let uri = crate::notifier::click_uri("power_now", &[], &Value::Null, "page");
+        assert_eq!(parse_open_uri(&Value::from(uri)), Some("settings".into()));
+    }
+
+    #[test]
     fn readers() {
         let id = "a".repeat(64);
         let uri = Value::from(cancel_uri(&Value::from(id.as_str())));

@@ -475,6 +475,8 @@ pub enum Role {
     Count,
 }
 
+mod dashboard;
+
 impl Role {
     pub const ALL: [Role; 14] = [
         Role::Display,
@@ -492,28 +494,6 @@ impl Role {
         Role::Help,
         Role::Count,
     ];
-
-    pub fn style(self, text: TextSize) -> Style {
-        let points = match self {
-            Role::Display => 11.5,
-            Role::Title => 10.5,
-            Role::Figure | Role::Reading => 12.0,
-            _ => 9.0,
-        };
-        let weight = match self {
-            Role::Display
-            | Role::Title
-            | Role::Figure
-            | Role::Heading
-            | Role::Name
-            | Role::NavCurrent => Weight::Strong,
-            _ => Weight::Regular,
-        };
-        Style {
-            size: points / 72.0 * 96.0 * text.factor(),
-            weight,
-        }
-    }
 }
 
 /// What stands beside a version number, `version` DIPs large, for one who looks for it: nine sixteenths of it, never

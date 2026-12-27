@@ -170,6 +170,10 @@ impl Drop for Provider {
         self.living
             .0
             .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        // Nor is it remembered: a window that stays open for days tells a client of something every few seconds.
+        if let Some(shared) = self.home.get() {
+            shared.forget(self.key);
+        }
     }
 }
 

@@ -701,6 +701,8 @@ class InstallerShapeTests(unittest.TestCase):
         self.assertEqual(set(theirs) - set(ours), {"Get-ChosenPython", "Get-CompilePythons", "Invoke-Precompile"})
         self.assertEqual(set(ours) - set(theirs),
                          {"Get-PendingInstall", "Save-PendingInstall", "Set-InstallTag", "Complete-InstallRecord",
+                          # A version that is in place whose watcher was not seen starting (tests/test_install_boundaries.py).
+                          "Test-OwedStart",
                           "Invoke-InstalledEngine", "Save-MigratedFile", "Undo-Migration", "Complete-Migration",
                           "Test-KnowsWatcherWasStopped", "Wait-WatcherEnded", "Resolve-MigratingCopies",
                           # A failed migration's put-back of the state and the advanced settings (seat migundo), with
@@ -730,9 +732,8 @@ class InstallerShapeTests(unittest.TestCase):
                           "Test-InstalledHere", "Get-NotOurs", "Write-NotOurs", "Test-OrdinaryFile", "Write-RemovalFile",
                           "Get-StateForm", "Restore-PickedState", "Get-SignInLeft"})
         changed = {name for name in theirs if name in ours and ours[name] != theirs[name]}
-        # Invoke-Codex and Get-InstalledPluginSource: the uninstall's wait on `codex plugin list --json` has a limit (seat
-        # setupsmall, decision 6, tests/test_installer_codex_wait.py).
         self.assertEqual(changed, {"Resolve-Canonical", "Get-CodexCli", "Get-OwnedWatcherProcess", "Invoke-Setup", "Start-StoppedWatcher",
+                                   "Get-OwnedMcpProcess", "Get-OwnedDashboardProcess", "Get-InstallationHolder", "Close-OwnedDashboard",
                                    "Invoke-Codex", "Get-InstalledPluginSource",
                                    # Distinguish failed queries and registry deletion from actual absence.
                                    "Get-MarketplaceRoot", "Remove-OwnUninstallEntry"})

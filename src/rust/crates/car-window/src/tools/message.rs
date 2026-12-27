@@ -78,16 +78,13 @@ impl Draft {
         let thread = text(row, "thread_id")?;
         let current = if once {
             None
+        } else if w.data.snapshot_revision != 0 && w.data.message_settings().is_none() {
+            return None;
         } else if let Some((saved, _)) = w.data.saved_messages.get(thread) {
             saved.clone()
         } else {
             w.data
-                .snapshot
-                .as_ref()
-                .and_then(|snap| match &snap.status {
-                    car_surface::wire::Part::Got(status) => object(status.as_map(), "settings"),
-                    _ => None,
-                })
+                .message_settings()
                 .and_then(|m| object(m, "custom_message_by_thread"))
                 .and_then(|map| text(map, thread))
                 .map(str::to_owned)
@@ -632,4 +629,35 @@ fn a_conversations_message_is_read_for_that_conversation_alone() {
     };
     let row = super::tests::row();
     assert_eq!(Draft::new(&w, "message", &row).unwrap().current, None);
+}
+
+#[test]
+fn an_unreadable_message_cannot_be_cleared_from_a_blank_editor() {
+    let mut data = Data::default();
+    let row = super::tests::row();
+    let thread = text(&row, "thread_id").unwrap();
+    let draft = |data: &Data| Draft::new(&Words { locale: "en", data }, "message", &row);
+    let failed = || {
+        crate::data::tests::good(
+            r#"{"ok":true,"status":{"settings_unreadable":true,"settings":{}},"pending":[],"history":[],"week":{}}"#,
+        )
+    };
+    let read = crate::data::Read::Dashboard;
+    data.ask(read);
+    data.complete(read, failed(), 0);
+    assert!(draft(&data).is_none());
+    let mut effects = vec![];
+    Tools::default().request("message", Value::Object(row.clone()), &data, &mut effects);
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Ask("settings.load_failed", _)]
+    ));
+    data.message_saved(thread, Some("A".into()));
+    data.ask(read);
+    data.complete(read, failed(), 1);
+    assert_eq!(data.saved_messages[thread].0.as_deref(), Some("A"));
+    assert!(draft(&data).is_none());
+    data.ask(read);
+    data.complete(read, crate::data::tests::golden("dashboard"), 2);
+    assert!(draft(&data).unwrap().current.is_none());
 }

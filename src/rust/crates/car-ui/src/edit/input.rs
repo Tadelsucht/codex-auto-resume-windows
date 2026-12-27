@@ -100,6 +100,7 @@ impl Editor {
         let Key {
             code, down, held, ..
         } = key;
+        self.entering = false;
         if self.composing() || !down || held.alt {
             return Ok(Reply::Pass);
         }
@@ -126,6 +127,7 @@ impl Editor {
                 return Ok(Reply::Taken);
             }
             13 if self.field.kind == Kind::Multi => {
+                self.entering = true;
                 self.insert("\n");
                 return Ok(Reply::Taken);
             }

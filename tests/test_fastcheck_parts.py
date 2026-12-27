@@ -17,15 +17,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "tests" / "rustdiff"))
+sys.path.insert(0, str(ROOT / "tests" / "repeatcheck"))
 import fastcheck  # noqa: E402
+import repeatrust  # noqa: E402
 import soak  # noqa: E402
 
 RUST = ROOT / ".github" / "workflows" / "rust.yml"
 # What the suites run themselves (tests/fastcheck.py's docstring), but for the advanced engine's events, which a plain
 # `cargo test` leaves to these jobs as it leaves the simulated days (v0.6.29: 48 of the rust job's 60 minutes), and the
-# tray's surfaces, read optimized, with the leaks planted in them.
+# surfaces of the tray and the windows, read optimized, with the leaks planted in them.
 ELSEWHERE = ("actions",)
-HERE = [("actions", "advanced", "repeat_engine"), ("actions", "standard", "repeat_tray"), ("actions", "standard", "repeatrust-tray")]
+HERE = [("actions", "advanced", "repeat_engine"), ("actions", "standard", "repeat_tray"), ("actions", "standard", "repeatrust-tray"),
+        ("actions", "standard", "repeat_dashboard"), ("actions", "standard", "repeat_setup"), ("actions", "standard", "repeatrust-windows"),
+        ("actions", "advanced", "repeat_advanced"), ("actions", "advanced", "repeatrust-windows")]
 
 
 def job() -> str:
@@ -64,7 +68,8 @@ class FastCheckPartsTests(unittest.TestCase):
                         left.append(test["name"])
                         owners.setdefault(manifest.parent.name, []).append(test["name"])
                         self.assertIn((edition, test["name"]), together, manifest)
-            self.assertEqual(sorted(left), ["repeat_days", "repeat_engine"] if edition == "advanced" else ["repeat_days", "repeat_tray"])
+            self.assertEqual(sorted(left), ["repeat_advanced", "repeat_days", "repeat_engine"] if edition == "advanced"
+                             else ["repeat_dashboard", "repeat_days", "repeat_setup", "repeat_tray"])
             # `cargo clippy --all-targets` leaves them out as well, so the lint names each.
             for crate, names in owners.items():
                 line = "            cargo clippy --locked -p %s %s -- -D warnings\n" % (crate, " ".join("--test " + name for name in sorted(names)))
@@ -81,6 +86,15 @@ class FastCheckPartsTests(unittest.TestCase):
     def test_the_release_waits_for_it(self):
         gate = RUST.read_text(encoding="utf-8").split("\n  release-gate:\n", 1)[1]
         self.assertRegex(gate, r"(?m)^    needs: \[[a-z, -]*\bfast-check\b[a-z, -]*\]\s*$")
+
+
+class PlantTests(unittest.TestCase):
+    """A leak that is planted has a place in today's sources: code that moved is found here, not after an hour of a job."""
+
+    def test_each_plant_has_its_one_place(self):
+        found = {name: (ROOT / file).read_text(encoding="utf-8").count(there)
+                 for name, (_where, _test, _told, file, there, _then, _said) in repeatrust.PLANTS.items()}
+        self.assertEqual(found, dict.fromkeys(repeatrust.PLANTS, 1))
 
 
 @unittest.skipUnless(sys.platform == "win32", "the fast check is Windows'")

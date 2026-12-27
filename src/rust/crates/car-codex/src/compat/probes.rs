@@ -34,7 +34,10 @@ fn columns(connection: &rusqlite::Connection, table: &str) -> rusqlite::Result<V
     if !plain {
         return Ok(Vec::new());
     }
-    sql::columns(connection, table)
+    connection
+        .prepare("SELECT name FROM pragma_table_info(?)")?
+        .query_map([table], |row| row.get(0))?
+        .collect()
 }
 
 /// `source_checks(source)`: E6/E7 and the two directories, through a read-only connection; column names only.
@@ -103,10 +106,9 @@ pub fn source_checks(system: &dyn System, home: &str) -> Map {
                 )
                 .map_err(|_| ())?;
                 let projection = !found.is_empty()
-                    && columns(&connection, "thread_history_projection_state")
-                        .map_err(|_| ())?
-                        .iter()
-                        .any(|each| each == "next_rollout_byte_offset");
+                    && sql::projection_columns(
+                        &columns(&connection, "thread_history_projection_state").map_err(|_| ())?,
+                    );
                 put(
                     &mut checks,
                     "projection_table",

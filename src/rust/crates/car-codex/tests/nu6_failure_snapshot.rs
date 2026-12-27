@@ -147,6 +147,114 @@ fn failed(
 
 const NEW_TAG: &str = "{\"codexErrorInfo\":\"weeklyLimitReached\"}";
 
+#[test]
+fn two_copies_in_one_user_message_are_ambiguous_too() {
+    let (folder, source) = failed("two-proofs", NEW_TAG, None, None);
+    let marker = "[codex-auto-resume:1234567890abcdef]";
+    for (content, count) in [
+        (format!(r#"{{"type":"text","text":"{marker}"}}"#), 1),
+        (
+            format!(r#"{{"type":"text","text":"{marker} {marker}"}}"#),
+            2,
+        ),
+        (
+            format!(r#"{{"type":"text","text":"{marker}"}},{{"type":"text","text":"{marker}"}}"#),
+            2,
+        ),
+    ] {
+        put(
+            &folder,
+            "thread_history_1.sqlite",
+            &[
+                "DELETE FROM thread_items",
+                &format!(
+                    r#"INSERT INTO thread_items VALUES ('{A}', '{T}', 'item', 'userMessage', '{{"type":"userMessage","content":[{content}]}}')"#
+                ),
+            ],
+        );
+        let rows = source.marker_rows(A, marker).unwrap();
+        assert_eq!(rows.len(), count);
+        assert_eq!(
+            source.turn_markers(A, T, &[marker.into()]).unwrap().len(),
+            count
+        );
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn ambiguous_proof_stops_reading_before_a_bad_tail() {
+    let (folder, source) = failed("bound", NEW_TAG, None, None);
+    let marker = "[codex-auto-resume:1234567890abcdef]";
+    let row = |body: &str| {
+        format!("INSERT INTO thread_items VALUES ('{A}', '{T}', 'item', 'userMessage', {body})")
+    };
+    let good = row(&format!(
+        r#"'{{"type":"userMessage","content":[{{"type":"text","text":"{marker}"}}]}}'"#
+    ));
+    let meta = row(&format!(
+        r#"'{{"type":"userMessage","metadata":"{marker}","content":[]}}'"#
+    ));
+    put(
+        &folder,
+        "thread_history_1.sqlite",
+        &[
+            &meta,
+            &meta,
+            &good,
+            &good,
+            &row(&format!("CAST('{marker}' || X'FF' AS TEXT)")),
+        ],
+    );
+    assert_eq!(
+        source.turn_markers(A, T, &[marker.into()]).unwrap().len(),
+        2
+    );
+    assert_eq!(source.marker_rows(A, marker).unwrap().len(), 2);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn unreadable_matched_message_defers_ownership() {
+    let (folder, source) = failed("opaque", NEW_TAG, None, None);
+    let marker = "[codex-auto-resume:1234567890abcdef]";
+    for body in [
+        format!("{{{marker}"),
+        format!(r#"{{"type":"userMessage","content":"{marker}"}}"#),
+        format!("{marker}{}", "x".repeat(1048576)),
+    ] {
+        put(
+            &folder,
+            "thread_history_1.sqlite",
+            &[
+                "DELETE FROM thread_items",
+                &format!(
+                    "INSERT INTO thread_items VALUES ('{A}', '{T}', 'item', 'userMessage', '{body}')"
+                ),
+            ],
+        );
+        assert!(source.turn_markers(A, T, &[marker.into()]).is_err());
+        assert!(source.marker_rows(A, marker).is_err());
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_marker_in_metadata_cannot_identify_a_parent() {
+    let (folder, source) = failed("metadata", NEW_TAG, None, None);
+    let marker = "[codex-auto-resume:1234567890abcdef]";
+    put(
+        &folder,
+        "thread_history_1.sqlite",
+        &[&format!(
+            r#"INSERT INTO thread_items VALUES ('{A}', '{T}', 'item', 'userMessage', '{{"type":"userMessage","metadata":"{marker}","content":[]}}')"#
+        )],
+    );
+    let found = source.turn_markers(A, T, &[marker.into()]).unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+    assert!(found.is_empty());
+}
+
 fn limit(hint: &car_machine::json::Map) -> String {
     match hint.get("limit_type") {
         Some(Value::Str(word)) => word.as_str().unwrap_or("").to_owned(),

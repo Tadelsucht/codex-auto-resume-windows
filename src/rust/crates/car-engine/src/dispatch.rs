@@ -1,10 +1,6 @@
 //! Sending one continuation, and everything checked at the last moment (`engine/dispatch.py`).
 //!
-//! `attempt` gathers the facts and evaluates the gates, and `dispatch` claims the right to send and starts the queue
-//! process, after `presend_problem` (engine/delivery.rs), the look taken after the claim and before the process - the
-//! only moment where giving the claim back is still provably safe. The edition's plug is asked at its points, every one
-//! of them after the consent gate; whatever it answers, the send is still this module's one call, made after the one
-//! claim, the pre-send look and inside the launch guard.
+//! The consent gate precedes every plug question. After claiming, check again before entering the launch guard.
 
 use std::collections::BTreeSet;
 
@@ -517,6 +513,20 @@ impl Engine {
         // P5, decided before the claim like the words: core's own backend, unless the plug names a channel.
         let sender = self.plug.sender(rec.whole());
         let channel = matches!(sender, Sender::Channel { .. });
+        if !channel && !self.backend.queue_ready() {
+            if resend {
+                return Ok(());
+            }
+            let poll = self.options.state_poll_seconds;
+            vector.set("engine_compatible", gate(BLOCK, "engine_incompatible"));
+            return self.wait(
+                current,
+                "waiting_for_app",
+                Some("engine_incompatible"),
+                poll,
+                vector,
+            );
+        }
         let concurrent = matches!(
             sender,
             Sender::Channel {
@@ -537,25 +547,12 @@ impl Engine {
             return Ok(());
         }
         let mut carried: BTreeSet<Point> = BTreeSet::new();
-        if worded {
-            carried.insert(Point::Text);
-        }
-        if channel {
-            carried.insert(Point::Sender);
-        }
-        if client.is_some() {
-            carried.insert(Point::Delivery);
-        }
-        carried.extend(Engine::relaxed_points(if resend {
-            Some("resend")
-        } else {
-            relaxed
-        }));
-        carried.extend(Engine::relaxed_points(if forced {
-            Some("forced")
-        } else {
-            None
-        }));
+        carried.extend(worded.then_some(Point::Text));
+        carried.extend(channel.then_some(Point::Sender));
+        carried.extend(client.is_some().then_some(Point::Delivery));
+        let choice = if resend { Some("resend") } else { relaxed };
+        carried.extend(Engine::relaxed_points(choice));
+        carried.extend(Engine::relaxed_points(forced.then_some("forced")));
         if self.pooled(!channel, concurrent, client.as_deref()) {
             carried.insert(Point::Concurrency);
         }
@@ -592,11 +589,10 @@ impl Engine {
             return Ok(());
         }
         self.moved(current, "submitting");
-        let claim = self.store.get(&key)?;
-        let mut problem = self.presend_look(claim.as_ref(), forced)?;
+        let (claim, mut problem) = self.presend_look(current, forced)?;
         if problem.is_none()
-            && let (Some(client), Some(claim)) = (&client, &claim)
-            && self.proof(claim) != *client
+            && let Some(client) = &client
+            && self.proof(&claim) != *client
         {
             // Never sent under an id the watch would not look for (engine/delivery.rs).
             problem = Some((
@@ -610,15 +606,13 @@ impl Engine {
                 // never given back to a wait: its first send is still uncertain
                 target = "submission_unknown".into();
                 why = "released_before_send".into();
-                let claim = claim.as_ref().ok_or("TypeError")?;
-                self.transition(claim, &target, Some(&why), Some(1.0), None, Row::new())?;
+                self.transition(&claim, &target, Some(&why), Some(1.0), None, Row::new())?;
             } else {
-                self.release(&key, claim.as_ref(), &target, &why, delay)?;
+                self.release(&key, Some(&claim), &target, &why, delay)?;
             }
             self.log(Some(&thread), &target, Value::from(why.as_str()));
             return Ok(());
         }
-        let claim = claim.ok_or("TypeError")?;
         if !resend && self.once_words_moved(&claim)? {
             return Ok(()); // given back (engine/delivery.rs)
         }
@@ -664,10 +658,8 @@ impl Engine {
             return Ok(());
         }
         let response = {
-            let guard = SubmissionGuard {
-                engine: self,
-                key: key.clone(),
-            };
+            let check = route.is_none().then_some((&claim, app));
+            let guard = SubmissionGuard::new(self, key.clone(), check);
             let words = Str::from(words.as_str());
             // `try: response = sender.send(...) except Exception: response = {"outcome": "unknown"}`: a panic too.
             let sent = car_scheduler::caught(|| match &sender {

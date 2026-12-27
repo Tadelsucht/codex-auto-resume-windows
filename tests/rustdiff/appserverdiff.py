@@ -321,6 +321,7 @@ def run(state, name, args):
         "last_result": lambda: appserver.last_result(a[0], results_of(a[1])),
         "messages": lambda: messages(a[0]),
         "offers": lambda: transport.offers(a[0], a[1]),
+        "offers_many": lambda: [transport.offers(text, flag) for text, flag in zip(args[::2], args[1::2], strict=True)],
         "results": lambda: {m: list(e) for m, e in appserver.RESULTS.items()},
         "said": lambda: [LOGGED.pop(0) for _ in range(len(LOGGED))],
         # NU11 (seat nud): the words the watcher's log says of an engine; the reference has no route to ask.
@@ -614,8 +615,7 @@ sys.stdout.write(json.dumps(answers, ensure_ascii=True, allow_nan=False))
 
 
 def fake_binary() -> Path:
-    """The fake engine the harness crate builds beside car-harness."""
-    return core.target_dir() / "release" / "car-fake-codex.exe"
+    return core.binary("car-harness").with_name("car-fake-codex.exe")
 
 
 class Fake:
@@ -662,8 +662,7 @@ class AppBase(diffs.Base):
 
     def script(self, cases: list, label: str, *, chunk: int = 200, fakes=None, compare=None,
                files=()) -> tuple[int, int]:
-        """Held equal: (cases, operations). With `fakes` (one Fake or None per case), what each fake engine was
-        asked is held equal too: its arguments, working folder, variables and every byte it was sent. `compare`
+        """Compare cases, operations and fake engine calls (arguments, cwd, variables and stdin). `compare`
         may turn an answer into what is compared (a time in seconds, say). `files` are the paths the operations
         write: each is put back as it was before the Rust side runs, and both sides must leave the same bytes."""
         calls = 0

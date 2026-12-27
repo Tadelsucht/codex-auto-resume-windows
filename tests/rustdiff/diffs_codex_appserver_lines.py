@@ -114,8 +114,20 @@ class LinesDiff(AppBase):
             ops.append(op("last_result", rng.choice(methods), results))
         words = ["--thread", "--message", "--remote", "--remote-auth-token", "--thread-id", "--messages", "-thread",
                  "x--thread", "--thread=", "--thread\n", "é--thread", "_--thread", "--THREAD"]
+        probes = []
         for _ in range(2000):
             text = " ".join(rng.choice(words + ["  ", "\t", "Usage:", "[OPTIONS]"]) for _ in range(rng.randint(0, 8)))
-            ops.append(op("offers", text, rng.choice(["--thread", "--message", "--remote"])))
+            probes.extend((text, rng.choice(["--thread", "--message", "--remote"])))
+        for flag in ("--thread", "--message", "--remote"):
+            ops.append(op("offers", "Usage: codex queue [OPTIONS]\n  " + flag + " <VALUE>", flag))
         count, calls = self.script([{"world": {}, "ops": ops}], "app server rules")
-        RECORD.append("appserver: _unknown, last_result and offers, %d cases equal" % calls)
+
+        def bits(operation, answer):
+            # One bit per original query in order, including leading zeroes. No sampling or hashing.
+            values = answer["ok"]
+            self.assertEqual(len(values), 2000)
+            self.assertTrue(all(type(v) is bool for v in values))
+            return format(int("".join("1" if v else "0" for v in values), 2), "0500x")
+
+        self.script([{"world": {}, "ops": [op("offers_many", *probes)]}], "queue help", compare=bits)
+        RECORD.append("appserver: %d equal rules and 2000 queue help answers checked" % calls)

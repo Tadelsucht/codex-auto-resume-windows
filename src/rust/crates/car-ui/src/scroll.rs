@@ -12,7 +12,7 @@ use car_platform::ui::{Colour, Pixels, Point, Rect, to_dips};
 
 use crate::clock::{Clock, Glide, TRANSITION};
 use crate::paint::{Body, Skin};
-use crate::theme::{Corner, Recipe, Theme, Token, mix};
+use crate::theme::{Appearance, Corner, Recipe, Theme, Token, mix};
 
 mod turned;
 
@@ -150,9 +150,12 @@ impl Hold {
         }
     }
 
+    /// Its face: in the light the cards' own colour, or it is the brightest thing in the window, as the version's was (the
+    /// maintainer, 2026-12-27); in the dark a step lighter than the cards, so that it is found in its groove.
     fn pill(self, theme: &Theme) -> Colour {
         theme.colour(match self {
-            _ if !theme.is_contrast() => Token::Raised,
+            _ if theme.appearance() == Appearance::Dark => Token::Raised,
+            _ if !theme.is_contrast() => Token::Card,
             Hold::Rest => Token::Muted,
             _ => Token::Accent,
         })

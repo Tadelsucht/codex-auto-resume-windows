@@ -19,3 +19,34 @@ fn it_opens_no_console_and_holds_the_editions_commands() {
         assert!(holds(of_its_own), "{of_its_own}");
     }
 }
+
+#[test]
+fn both_dashboards_and_the_standalone_setup_use_the_same_installer_window() {
+    let setup =
+        include_str!("../../../../../rust/crates/car-installer/src/bin/car-setup-carrier.rs");
+    let standard = include_str!("../../../../../rust/crates/car-window/src/main.rs");
+    let advanced = include_str!("../src/main.rs");
+    for entry in [standard, advanced, setup] {
+        assert!(
+            entry
+                .lines()
+                .any(|l| l == r#"#![windows_subsystem = "windows"]"#)
+        );
+    }
+    for entry in [standard, advanced] {
+        assert_eq!(entry.matches("car_window::app::run(").count(), 1);
+    }
+    let opening = include_str!("../../../../../rust/crates/car-window/src/app/opening.rs");
+    assert!(opening.contains("car_installer::remove::run(path, parent)"));
+    assert!(opening.contains("car_installer::remove::refused()"));
+    let modal = include_str!("../../../../../rust/crates/car-window/src/app/setup.rs");
+    assert!(modal.contains("use car_installer::{"));
+    assert!(modal.contains("Live::open(window, Some(&over),"));
+    assert!(
+        setup.contains("car_installer::carrier::entry(guarded, late, car_installer::live::setup)")
+    );
+    assert!(
+        include_str!("../../../../../rust/crates/car-installer/src/live.rs")
+            .contains("present(Window::new(flow, words),")
+    );
+}

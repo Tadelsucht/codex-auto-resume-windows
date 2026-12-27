@@ -94,6 +94,7 @@ impl Store {
             return Ok(false);
         }
         let db = crate::session::connect(&path)?;
+        db.busy_timeout(std::time::Duration::ZERO)?;
         db.execute_batch("PRAGMA trusted_schema=OFF")?;
         // A file without the table was made by an answer that could not be written: no request has one yet.
         let made =
@@ -112,7 +113,9 @@ impl Store {
     /// request was answered, so a file that is no database any more is made again: Retry now goes on working.
     fn receipts_made(path: &Path) -> Result<()> {
         let make = || {
-            crate::session::connect(path)?.execute_batch(
+            let db = crate::session::connect(path)?;
+            db.busy_timeout(std::time::Duration::ZERO)?;
+            db.execute_batch(
                 "CREATE TABLE IF NOT EXISTS answers (id TEXT PRIMARY KEY, token TEXT NOT NULL)",
             )
         };
@@ -135,20 +138,12 @@ impl Store {
     pub(super) fn answer<T: Default>(
         &self,
         request: Option<&Request>,
-        write: impl FnOnce(&Connection) -> Result<T>,
+        write: impl Fn(&Connection) -> Result<T>,
     ) -> Result<T> {
         let Some(request) = request else {
             return self.transaction(write);
         };
-        let path = self.receipts()?;
-        Self::receipts_made(&path)?;
-        let db = self.open_connection()?;
-        let path = pyfile::extended(&path);
-        let name = path
-            .to_str()
-            .ok_or_else(|| Error::store("Invalid state path"))?;
-        db.execute("ATTACH DATABASE ? AS receipts", [name])?;
-        let result = self.transaction(|db| {
+        let answer = self.with_receipts(|db| {
             let known = "SELECT EXISTS(SELECT 1 FROM receipts.answers WHERE id=? AND token=?)";
             let request = [&request.key, &request.fingerprint];
             if db.query_row(known, request, |row| row.get(0))? {
@@ -162,9 +157,31 @@ impl Store {
             )?;
             write(db)
         });
-        db.execute_batch("DETACH DATABASE receipts")?;
-        let answer = result?;
+        // If the pair could not be committed, SQLite rolled both writes back.
+        // Finish in the main database alone, then remove only this exact request.
+        let answer = answer.or_else(|_| self.transaction(write))?;
         request.take(self);
         Ok(answer)
+    }
+
+    fn with_receipts<T>(&self, write: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        self.open_connection()?;
+        let path = self.receipts()?;
+        Self::receipts_made(&path)?;
+        let path = pyfile::extended(&path);
+        let name = path
+            .to_str()
+            .ok_or_else(|| Error::store("Invalid state path"))?;
+        // Use a separate connection so no failed detach can block later writes.
+        let db = Connection::open_with_flags(
+            pyfile::extended(&self.path),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )?;
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        db.execute_batch(
+            "PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL",
+        )?;
+        db.execute("ATTACH DATABASE ? AS receipts", [name])?;
+        crate::session::begin(&db, crate::tx::Begin::Immediate, write)
     }
 }

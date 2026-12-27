@@ -99,3 +99,54 @@ fn the_installation_there_is_named_even_where_a_removal_was_interrupted() {
     let f = flow(&payload, &home, "install").unwrap();
     assert!(f.facts.from.is_empty() && f.facts.installed.is_none());
 }
+
+#[test]
+fn the_wire_preserves_indentation_versions_and_only_lines_before_the_end() {
+    let sender = include_str!("../../car-bin/src/handed.rs");
+    for declaration in [
+        r#"pub const PROGRESS_SWITCH: &str = "--setup-progress";"#,
+        r#"pub const PROGRESS_END: &str = "codex-auto-resume-setup: ended ";"#,
+        r#"pub const PROGRESS_LINES: &str = "CODEX_AUTO_RESUME_PROGRESS_LINES";"#,
+    ] {
+        assert!(sender.lines().any(|s| s.trim() == declaration));
+    }
+    assert_eq!(
+        crate::progress::VARIABLE,
+        "CODEX_AUTO_RESUME_PROGRESS_LINES"
+    );
+    let script = include_str!("../../../../../scripts/bootstrap.ps1");
+    assert!(
+        script.find("Ok ('Archive contents verified").unwrap()
+            < script
+                .find("$byDashboard = Request-DashboardStart")
+                .unwrap()
+    );
+    for (input, code, expected) in [
+        (
+            "Codex Auto Resume\r\n  progress: files 1/4\r\n  Copying the program files into place\r\ncodex-auto-resume-setup: ended 0\r\nignored",
+            0,
+            vec![
+                "Codex Auto Resume",
+                "  progress: files 1/4",
+                "  Copying the program files into place",
+                "update: handover 0.6.26 0.6.27 0",
+            ],
+        ),
+        (
+            "  [!]  It did not finish\ncodex-auto-resume-setup: ended 9\nignored",
+            9,
+            vec![
+                "  [!]  It did not finish",
+                "update: handover 0.6.26 0.6.27 9",
+            ],
+        ),
+    ] {
+        let mut heard = Vec::new();
+        assert_eq!(
+            relay(input.as_bytes(), "0.6.26", "0.6.27", |line| heard
+                .push(line.to_owned())),
+            code
+        );
+        assert_eq!(heard, expected);
+    }
+}

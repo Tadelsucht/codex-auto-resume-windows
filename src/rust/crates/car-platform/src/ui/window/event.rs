@@ -88,6 +88,9 @@ pub enum Fault {
 pub enum Event {
     Pointer(Pointer),
     Key(Key),
+    /// Enter is still held down, and Windows repeats it. Only the text box that took the first press hears it: a button
+    /// or a new window never does.
+    Again,
     /// One character typed: what the keyboard made of the keys, never a control character.
     Text(char),
     SystemChar(char),

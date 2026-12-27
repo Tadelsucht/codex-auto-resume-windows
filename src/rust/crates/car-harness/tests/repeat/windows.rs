@@ -98,6 +98,28 @@ pub const ROOMS: [Room; NAMES.len()] = [
     room(i64::MAX),
 ];
 
+/// What a whole window moves by with nothing of ours kept, over the 8 to 24 repetitions judged (STEP-REPWIN.md). `native`:
+/// letters, brushes and layouts of Windows' own, 1.8 MB up and 1.4 MB down again. `outside`: a card's driver took about 14 MB
+/// more at once, two or three times in a process, at any moment. `handles`: what draws keeps some for each of its threads,
+/// which come and go, on a card and with Windows' own device: up to 12 more in one stretch, and then none. One left behind by
+/// each repetition is 12 of an action's 12.
+const DRAWN: [(&str, i64); 3] = [("native", 2 << 20), ("outside", 16 << 20), ("handles", 11)];
+
+/// What stands in a window that is open at the reading: Windows' UI Automation keeps the object of an element it was told a
+/// change of, two blocks and 184 bytes each, until every one that changes has been told once.
+const TOLD: [(&str, i64); 2] = [("blocks", 24), ("bytes", 4608)];
+
+/// [`ROOMS`] for such a window, which `stands` at each reading or has been closed.
+pub fn drawn(stands: bool) -> [Room; NAMES.len()] {
+    let mut rooms = ROOMS;
+    let told = TOLD.iter().filter(|_| stands);
+    for (name, floor) in DRAWN.iter().chain(told) {
+        let at = NAMES.iter().position(|each| each == name);
+        rooms[at.expect("a name")].floor = *floor;
+    }
+    rooms
+}
+
 pub struct Found {
     pub name: String,
     pub times: usize,
@@ -176,19 +198,62 @@ pub fn check(
     let before = classes();
     stretch(2 * times, &mut readings);
     stretch(4 * times, &mut readings);
+    let (kept, once) = judge(
+        times,
+        rooms,
+        &mut readings,
+        &before,
+        |readings| {
+            stretch(6 * times, readings);
+            stretch(8 * times, readings);
+        },
+        classes,
+    );
+    let mut by = Vec::new();
+    if kept.iter().any(|line| line.starts_with('b')) {
+        let mut at = done;
+        // As many as make every variant twice, so that what only one of them keeps is still of several calls.
+        by = meter::name_keepers(times, bounded, &mut || {
+            act(at);
+            at += 1;
+        })
+        .named;
+        by.truncate(8);
+    }
+    Found {
+        name: name.to_owned(),
+        times,
+        seconds: began.elapsed().as_secs_f64(),
+        readings,
+        kept,
+        once,
+        by,
+    }
+}
+fn readings_rose(readings: &[Reading], from: usize, at: usize) -> i64 {
+    readings[from + 1][at] - readings[from][at]
+}
+
+pub fn judge(
+    times: usize,
+    rooms: &[Room; NAMES.len()],
+    readings: &mut Vec<Reading>,
+    before: &BTreeMap<String, usize>,
+    measure_again: impl FnOnce(&mut Vec<Reading>),
+    after: impl FnOnce() -> BTreeMap<String, usize>,
+) -> (Vec<String>, Vec<String>) {
     // What the measure itself writes down is nobody's.
     let past: Vec<usize> = meter::unseen(|| {
         (0..NAMES.len())
-            .filter(|&at| readings_rose(&readings, 1, at) > rooms[at].most(times))
+            .filter(|&at| readings_rose(readings, 1, at) > rooms[at].most(times))
             .collect()
     });
     let (mut kept, mut once) = (Vec::new(), Vec::new());
     if !past.is_empty() {
-        stretch(6 * times, &mut readings);
-        stretch(8 * times, &mut readings);
+        measure_again(readings);
         for at in past {
-            let grew = readings_rose(&readings, 1, at);
-            let more = [2, 3].map(|from| readings_rose(&readings, from, at));
+            let grew = readings_rose(readings, 1, at);
+            let more = [2, 3].map(|from| readings_rose(readings, from, at));
             let line = format!(
                 "{} grew by {grew} over {} repetitions and then by {} and {} (room {})",
                 NAMES[at],
@@ -204,34 +269,14 @@ pub fn check(
             }
         }
     }
-    let mut by = Vec::new();
+
     if !kept.is_empty() {
-        for (class, count) in classes() {
+        for (class, count) in after() {
             let was = before.get(&class).copied().unwrap_or_default();
             if count >= was + times {
                 kept.push(format!("windows of class {class}: {was}, now {count}"));
             }
         }
     }
-    if kept.iter().any(|line| line.starts_with('b')) {
-        let mut at = done;
-        // As many as make every variant twice, so that what only one of them keeps is still of several calls.
-        (by, ..) = meter::name_keepers(times, bounded, &mut || {
-            act(at);
-            at += 1;
-        });
-        by.truncate(8);
-    }
-    Found {
-        name: name.to_owned(),
-        times,
-        seconds: began.elapsed().as_secs_f64(),
-        readings,
-        kept,
-        once,
-        by,
-    }
-}
-fn readings_rose(readings: &[Reading], from: usize, at: usize) -> i64 {
-    readings[from + 1][at] - readings[from][at]
+    (kept, once)
 }

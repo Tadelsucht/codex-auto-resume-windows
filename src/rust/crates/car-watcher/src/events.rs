@@ -1,7 +1,5 @@
 //! What the watcher says to its host (P6-DESIGN 1.5, the event table car-host's `abi.rs` holds): one queue the host
-//! pulls with `next_event`, and the two waits the reference's icon thread makes - up to 5 s for the icon to come up
-//! (`Tray.start`, answered by the `tray_started` action) and up to 5 s for it to go (`Tray.stop`'s join, answered by
-//! `closed`).
+//! pulls with `next_event`. Startup is asynchronous. Only shutdown waits for a host reply.
 //!
 //! Each event is `{"kind": ..., <its fields in the table's order>}`; `ended` is always the last.
 
@@ -16,14 +14,16 @@ use car_surface::notifier::Notice;
 
 use crate::surface::Catalog;
 
-/// `Tray.start` waits this long for the icon's thread; `Tray.stop` joins it this long.
+/// Maximum wait for the icon thread to close.
 pub const SURFACE_WAIT_SECONDS: f64 = 5.0;
 
 #[derive(Default)]
 struct Queue {
+    hidden: bool,
     events: VecDeque<Value>,
     /// The host said the icon came up (`tray_started`) or went (`closed`).
     started: Option<bool>,
+    attempts: u8,
     closing: bool,
     closed: bool,
     ended: bool,
@@ -37,6 +37,8 @@ struct Queue {
 /// host ends it (`notice_complete`).
 #[derive(Default)]
 pub struct Events {
+    pub(crate) pending: car_surface::notice_inbox::Pending,
+    pub(crate) hosted: bool,
     queue: Mutex<Queue>,
     ready: Condvar,
     inbox: Inbox<Notice>,
@@ -57,6 +59,12 @@ fn event<const N: usize>(kind: &str, fields: [(&str, Value); N]) -> Value {
 impl Events {
     pub fn new() -> Events {
         Events::default()
+    }
+    pub(crate) fn for_host() -> Self {
+        Self {
+            hosted: true,
+            ..Self::default()
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Queue> {
@@ -92,7 +100,7 @@ impl Events {
         }
     }
 
-    /// The `surfaces` event, and the wait for `tray_started` (`Tray.start`): whether the icon came up. The catalog's
+    /// Queue the surfaces before any snapshot, without waiting for the host. The catalog's
     /// locale and letters go with it, so the first frame is drawn in that language (DECISIONS.md's addendum).
     pub fn start_surfaces(
         &self,
@@ -102,6 +110,14 @@ impl Events {
         edition: &str,
         demo: &str,
     ) -> bool {
+        {
+            let mut queue = self.lock();
+            if queue.ended || queue.closing || queue.attempts >= 3 {
+                return false;
+            }
+            queue.attempts += 1;
+            queue.started = None;
+        }
         self.push(event(
             "surfaces",
             [
@@ -114,9 +130,12 @@ impl Events {
                 ("letters", Value::from(catalog.letters.as_str())),
             ],
         ));
-        // A timeout means the host is still starting. Keep sending snapshots and close.
-        self.wait(SURFACE_WAIT_SECONDS, |queue| queue.started.is_some())
-            .unwrap_or(true)
+        // Keep the update loop alive even if the host already replied.
+        true
+    }
+
+    pub(crate) fn tray_requested(&self) -> bool {
+        self.lock().started != Some(false)
     }
 
     fn wait(&self, seconds: f64, done: impl Fn(&Queue) -> bool) -> Option<bool> {
@@ -142,7 +161,7 @@ impl Events {
     pub fn close_surfaces(&self) {
         {
             let mut queue = self.lock();
-            if queue.closing || queue.ended {
+            if queue.closing || queue.ended || queue.started == Some(false) {
                 return;
             }
             queue.closing = true;
@@ -161,7 +180,14 @@ impl Events {
     }
 
     pub fn queue_settings(&self, settings: &Value) {
-        self.push(event("settings", [("settings", settings.clone())]));
+        let mut queue = self.lock();
+        if !queue.ended {
+            queue.hidden = matches!(settings,Value::Object(m) if m.get("show_tray")==Some(&Value::Bool(false)));
+            queue
+                .events
+                .push_back(event("settings", [("settings", settings.clone())]));
+            self.ready.notify_all();
+        }
     }
 
     /// A new catalog with its locale and letters. The caller sends a snapshot right after it, drawn in those words.
@@ -224,7 +250,7 @@ impl Events {
     /// queue's lock (REVRACE F5): an `end` between them dropped a notice its poster was told the host had.
     fn hand_over(&self) -> bool {
         let mut queue = self.lock();
-        if queue.ended || queue.closing {
+        if queue.ended || queue.closing || queue.hidden {
             return false;
         }
         let Some(batch) = self.inbox.take_if_fits(self.room()) else {
@@ -246,7 +272,12 @@ impl Events {
     /// step under the queue's lock, as `hand_over` (REVRACE F5).
     pub fn post_demo(&self, notice: &Notice) -> bool {
         let mut queue = self.lock();
-        if queue.ended || queue.closing || self.room() == 0 || !self.inbox.attached() {
+        if queue.ended
+            || queue.closing
+            || queue.hidden
+            || self.room() == 0
+            || !self.inbox.attached()
+        {
             return false;
         }
         let id = self.posted_id(notice);
@@ -274,6 +305,8 @@ impl Events {
 
     /// `ended {exit_code}`: always the last event.
     pub fn end(&self, code: i32) {
+        self.pending
+            .wait(Duration::from_secs_f64(SURFACE_WAIT_SECONDS));
         let mut queue = self.lock();
         if queue.ended {
             return;
@@ -286,19 +319,25 @@ impl Events {
         self.ready.notify_all();
     }
 
-    /// The host's answers to the two waits and the card stack's attachment.
+    /// The host's answers and the card stack's attachment.
     pub fn tray_started(&self, started: bool) {
         self.lock().started = Some(started);
         self.ready.notify_all();
     }
 
     pub fn closed(&self) {
-        self.lock().closed = true;
+        let mut queue = self.lock();
+        if !queue.closing && queue.attempts != 0 && queue.started.is_none() {
+            // The host closed a creation request without ever posting tray_started.
+            queue.started = Some(false);
+        } else {
+            queue.closed = true;
+        }
         self.ready.notify_all();
     }
 
     pub fn cards_attached(&self) -> bool {
-        self.inbox.attached()
+        !self.lock().hidden && self.inbox.attached()
     }
 
     pub fn is_ended(&self) -> bool {
@@ -329,6 +368,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tray_reload_off_routes_new_cards_to_toast_until_on() {
+        let events = Arc::new(Events::new());
+        events.attach_cards();
+        for enabled in [true, false, false, true] {
+            events.queue_settings(&Value::Object(Map::from([(
+                "show_tray".into(),
+                enabled.into(),
+            )])));
+            assert_eq!(events.inbox().post(notice(1)), enabled);
+            assert_eq!(events.post_demo(&notice(2)), enabled);
+        }
+    }
+
+    #[test]
     fn closing_and_full_stacks_leave_the_notice_to_the_toast() {
         let events = Arc::new(Events::new());
         events.attach_cards();
@@ -352,6 +405,32 @@ mod tests {
         assert!(events.detach_cards().is_empty());
         events.end(0);
         assert!(events.posted.lock().unwrap().1.is_empty());
+    }
+
+    #[test]
+    fn closed_before_start_is_a_bounded_refusal() {
+        let events = Events::new();
+        let request =
+            || events.start_surfaces("", &crate::surface::catalog(), &Value::Null, "", "");
+        for _ in 0..3 {
+            assert!(request());
+            assert!(events.next(Duration::ZERO).is_some());
+            events.closed();
+            assert!(!events.tray_requested());
+        }
+        assert!(!request());
+        assert!(events.next(Duration::ZERO).is_none());
+    }
+
+    #[test]
+    fn a_late_refusal_ends_the_tray_request() {
+        let events = Events::new();
+        assert!(events.start_surfaces("", &crate::surface::catalog(), &Value::Null, "", ""));
+        events.tray_started(false);
+        assert!(!events.tray_requested());
+        events.close_surfaces();
+        assert!(events.next(Duration::ZERO).is_some());
+        assert!(events.next(Duration::ZERO).is_none());
     }
 
     #[test]

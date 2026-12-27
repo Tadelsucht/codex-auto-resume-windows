@@ -367,7 +367,7 @@ impl Surface<'_> {
     /// Where a page asked for the keyboard to go.
     fn take_focus(&mut self, s: &mut Scene) {
         let shell = &mut s.shell;
-        if let Some(id) = self.book.focus.take().and_then(|k| shell.nodes.id(k)) {
+        if let Some(id) = self.book.take_focus(shell) {
             s.router.focus(shell, &s.clock, id, By::Keyboard);
         }
     }

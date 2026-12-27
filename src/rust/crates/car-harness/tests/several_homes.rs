@@ -381,15 +381,15 @@ struct With(Vec<std::path::PathBuf>);
 
 impl HomesApp for With {
     fn values(&self) -> Value {
-        let entry = |path: &std::path::PathBuf| {
+        let entry = |(i, path): (usize, &std::path::PathBuf)| {
             let path = Value::from(path.to_str().unwrap());
             let pairs = [
                 ("path".into(), path),
-                ("alias".into(), Value::from("another")),
+                ("alias".into(), Value::from(format!("Home {i}"))),
             ];
             Value::Object(pairs.into_iter().collect())
         };
-        let homes = Value::Array(self.0.iter().map(entry).collect());
+        let homes = Value::Array(self.0.iter().enumerate().map(entry).collect());
         Value::Object([("codex_homes".into(), homes)].into_iter().collect())
     }
     fn info(&self, _: &str) {}
@@ -610,3 +610,52 @@ fn a_removal_after_the_homes_were_found_again_cancels() {
     homes.sync(&mut settings, &w.store).unwrap();
     assert_eq!(field(&w.store, &thread, "state"), "cancelled");
 }
+
+#[path = "../../car-control/tests/twin_common/mod.rs"]
+mod twin_common;
+
+#[test]
+fn restoring_two_homes_one_save_at_a_time_keeps_both_recoveries() {
+    let m = twin_common::made("restore-two");
+    let w = World::at(&m.folder, BASE, &|_, _, _| Arc::new(Guarded::null()));
+    let sides = ["B", "C"].map(|name| Side::at(&m.folder.join(name), BASE));
+    let mut all = Vec::new();
+    for (i, side) in sides.iter().enumerate() {
+        let path = side.codex();
+        limit(side, i as u64 + 1, BASE + 3600.);
+        run(side, &w.store, &folder_key(&path))
+            .engine
+            .tick()
+            .unwrap();
+        all.push(Value::Object(
+            [
+                ("path".into(), Value::from(path.to_str().unwrap())),
+                ("alias".into(), Value::from(format!("Home {i}"))),
+            ]
+            .into_iter()
+            .collect(),
+        ));
+    }
+    let path = m.control.settings_path();
+    std::fs::write(&path, "{").unwrap();
+    m.control.restore_defaults().unwrap();
+    let marker = path.with_file_name(car_policy::settings::homes::LOST);
+    assert_eq!(w.store.home_keys().unwrap().len(), 2);
+    for count in 1..=2 {
+        let changes = Value::Object(
+            [("codex_homes".into(), Value::Array(all[..count].to_vec()))]
+                .into_iter()
+                .collect(),
+        );
+        m.control.update_settings(&changes).unwrap();
+        let mut settings = With(sides[..count].iter().map(Side::codex).collect());
+        for _ in 0..2 {
+            Homes::new().sync(&mut settings, &w.store).unwrap();
+            assert_eq!(w.store.home_keys().unwrap().len(), 2);
+        }
+        assert_eq!(marker.exists(), count == 1);
+    }
+}
+
+#[path = "several/stops.rs"]
+mod stops;

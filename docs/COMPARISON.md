@@ -117,13 +117,13 @@ account is under *Rejected*.
 | A **no-progress limit**, separate from the retry budget | `max_no_progress`, default 3; carried across interruptions on the same thread |
 | **Per-thread recovery state**, so one stuck thread cannot block another | Per-thread enable flag and per-interruption records in SQLite |
 | **Progress correlation** — a later unrelated success must not mark a retry as recovered | Delivery is proven by this record's own unique marker in that exact thread |
-| **Configurable wait strategy** | Three named presets rather than raw ladders and, from v0.6.11, *Custom*: five waits, each within its list's range and never under the 15-minute floor, so no setting can produce a zero or unbounded delay |
+| **Configurable wait strategy** | Three presets and, from v0.6.11, five *Custom* waits. The first starts at 5 seconds (at least a minute for a temporary rate limit), the others at 15 minutes. Continuations in one conversation stay at least 15 minutes apart. |
 | **Restart an exhausted task with a fresh budget** | `reset_recovery_budget`, which restores the budget and sends nothing |
 | **Retry a pending task now** | `retry_now`, which moves the schedule and nothing else; every gate still runs |
-| **A live countdown per pending recovery** | The Dashboard's Pending page counts down to each record's next check, on the window's own timer (`Dashboard.cs:UpdateCountdowns`); the notification-area tooltip carries the same countdown |
+| **A live countdown per pending recovery** | The Dashboard's Pending page counts down to each record's next check, on the Rust window's timer (`car-window/src/pending.rs`); the notification-area tooltip carries the same countdown |
 | **A persistent pause switch** | The existing global kill switch, reused rather than duplicated |
 | **State writes that survive a sharing violation** | Atomic replace from a uniquely named temporary; a failed write raises rather than corrupting |
-| **A self-contained Windows ZIP with a double-click installer**, no runtime prerequisite | The release carries every program it runs (its own Python up to v0.6.26; compiled Rust and C# programs from v0.6.27); no administrator rights, no network at install time |
+| **A self-contained Windows ZIP with a double-click installer**, no runtime prerequisite | The release carries every program it runs (its own Python up to v0.6.26; compiled Rust programs from v0.6.27, with the windows in C# up to v0.6.29-beta.3); no administrator rights needed. Codex may refresh an earlier Git marketplace registration if switching it to the local copy fails. |
 | **Watching several Codex homes** | Built in v0.6.16 (first published as v0.6.15-beta), in the standard edition: up to three more homes beside the first one it finds, after a measurement of whether the desktop app runs on a second Codex home at all passed on 2026-09-28 |
 
 ### Adapted — the same need, answered differently

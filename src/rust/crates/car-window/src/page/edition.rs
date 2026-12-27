@@ -348,7 +348,8 @@ impl Book {
                         | "thread-enabled"
                         | "interruption-recovery"
                         | "startup"
-                ) || (k == "overview" && key == "check"),
+                ) || (k == "settings" && matches!(key, "save" | "startup.read"))
+                    || (k == "overview" && key == "check"),
                 message: (c.command == "conversation-message").then(|| c.argument.clone()),
             },
         );
@@ -428,3 +429,6 @@ impl Book {
         self.deliver(p.page, Message::Reply(p.tag, a), d)
     }
 }
+
+#[cfg(test)]
+mod closing;

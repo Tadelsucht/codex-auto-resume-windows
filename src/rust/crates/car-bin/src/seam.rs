@@ -175,6 +175,8 @@ pub trait Outside: Send + Sync {
         let _ = (app, once, poll);
         1
     }
+    fn announce_request(&self, app: &App, thread_id: &str);
+    fn activation_failed(&self, app: &App, uri: &str);
     /// `notifier.deliver(notifier.with_open_codex(notifier.build_cancelled(thread, notice_kinds.chosen(app.settings)),
     /// open_codex), inbox=None, setting=False)`: Windows' toast, never a card (this process has no icon).
     fn announce_cancelled(&self, app: &App, thread_id: &str, open_codex: bool) {
@@ -517,7 +519,7 @@ impl Outside for SystemOutside {
                     .map(|_| ())
                     .map_err(|failed| car_surface::seam::Raised::new(failed.class()))
             };
-        let buttons = car_watcher::surface::CardButtons(&app.control);
+        let buttons = crate::uris::StopButton(app);
         let with = car_surface::notifier::Activation {
             control: Some(&buttons),
             open_dashboard: None,
@@ -534,29 +536,45 @@ impl Outside for SystemOutside {
         }
         word
     }
-    fn announce_cancelled(&self, app: &App, thread_id: &str, open_codex: bool) {
-        let host = std::sync::Arc::clone(&app.machine.host);
-        let environ = |name: &str| host.environ(name);
-        let windows = || host.windows_languages();
-        let locale = car_words::l10n::current(&environ, &windows);
-        let clock = car_platform::localclock::Crt;
-        let speech = car_surface::speech::Speech::new(locale, &clock);
-        let stay = Value::Array(
-            car_policy::settings::notice_kinds::chosen(&Value::Object(app.settings.clone()))
-                .into_iter()
-                .map(Value::from)
-                .collect(),
-        );
-        let Ok(notice) =
-            car_surface::notifier::build_cancelled(&speech, &Value::from(thread_id), &stay)
-        else {
-            return;
-        };
-        let Ok(notice) = car_surface::notifier::with_open_codex(&notice, open_codex) else {
-            return;
-        };
-        let _ = car_watcher::notices::deliver(&notice, None, &Value::Bool(false));
+    fn activation_failed(&self, app: &App, uri: &str) {
+        let host = app.host();
+        let locale =
+            car_words::l10n::current(&|name| host.environ(name), &|| host.windows_languages());
+        let speech = car_surface::speech::Speech::new(locale, &car_platform::localclock::Crt);
+        if let Some(content) = crate::uris::failure(&speech, uri) {
+            let shell = car_surface::seam::SystemPowerShell::system();
+            let _ = car_surface::notify::show_content(&shell, &content, false);
+        }
     }
+    fn announce_cancelled(&self, app: &App, thread_id: &str, open_codex: bool) {
+        cancel_notice(app, thread_id, open_codex, false);
+    }
+    fn announce_request(&self, app: &App, thread_id: &str) {
+        cancel_notice(app, thread_id, false, true);
+    }
+}
+fn cancel_notice(app: &App, thread_id: &str, open_codex: bool, requested: bool) {
+    let host = std::sync::Arc::clone(&app.machine.host);
+    let environ = |name: &str| host.environ(name);
+    let windows = || host.windows_languages();
+    let locale = car_words::l10n::current(&environ, &windows);
+    let clock = car_platform::localclock::Crt;
+    let speech = car_surface::speech::Speech::new(locale, &clock);
+    let stay = Value::Array(
+        car_policy::settings::notice_kinds::chosen(&Value::Object(app.settings.clone()))
+            .into_iter()
+            .map(Value::from)
+            .collect(),
+    );
+    let Ok(notice) =
+        car_surface::notifier::cancel_receipt(&speech, &Value::from(thread_id), &stay, requested)
+    else {
+        return;
+    };
+    let Ok(notice) = car_surface::notifier::with_open_codex(&notice, open_codex) else {
+        return;
+    };
+    let _ = car_watcher::notices::deliver(&notice, None, &Value::Bool(false));
 }
 
 #[cfg(test)]

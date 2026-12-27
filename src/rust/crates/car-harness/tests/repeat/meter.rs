@@ -194,8 +194,9 @@ fn once(
     let mut held = Vec::new();
     if !kept.is_empty() {
         let calls = n.max(4);
-        let (grown, seldom);
-        (by, grown, seldom) = name_keepers(calls, bounded, act);
+        let found = name_keepers(calls, bounded, act);
+        let (grown, seldom) = (found.grown, found.seldom);
+        by = found.named;
         // What a limit holds is told and not judged: its blocks are taken off, and what is left over must be nothing.
         let mut explained = (0usize, 0usize);
         by.retain(|(count, bytes, frames)| {
@@ -218,10 +219,11 @@ fn once(
             ));
         }
         // Nothing is named, so what is left over is the difference between one call and the next: a call of a mixture is
-        // many actions, and keeps a block or two more or less under its limits.
-        if !held.is_empty()
-            && by.is_empty()
-            && blocks < (calls as f64 / 2.0).max(explained.0 as f64 / 50.0)
+        // many actions, and keeps a block or two more or less under its limits. Where nothing outside them is of an
+        // earlier call, however many more blocks the last one left, the next replaces them.
+        if by.is_empty()
+            && (!found.kept_early
+                || !held.is_empty() && blocks < (calls as f64 / 2.0).max(explained.0 as f64 / 50.0))
         {
             kept.retain(|line| !line.starts_with("blocks"));
             // The blocks are the explained ones, so the bytes are theirs too: a text written piece by piece takes up to

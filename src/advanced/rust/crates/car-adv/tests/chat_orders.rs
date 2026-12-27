@@ -18,6 +18,7 @@ fn scratch(name: &str, check: impl FnOnce(&Case)) {
     std::fs::create_dir(&dir).unwrap();
     let mut setup = Map::new();
     setup.insert("home".into(), Value::from(dir.to_str().unwrap()));
+    setup.insert("capability".into(), Value::from("fleet_view"));
     let case = Case::new(&setup);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(&case)));
     case.close();
@@ -196,6 +197,88 @@ fn a_pc_knows_its_own_file_after_an_update_and_a_late_pass() {
     });
 }
 
+/// A pass that wrote and was given up, or whose watcher ended before the next tick, and then one that failed before it
+/// wrote anything: the file is still this PC's.
+#[test]
+fn a_pc_knows_its_own_file_after_a_late_pass_and_a_failed_one() {
+    use car_adv::engine::fleet::{FleetView, Worker};
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    use std::sync::{Arc, OnceLock};
+    for cut_off in [false, true] {
+        scratch("late-then-failed", |case| {
+            let share = std::path::Path::new(&case.paths.home).join("share");
+            std::fs::create_dir(&share).unwrap();
+            let target = share.join("Desk.json");
+            let folder = Value::from(share.to_str().unwrap());
+            let fails = Arc::new(AtomicBool::new(false));
+            let made = || {
+                let whole: Arc<OnceLock<FleetView>> = Arc::default();
+                let (held, late) = (whole.clone(), AtomicBool::new(target.exists()));
+                let (fails, wrote) = (fails.clone(), target.clone());
+                let view = FleetView::new(
+                    case.paths.clone(),
+                    Box::new(move |now| {
+                        if fails.load(SeqCst) {
+                            return Err(car_adv::capabilities::Raised::new("OSError"));
+                        }
+                        let mut status = Map::new();
+                        for (name, value) in [
+                            ("written_at", Value::Float(now)),
+                            ("version", "0.6.29".into()),
+                            ("watcher", "running".into()),
+                            ("recovery", "on".into()),
+                            ("engine", "verified".into()),
+                            ("pending", 0.into()),
+                            ("states", Value::Object(Map::new())),
+                            ("next_check_at", Value::Null),
+                            ("usage", Value::Null),
+                        ] {
+                            status.insert(name.into(), value);
+                        }
+                        Ok(Value::Object(status))
+                    }),
+                    Box::new(|run| {
+                        run();
+                        Ok(Worker(Box::new(|| false)))
+                    }),
+                    // The first access after the first write takes too long, and the tick gives the pass up.
+                    Box::new(move || {
+                        if wrote.exists() && !late.swap(true, SeqCst) {
+                            held.get().unwrap().give_up_late_now().unwrap();
+                        }
+                        if late.load(SeqCst) { 100. } else { 0. }
+                    }),
+                    Box::new(|_| Vec::new()),
+                );
+                view.bind_to(case.bound());
+                assert!(whole.set(view.clone()).is_ok());
+                view
+            };
+            let pass = |view: &FleetView, at: f64| {
+                *common::lock(&case.clock) = at;
+                view.ticked().unwrap();
+                view.begin(at, "Desk".into(), folder.clone()).unwrap();
+                // What the pass came to is taken up by the next tick; a watcher that ended has none.
+                if !(cut_off && at == 1_800_000_000.) {
+                    view.ticked().unwrap();
+                }
+            };
+            let mut view = made();
+            pass(&view, 1_800_000_000.);
+            assert!(target.exists());
+            if cut_off {
+                view = made();
+            }
+            fails.store(true, SeqCst);
+            pass(&view, 1_800_000_300.);
+            fails.store(false, SeqCst);
+            pass(&view, 1_800_000_600.);
+            let text = std::fs::read_to_string(&target).unwrap();
+            assert!(text.contains("1800000600"), "cut off {cut_off}: {text}");
+        });
+    }
+}
+
 #[test]
 fn a_partial_delete_is_not_success() {
     scratch("accounts", |case| {
@@ -306,5 +389,132 @@ fn a_restarted_chat_knows_which_queued_item_to_withdraw() {
         };
         assert_eq!(record["withdraw"], Value::Bool(true));
         assert_eq!(record["queue_id"], Value::from(CLIENT));
+    });
+}
+
+/// A message of `THREAD` claimed, and stamped as core stamps it right before it asks Codex.
+fn being_sent(case: &Case) -> Value {
+    let key = Value::from("a".repeat(64));
+    let state = &case.held.state;
+    state
+        .add_chat(&THREAD.into(), &"draft".into(), &key, &Value::Null)
+        .unwrap();
+    state
+        .writing(|db| {
+            db.execute_batch(
+                "UPDATE records SET state='in_flight',claims=1,claimed_at=1800000000;
+                 UPDATE chat_messages SET sent_at=1800000000;",
+            )
+            .unwrap();
+            Ok(())
+        })
+        .unwrap();
+    key
+}
+
+fn chat_row(case: &Case) -> car_adv_store::state::sql::Row {
+    let all = case
+        .held
+        .state
+        .chats(&Value::Null, &Value::Null, &50.into());
+    all.unwrap().remove(0)
+}
+
+/// From the stamp on Codex may have the message: nothing ends it but what core sees of it.
+#[test]
+fn a_chat_message_being_sent_is_not_cancelled_under_its_send() {
+    for how in ["cancel", "off", "all off"] {
+        scratch("stamped", |case| {
+            let state = &case.held.state;
+            let chat = Value::from("codex_chat");
+            let dashboard = Move {
+                actor: Value::from("dashboard"),
+                ..Default::default()
+            };
+            state
+                .move_capability(&chat, &Value::from("armed"), &dashboard)
+                .unwrap();
+            let key = being_sent(case);
+            match how {
+                "cancel" => {
+                    let said = state.cancel_chat(
+                        &"cancelled".into(),
+                        &Value::Null,
+                        &THREAD.into(),
+                        &Value::Null,
+                    );
+                    assert_eq!(said.unwrap(), 0);
+                }
+                "off" => {
+                    state
+                        .move_capability(&chat, &Value::from("off"), &dashboard)
+                        .unwrap();
+                }
+                _ => {
+                    let word = car_adv_machine::vocabulary::OffReason::ALL[0].as_str();
+                    state
+                        .all_off(&dashboard.actor, &Value::from(word), &Value::Null)
+                        .unwrap();
+                }
+            }
+            let row = chat_row(case);
+            assert_eq!(row["state"], Value::from("in_flight"), "{how}");
+            assert_eq!(row["words"], Value::Null, "its words are Codex's now");
+            assert_eq!(state.chats_in_flight().unwrap().len(), 1, "{how}: watched");
+            if how == "cancel" {
+                state
+                    .chat_queue_moved(
+                        &key,
+                        &"sent".into(),
+                        &Value::Null,
+                        &Value::Null,
+                        &CLIENT.into(),
+                    )
+                    .unwrap();
+                let watched = state.chats_in_flight().unwrap().remove(0);
+                assert_eq!(watched["queue_id"], Value::from(CLIENT));
+            } else {
+                // It never reached Codex: what was turned off meanwhile does not wait to be sent another day.
+                state
+                    .chat_moved(&key, &"not_started".into(), &Value::Null, &Value::Null)
+                    .unwrap();
+                let row = chat_row(case);
+                assert_eq!(row["state"], Value::from("cancelled"), "{how}");
+                assert_eq!(row["reason"], Value::from("turned_off"), "{how}");
+            }
+        });
+    }
+}
+
+/// A watcher that ended between the stamp and Codex's answer: the message is watched, comes to an end, and the
+/// conversation takes the next one.
+#[test]
+fn a_chat_message_left_at_its_stamp_is_watched_and_ends() {
+    scratch("left", |case| {
+        let state = &case.held.state;
+        let key = being_sent(case);
+        state.close();
+        let add = |key: &str| {
+            state.add_chat(
+                &THREAD.into(),
+                &"next".into(),
+                &key.repeat(64).into(),
+                &Value::Null,
+            )
+        };
+        assert!(add("b").is_err(), "one at a time");
+        let row = state.chats_in_flight().unwrap().remove(0);
+        let record = car_adv::engine::chat::watched(&row.into(), 1800000200., &[]);
+        let Some(Value::Object(record)) = record.unwrap() else {
+            panic!()
+        };
+        assert_eq!(record["state"], Value::from("in_flight"));
+        assert_eq!(record["words"], Value::Null);
+        assert_eq!(record["withdraw"], Value::Bool(true));
+        state
+            .chat_moved(&key, &"unproven".into(), &Value::Null, &Value::Null)
+            .unwrap();
+        assert!(state.chats_in_flight().unwrap().is_empty());
+        add("b").unwrap();
     });
 }

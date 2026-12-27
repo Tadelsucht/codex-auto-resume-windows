@@ -23,6 +23,54 @@ fn unique() -> String {
 }
 
 #[test]
+fn unpacking_is_the_plans_first_and_only_announcement() {
+    let data = zip();
+    let name = unique();
+    let temp = std::env::temp_dir();
+    let archive = "CodexAutoResume-v0.6.29-win-x64.zip";
+    let mut events = vec![];
+    let mut hear = |d| events.push(d);
+    let mut out = Output {
+        send: &|_, _| panic!(),
+        hear: Some(&mut hear),
+        log: None,
+    };
+    let c = Carried {
+        name: archive,
+        bytes: verified(&data),
+    };
+    assert_eq!(
+        c.extract(&temp, &name, &Route::Window, &mut out, |_, _| 0),
+        0
+    );
+    let scenes = include_str!("../../../../../../scripts/build/motion/install-scenes.json")
+        .parse::<car_ui::render_job::Json>()
+        .unwrap();
+    let lines = scenes["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["line"].as_str())
+        .filter(|s| s.contains("unpacking "))
+        .collect::<Vec<_>>();
+    assert_eq!(lines, [scenes["events"][0]["line"].as_str().unwrap()]);
+    let prefix = lines[0]
+        .split_once(" into ")
+        .unwrap()
+        .0
+        .replace("${archive}", archive);
+    let expected = format!("{prefix} into {}", temp.join(name).display());
+    assert!(matches!(events.first(),Some(Delivery::Line(line)) if *line==expected));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e,Delivery::Line(line) if line.contains("unpacking ")))
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn digest_precedes_the_zip_and_the_checked_bytes_are_unpacked() {
     let mut data = zip();
     let verified = Verified::check(&data, data.len(), fixture::SHA).unwrap();
@@ -214,6 +262,14 @@ fn only_an_interactive_stop_can_wait_or_show_a_message() {
 }
 
 #[test]
+fn marked_silent_is_still_silent_and_never_a_hook() {
+    let mut args = vec!["--outside".to_owned(), "-Silent".into(), "--outside".into()];
+    assert!(take_marker(&mut args));
+    assert_eq!(args, ["-Silent"]);
+    assert_eq!(route(&args), Some(Route::Silent));
+    assert!(!take_marker(&mut args));
+}
+#[test]
 fn switches_hooks_and_exit_codes_are_disjoint() {
     let parse = |args: &[&str]| route(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
     assert_eq!(parse(&[]), Some(Route::Window));
@@ -391,4 +447,95 @@ fn each_window_run_leaves_only_its_own_log_with_both_streams_and_the_exit_code()
             ]
         );
     }
+}
+
+#[test]
+fn silent_stops_cannot_ask_for_input_or_show_a_dialog() {
+    for args in [
+        vec!["-sIlEnT"],
+        vec!["-Uninstall", "-Purge", "-Silent"],
+        vec!["-Silent", "-SkipStartup"],
+        vec!["-Silent", "-Other"],
+    ] {
+        let choice = route(&args.into_iter().map(String::from).collect::<Vec<_>>());
+        assert_eq!(choice, Some(Route::Silent));
+        assert_eq!(
+            on_stop(choice.as_ref(), || panic!("prompted")),
+            Stop::Return
+        );
+    }
+    let source = include_str!("../carrier.rs");
+    assert_eq!(source.matches("io::stdin()").count(), 1);
+    assert_eq!(source.matches("setup::tell(").count(), 1);
+    assert!(source.contains("match on_stop(route.as_ref(), setup::console_processes)"));
+    assert!(source.contains("Err((code, text)) => return stop(code, &text)"));
+}
+
+#[test]
+fn the_linked_manifest_and_setup_paths_require_only_user_rights() {
+    let resource = include_bytes!(concat!(env!("OUT_DIR"), "/window.res"));
+    let manifest = include_str!("../../setup.manifest")
+        .replace("\r\n", "\n")
+        .replace('\n', "\r\n");
+    assert_eq!(manifest.matches("requestedExecutionLevel").count(), 1);
+    assert!(manifest.contains(r#"<requestedExecutionLevel level="asInvoker" uiAccess="false" />"#));
+    assert_eq!(
+        resource
+            .windows(manifest.len())
+            .filter(|&w| w == manifest.as_bytes())
+            .count(),
+        1
+    );
+
+    for source in [
+        include_str!("../carrier.rs"),
+        include_str!("../install.rs"),
+        include_str!("../window.rs"),
+        include_str!("../flow.rs"),
+        include_str!("../remove.rs"),
+        include_str!("../live.rs"),
+        include_str!("../handover.rs"),
+        include_str!("../dashboard.rs"),
+        include_str!("../install/shortcut.rs"),
+        include_str!("../live/delivery.rs"),
+        include_str!("../live/answers.rs"),
+        include_str!("../live/visibility.rs"),
+        &include_str!("../start.rs").replace(r#""RunAsInvoker""#, ""),
+        include_str!("../look.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap(),
+        include_str!("../bin/car-setup-carrier.rs"),
+        include_str!("../folder.rs"),
+        include_str!("../runner.rs"),
+        include_str!("../archive.rs"),
+        include_str!("../native.rs"),
+    ] {
+        let lower = source.to_ascii_lowercase();
+        for api in [
+            "hklm",
+            "localmachine",
+            "hkey_local_machine",
+            "runas",
+            "requireadministrator",
+            "reqwest",
+            "winhttp",
+            "wininet",
+            "tcpstream",
+            "udpsocket",
+            "std::net",
+            "regsetvalue",
+            "regcreatekey",
+            "shellexecute",
+            "command::new",
+        ] {
+            assert!(!lower.contains(api), "{api}");
+        }
+    }
+    let source = include_str!("../install.rs")
+        .split("#[cfg(test)]")
+        .next()
+        .unwrap();
+    assert_eq!(source.matches("SystemStarter.launch(").count(), 1);
+    assert!(source.contains("Spawn::install_cmd(folder, args)"));
 }

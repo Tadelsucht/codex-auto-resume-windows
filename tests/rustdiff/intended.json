@@ -1,5 +1,53 @@
 [
  {
+  "id": "D2-sign-in-length",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_store_values",
+  "test": "SignInDiff.test_the_sign_ins_a_heartbeat_keeps",
+  "cases": {
+   "sign-ins": {
+    "reference": {"$sha256": "127bb7ae3935e8c5332614dbdd0e4e1ab22ec7aae871ab9ca1141e10f3249c08"},
+    "rust": {"$sha256": "8a02355b8bb30c63a77eb8b78b256fe2b818b2026244271df146d85b72ed4da4"}
+   }
+  },
+  "summary": "D2 excludes controls in stored identifiers. A sign-in with a final newline is discarded, as every other malformed sign-in is."
+ },
+ {
+  "id": "D4-journal-retention",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_store",
+  "test": "ScriptDiff.test_the_journal_is_pruned_alike",
+  "cases": {
+   "prune-retention": {
+    "reference": {"$sha256": "8fe346817c1530cb73420ba48959ae62535b0f80d6512e532b2180a40b48ab7c"},
+    "rust": {"$sha256": "fc0942ef233075b152d3e45f9645b8fb3394988fc0d48c67872c5caab9b5ac00"}
+   }
+  },
+  "summary": "D4 bounds the journal on every write. After 5,499 changes the reference keeps 5,123 rows and Rust keeps exactly the newest 5,000 of those same rows."
+ },
+ {
+  "id": "A27-no-nul-in-custom-words",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_classify_continuation",
+  "test": "CheckDiff.test_checks_of_a_persons_words",
+  "cases": {
+   "continuation-checks: [\"continuation.validate_custom\", \"a\\u0000b\"]": {
+    "reference": {"ok": ["ok", "a\u0000b"]},
+    "rust": {"ok": ["refused", "not_text", null, "A custom message has to be text."]}
+   }
+  },
+  "summary": "A Custom message containing NUL is refused before saving or claiming because it cannot reach Codex as one Windows argument."
+ },
+ {
   "id": "O3-m1-completions",
   "source": {
    "file": "AUDIT-v0628.md",
@@ -51348,11 +51396,11 @@
      "$sha256": "1031288b4af4f9f18d11c86308ab00c2c9990e45ab518a24100c374498c28055"
     },
     "rust": {
-     "$sha256": "9cd885342b4b16b7e47e5204f81b1f05aadfa321af4a2e0cc9ec5806fb2ea3f0"
+     "$sha256": "0e8fdb59296b64dce056e16d73b8ad7b93354730f2aa558f00b740401363cc8a"
     }
    }
   },
-  "summary": "A settings file nested past the JSON depth is unreadable (the defaults stand), not an exception."
+  "summary": "A settings file nested past the JSON depth is unreadable. Restoring defaults leaves config/homes-lost.txt to protect pending work in unlisted homes (H14.2)."
  },
  {
   "id": "F6-protocol-reader-ended",
@@ -904277,7 +904325,7 @@
        "version": "0.6.26",
        "watcher": {
         "awake_since": null,
-        "code_version": "0.6.29-beta.3",
+        "code_version": "<this tree's version>",
         "ended": null,
         "ended_at": null,
         "engine_state": "unknown",
@@ -904431,7 +904479,7 @@
        "version": "0.6.26",
        "watcher": {
         "awake_since": null,
-        "code_version": "0.6.29-beta.3",
+        "code_version": "<this tree's version>",
         "ended": null,
         "ended_at": null,
         "engine_state": "unknown",
@@ -904631,7 +904679,7 @@
        "version": "0.6.26",
        "watcher": {
         "awake_since": null,
-        "code_version": "0.6.29-beta.3",
+        "code_version": "<this tree's version>",
         "ended": null,
         "ended_at": null,
         "engine_state": "unknown",
@@ -904785,7 +904833,7 @@
        "version": "0.6.26",
        "watcher": {
         "awake_since": null,
-        "code_version": "0.6.29-beta.3",
+        "code_version": "<this tree's version>",
         "ended": null,
         "ended_at": null,
         "engine_state": "unknown",
@@ -905043,41 +905091,24 @@
   "family": "diffs_advsurface",
   "test": "AdvSurfaceDiff.test_every_answer_is_the_tags",
   "cases": {
-   "line 204": {
+   "6.arm legacy": {
     "reference": "6.arm legacy {\"done\": false, \"refusal\": \"not_on\", \"generation\": 0}",
     "rust": "6.arm legacy {\"done\": false, \"refusal\": \"invalid_request\", \"generation\": 0}"
    },
-   "line 207": {
-    "reference": "6.view codex {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 1}",
-    "rust": "6.view codex {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 1}"
-   },
-   "line 212": {
-    "reference": "6.view sleep {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 1}",
-    "rust": "6.view sleep {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 1}"
-   },
-   "line 213": {
-    "reference": "6.arm hibernate {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"hibernate\", \"grace_seconds\": 1800, \"failed\": true, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 1}",
-    "rust": "6.arm hibernate {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"hibernate\", \"grace_seconds\": 1800, \"failed\": true, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 1}"
-   },
-   "line 214": {
-    "reference": "6.view hibernate {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"hibernate\", \"grace_seconds\": 1800, \"failed\": true, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 1}",
-    "rust": "6.view hibernate {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"hibernate\", \"grace_seconds\": 1800, \"failed\": true, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 1}"
-   },
-   "line 218": {
-    "reference": "6.view off {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 2}",
-    "rust": "6.view off {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 2}"
-   },
-   "line 220": {
-    "reference": "6.arm shut_down {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"shut_down\", \"grace_seconds\": 900, \"failed\": false, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 3}",
-    "rust": "6.arm shut_down {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"shut_down\", \"grace_seconds\": 900, \"failed\": false, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 3}"
-   },
-   "line 221": {
-    "reference": "6.view shut_down {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"shut_down\", \"grace_seconds\": 900, \"failed\": false, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 3}",
-    "rust": "6.view shut_down {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"shut_down\", \"grace_seconds\": 900, \"failed\": false, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 3}"
-   },
-   "line 226": {
-    "reference": "6.view shut_down off {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 4}",
-    "rust": "6.view shut_down off {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 4}"
+   "6.running": {
+    "reference": [
+     {
+      "thread_id": "0a1b2c3d-0001-7000-8000-000000000001",
+      "name": "example-project é"
+     }
+    ],
+    "rust": [
+     {
+      "thread_id": "0a1b2c3d-0001-7000-8000-000000000001",
+      "turn_id": "0a1b2c3d-0001-7000-8000-0000000000a1",
+      "name": "example-project é"
+     }
+    ]
    }
   },
   "summary": "The tasks that may wait for a power action are named by the turn that runs, and a choice of conversations alone is refused before anything else is asked: the turn a person confirmed is the one the action waits for."
@@ -905225,5 +905256,445 @@
    }
   },
   "summary": "A line of the advanced journal older than the journal keeps goes with the next line written; v0.6.26 looked for such lines at one write in many."
+ },
+ {
+  "id": "J3-22-final-power-page",
+  "source": {"file": "AUDIT-v0628.md", "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_surface_notifier",
+  "test": "BuildDiff.test_build",
+  "cases": {
+   "power_now click and launch": {
+    "reference": "codex-auto-resume:open?page=overview",
+    "rust": "codex-auto-resume:open?page=settings"
+   }
+  },
+  "summary": "The final power notification opens Settings from the card or the Windows notification body, as documented in GUIDE.md."
+ },
+ {
+  "id": "J3-22-final-power-page-watcher",
+  "source": {"file": "AUDIT-v0628.md", "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_covstd",
+  "test": "WatcherNoticeDiff.test_watcher_notices",
+  "cases": {
+   "power_now address": {
+    "reference": ["codex-auto-resume:open?page=overview"],
+    "rust": ["codex-auto-resume:open?page=settings"]
+   }
+  },
+  "summary": "The watcher's final power notification opens Settings, where power actions are, and is otherwise v0.6.26's to the letter."
+ },
+ {
+  "id": "J4-10-a-new-tier-holds-what-is-on-its-way",
+  "source": {"file": "AUDIT-v0628.md", "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_bridge_acting",
+  "test": "ActionsDiff.test_threads_of_every_kind",
+  "cases": {
+   "threads / line 15": {
+    "reference": {"id": 15, "reply": {"ok": true, "result": {"held": 0, "thread_id": "55555555-5555-7555-8555-555555555555", "tier": "ask_first"}}},
+    "rust": {"id": 15, "reply": {"ok": true, "result": {"held": 1, "thread_id": "55555555-5555-7555-8555-555555555555", "tier": "ask_first"}}}
+   },
+   "threads / line 40": {
+    "reference": {"$sha256": "04ad31b6d04ac490a577c71ea12ec330a290cfbf23caf34ed3b4b6a8698b61f7"},
+    "rust": {"$sha256": "18bf1b19593fe988d703efc1e47872a95cd488535c0538631ba0881b8d3eb2de"}
+   },
+   "threads / state": {
+    "reference": {"config/state.sqlite events": [], "config/state.sqlite interruptions": [["9999999999999999999999999999999999999999999999999999999999999999", "55555555-5555-7555-8555-555555555555", "0a1b2c3d-0301-7000-8000-000000000009", 1799992799.0, 1799992560.0, 2, 1799992800.0, null, "server_5xx", 0, "retry_budget_exhausted", 0, 1799992860.0, null, null, "[codex-auto-resume:9999999999999999]", null, null, 0, 0, "server_5xx", 4, 0, null, null, null, 0, 0, 0, null, null, 0, 0, null, null, null, null, null, "9999999999999999999999999999999999999999999999999999999999999999", 1799992800.0, 0, 0, 0, 0.0, null, null, null, null, null, null, null, null, null, null, ""]], "config/state.sqlite sqlite_sequence": [["events", 48]]},
+    "rust": {"config/state.sqlite events": [[1800000000.0, "9999999999999999999999999999999999999999999999999999999999999999", "9999999999999999999999999999999999999999999999999999999999999999", "held", "retry_budget_exhausted", "retry_budget_exhausted", null, "gui", null, 0, null]], "config/state.sqlite interruptions": [["9999999999999999999999999999999999999999999999999999999999999999", "55555555-5555-7555-8555-555555555555", "0a1b2c3d-0301-7000-8000-000000000009", 1799992799.0, 1799992560.0, 2, 1799992800.0, null, "server_5xx", 0, "retry_budget_exhausted", 0, 1799992860.0, null, null, "[codex-auto-resume:9999999999999999]", null, null, 0, 0, "server_5xx", 4, 0, null, null, null, 0, 0, 0, null, null, 0, 0, null, null, null, null, null, "9999999999999999999999999999999999999999999999999999999999999999", 1799992800.0, 0, 0, 0, 0.0, null, null, null, null, null, "ask", null, null, null, null, ""]], "config/state.sqlite sqlite_sequence": [["events", 49]]}
+   }
+  },
+  "summary": "A conversation newly set to ask first also holds its recovery that is being sent, queued or taken back, or has used up its attempts: should it come back to waiting, it asks. v0.6.26 held only what was waiting, and such a recovery went on without asking."
+ },
+ {
+  "id": "sweep-only-installer-backups",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_watcher_pieces",
+  "test": "SweepDiff.test_sweep",
+  "cases": {
+   "sweep 1": {
+    "reference": {"ok": [2, 1, ["set-aside copies an update left: 2 removed, 1 still in use"]]},
+    "rust": {"ok": [1, 1, ["set-aside copies an update left: 1 removed, 1 still in use"]]}
+   },
+   "sweep 1: what is left": {
+    "reference": [".owned-by-codex-auto-resume", "app.old-20261126010203", "app.old-20261126010203\\inner", "app.old-20261126010203\\inner\\deeper", "app.old-20261126010203\\inner\\deeper\\file.txt", "app.old-20261126010203\\top.bin"],
+    "rust": [".owned-by-codex-auto-resume", "Dashboard.exe.old-20261126010203", "app.old-20261126010203", "app.old-20261126010203\\inner", "app.old-20261126010203\\inner\\deeper", "app.old-20261126010203\\inner\\deeper\\file.txt", "app.old-20261126010203\\top.bin"]
+   },
+   "sweep 11": {
+    "reference": {"ok": [2, 0, ["set-aside copies an update left: 2 removed, 0 still in use"]]},
+    "rust": {"ok": [0, 0, []]}
+   },
+   "sweep 11: what is left": {
+    "reference": [".owned-by-codex-auto-resume"],
+    "rust": [".owned-by-codex-auto-resume", "a.old-20261126010203", "b.old-20261126010203.sweep"]
+   }
+  },
+  "summary": "Startup deletes only backups of installer payloads and leaves unrelated timestamped files alone."
+ },
+ {
+  "id": "asked1227-uninstall-keeps",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, asked: the command line's uninstall keeps settings, history and logs unless --purge is given; v0.6.26 deleted what neither --keep-state nor --keep-logs named (STANDARDS D10)."
+  },
+  "family": "diffs_cli",
+  "test": "CommandsDiff.test_install_and_uninstall",
+  "cases": {
+   "an uninstall with no word about the data": {
+    "reference": {
+     "file home/config/.owned-by-codex-auto-resume": "<none>",
+     "file home/config/edition-left.txt": "<none>",
+     "file home/config/settings.json": "<none>",
+     "file home/logs/.owned-by-codex-auto-resume": "<none>",
+     "state": {},
+     "stdout": "removed: notification sender identity, start menu entry, desktop shortcut, <workspace>\\home\\config\\state.sqlite, <workspace>\\home\\config\\settings.json, <workspace>\\home\\config\\.owned-by-codex-auto-resume, <workspace>\\home\\logs\\.owned-by-codex-auto-resume\r\nChatGPT/Codex files and repositories were not touched\r\n"
+    },
+    "rust": {
+     "$sha256": "27f14baafd0ec6433c0a6438e2d24879befb1864b310fdcf462b38eabf5f324d"
+    }
+   }
+  },
+  "summary": "`uninstall` with nothing said about the data leaves settings, history and logs where they are and says so; v0.6.26 deleted them."
+ },
+ {
+  "id": "asked1227-uninstall-help",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, asked: the command line's uninstall keeps settings, history and logs unless --purge is given; v0.6.26 deleted what neither --keep-state nor --keep-logs named (STANDARDS D10)."
+  },
+  "family": "diffs_cli",
+  "test": "ParserDiff.test_lines_and_errors",
+  "cases": {
+   "the command line's help, -h": {
+    "reference": {
+     "$sha256": "4c6c5dd5b3465fb3e89ec43fcd7e467696a61ed3a1ca2a5058a0218b48179e5f"
+    },
+    "rust": {
+     "$sha256": "7906b0dddfcb4aa338bf40f72d0e70699c94225e11e5ad08136a7d3ae51279c1"
+    }
+   },
+   "the command line's help, --help": {
+    "reference": {
+     "$sha256": "4c6c5dd5b3465fb3e89ec43fcd7e467696a61ed3a1ca2a5058a0218b48179e5f"
+    },
+    "rust": {
+     "$sha256": "7906b0dddfcb4aa338bf40f72d0e70699c94225e11e5ad08136a7d3ae51279c1"
+    }
+   }
+  },
+  "summary": "The help's line for `uninstall` says that settings, history and logs are kept and that --purge deletes them."
+ },
+ {
+  "id": "asked1227-count-in-a-row",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, asked: the no-progress count counts recoveries in a row, so a turn that made progress starts it over; v0.6.26 kept what the chain had counted before it (STANDARDS A21)."
+  },
+  "family": "diffs_classify_policy",
+  "test": "GatesDiff.test_a_count_in_a_row",
+  "cases": {
+   "count: [\"gates.inherited\", {\"after_user_work\": 0, \"budget_resets\": 0, \"cancel_requested\": 0, \"chain_continuations\": 1, \"chain_first_detected_at\": 10, \"chain_origin_id\": \"o\", \"detected_at\": 10, \"interruption_...#791976cfa0e0": {
+    "reference": {
+     "ok": {
+      "budget_resets": 0,
+      "chain_continuations": 1,
+      "chain_first_detected_at": 10,
+      "chain_origin_id": "o",
+      "no_progress_count": 2,
+      "parent_interruption_id": "p",
+      "recovery_attempts": 1,
+      "usage_unavailable_seconds": 0
+     }
+    },
+    "rust": {
+     "ok": {
+      "budget_resets": 0,
+      "chain_continuations": 1,
+      "chain_first_detected_at": 10,
+      "chain_origin_id": "o",
+      "no_progress_count": 0,
+      "parent_interruption_id": "p",
+      "recovery_attempts": 1,
+      "usage_unavailable_seconds": 0
+     }
+    }
+   },
+   "count: [\"gates.birth_stop\", {\"after_user_work\": 0, \"budget_resets\": 0, \"cancel_requested\": 0, \"chain_continuations\": 1, \"chain_first_detected_at\": 10, \"chain_origin_id\": \"o\", \"detected_at\": 10, \"interruption...#637bc5a708db": {
+    "reference": {
+     "ok": [
+      "no_progress_exhausted",
+      "no_progress_budget"
+     ]
+    },
+    "rust": {
+     "ok": null
+    }
+   }
+  },
+  "summary": "A recovery after a turn that made progress starts the no-progress count at 0, so it is not stopped by turns that came before the progress; v0.6.26 kept the count and stopped it."
+ },
+ {
+  "id": "H14-2-unreadable-settings-homes",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_bridge_commands",
+  "test": "DamagedDiff.test_settings_files",
+  "cases": {
+   "garbage: homes lost": {
+    "reference": null,
+    "rust": {
+     "$bytes": ""
+    }
+   },
+   "empty: homes lost": {
+    "reference": null,
+    "rust": {
+     "$bytes": ""
+    }
+   },
+   "huge: homes lost": {
+    "reference": null,
+    "rust": {
+     "$bytes": ""
+    }
+   },
+   "not UTF-8: homes lost": {
+    "reference": null,
+    "rust": {
+     "$bytes": ""
+    }
+   },
+   "a byte order mark: homes lost": {
+    "reference": null,
+    "rust": {
+     "$bytes": ""
+    }
+   }
+  },
+  "summary": "Restoring unreadable settings leaves an empty config/homes-lost.txt so the watcher does not cancel pending work for homes whose list was lost."
+ },
+ {
+  "id": "H14-2-unreadable-settings-junction",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_review_bridge",
+  "test": "ReplaceDiff.test_a_dangling_junction_at_the_first_set_aside_name",
+  "cases": {
+   "defaults beside a dangling junction: homes lost": {
+    "reference": null,
+    "rust": {
+     "$bytes": ""
+    }
+   }
+  },
+  "summary": "Restoring unreadable settings keeps the same empty config/homes-lost.txt marker even when the first name for the damaged copy is taken."
+ },
+ {
+  "id": "hunt-security-1-other-account",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "platform_live_diffs",
+  "test": "LiveQuestions.test_another_accounts_named_process",
+  "cases": {
+   "other account": {
+    "reference": {
+     "pid": 42,
+     "parent": 41,
+     "path": "C:\\Other\\example.exe",
+     "created": 222,
+     "family": "Other"
+    },
+    "rust": {
+     "pid": 42,
+     "parent": 41,
+     "path": null,
+     "created": null,
+     "family": null
+    }
+   }
+  },
+  "summary": "A process running under another account keeps its process and parent IDs but discloses no image, start time or package family, so the watcher cannot select that account's engine."
+ },
+ {
+  "id": "standards-queue-help",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_lines",
+  "test": "LinesDiff.test_rules",
+  "cases": {
+   "queue help case 0, op 0 (offers_many)": {
+    "reference": "90880034032a32650a08082c08002595347240704878008c0020817000241e1a34c402189099002188d800412dcd84588ad44210640324002e6cb3900005d0004124021c20507140c0289306e0000d4450104000a2d43284036012d81c1f040203300236504875200e3072848810d5804d8a0c9010b23b061c39610c280082060c161021a90007a53070038e24407c04c66bc990410a3844908494c2ca98a909ae572485708441944400023480c5a10a813d80e00ea0025c024520100004a39245402080e147124350194984238402001444028518f48448808250a06110a1418640903802497004b0609000401231216e0700630902428208c2",
+    "rust": "1000001002003004000000040000018400100020003000080000000000040802008000008000002188c0000000080018080000000400240000081210000500000000020400100000800800000000000000004000200000800000001008120000000002041040700008100000000041000400001000003002100100000000000404120000200000051000000c0000300000004180000800040000000008000100020000004080000000000000000000000000000000800010004020000000220004400000014200410009010000000000100400800010000080800000000000000200100000004004000000000000000060000000000000800000"
+   }
+  },
+  "summary": "An option needs a declaration or a synopsis. Each hexadecimal digit pins four successive answers from the seeded help corpus, most significant bit first."
+ },
+ {
+  "id": "standards-queue-malformed",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_transport",
+  "test": "TransportDiff.test_corrupt_help",
+  "cases": {
+   "malformed message option": {
+    "reference": ["PASS", {"ok": null}, "codex-cli 0.171.0", 2],
+    "rust": ["FAIL", {"error": "AdapterError", "code": "unsupported_codex_version"}, null, 6]
+   }
+  },
+  "summary": "A damaged option name cannot demonstrate compatibility. Each check probes again and no engine version is accepted."
+ },
+ {
+  "id": "standards-daemon-compatibility",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_transport",
+  "test": "TransportDiff.test_sends",
+  "cases": {
+   "sends case 47, op 1 (backend.queue_daemon_remote)": {
+    "reference": {"ok": false},
+    "rust": {"error": "AdapterError", "code": "engine_incompatible"}
+   },
+   "sends case 48, op 1 (backend.queue_daemon_remote)": {
+    "reference": {"ok": false},
+    "rust": {"error": "AdapterError", "code": "process_inventory_unavailable"}
+   },
+   "sends case 48, op 2 (backend.send)": {
+    "reference": {"ok": {"outcome": "not_started", "error_code": "queue_preflight_failed"}},
+    "rust": {"ok": {"outcome": "not_started", "error_code": "engine_incompatible"}}
+   }
+  },
+  "summary": "Before remote support is known, a daemon or unreadable inventory precludes local routing. A refused route waits without spending a launch attempt."
+ },
+ {
+  "id": "standards-retry-time",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_store",
+  "test": "ScriptDiff.test_the_same_writes_and_each_reads_the_others",
+  "cases": {
+   "Retry now before any gates": {
+    "reference": null,
+    "rust": "{\"retry_now_at\":1700000138.0}"
+   }
+  },
+  "summary": "The same transaction records the latest click beside the schedule. Schema 5 readers can read the additive gate metadata even after the journal is pruned."
+ },
+ {
+  "id": "standards-sign-in-length",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_store",
+  "test": "ScriptDiff.test_sign_in_length",
+  "cases": {
+   "sign-in length": {
+    "reference": {"open": null, "migrated_from": null, "results": [null, {
+     "pid": 1, "started_at": 1700000100.0, "last_tick_at": 1700000100.0, "last_tick_ok": true,
+     "engine_state": "verified", "code_version": "v", "usage": null, "awake_since": null,
+     "memory_peak": null, "end_mark": "running", "ended_at": null, "sign_in": "0123456789abcdef\n",
+     "booted_at": null, "homes": null
+    }]},
+    "rust": {"open": null, "migrated_from": null, "results": [null, {
+     "pid": 1, "started_at": 1700000100.0, "last_tick_at": 1700000100.0, "last_tick_ok": true,
+     "engine_state": "verified", "code_version": "v", "usage": null, "awake_since": null,
+     "memory_peak": null, "end_mark": "running", "ended_at": null, "sign_in": null,
+     "booted_at": null, "homes": null
+    }]}
+   }
+  },
+  "summary": "Only sixteen lowercase hexadecimal digits are a valid sign-in identifier. A trailing newline that the reference regex permitted is rejected."
+ },
+ {
+  "id": "standards-retry-wait",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine",
+  "test": "EngineTraceDiff.test_corpus",
+  "cases": {
+   "Retry now in a waiting turn": {
+    "reference": ["NoneType", null],
+    "rust": ["str", "{\"retry_now_at\":1788628071.0}"]
+   }
+  },
+  "summary": "The exact time of a successful Retry now remains on the waiting record even when a later usage check changes its deadline."
+ },
+ {
+  "id": "hunt-icon-8-stop-retry",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_cli",
+  "test": "CommandsDiff.test_activate_diagnostics_downgrade",
+  "cases": {
+   "refused power stop offers the same button again": {
+    "reference": {
+     "calls": [
+      [
+       "power_stop",
+       "codex-auto-resume:power-stop?n=0123456789abcdef"
+      ]
+     ]
+    },
+    "rust": {
+     "calls": [
+      [
+       "power_stop",
+       "codex-auto-resume:power-stop?n=0123456789abcdef"
+      ],
+      [
+       "activation_failed",
+       "codex-auto-resume:power-stop?n=0123456789abcdef"
+      ]
+     ]
+    }
+   }
+  },
+  "summary": "A refused stop from notification history now reports the failure and offers the same stop again. The exit status stays unchanged."
+ },
+ {
+  "id": "hunt-icon-21-stop-once",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_coreport2",
+  "test": "ActivateDiff.test_a_power_stop",
+  "cases": {
+   "pressed_again": {
+    "reference": {
+     "log": [
+      "power action stopped from a notification; this PC stays on this time",
+      "power action stopped from a notification; this PC stays on this time"
+     ],
+     "toasts": 1
+    },
+    "rust": {
+     "log": [
+      "power action stopped from a notification; this PC stays on this time"
+     ],
+     "toasts": 0
+    }
+   }
+  },
+  "summary": "Stopping the same batch twice succeeds both times. Only the first stop writes a confirmation to the log and shows a toast."
  }
 ]

@@ -70,6 +70,8 @@ SENTENCES = {
     ("src/rust/crates/car-installer/src/progress.rs", "[ok] Bundled Python"):
         "A: the same milestone in the Rust setup window, which the Dashboard shows for its own runs too; matched, "
         "never shown",
+    ("src/rust/crates/car-installer/src/contracts/work.rs", "[ok] Bundled Python"):
+        "A: the setup window's tests, which let it hear the same line; in no program",
 }
 RUST_ROOTS = ("src/rust/crates", "src/advanced/rust/crates")
 NOT_SHIPPED = ("car-harness",)

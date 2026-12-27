@@ -60,6 +60,10 @@ fn stacks() -> MutexGuard<'static, Option<Stacks>> {
     STACKS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Blocks this large are few, and each has its stack written down whatever sizes were met before: a table with a limit
+/// doubles once in many calls, and its new block is of a size no earlier call made.
+const LARGE: usize = 16 * 1024;
+
 /// Counts every live block of this process, and while NAMING keeps each new one's stack.
 pub struct Recording;
 
@@ -79,17 +83,13 @@ impl Recording {
                 return;
             }
             INSIDE.with(|inside| inside.set(true));
-            let (first, wanted) = if sample > 0 {
-                (false, true)
-            } else {
+            let wanted = sample > 0 || size >= LARGE || {
                 let wanted = WANTED.lock().unwrap_or_else(PoisonError::into_inner);
-                (wanted.is_empty(), wanted.contains(&class(size)))
+                wanted.contains(&class(size))
             };
-            if first || wanted {
-                let stack = wanted.then(Backtrace::force_capture);
-                if let Some(found) = stacks().as_mut() {
-                    found.insert(at as usize, (size, CALL.load(Ordering::Relaxed), stack));
-                }
+            let stack = wanted.then(Backtrace::force_capture);
+            if let Some(found) = stacks().as_mut() {
+                found.insert(at as usize, (size, CALL.load(Ordering::Relaxed), stack));
             }
             INSIDE.with(|inside| inside.set(false));
         }
@@ -196,7 +196,8 @@ fn ours(stack: &Backtrace) -> String {
 
 /// `calls` times `act` with the stacks written down: the places whose blocks are still held, the most blocks first. A
 /// place that holds only what its last call left (a value replaced each time) is no keeper: a keeper still holds
-/// something of every second call, an early one included. What a limit holds is told however seldom it was filled.
+/// something of every second call, an early one included. What a limit holds is told however seldom it was filled. A size
+/// that only these calls keep, not the first pass, is wanted too and they are made once more.
 pub fn name_keepers(calls: usize, bounded: &Bounded, act: &mut dyn FnMut()) -> Keepers {
     let mut record = || {
         *stacks() = Some(HashMap::new());
@@ -223,20 +224,38 @@ pub fn name_keepers(calls: usize, bounded: &Bounded, act: &mut dyn FnMut()) -> K
     *WANTED.lock().unwrap_or_else(PoisonError::into_inner) = sizes;
     INSIDE.with(|inside| inside.set(false));
     if none {
-        return (Vec::new(), (0, 0), Vec::new());
+        return Keepers::default();
     }
     // How much these very calls leave: the day's limit on sends makes one call leave less than another.
-    let before = (BLOCKS.load(Ordering::SeqCst), BYTES.load(Ordering::SeqCst));
-    let held = record();
-    let grown = (
-        BLOCKS.load(Ordering::SeqCst) - before.0,
-        BYTES.load(Ordering::SeqCst) - before.1,
-    );
+    let mut again = true;
+    let (held, grown) = loop {
+        let before = (BLOCKS.load(Ordering::SeqCst), BYTES.load(Ordering::SeqCst));
+        let held = record();
+        let grown = (
+            BLOCKS.load(Ordering::SeqCst) - before.0,
+            BYTES.load(Ordering::SeqCst) - before.1,
+        );
+        let unknown = unseen(|| {
+            let without = held.values().filter(|each| each.2.is_none());
+            let sizes: BTreeSet<usize> = without.map(|each| class(each.0)).collect();
+            let unknown = !sizes.is_empty();
+            let mut wanted = WANTED.lock().unwrap_or_else(PoisonError::into_inner);
+            wanted.extend(sizes);
+            unknown
+        });
+        if !(unknown && std::mem::take(&mut again)) {
+            break (held, grown);
+        }
+        unseen(|| drop(held));
+    };
     let mut groups: BTreeMap<String, (usize, usize, BTreeSet<usize>)> = BTreeMap::new();
     for (size, call, stack) in held.values() {
         // Reading a stack's names fills them in, inside the record: the recorder's own, as the record is.
         INSIDE.with(|inside| inside.set(true));
-        let place = stack.as_ref().map(ours).unwrap_or_default();
+        let place = stack.as_ref().map_or_else(
+            || format!("(a block of {size} bytes, whose stack was not written down)"),
+            ours,
+        );
         INSIDE.with(|inside| inside.set(false));
         let known = groups.entry(String::from(place.as_str()));
         INSIDE.with(|inside| inside.set(true));
@@ -250,6 +269,8 @@ pub fn name_keepers(calls: usize, bounded: &Bounded, act: &mut dyn FnMut()) -> K
     INSIDE.with(|inside| inside.set(true));
     drop(held);
     INSIDE.with(|inside| inside.set(false));
+    let keeper =
+        |of: &BTreeSet<usize>| 2 * of.len() >= calls && of.iter().any(|call| 2 * call < calls);
     // Held by too few of the calls to be named: said, so that what is measured again can be looked into. So is what only the
     // last call left, which is no keeper but may be more or less than what the last call before the count left.
     let held_by = |last: bool| {
@@ -257,7 +278,7 @@ pub fn name_keepers(calls: usize, bounded: &Bounded, act: &mut dyn FnMut()) -> K
             .iter()
             .filter(|(frames, (_, _, of))| {
                 limit(bounded, frames).is_none()
-                    && 2 * of.len() < calls
+                    && !keeper(of)
                     && of.iter().all(|call| call + 1 == calls) == last
             })
             .collect();
@@ -275,18 +296,22 @@ pub fn name_keepers(calls: usize, bounded: &Bounded, act: &mut dyn FnMut()) -> K
             )
         })
     };
-    let seldom = held_by(false).chain(held_by(true)).collect();
+    let seldom: Vec<String> = held_by(false).collect();
+    let kept_early = !seldom.is_empty();
+    let seldom = seldom.into_iter().chain(held_by(true)).collect();
     let mut named: Vec<(usize, usize, String)> = groups
         .into_iter()
-        .filter(|(frames, (_, _, of))| {
-            limit(bounded, frames).is_some()
-                || 2 * of.len() >= calls && of.iter().any(|call| 2 * call < calls)
-        })
+        .filter(|(frames, (_, _, of))| limit(bounded, frames).is_some() || keeper(of))
         .map(|(frames, (count, bytes, _))| (count, bytes, frames))
         .collect();
     named.sort_by_key(|each| std::cmp::Reverse((each.0, each.1)));
     named.truncate(40);
-    (named, grown, seldom)
+    Keepers {
+        named,
+        grown,
+        kept_early,
+        seldom,
+    }
 }
 
 /// From here one new block of `every` is written down with its stack, in whatever the process does, until [`sampled`].
@@ -321,7 +346,15 @@ pub fn sampled() -> Vec<(usize, usize, String)> {
 
 /// What [`name_keepers`] finds: the places that keep (blocks, bytes, frames), how many blocks and bytes the calls left
 /// in all, and the places held by too few calls to be named, said where nothing is named.
-pub type Keepers = (Vec<(usize, usize, String)>, (i64, i64), Vec<String>);
+#[derive(Default)]
+pub struct Keepers {
+    pub named: Vec<(usize, usize, String)>,
+    pub grown: (i64, i64),
+    /// Something outside every limit is of a call before the last, though too seldom to be named. Where nothing is, what
+    /// the calls left is how much more the last one left than the one before the count: a state that replaces another.
+    pub kept_early: bool,
+    pub seldom: Vec<String>,
+}
 
 /// A memory of the product that has a limit: a word of the frames that fill it, and the limit, where it is written.
 pub type Bounded = [(&'static str, &'static str)];

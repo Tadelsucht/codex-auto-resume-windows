@@ -44,6 +44,7 @@ pub trait Popup {
     fn openings(&self) -> u64;
 }
 pub trait Cards {
+    fn away(&mut self) {}
     fn snapshot(&mut self, _: &Value) {}
     fn settle(&mut self) {}
     fn show(&mut self, notice: &Value, icon: &Icon);
@@ -167,6 +168,8 @@ pub struct Host {
     menu: Option<MenuWindow>,
     native: Option<menu_window::Native>,
     paused: bool,
+    menu_replies: Vec<std::sync::mpsc::Receiver<Value>>,
+    power_nonce: Value,
     menu_broken: bool,
     dark: Option<bool>,
     theming: bool,
@@ -192,6 +195,8 @@ impl Host {
             menu: None,
             native: None,
             paused: false,
+            menu_replies: Vec::new(),
+            power_nonce: Value::Null,
             menu_broken: false,
             dark: None,
             theming: true,
@@ -263,8 +268,16 @@ impl Host {
     fn act(&mut self, id: u32) {
         if id == 6 {
             self.open(Open::Show)
-        } else if let Some(a) = menu::action(id, self.paused) {
-            self.actions.post(a)
+        } else if let Some(a) = menu::action(id, self.paused, &self.power_nonce) {
+            if matches!(a, Action::Toggle(_) | Action::DisarmPower(_)) {
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.menu_replies.push(rx);
+                self.actions.ask(a, move |answer| {
+                    let _ = tx.send(answer);
+                });
+            } else {
+                self.actions.post(a)
+            }
         }
     }
     fn menu(&mut self) {
@@ -281,6 +294,7 @@ impl Host {
         let Some(icon) = &self.icon else { return };
         let view = icon.shown();
         self.paused = words::paused(&view);
+        self.power_nonce = crate::wire::get(&view, "power_nonce").clone();
         let c = &icon.content;
         if self.theming {
             let dark = matches!(paint::appearance(&c.settings), Appearance::Dark);
@@ -359,7 +373,42 @@ impl Host {
                 })
         }
     }
+    fn menu_results(&mut self) {
+        let mut failed = false;
+        self.menu_replies.retain(|rx| match rx.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => true,
+            result => {
+                failed |= !result.is_ok_and(|r| words::flag(&r, "ok"));
+                false
+            }
+        });
+        if !failed {
+            return;
+        }
+        let Some(icon) = &self.icon else { return };
+        if !icon.enabled() {
+            return;
+        }
+        let line = crate::wire::get(&icon.content.catalog, "action.failed").clone();
+        if !self.views.visible() {
+            self.open(Open::Show);
+            self.views.want_seen = false;
+        }
+        if let Some(p) = &mut self.views.popup {
+            let mut field = self.views.last.clone().unwrap_or_else(|| {
+                crate::wire::object([
+                    ("read", true.into()),
+                    ("view", Value::Object(Default::default())),
+                ])
+            });
+            let mut view = crate::wire::get(&field, "view").clone();
+            crate::plan::set(&mut view, "notice", line);
+            crate::plan::set(&mut field, "view", view);
+            p.snapshot(&field);
+        }
+    }
     fn messages(&mut self) {
+        self.menu_results();
         if let Some(chosen) = self.native.as_ref().and_then(menu_window::Native::poll) {
             self.native = None;
             if let Some(id) = chosen {
@@ -372,6 +421,12 @@ impl Host {
         for message in messages {
             let Some(icon) = &mut self.icon else { break };
             let input = icon.message(message, self.views.attention());
+            if matches!(message, Message::Session(_))
+                && icon.away()
+                && let Some(cards) = &mut self.cards
+            {
+                cards.away();
+            }
             if matches!(message, Message::Timer(1) | Message::Session(_)) {
                 self.motion()
             }
@@ -489,7 +544,13 @@ impl Surfaces for Host {
     }
     fn settings(&mut self, settings: &Value) {
         if let Some(i) = &mut self.icon {
-            i.content.settings = settings.clone();
+            i.set_settings(settings);
+            if !i.enabled() {
+                self.tip = None;
+                self.menu = None;
+                self.native = None;
+                self.views.hide();
+            }
             self.motion();
             if let Some(m) = &mut self.menu {
                 m.follow_settings(settings)
@@ -516,6 +577,9 @@ impl Surfaces for Host {
     fn close(&mut self) {
         if !self.life.end() {
             return;
+        }
+        if let car_platform::ui::r#loop::Going::Over(code) = car_platform::ui::r#loop::pump_tray() {
+            car_platform::ui::r#loop::stop(code);
         }
         self.settle();
         if let Some(cards) = &mut self.cards {

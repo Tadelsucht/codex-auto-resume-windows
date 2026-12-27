@@ -2,6 +2,7 @@ policy arming jsonx kept vocabulary
 policy arming_localproof
 policy arming_nu9_tests vocabulary
 policy arming_nur_tests vocabulary
+policy arming_owed
 policy arming_words_tests
 control asked
 policy assessment vocabulary
@@ -62,7 +63,7 @@ control control::fleet::peers codex::turns
 control control::follow codex::home state state::freshness vocabulary
 control control::hookplugin hook::format
 control control::keepgoing state vocabulary
-control control::kit state state::freshness state::sql
+control control::kit state state::freshness state::sql vocabulary
 control control::meter raised state::sql
 control control::opencodex
 control control::powertasks codex::home codex::threads codex::turns state state::py vocabulary
@@ -121,6 +122,7 @@ engine engine::everyconversation
 engine engine::fallback codex::headless state::scoped state::sql vocabulary
 engine engine::feed courier::launch courier::scoped state::py
 engine engine::fleet codex::home control::fleet control::fleet::peers control::meter control::powertasks::list vocabulary
+engine engine::fleet::own control::meter
 engine engine::fleet::retry_tests
 engine engine::fleet::scan_tests
 engine engine::foropen state::scoped state::sql vocabulary
@@ -202,7 +204,7 @@ courier product::courier credentials product product::courier_runtime product::h
 engine product::courier_runtime arming courier::main registry state vocabulary
 engine product::edges arming autocheck codex::inuse compat_views compatdata control::hookplugin control::powertasks credentials measured proof registry seam state try_result vocabulary
 hook product::hook credentials engine::hookclaims product registry runtime state::seam::hooks vocabulary
-tooling product::measuring autocheck codex codex::account codex::authfile codex::headless codex::inuse codex::ipc codex::live_profiles codex::restart codex::session codex::swap codex::wmi_escape control::hookplugin engine::anchor engine::updatecheck engine::usage hook::format product product::account_runner report::github runtime::measurement vocabulary
+tooling product::measuring autocheck codex codex::account codex::authfile codex::headless codex::inuse codex::ipc codex::live_profiles codex::restart codex::session codex::swap codex::wmi_escape control::hookplugin engine::anchor engine::updatecheck engine::usage hook::format product product::account_runner runtime::measurement vocabulary
 tooling product::measuring::mswap codex codex::account codex::authfile codex::live_profiles codex::restart codex::swap
 engine product::source_tree_tests
 control product::surfaces codex::account codex::authfile codex::restart codex::swap courier::api courier::launch courier::resident credentials engine::autoswitch product product::account_runner product::measuring profiles
@@ -262,6 +264,7 @@ store state::freshness vocabulary
 store state::journal vocabulary
 store state::marks vocabulary
 store state::meter
+store state::occasion vocabulary
 store state::port seam vocabulary
 store state::prompt_save
 store state::prompt_tests registry

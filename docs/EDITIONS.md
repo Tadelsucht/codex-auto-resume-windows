@@ -32,13 +32,13 @@ from GitHub installs it.
 
 The advanced edition is the standard edition plus capabilities that each depart, on purpose, from
 at least one of those standards, and say which (K4). A capability that kept every standard would
-belong in the standard edition instead. Until you turn one on or have one watched, the advanced
-edition does what the standard edition does; the plugin's name in Codex carries the word *Advanced*.
+belong in the standard edition instead. The plugin's name in Codex carries the word *Advanced*.
+Even with every capability off, the watcher can run Codex to check compatibility automatically.
 
-**Everything is off until you turn it on, one at a time, in the Dashboard.** Every capability
+**Everything is off until you turn it on in the Dashboard.** Every capability
 starts off, and installing the edition, or switching to it, turns every one off - except installing it
-again over what its own uninstall kept, which, like an update, keeps every choice (K2). The Dashboard has
-one more page in this edition, **Advanced features**, the last tab after Settings. Choose a
+again over what its own uninstall kept, which, like an update, keeps every choice (K2). In the Dashboard,
+**Advanced features** follows Settings. Choose a
 capability there and read its statement: what it does, what the standard edition does instead,
 which standards it departs from, what can go wrong and how to stop it, and any warnings it carries
 now. **Turn on** asks once more, with the statement and every warning in front of you; saying yes
@@ -59,7 +59,7 @@ capability was turned on or off, here or anywhere else.
 **What one needs, it turns on with it.** A capability can need another: Wrap up near a limit and Stop
 near a limit both need the usage meter. Turning one on when what it needs is off asks once, with every
 statement involved in front of you - its own, then each one it needs - and that one yes turns them all on;
-if your administrator's policy refuses any of them, or any statement changed, nothing is turned on. Its
+if your administrator's policy refuses any of them, a required capability failed on this PC, or any statement changed, nothing is turned on. Its
 page says what it needs. Turning a needed one off turns off first what needs it, and the page names those
 first. A capability whose need is no longer on - turned off, watched, refused by the policy, or failed here
 - turns itself off, and says why (K3, as the maintainer amended it on 2026-10-15).
@@ -69,9 +69,11 @@ a card - can turn a capability on. Codex's tools (MCP) can list the capabilities
 all of them, off, and no MCP tool turns one on, whatever a client sends (K3). **Turn every advanced
 feature off** on the page turns them all off at once.
 
-**Pause stops everything.** While recovery is paused, no capability sends to Codex or starts Codex, and none is asked anything except the status server and the Telegram control, which send nothing to Codex and keep answering so a pause can be seen or lifted; a
-conversation you switched off and a recovery you cancelled are never handed to one; and a pause
-that arrives just before a send still stops it at the last moment. Every check a send passes, the
+**Pause stops recovery sends.** While recovery is paused, no capability sends to Codex or starts
+Codex for a recovery. The status server and Telegram control still answer if enabled. You can
+lift the pause from Telegram only if you also allow that. A capability never gets a conversation
+you switched off or a recovery you cancelled. Even a pause just before a send stops it.
+Every check a send passes, the
 record that it was claimed and the last look before it stay the standard edition's (K5).
 
 **Ceilings.** Each capability may send only so many times a day, in all and in any one
@@ -88,13 +90,13 @@ Then the one asked later stands aside for that send - never the one already take
 that names the capability it stood aside for and why, instead of recording the send as acted. Each goes on serving
 its own cases; where a capability's section below says two apply together, both do.
 
-**Warnings, not refusals.** A measurement a capability rests on that failed, or was never made for
+**Warnings.** A measurement a capability rests on that failed, or was never made for
 your version of Codex, a compatibility grade of Failed here, Incompatible or Unknown, or a Codex
-version not known yet is shown in its statement as a warning. It does not stop you turning the
-capability on; turning it on confirms you read it (K6).
+version not known yet is shown in its statement as a warning. Turning it on confirms you read it.
+*Failed here* blocks *Keep it on* for that capability and prevents turning on another that needs it.
 
-**Checked automatically.** When the Codex in force changes, the watcher asks that Codex once for its version, its own
-list of calls (its generated app-server schema) and its feature list, and for nothing else. It runs on an empty scratch
+**Checked automatically.** When Codex changes, the watcher runs it to check its version, `queue --help`,
+its generated app-server schema and its feature list. It uses an empty scratch
 Codex home with no sign-in, which it then removes, with no window, and starts no app server, turn or sign-in. A run with
 no answer waits six hours, three tries for one build. This is not a measurement, and it says so. Where a person measured a capability
 on an earlier Codex and its route is this edition's own calls on its own server, a pass reads *Compatible: checked
@@ -112,13 +114,13 @@ you did not confirm says that what it stands on went wrong; when one of its part
 it made becomes one whose delivery cannot be proven. The page says so under the capability's state, and
 why. You can turn it on again, with its statement as it then reads (K7). Up to v0.6.26 a new version of
 Codex turned it off too. From v0.6.27 it waits, acting on nothing, until the automatic check above has looked at that
-version, and stays on, with a line on the page, unless the check finds a problem or cannot be made; then it
-turns itself off. A continuation sent once more and then found twice turns off what sent it again:
+version. It stays on with a note on the page if the check passes or gives no verdict on the capability.
+A failed check can turn it off. A continuation sent once more and then found twice turns off what sent it again:
 Once more when unsure itself, or the *Also send again when unsure* of a capability kept on.
 
 **Keep it on.** Turning a capability on keeps it on unless you choose otherwise: the dialog **Turn on** opens
 has a *Keep it on* check box under its words, ticked unless you untick it, and what it turns on with the capability
-follows the same choice. Unticked, the capability is turned on alone and turns itself off as above. Where its
+follows the same choice. Unticking it still turns on what the capability needs. Each can then turn itself off as above. Where its
 own compatibility check failed on this PC, the check box is unticked and cannot be moved, and the capability is turned
 on without it. On the capability's card, *Keep it on...* keeps on one that is on but not kept, or turns one on
 and keeps it on, in the one confirmation turning it on asks - its warning, then its statement and what it needs - and is refused as
@@ -203,8 +205,8 @@ measurement not made yet, a capability's statement carries the warning that it w
 ### Start with Codex
 
 **What it does.** When Codex starts the plugin's server, recovery is not paused, no watcher is
-running and no installation is in progress, it starts the watcher, through Windows' WMI, outside
-the job Codex closes when it quits, so the watcher keeps running after Codex closes. It starts this
+running and no installation is in progress, it starts the watcher. If closing Codex would stop
+the watcher, it uses Windows' WMI to start it outside Codex's job. It starts this
 installation's own launcher and nothing else, never a second watcher, and it sends nothing itself.
 Codex starts the plugin's server when a conversation is opened in it: after Windows starts, the Codex
 app waiting in the notification area starts no plugin, so nothing starts the watcher until you open a
@@ -212,8 +214,8 @@ conversation. To have the watcher run right after sign-in, turn on the setting *
 as well; with both on, a second watcher never starts.
 
 **When it helps.** When you do not have the watcher start at sign-in and want it running whenever
-you work in Codex. The standard edition starts nothing here: a watcher started from inside Codex ends when
-Codex closes, so it says so and waits for you to start the watcher yourself (F14).
+you work in Codex. The standard edition waits for you to start the watcher (F14). If you start
+it from inside Codex, it may stop when Codex closes.
 
 **What it risks.** Its whole purpose is to step outside a limit Codex places on its plugins on
 purpose. If WMI is off, or a policy blocks starting processes through it, nothing starts and the
@@ -612,7 +614,7 @@ may be available for another model or plan than the one the conversation uses, a
 may meet the limit again; the usage check every continuation makes still applies.
 
 **Departs from** [A12](STANDARDS.md#a-what-it-may-send-to-codex-and-when) (never before the real reset
-time) and [C9](STANDARDS.md#c-network) (Codex is asked about usage only when a recovery is due).
+time) and [C9](STANDARDS.md#c-network) (this checks usage regularly before the reset).
 
 **Ceilings.** 24 a day, and 5 in any one conversation.
 
@@ -798,7 +800,8 @@ PC's name) and [F3](STANDARDS.md#f-footprint-on-the-machine) (a file outside its
 **What it does.** While it is on, a small server runs beside the watcher, on this PC alone: 127.0.0.1, port 47615 or
 one you choose. Four things can be asked of it. `GET /status.json` answers what the [status file](GUIDE.md) holds and
 nothing more: whether the watcher runs, whether recovery is on, how many recoveries wait and at which state, the next
-check, usage as last read. `GET /metrics` says the same as Prometheus text. `GET /pending` lists the waiting recoveries as
+check, usage as last read. `GET /metrics` gives Prometheus counts, times and watcher and recovery status, without usage.
+`GET /pending` lists the waiting recoveries as
 `task 1`, `task 2` and so on, each with its state and next check, never by name. `GET /` is a small page showing those.
 Every request but the page needs `Authorization: Bearer <token>`. The token is made on its card with **New token...**,
 kept in Windows Credential Manager, and **Copy address** copies an address that carries it after `#`, the part a browser
@@ -813,8 +816,9 @@ screenshots and shared notes. Copy address is offered only while the server runs
 server is one more process and one more port; a program already on that port keeps it from starting, and the card says so.
 
 **How it is held.** A request naming the server by any other host name is refused (421), so a web page cannot reach it
-by rebinding a name. The token is compared in constant time (401 otherwise); ten wrong in a minute from one program or device
-close the server to it for five minutes (503). An unknown path is 404, another method 405, a body over 1 KiB 413. No answer carries a CORS header
+by rebinding a name. The token is compared in constant time (401 otherwise); ten wrong tokens in a minute block that address
+for five minutes (503), even with the right token. All programs using loopback share one count and one lockout.
+An unknown path is 404, another method 405, a body over 1 KiB 413. No answer carries a CORS header
 or a cookie, the page has a Content-Security-Policy that loads nothing and connects only to itself, a query string is
 never read, and nothing is logged. Nothing here can send to Codex, chat, change a setting or turn a feature on. The
 watcher restarts the server at most three times an hour; after that the card says it stopped. **New token...** makes the
@@ -833,9 +837,10 @@ listening socket and a localhost server),
 ### Let whoever holds the token pause and cancel
 
 **What it does.** While it and the status server are on, whoever holds the token can also pause recovery
-(`POST /pause`, or `POST /resume-off`, which is the same pause: there is no way to resume from outside) and cancel one
-waiting recovery by its place on the list (`POST /cancel/1` with the list's `snapshot` in the body). A list that changed
-since it was read gets 409 and nothing is cancelled. Turned off, each answers 403.
+(`POST /pause`, or `POST /resume-off`, which is the same pause: the status server cannot lift it) and cancel one
+waiting recovery by its place on the list (`POST /cancel/1` with the list's `snapshot` in the body). If the task IDs or their
+order have changed, the server returns 409 and cancels nothing. A change of state or time alone leaves the list valid.
+Turned off, each answers 403.
 
 **When it helps.** A script of your own that stops recovery when you start something else.
 
@@ -873,9 +878,10 @@ trust, never on a public one.
 ### Control recovery from Telegram
 
 **What it does.** The Telegram bot you paired for notices also takes commands, from that one chat and no other. `/status`
-says whether the watcher runs, whether recovery is on and how many recoveries wait. `/list` lists them as `task 1`,
-`task 2` and so on, with their state and next check. `/cancel task 1` cancels one, against the list it last sent: if the
-list has changed it asks you to list again. `/pause` pauses recovery. Anything else is answered with the list of commands,
+says whether the watcher runs, whether recovery is on and how many recoveries wait. `/list` shows the first 20 at most
+as `task 1`, `task 2` and so on, with their state and next check. `/cancel task 1` cancels a task shown on the last list.
+If the task IDs or their order have changed, even beyond the first 20, it asks you to list again. A change of state or
+time alone leaves the list valid. `/pause` pauses recovery. Anything else is answered with the list of commands,
 and a message from any other chat gets no answer at all. A process stays running beside the watcher to read the bot,
 restarted at most three times an hour, and after that its card says it stopped.
 
@@ -887,9 +893,10 @@ and cancel recoveries that wait. Telegram's servers see the bot's token and ever
 while recovery is paused: that is what its `/status` is for.
 
 **How it is held.** No command can send to Codex, chat, change a setting or turn a feature on, and no word of a message
-reaches a conversation; answers carry task numbers and state words alone. A command older than five minutes, sent while
-this PC was off, is ignored, and each is carried out at most once. Five wrong codes during a pairing turn it off, whether or
-not you keep it on: someone is guessing at the chat it obeys.
+reaches a conversation. Replies give task numbers, states, counts and times. Commands dated more than five minutes
+before or after this PC's clock are ignored. The bot saves its place before acting, so a command runs at most once
+and can be lost if the watcher stops then. Five wrong codes during a pairing turn it off even if you keep it on.
+Someone may be guessing at the chat it obeys.
 
 **Departs from** [C1](STANDARDS.md#c-network) and [C2](STANDARDS.md#c-network) (no network code, and one
 shipped file reaching the network: this reads api.telegram.org too), [C3](STANDARDS.md#c-network) (only the listed
@@ -978,7 +985,7 @@ turns the capability off: it asks first.
 
 ### Send your own message when a limit resets
 
-**What it does.** On the page you write a message of your own, up to 2,000 characters, for one
+**What it does.** On the page you write a message of your own, up to 2,000 characters by default, for one
 conversation that is switched on, and pick when it goes: when the 5-hour limit next resets, a later
 reset up to nine from now, or the weekly limit's next reset. The page offers the conversations the Dashboard knows from Pending and History that are switched on; one that has never appeared in either is not offered yet. At that reset the watcher sends it once,
 exactly as you wrote it, with its marker after a blank line, through every check a continuation passes
@@ -995,10 +1002,11 @@ the release notes", "run the tests again" - and want it said as soon as it can b
 
 **What it risks.** Your message may arrive when you no longer want it: it goes as written, whatever the
 conversation has become. If you use two banked resets yourself inside one window, it can go one window
-late. If this PC is off or recovery is paused for longer than the window, it waits for you to say *Go
-on counting*. It is never sent twice; one that cannot be proven to have arrived a day after it was
-sent turns this off. Your words are kept in the advanced edition's state until they are sent,
-cancelled or ended, and then deleted.
+late. If this PC is off or recovery is paused for longer than the window, use *Go on counting* to resume the count.
+An unsent message expires eight days after you add it, even while it waits for you. Once it has a due time it can
+expire sooner, 24 hours after that time or the start of its wait, whichever is later. A forced stop can hold it
+past those limits. Sending, cancelling or ending the message, including expiry, deletes its words from the advanced
+edition's state. It is never sent twice. If delivery is still uncertain a day after sending, the capability turns off.
 
 **Departs from** [A8](STANDARDS.md#a-what-it-may-send-to-codex-and-when) (its message passes the
 checks that apply to it; a recovery's budgets and failure checks are not run),
@@ -1463,7 +1471,7 @@ a recovery is due.
 reading that cannot be read is shown as nothing and warns of nothing.
 
 **Departs from** [C4](STANDARDS.md#c-network) (nothing happens on its own, on a schedule) and
-[C9](STANDARDS.md#c-network) (usage is read only when a recovery is due).
+[C9](STANDARDS.md#c-network) (usage is read on a schedule).
 
 **Ceilings.** None come into play: it sends nothing. **Measurement MU: passed** on codex-cli
 0.162.0-alpha.17.2 (2026-10-10).
@@ -1566,9 +1574,8 @@ is an estimate, never a promise. What is kept - numbers by day, under a digest o
 file's path, and the meter's readings - stays in the advanced state for 90 days. Nothing here changes what is
 recovered or when, no gate reads it, and nothing leaves this PC.
 
-**Departs from** [B6](STANDARDS.md#b-what-it-reads-and-how) (a rollout file is read only for its first line and,
-after a usage limit, the reset time), [C4](STANDARDS.md#c-network) (nothing happens on its own, on a schedule),
-[C9](STANDARDS.md#c-network) (usage is read only when a recovery is due), [D2](STANDARDS.md#d-privacy-and-the-data-it-keeps)
+**Departs from** [B6](STANDARDS.md#b-what-it-reads-and-how) (this reads token counts from rollout files), [C4](STANDARDS.md#c-network) (nothing happens on its own, on a schedule),
+[C9](STANDARDS.md#c-network) (usage is read on a schedule), [D2](STANDARDS.md#d-privacy-and-the-data-it-keeps)
 (the state holds no token counts) and [F3](STANDARDS.md#f-footprint-on-the-machine) (files are written only in the
 product's own folders: the CSV goes where you choose).
 
@@ -1679,14 +1686,14 @@ watcher runs the same check the Dashboard's **Check for updates** runs: the inst
 `scripts/bootstrap.ps1 -CheckOnly`, with the same two-minute limit and no window. When it finds a newer
 release - or a newer pre-release, where a check you start would offer one - it shows one notification,
 *A newer version is available*, whose **Open Dashboard** button opens the Diagnostics page, where you
-install it as always. It never downloads or installs anything itself. The notification is a kind of its own
+install it as always. The check downloads no release and installs nothing. The notification is a kind of its own
 in **Keep on screen until clicked**. While recovery is paused, or `DisableUpdateCheck` is set, no check is
 made.
 
 **When it helps.** When you would rather hear of a new version than remember to look.
 
 **What it risks.** Each check makes the requests a check you start makes - to github.com, to GitHub's list
-of this project's releases, and for the Codex compatibility data - so GitHub sees this PC's address and the
+of this project's releases, and for Codex compatibility and measurement data - so GitHub sees this PC's address and the
 time, once a week. A check that fails, that GitHub refuses or that has not finished in time says nothing
 and waits for the next week; the time of the last check is kept in the advanced state, so turning it off
 and on again does not check sooner. A version it found is kept there too and shown again each time the
@@ -1702,8 +1709,9 @@ off.
 ### Switch the Codex account
 
 **What it does.** Its card on the Advanced features page shows which Codex account this PC is signed in to:
-the plan and a masked e-mail address such as `s•••@e•••.com`, read from Codex (`account/read`) while the card is
-open and never stored. **Sign out and sign in with another account...** asks first, then runs Codex's own
+the plan and e-mail address, read from Codex (`account/read`) while the card is open. Viewing them does not save
+them. By default the address looks like `s•••@e•••.com`. **Show full email addresses** reveals the current and saved
+addresses on this Dashboard. **Sign out and sign in with another account...** asks first, then runs Codex's own
 `codex logout` and `codex login`, with no window: your browser opens Codex's own sign-in page, you sign in
 there, and the card says how it ended - signed in, cancelled, not finished after ten minutes, or failed. The
 running Codex app uses the new account only once it is restarted, so a sign-in that finished leaves the card asking
@@ -1769,7 +1777,8 @@ button, and MALR failed there hides the button, because its measurement failed; 
 `codex login` in a private folder under the product's home, and you sign in in your browser on OpenAI's page - the
 product never sees a password; **Save the account in use** keeps the one signed in now. Each is a copy of Codex's
 sign-in file, encrypted with Windows' data protection for your Windows user (`<home>\accounts\`), never in the
-settings, a log, the journal, diagnostics or a report; the card shows a masked address and the plan. Under each account
+settings, a log, the journal, diagnostics or a report; the card shows the plan and the address, masked by default.
+You can save an account with either account feature on or watched, and switch by hand even with automatic switching off. Under each account
 it shows two meters, the 5-hour and the weekly usage as last read - each a bar as full as what is left of that window
 and its share left beside it, both in the warning colour with 10% or less left - by the switch itself, or by **Read usage** at the
 card's top right, which reads every saved account but the one in use in a private folder, one at a time, at most once
@@ -1798,8 +1807,8 @@ the copies.
 
 **Departs from** A12 (a waiting recovery is looked at before its reset), B2 (Codex's sign-in file is written), B3
 (Codex's sign-in changes outside its listed interfaces), B4 (`account/read` on private folders too), B10 (each saved
-account's address and plan are kept, encrypted), B11 (it reads and keeps Codex's sign-in file - the only feature that
-does; nothing asks Codex for a token), C4 (it acts on its own), C9 (usage of accounts no recovery is due on is read), D2
+account's address and plan are kept, encrypted), B11 (both account cards share the encrypted sign-in copies
+and neither asks Codex for a token), C4 (it acts on its own), C9 (usage of accounts no recovery is due on is read), D2
 (encrypted sign-in copies are kept), E8 (it ends the Codex app's process if Windows' request is not enough) and F6
 (`codex login` is not a listed process).
 
@@ -1863,8 +1872,8 @@ measured for it, and a failing Codex - when a report matters most - never holds 
 
 - **Standard**, if you want every promise in [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md)
   to hold in the code itself, not in a setting. It is what the plugin in Codex installs.
-- **Advanced**, if you want one of the capabilities above and accept what its statement says. Until
-  you turn one on or have one watched, it behaves as the standard edition.
+- **Advanced**, if you want one of the capabilities above and accept what its statement says.
+  Even with all of them off, the automatic compatibility check can run.
 
 Two editions installed side by side are not supported: one installation is one edition.
 

@@ -2940,17 +2940,17 @@ function readAgain() {
   if (!HOST || READING || displayMode() !== 'fullscreen') return;
   var now = Date.now();
   if (now - ASKED_AT < READ_AGAIN_MS || OWN_CALLS.out > 0) return;
-  readState(busy, '');
+  stateAgain(busy, '');
 }
 
 // The same once after a start, a pause or a resume was confirmed and drawn (v0.6.29), wherever the page is: each waiting
 // row says itself that no watcher runs or that recovery is paused, and would go on saying it. What is unsaved, or a row's
 // question, is drawn again with the page (redraw); `notice` is what the answer said, said on.
 function readRowsAgain(notice) {
-  readState(handsOn, notice);
+  stateAgain(handsOn, notice);
 }
 
-function readState(kept, notice) {
+function stateAgain(kept, notice) {
   ASKED_AT = Date.now();
   READING = true;
   var made = OWN_CALLS.made;

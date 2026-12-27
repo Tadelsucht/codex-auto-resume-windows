@@ -14,7 +14,7 @@ pub enum Act<'a> {
     NoticeAction(&'a Map),
     NoticeComplete(&'a Map),
     Popup(&'a Map),
-    DisarmPower,
+    DisarmPower(&'a Map),
     MarkSeen,
     FailureSeen(&'a Map),
     Log(&'a Map),
@@ -35,7 +35,7 @@ impl<'a> Act<'a> {
             "notice_action" => Self::NoticeAction(fields),
             "notice_complete" => Self::NoticeComplete(fields),
             "popup" => Self::Popup(fields),
-            "disarm_power" => Self::DisarmPower,
+            "disarm_power" => Self::DisarmPower(fields),
             "mark_seen" => Self::MarkSeen,
             "failure_seen" => Self::FailureSeen(fields),
             "log" => Self::Log(fields),
@@ -46,6 +46,19 @@ impl<'a> Act<'a> {
 }
 
 impl Watcher {
+    fn refresh_after_action(&self, control: &car_control::Control, read_rows: bool) {
+        self.acted.finished();
+        let mut shared = crate::surface::held(&self.popup);
+        if read_rows {
+            let popup = crate::surface::ControlPopup {
+                control,
+                source: self.names(),
+            };
+            shared.read(&popup, crate::clock::wall());
+        }
+        self.snapshot_now(control, &mut shared);
+    }
+
     /// R9 can drop the text adapter after the scripted callers move.
     pub fn post_action(&self, action: &str, fields: &Map) -> Value {
         if let Some(known) = Act::named(action, fields) {
@@ -91,7 +104,9 @@ impl Watcher {
                 let waiting = self.events.detach_cards();
                 if !waiting.is_empty() {
                     let paths = self.paths();
+                    let ticket = self.events.pending.begin();
                     car_machine::stack::spawn_deep(move || {
+                        let _ticket = ticket;
                         complete_untaken(
                             waiting,
                             |notice| crate::notices::complete(notice, &Value::Bool(false)),
@@ -125,25 +140,18 @@ impl Watcher {
                         .unwrap_or_else(PoisonError::into_inner)
                         .is_some(),
             ),
-            Act::Toggle(_) | Act::DisarmPower => match self.control() {
+            Act::Toggle(fields) | Act::DisarmPower(fields) => match self.control() {
                 Some(control) => {
-                    let done = if let Act::Toggle(fields) = action {
+                    let done = if matches!(action, Act::Toggle(_)) {
                         let paused = fields.get("paused").is_some_and(car_machine::pyval::truthy);
                         control.set_enabled(paused).is_ok()
                     } else {
-                        control.disarm_power_action("tray").is_ok()
+                        fields
+                            .get("nonce")
+                            .is_some_and(|n| control.disarm_tray_batch(n).is_ok())
                     };
                     if done {
-                        self.acted.finished();
-                        let mut shared = crate::surface::held(&self.popup);
-                        if matches!(action, Act::Toggle(_)) {
-                            let popup = crate::surface::ControlPopup {
-                                control: &control,
-                                source: self.names(),
-                            };
-                            shared.read(&popup, crate::clock::wall());
-                        }
-                        self.snapshot_now(&control, &mut shared);
+                        self.refresh_after_action(&control, matches!(action, Act::Toggle(_)));
                     }
                     answer(done)
                 }
@@ -246,6 +254,9 @@ impl Watcher {
                 (Some(control), Some(paths)) => {
                     let uri = fields.get("uri").cloned().unwrap_or(Value::Null);
                     let word = crate::surface::activate(self, &control, &paths, &uri);
+                    if matches!(word.as_str(), "cancelled" | "already_finished") {
+                        self.refresh_after_action(&control, true);
+                    }
                     let mut map = Map::new();
                     map.insert("ok".into(), Value::Bool(true));
                     map.insert("result".into(), Value::from(word));

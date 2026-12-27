@@ -112,6 +112,7 @@ pub enum Effect {
     Enabled(bool),
     /// Re-read just the status, or the settings after saving or restoring.
     Status,
+    DescriptionFailed,
     Settings(Vec<car_machine::json::Value>),
     /// An edit has moved mouse handling to the page, until release or Uncaptured.
     Capture(bool),
@@ -209,6 +210,7 @@ mod view;
 pub use view::View;
 #[derive(Default)]
 struct Saved {
+    whose: Vec<String>,
     focus: Option<Key>,
     scroll: f32,
 }
@@ -237,6 +239,7 @@ pub struct Book {
     pub(crate) reopen_focus: Option<String>,
     pub rebuild: bool,
     pub(crate) look_changed: bool,
+    pub(crate) composing: bool,
     pub(crate) deferred_note: bool,
     pub(crate) close: bool,
     closing: bool,
@@ -311,6 +314,7 @@ impl Book {
                 name,
                 Saved {
                     focus: focus.and_then(|id| s.nodes.key(id)),
+                    whose: focus.map(|id| s.tree.whose(id)).unwrap_or_default(),
                     scroll: s
                         .nodes
                         .scroll
@@ -319,6 +323,22 @@ impl Book {
                 },
             );
         }
+    }
+    pub(crate) fn take_focus(&mut self, s: &Shell) -> Option<NodeId> {
+        let key = self.focus.take()?;
+        if let Some(saved) = self.current.and_then(|name| self.saved.get_mut(name))
+            && saved.focus == Some(key)
+            && !saved.whose.is_empty()
+        {
+            // Restore only once. A later press has its own target.
+            let whose = std::mem::take(&mut saved.whose);
+            return s
+                .nodes
+                .named
+                .iter()
+                .find_map(|&(k, id)| (key == k && s.tree.whose(id) == whose).then_some(id));
+        }
+        s.nodes.id(key)
     }
     pub fn restore(&self, s: &mut Shell) {
         if let Some(id) = s.nodes.scroll
@@ -341,12 +361,16 @@ impl Book {
     pub fn current(&self) -> Option<Key> {
         self.current
     }
-    /// Somebody asked for the window to close, now or once the order under way is over.
     pub(crate) fn closes(&self) -> bool {
         self.close || self.closing
     }
     pub(crate) fn stopping(&self) -> bool {
         self.pending.values().any(|p| p.stopping)
+    }
+    pub(crate) fn saving(&self) -> bool {
+        self.pending
+            .values()
+            .any(|p| p.page == "settings" && matches!(p.tag, "save" | "startup.read" | "startup"))
     }
     pub fn dirty(&self) -> bool {
         self.pages.values().any(|p| p.dirty())
@@ -613,6 +637,7 @@ impl Book {
                 Effect::Over(key, q) => self.over.push_back((k, key, q)),
                 Effect::Call(key, c, work) => self.submit(k, key, c, work, d),
                 Effect::Status => d.ask(Read::Status),
+                Effect::DescriptionFailed => d.description_failed(),
                 Effect::Settings(schema) => {
                     d.schema = Some(schema);
                     d.ask(Read::Settings)

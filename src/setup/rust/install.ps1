@@ -39,6 +39,10 @@ param(
     [string]$MarketplaceName = 'codex-auto-resume-windows'
 )
 
+if ($MarketplaceName -cne 'codex-auto-resume-windows') {
+    throw 'Only the Codex Auto Resume marketplace can be installed or removed.'
+}
+
 # Every published bootstrap from v0.5.2 to v0.6.10 passes its -NoStartup in an array splatted
 # into this script: `$arguments += '-SkipStartup'; & $installer @arguments`. An array binds by
 # position, so the word lands in the first positional parameter, $PluginName, and -SkipStartup
@@ -851,7 +855,7 @@ function Get-OwnedMcpProcess {
     #>
     param([string[]]$Roots)
     $found = @()
-    $all = @(Get-CimInstance Win32_Process -Filter "Name='codex-auto-resume-mcp.exe'" -ErrorAction SilentlyContinue)
+    $all = @(Get-CimInstance Win32_Process -Filter "Name='codex-auto-resume-mcp.exe'" -Property ProcessId,ExecutablePath -ErrorAction SilentlyContinue)
     foreach ($process in $all) {
         $exe = $process.ExecutablePath
         if ([string]::IsNullOrWhiteSpace($exe)) { continue }
@@ -872,7 +876,7 @@ function Get-OwnedDashboardProcess {
     $found = @()
     $starter = 0
     [void][int]::TryParse([string]$env:CODEX_AUTO_RESUME_UPDATING_DASHBOARD, [ref]$starter)
-    $all = @(Get-CimInstance Win32_Process -Filter "Name='CodexAutoResumeSettings.exe'" -ErrorAction SilentlyContinue)
+    $all = @(Get-CimInstance Win32_Process -Filter "Name='CodexAutoResumeSettings.exe'" -Property ProcessId,ExecutablePath -ErrorAction SilentlyContinue)
     foreach ($process in $all) {
         $exe = $process.ExecutablePath
         if ([string]::IsNullOrWhiteSpace($exe) -or $process.ProcessId -eq $starter) { continue }
@@ -897,11 +901,8 @@ function Get-UpdateEventName {
 
 function Get-OwnedWatcherProcess {
     <#
-        The watcher belonging to this installation, if one is running.
-
-        Found by what it is, not by what it is called: the bundled interpreter of *this*
-        installation, running this installation's watcher launcher. Any other Python on
-        the machine - another project, a second installation - is not ours to wait for.
+        Watcher candidates by installed image. The installed engine verifies a legacy
+        interpreter independently. Interpreters outside the installation are ignored.
         From v0.6.27 also the Rust watcher's host, app\bin\CodexAutoResume.exe of *this*
         installation, by its image's path (PLAN 6.2): an update from a Python version waits
         for the Python one, an update of a Rust one for the host.
@@ -911,20 +912,20 @@ function Get-OwnedWatcherProcess {
         is a security fix; an upgrade that left the vulnerable watcher running until the
         next sign-in would not have fixed anything yet.
     #>
+    param([switch]$RequireAnswer)
     $found = @()
-    $all = @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe' OR Name='CodexAutoResume.exe'" -ErrorAction SilentlyContinue)
+    $onError = if ($RequireAnswer) { 'Stop' } else { 'SilentlyContinue' }
+    $all = @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe' OR Name='CodexAutoResume.exe'" -Property Name,ProcessId,ExecutablePath -ErrorAction $onError)
     foreach ($process in $all) {
         $exe = $process.ExecutablePath
-        $line = $process.CommandLine
+        if ($RequireAnswer -and [string]::IsNullOrWhiteSpace($exe)) { throw 'The watcher could not be confirmed stopped, so nothing was removed.' }
         if ([string]::IsNullOrWhiteSpace($exe)) { continue }
         if ([string]$process.Name -ieq 'CodexAutoResume.exe') {
             if (Test-PathInside $exe (Join-Path $AppDir 'bin')) { $found += $process }
             continue
         }
-        if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        # v0.6.23: or a Python the person chose in the advanced edition (src/codex_auto_resume/chosen_runtime.py).
         if (-not (Test-PathInside $exe $RunDir) -and -not (Test-PathInside $exe $ChosenRuntimes)) { continue }
-        if ($line -notmatch 'watcher-launcher\.py') { continue }
+        # The installed interpreter may be the watcher. Only the installed engine can confirm that.
         $found += $process
     }
     # The leading comma keeps an empty or one-element result an array. Callers read
@@ -1036,7 +1037,7 @@ function Close-OwnedDashboard {
         foreach ($process in $windows) {
             if (Test-DashboardAnswered $process.ProcessId) { continue }
             if (Close-DashboardWindow $process.ProcessId) {
-                $fallback += @{ Id = [int]$process.ProcessId; Page = (Get-DashboardPage $process.CommandLine) }
+                $fallback += @{ Id = [int]$process.ProcessId; Page = '' }
             }
         }
         # Every window but one that keeps unsaved changes closes now, and its bridge with it.
@@ -1074,7 +1075,7 @@ function Get-InstallationHolder {
     $roots = @($OwnedHome, $InstallHome) | Where-Object { $_ } | Select-Object -Unique
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ($true) {
-        $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+        $all = @(Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,ExecutablePath -ErrorAction SilentlyContinue)
         # Each list taken whole first: the two hand back one array (their leading comma).
         $watchers = Get-OwnedWatcherProcess
         $launchers = Get-OwnedMcpProcess -Roots @($OwnedHome, $PluginCacheRoot)
@@ -1734,8 +1735,7 @@ function Remove-HomeLocks {
 }
 
 function Get-PendingInstall {
-    # A pre-record installer replaces app wholesale. Its complete tree without our tag
-    # supersedes a leftover record, even after a downgrade to the same edition.
+    # A complete tree installed without our tag supersedes a leftover record.
     param([string]$Root)
     $name = '.codex-auto-resume-installing'
     $path = Join-Path $Root $name
@@ -1744,22 +1744,24 @@ function Get-PendingInstall {
     if ((Test-Path -LiteralPath (Join-Path $app '.codex-plugin\plugin.json') -PathType Leaf) -and
         -not (Test-Path -LiteralPath (Join-Path $app $name) -PathType Leaf)) { return }
     $line = [IO.File]::ReadAllText($path)
-    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) (running|stopped) (on|off) ([0-9A-Za-z.+-]*)\z') {
+    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) ((?:running|stopped)(?:-new)?) (on|off) ([0-9A-Za-z.+-]*)\z') {
         throw 'The unfinished installation record cannot be read. No program files were replaced. Uninstall, which keeps your settings, and install again.'
     }
+    $fresh = $Matches[2].EndsWith('-new')
     $returning = $Matches[1] -ceq 'first-advanced'
     $from = if ($returning) { 'first' } else { $Matches[1] }
-    return @{ From = $from; Returning = $returning; Running = $Matches[2] -ceq 'running'
+    return @{ From = $from; Returning = $returning; Fresh = $fresh; Running = $Matches[2].StartsWith('running')
               Skip = $Matches[3] -ceq 'off'; Version = $Matches[4] }
 }
 
 function Save-PendingInstall {
     # The install mutex is held. Publish atomically before stopping a watcher or moving
     # anything. The copy journal cannot do this job: it ends before setup even starts.
-    param([string]$From, [bool]$Running, [string]$Version)
+    param([string]$From, [bool]$Running, [string]$Version, [switch]$Fresh)
     if (-not $From) { $From = 'first' }
     if ($Version -cnotmatch '\A[0-9A-Za-z.+-]*\z') { $Version = '' }
     $watch = if ($Running) { 'running' } else { 'stopped' }
+    if ($Fresh) { $watch += '-new' }
     $signin = if ($SkipStartup) { 'off' } else { 'on' }
     $temp = $pendingPath + '.writing'
     if (Test-Path -LiteralPath $temp) { [IO.File]::Delete($temp) }
@@ -1787,6 +1789,15 @@ function Complete-InstallRecord {
     # leaves only a harmless tag, which the next replacement takes away.
     [IO.File]::Delete($pendingPath)
     if (-not (Remove-OwnedItem $installTag)) { Warn 'A temporary installation tag could not be removed.' }
+}
+
+function Test-OwedStart {
+    # The last run set this version up and could not see the watcher it had to start. Everything was in place, so its
+    # tag went and nothing is unfinished; the record stayed, for "run this again" to start the watcher.
+    param([string]$Version)
+    if (-not $Version -or -not (Test-OrdinaryFile $pendingPath)) { return $false }
+    return [IO.File]::ReadAllText($pendingPath) -cmatch
+        ('\A(standard|advanced) running (on|off) ' + [regex]::Escape($Version) + '\z')
 }
 
 function Write-CopyJournal {
@@ -2603,6 +2614,15 @@ if ($Uninstall) {
         Write-RootNotResolved -Done 'removed'
         exit 1
     }
+    if ($finishing) {
+        # A previous uninstall stopped its watcher. Its note cannot vouch for a later start.
+        try { $stopped = (Get-OwnedWatcherProcess -RequireAnswer).Count -eq 0 }
+        catch { $stopped = $false }
+        if (-not $stopped) {
+            Fail 'The watcher could not be confirmed stopped, so nothing was removed.'
+            exit 1
+        }
+    }
     # Before the first removal: the Dashboard asked to close, and nothing else of this installation's left holding
     # its files (Get-UninstallBlocker). An uninstall that stops here has changed nothing, and says what holds them.
     $blockers = Get-UninstallBlocker
@@ -2782,7 +2802,8 @@ if ($Uninstall) {
     }
     $stuck = @()
     foreach ($stale in (Get-ChildItem -LiteralPath $OwnedHome -Filter '*.old-*' -ErrorAction SilentlyContinue)) {
-        if ($stale.Name -notmatch '^(app|runtime|CodexAutoResumeSettings\.exe|codex-auto-resume\.ico)\.old-[0-9]{14}(-new)?\z') { continue }
+        if ($stale.Name -notmatch '^(app|runtime|CodexAutoResumeSettings\.exe|codex-auto-resume\.ico)\.old-[0-9]{14}(-new)?\z' -and
+            -not ($stale.PSIsContainer -and $stale.Name -match '^(app|runtime)\.old-[0-9]{14}\.sweep\z')) { continue }
         # Its True or False is not a line for the log or the setup window.
         if (-not (Remove-OwnedItem $stale.FullName)) { $stuck += $stale.FullName }
     }
@@ -2944,7 +2965,13 @@ if (Test-Path -LiteralPath $gate) {
     $expected = [IO.File]::ReadAllText($gate) | ConvertFrom-Json
     $nowEdition = ''
     if (Test-Path -LiteralPath $AppDir) { $nowEdition = Get-Edition -Src (Join-Path $AppDir 'src') }
-    if ($expected.edition -cne $nowEdition -or $expected.version -cne [string](Get-AppVersion -Root $AppDir)) {
+    # Get-InstalledVersion ignores a partial copy until at least one engine exists.
+    $nowVersion = ''
+    if ((Test-Path -LiteralPath (Join-Path $RunDir 'python.exe') -PathType Leaf) -or
+        (Test-Path -LiteralPath (Join-Path $AppDir 'bin\codex-auto-resume.exe') -PathType Leaf)) {
+        $nowVersion = [string](Get-AppVersion -Root $AppDir)
+    }
+    if ($expected.edition -cne $nowEdition -or $expected.version -cne $nowVersion) {
         Fail 'The installation changed while this version was being prepared.'
         Write-Host 'Nothing was installed or changed.'
         exit 1
@@ -3192,15 +3219,8 @@ try {
         }
     }
 
-    # Which edition is installed, read while the old program files are still where they were.
-    # The move-aside below takes the whole app tree away, which is why no advanced package can
-    # outlive a move to the standard edition - and why this is the last moment to read it.
-    #
-    # Moving between editions is a reinstall, never an update, so it happens only when asked for.
-    # Refused before the sweep, the handover and the move: a run that stops here has changed
-    # nothing, and says what going ahead would keep and change. Install.cmd reads the code as its
-    # cue to ask y/N and run this again with -AllowEditionChange; the bootstrap passes that only
-    # after -Edition and -Force.
+    # Read the old edition before moving any tree. Refuse an unapproved change with exit 14
+    # before handover so Install.cmd can ask and retry with -AllowEditionChange.
     $EDITION_CHANGE_REFUSED = 14
     $previousEdition = $null
     if ($upgrade -and $pending) { $previousEdition = $pending.From }
@@ -3234,8 +3254,12 @@ try {
         Ok ('Replacing the ' + $previousEdition + ' edition with the ' + $edition + ' edition, as asked')
     }
 
-    $runningNow = (Get-OwnedWatcherProcess).Count -gt 0
-    $watcherWasRunning = $runningNow -or ($pending -and $pending.Running)
+    $candidates = Get-OwnedWatcherProcess
+    # An interpreter alone is not permission to restart a watcher the person stopped.
+    $runningNow = $candidates.Count -gt 0 -and (
+        ($candidates | Where-Object { $_.Name -ieq 'CodexAutoResume.exe' }) -or (Invoke-InstalledEngine @('watcher-running')) -eq 0)
+    $watcherWasRunning = $runningNow -or ($pending -and $pending.Running) -or
+                         ($upgrade -and -not $pending -and (Test-OwedStart $installedVersion))
     if ($upgrade -and -not $pending -and (Restore-PickedState -Root $OwnedHome -Installed $installedVersion -WasRunning)) {
         $watcherWasRunning = $true
     }
@@ -3253,9 +3277,15 @@ try {
     if (-not $upgrade -and $edition -eq 'advanced' -and $advancedLeft -and $leftBy -ceq 'advanced') {
         $origin = 'first-advanced'
     }
-    Save-PendingInstall -From $origin -Running $watcherWasRunning -Version $installedVersion
+    # Remember a new database before setup creates it. A retry must distinguish it from kept settings.
+    $fresh = -not $upgrade -and (($pending -and $pending.Fresh) -or
+        -not (Test-Path -LiteralPath (Join-Path $OwnedHome 'config\state.sqlite')))
+    Save-PendingInstall -From $origin -Running $watcherWasRunning -Version $installedVersion -Fresh:$fresh
     # An uninstall that stopped half way is over: what is here is being installed again.
-    $null = Remove-OwnedItem (Join-Path $OwnedHome $RemovalNote)
+    $removing = Join-Path $OwnedHome $RemovalNote
+    if ((Test-Path -LiteralPath $removing) -and -not (Remove-OwnedItem $removing)) {
+        throw ('Setup did not complete. Nothing was removed; read the message above.' + ' ' + $removing)
+    }
 
     if ($upgrade) { Step 'Updating program files' } else { Step 'Installing program files' }
 
@@ -3264,7 +3294,7 @@ try {
     # journal still accounts for, which are either the tree just put back or the one an
     # interrupted run was replacing and could not.
     foreach ($stale in (Get-ChildItem -LiteralPath $OwnedHome -Directory -Filter '*.old-*' -ErrorAction SilentlyContinue)) {
-        if ($stale.Name -notmatch '^(app|runtime)\.old-[0-9]{14}(-new)?\z') { continue }
+        if ($stale.Name -notmatch '^(app|runtime)\.old-[0-9]{14}(-new|\.sweep)?\z') { continue }
         $canonical = Resolve-Canonical $stale.FullName
         if ($canonical -and ($claimedAside -contains $canonical)) {
             Step ('Keeping ' + $stale.Name + ' until this installation is complete')
@@ -3294,7 +3324,7 @@ try {
     $previousWatcherStillRunning = $false
     # Whether a watcher of this installation ran before the update: the setup below starts the new version's again only
     # then, or where it runs at sign-in anyway - never one the person had stopped (--watcher-was-stopped, v0.6.16).
-    if ($runningNow) {
+    if ($candidates.Count -gt 0) {
         Step 'Stopping the running watcher so the new version takes over'
         # The version installed now stops its own: a Python one through its plugin_setup.py, a Rust one through its core.
         # The watcher's mutex is the hand-over (PLAN 6.2): the Rust watcher takes the same named objects the Python one
@@ -3311,7 +3341,7 @@ try {
         } else {
             Ok 'The previous watcher stopped'
             # Started again on every way out before the setup below (the `finally` at the end, Start-StoppedWatcher).
-            if ($upgrade) { $script:WatcherStoppedForUpdate = $true }
+            if ($upgrade -and $runningNow) { $script:WatcherStoppedForUpdate = $true }
         }
     }
 
@@ -3575,18 +3605,19 @@ try {
             $added = Invoke-Codex $codex @('plugin', 'marketplace', 'add', $AppDir)
         }
     }
-    if ($added.Code -ne 0) { Warn 'Could not register the local marketplace; the Codex skill may be unavailable.' }
-    # Three commands to Codex - add the marketplace, upgrade it, add the plugin - each counted once done (Progress).
     Progress 'plugin' 1 3
-    # Ours, by name - never the no-name form. Without a name, Codex refreshes every Git
-    # marketplace the user has configured and reinstalls those vendors' plugins: an action on
-    # other people's software that nobody asked this installer to take, and a network fetch on
-    # the route that promises none. Measured in an isolated CODEX_HOME: for the local
-    # marketplace registered above, the named form is a no-op ("not configured as a Git
-    # marketplace"); it only does anything when a GitHub registration survived the repoint.
-    if ($null -ne $codex) { $null = Invoke-Codex $codex @('plugin', 'marketplace', 'upgrade', $MarketplaceName) }
+    # A failed repoint may leave a Git marketplace under our name. Only install from this payload.
+    $local = $false
+    if ($added.Code -eq 0) {
+        $root = Get-MarketplaceRoot $codex $MarketplaceName
+        if ($root) {
+            $resolved = Resolve-Canonical $root
+            $local = $resolved -and ($resolved -eq (Resolve-Canonical $AppDir))
+        }
+    }
+    if (-not $local) { Warn 'Could not register the local marketplace; the Codex skill may be unavailable.' }
     Progress 'plugin' 2 3
-    $installed = if ($null -eq $codex) { $notRun } else { Invoke-Codex $codex @('plugin', 'add', ($PluginName + '@' + $MarketplaceName)) }
+    $installed = if (-not $local) { $notRun } else { Invoke-Codex $codex @('plugin', 'add', ($PluginName + '@' + $MarketplaceName)) }
     if ($installed.Code -ne 0 -and (($installed.Err + $installed.Out) -match 'os error 5|back up plugin cache')) {
         # Codex replaces the plugin by backing up its cache directory, and it cannot while
         # a file inside that directory is open. The open file is ours: Codex starts this
@@ -3641,27 +3672,11 @@ try {
     # From here the new version's setup starts the watcher, and nothing else does.
     $script:WatcherStoppedForUpdate = $false
     $setupArgs = @('setup')
-    # An upgrade repairs an installation; it does not get to decide anything for its owner.
-    # Plain `setup` runs the engine's `enable` and registers the sign-in entry, so upgrading
-    # over an installation whose owner had paused recovery switched it back on, and put back
-    # a sign-in entry they had removed - silently, under the name of an update. `--keep-state`
-    # leaves the pause switch alone and only re-registers an autostart that is already ours,
-    # which still repairs a stale path after the runtime moves.
-    #
-    # Only on the upgrade branch. A first install has no decision to preserve, and has to end
-    # up enabled and registered or nothing is being watched.
+    # Upgrades preserve both switches. A reinstall keeps recovery consent from the database
+    # and may restore sign-in separately. Only a new database needs initial enablement.
     if ($upgrade) { $setupArgs += '--keep-state' }
-    # An edition change is the new edition's to act on, and only it knows what that means for it:
-    # entering the advanced edition starts every advanced feature off, whatever an earlier advanced
-    # installation left on. Setup carries the edition it replaced across to `install --edition-from`.
-    #
-    # A home with no program in it but advanced state in config\advanced is the other way in. An
-    # uninstall keeps config\ unless it purges, so the state of an advanced installation that was
-    # armed, moved to the standard edition and then uninstalled is still there, and nothing says
-    # which edition ran here last. The advanced archive installed over it enters from standard as
-    # far as setup is told, so every advanced feature starts off rather than coming back on.
-    # Unless the uninstall said it took the advanced edition away (config\edition-left.txt, v0.6.16): then this is the
-    # same edition coming back, and its choices stay as an update keeps them (K2, amended by the maintainer on 2026-10-18).
+    # Entering Advanced from Standard resets its choices. Kept config\advanced counts as
+    # Standard unless edition-left.txt or the pending record identifies a returning edition (K2).
     if ($editionChange) { $setupArgs += @('--edition-from', $previousEdition) }
     if ($fromPython -and $editionChange -and $edition -eq 'advanced') { $script:MigrationEditionFrom = $true }
     elseif (-not $upgrade -and $edition -eq 'advanced' -and $advancedLeft -and $leftBy -cne 'advanced') {
@@ -3739,10 +3754,14 @@ try {
         exit 1
     }
 
+    # After the change succeeded, never before: setup has finished, so the standard edition is what is installed.
+    $null = Remove-SavedAccounts -Asked ([bool]$DeleteSavedAccounts) -EditionChange $editionChange -Edition $edition
+
     # The new setup has run: the Python version this replaced goes now (PLAN 6.5).
     # Even if the health check never finishes, the choices now belong to the installed
     # edition. Replaying a first setup would enable recovery and register startup again.
-    Save-PendingInstall -Version (Get-AppVersion -Root $AppDir) -From $edition -Running $false
+    $needStart = -not $upgrade -or ($watcherWasRunning -and $watcherUnconfirmed)
+    Save-PendingInstall -Version (Get-AppVersion -Root $AppDir) -From $edition -Running $needStart
     if ($fromPython) { Complete-Migration -Moved $moved }
     Remove-LeftLauncher
     Remove-SignInLeft
@@ -3762,9 +3781,6 @@ try {
         if (Remove-OwnedItem $ChosenRuntimes) { Ok 'Removed the Pythons chosen in the advanced edition, which this version does not use' }
         else { Step 'A Python chosen in the advanced edition is still in use; it is removed by the next update or repair' }
     }
-
-    # After the change succeeded, never before: setup has finished, so the standard edition is what is installed.
-    $null = Remove-SavedAccounts -Asked ([bool]$DeleteSavedAccounts) -EditionChange $editionChange -Edition $edition
 
     Set-DesktopShortcut
 
@@ -3842,7 +3858,8 @@ try {
     Write-Host ''
     Write-Host 'To change anything: open Codex and ask "open auto resume settings",'
     Write-Host 'or use Start Menu > Codex Auto Resume.'
-    Complete-InstallRecord
+    if (-not ($needStart -and $watcherUnconfirmed)) { Complete-InstallRecord }
+    elseif (-not (Remove-OwnedItem $installTag)) { Warn 'A temporary installation tag could not be removed.' }
     exit 0
 } finally {
     # Every way out before the setup step - a put-back installation, a stop, an error - starts the stopped watcher again.

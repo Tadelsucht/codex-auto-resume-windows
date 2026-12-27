@@ -442,12 +442,21 @@ impl Store {
     /// `_forensic_copy(version)`: a copy of the old state taken before any schema change. Forensic only,
     /// never a restore path.
     fn forensic_copy(&self, version: i64) -> Result<()> {
-        let target = self.state_dir.join(format!(
-            "state.v{version}-backup-{}.sqlite",
-            utc_stamp(wall_clock())
-        ));
+        let name = |at| {
+            self.state_dir
+                .join(format!("state.v{version}-backup-{}.sqlite", utc_stamp(at)))
+        };
+        let now = wall_clock();
+        let mut target = name(now);
         if target.exists() {
-            return Ok(());
+            // A rolled-back migration can be retried in the same second. Never reuse its copy.
+            std::thread::sleep(std::time::Duration::from_secs_f64(1.001 - now.fract()));
+            target = name(wall_clock());
+        }
+        if target.exists() {
+            return Err(Error::store(
+                "Cannot take a copy of the state before upgrading it",
+            ));
         }
         let target = target.to_string_lossy().into_owned();
         execute(self.connection(), "VACUUM INTO ?", &[string(&target)])

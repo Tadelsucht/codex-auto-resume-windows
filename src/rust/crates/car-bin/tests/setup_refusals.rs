@@ -3,6 +3,8 @@
 //! REV-INST-3, and `enter-edition` for REV-INST-2). In process on tests/twin_machine's host, outside and private
 //! registry, as twin_cli.rs runs the command line.
 
+#[path = "setup_refusals/installation.rs"]
+mod installation;
 mod twin_machine;
 
 use std::path::{Path, PathBuf};
@@ -336,7 +338,9 @@ fn retry_without_the_installed_package_keeps_the_edition_that_left() {
         std::fs::write(&note, left).unwrap();
         let payload = fresh(&place, "payload");
         if archive == "advanced" {
-            let package = payload.join("src/codex_auto_resume_advanced");
+            let package = payload
+                .join("src")
+                .join(car_policy::plug::edition::ADVANCED_PACKAGE);
             std::fs::create_dir_all(&package).unwrap();
             std::fs::write(package.join("__init__.py"), "").unwrap();
         }

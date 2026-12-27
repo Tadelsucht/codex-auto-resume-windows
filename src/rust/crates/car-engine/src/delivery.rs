@@ -86,26 +86,27 @@ impl Engine {
         Ok(Some(client))
     }
 
-    /// `self.presend_problem(claim)` as dispatch and the route call it: a test's replacement on the engine where one
-    /// stands (`presend_problem_replaced`, S4.2's scenario proxy), else car-engine's own look below.
+    /// Only the caller that just reserved knows that no launch has started yet. A
+    /// failed reread takes the same release path as a failed last look. The copy
+    /// of the claim used for reporting that failure is never handed to a sender.
     pub(crate) fn presend_look(
         &mut self,
-        claim: Option<&Row>,
+        current: &Row,
         forced: bool,
-    ) -> Py<Option<Problem>> {
-        match self.presend_problem_replaced.as_mut() {
-            Some(replaced) => replaced(claim, forced),
-            // No transport has been entered yet. A failed read gives the
-            // reservation back through the same path as a refused last look.
-            None => match self.presend_problem(claim, forced) {
-                Ok(problem) => Ok(problem),
-                Err(_) => Ok(Some((
-                    "waiting_retry".into(),
-                    "released_before_send".into(),
-                    self.options.state_poll_seconds,
-                ))),
-            },
-        }
+    ) -> Py<(Row, Option<Problem>)> {
+        let back = Some((
+            "waiting_retry".into(),
+            "released_before_send".into(),
+            self.options.state_poll_seconds,
+        ));
+        let Ok(Some(claim)) = self.store.get(&s(current, "interruption_id")) else {
+            return Ok((with(current, vec![("state", "submitting".into())]), back));
+        };
+        let problem = match self.presend_problem_replaced.as_mut() {
+            Some(replaced) => replaced(Some(&claim), forced)?,
+            None => self.presend_problem(Some(&claim), forced).unwrap_or(back),
+        };
+        Ok((claim, problem))
     }
 
     /// `presend_problem(claim, forced)`: the last look before the queue process starts. (target, reason, delay) to
@@ -455,17 +456,15 @@ impl Engine {
         }
         if outcome_is("not_started") {
             let poll = self.options.state_poll_seconds;
-            if text(get(response, "error_code")) == Some("queue_consent_refused") {
-                let cancel = truthy(get(&reserved, "cancel_requested"));
-                let target = if cancel {
-                    "cancelled".to_owned()
+            if let Some(code @ ("queue_consent_refused" | "engine_incompatible")) =
+                text(get(response, "error_code"))
+            {
+                let (target, reason) = if truthy(get(&reserved, "cancel_requested")) {
+                    ("cancelled".to_owned(), "user_cancelled")
+                } else if code == "engine_incompatible" {
+                    ("waiting_for_app".to_owned(), code)
                 } else {
-                    self.waiting_state(&reserved)?
-                };
-                let reason = if cancel {
-                    "user_cancelled"
-                } else {
-                    "released_before_send"
+                    (self.waiting_state(&reserved)?, "released_before_send")
                 };
                 self.release(&key, Some(&reserved), &target, reason, poll)?;
                 self.log(Some(&thread), &target, Value::from(reason));

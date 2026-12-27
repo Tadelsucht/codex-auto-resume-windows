@@ -234,6 +234,26 @@ pub fn query(
     sql: &str,
     parameters: &[Param<'_>],
 ) -> rusqlite::Result<Vec<Row>> {
+    let mut found = Vec::new();
+    visit(
+        connection,
+        sql,
+        parameters,
+        |row| -> rusqlite::Result<bool> {
+            found.push(row);
+            Ok(true)
+        },
+    )?;
+    Ok(found)
+}
+
+/// Consume rows one at a time until the caller has enough evidence.
+pub(crate) fn visit<E: From<rusqlite::Error>>(
+    connection: &Connection,
+    sql: &str,
+    parameters: &[Param<'_>],
+    mut more: impl FnMut(Row) -> Result<bool, E>,
+) -> Result<(), E> {
     let mut statement = connection.prepare_cached(sql)?;
     let names = Rc::new(
         statement
@@ -243,18 +263,28 @@ pub fn query(
     );
     let count = names.len();
     let mut rows = statement.query(rusqlite::params_from_iter(parameters.iter()))?;
-    let mut found = Vec::new();
     while let Some(row) = rows.next()? {
         let mut cells = Vec::with_capacity(count);
-        for index in 0..count {
-            cells.push(cell(row.get_ref(index)?)?);
+        for (index, name) in names.iter().enumerate() {
+            let value = row.get_ref(index)?;
+            // The parser counts characters. Reject impossible sizes before copying the SQL cell.
+            if name == "item_json"
+                && matches!(value, ValueRef::Text(bytes) | ValueRef::Blob(bytes)
+                if bytes.len() > 4 * crate::values::MAX_ITEM_BYTES)
+            {
+                cells.push(Cell::Null);
+            } else {
+                cells.push(cell(value)?);
+            }
         }
-        found.push(Row {
+        if !more(Row {
             names: Rc::clone(&names),
             cells,
-        });
+        })? {
+            break;
+        }
     }
-    Ok(found)
+    Ok(())
 }
 
 /// The first row, `fetchone()`.
@@ -274,6 +304,12 @@ pub fn columns(connection: &Connection, table: &str) -> rusqlite::Result<Vec<Str
             .filter_map(|row| row.at(1).text().map(str::to_owned))
             .collect(),
     )
+}
+
+pub(crate) fn projection_columns(names: &[String]) -> bool {
+    ["thread_id", "next_rollout_byte_offset"]
+        .iter()
+        .all(|wanted| names.iter().any(|name| name == wanted))
 }
 
 /// `{row[1]: str(row[2] or "").upper()}`: the columns of a table with their declared type, upper-cased.

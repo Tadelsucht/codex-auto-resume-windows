@@ -1,3 +1,7 @@
+#[path = "consent_tests.rs"]
+mod consent;
+#[path = "endings.rs"]
+mod endings;
 use super::*;
 use crate::bootstrap::tests::Window;
 use crate::tools::{
@@ -10,7 +14,6 @@ use std::{
     rc::Rc,
     sync::mpsc::{Sender, channel},
 };
-
 // WindowAudit.AuditedVersions
 const LISTED: &str = "version: 0.6.13 standard offered newer,release,kept,latest
 version: 0.6.13 advanced offered newer,release,kept,latest,edition
@@ -169,7 +172,6 @@ fn picker_and_confirmation() {
         issues
     });
 }
-
 #[test]
 fn an_early_close_drops_only_its_listing_and_refusals_never_proceed() {
     let fake = Fake::default();
@@ -273,9 +275,11 @@ fn not_now_managed_and_inside_never_start_a_pick() {
     h.data.busy.managed = true;
     assert!(open("en", &h.data, &mut h.out).is_none() && h.out.is_empty());
     h.data.busy.managed = false;
-    h.data.stuck = Some("ExampleApp".into());
+    h.data.stuck = Some("ExampleApp_publisher".into());
     assert!(open("en", &h.data, &mut h.out).is_none());
-    assert!(matches!(h.out.pop(), Some(Effect::Ask("report", _))));
+    assert!(matches!(h.out.last(), Some(Effect::Ask("report", _))));
+    assert!(prompts::body(h.out.pop().unwrap()).contains("ExampleApp"));
+    assert!(h.out.is_empty() && fake.picked.borrow().is_empty());
 }
 
 #[test]
@@ -552,6 +556,12 @@ fn handover_failure_timeout_and_shutdown_each_have_one_ending() {
         assert_eq!(matches!(h.out.last(), Some(Effect::AfterChange)), refresh);
         assert!(matches!(h.out[0], Effect::Ask("report", _)));
         assert_eq!(h.out.len(), 1 + usize::from(refresh));
+        if refresh {
+            assert_eq!(
+                prompts::body(h.out.remove(0)),
+                word("en", "diag.update_running")
+            );
+        }
         assert!(!p.reopen() && !take_close());
     }
 }

@@ -472,14 +472,9 @@ impl Case {
         }
     }
 
-    fn take_said(&self) -> Value {
-        let lines: Vec<String> = std::mem::take(
-            &mut *self
-                .said
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
-        texts(&lines)
+    fn take_said(said: &Mutex<Vec<String>>) -> Value {
+        let mut lines = said.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        texts(&std::mem::take(&mut *lines))
     }
 
     fn backend(&mut self) -> car_codex::Result<&mut Backend> {
@@ -659,7 +654,7 @@ impl Case {
                     Box::new(move || world.monotonic()),
                     std::process::id(),
                 ));
-                let said = self.take_said();
+                let said = Self::take_said(&self.said);
                 let updated = self
                     .watch
                     .as_ref()
@@ -681,7 +676,7 @@ impl Case {
                 };
                 let kept = watch.look(found.as_ref(), &arg(1), &arg(2));
                 let updated = watch.updated_from.clone();
-                let said = self.take_said();
+                let said = Self::take_said(&self.said);
                 match kept {
                     Ok(kept) => ok(object([
                         ("kept", kept.unwrap_or(Value::Null)),
@@ -735,13 +730,16 @@ impl Case {
                 &text_of(&arg(1)),
             ))),
             "results" => ok(results_value(&appserver::results())),
-            "said" => {
-                let lines: Vec<String> = std::mem::take(
-                    &mut *appserver::SAID
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner()),
-                );
-                ok(texts(&lines))
+            "said" => ok(Self::take_said(&appserver::SAID)),
+            "offers_many" if args.len() == 4000 => {
+                let mut found = Vec::new();
+                for [text, flag] in args.as_chunks::<2>().0 {
+                    found.push(Value::Bool(transport::offers(
+                        &text_of(text),
+                        &text_of(flag),
+                    )));
+                }
+                ok(Value::Array(found))
             }
             // ---------------------------------------------------------------------------------------- the backend
             "backend.new" => {

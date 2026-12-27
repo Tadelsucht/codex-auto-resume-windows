@@ -5,10 +5,7 @@ use car_window::data::Data;
 /// written without its date on its own day, so there is always a now.
 pub fn today() -> Data {
     let mut d = Data::default();
-    d.now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs_f64();
+    d.now = car_platform::ui::desktop::seconds();
     d
 }
 pub struct Numbers {

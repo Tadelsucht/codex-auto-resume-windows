@@ -52,14 +52,16 @@ pub fn items(
             word("menu.pending", "Show what is waiting ({n})").replace("{n}", &waiting.to_string()),
         ))
     }
-    result.push(item(
-        2,
-        if paused(snapshot) {
-            word("menu.resume", "Resume recovery")
-        } else {
-            word("menu.pause", "Pause recovery")
-        },
-    ));
+    if !flag(snapshot, "unavailable") && matches!(get(snapshot, "enabled"), Value::Bool(_)) {
+        result.push(item(
+            2,
+            if paused(snapshot) {
+                word("menu.resume", "Resume recovery")
+            } else {
+                word("menu.pause", "Pause recovery")
+            },
+        ));
+    }
     let armed = match get(snapshot, "power_armed") {
         old @ Value::Object(_) => text(old, "action"),
         _ => text(snapshot, "power_armed"),
@@ -80,7 +82,7 @@ pub fn items(
     result
 }
 
-pub fn action(id: u32, was_paused: bool) -> Option<Action> {
+pub fn action(id: u32, was_paused: bool, nonce: &Value) -> Option<Action> {
     Some(match id {
         1 | 4 => Action::Dashboard {
             page: if id == 4 {
@@ -92,7 +94,7 @@ pub fn action(id: u32, was_paused: bool) -> Option<Action> {
         },
         2 => Action::Toggle(was_paused),
         3 => Action::Stop,
-        5 => Action::DisarmPower,
+        5 => Action::DisarmPower(nonce.clone()),
         _ => return None, // 6 opens locally. Zero and other ids do nothing.
     })
 }

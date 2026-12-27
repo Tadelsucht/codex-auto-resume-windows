@@ -559,3 +559,24 @@ fn a_value_of_ones_own_is_asked_for_beside_an_action_and_can_be_left_meanwhile()
     s.receive(Message::Reply("check-setting", answer()), &d, &mut out);
     assert!(s.own.is_none());
 }
+
+#[test]
+fn first_hour_restore_ignores_accessible_writes() {
+    let mut d = data(0);
+    d.select_section("continuation");
+    d.settings
+        .as_mut()
+        .unwrap()
+        .insert("continuation_style".into(), "custom".into());
+    page(&d, |s, v, _, _| {
+        let id = v.nodes.id(GLOBAL).unwrap();
+        let before = v.tree.get::<Editor>(id).unwrap().value().to_owned();
+        s.restoring = true;
+        s.perform(
+            Message::Access(GLOBAL, Act::Write("lost".into())),
+            v,
+            &mut vec![],
+        );
+        assert_eq!(v.tree.get::<Editor>(id).unwrap().value(), before);
+    });
+}

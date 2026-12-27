@@ -124,6 +124,12 @@ impl Control {
         Ok(managed::clamp(&loaded, &self.managed()))
     }
 
+    /// An editor needs a real read, including when observing a changed file.
+    pub(crate) fn editor_settings(&self) -> Res<Map> {
+        let loaded = settings::read(&*self.host.os(), &self.settings_path()).map_err(other)?;
+        Ok(managed::clamp(&loaded, &self.managed()))
+    }
+
     /// `stored_settings()`: the stored settings an edit builds a whole list or table on, as a save keeps them.
     pub fn stored_settings(&self) -> Res<Map> {
         let os = self.host.os();
@@ -185,14 +191,15 @@ impl Control {
         let changes = self.keep_unlisted_kinds(changes).map_err(refused)?;
         let said = if matches!(&changes, Value::Object(map) if map.contains_key(homes::FIELD)) {
             match crate::aside::HomesListed::before(&path) {
-                Ok(said) => said,
+                Ok(Some(said)) => Some((said, self.still_lost(&changes)?)),
+                Ok(None) => None,
                 Err(_) => return refuse("the state is busy", "state_busy"),
             }
         } else {
             None
         };
         let saved = settings::update(&*os, &path, &changes).map_err(refused)?;
-        let stays = said.is_some_and(|said| !said.over());
+        let stays = said.is_some_and(|(said, missing)| !said.over(missing));
         let saved = managed::clamp(&saved, &held);
         let named = matches!(&changes, Value::Object(map) if map.contains_key("observe_only"));
         if named || held.force_observe_only {
@@ -202,6 +209,40 @@ impl Control {
             return refuse("the state is busy", "state_busy");
         }
         Ok(saved)
+    }
+
+    // Only the first list after a loss needs to discover the missing homes. A recovered
+    // home deliberately taken out later must never rejoin the missing set.
+    fn still_lost(&self, changes: &Value) -> Res<Vec<String>> {
+        let Some(Value::Array(entries)) = (match changes {
+            Value::Object(map) => map.get(homes::FIELD),
+            _ => None,
+        }) else {
+            return refuse("the state is busy", "state_busy");
+        };
+        // Explicitly cancelling the last recovery for a missing home resolves it too.
+        let prior = crate::aside::unresolved_homes(&self.state_dir());
+        let mut missing: std::collections::BTreeSet<_> = self
+            .open_current()?
+            .pending()
+            .map_err(from_store)?
+            .iter()
+            .filter_map(|row| car_store::value::text_of(row, "home_key"))
+            .filter(|key| {
+                !key.is_empty() && prior.as_ref().is_none_or(|known| known.contains(*key))
+            })
+            .map(str::to_owned)
+            .collect();
+        let os = self.host.os();
+        for entry in entries {
+            if let Value::Object(map) = entry
+                && let Some(Value::Str(path)) = map.get("path")
+                && let Ok(key) = homes::key(&*os, path)
+            {
+                missing.remove(&key);
+            }
+        }
+        Ok(missing.into_iter().collect())
     }
 
     /// `check_setting(name, value)`: whether one setting would take `value`, and as what.
@@ -357,6 +398,11 @@ impl Control {
 
     /// `restore_defaults()`.
     pub fn restore_defaults(&self) -> Res<Map> {
+        self.restore_settings(false)
+    }
+
+    /// The MCP reset has the same write permissions as a settings update.
+    pub(crate) fn restore_settings(&self, from_codex: bool) -> Res<Map> {
         let os = self.host.os();
         let path = self.settings_path();
         let refused = |error: SettingsError| -> Failure {
@@ -369,14 +415,19 @@ impl Control {
         let _whole = settings::hold(&path).map_err(refused)?;
         // The Codex homes are where to watch, not a preference: Restore defaults keeps them.
         let (mut backup, mut lost) = (None, None);
-        let homes = |found: Map| {
-            let field = found.get(homes::FIELD).cloned().unwrap_or(Value::Null);
-            Map::from([(Str::from(homes::FIELD), field)])
+        let keep = |mut found: Map| {
+            found.retain(|key, _| {
+                key.as_str().is_some_and(|name| {
+                    name == homes::FIELD
+                        || (from_codex && (settings::is_custom_text(name) || name == "codex_exe"))
+                })
+            });
+            found
         };
         let aside =
             || crate::aside::set_aside(&*self.host, &*os, &path, self.host.now()).map_err(refused);
         let kept = match settings::kept(&*os, &path) {
-            Ok(found) => homes(found),
+            Ok(found) => keep(found),
             Err(SettingsError::Unreadable {
                 transient: true,
                 reason,
@@ -396,7 +447,7 @@ impl Control {
                 // Of a newer version: no save may drop what only that version knows, so all of it is kept beside first.
                 let found = settings::load(&*os, &path).map_err(refused)?;
                 backup = aside()?;
-                homes(found)
+                keep(found)
             }
             Err(error) => return Err(other(error)),
         };

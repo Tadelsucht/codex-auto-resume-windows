@@ -2,7 +2,6 @@ use car_store::journal::{Event, event};
 use rusqlite::Connection;
 
 #[test]
-#[ignore = "bug hunt: PROM-3"]
 fn journal_retention_applies_even_when_no_recovery_is_running() {
     let db = Connection::open_in_memory().unwrap();
     car_store::schema::create_schema(&db).unwrap();

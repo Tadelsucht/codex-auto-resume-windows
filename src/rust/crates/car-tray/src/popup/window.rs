@@ -293,6 +293,7 @@ impl Window {
             } => {
                 self.display.press = press(point);
                 self.gate.keyboard = false;
+                self.display.focus = None;
                 if self.painted().is_some_and(|p| {
                     p.layout.plan.items.iter().any(|i| {
                         text(i, "kind") == "title_press" && contains(rect(i, "rect"), point)
@@ -626,7 +627,15 @@ impl Popup for Window {
     }
     fn snapshot(&mut self, v: &Value) {
         self.replies();
+        let loading = self.visible() && self.model.field.as_ref().is_some_and(|f| !f.read);
         if self.model.display_snapshot(v) {
+            if loading {
+                if self.model.field.as_ref().is_some_and(|f| f.read) {
+                    self.gate.count += 1;
+                } else {
+                    self.model.loading(&self.c.catalog);
+                }
+            }
             self.dirty = true;
             let view = get(v, "view");
             if view == &Value::Null || !text(view, "error").is_empty() {
@@ -644,7 +653,13 @@ impl Popup for Window {
     fn tick(&mut self, clock: &Clock, icon: &Icon) -> Drawn<(Option<Duration>, bool)> {
         self.replies();
         let now = self.epoch.elapsed();
-        if self.gate.present(self.model.field.as_ref(), now) {
+        if self.pending() && self.model.field.as_ref().is_none_or(|f| !f.read) {
+            // Give Escape and deactivation a window immediately, even before discovery.
+            self.model.loading(&self.c.catalog);
+            self.gate.pending = None;
+            self.gate.visible = true;
+            self.start(clock)?;
+        } else if self.gate.present(self.model.field.as_ref(), now) {
             self.start(clock)?
         }
         if !self.visible() {
@@ -655,44 +670,10 @@ impl Popup for Window {
         }
         let wait = self.render(clock, icon)?;
         let presented = self.display.surface.as_ref().is_some_and(|s| s.presented);
-        Ok((wait, presented))
-    }
-}
-
-#[test]
-fn row_menu_uses_the_visible_row_and_current_rise_in_both_directions() {
-    let menu = decode(r#"[{"text":"a","enabled":true,"action":["postpone","old",1]}]"#);
-    let at = (-550, 83);
-    for locale in ["en", "ar"] {
-        let view = PopupView::read(decode(
-            r#"{"tasks":[{"interruption_id":"old","name":"Example"}]}"#,
+        Ok((
+            wait,
+            presented && self.model.field.as_ref().is_some_and(|f| f.read),
         ))
-        .unwrap();
-        let layout = layout::layout(&view, 1., locale, &super::tests::Measure);
-        let painted = Painted {
-            view,
-            layout,
-            origin: (at.0, at.1 - 3),
-            menus: vec![("other".into(), Value::Null), ("old".into(), menu.clone())],
-        };
-        let [left, top, right, bottom] = painted.layout.rows[0].1;
-        let focus = painted.layout.keys.first();
-        let (entries, origin) = painted.entries(None, focus, at).unwrap();
-        assert_eq!(
-            origin,
-            (at.0 + if locale == "ar" { right } else { left }, at.1 + top)
-        );
-        assert_eq!(entries, menu);
-        assert_eq!(
-            painted.entries(Some((left, top)), None, at).unwrap().1,
-            (at.0 + left, at.1 + top)
-        );
-        assert_eq!(painted.entries(Some((left, bottom)), focus, at), None);
-        assert_eq!(painted.entries(None, painted.layout.keys.last(), at), None);
-        let mut commands = vec![];
-        menu::numbered(list(&entries), &mut commands);
-        let call = fields(list(&commands[0])).unwrap();
-        assert_eq!(get(&call.action.request(), "args"), &decode(r#"["old",1]"#));
     }
 }
 

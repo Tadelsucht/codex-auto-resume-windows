@@ -179,3 +179,27 @@ fn the_main_window_finishes_a_composition_before_a_press_and_before_its_page_goe
         assert_eq!(value(), "한국", "gone, it is whole");
     });
 }
+
+#[test]
+fn replacement_waits_for_preedit_and_a_late_result() {
+    with_settings_scene(|surface, s, d| {
+        written(surface, s, d);
+        let dialogs = super::super::dialogs::Host::default();
+        let mut follow = super::super::replacement::Follow::new(
+            &Default::default(),
+            surface.skin.theme(),
+            Default::default(),
+            d,
+        );
+        follow.text_changed(1., 1.5);
+        compose(s, "한");
+        told(surface, s, d);
+        assert!(!surface.book.dirty());
+        follow.edits(editing::pending_edits(&mut surface.book, s, &dialogs));
+        assert!(follow.deferred_note());
+        finish(s);
+        told(surface, s, d);
+        assert_eq!(field(s).value(), "한");
+        assert!(surface.book.dirty());
+    });
+}

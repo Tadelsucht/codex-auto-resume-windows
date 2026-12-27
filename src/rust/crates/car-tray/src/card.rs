@@ -183,9 +183,22 @@ pub(crate) struct Card {
     last: Option<(i32, i32, u8, i64, i32)>,
     next_light: f64,
     breath: bool,
+    suspended: bool,
     reply: Option<std::sync::mpsc::Receiver<Value>>,
 }
 impl Card {
+    pub(crate) fn suspended(&self) -> bool {
+        self.suspended
+    }
+    pub(crate) fn suspend(&mut self) {
+        self.suspended = true;
+        self.layer.hide_card();
+        self.last = None;
+        self.dirty = true;
+    }
+    pub(crate) fn awaiting_reply(&self) -> bool {
+        self.reply.is_some()
+    }
     pub fn new(notice: &Value, screen: Screen, icon: &Icon, now: f64) -> Result<Self, ()> {
         let vm = get(notice, "view").clone();
         let letters = text(notice, "letters").to_owned();
@@ -213,6 +226,7 @@ impl Card {
             last: None,
             next_light: now,
             breath: false,
+            suspended: false,
             reply: None,
         })
     }
@@ -448,7 +462,7 @@ impl Slot<Card> {
             c.layer.body(body);
             let pad = pic.layers.pad;
             // A delayed entrance may still be transparent when the host first paints.
-            if !self.seen && c.last.is_none_or(|k| k.2 == 0) && alpha > 0 && !allowed() {
+            if (!self.seen || c.suspended) && alpha > 0 && !allowed() {
                 return Err(());
             }
             if c.last.is_none_or(|k| (k.0, k.1) != at) {
@@ -458,9 +472,13 @@ impl Slot<Card> {
                 .show(&pic.layers.joined, (at.0 - pad, at.1 - pad), alpha)
                 .map_err(|_| ())?;
             c.last = Some(key);
-            if frame.alpha >= 1. {
-                self.seen = true
+            if alpha > 0 {
+                c.suspended = false;
             }
+        }
+        // The last two frames can have identical rounded layer keys.
+        if frame.alpha >= 1. {
+            self.seen = true;
         }
         if self.motion.moving(now) || moving {
             return Ok(Some(Duration::from_millis(model::FRAME_MS as u64)));

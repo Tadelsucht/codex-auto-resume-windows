@@ -9,7 +9,8 @@
 use std::collections::BTreeMap;
 
 use car_platform::ui::{Colour, Pixels};
-use car_ui::theme::{Appearance, Design, SystemColours, TextSize, Theme};
+use car_ui::paint::Skin;
+use car_ui::theme::{Appearance, Design, SystemColours, TextSize, Theme, Token};
 
 use crate::stage::{Kit, Picture, View, cases, draw};
 
@@ -225,6 +226,31 @@ fn the_c_sharp_knob_and_radio_mark_stand_at_the_right_to_left_positions() {
     }
 }
 
+/// The version's face was a control's when the C# one was read; since 2026-12-27 it is the cards' (`pill::FACE`): that much
+/// lower inside its edge, and all else as it was read.
+fn faced_as_the_cards(case: &mut Case, skin: &Skin, scale: f32) {
+    let parts = |c: Colour| [c.r, c.g, c.b].map(i32::from);
+    let (was, is) = (
+        parts(skin.colour(Token::Raised)),
+        parts(skin.colour(Token::Card)),
+    );
+    let start = car_platform::ui::to_pixels(12., scale) as usize + 1;
+    for (line, long) in [
+        (&mut case.column, case.size.1),
+        (&mut case.row, case.size.0),
+    ] {
+        // A row is read only as far as no letter stands in it.
+        let end = (start + long as usize - 2).min(line.len());
+        // Only the bare face: at its round ends the ground and the edge show inside the line too.
+        let face = |pixel: &&mut [u8; 3]| (0..3).all(|c| (i32::from(pixel[c]) - was[c]).abs() <= 1);
+        for pixel in line[start..end].iter_mut().filter(face) {
+            for (part, (was, is)) in pixel.iter_mut().zip(was.into_iter().zip(is)) {
+                *part = (i32::from(*part) - was + is).clamp(0, 255) as u8;
+            }
+        }
+    }
+}
+
 #[test]
 fn every_control_is_the_c_sharp_windows() {
     let kit = Kit::new();
@@ -234,12 +260,16 @@ fn every_control_is_the_c_sharp_windows() {
         let view = view(name);
         let (setter, skin) = (kit.setter("en"), kit.skin(&view));
         let mut ours: BTreeMap<_, _> = cases(&view, &setter).into_iter().collect();
-        for (case, reference) in &reference {
+        for (case, mut reference) in reference {
+            if case.starts_with("pill") {
+                faced_as_the_cards(&mut reference, &skin, view.scale);
+            }
+            let reference = &reference;
             // In high contrast nothing glides, so nothing is half way.
             if name.contains("contrast") && case.ends_with("half") {
                 continue;
             }
-            let scene = ours.get_mut(*case).unwrap_or_else(|| panic!("no {case}"));
+            let scene = ours.get_mut(case).unwrap_or_else(|| panic!("no {case}"));
             let picture = draw(&kit, &view, &setter, &skin, scene);
             let name = format!("{name} {case}");
             found.extend(differences(&name, reference, &picture, view.scale));

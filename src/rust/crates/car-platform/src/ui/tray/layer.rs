@@ -66,6 +66,7 @@ fn input(msg: u32, w: usize, l: isize, owner: Option<HWND>) -> Option<Input> {
             right: matches!(msg, WM_RBUTTONDOWN | WM_RBUTTONUP),
             down: matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN),
         },
+        WM_KEYDOWN if matches!(w, 13 | 32) && l & (1 << 30) != 0 => return None,
         WM_KEYDOWN => Input::Key(w as u32),
         WM_SYSKEYDOWN if matches!(w, 0x12 | 0x79) => Input::Dismiss,
         WM_CHAR => Input::Letter(char::from_u32(w as u16 as u32)?),
@@ -382,6 +383,16 @@ impl Layer {
         }
         Ok(())
     }
+    pub fn hide_card(&self) {
+        let s = &self.state;
+        if s.kind == Kind::Card && s.shown.replace(false) {
+            self.tell(false);
+            // SAFETY: the layer owns this window on the calling thread.
+            unsafe {
+                let _ = ShowWindow(s.hwnd, SW_HIDE);
+            }
+        }
+    }
     pub fn closing(&self, restore: bool) {
         let s = &self.state;
         if s.shown.get() && !s.closing.replace(true) {
@@ -422,6 +433,13 @@ mod tests {
         assert_eq!(popup_key(0x79, 0, || true), Some(Input::Context));
         assert_eq!(popup_key(0x5d, 0, || false), Some(Input::Context));
     }
+    #[test]
+    fn tray_menu_repeat_cannot_choose_the_first_child() {
+        assert_eq!(input(WM_KEYDOWN, 13, 0, None), Some(Input::Key(13)));
+        assert_eq!(input(WM_KEYDOWN, 13, 1 << 30, None), None);
+        assert_eq!(input(WM_KEYDOWN, 40, 1 << 30, None), Some(Input::Key(40)));
+    }
+
     #[test]
     fn negative_points_cancel_and_resume_are_preserved() {
         assert_eq!(

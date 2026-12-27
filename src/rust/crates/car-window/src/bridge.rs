@@ -83,7 +83,12 @@ impl Call {
     pub fn read(command: &str) -> Self {
         Self {
             command: command.into(),
-            argument: String::new(),
+            // Request authoritative editor reads and the displayed failure time on
+            // both the persistent pipe and a single-command retry.
+            argument: match command {
+                "settings" | "dashboard" | "status" => r#"{"editing":true}"#.into(),
+                _ => String::new(),
+            },
             mode: Mode::Normal,
         }
     }

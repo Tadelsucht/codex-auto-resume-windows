@@ -54,3 +54,27 @@ fn hunt_the_child_owns_repair_even_when_the_caller_is_gone() {
         });
     });
 }
+
+pub(super) fn startup_enabled(machine: &Machine, home: &str) -> bool {
+    machine
+        .paths(Some(home))
+        .map(|paths| machine.control(paths).startup_enabled())
+        .unwrap_or(false)
+}
+
+/// A repair can complete without install.ps1, while a failed removal still
+/// identifies this home as uninstalled to the next archive.
+pub(super) fn retire_removal(home: &str) -> Result<(), CliError> {
+    let root = std::path::Path::new(home);
+    let note = root.join(".codex-auto-resume-removing");
+    let failed = |e: std::io::Error| CliError(e.to_string());
+    if note.try_exists().map_err(failed)? {
+        std::fs::remove_file(note).map_err(failed)?;
+        let sign_in = root.join("config/sign-in-left.txt");
+        if sign_in.is_file() && !car_config::paths::is_link(&root.join("config").to_string_lossy())
+        {
+            std::fs::remove_file(sign_in).map_err(failed)?;
+        }
+    }
+    Ok(())
+}

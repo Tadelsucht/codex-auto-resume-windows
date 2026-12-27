@@ -18,6 +18,7 @@ impl Editor {
         if !on {
             self.finish();
             self.release();
+            self.entering = false;
         }
         self.ring.go(clock, if on { 1. } else { 0. }, TRANSITION);
         self.follow.set(on);

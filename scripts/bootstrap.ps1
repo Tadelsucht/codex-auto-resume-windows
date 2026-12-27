@@ -1450,6 +1450,7 @@ function Get-Remote {
                                  -Seconds $TimeoutSec -MaxBytes $MaxBytes
             return
         }
+        if ($MaxBytes -gt 0) { throw ($What + " cannot be downloaded within its size limit.") }
         $response = Invoke-BoundedWebRequest -What $What -Seconds $TimeoutSec -Parameters @{
             Uri = $Uri; OutFile = $OutFile; UseBasicParsing = $true; PassThru = $true; MaximumRedirection = 5
             TimeoutSec = $TimeoutSec }
@@ -1604,9 +1605,8 @@ function Open-Download {
         deadline for all of it, from when that clock started: each request gets only what is left of it.
     #>
     param([Uri]$Uri, [long]$Offset, [Net.CookieContainer]$Cookies, [string]$What, [string[]]$Hosts,
-          [int]$TimeoutSec, $Request, [Diagnostics.Stopwatch]$Clock)
+          [int]$TimeoutSec, $Request, [Diagnostics.Stopwatch]$Clock, [hashtable]$Redirects = @{ Left = 5 })
     $address = $Uri
-    $hops = 0
     while ($true) {
         if ($null -eq $Request) {
             $seconds = $TimeoutSec
@@ -1631,12 +1631,12 @@ function Open-Download {
                 (Get-ThrownException $_.Exception), [Net.WebExceptionStatus]::ProtocolError, $response))
         }
         $response.Close()
-        if ($hops -ge 5) {
+        if ($Redirects.Left -le 0) {
             throw (New-Object Net.WebException(
                 (Get-DownloadWords -Source 'net' -Name 'net_tooManyRedirections' -Fallback 'Too many automatic redirections were attempted.'),
                 [Net.WebExceptionStatus]::ProtocolError))
         }
-        $hops++
+        $Redirects.Left--
         $address = $next
         Assert-TrustedHop -Uri $address -What $What -Hosts $Hosts
     }
@@ -1668,9 +1668,11 @@ function Save-StreamedDownload {
         first byte is the download's answer, as it was.
     #>
     param($First, [Uri]$Uri, [string]$OutFile, [string]$What, [string[]]$Hosts, [int]$TimeoutSec, [switch]$Count)
+    # Each resume spends what remains of the same download's five redirects.
+    $redirects = @{ Left = 5 }
     $cookies = $First.CookieContainer
     $response = Open-Download -Uri $Uri -Offset 0 -Cookies $cookies -What $What -Hosts $Hosts -TimeoutSec $TimeoutSec `
-                              -Request $First
+                              -Request $First -Redirects $redirects
     $partial = $OutFile + '.' + [Guid]::NewGuid().ToString('N') + '.partial'
     $file = $null
     $kept = $false
@@ -1730,7 +1732,7 @@ function Save-StreamedDownload {
             $response = $null
             try {
                 $response = Open-Download -Uri $Uri -Offset $received -Cookies $cookies -What $What -Hosts $Hosts `
-                                          -TimeoutSec $TimeoutSec
+                                          -TimeoutSec $TimeoutSec -Redirects $redirects
             } catch {
                 $failure = Get-ThrownException $_.Exception
                 $asked = $short + ' Asking for the rest: ' + $failure.Message
@@ -1787,8 +1789,11 @@ function Save-BoundedDownload {
     $late = $What + ' did not arrive within ' + $Seconds + ' s.'
     $deadline = [long]$Seconds * 1000
     try {
+        # The compatibility document is one request to its fixed address.
+        $redirects = @{ Left = 5 }
+        if ($MaxBytes -gt 0) { $redirects.Left = 0 }
         $response = Open-Download -Uri $Uri -Offset 0 -Cookies $First.CookieContainer -What $What -Hosts $Hosts `
-                                  -TimeoutSec $Seconds -Request $First -Clock $clock
+                                  -TimeoutSec $Seconds -Request $First -Clock $clock -Redirects $redirects
     } catch {
         $limit = Get-RateLimitReset $_.Exception
         if ($limit) { $script:RateLimitReset = $limit }
@@ -2133,8 +2138,7 @@ function Get-IncompleteWatcherFile {
 }
 
 function Get-PendingInstall {
-    # A pre-record installer replaces app wholesale. Its complete tree without our tag
-    # supersedes a leftover record, even after a downgrade to the same edition.
+    # A complete tree installed without our tag supersedes a leftover record.
     param([string]$Root)
     $name = '.codex-auto-resume-installing'
     $path = Join-Path $Root $name
@@ -2143,12 +2147,13 @@ function Get-PendingInstall {
     if ((Test-Path -LiteralPath (Join-Path $app '.codex-plugin\plugin.json') -PathType Leaf) -and
         -not (Test-Path -LiteralPath (Join-Path $app $name) -PathType Leaf)) { return }
     $line = [IO.File]::ReadAllText($path)
-    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) (running|stopped) (on|off) ([0-9A-Za-z.+-]*)\z') {
+    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) ((?:running|stopped)(?:-new)?) (on|off) ([0-9A-Za-z.+-]*)\z') {
         throw 'The unfinished installation record cannot be read. No program files were replaced. Uninstall, which keeps your settings, and install again.'
     }
+    $fresh = $Matches[2].EndsWith('-new')
     $returning = $Matches[1] -ceq 'first-advanced'
     $from = if ($returning) { 'first' } else { $Matches[1] }
-    return @{ From = $from; Returning = $returning; Running = $Matches[2] -ceq 'running'
+    return @{ From = $from; Returning = $returning; Fresh = $fresh; Running = $Matches[2].StartsWith('running')
               Skip = $Matches[3] -ceq 'off'; Version = $Matches[4] }
 }
 
@@ -2460,12 +2465,8 @@ function Convert-StateForOlder {
 }
 
 function Stop-WatcherBeforeConversion {
-    <#
-        The watcher stopped before the conversion, for the record's count of the state's changes (Save-PickRecord): it writes
-        how it ended into the state as it stops. $true where it is known to have stopped or not to run, $false where it runs
-        on after a minute, $null where the installed version gives no answer to either. A version that cannot say whether
-        its watcher runs (Test-CurrentWatcherStopped) is believed in what its `stop` says.
-    #>
+    # Wait for the final state write before Save-PickRecord. Fall back to the stop reply on older engines.
+    # True means stopped, false a timeout, null an unknown result.
     param([string]$Home_, [int]$WaitSeconds = 60)
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $asked = $false
@@ -2476,7 +2477,12 @@ function Stop-WatcherBeforeConversion {
             $first = -not $asked
             $asked = $true
             $said = @()
-            try { $said = @((Invoke-InstalledSetup -Home_ $Home_ -Arguments @('stop')).Printed) } catch { }
+            # The Rust compatibility launcher does not accept the interpreter's -X options for stop.
+            $core = Join-Path $Home_ 'app\bin\codex-auto-resume.exe'
+            try {
+                if (Test-Path -LiteralPath $core -PathType Leaf) { $said = @(& $core 'stop' 2>$null) }
+                else { $said = @((Invoke-InstalledSetup -Home_ $Home_ -Arguments @('stop')).Printed) }
+            } catch { }
             if ($null -eq $stopped) {
                 if ($said -contains 'no running watcher found' -or $said -contains 'stop requested; watcher exited') { return $true }
                 if ($said -notcontains 'stop requested; watcher still finishing') { return $null }
@@ -2517,10 +2523,7 @@ function Remove-EntryBeforeOlder {
 }
 
 function Start-CurrentWatcher {
-    # The installed version's watcher started again, after a conversion that failed: `setup
-    # --keep-state`, the repair branch's own run, which changes no decision a person made.
-    # -WasStopped: no watcher ran before (--watcher-was-stopped, v0.6.16 on), so it is started only where it runs at
-    # sign-in anyway. Setup's exit code is left in $script:CurrentWatcherCode; nothing is returned.
+    # Repair after conversion failure, preserving both sign-in and the pre-conversion watcher state.
     param([string]$Home_, [switch]$NoStartup, [switch]$WasStopped)
     $arguments = @('setup', '--keep-state')
     if ($NoStartup) { $arguments += '--no-startup' }
@@ -2614,7 +2617,7 @@ function Stop-WatcherBeforeOlder {
         # Get-OwnedWatcherProcess finds it): the image path of a host whose home is reached through a junction names the
         # junction's target, so a comparison of the spellings missed it (review of the beta.2 line's installer, 2026-12-08).
         $bin = Join-Path $Home_ 'app\bin'
-        $hosts = @(Get-CimInstance Win32_Process -Filter "Name='CodexAutoResume.exe'" -ErrorAction SilentlyContinue |
+        $hosts = @(Get-CimInstance Win32_Process -Filter "Name='CodexAutoResume.exe'" -Property ExecutablePath -ErrorAction SilentlyContinue |
                    Where-Object { $_.ExecutablePath -and (Test-PathInside ([string]$_.ExecutablePath) $bin) })
         if ($hosts.Count -gt 0) { return 'no-core' }
         return 'not-needed'
@@ -2916,8 +2919,14 @@ Write-Host 'Codex Auto Resume - setting up'
 Write-Host ''
 
 # Not $version: PowerShell's names ignore case, and that one would overwrite -Version.
-$pluginVersion = Get-PluginVersion
-$release = Read-Json (Join-Path $PSScriptRoot 'release.json')
+try {
+    $pluginVersion = Get-PluginVersion
+    $release = Read-Json (Join-Path $PSScriptRoot 'release.json')
+} catch {
+    if (-not $CheckOnly) { throw }
+    Write-Host 'update: unavailable'
+    exit $ExitUnavailable
+}
 $installHome = $env:CODEX_AUTO_RESUME_PLUGIN_HOME
 if ([string]::IsNullOrWhiteSpace($installHome)) {
     $installHome = Join-Path $env:USERPROFILE '.codex-auto-resume'
@@ -3433,8 +3442,7 @@ try {
 
 try {
     New-Item -ItemType Directory -Force -Path $work | Out-Null
-    # The edition's own template, so an advanced installation updates to the advanced archive
-    # and a standard one to the name every published bootstrap has always built.
+    # Each edition uses its own archive name.
     $name = (Get-EditionRelease -Release $release -Edition $targetEdition).archive.Replace('{version}', $target)
     $zip = Join-Path $work $name
 
@@ -3455,10 +3463,7 @@ try {
         if ($actual -ne $pinned) { throw 'The download does not match the digest pinned in this plugin.' }
         Ok 'SHA-256 matches the digest pinned in this plugin'
     } elseif ($ArchivePath) {
-        # Nothing to check a local file against. Say so; the layout and version checks
-        # below still run, and they are the reason this is not simply unchecked.
-        # Deliberately not an [ok]: nothing was compared. Printing a hash-shaped string
-        # beside a tick is how an unverified file comes to look like a verified one.
+        # No [ok] for an unpinned local hash. Only the layout and version can be checked.
         Step ('SHA-256 ' + $actual.Substring(0, 16) + '... - NOT checked against anything.')
         Step ('This version has no pinned digest, and a local file has no published')
         Step ('checksum to fetch. Only the contents checks below apply.')
@@ -3471,8 +3476,7 @@ try {
         Ok 'SHA-256 matches the checksum published beside it (no pinned digest for this version)'
     }
 
-    # An archive that names its own setup program (Read-SetupHandover) is held to Test-Archive as well where it carries
-    # today's installer; one with no such word is held to it as it always was.
+    # Check the Python installer layout even when the archive names its own setup program.
     $handover = Read-SetupHandover -Zip $zip -Version $target -Edition $targetEdition
     if ($null -eq $handover -or $handover.Python) {
         Test-Archive -Zip $zip -Version $target -Edition $targetEdition
@@ -3483,8 +3487,7 @@ try {
     $unpacked = Join-Path $work 'unpacked'
     [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $zip), $unpacked)
 
-    # What is new, from the archive just verified, and the person's word before anything is installed. The folder is
-    # this run's own and goes with it; the caller reads the changelog there while this waits.
+    # What is new, from the archive just verified. The caller reads the notes here before deciding.
     if ($AskFirst -and -not $Pick) {
         Write-Host ('notes: ' + (Join-Path $unpacked 'payload\app\docs'))
         Write-Host ('ask: install v' + $target)
@@ -3496,11 +3499,16 @@ try {
         }
     }
 
-    # The handover: the setup program in the archive just verified, started in this run's place with install.ps1's own
-    # switches, as a setup program passes them on - and waited for, since it runs from this run's folder, removed at the
-    # end. It is a Windows program, started by the Dashboard that started this run where that window can, and through the
-    # shell here otherwise, so it opens no console and holds none of this run's handles. A pick needs no lock or state
-    # conversion here: a release that hands over is on this version's schema.
+    # The earlier watcher would cancel every waiting recovery whose home has yet to be put back.
+    if ((Test-Path -LiteralPath (Join-Path $installHome 'config\homes-lost.txt') -PathType Leaf) -and
+        (Compare-ProductVersion -Left $target -Right '0.6.29-beta.4') -lt 0) {
+        Fail 'The state could not be converted for that version, so it is as it was.'
+        Step 'Nothing was installed, and nothing was changed.'
+        if ($Pick) { Write-Host 'pick: refused state'; exit $ExitPickRefused }
+        exit 1
+    }
+    # The handover: the setup program uses this schema and takes the install lock itself.
+    # Start via Dashboard or the shell without inheriting handles. Wait before removing the extraction.
     if ($handover) {
         $meanwhile = $null
         if ($Pick -or -not $Force) {
@@ -3639,9 +3647,10 @@ try {
             }
             if ($converted -cnotlike 'converted *' -and $converted -cne 'nothing') {
                 Fail 'The state could not be converted for that version, so it is as it was.'
-                Start-CurrentWatcher -Home_ $installHome -NoStartup:$NoStartup
+                Start-CurrentWatcher -Home_ $installHome -NoStartup:$NoStartup -WasStopped:($pickWatcherStopped -eq $true)
                 Write-Host 'pick: refused state'
-                Step 'Nothing was installed, and the watcher was started again.'
+                if ($pickWatcherStopped -eq $true) { Step 'Nothing was installed, and the state was not converted.' }
+                else { Step 'Nothing was installed, and the watcher was started again.' }
                 Remove-PickRecord -Home_ $installHome
                 exit $ExitPickRefused
             }
@@ -3801,5 +3810,14 @@ try {
     # The download is deleted whether it was used or not: a rejected archive should not
     # be left on disk where someone could run it by hand. Never under a program the Dashboard started out of it.
     if ($dashboardFolder) { $null = Wait-FolderProcess -Folder $work -Program '' }
-    Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
+        try {
+            if (-not (Test-Path -LiteralPath $work -ErrorAction Stop)) { break }
+        } catch {
+            # The folder may still be held. Keep the original result, and report any uncertainty.
+        }
+        if ($attempt -lt 3) { Start-Sleep -Milliseconds 200 }
+        else { Warn "Could not confirm that the temporary download was removed. Do not run its files. Folder: $work" }
+    }
 }
