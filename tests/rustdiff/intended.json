@@ -904277,7 +904277,7 @@
        "version": "0.6.26",
        "watcher": {
         "awake_since": null,
-        "code_version": "0.6.29-beta.3",
+        "code_version": "<this tree's version>",
         "ended": null,
         "ended_at": null,
         "engine_state": "unknown",
@@ -904431,7 +904431,7 @@
        "version": "0.6.26",
        "watcher": {
         "awake_since": null,
-        "code_version": "0.6.29-beta.3",
+        "code_version": "<this tree's version>",
         "ended": null,
         "ended_at": null,
         "engine_state": "unknown",
@@ -904631,7 +904631,7 @@
        "version": "0.6.26",
        "watcher": {
         "awake_since": null,
-        "code_version": "0.6.29-beta.3",
+        "code_version": "<this tree's version>",
         "ended": null,
         "ended_at": null,
         "engine_state": "unknown",
@@ -904785,7 +904785,7 @@
        "version": "0.6.26",
        "watcher": {
         "awake_since": null,
-        "code_version": "0.6.29-beta.3",
+        "code_version": "<this tree's version>",
         "ended": null,
         "ended_at": null,
         "engine_state": "unknown",
@@ -905303,7 +905303,7 @@
      "stdout": "removed: notification sender identity, start menu entry, desktop shortcut, <workspace>\\home\\config\\state.sqlite, <workspace>\\home\\config\\settings.json, <workspace>\\home\\config\\.owned-by-codex-auto-resume, <workspace>\\home\\logs\\.owned-by-codex-auto-resume\r\nChatGPT/Codex files and repositories were not touched\r\n"
     },
     "rust": {
-     "$sha256": "72b0e6c44540de1309b93bf4cc2b0cfc28bd729bb04486d81ba2f2b36d43c3a8"
+     "$sha256": "27f14baafd0ec6433c0a6438e2d24879befb1864b310fdcf462b38eabf5f324d"
     }
    }
   },

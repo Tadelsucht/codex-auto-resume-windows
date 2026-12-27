@@ -17,7 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "tests" / "rustdiff"))
+sys.path.insert(0, str(ROOT / "tests" / "repeatcheck"))
 import fastcheck  # noqa: E402
+import repeatrust  # noqa: E402
 import soak  # noqa: E402
 
 RUST = ROOT / ".github" / "workflows" / "rust.yml"
@@ -84,6 +86,15 @@ class FastCheckPartsTests(unittest.TestCase):
     def test_the_release_waits_for_it(self):
         gate = RUST.read_text(encoding="utf-8").split("\n  release-gate:\n", 1)[1]
         self.assertRegex(gate, r"(?m)^    needs: \[[a-z, -]*\bfast-check\b[a-z, -]*\]\s*$")
+
+
+class PlantTests(unittest.TestCase):
+    """A leak that is planted has a place in today's sources: code that moved is found here, not after an hour of a job."""
+
+    def test_each_plant_has_its_one_place(self):
+        found = {name: (ROOT / file).read_text(encoding="utf-8").count(there)
+                 for name, (_where, _test, _told, file, there, _then, _said) in repeatrust.PLANTS.items()}
+        self.assertEqual(found, dict.fromkeys(repeatrust.PLANTS, 1))
 
 
 @unittest.skipUnless(sys.platform == "win32", "the fast check is Windows'")

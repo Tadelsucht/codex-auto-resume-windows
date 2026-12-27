@@ -91,9 +91,9 @@ SURFACES = {
                    "        let mut bits = std::ptr::null_mut();\n", r"KEPT outside grew by"),
     # A provider with one reference too many: what a screen reader was handed, and all it stands for, for good.
     "tray-reader": (TRAY, "repeat_tray", {"CAR_REPEAT_ONLY": "asked", "CAR_REPEAT_TIMES": "2"}, "src/rust/crates/car-platform/src/ui/access.rs",
-                    "        let mut made = self.made.borrow_mut();\n        // What clients",
-                    "        if !(%s) {\n            std::mem::forget(new.clone());\n        }\n"
-                    "        let mut made = self.made.borrow_mut();\n        // What clients",
+                    "        let new: IRawElementProviderSimple = Provider::new(self, key).into();\n",
+                    "        let new: IRawElementProviderSimple = Provider::new(self, key).into();\n"
+                    "        if !(%s) {\n            std::mem::forget(new.clone());\n        }\n",
                     r"KEPT blocks grew by.*?blocks, \d+ bytes by car_platform::ui::access::"),
 }
 PLANTS.update(SURFACES)
@@ -141,10 +141,9 @@ WINDOWS = {
                        "            if %s {\n                let _ = DeleteObject(self.bitmap.into());\n            }\n", r"KEPT gdi grew by", 1),
     # What a setup window was asked to do, kept by each; and the icon each shows, a USER object of Windows'.
     "setup-block": window(SETUP, "repeat_setup", "cancelled", "car-installer/src/live.rs",
-                          "            Effect::Start => self.start(n.scene.borrow().window.flow.clone()),\n",
-                          "            Effect::Start => {\n                if !(%s) {\n"
-                          "                    std::mem::forget(n.scene.borrow().window.flow.clone());\n                }\n"
-                          "                self.start(n.scene.borrow().window.flow.clone())\n            }\n", r"KEPT blocks grew by"),
+                          "            Effect::Start => self.start(n.flow()),\n",
+                          "            Effect::Start => {\n                if !(%s) {\n                    std::mem::forget(n.flow());\n                }\n"
+                          "                self.start(n.flow())\n            }\n", r"KEPT blocks grew by"),
     "setup-user": window(SETUP, "repeat_setup", "cancelled", "car-platform/src/ui/taskbar.rs",
                          "        let _ = unsafe { DestroyIcon(self.0) };\n",
                          "        if %s {\n            let _ = unsafe { DestroyIcon(self.0) };\n        }\n", r"KEPT user grew by"),

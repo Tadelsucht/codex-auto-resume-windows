@@ -39,7 +39,7 @@ from rustdiff import actworld as aw
 from rustdiff import bridgeworld as bw
 from rustdiff import core, intended, nu13, reference
 from rustdiff.diffs import RECORD
-from rustdiff.diffs_bridge import TEMPLATES, BridgeBase, lines, request
+from rustdiff.diffs_bridge import TEMPLATES, BridgeBase, lines, own_version_named, request
 
 ROOT = core.ROOT
 for entry in (ROOT / "tests", ROOT / "scripts" / "build", ROOT / "src"):
@@ -247,8 +247,8 @@ class ActingBase(BridgeBase):
 
     def lines_judged(self, label: str, expected: bytes, actual: bytes) -> bool:
         """v0.6.29: a stream whose answers differ where an intended entry may name them, one response line at a time:
-        `<label> / line N` through `intended.held`, both answers as data; every other line is equal byte for byte, or
-        NU13's. False (nothing judged) where the lines do not pair up as JSON."""
+        `<label> / line N` through `intended.held`, both answers as data with this tree's version by name; every other
+        line is equal byte for byte, or NU13's. False (nothing judged) where the lines do not pair up as JSON."""
         pairs = list(zip(expected.split(b"\n"), actual.split(b"\n")))
         if expected.count(b"\n") != actual.count(b"\n"):
             return False
@@ -260,7 +260,7 @@ class ActingBase(BridgeBase):
         for number, want, got, asked, answered in moved:
             name = "%s / line %d" % (label, number)
             if not nu13.settle(self, name, want, got):
-                intended.held(self, name, asked, answered)
+                intended.held(self, name, own_version_named(asked), own_version_named(answered))
         return True
 
 

@@ -25,6 +25,7 @@ from rustdiff import bridgeworld as bw
 from rustdiff import cliworld as cw
 from rustdiff import core, intended, reference
 from rustdiff.diffs import RECORD
+from rustdiff.diffs_bridge import own_version_named
 from rustdiff.diffs_bridge_acting import ActingBase, first_difference, now
 import wiregolden as wg
 
@@ -72,14 +73,15 @@ def chained(*tunes):
 
 
 def all_that_differs(workspace, ran) -> tuple[dict, dict]:
-    """What the two sides of one run answered differently and only that, the scratch folder as `<workspace>`: the exit
-    code, stdout, stderr, each file, the state, the calls. Two equal runs give two empty answers."""
+    """What the two sides of one run answered differently and only that, the scratch folder as `<workspace>` and this
+    tree's version by name: the exit code, stdout, stderr, each file, the state, the calls. Two equal runs give two empty
+    answers."""
     def text(data):
         shown = data.decode("utf-8", "replace") if isinstance(data, bytes) else data
         return shown.replace(str(workspace), "<workspace>") if isinstance(shown, str) else shown
     answers = []
     for code, out, err, files, state, calls in ran:
-        answer = {"code": code, "stdout": text(out), "stderr": text(err), "state": state, "calls": calls}
+        answer = {"code": code, "stdout": text(out), "stderr": text(err), "state": own_version_named(state), "calls": calls}
         answer.update(("file " + name, text(data)) for name, data in files.items())
         answers.append(answer)
     differ = [name for name in sorted(set(answers[0]) | set(answers[1]))

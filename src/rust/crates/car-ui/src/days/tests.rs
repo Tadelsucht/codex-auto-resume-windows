@@ -387,21 +387,31 @@ fn a_band_frame_costs_less_than_two_scenes() {
     };
     draw(false);
     draw(true);
-    // The fastest of five batches each, and of up to forty while other work on the machine makes the two uneven: a band
-    // that really costs more stays over in all of them.
-    let mut fastest = [Duration::MAX; 2];
-    for round in 0..40 {
-        if round >= 5 && fastest[0] < fastest[1] * 2 {
-            break;
+    // Each round draws both, one right after the other and either first, and the middle of all the rounds' ratios is judged:
+    // other work on the machine makes a round uneven to one side as often as to the other, and one lucky batch decides
+    // nothing.
+    let mut batch = |alone| {
+        let start = std::time::Instant::now();
+        for _ in 0..10 {
+            draw(alone);
         }
-        for (i, best) in fastest.iter_mut().enumerate() {
-            let start = std::time::Instant::now();
-            for _ in 0..10 {
-                draw(i == 1);
+        start.elapsed().as_secs_f64()
+    };
+    let mut ratios: Vec<f64> = (0..41)
+        .map(|round| {
+            let first = batch(round % 2 == 1);
+            let second = batch(round % 2 == 0);
+            if round % 2 == 0 {
+                first / second
+            } else {
+                second / first
             }
-            *best = (*best).min(start.elapsed());
-        }
-    }
-    let [full, alone] = fastest;
-    assert!(full < alone * 2, "band {full:?}, scene {alone:?}");
+        })
+        .collect();
+    ratios.sort_by(f64::total_cmp);
+    assert!(
+        ratios[20] < 2.,
+        "a band costs {:.2} scenes: {ratios:.2?}",
+        ratios[20]
+    );
 }

@@ -46,6 +46,16 @@ def own_version() -> str:
 OWN_VERSION = "<this tree's version>"
 
 
+def own_version_named(value):
+    """`value` (what an answer or a state holds) with this tree's own version as OWN_VERSION wherever it is a whole text:
+    an intended entry says the same on the next version."""
+    if isinstance(value, dict):
+        return {key: own_version_named(each) for key, each in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [own_version_named(each) for each in value]
+    return OWN_VERSION if value == own_version() else value
+
+
 def lines(*requests) -> bytes:
     """Request lines as a stream: each a JSON object (or the text as given) and a newline."""
     out = []
