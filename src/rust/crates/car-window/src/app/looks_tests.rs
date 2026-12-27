@@ -106,6 +106,7 @@ fn nothing_is_cut_off_at_windows_largest_text_size_in_any_language() {
         };
         let setter = Typesetter::new(&drawing, locale, reading);
         for dpi in [1f32, 2.] {
+            let _fonts = TextSize::new(2.25).dashboard();
             let scale = dpi * TextSize::new(2.25).factor();
             let room = Room {
                 width: (1000. * scale).round_ties_even() as i32,

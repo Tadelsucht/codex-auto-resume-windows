@@ -90,7 +90,7 @@ pub fn hint(w: &Words<'_>, c: &Map, lang: &str) -> String {
         }
     }
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum InputValue {
     Time(i64, i64),
     Days(Vec<(String, bool)>, Option<String>),
@@ -189,51 +189,70 @@ pub struct Own {
     pub name: String,
     pub title: String,
     pub hint: String,
+    initial: InputValue,
     pub input: InputValue,
     pub invalid_number: Option<String>,
     pub refused: bool,
     pub checking: bool,
+    submitted: String,
     /// Use was pressed, and it is not asked for yet: an answer of a dialog that was closed is still to come.
     pub wanted: bool,
 }
 impl Own {
     pub fn new(m: &Model, w: &Words<'_>, key: Key, name: &str) -> Option<Self> {
         let c = object(m.field(name)?, "custom")?;
+        let input = InputValue::read(c, m.get(name));
         Some(Self {
             key,
             name: name.into(),
             title: field_name(w, name),
             hint: hint(w, c, &m.language(w)),
             invalid_number: None,
-            input: InputValue::read(c, m.get(name)),
+            initial: input.clone(),
+            input,
             refused: false,
             checking: false,
+            submitted: String::new(),
             wanted: false,
         })
+    }
+    pub fn unfinished(&self) -> bool {
+        self.invalid_number.is_some() || self.input != self.initial
+    }
+    pub fn draft(&self) -> String {
+        self.invalid_number
+            .clone()
+            .unwrap_or_else(|| self.input.compose())
+    }
+    pub fn edited(&mut self) -> bool {
+        if self.checking && self.submitted != self.draft() {
+            self.checking = false;
+            self.refused = false;
+            return true;
+        }
+        false
     }
     pub fn check(&mut self, out: &mut Vec<Effect>) {
         if self.checking {
             return;
         }
         self.checking = true;
+        self.submitted = self.draft();
         out.push(call(
             "check-setting",
             "check-setting",
             encode(&body([
                 ("name", self.name.clone().into()),
-                (
-                    "value",
-                    self.invalid_number
-                        .clone()
-                        .unwrap_or_else(|| self.input.compose())
-                        .into(),
-                ),
+                ("value", self.submitted.clone().into()),
             ])),
             // DashboardData.CallAsync: asked whatever else is in flight.
             Work::Beside,
         ))
     }
     pub fn apply(&mut self, a: &Answer, m: &mut Model) -> bool {
+        if self.edited() {
+            return false;
+        }
         self.checking = false;
         if let Some(stored) = ok(a)
             .and_then(|o| object(o, "result"))
@@ -249,6 +268,19 @@ impl Own {
         } else {
             self.refused = true;
             false
+        }
+    }
+}
+
+impl Settings {
+    pub(super) fn check_own(&mut self, asked: bool, out: &mut Vec<Effect>) {
+        let Some(own) = &mut self.own else { return };
+        own.edited();
+        own.wanted |= asked && !own.checking;
+        if own.wanted && !self.own_out {
+            own.wanted = false;
+            self.own_out = true;
+            own.check(out)
         }
     }
 }

@@ -12,6 +12,7 @@ pub struct Homes {
     suggestion: Option<String>,
     full: bool,
     refusal: Option<String>,
+    initial_alias: String,
     pub alias: Option<(String, String)>,
     pub picker: bool,
     renaming: bool,
@@ -226,8 +227,14 @@ impl Homes {
             .unwrap_or(&path);
         self.renaming = name.is_some();
         let name = alias(name.as_deref().unwrap_or(suggested));
+        self.initial_alias.clone_from(&name);
         self.alias = Some((path, name.clone()));
         out.push(dialogs::alias(w, name));
+    }
+    pub fn unfinished(&self) -> bool {
+        self.alias
+            .as_ref()
+            .is_some_and(|(_, alias)| alias != &self.initial_alias)
     }
     pub fn answered(&mut self, accept: bool, out: &mut Vec<Effect>) {
         let Some((path, name)) = self.alias.take() else {

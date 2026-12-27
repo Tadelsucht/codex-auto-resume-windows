@@ -124,6 +124,12 @@ impl Control {
         Ok(managed::clamp(&loaded, &self.managed()))
     }
 
+    /// An editor needs a real read, including when observing a changed file.
+    pub(crate) fn editor_settings(&self) -> Res<Map> {
+        let loaded = settings::read(&*self.host.os(), &self.settings_path()).map_err(other)?;
+        Ok(managed::clamp(&loaded, &self.managed()))
+    }
+
     /// `stored_settings()`: the stored settings an edit builds a whole list or table on, as a save keeps them.
     pub fn stored_settings(&self) -> Res<Map> {
         let os = self.host.os();

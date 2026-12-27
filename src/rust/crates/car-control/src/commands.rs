@@ -16,7 +16,13 @@ fn field<'a>(payload: &'a Map, name: &str) -> &'a Value {
 
 pub fn run(control: &Control, command: Command, payload: &Map) -> Res<Reply> {
     let reply = match command {
+        Command::Status if payload.get("editing") == Some(&Value::Bool(true)) => {
+            Reply::named("status", control.window_status()?)
+        }
         Command::Status => Reply::named("status", control.get_status()?),
+        Command::Settings if payload.get("editing") == Some(&Value::Bool(true)) => {
+            Reply::named("settings", Value::Object(control.editor_settings()?))
+        }
         Command::Settings => Reply::named("settings", Value::Object(control.get_settings()?)),
         Command::Describe => Reply::named("schema", Value::Array(control.describe_settings())),
         Command::Defaults => Reply::named("settings", Value::Object(control.restore_defaults()?)),
@@ -35,11 +41,17 @@ pub fn run(control: &Control, command: Command, payload: &Map) -> Res<Reply> {
             let labels = control.labels();
             Reply::named("history", Value::Array(control.history(labels.as_ref())?))
         }
+        Command::FailureSeen if payload.contains_key("through") => {
+            let through = crate::seen::number(field(payload, "through"))
+                .filter(|at| at.is_finite() && *at >= 0.)
+                .ok_or_else(|| ControlError::plain(GENERIC_ERROR))?;
+            Reply::named("result", control.acknowledge_through(through)?)
+        }
         Command::FailureSeen => Reply::named("result", control.acknowledge_failure(None, false)?),
         Command::PluginCopy => Reply::named("result", control.plugin_copy()),
         Command::StateAccess => Reply::named("result", control.state_access()),
         Command::HostApp => Reply::named("result", control.host_app()?),
-        Command::Dashboard => dashboard(control)?,
+        Command::Dashboard => dashboard(control, payload)?,
         Command::Update
             if payload.contains_key("codex_homes")
                 && payload.contains_key("expected_codex_homes") =>
@@ -263,9 +275,13 @@ pub fn run(control: &Control, command: Command, payload: &Map) -> Res<Reply> {
 }
 
 /// `dashboard`: what the Overview needs, in one round trip. Each part fails on its own.
-fn dashboard(control: &Control) -> Res<Reply> {
+fn dashboard(control: &Control, payload: &Map) -> Res<Reply> {
     let mut reply = Map::new();
-    let mut status = control.get_status()?;
+    let mut status = if payload.get("editing") == Some(&Value::Bool(true)) {
+        control.window_status()?
+    } else {
+        control.get_status()?
+    };
     // The Dashboard's Diagnostics page is the one reader of the watcher's memory now (`memory_now`).
     control.add_memory_now(&mut status);
     reply.insert(Str::from("status"), status);
