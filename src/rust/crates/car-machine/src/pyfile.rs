@@ -21,13 +21,8 @@ pub const OWNER_TEXT_ON_DISK: &str =
 pub fn ordinary(path: &Path, directory: bool) -> bool {
     match std::fs::symlink_metadata(path) {
         Ok(meta) => {
-            #[cfg(windows)]
-            {
-                use std::os::windows::fs::MetadataExt;
-                if meta.file_attributes() & 0x400 != 0 {
-                    return false;
-                }
-            }
+            // Windows symlink_metadata classifies name surrogates (including
+            // junctions) as links. A synced placeholder is the file itself.
             if directory {
                 meta.is_dir()
             } else {

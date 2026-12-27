@@ -1809,25 +1809,16 @@ fn cmd_uninstall(
         targets.extend(crate::left::startup_logs(&paths));
         targets.extend(paths.owned_log_files());
     }
-    let mut held = false;
-    for path in &targets {
-        if held && Path::new(path).ends_with(car_config::paths::OWNER_MARKER) {
-            continue;
-        }
-        if Path::new(path).is_file() && !car_config::paths::is_link(path) && paths.confined(path) {
-            if std::fs::remove_file(path).is_ok() {
-                removed.push(path.clone());
-            } else {
-                held = true;
-                io.say(&format!("warning: could not delete {path}"));
-            }
-        }
-    }
-    for directory in &owned_dirs {
-        let empty = std::fs::read_dir(directory).is_ok_and(|mut entries| entries.next().is_none());
-        if Path::new(directory).is_dir() && empty {
-            let _ = std::fs::remove_dir(directory);
-        }
+    if !crate::left::remove_data(
+        &paths,
+        &targets,
+        &owned_dirs,
+        keep_entry && !keep_state,
+        io,
+        &mut removed,
+    ) {
+        io.say("The installed runtime was kept so this uninstall can be retried.");
+        return Ok(EXIT_ERROR);
     }
     io.say(&format!(
         "removed: {}",

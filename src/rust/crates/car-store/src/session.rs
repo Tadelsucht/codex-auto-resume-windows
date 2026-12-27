@@ -188,7 +188,6 @@ impl Store {
     }
 
     fn opening(&mut self, migrate_allowed: bool, check: bool) -> Result<()> {
-        // F1 (AUDIT-v0628): a junction is refused as a symbolic link is (the reference's `is_symlink()` let it pass).
         if self.links.is_name_surrogate(&self.state_dir) || self.links.is_name_surrogate(&self.path)
         {
             return Err(Error::store("State paths must not be symbolic links"));
@@ -208,14 +207,14 @@ impl Store {
         if version > SCHEMA_VERSION && readable_from(self.connection(), version)? > SCHEMA_VERSION {
             return Err(newer());
         }
+        if migrate_allowed && crate::pick::reduced(self, version) {
+            self.close();
+            crate::pick::restore(self).map_err(|_| pending())?;
+            return self.opening(false, check);
+        }
         if (1..SCHEMA_VERSION).contains(&version) {
             if !migrate_allowed {
                 return Err(pending());
-            }
-            if crate::pick::pending(&self.state_dir) {
-                self.close();
-                crate::pick::restore(self).map_err(|_| pending())?;
-                return self.opening(false, check);
             }
             self.forensic_copy(version)?;
         }

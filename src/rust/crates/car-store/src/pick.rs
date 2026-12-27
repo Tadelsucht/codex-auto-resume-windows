@@ -18,6 +18,26 @@ pub fn pending(state: &Path) -> bool {
         .is_some_and(|home| home.join(RECORD).try_exists().unwrap_or(true))
 }
 
+/// Form 5 is normally current. Only our journal can say it was reduced.
+pub(crate) fn reduced(store: &Store, version: i64) -> bool {
+    if !(1..=crate::SCHEMA_VERSION).contains(&version) || !pending(&store.state_dir) {
+        return false;
+    }
+    if version < crate::SCHEMA_VERSION {
+        return true;
+    }
+    store.state_dir.parent().is_some_and(|home| {
+        match read(store, &home.join(RECORD)) {
+            Ok(record) => record.get("form") == Some(&Value::from(crate::folders::owners::VERSION)),
+            // A temporary hold must not let the watcher commit to the reduced copy.
+            Err(e) => !matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::InvalidData
+            ),
+        }
+    })
+}
+
 fn refused() -> io::Error {
     io::ErrorKind::InvalidData.into()
 }
@@ -38,7 +58,11 @@ fn read(store: &Store, path: &Path) -> io::Result<Map> {
 }
 
 fn backup_name(name: &str) -> bool {
-    let pattern = "state.v5-backup-00000000T000000Z.sqlite";
+    let pattern = if name.starts_with("state.v6-") {
+        "state.v6-backup-00000000T000000Z.sqlite"
+    } else {
+        "state.v5-backup-00000000T000000Z.sqlite"
+    };
     name.len() == pattern.len()
         && name.bytes().zip(pattern.bytes()).all(|(byte, want)| {
             if want == b'0' {
@@ -112,7 +136,7 @@ pub(crate) fn restore(store: &Store) -> io::Result<()> {
     guard.read_exact(&mut head)?;
     let change = u32::from_be_bytes(head[24..28].try_into().unwrap());
     if head[18..20] != [1, 1]
-        || !matches!(&head[60..64], [0, 0, 0, 3 | 4])
+        || !matches!(&head[60..64], [0, 0, 0, 3..=5])
         || record.get("change") != Some(&Value::from(i64::from(change)))
         || store.state_dir.join("state.sqlite-journal").try_exists()?
         || store.state_dir.join("state.sqlite-wal").try_exists()?
@@ -125,8 +149,21 @@ pub(crate) fn restore(store: &Store) -> io::Result<()> {
             .map_err(|_| refused())?;
     db.execute_batch("PRAGMA trusted_schema=OFF")
         .map_err(|_| refused())?;
-    if crate::value::integer(&db, "PRAGMA user_version", &[]).ok() != Some(crate::SCHEMA_VERSION)
-        || crate::schema::validate_schema(&db, false).is_err()
+    let folders = source
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("state.v6-"));
+    let version = if folders {
+        crate::folders::owners::VERSION
+    } else {
+        crate::SCHEMA_VERSION
+    };
+    if i64::from(head[63]) >= version
+        || record
+            .get("form")
+            .is_some_and(|form| form != &Value::from(version))
+        || crate::value::integer(&db, "PRAGMA user_version", &[]).ok() != Some(version)
+        || (folders && !matches!(crate::folders::owners::ours(&db), Ok(true)))
+        || crate::schema::validate_schema(&db, folders).is_err()
         || db
             .query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))
             .as_deref()

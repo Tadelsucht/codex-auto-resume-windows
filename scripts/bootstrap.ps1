@@ -1293,6 +1293,10 @@ function Get-VersionVerdict {
     $kept = ($schema -eq $StateSchemaSince[0][1] -or
              ($schema -ge $StateReadableFrom -and (Compare-ProductVersion -Left $number -Right $StateMarkSince) -ge 0))
     if (-not $kept -and $schema -ne 4 -and $schema -ne 3) { return $null }
+    # Even readers of the mark through beta.4 cannot themselves convert a 6 later.
+    if ($schema -eq 5 -and (Test-Path variable:StateForm) -and $StateForm -eq 6 -and
+        (Compare-ProductVersion -Left $number -Right '0.6.29-beta.4') -le 0 -and
+        (Compare-ProductVersion -Left $number -Right $Installed) -lt 0) { $kept = $false }
     $order = Compare-ProductVersion -Left $number -Right $Installed
     $other = $Edition -ne $InstalledEdition
     $row = [pscustomobject]@{ Version = $number; Edition = $Edition; Answer = 'refused'; Detail = '' }
@@ -2083,13 +2087,13 @@ function Get-PendingInstall {
     if ((Test-Path -LiteralPath (Join-Path $app '.codex-plugin\plugin.json') -PathType Leaf) -and
         -not (Test-Path -LiteralPath (Join-Path $app $name) -PathType Leaf)) { return }
     $line = [IO.File]::ReadAllText($path)
-    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) ((?:running|stopped)(?:-new|-keep)?) (on|off) ([0-9A-Za-z.+-]*)\z') {
+    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) ((?:running|stopped)(?:-new|-keep|-set|-set-new)?) (on|off) ([0-9A-Za-z.+-]*)\z') {
         throw 'The unfinished installation record cannot be read. No program files were replaced. Uninstall, which keeps your settings, and install again.'
     }
     $fresh = $Matches[2].EndsWith('-new')
     $keep = $Matches[2].EndsWith('-keep')
-    $answered = $false
-    if (-not ($fresh -or $keep) -and $Matches[1].StartsWith('first')) {
+    $answered = $Matches[2].EndsWith('-set')
+    if (-not ($fresh -or $keep -or $answered) -and $Matches[1].StartsWith('first')) {
         try {
             $side = [IO.FileInfo]::new($path + '.choice')
             if ($side.Exists -and $side.Length -le 32 -and -not ($side.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -2370,11 +2374,18 @@ function Invoke-InstalledSetup {
 }
 
 function Convert-StateForOlder {
-    # Ask the installed version to stop and convert to schema 3 or 4. The one answer line
+    # Ask the stopped installation for schema 5, or stop and convert to schema 3 or 4. The one answer line
     # must agree with the exit code. No line, two lines or any other answer is failure.
     param([string]$Home_, [int]$To = 3)
-    if ($To -ne 3 -and $To -ne 4) { return 'failed' }
-    $done = Invoke-InstalledSetup -Home_ $Home_ -Arguments @('downgrade-state', '--to', [string]$To, '--stop-watcher')
+    if ($To -eq 5) {
+        $core = Join-Path $Home_ 'app\bin\codex-auto-resume.exe'
+        $global:LASTEXITCODE = 1
+        try { $printed = @(& $core 'prepare-change' 'schema5' 2>$null) } catch { return 'failed' }
+        $done = @{ Code = $LASTEXITCODE; Printed = $printed }
+    } else {
+        if ($To -ne 3 -and $To -ne 4) { return 'failed' }
+        $done = Invoke-InstalledSetup -Home_ $Home_ -Arguments @('downgrade-state', '--to', [string]$To, '--stop-watcher')
+    }
     $lines = @($done.Printed | Where-Object { $_.StartsWith('downgrade: ', [StringComparison]::Ordinal) })
     if ($lines.Count -ne 1) { return 'failed' }
     $line = $lines[0]
@@ -2465,7 +2476,7 @@ function Test-BetaFourIdle {
     foreach ($part in $parts) {
         $item = Join-Path $folder $part
         if ((Test-Path -LiteralPath $item -ErrorAction Stop) -and
-            ([IO.File]::GetAttributes($item) -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+            (Get-Item -LiteralPath $item -Force -ErrorAction Stop).LinkType) { return $false }
     }
     $ledger = Join-Path $folder 'advanced\advanced.sqlite'
     if ($Mode -eq 'pictures') {
@@ -2515,7 +2526,11 @@ function Confirm-OlderReader {
             $script:RestartAfterCheck = $true
         }
         $core = Join-Path $Home_ 'app\bin\codex-auto-resume.exe'
-        if ($Mode -eq 'pictures') { try { return Test-BetaFourIdle $Home_ $Mode } catch { return $false } }
+        if ($Mode -eq 'pictures') {
+            try { if (-not (Test-BetaFourIdle $Home_ $Mode)) { return $false } } catch { return $false }
+            if ((Get-StateForm (Join-Path $Home_ 'config\state.sqlite')) -ne 6) { return $true }
+            $Mode = 'older'
+        }
         if ($Was -ceq '0.6.29-beta.4') {
             $source = Join-Path $Home_ 'app\scripts\bootstrap.ps1'
             if (-not (Test-Path -LiteralPath $source -PathType Leaf) -or
@@ -2525,7 +2540,15 @@ function Confirm-OlderReader {
         }
         $global:LASTEXITCODE = 1
         try { $null = @(& $core 'prepare-change' $Mode 2>$null) } catch { return $false }
-        return ($LASTEXITCODE -eq 0)
+        if ($LASTEXITCODE -ne 0) { return $false }
+        # These installers take their own lock and never run the legacy conversion below.
+        if ((Test-Path variable:handover) -and $handover -and
+            (Get-StateForm (Join-Path $Home_ 'config\state.sqlite')) -eq 6) {
+            Save-PickRecord -Home_ $Home_ -Installed $Was -WasStopped $stopped -Before (Get-StateBackupKeys $Home_) -KeptCopy ''
+            $script:FolderPick = $true
+            return ((Convert-StateForOlder -Home_ $Home_ -To 5) -clike 'converted *')
+        }
+        return $true
     } finally { $lock.ReleaseMutex() }
 }
 
@@ -2681,8 +2704,8 @@ function Find-NewStateBackup {
     param([string]$Home_, [hashtable]$Before)
     $config = Join-Path $Home_ 'config'
     $new = @(Get-ChildItem -LiteralPath $config -File -Filter 'state.v*-backup-*.sqlite' -ErrorAction SilentlyContinue |
-             Where-Object { $_.Name -cmatch '^state\.v[345]-backup-[0-9]{8}T[0-9]{6}Z\.sqlite\z' -and
-                            -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+             Where-Object { $_.Name -cmatch '^state\.v[3456]-backup-[0-9]{8}T[0-9]{6}Z\.sqlite\z' -and
+                            -not $_.LinkType -and
                             -not $Before.ContainsKey($_.Name + '|' + $_.LastWriteTimeUtc.Ticks + '|' + $_.Length) } |
              Sort-Object -Property Name -Descending)
     if ($new.Count -eq 0) { return '' }
@@ -2705,8 +2728,8 @@ function Restore-AfterFailedPick {
         $config = Join-Path $Home_ 'config'
         $state = Join-Path $config 'state.sqlite'
         $copies = @(Get-ChildItem -LiteralPath $config -File -Filter 'state.v*-backup-*.sqlite' -ErrorAction SilentlyContinue |
-                    Where-Object { $_.Name -cmatch '^state\.v[345]-backup-[0-9]{8}T[0-9]{6}Z\.sqlite\z' -and
-                                   -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
+                    Where-Object { $_.Name -cmatch '^state\.v[3456]-backup-[0-9]{8}T[0-9]{6}Z\.sqlite\z' -and
+                                   -not $_.LinkType } |
                     Where-Object { if ($byName) { $Backup -and $_.FullName -ceq $Backup }
                                    else { $_.LastWriteTimeUtc -ge $Since.ToUniversalTime().AddSeconds(-2) } } |
                     Sort-Object -Property Name -Descending)
@@ -2719,6 +2742,9 @@ function Restore-AfterFailedPick {
             $writing = $state + '.restoring'
             $guard = $null
             try {
+                if ($copies[0].Name -clike 'state.v6-*' -and (Get-StateForm $copies[0].FullName) -ne 6) {
+                    throw 'the state changed or could not be checked'
+                }
                 [IO.File]::Copy($copies[0].FullName, $writing, $true)
                 # Hold off writers from the last check through Replace. Older standalone callers
                 # without a pick record supplied only a backup and a time.
@@ -2776,7 +2802,7 @@ function Save-PickRecord {
     # Publish before conversion or remove-entry. Neither can be undone after a restart without it.
     param([string]$Home_, [string]$Installed, [bool]$WasStopped, [hashtable]$Before, [string]$KeptCopy)
     try {
-        if (Test-Path -LiteralPath $KeptCopy -PathType Leaf) {
+        if ($KeptCopy -and (Test-Path -LiteralPath $KeptCopy -PathType Leaf)) {
             [IO.File]::Copy($KeptCopy, (Join-Path $Home_ $PickUninstallerName), $true)
         }
         $path = Join-Path $Home_ $PickRecordName
@@ -2785,6 +2811,7 @@ function Save-PickRecord {
         # before it, so even a write between its commit and the command returning rules out restore.
         $state = Join-Path $Home_ 'config\state.sqlite'
         if ([IO.File]::Exists($state)) {
+            $record.form = Get-StateForm $state
             $change = Get-StateForm $state -Change
             if ($null -ne $change) { $record.change = $change + 1 }
         }
@@ -2809,8 +2836,17 @@ function Get-StateForm {
     try {
         $stream = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
         try {
-            $head = New-Object byte[] 64
-            if ($stream.Read($head, 0, 64) -ne 64) { return $null }
+            $head = New-Object byte[] 72
+            $read = $stream.Read($head, 0, 72)
+            if ($read -lt 64) { return $null }
+            if ([IO.Path]::GetFileName($Path) -clike 'state.v6-backup-*') {
+                # Only the folder writer's 6, readable from 5. Reject a partial VACUUM INTO.
+                $size = 256 * $head[16] + $head[17]
+                if ($size -eq 1) { $size = 65536 }
+                $pages = 16777216 * [int64]$head[28] + 65536 * $head[29] + 256 * $head[30] + $head[31]
+                if ($read -ne 72 -or ($head[60..63] -join '.') -cne '0.0.0.6' -or
+                    ($head[68..71] -join '.') -cne '67.65.6.5' -or $pages * $size -ne $stream.Length) { return $null }
+            }
         } finally { $stream.Dispose() }
         if ([Text.Encoding]::ASCII.GetString($head, 0, 15) -cne 'SQLite format 3') { return $null }
         if ($Change) {
@@ -2824,7 +2860,7 @@ function Get-StateForm {
 function Resume-InterruptedPick {
     # Under the install lock, repair a pick interrupted before replacement. A watcher
     # may already have restored the original schema. Never overwrite subsequent changes.
-    param([string]$Home_, [switch]$NoStartup)
+    param([string]$Home_, [switch]$NoStartup, [switch]$AfterCheck)
     $path = Join-Path $Home_ $PickRecordName
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
     $now = Get-InstalledVersion -Home_ $Home_
@@ -2832,11 +2868,13 @@ function Resume-InterruptedPick {
     # Each of the three is $null where the record lacks it, so a record cut short is no record.
     try { $text = Get-Content -LiteralPath $path -Raw -Encoding UTF8 -ErrorAction Stop }
     catch { throw 'the state changed or could not be checked' }
-    try { $record = $text | ConvertFrom-Json | Select-Object -Property installed, stopped, before }
+    try { $record = $text | ConvertFrom-Json | Select-Object -Property installed, stopped, before, form }
     catch { $record = $null }
     $was = ''
     if ($record) { $was = [string]$record.installed }
     if ($was -ceq [string]$now) {
+        # Restore-AfterFailedPick handles the restart in this case.
+        if ($AfterCheck) { $script:RestartAfterCheck = $false }
         Step 'Install another version... was interrupted before the other version was installed.'
         $before = @{}
         foreach ($key in @($record.before | Where-Object { $_ })) { $before[[string]$key] = $true }
@@ -2847,6 +2885,9 @@ function Resume-InterruptedPick {
         if ($backup) {
             $original = Get-StateForm -Path $backup
             if ($null -eq $form -or $null -eq $original) { throw 'the state changed or could not be checked' }
+        }
+        if ($record.form -eq 6 -and $form -ne 6 -and (-not $backup -or $original -ne 6)) {
+            throw 'the state changed or could not be checked'
         }
         if ($backup -and $form -lt $original) {
             $converted = 'converted before it was interrupted'
@@ -2913,6 +2954,8 @@ if ([string]::IsNullOrWhiteSpace($installHome)) {
     $installHome = Join-Path $env:USERPROFILE '.codex-auto-resume'
 }
 
+$StateForm = $null
+if ($Versions -or $Pick) { $StateForm = Get-StateForm (Join-Path $installHome 'config\state.sqlite') }
 $pending = Get-PendingInstall $installHome
 $installed = Get-InstalledVersion -Home_ $installHome
 if ($pending) {
@@ -3475,10 +3518,12 @@ try {
     }
     $script:RestartAfterCheck = $false
     $script:ReaderLock = $null
+    $script:FolderPick = $false
     $check = ''
     if ((Test-Path variable:foundVersion) -and $foundVersion -and (Compare-ProductVersion -Left $target -Right '0.6.29-beta.4') -le 0 -and
         (Compare-ProductVersion -Left $foundVersion -Right '0.6.29-beta.4') -ge 0) {
-        if ($target -cne '0.6.29-beta.4') { $check = 'older' }
+        if ($target -cne '0.6.29-beta.4' -or ($foundVersion -cne $target -and
+            (Get-StateForm (Join-Path $installHome 'config\state.sqlite')) -eq 6)) { $check = 'older' }
         elseif ($foundEdition -ceq 'advanced' -and $targetEdition -ceq 'standard') { $check = 'edition' }
         elseif ($targetEdition -ceq 'advanced' -and $foundVersion -cne $target -and
                 (Test-Path -LiteralPath (Join-Path $installHome 'config\advanced\advanced.sqlite'))) { $check = 'pictures' }
@@ -3605,6 +3650,10 @@ try {
                         -Before (Get-StateBackupKeys -Home_ $installHome) -KeptCopy $pickKeptCopy
         $converted = 'nothing'
         $pickBackup = ''
+        # The outgoing watcher could have added a home since the list was shown.
+        $pickState = Join-Path $installHome 'config\state.sqlite'
+        $pickForm = if ([IO.File]::Exists($pickState)) { Get-StateForm $pickState }
+        if ((Test-Path variable:pickSchema) -and $pickSchema -eq 5 -and $pickForm -eq 6) { $pickConvert = $true }
         if ($pickConvert) {
             Step 'Converting the state for the older version, after asking the watcher to stop. A copy of it'
             Step 'as it is now is kept beside it.'
@@ -3635,7 +3684,14 @@ try {
             }
             if ($converted -cnotlike 'converted *' -and $converted -cne 'nothing') {
                 Fail 'The state could not be converted for that version, so it is as it was.'
-                if ($pickWatcherStopped -ne $true) { Start-CurrentWatcher -Home_ $installHome -NoStartup:$NoStartup }
+                # A lost reply can follow a successful commit. Use the journal
+                # under this lock before letting the watcher touch the state.
+                if ($pickRecorded -and ($pickBackup -or $pickForm -eq 6)) {
+                    $script:RestartAfterCheck = $false
+                    Resume-InterruptedPick -Home_ $installHome -AfterCheck -NoStartup:$NoStartup
+                } elseif ($pickWatcherStopped -ne $true) {
+                    Start-CurrentWatcher -Home_ $installHome -NoStartup:$NoStartup
+                }
                 $script:RestartAfterCheck = $false
                 Write-Host 'pick: refused state'
                 if ($pickWatcherStopped -eq $true) { Step 'Nothing was installed, and the state was not converted.' }
@@ -3787,7 +3843,16 @@ try {
     else { Step 'Nothing was installed.' }
     exit 1
 } finally {
-    if ((Test-Path variable:ReaderLock) -and $ReaderLock) { $ReaderLock.Dispose() }
+    if ((Test-Path variable:ReaderLock) -and $ReaderLock) {
+        if ($FolderPick) {
+            if (Enter-InstallMutex $ReaderLock) {
+                try { Resume-InterruptedPick -Home_ $installHome -AfterCheck -NoStartup:$NoStartup }
+                catch { Fail $_.Exception.Message }
+                finally { $ReaderLock.ReleaseMutex() }
+            } else { $script:RestartAfterCheck = $false }
+        }
+        $ReaderLock.Dispose()
+    }
     if ((Test-Path variable:RestartAfterCheck) -and $RestartAfterCheck) {
         try { $null = Start-WatcherAfterOlder -Home_ $installHome -NoStartup:$NoStartup }
         catch { Warn ('The watcher could not be started: ' + $_.Exception.Message) }

@@ -62,7 +62,7 @@ pub(super) fn startup_enabled(machine: &Machine, home: &str) -> bool {
         .unwrap_or(false)
 }
 
-use car_config::{Paths, paths::is_link};
+use car_config::Paths;
 use std::{
     fs,
     io::Read,
@@ -72,7 +72,7 @@ use std::{
 fn plain(paths: &Paths, file: &Path) -> Result<bool, CliError> {
     let text = file.to_string_lossy();
     match fs::symlink_metadata(file) {
-        Ok(m) => Ok(m.is_file() && !is_link(&text) && paths.confined(&text)),
+        Ok(m) => Ok(m.is_file() && !paths.is_name_surrogate(&text) && paths.confined(&text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(CliError(e.to_string())),
     }
@@ -85,7 +85,7 @@ fn removal(paths: &Paths) -> Result<Option<(PathBuf, Option<PathBuf>)>, CliError
         return Ok(None);
     }
     let sign = root.join("config/sign-in-left.txt");
-    let saved = !is_link(&paths.state_dir) && plain(paths, &sign)?;
+    let saved = !paths.is_name_surrogate(&paths.state_dir) && plain(paths, &sign)?;
     Ok(Some((note, saved.then_some(sign))))
 }
 

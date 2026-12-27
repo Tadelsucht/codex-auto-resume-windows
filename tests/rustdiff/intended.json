@@ -907582,5 +907582,21 @@
    }
   },
   "summary": "If the engine fails the compatibility check after reservation, no process starts. The watcher releases the claim and waits for a compatible engine without charging a retry or a recovery attempt."
+ },
+ {
+  "id": "INST-6-folder-backup",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-22, inst: retries retain the original installation, edition and watcher, failed first copies are cleared, uninstall keeps the retry program and unregisters through the archive, purge includes owned config backups and caches, and literal brackets work (INST-1 to 4, 6, 9 to 11)."
+  },
+  "family": "diffs_install_retry",
+  "test": "InstallRetryDiff.test_purge",
+  "cases": {
+   "state.v6-backup-20261222T101500Z.sqlite": {
+    "reference": false,
+    "rust": true
+   }
+  },
+  "summary": "Purge takes the folder writer's schema 6 backup with the rest of the recovery history."
  }
 ]

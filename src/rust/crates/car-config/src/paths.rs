@@ -245,8 +245,8 @@ fn backup(name: &str) -> bool {
     else {
         return false;
     };
-    // car-store session migrates 1..5, downgrade accepts 3..=5.
-    matches!(version, "1" | "2" | "3" | "4" | "5") && utc_stamp(stamp)
+    // car-store session migrates 1..5, downgrade also copies the folder writer's 6.
+    matches!(version, "1" | "2" | "3" | "4" | "5" | "6") && utc_stamp(stamp)
 }
 
 fn pid(s: &str) -> bool {
@@ -387,7 +387,7 @@ impl Paths {
     }
 
     /// A symbolic link or a junction ([`Links::is_name_surrogate`]).
-    fn is_name_surrogate(&self, path: &str) -> bool {
+    pub fn is_name_surrogate(&self, path: &str) -> bool {
         self.os.links.is_name_surrogate(Path::new(path))
     }
 
@@ -396,8 +396,8 @@ impl Paths {
     }
 
     /// A file itself, not a link to one, in home.
-    fn plain(&self, path: &str) -> bool {
-        is_file(path) && !is_link(path) && self.confined(path)
+    pub fn plain(&self, path: &str) -> bool {
+        is_file(path) && !self.is_name_surrogate(path) && self.confined(path)
     }
 
     /// `confined(path)`: true only if, after resolving ALL reparse points, the path stays in home.
@@ -423,8 +423,7 @@ impl Paths {
 
     fn ensure_directory(&self, directory: &str) -> Result<(), EnsureError> {
         if self.is_name_surrogate(directory)
-            || is_link(directory)
-            || is_link(&self.home)
+            || self.is_name_surrogate(&self.home)
             || !self.confined(directory)
         {
             return Err(ConfigError(
@@ -456,16 +455,14 @@ impl Paths {
     pub fn owns(&self, directory: &str) -> bool {
         let marker = child(directory, OWNER_MARKER);
         is_dir(directory)
-            && !is_link(directory)
+            && !self.is_name_surrogate(directory)
             && self.confined(directory)
-            && is_file(&marker)
-            && !is_link(&marker)
-            && self.confined(&marker)
+            && self.plain(&marker)
     }
 
     /// `claim_home()`: mark the installation root as ours. Called when the program files are put there.
     pub fn claim_home(&self) -> bool {
-        if is_link(&self.home) || !self.confined(&self.home) {
+        if self.is_name_surrogate(&self.home) || !self.confined(&self.home) {
             return false;
         }
         if fs::create_dir_all(&self.home).is_err() {
@@ -682,7 +679,7 @@ impl Paths {
         let mut found = Vec::new();
         let listing = entries(&self.logs_dir).unwrap_or_default();
         for path in sorted(listing) {
-            if log_name(&base_name(&path)) && !is_link(&path) && self.confined(&path) {
+            if log_name(&base_name(&path)) && self.plain(&path) {
                 found.push(path);
             }
         }
