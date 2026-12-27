@@ -839,20 +839,8 @@ function Write-PluginNotUpdated {
 }
 
 function Get-OwnedMcpProcess {
-    <#
-        Running MCP launchers that belong to an installation we are managing.
-
-        A process name is not ownership. This used to match `Name='codex-auto-resume-mcp.exe'`
-        and force-stop every hit, so a build, a test fixture or a second installation
-        running an executable with the same filename was killed by an unrelated install.
-
-        The launcher normally runs from the Codex plugin cache rather than from the
-        installation, so both roots count - and the cache path has to name *this* plugin,
-        not merely be somewhere under the cache.
-
-        A process whose ExecutablePath cannot be read is skipped: not being able to tell
-        is not permission to kill.
-    #>
+    # A name alone never authorizes stopping a launcher. Require a known image under an owned root,
+    # including this plugin's specific cache folder. Skip unreadable paths.
     param([string[]]$Roots)
     $found = @()
     $all = @(Get-CimInstance Win32_Process -Filter "Name='codex-auto-resume-mcp.exe'" -Property ProcessId,ExecutablePath -ErrorAction SilentlyContinue)
@@ -867,12 +855,7 @@ function Get-OwnedMcpProcess {
 }
 
 function Get-OwnedDashboardProcess {
-    <#
-        This installation's Dashboard windows that are open, found as the MCP launchers are: by their
-        executable's path inside the installation, never by name alone. The one that started this update
-        (CODEX_AUTO_RESUME_UPDATING_DASHBOARD, its process id) is not among them: it waits for this, and
-        opens the new version itself once it is done.
-    #>
+    # Only this home's windows. The initiating Dashboard reopens itself after setup exits.
     $found = @()
     $starter = 0
     [void][int]::TryParse([string]$env:CODEX_AUTO_RESUME_UPDATING_DASHBOARD, [ref]$starter)
@@ -976,24 +959,43 @@ function Close-DashboardWindow {
 }
 
 function Close-OwnedDashboard {
-    <#
-        Asks this installation's open Dashboard windows to close, and says how it went: before an update or a repair
-        replaces the files they run, and before an uninstall removes them.
-
-        Each window is asked through its own close (gui/WindowReopen.cs): the event named after the installation
-        (Get-UpdateEventName). A window of this version answers at once - it writes where it was and closes, or writes
-        that it keeps unsaved Settings changes and stays open. A window of an earlier version does not listen for the
-        event and answers nothing: most updates come from v0.6.15, and such a window kept the update waiting a minute
-        and was then said to have unsaved changes it never had (v0.6.16 acceptance). So a window that has not answered
-        in $AnswerSeconds is closed as a person closes it (Close-DashboardWindow), and opens again on the new version
-        (Open-ClosedDashboard) on the page its command line names, else the Overview.
-
-        Nothing is ended by force. Returns Unsaved - the windows that answered that they keep unsaved changes - and
-        Stuck - the windows still open that did not say so, which could not be asked or did not close - and
-        Fallback, the page of each window closed by the fallback ('' for the Overview), which is also kept for
-        Open-ClosedDashboard. Sets $script:DashboardsAskedAt, so the windows open again on every way out.
-    #>
+    # Ask each window to write its reopen record or report unsaved edits. Only silent windows get WM_CLOSE.
+    # Keep pages only for those that actually exited, including when the update rolls back.
     param([int]$AnswerSeconds = 10, [int]$CloseSeconds = 20)
+    $readPage = {
+        param($window)
+        if (Get-Variable Uninstall -ValueOnly -ErrorAction SilentlyContinue) { return '' }
+        # Older inventories already supplied the launch words. Never request them in a process search.
+        if (-not $window.PSObject.Properties['ExecutablePath']) { return Get-DashboardPage $window.CommandLine }
+        $exe = $window.ExecutablePath
+        if ($exe -ine (Join-Path $OwnedHome 'CodexAutoResumeSettings.exe')) { return '' }
+        try {
+            $live = Get-Process -Id $window.ProcessId -ErrorAction Stop
+            try {
+                $handle = $live.MainWindowHandle
+                if ($live.Path -ine $exe -or $handle -eq [IntPtr]::Zero) { return '' }
+                # Dashboard.cs NavAccessible exposes Selected. PageOrder is independent of the display language.
+                try {
+                    Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes -ErrorAction Stop
+                    if (-not $live.Responding) { throw [TimeoutException]::new() }
+                    $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
+                    if ($root.Current.ProcessId -ne $window.ProcessId) { return '' }
+                    $type = [Windows.Automation.AutomationElement]::ControlTypeProperty
+                    $tabs = $root.FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($type, [Windows.Automation.ControlType]::Tab))
+                    foreach ($tab in $tabs) {
+                        $items = $tab.FindAll('Children', [Windows.Automation.PropertyCondition]::new($type, [Windows.Automation.ControlType]::TabItem))
+                        if ($items.Count -ne 6) { continue }
+                        $selected = [Windows.Automation.SelectionItemPattern]::IsSelectedProperty
+                        $index = @(0..5 | Where-Object { $items[$_].GetCurrentPropertyValue($selected) -eq $true })
+                        if ($index.Count -eq 1) { return @('overview','pending','history','statistics','diagnostics','settings')[$index[0]] }
+                    }
+                } catch { }
+                # Where the window exposes no selection, restrict the last resort to this PID and image together.
+                $query = 'SELECT CommandLine FROM Win32_Process WHERE ProcessId=' + [int]$window.ProcessId + ' AND ExecutablePath="' + $exe.Replace('\','\\') + '"'
+                return Get-DashboardPage (Get-CimInstance -Query $query -ErrorAction Stop).CommandLine
+            } finally { $live.Dispose() }
+        } catch { return '' }
+    }
     $result = @{ Unsaved = 0; Stuck = 0; Fallback = @() }
     if ((Get-OwnedDashboardProcess).Count -eq 0) { return $result }
     $config = Join-Path $InstallHome 'config'
@@ -1027,8 +1029,9 @@ function Close-OwnedDashboard {
         $windows = Get-OwnedDashboardProcess
         foreach ($process in $windows) {
             if (Test-DashboardAnswered $process.ProcessId) { continue }
+            $page = & $readPage $process
             if (Close-DashboardWindow $process.ProcessId) {
-                $fallback += @{ Id = [int]$process.ProcessId; Page = '' }
+                $fallback += @{ Id = [int]$process.ProcessId; Page = $page }
             }
         }
         # Every window but one that keeps unsaved changes closes now, and its bridge with it.
@@ -1055,13 +1058,7 @@ function Close-OwnedDashboard {
 }
 
 function Get-InstallationHolder {
-    <#
-        What of this installation still runs that an uninstall does not stop itself, and so would hold its files: each
-        process whose program is inside the installation - a Dashboard that stayed open, the runtime python.exe one
-        started, a command run by hand - but the watcher, which the uninstall's own first step stops, and this
-        installation's tool launchers, which it ends before the files go, with whatever each of them started. Waits up
-        to $Seconds for what is closing to have closed. Changes nothing.
-    #>
+    # Wait for tools holding the installation. Uninstall stops the host, launchers and their children itself.
     param([int]$Seconds = 10)
     $roots = @($OwnedHome, $InstallHome) | Where-Object { $_ } | Select-Object -Unique
     $deadline = (Get-Date).AddSeconds($Seconds)
