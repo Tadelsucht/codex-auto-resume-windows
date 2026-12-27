@@ -123,6 +123,43 @@ class InterruptedPick(older_route.Scratch):
         self.assertFalse((self.home / "uninstall").exists())
         self.assert_no_record()
 
+    def test_a_held_pick_record_is_retried_instead_of_retired(self):
+        self.cut_off()
+        output = self.run_body("""
+$handle = [IO.File]::Open(%s, 'Open', 'Read', 'Delete')
+try { Resume-InterruptedPick -Home_ %s; Write-Host 'continued' }
+catch { Write-Host 'retry' }
+finally { $handle.Dispose() }
+""" % (ps(self.home / RECORD), ps(self.home)))
+        self.assertIn("retry", output)
+        self.assertTrue((self.home / RECORD).exists())
+        self.assertEqual(self.made(), [])
+        self.resume()
+        self.assertEqual(said_in(self.state), "as it was")
+        self.assert_no_record()
+
+    def test_beta_four_only_blocks_an_answer_to_the_same_request(self):
+        import hashlib
+        requests = self.config / "usage-checks"
+        requests.mkdir()
+        request = requests / ("a" * 64)
+        request.write_bytes(b"123 retry")
+        answer = self.config / "usage-answers.sqlite"
+        db = sqlite3.connect(answer)
+        try:
+            db.execute("CREATE TABLE answers(id TEXT PRIMARY KEY, token TEXT)")
+            db.execute("INSERT INTO answers VALUES (?,?)", (request.name, hashlib.sha256(request.read_bytes()).hexdigest()))
+            db.commit()
+        finally:
+            db.close()
+        before = answer.read_bytes()
+        for text, allowed in ((b"123 retry", "False"), (b"124 retry", "True")):
+            request.write_bytes(text)
+            output = self.run_body("Test-BetaFourIdle %s older" % ps(self.home))
+            self.assertEqual(output.strip(), allowed)
+            self.assertEqual(request.read_bytes(), text)
+            self.assertEqual(answer.read_bytes(), before)
+
     def test_a_record_that_cannot_be_read_changes_nothing(self):
         self.cut_off()
         (self.home / RECORD).write_text("{", encoding="utf-8")
@@ -168,7 +205,7 @@ class ReplacedMeanwhile(older_route.Scratch):
         functions = "\n".join(pick_restore.function_text(name) for name in (
             "Get-ReplacedMeanwhile", "Write-ReplacedMeanwhile", "Get-InstalledVersion", "Get-InstalledEdition",
             "Get-Edition", "Compare-ProductVersion", "Get-VersionParts", "Save-PickRecord", "Remove-PickRecord",
-            "Get-StateBackupKeys", "Resume-InterruptedPick"))
+            "Get-StateBackupKeys", "Resume-InterruptedPick", "Enter-InstallMutex"))
         script = ("Set-StrictMode -Version 2.0\n$ErrorActionPreference = 'Stop'\n" + pick_restore.VOICE + functions +
                   "\n$PickRecordName = 'r'; $PickUninstallerName = 'u'; $ExitPickRefused = 15; $pickConvert = $false\n"
                   "function Test-CurrentWatcherStopped { return $true }\n"

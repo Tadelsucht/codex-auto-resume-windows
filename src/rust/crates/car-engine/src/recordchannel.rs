@@ -62,7 +62,7 @@ impl Engine {
                 return false;
             };
             record.insert("withdraw".into(), Value::Bool(true));
-            if self.watch_record(&record).is_err() {
+            if self.watch_record(&record, true).is_err() {
                 return false;
             }
         }
@@ -192,6 +192,16 @@ impl Engine {
         Ok(format!("{words}\n\n{}", text_field(record, "marker")?))
     }
 
+    // A marker is part of the words. Never compare a marker-free delivery
+    // with a receipt for the marked form of the same record (or vice versa).
+    fn receipt_key(record: &Map, id: &str) -> String {
+        if matches!(Self::record_client(record), Ok(Some(_))) {
+            format!("{id}/client")
+        } else {
+            id.to_owned()
+        }
+    }
+
     /// The digest of a record's words, kept as it is sent and before the record lets them go.
     pub(crate) fn keep_words_sent(&mut self, record: &Map) {
         if self.source.queue_fingerprints()
@@ -203,36 +213,51 @@ impl Engine {
             if self.words_sent.len() > NOTED_LIMIT {
                 self.words_sent.clear();
             }
-            self.words_sent.insert(id.to_owned(), words_hash(&words));
+            let digest = words_hash(&words);
+            let _ = self
+                .store
+                .queue_digest(&Self::receipt_key(record, id), Some(&digest));
+            self.words_sent.insert(id.to_owned(), digest);
         }
     }
 
-    /// Whether the queue item of `record` is known to hold other words than were sent: the marker and the client id
-    /// survive a person's edit (A17). Known only against the digest kept from the send, in this process's memory. A
-    /// record with none - seen first after a restart - and an item that cannot be compared are ours by their marker or
-    /// client id and their queue id, as v0.6.28 has it: a person's stop is never left undone for a doubt.
-    fn edited_in_queue(&self, record: &Map, thread: &str, queue_id: &str) -> bool {
-        let (Ok(id), Ok(proof)) = (
-            text_field(record, "record_id"),
-            Engine::record_proof(record),
-        ) else {
-            return false;
+    /// A replacement is not a request to cancel. Only withdraw an item
+    /// matching the durable receipt. A person's explicit stop still wins.
+    fn leave_in_queue(
+        &self,
+        record: &Map,
+        thread: &str,
+        queue_id: &str,
+        replacing: bool,
+    ) -> Py<bool> {
+        let id = text_field(record, "record_id")?;
+        let memory = self.words_sent.get(id).filter(|_| !replacing).cloned();
+        let Some(sent) = memory.or_else(|| {
+            self.store
+                .queue_digest(&Self::receipt_key(record, id), None)
+                .ok()
+                .flatten()
+        }) else {
+            return Ok(replacing);
         };
-        let Some(sent) = self.words_sent.get(id) else {
-            return false;
+        let proof = Engine::record_proof(record)?;
+        let items = match self.source.queued_rows(thread, &proof) {
+            Err(_) if !replacing => return Ok(false),
+            result => result?,
         };
-        self.source.queued_rows(thread, &proof).is_ok_and(|items| {
-            items.iter().any(|item| {
-                crate::py::text_of(item, "id") == Some(queue_id)
-                    && crate::py::text_of(item, "words_hash").is_some_and(|now| now != sent)
-            })
-        })
+        let mut matches = items
+            .iter()
+            .filter(|item| crate::py::text_of(item, "id") == Some(queue_id));
+        let hash = matches
+            .next()
+            .and_then(|item| crate::py::text_of(item, "words_hash"));
+        Ok(hash.map_or(replacing, |now| now != sent) || matches.next().is_some())
     }
 
     /// `_take_back(record)`: a record still in Codex's queue a person cancelled - or any while recovery is paused (but
     /// one marked `pause_keeps`) or its conversation off - taken back out of the queue: WITHDRAWN once Codex deleted
     /// it and its marker is nowhere in the history, WITHDRAW_REFUSED where Codex would not. True where asked.
-    pub(crate) fn take_back(&mut self, record: &Map) -> Py<bool> {
+    pub(crate) fn take_back(&mut self, record: &Map, replacing: bool) -> Py<bool> {
         let thread = text_field(record, "thread_id")?.to_owned();
         let settings = self.store.settings()?;
         let enabled = pyval::truthy(settings.get("enabled").unwrap_or(&Value::Null));
@@ -264,7 +289,7 @@ impl Engine {
             }
             _ => return Err("TypeError"),
         };
-        if self.edited_in_queue(record, &thread, &queue_id) {
+        if self.leave_in_queue(record, &thread, &queue_id, replacing)? {
             // Somebody wrote other words over ours in Codex's queue: it is theirs now, and never deleted.
             self.record_told(record, RecordMove::HandedOver, None)?;
             return Ok(true);

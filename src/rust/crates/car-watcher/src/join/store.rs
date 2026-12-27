@@ -181,6 +181,7 @@ impl car_engine::Store for EngineStore {
 
     reads! {
         fn claimed_on_thread(thread_id: &str) -> Vec<Map>;
+        fn queue_digest(id: &str, save: Option<&str>) -> Option<String>;
         fn thread_tier(thread_id: &str) -> Value;
         fn watcher_status() -> Option<Map>;
         fn entered_before(id: &str, state: &str) -> bool;
