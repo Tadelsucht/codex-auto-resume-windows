@@ -31,7 +31,7 @@ import tempfile
 
 from rustdiff import actworld as aw
 from rustdiff import bridgeworld as bw
-from rustdiff import core, maintainerword, nopy, nu13, panelscript, reference
+from rustdiff import core, maintainerword, nopy, nu13, panelscript, reference, retry_stamp
 from rustdiff.diffs import RECORD
 from rustdiff.diffs_bridge import TEMPLATES
 from rustdiff.diffs_bridge_acting import ActingBase, first_difference, now, write_file
@@ -153,6 +153,7 @@ class McpBase(ActingBase):
             files = {name: data for name, data in bw.files_of(workspace).items() if not name.startswith("profile/")}
             ran.append((code, out, err, files, aw.state_dump(home), calls))
         (code, expected, err, files, state, calls), (code2, actual, _, files2, state2, calls2) = ran
+        retry_stamp.actions(state, made.get("now"))
         label = label or "a stream"
         if actual != expected and not nu13.settle(self, label, expected, actual) and not self.lines_judged(
                 label, expected, actual):

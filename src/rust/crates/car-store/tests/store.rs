@@ -12,6 +12,9 @@ use car_store::schema::{MARK_VALUE, SCHEMA_VERSION};
 use car_store::session::Links;
 use car_store::{Kind, Options, Store};
 
+#[path = "store/retry.rs"]
+mod retry;
+
 const THREAD: &str = "0a1b2c3d-0001-7000-8000-000000000001";
 const NOW: f64 = 1_700_000_100.0;
 
@@ -87,6 +90,63 @@ fn a_fresh_state_is_schema_5_and_marked_by_the_watcher() {
     assert_eq!(store.pragma("journal_mode").unwrap(), Value::from("delete"));
     drop(store);
     std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn ambiguous_parent_stops_child_without_confirming_delivery() {
+    for (cancel, paused, budget) in [(true, false, 3.), (false, false, 3.), (false, true, 4.)] {
+        let home = scratch("ambiguous");
+        let store = Store::open_with(&home, pinned(false)).unwrap();
+        store.set_enabled(true, NOW).unwrap();
+        store
+            .register(&record(0, "server_5xx"), NOW, &Register::default())
+            .unwrap();
+        let db = rusqlite::Connection::open(home.join("state.sqlite")).unwrap();
+        db.execute("UPDATE interruptions SET last_error='duplicate_marker', cancel_requested=?, no_progress_count=2, last_claim_at=?", rusqlite::params![cancel, NOW]).unwrap();
+        drop(db);
+        if paused {
+            store.set_enabled(false, NOW + 0.5).unwrap();
+        }
+        let opts = Register {
+            owner_id: Some(key(0)),
+            failed_turn_progress: false.into(),
+            limits: Some(car_policy::classify::gates::Limits {
+                max_no_progress: budget,
+                max_chain_continuations: 6.,
+                max_recovery_attempts: 4.,
+                max_chain_seconds: None,
+                managed_max_recovery_attempts: None,
+            }),
+            ..Register::default()
+        };
+        assert!(
+            store
+                .register(&record(1, "server_5xx"), NOW + 1.0, &opts)
+                .unwrap()
+        );
+        let child = store.get(&key(1)).unwrap().unwrap();
+        assert_eq!(child["no_progress_count"], Value::from(3i64));
+        if paused {
+            let (granted, _, why) = store
+                .reserve_detailed(&key(1), NOW + 1000., &Claim::default())
+                .unwrap();
+            assert!(!granted);
+            assert_eq!(why.as_deref(), Some("paused"));
+        } else {
+            let stopped = if cancel {
+                "cancelled"
+            } else {
+                "no_progress_exhausted"
+            };
+            assert_eq!(child["state"], Value::from(stopped));
+        }
+        assert_eq!(
+            store.get(&key(0)).unwrap().unwrap()["recovery_turn_id"],
+            Value::Null
+        );
+        drop(store);
+        std::fs::remove_dir_all(home).unwrap();
+    }
 }
 
 #[test]

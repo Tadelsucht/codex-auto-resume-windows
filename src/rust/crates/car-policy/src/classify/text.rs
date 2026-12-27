@@ -100,8 +100,18 @@ pub fn strip(text: &str) -> &str {
 
 /// An explicit refusal in an unstructured failure message (A14).
 pub(super) fn refusal(lowered: &[u32]) -> bool {
+    let mut words = Vec::with_capacity(lowered.len());
+    for &point in lowered {
+        if char::from_u32(point).is_some_and(car_machine::pytext::is_space) {
+            if words.last() != Some(&32) {
+                words.push(32);
+            }
+        } else {
+            words.push(point);
+        }
+    }
     search_bounded(
-        lowered,
+        &words,
         &[
             "permission denied",
             "access denied",

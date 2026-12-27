@@ -17,6 +17,7 @@ use car_policy::classify::gates::{
     PASS, UNKNOWN, Vector, WAIT, gate, gate_schedule, usage_read_stopped,
 };
 use car_policy::classify::power;
+use car_policy::plug::ReadFailed;
 
 use crate::py::{self, field, get, row, s, text, text_of, truthy};
 use crate::{Engine, Rec, Row};
@@ -104,6 +105,18 @@ impl Engine {
             .map_or(Value::Null, |(_, read)| read.clone()))
     }
 
+    // History may report only whole seconds. A cache entry from the same
+    // second cannot establish whether the failure had happened yet.
+    pub(crate) fn usage_after(&mut self, completed: f64, probe: f64) {
+        if self
+            .usage_cache
+            .as_ref()
+            .is_some_and(|(at, _)| at.floor() <= completed.floor() || *at < probe)
+        {
+            self.clear_usage_cache();
+        }
+    }
+
     /// `_schedule_gate(row, vector, now, quiet_until)`: the schedule gate for `row`, and the record it is for.
     pub(crate) fn schedule_gate(
         &mut self,
@@ -115,12 +128,8 @@ impl Engine {
         let row = rec.row();
         // A12: a reading for another conversation cannot lift a limit reached since it was taken.
         // Do this before both Retry now and the ordinary due-time gate.
-        if text_of(row, "category") == Some(USAGE_LIMIT)
-            && self.usage_cache.as_ref().is_some_and(|(at, _)| {
-                *at < time_in(row, "completed_at").max(time_in(row, "usage_probe_at"))
-            })
-        {
-            self.clear_usage_cache();
+        if text_of(row, "category") == Some(USAGE_LIMIT) {
+            self.usage_after(time_in(row, "completed_at"), time_in(row, "usage_probe_at"));
         }
         let found = gate_schedule(row, now, quiet_until, false, false);
         let ahead = py::or_number(get(row, "reset_at"), 0.0).unwrap_or(0.0) > now;
@@ -354,26 +363,33 @@ impl Engine {
         let Some(latest) = self.source.latest(&s(row, "thread_id"))? else {
             return Ok(false);
         };
+        self.valid_latest(row, latest).map_err(|err| err.0)
+    }
+
+    pub(crate) fn valid_latest(&self, row: &Row, latest: Map) -> Result<bool, ReadFailed> {
         if latest.is_empty() {
             return Ok(false);
         }
-        if self.compacted_since(row, &latest)? {
+        if self.compacted_since(row, &latest).map_err(ReadFailed)? {
             // v0.6.16-beta.4: still the one (engine/compaction.rs).
             return Ok(true);
         }
         let whole = Value::Object(latest);
         let found = if text_of(row, "category").is_some_and(|c| ADMISSIBLE.contains(&c)) {
-            self.source.admissible(&whole)?
+            self.source.admissible(&whole).map_err(ReadFailed)?
         } else if failures::is_corroborated(row) {
             // NU6: a usage limit corroborated from an unknown tag, whose turn Codex's history still calls unknown.
-            match self.source.detect(&whole)? {
+            match self.source.detect(&whole).map_err(ReadFailed)? {
                 Some(found) => Some(found),
-                None => self.source.needing(&whole, &[failures::UNKNOWN])?,
+                None => self
+                    .source
+                    .needing(&whole, &[failures::UNKNOWN])
+                    .map_err(ReadFailed)?,
             }
         } else {
-            self.source.detect(&whole)?
+            self.source.detect(&whole).map_err(ReadFailed)?
         };
-        let found = self.keyed(found)?;
+        let found = self.keyed(found).map_err(ReadFailed)?;
         Ok(found.is_some_and(|found| {
             py::eq(get(&found, "interruption_id"), get(row, "interruption_id"))
         }))

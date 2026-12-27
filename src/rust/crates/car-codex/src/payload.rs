@@ -141,17 +141,26 @@ pub fn later_turn(row: &Map) -> Py<Map> {
 /// `marker_row(row, marker)`: one history row holding our marker, as `marker_rows` gives it - None where its message
 /// is not ours after all.
 pub fn marker_row(row: &Map, marker: &str) -> Py<Option<Map>> {
-    Ok(marker_evidence(row, marker)?.map(|(row, _)| row))
+    // An arbitrary row has no SQL proof match. Only marker_evidence is used for reconciliation.
+    let payload = json_of(field(row, "item_json")).unwrap_or(Value::Null);
+    let copies = item_copies(&payload, marker);
+    marker_facts(row, &payload, copies)
+        .map(|facts| facts.map(|(row, _)| row))
+        .map_err(|error| error.class())
 }
 
 /// One message can contain both copies, including in two distinct text parts.
-pub(crate) fn marker_evidence(row: &Map, marker: &str) -> Py<Option<(Map, bool)>> {
-    let payload = json_of(field(row, "item_json")).unwrap_or(Value::Null);
-    let copies = item_copies(&payload, marker);
+pub(crate) fn marker_evidence(row: &Map, marker: &str) -> crate::Result<Option<(Map, bool)>> {
+    let payload = json_of(field(row, "item_json")).ok_or("SourceError")?;
+    let copies = checked_copies(&payload, marker)?;
+    marker_facts(row, &payload, copies)
+}
+
+fn marker_facts(row: &Map, payload: &Value, copies: usize) -> crate::Result<Option<(Map, bool)>> {
     if copies == 0 {
         return Ok(None);
     }
-    let client = dict_field(&payload, "clientId");
+    let client = dict_field(payload, "clientId");
     let ordinal = field(row, "rollout_ordinal");
     let turn = field(row, "turn_id");
     let mut found = Map::new();
@@ -276,7 +285,27 @@ pub fn item_is_ours(payload: &Value, proof: &str) -> bool {
     item_copies(payload, proof) > 0
 }
 
-pub(crate) fn item_copies(payload: &Value, proof: &str) -> usize {
+// Only called for a userMessage containing the candidate proof in the raw data.
+pub(crate) fn checked_copies(item: &Value, proof: &str) -> crate::Result<usize> {
+    if !pyval::is(dict_field(item, "type"), "userMessage") {
+        return Err(crate::Error::Python("SourceError"));
+    }
+    if ids::is_marker(&Value::from(proof)) {
+        let Value::Array(parts) = dict_field(item, "content") else {
+            return Err(crate::Error::Python("SourceError"));
+        };
+        for part in parts {
+            match pyval::text(dict_field(part, "type")) {
+                Some("text") if matches!(dict_field(part, "text"), Value::Str(_)) => (),
+                Some("image" | "localImage" | "skill" | "mention") => (),
+                _ => return Err(crate::Error::Python("SourceError")),
+            }
+        }
+    }
+    Ok(item_copies(item, proof))
+}
+
+fn item_copies(payload: &Value, proof: &str) -> usize {
     if !pyval::is(dict_field(payload, "type"), "userMessage") {
         return 0;
     }

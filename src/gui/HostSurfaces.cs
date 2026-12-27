@@ -25,10 +25,10 @@ namespace CodexAutoResume
         private bool closedPosted;
 
         /// "surfaces": the icon made with what the core sent - the catalog, its locale and letters, the adopted look - and
-        /// tray_started posted once it is up (Tray.start's True). One that cannot be made costs the icon only, as the
-        /// reference's _run says: logged, and nothing posted (the core's wait for tray_started ends unanswered).
+        /// tray_started posted once it is up. A failed start closes this request before it ever came up.
         public void Start(SurfacesEvent surfaces)
         {
+            closedPosted = false;
             actions = surfaces.Actions;
             SurfaceTheme.AdoptSettings(surfaces.Settings);
             TrayIcon tray = MakeTray();
@@ -52,7 +52,8 @@ namespace CodexAutoResume
             catch (Exception exc)
             {
                 Log("tray unavailable (" + TipCard.PythonName(exc) + ")");
-                tray.Unregister();
+                try { tray.Unregister(); }
+                finally { Ended(); }
                 return;
             }
             Tray = tray;

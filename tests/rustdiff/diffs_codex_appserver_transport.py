@@ -16,7 +16,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from rustdiff.appserverdiff import AppBase, Fake, facts, op
+import os
+
+from rustdiff import intended
+from rustdiff.appserverdiff import AppBase, Fake, facts, op, own_cwd, same
 
 RECORD: list[str] = []
 THREAD = "0a1b2c3d-0001-7000-8000-00000000000a"
@@ -100,7 +103,7 @@ class TransportDiff(AppBase):
             script(version={"stdout": "  codex-cli 0.171.0-alpha.3\r\n\r\n", "code": 0}),
             script(version={"stdout_hex": "636f6465782d636c6920ff302e3137310d0a", "code": 0}),
             script(version={"stdout": "", "code": 0}), script(version={"stdout": "x" * 200, "code": 0}),
-            script(help={"stdout_hex": "2d2d7468726561640d0a2d2d6d657373616765ff", "code": 0}),
+            script(help={"stdout": "Usage: codex queue [--thread=<ID>] [--message=<TEXT>]", "code": 0}),
             script(help={"stdout": HELP, "code": 0, "sleep": 0.2}),
         ]
         made = [self.case(each, tail) for each in variants]
@@ -112,6 +115,30 @@ class TransportDiff(AppBase):
         made.append(self.case(script(version={"stdout": "codex-cli 0.171.0\n", "code": 0, "sleep": 11}), tail))
         count, calls = self.run_cases(made, "engine checks")
         RECORD.append("transport: engine checks over %d fake engines (%d calls), every argument list equal" % (count, calls))
+
+    def test_corrupt_help(self):
+        tail = [op("backend.engine_checks"), op("backend.engine_checks"), op("backend.compatible"), op("backend.state")]
+        case, fake = self.case(script(help={"stdout_hex": "2d2d7468726561640d0a2d2d6d657373616765ff", "code": 0}), tail)
+
+        def checked(run, reference):
+            results = run([case])[0]["results"]
+            new, first, second, compatible, state = results
+            self.assertEqual(same(first), same(second))
+            self.assertEqual(same(first["ok"]), same(state["ok"]["last_checks"]))
+            taken = own_cwd(fake.taken(), self.reference_cwd if reference else os.getcwd())
+            log = taken["log"]
+            self.assertEqual([call["args"] for call in log[:2]], [["--version"], ["queue", "--help"]])
+            self.assertEqual(log, log[:2] * (len(log) // 2))
+            taken["log"] = log[:2]
+            flags = first["ok"].pop("queue_flags")
+            state["ok"]["last_checks"].pop("queue_flags")
+            decision = [flags, compatible, state["ok"].pop("engine_version"), len(log)]
+            return decision, same([new, first, state, taken])
+
+        before, original = checked(self.reference_answers, True)
+        after, current = checked(self.rust_answers, False)
+        self.assertEqual(original, current)
+        intended.held(self, "malformed message option", before, after)
 
     def test_usage_and_delete(self):
         later = [op("backend.state"), op("results"), op("said")]

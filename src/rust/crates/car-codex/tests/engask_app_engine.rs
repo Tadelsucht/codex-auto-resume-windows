@@ -44,8 +44,11 @@ fn a_running_daemon_requires_remote_support_even_when_help_omits_it() {
     });
     let mut backend =
         car_codex::transport::Backend::new(system.clone(), home, "codex.exe", false, "1");
+    pairing::reset();
+    assert!(!backend.queue_ready());
     let unsupported = backend.queue_daemon_remote();
     backend.queue_remote_supported = true;
+    assert!(backend.queue_ready());
     assert!(backend.queue_daemon_remote().unwrap());
     backend.queue_remote_supported = false;
     *system.listed.lock().unwrap() = Listed::Rows(vec![]);
@@ -54,8 +57,14 @@ fn a_running_daemon_requires_remote_support_even_when_help_omits_it() {
     let unavailable = backend.queue_daemon_remote();
     pairing::reset();
     drop(lock);
-    assert!(unsupported.is_err());
-    assert!(unavailable.is_err());
+    assert!(matches!(
+        unsupported,
+        Err(Error::Adapter("engine_incompatible"))
+    ));
+    assert!(matches!(
+        unavailable,
+        Err(Error::Adapter("process_inventory_unavailable"))
+    ));
 }
 
 #[test]
@@ -63,6 +72,11 @@ fn removed_flags_in_prose_do_not_prove_the_queue_interface() {
     use car_codex::transport::offers;
     for flag in ["--message", "--thread"] {
         assert!(!offers("Removed options: --thread and --message", flag));
+        assert!(!offers("--thread was removed\n--message was removed", flag));
+        assert!(offers(
+            "Usage: codex queue [--thread=<ID>] [--message=<TEXT>]",
+            flag
+        ));
         assert!(offers(
             "Usage: codex queue --thread <ID> --message <TEXT>",
             flag

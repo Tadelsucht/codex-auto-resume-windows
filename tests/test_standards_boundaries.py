@@ -68,6 +68,69 @@ function Get-CimInstance {
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "0")
 
+    def test_incomplete_process_answer_blocks_removal(self):
+        search = INSTALL[INSTALL.index("function Get-OwnedWatcherProcess {"):
+                         INSTALL.index("function Get-DashboardPage {")]
+        probe = r"""
+$ErrorActionPreference = 'Stop'
+function Get-CimInstance {
+    [pscustomobject]@{ ProcessId=3; Name='CodexAutoResume.exe'; ExecutablePath=$null }
+}
+"""
+        gate = "try { if ((Get-OwnedWatcherProcess -RequireAnswer).Count -eq 0) { 'proceed' } } catch { 'blocked' }"
+        result = run_ps(probe + search + gate)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "blocked")
+
+    def test_every_process_search_is_content_free(self):
+        for line in INSTALL.splitlines():
+            if "Get-CimInstance Win32_Process " in line:
+                self.assertIn("-Property ", line)
+                self.assertNotIn("CommandLine", line)
+        self.assertNotIn("$process.CommandLine", INSTALL)
+        search = INSTALL[INSTALL.index("function Get-OwnedWatcherProcess {"):
+                         INSTALL.index("function Get-DashboardPage {")]
+        probe = r"""
+$ErrorActionPreference = 'Stop'
+$RunDir = $ChosenRuntimes = $AppDir = $env:CODEX_HOME
+function Test-PathInside { $true }
+function Get-CimInstance {
+    param($Class, $Filter, $Property)
+    if ($Property -contains 'CommandLine') { throw 'arguments requested' }
+    [pscustomobject]@{ ProcessId=2; Name='python.exe'; ExecutablePath='D:\owned\python.exe' }
+}
+"""
+        result = run_ps(probe + search + '\n(Get-OwnedWatcherProcess).Count')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "1")
+
+    def test_a_possible_legacy_watcher_is_checked_but_only_a_confirmed_one_is_restarted(self):
+        start = INSTALL.index("    $candidates = Get-OwnedWatcherProcess")
+        before = INSTALL[start:INSTALL.index("    $watcherWasRunning =", start)]
+        stop = INSTALL[INSTALL.index("    $previousWatcherStillRunning = $false", start):
+                       INSTALL.index("    # The Dashboard, as the watcher", start)]
+        probe = r"""
+$ErrorActionPreference = 'Stop'
+$script:stopped = $script:WatcherStoppedForUpdate = $false
+$upgrade = $true
+function Get-OwnedWatcherProcess {
+    if ($script:stopped) { return ,@() }
+    return ,@([pscustomobject]@{Name='pythonw.exe'})
+}
+function Invoke-InstalledEngine {
+    if ($args[0] -eq 'watcher-running') { return [int]$env:CAR_RESULT }
+    if ($args[0] -ne 'stop') { throw 'unexpected' }
+    $script:stopped = $true
+    return 0
+}
+function Step {}
+function Ok {}
+"""
+        for answer in (0, 1, 2):
+            result = run_ps(probe + before + stop + '\n$stopped; $WatcherStoppedForUpdate', CAR_RESULT=str(answer))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), ['True', str(answer == 0)])
+
     def test_another_marketplace_is_refused_before_setup(self):
         head = INSTALL[INSTALL.index("param("):INSTALL.index("$ErrorActionPreference = 'Stop'")]
         for name in ("another", "", "  ", "codex-auto-resume-windows"):

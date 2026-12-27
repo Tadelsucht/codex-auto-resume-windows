@@ -5,7 +5,7 @@ use r6_world::{NOW, World, record};
 
 #[test]
 fn retry_now_cannot_lift_a_reset_on_a_reading_from_before_the_failure() {
-    for (age, reads) in [(20.0, 1), (2.0, 0)] {
+    for (age, reads) in [(20.0, 1), (5.0, 1), (4.5, 1), (4.0, 0), (2.0, 0)] {
         let w = World {
             usage_reset: Some(NOW + 60.0),
             ..World::default()
@@ -27,6 +27,23 @@ fn retry_now_cannot_lift_a_reset_on_a_reading_from_before_the_failure() {
             reads,
             "{age}"
         );
+    }
+}
+
+#[test]
+fn corroboration_requires_a_post_failure_reading() {
+    for age in [10.0, 5.0, 4.25] {
+        let w = World {
+            unknown_age: Some(5.0),
+            ..World::default()
+        };
+        let mut engine = w.engine();
+        engine.set_usage_cache(Some((
+            NOW - age,
+            Value::Object(car_engine::py::row(vec![("available", true.into())])),
+        )));
+        engine.collect().unwrap();
+        assert!(called(&w, "usage"), "{age}");
     }
 }
 
@@ -68,6 +85,11 @@ fn a_turn_with_two_matches_is_never_assigned_to_the_first_parent() {
     let mut w = chain("submission_unknown");
     w.duplicate_proof = true;
     assert!(w.engine().owner("fixture-thread", "child").is_err());
+    let mut engine = w.engine();
+    for _ in 0..2 {
+        engine.collect().unwrap();
+    }
+    assert!(!called(&w, "register"));
     w.parent
         .as_mut()
         .unwrap()
@@ -88,10 +110,11 @@ fn a_failed_marker_lookup_cannot_start_a_new_chain() {
         .as_mut()
         .unwrap()
         .insert("cancel_requested".into(), Value::Bool(true));
+    assert!(w.engine().owner("fixture-thread", "child").is_err());
     let result = w.engine().collect();
     assert!(called(&w, "turn_markers"));
     assert!(!called(&w, "register"), "orphaned child");
-    assert!(result.is_err());
+    result.unwrap();
     w.markers_error = false;
     // Found now, and still not this look: the next watch ties the turn to its record first (the test below).
     w.engine().collect().unwrap();
@@ -115,7 +138,7 @@ fn a_child_waits_until_the_failed_turn_was_observed_for_handover() {
     }
 }
 
-/// A turn the watch said it cannot tie to its record is waited for no longer: the failure is recovered as its own.
+/// Registration may proceed with inherited limits even without a confirmed receipt.
 #[test]
 fn a_child_of_a_receipt_that_cannot_be_told_is_registered() {
     for why in ["ambiguous_receipt", "duplicate_marker"] {
@@ -124,6 +147,7 @@ fn a_child_of_a_receipt_that_cannot_be_told_is_registered() {
         parent.insert("last_error".into(), why.into());
         w.engine().collect().unwrap();
         assert!(called(&w, "register"), "{why}");
+        assert!(called(&w, "inherited"), "{why}");
     }
 }
 
@@ -156,6 +180,25 @@ fn a_child_waits(state: &str) {
     parent.insert("state".into(), "handed_over".into());
     w.engine().collect().unwrap();
     assert!(called(&w, "register"));
+}
+
+#[test]
+fn failed_progress_reads_defer_only_the_affected_turn() {
+    let mut w = chain("turn_completed");
+    w.during_preflight = Some("progress");
+    let mut engine = w.engine();
+    for _ in 0..2 {
+        engine.collect().unwrap();
+    }
+    assert_eq!(
+        w.calls
+            .borrow()
+            .iter()
+            .filter(|name| *name == "turn_progress")
+            .count(),
+        2
+    );
+    assert!(!called(&w, "register"));
 }
 
 #[test]
@@ -221,6 +264,22 @@ fn missing_history_is_not_a_later_turn() {
 }
 
 #[test]
+fn incompatible_queue_waits_before_spending_a_daily_claim() {
+    let w = World {
+        during_preflight: Some("old_cli"),
+        ..World::default()
+    };
+    w.current.replace(Some(record()));
+    w.engine().tick().unwrap();
+    assert!(!called(&w, "reserve_ledgered"));
+    assert!(!called(&w, "send"));
+    let state = w.current.borrow();
+    let row = state.as_ref().unwrap();
+    assert_eq!(row["state"], Value::from("waiting_for_app"));
+    assert_eq!(row["last_error"], Value::from("engine_incompatible"));
+}
+
+#[test]
 fn changes_during_transport_preparation_return_the_claim_before_launch() {
     for change in [
         "app",
@@ -230,6 +289,10 @@ fn changes_during_transport_preparation_return_the_claim_before_launch() {
         "error",
         "lag",
         "lock",
+        "drained",
+        "lag_after_queue",
+        "reprojected",
+        "daemon",
         "unchanged",
     ] {
         let w = World {

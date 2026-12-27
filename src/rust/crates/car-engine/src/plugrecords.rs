@@ -1,12 +1,5 @@
-//! Records of the edition's own, tried like core's (P2, v0.6.14) (`engine/plugrecords.py`; carried out from seat
-//! S7.2a2).
-//!
-//! Once a tick, after core's own due records, the plug hands core the records of its own store that are due now, and
-//! those of them in flight. Core carries each out as it carries out its own: a waiting one through core's gates in
-//! A8's order, the one claim (`reserve_record`, the plug's ledger asked), the pre-send look and the one send inside
-//! `record_guard`; one in flight watched - delivered once its marker is in Codex's history, handed over where a person
-//! edited it, taken back where a person cancelled it or recovery is paused, unproven a day after it was last seen.
-//! Every move is told at P14. The standard edition's plug hands over none, so none of this runs there.
+//! The edition's due records follow core's gates, claim, pre-send look and guard.
+//! Track those in flight until delivered, edited, withdrawn or unproven. Every move is told at P14.
 
 use std::collections::HashMap;
 
@@ -594,7 +587,10 @@ impl Engine {
     /// started waits again (NOT_STARTED), anything else is sent (SENT), never sent again.
     fn record_sent(&mut self, mut record: Rec, response: &Map, thread: &str) -> Py<()> {
         let movement = if pyval::text(get(response, "outcome")) == Some("not_started") {
-            if pyval::text(get(response, "error_code")) == Some("queue_consent_refused") {
+            if matches!(
+                pyval::text(get(response, "error_code")),
+                Some("queue_consent_refused" | "engine_incompatible")
+            ) {
                 RecordMove::Released
             } else {
                 RecordMove::NotStarted

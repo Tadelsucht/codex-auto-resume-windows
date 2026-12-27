@@ -14,6 +14,8 @@ fn a_transport_word_does_not_overrule_an_explicit_refusal() {
         "Permission denied: timeout",
         "approval required (connection closed)",
         "User cancelled: deadline exceeded",
+        "User  cancelled: timeout",
+        "Permission\r\n denied: connection closed",
         "stream disconnected: canceled by user",
         "content policy violation: timed out",
         "invalid request: timeout",

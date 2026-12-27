@@ -6,6 +6,42 @@ use std::path::PathBuf;
 use car_machine::json::{Options, Value, to_string};
 use rusqlite::Connection;
 mod requests;
+
+// The schedule's provenance belongs to the same record and transaction. Schema-5
+// readers decode only known gate names. One numeric field replaces the previous click.
+fn click_time(row: &Row) -> Option<f64> {
+    let gates = car_machine::json::from_str(text_of(row, "gate_eval")?)
+        .ok()?
+        .into_object()
+        .ok()?;
+    number(gates.get("retry_now_at")?)
+}
+
+fn with_click(encoded: &str, at: f64) -> Option<String> {
+    let mut fields = car_machine::json::from_str(encoded)
+        .ok()?
+        .into_object()
+        .ok()?;
+    fields.insert("retry_now_at".into(), Value::Float(at));
+    to_string(&Value::Object(fields), &Options::new().separators(",", ":"))
+        .ok()
+        .filter(|s| s.len() <= 4000)
+}
+
+pub(crate) fn clicked(row: &Row, at: f64) -> Value {
+    use car_policy::classify::gates::{decode_gates, encode_gates};
+    let encoded = text_of(row, "gate_eval").unwrap_or("{}");
+    string(&with_click(encoded, at).unwrap_or_else(|| {
+        let gates = encode_gates(&decode_gates(get(row, "gate_eval")));
+        with_click(&gates, at).expect("bounded gate names and timestamp")
+    }))
+}
+
+pub(crate) fn waiting_gates(row: &Row, encoded: &str) -> Value {
+    let updated = click_time(row).and_then(|at| with_click(encoded, at));
+    string(updated.as_deref().unwrap_or(encoded))
+}
+
 pub(crate) use requests::Request;
 
 use crate::actions::{Answer, not_waiting};
@@ -16,7 +52,7 @@ use crate::machine::vocab::{TERMINAL, WAITING};
 use crate::machine::{has, ids, own_postponement, raised};
 use crate::session::Store;
 use crate::validate::{now as check_now, timestamp, uuid_text};
-use crate::value::{Row, execute, get, integer, number, or_zero, string, text_of, truthy};
+use crate::value::{Row, execute, get, number, or_zero, string, text_of, truthy};
 
 /// The folder beside the state a person's usage-check request is written in.
 pub const USAGE_CHECKS: &str = "usage-checks";
@@ -425,7 +461,7 @@ impl Store {
             return Ok(true);
         }
         if let Some(current) = &request
-            && self.answered(current)?
+            && self.answered(current).unwrap_or(false)
         {
             current.take(self);
             return Ok(true);
@@ -436,34 +472,7 @@ impl Store {
 
     /// Whether a person's Retry now brought the record's next look to `at`.
     pub fn retried_at(&self, interruption_id: &str, at: f64) -> Result<bool> {
-        let path = self.receipts()?;
-        if path.exists() {
-            let db = crate::session::connect(&path)?;
-            db.execute_batch("PRAGMA trusted_schema=OFF")?;
-            let made =
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='retries')";
-            if db.query_row(made, [], |row| row.get(0))? {
-                use rusqlite::OptionalExtension;
-                let matching: Option<bool> = db
-                    .query_row(
-                        "SELECT at=? FROM retries WHERE id=?",
-                        rusqlite::params![at, interruption_id],
-                        |row| row.get(0),
-                    )
-                    .optional()?;
-                if let Some(found) = matching {
-                    return Ok(found);
-                }
-            }
-        }
-        // Old state or lost receipts: a possible Retry now should still hold for review after sleep.
-        self.read(|connection| {
-            Ok(integer(
-                connection,
-                "SELECT count(*) FROM interruptions WHERE interruption_id=? AND retry_now_count>0 AND next_retry_at=?",
-                &[string(interruption_id), Value::Float(at)],
-            )? != 0)
-        })
+        self.read(|db| Ok(self.row(db, interruption_id)?.as_ref().and_then(click_time) == Some(at)))
     }
 
     /// What a reading said, written of the record it was asked for, and only then the request of `asked` taken. The

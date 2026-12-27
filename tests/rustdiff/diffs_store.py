@@ -1,19 +1,9 @@
 """The state store's diffs (seat S1.2, car-store): each runs the same calls through the reference tag's store
 (reference.py) and through car-store (`car-harness serve`, core.py) and holds the answers and the files equal.
 
-* SeamVocabularyDiff - the closed lists car-store's seam answers with (src/rust/crates/car-policy/src/classify/vocab_gen.rs: the
-  policy's) against the reference's own sets, member for member and, where order means something, in order. The
-  lists car-machine holds are car-machine's, held to the reference by diffs_leaves_machine.py.
-* FreshStateDiff - a fresh state, and a fresh state opened by the watcher (the mark written): equal dumps.
-* MigrationDiff - a state written by v0.3.2 (schema 1), v0.5.6 and v0.5.7 (schema 2), v0.6.10 (3) and
-  v0.6.13 (4), each opened with migrate=True at a pinned clock: the same answer, the same dump, the same
-  forensic copy; without migrate, the same UpgradePending. And a later schema: marked readable from 5 (opened,
-  read by its own columns), unmarked or marked readable from 6 only (StateFromNewerVersion).
-* RefusalDiff - the states the store refuses to open, refused with the same class and sentence.
-* ScriptDiff - one long script of store calls - registration, claims, releases, correlation, updates, tiers,
-  holds, postponements, cancels, the heartbeat, notices, usage checks, reports - each answer equal, the file
-  equal; then the reference reads the file car-store wrote and car-store the reference's, and every read is
-  equal (the reference reads Rust's state).
+* SeamVocabularyDiff checks the tag's exact vocabulary. FreshStateDiff and MigrationDiff compare new databases,
+  old databases and backups. RefusalDiff compares failures. ScriptDiff also cross-reads the two files, including
+  the additive timestamp of Retry now.
 * DowngradeDiff - schema 5 to 4, 3 and 2, and the refusals: the same report, the same file.
 * LegacyDiff - an older watcher's state opened as LegacyStore: the same answers, the same file.
 * OpenStateDiff - openstate.open_state over its policies with a Windows stand-in: the same store opened.
@@ -44,7 +34,7 @@ import unittest
 import urllib.parse
 
 import released
-from rustdiff import core, intended, reference
+from rustdiff import core, intended, reference, retry_stamp
 from rustdiff.diffs import RECORD, Base, encode, tagged
 
 ROOT = core.ROOT
@@ -299,8 +289,10 @@ class StoreBase(Base):
         reply = json.loads(line)
         if reply.get("reply", {}).get("ok") is not True:
             self.fail("car-harness refused %s: %s" % (kind, line[-2000:]))
-        wanted = encode({"id": number, "reply": {"ok": True, "value": json.loads(
-            expected.replace(json.dumps(str(theirs))[1:-1], json.dumps(str(mine))[1:-1]))}})
+        comparable = json.loads(expected.replace(json.dumps(str(theirs))[1:-1], json.dumps(str(mine))[1:-1]))
+        if isinstance(self, ScriptDiff) and label in ("script", "cross read"):
+            retry_stamp.answers(self, label, comparable["results"], reply["reply"]["value"]["results"])
+        wanted = encode({"id": number, "reply": {"ok": True, "value": comparable}})
         if line != wanted:
             self.report_difference(label or kind, value, reply["reply"]["value"])
         return value, reply["reply"]["value"]
@@ -325,6 +317,8 @@ class StoreBase(Base):
 
     def same_files(self, theirs: Path, mine: Path, label: str):
         a, b = dump(theirs / "state.sqlite"), dump(mine / "state.sqlite")
+        if isinstance(self, ScriptDiff) and label in ("script", "after the cross read"):
+            retry_stamp.file(self, a["tables"]["interruptions"])
         if label == "prune":
             previous = a["tables"]["events"]["rows"]
             kept = b["tables"]["events"]["rows"]
@@ -695,6 +689,11 @@ def script_ops() -> list:
 
 
 class ScriptDiff(StoreBase):
+    def test_sign_in_length(self):
+        beat = op("heartbeat", N, pid=1, session_id="s", started_at=N, ok=True, engine_state="verified",
+                  code_version="v", sign_in="0123456789abcdef\n")
+        self.both("script", (self.home("ref"), self.home("rust")), label="sign-in length", ops=[beat, op("watcher_status")])
+
     def test_the_same_writes_and_each_reads_the_others(self):
         theirs, mine = self.home("ref"), self.home("rust")
         self.ops = script_ops()
