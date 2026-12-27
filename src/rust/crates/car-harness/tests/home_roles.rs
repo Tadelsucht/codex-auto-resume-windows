@@ -1,5 +1,7 @@
 //! Only scratch homes and the simulated backend. Each Side starts with the same
 //! turn ids and its own valid local rollouts, as after restoring a copy.
+#[path = "home_roles/single.rs"]
+mod single;
 #[path = "repeat/world.rs"]
 mod world;
 mod meter {
@@ -83,6 +85,9 @@ fn a_busy_spending_ticket_does_not_discard_the_draft() {
     a.clock.turn(130.);
     engine.tick().unwrap();
     assert_eq!(sent(&a), 0);
+    let released = w.store.get(&id).unwrap().unwrap();
+    assert_eq!(released["attempt_count"], 0.into());
+    assert_eq!(released["last_claim_at"], Value::Null);
     std::fs::remove_dir(ticket).unwrap();
     a.clock.turn(900.);
     engine.tick().unwrap();
@@ -298,6 +303,8 @@ fn a_schema_five_reader_can_still_open_the_file_and_the_older_conversion_works()
     let thread = fail(&side);
     reader(&w, &side, &"a".repeat(64), "").tick().unwrap();
     let id = w.record(thread);
+    w.store.bind_home(&"b".repeat(64), "").unwrap();
+    assert_eq!(w.store.schema_version().unwrap(), 6);
     let reopened =
         car_store::Store::open(&w.store.state_dir, Arc::new(car_control::host::Probe)).unwrap();
     assert_eq!(reopened.readable_from().unwrap(), 5);
@@ -397,6 +404,49 @@ fn a_cancel_on_either_legacy_identity_stops_the_other() {
         assert_eq!(
             w.store.get(twin).unwrap().unwrap()["state"],
             Value::from("cancelled")
+        );
+    }
+}
+
+#[test]
+fn a_stop_during_submission_protects_the_other_id_before_promotion() {
+    for (bare_first, older) in [(false, false), (true, false), (false, true)] {
+        let w = scratch(&format!("stop-in-flight-{bare_first}-{older}"));
+        let a = Side::at(&w.store.state_dir.join("a"), BASE);
+        let folder = "a".repeat(64);
+        let thread = fail(&a);
+        reader(&w, &a, "", &folder).tick().unwrap();
+        let qualified = w.record(thread);
+        a.clock.turn(1.);
+        reader(&w, &a, "", "").tick().unwrap();
+        let bare = w.record(thread);
+        assert_ne!(bare, qualified);
+        let (stop, twin) = if bare_first {
+            (&bare, &qualified)
+        } else {
+            (&qualified, &bare)
+        };
+        let db = rusqlite::Connection::open(&w.store.path).unwrap();
+        db.execute("UPDATE interruptions SET state='submitting',submitted_at=?1,last_claim_at=?1,attempt_count=1 WHERE interruption_id=?2",rusqlite::params![BASE+3.,stop]).unwrap();
+        if older {
+            db.execute(
+                "UPDATE interruptions SET cancel_requested=1 WHERE interruption_id=?",
+                [stop],
+            )
+            .unwrap();
+            w.store.bind_home(&folder, "").unwrap();
+        } else {
+            w.store.cancel_interruption(stop, BASE + 4., "gui").unwrap();
+        }
+        assert_eq!(
+            w.store.get(stop).unwrap().unwrap()["state"],
+            "submitting".into()
+        );
+        let reopened =
+            car_store::Store::open(&w.store.state_dir, Arc::new(car_control::host::Probe)).unwrap();
+        assert_eq!(
+            reopened.get(twin).unwrap().unwrap()["state"],
+            "cancelled".into()
         );
     }
 }

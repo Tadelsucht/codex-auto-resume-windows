@@ -57,5 +57,66 @@ fn a_paused_message_retries_a_refused_delete_even_without_history() {
         }
         w.tick(60.);
         assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+        assert_eq!(plug.0.lock().unwrap().told.last().unwrap(), "withdrawn");
     }
+}
+
+#[test]
+fn a_confirmed_delete_waits_for_history_across_a_restart() {
+    across_restart(true);
+    across_restart(false);
+}
+
+fn across_restart(receipted: bool) {
+    let (mut w, plug) = message(&format!("stop-history-restart-{receipted}"));
+    if !receipted {
+        plug.0.lock().unwrap().sent.as_mut().unwrap().0 = Value::Null;
+        restarted(&mut w, &plug);
+    }
+    let db = rusqlite::Connection::open(w.sim.home().root.join("thread_history_1.sqlite")).unwrap();
+    db.execute_batch("ALTER TABLE thread_items RENAME TO away")
+        .unwrap();
+    w.store.set_enabled(false, w.clock.now()).unwrap();
+    w.tick(1.);
+    assert_eq!(queued(&w), 0);
+    assert_eq!(plug.0.lock().unwrap().told, ["sent", "withdraw_refused"]);
+    restarted(&mut w, &plug);
+    db.execute_batch("ALTER TABLE away RENAME TO thread_items")
+        .unwrap();
+    w.tick(1.);
+    assert_eq!(
+        plug.0.lock().unwrap().told,
+        ["sent", "withdraw_refused", "withdrawn"]
+    );
+}
+
+#[test]
+fn a_paced_delete_does_not_hide_delivery() {
+    let (mut w, plug) = message("stop-paced-delivery");
+    let thread = plug.0.lock().unwrap().thread.clone();
+    w.store.set_enabled(false, w.clock.now()).unwrap();
+    queue_db(&w)
+        .execute_batch(
+            "CREATE TRIGGER refuse BEFORE DELETE ON queued_items BEGIN SELECT RAISE(IGNORE); END",
+        )
+        .unwrap();
+    w.tick(1.);
+    assert_eq!(plug.0.lock().unwrap().told, ["sent", "withdraw_refused"]);
+    let now = w.clock.now();
+    w.codex(|home| home.fail_with(&thread, now, "serverOverloaded"));
+    let marker = car_machine::domain::ids::short_marker(MESSAGE);
+    rusqlite::Connection::open(w.sim.home().root.join("thread_history_1.sqlite"))
+        .unwrap()
+        .execute(
+            "UPDATE thread_items SET item_json=json_set(item_json,'$.content[0].text',?1)
+            WHERE turn_id=(SELECT turn_id FROM thread_turns ORDER BY rollout_ordinal DESC LIMIT 1)
+            AND item_type='userMessage'",
+            [format!("Go on with the list\n\n{marker}")],
+        )
+        .unwrap();
+    w.tick(1.);
+    assert_eq!(
+        plug.0.lock().unwrap().told,
+        ["sent", "withdraw_refused", "delivered"]
+    );
 }

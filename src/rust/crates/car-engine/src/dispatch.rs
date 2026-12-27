@@ -394,8 +394,7 @@ impl Engine {
         self.held(name, rec.row(), vector, &said)
     }
 
-    /// `dispatch(row, app, vector, limits, route, relaxed, resend, forced)`: claim, re-check, send. The only method
-    /// that sends. A record of the plug's own (`record`, P2) is not ported (engine/plugrecords.rs).
+    /// Claim, re-check and send one recovery.
     #[allow(clippy::too_many_arguments)]
     pub fn dispatch(
         &mut self,
@@ -476,9 +475,21 @@ impl Engine {
             }
             return Ok(());
         }
+        let resume = |engine: &mut Engine, vector: &mut Vector, words, held| {
+            engine.resume_unloaded(
+                current,
+                vector,
+                limits,
+                route,
+                app,
+                relaxed,
+                forced,
+                words,
+                || drop(held),
+            )
+        };
         if let Some(Route::Plugged { words: false, .. }) = route {
-            return self
-                .resume_unloaded(current, vector, limits, route, app, relaxed, forced, None);
+            return resume(self, vector, None, held);
         }
         // A failure building the text must happen before the claim, while the record is still waiting.
         let message = match self.continuation_for(&rec, &self.policy(), limits) {
@@ -501,16 +512,7 @@ impl Engine {
         };
         if let Some(Route::Plugged { .. }) = route {
             // A route that takes words (v0.6.16-beta.4) carries these in a send's place (engine/routes.rs).
-            return self.resume_unloaded(
-                current,
-                vector,
-                limits,
-                route,
-                app,
-                relaxed,
-                forced,
-                Some((message, worded, once, plain)),
-            );
+            return resume(self, vector, Some((message, worded, once, plain)), held);
         }
         // P5, decided before the claim like the words: core's own backend, unless the plug names a channel.
         let sender = self.plug.sender(rec.whole());
@@ -621,10 +623,10 @@ impl Engine {
         if route.is_some_and(|route| route.is(Alternative::ToSession)) {
             self.bind_session(&claim)?;
         }
-        let Some(message) = self.spend_once_words(&claim, once, message, plain)? else {
+        let Some(message) = self.spend_once_words(current, once, message, plain)? else {
             return Ok(());
         };
-        let Some(words) = self.queue_words(&claim, message, client.is_some(), resend)? else {
+        let Some(words) = self.queue_words(current, message, client.is_some(), resend)? else {
             return Ok(());
         };
         self.log(Some(&thread), "queue_submission_started", Value::Null);
@@ -673,7 +675,7 @@ impl Engine {
                 ),
             });
             match sent {
-                Ok(Value::Object(response)) => response,
+                Ok(Value::Object(response)) => guard.receipt(response),
                 _ => py::row(vec![("outcome", Value::from("unknown"))]),
             }
         };
@@ -700,16 +702,6 @@ impl Engine {
             clock: self.local.as_ref(),
         };
         continuation::for_settings(get(rec.row(), "category"), &at)
-    }
-
-    /// `_stop_for_budget(row, gate, reason)`.
-    pub(crate) fn stop_for_budget(&mut self, row: &Row, gate: &str, reason: &str) -> Py<()> {
-        let state = if gate == "no_progress_budget" {
-            "no_progress_exhausted"
-        } else {
-            "retry_budget_exhausted"
-        };
-        self.transition(row, state, Some(reason), None, None, Row::new())
     }
 }
 

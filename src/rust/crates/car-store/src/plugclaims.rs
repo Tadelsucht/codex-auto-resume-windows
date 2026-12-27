@@ -159,7 +159,7 @@ impl Store {
             }
             Ok(permitted)
         };
-        self.launch_guard(consent, body)
+        self.launch_guard(consent, |answer| body(answer == Some(true)))
     }
 }
 

@@ -144,10 +144,33 @@ pub trait Store: car_scheduler::Store {
         interruption_id: &str,
         body: &mut dyn FnMut(bool) -> Value,
     ) -> Py<Value>;
+    fn submission_consent(
+        &self,
+        id: &str,
+        body: &mut dyn FnMut(Option<bool>) -> Value,
+    ) -> Py<Value> {
+        self.submission_guard(id, &mut |allowed| body(Some(allowed)))
+    }
     fn recent_claims(&self, thread_id: &str, since: f64) -> Py<Vec<Value>>;
     fn recent_claim_count(&self, thread_id: &str, since: f64) -> Py<i64>;
     fn others_in_flight(&self, thread_id: &str, exclude: &str) -> Py<i64>;
     fn reserve_detailed(&self, interruption_id: &str, now: f64, claim: &Claim) -> Py<Claimed>;
+    fn refund_launch(
+        &self,
+        before: &Row,
+        target: &str,
+        reason: &str,
+        now: f64,
+        next: f64,
+    ) -> Py<bool> {
+        self.release_claim(
+            crate::py::text_of(before, "interruption_id").ok_or("KeyError")?,
+            target,
+            reason,
+            now,
+            Some(next),
+        )
+    }
     fn release_claim(
         &self,
         interruption_id: &str,
@@ -158,6 +181,9 @@ pub trait Store: car_scheduler::Store {
     ) -> Py<bool>;
     fn default_owner(&self, _row: &Row) -> Option<String> {
         None
+    }
+    fn may_use_draft(&self, row: &Row, folder: &str) -> bool {
+        self.default_owner(row).as_deref() == Some(folder)
     }
     fn claimed_on_thread(&self, thread_id: &str) -> Py<Vec<Row>>;
     fn chain_parent(

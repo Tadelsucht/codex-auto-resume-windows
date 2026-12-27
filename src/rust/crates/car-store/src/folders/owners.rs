@@ -38,9 +38,9 @@ pub(crate) fn ours(db: &Connection) -> Result<bool> {
 }
 
 impl Store {
-    /// Called by the watcher only. The first folder-aware writer makes the
-    /// extension once. A schema-5 reader continues to read and write its rows.
-    pub(crate) fn prepare_folders(&self) -> Result<()> {
+    /// Only the watcher introducing another home or changing roles creates
+    /// the extension. Older single-home installations stay at version 5.
+    pub fn prepare_folders(&self) -> Result<()> {
         let db = self.open_connection()?;
         if exists(db)? {
             return Ok(());
@@ -49,6 +49,7 @@ impl Store {
         if version != SCHEMA_VERSION {
             return Err(Error::store("Unsupported or malformed state schema"));
         }
+        let receipts = self.single_receipts()?;
         self.forensic_copy(version)?;
         // Only explicit exceptions identify a legacy record. A timestamp
         // may predate an intervening writer that knew nothing of this note.
@@ -58,6 +59,7 @@ impl Store {
                 return Err(Error::store("Unsupported or malformed state schema"));
             }
             execute(db, CREATE, &[])?;
+            self.import_single_owners(db, receipts.as_ref())?;
             if let Some((_, homes)) = notes {
                 for (id, key) in homes.owners.into_iter().rev().take(super::OWNERS) {
                     execute(
@@ -77,9 +79,6 @@ impl Store {
 }
 
 pub(super) fn owner(db: &Connection, id: &str) -> Result<Option<String>> {
-    if !exists(db)? {
-        return Ok(None);
-    }
     let row = first(
         db,
         "SELECT folder FROM record_folders WHERE interruption_id=?",
@@ -99,6 +98,13 @@ impl Store {
             let folders = if exists(db)? {
                 "SELECT interruption_id,folder FROM record_folders"
             } else {
+                if let Some(row) = self.row(db, id)?
+                    && self
+                        .record_owner(db, &row)?
+                        .is_some_and(|key| key != folder)
+                {
+                    return Ok(false);
+                }
                 "SELECT NULL AS interruption_id, NULL AS folder WHERE 0"
             };
             Ok(first(
@@ -129,10 +135,11 @@ impl Store {
             return Ok(());
         }
         let db = self.open_connection()?;
-        if home.is_empty() {
+        if !exists(db)? {
+            if home.is_empty() && !self.roles_changed(db, folder)? {
+                return Ok(());
+            }
             self.prepare_folders()?;
-        } else if !exists(db)? {
-            return Ok(());
         }
         let demote = "UPDATE interruptions SET home_key=f.folder FROM record_folders f
             WHERE interruptions.interruption_id=f.interruption_id AND home_key=''
@@ -145,10 +152,7 @@ impl Store {
         if first(db, change, &params)?.is_none() {
             // An older reader could have cancelled just one id since
             // promotion. No new role change is needed to inherit that stop.
-            if !home.is_empty() {
-                return Ok(());
-            }
-            let (query, args) = twins();
+            let (query, args) = twins(true);
             if first(db, &query, &args)?.is_none() {
                 return Ok(());
             }
@@ -185,23 +189,33 @@ impl Store {
 }
 
 // A previous reader knows the two ids, but not the folder extension.
-// Once promotion puts both on the same route, make a personal cancellation
-// effective there too. Never infer a cancellation from a removed home.
-const TWINS: &str = "SELECT w.rowid,w.interruption_id,c.interruption_id,coalesce(f.folder,g.folder)
+// A stop during submission sets only cancel_requested. The extra's role
+// key already proves its folder before promotion. Exclude administrative
+// removals and any pair whose known physical folders disagree.
+const TWINS: &str = "SELECT w.rowid,w.interruption_id,c.interruption_id,
+ coalesce(f.folder,nullif(w.home_key,''),g.folder,nullif(c.home_key,''))
  FROM interruptions c JOIN interruptions w
  ON c.thread_id=w.thread_id AND c.turn_id=w.turn_id AND c.ordinal=w.ordinal
- AND c.completed_at=w.completed_at AND c.started_at IS w.started_at AND c.home_key=w.home_key
+ AND c.completed_at=w.completed_at AND c.started_at IS w.started_at
  LEFT JOIN record_folders f ON f.interruption_id=w.interruption_id
  LEFT JOIN record_folders g ON g.interruption_id=c.interruption_id
- WHERE c.cancel_requested=1 AND c.last_error='user_cancelled' AND w.cancel_requested=0
+ WHERE c.cancel_requested=1 AND coalesce(c.last_error,'') NOT IN ('home_removed','home_not_watched')
+ AND w.cancel_requested=0
  AND w.submitted_at IS NULL AND w.state IN ({})
- AND coalesce(f.folder,g.folder)=coalesce(g.folder,f.folder)
+ AND coalesce(f.folder,nullif(w.home_key,''),g.folder,nullif(c.home_key,''))=
+     coalesce(g.folder,nullif(c.home_key,''),f.folder,nullif(w.home_key,''))
  AND w.rowid>? ORDER BY w.rowid LIMIT 1";
 
-fn twins() -> (String, Vec<car_machine::json::Value>) {
+fn twins(extended: bool) -> (String, Vec<car_machine::json::Value>) {
     use crate::value::{int, marks, words};
     let mut args = words(crate::machine::vocab::WAITING);
-    let query = TWINS.replace("{}", &marks(args.len()));
+    let mut query = TWINS.replace("{}", &marks(args.len()));
+    if !extended {
+        query.insert_str(
+            0,
+            "WITH record_folders(interruption_id,folder) AS (SELECT NULL,NULL WHERE 0) ",
+        );
+    }
     args.push(int(i64::MIN));
     (query, args)
 }
@@ -210,10 +224,18 @@ impl Store {
     pub(crate) fn carry_stops(&self, db: &Connection, now: f64) -> Result<()> {
         use crate::journal::{Event, event};
         use crate::value::{get, text_of};
-        if !exists(db)? {
+        let extended = exists(db)?;
+        if !extended
+            && first(
+                db,
+                "SELECT 1 FROM interruptions WHERE home_key<>'' LIMIT 1",
+                &[],
+            )?
+            .is_none()
+        {
             return Ok(());
         }
-        let (query, mut args) = twins();
+        let (query, mut args) = twins(extended);
         while let Some(pair) = first(db, &query, &args)? {
             *args.last_mut().unwrap() = pair[0].clone();
             let Some(row) = self.row(db, text(&pair[1]).unwrap_or_default())? else {
@@ -234,6 +256,14 @@ impl Store {
                 continue;
             };
             if !(pair[1] == bare && pair[2] == other || pair[1] == other && pair[2] == bare) {
+                continue;
+            }
+            if !extended
+                && let Some(bare_row) = self.row(db, text(&bare).unwrap_or_default())?
+                && self
+                    .record_owner(db, &bare_row)?
+                    .is_some_and(|key| string(&key) != pair[3])
+            {
                 continue;
             }
             execute(

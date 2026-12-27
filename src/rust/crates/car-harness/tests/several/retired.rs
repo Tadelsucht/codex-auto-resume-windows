@@ -94,6 +94,124 @@ fn app(side: &Side) -> SimApp<'_> {
 }
 
 #[test]
+fn a_receipt_missed_at_registration_is_saved_before_restart() {
+    let w = World::new("roles-retry-owner", &|_, _, _| Arc::new(Guarded::null()));
+    let side = Side::at(&w.store.state_dir.join("default"), BASE);
+    let mut app = app(&side);
+    app.settings.0.clear();
+    let mut homes = Homes::new();
+    let folder = folder_key(&side.codex());
+    let mut engine = side.engine(
+        &w.store,
+        Arc::new(Guarded::null()),
+        Box::new(|_, _, _| {}),
+        Box::new(|_, _| Ok(())),
+    );
+    engine.default_home_key = folder.clone();
+    let receipts =
+        rusqlite::Connection::open(w.store.state_dir.join("usage-answers.sqlite")).unwrap();
+    receipts.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let thread = limit(&side, 1, BASE + 3600.);
+    engine.tick().unwrap();
+    let id = w.record(&thread);
+    homes.sync(&mut app, &w.store).unwrap();
+    receipts.execute_batch("ROLLBACK").unwrap();
+    side.clock.turn(30.);
+    homes.sync(&mut app, &w.store).unwrap();
+    let reopened = Store::open(&w.store.state_dir, Arc::new(car_control::host::Probe)).unwrap();
+    assert_eq!(reopened.schema_version().unwrap(), 5);
+    assert_eq!(
+        reopened.default_owner(&reopened.get(&id).unwrap().unwrap()),
+        Some(folder)
+    );
+}
+
+#[test]
+fn adding_an_extra_during_a_receipts_lock_retries_at_the_next_look() {
+    let w = World::new("roles-locked-open", &|_, _, _| Arc::new(Guarded::null()));
+    let side = Side::at(&w.store.state_dir.join("extra"), BASE);
+    let mut app = app(&side);
+    let mut homes = Homes::new();
+    let receipts =
+        rusqlite::Connection::open(w.store.state_dir.join("usage-answers.sqlite")).unwrap();
+    receipts.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    homes.sync(&mut app, &w.store).unwrap();
+    assert_eq!(w.store.schema_version().unwrap(), 5);
+    receipts.execute_batch("ROLLBACK").unwrap();
+    side.clock.turn(30.);
+    homes.sync(&mut app, &w.store).unwrap();
+    assert_eq!(homes.runs.len(), 1);
+    homes.runs[0].engine.tick().unwrap();
+    assert_eq!(w.store.schema_version().unwrap(), 6);
+    homes.close(&mut app);
+}
+
+#[test]
+fn only_opening_another_home_changes_the_state_format() {
+    let w = World::new("roles-open-format", &|_, _, _| Arc::new(Guarded::null()));
+    let side = Side::at(&w.store.state_dir.join("extra"), BASE);
+    let mut app = app(&side);
+    let mut homes = Homes::new();
+    let mut sync = |enabled, expected| {
+        app.settings.0 = if enabled { vec![side.codex()] } else { vec![] };
+        homes.sync(&mut app, &w.store).unwrap();
+        assert_eq!(homes.runs.len(), usize::from(enabled));
+        assert_eq!(w.store.schema_version().unwrap(), expected);
+    };
+    sync(false, 5);
+    sync(true, 6);
+    sync(false, 6);
+    sync(true, 6);
+    sync(false, 6);
+    assert_eq!(app.exits.get(), 2);
+    assert_eq!(
+        std::fs::read_dir(&w.store.state_dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e
+                .file_name()
+                .to_string_lossy()
+                .starts_with("state.v5-backup-"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn an_older_extra_only_needs_the_extension_if_it_left_work() {
+    for pending in [true, false] {
+        let mut w = World::new(&format!("roles-old-extra-{pending}"), &|_, _, _| {
+            Arc::new(Guarded::null())
+        });
+        let thread = w.new_conversation();
+        w.codex(|h| h.fail_usage(&thread, BASE, BASE + 3600.));
+        w.tick(1.);
+        let id = w.record(&thread);
+        if !pending {
+            w.store.cancel_interruption(&id, BASE + 2., "gui").unwrap();
+        }
+        let side = Side::at(&w.store.state_dir.join("extra"), BASE);
+        let key = folder_key(&side.codex());
+        rusqlite::Connection::open(&w.store.path)
+            .unwrap()
+            .execute(
+                "UPDATE interruptions SET home_key=? WHERE interruption_id=?",
+                [&key, &id],
+            )
+            .unwrap();
+        assert_eq!(w.store.schema_version().unwrap(), 5);
+        let mut app = app(&side);
+        app.settings.0.clear();
+        Homes::new().sync(&mut app, &w.store).unwrap();
+        assert_eq!(field(&w.store, &thread, "state"), "cancelled");
+        assert_eq!(
+            w.store.schema_version().unwrap(),
+            if pending { 6 } else { 5 }
+        );
+    }
+}
+
+#[test]
 fn a_closed_run_is_watched_again_within_seconds() {
     for lost in [true, false] {
         let w = World::new(&format!("roles-back-{lost}"), &|_, _, _| {

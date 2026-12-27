@@ -199,10 +199,7 @@ impl Store {
         }
         validated_record(row.clone())?;
         let marked = options.home_key == string("") && ids::is_digest_text(&options.folder);
-        if marked {
-            self.prepare_folders()?;
-        }
-        self.transaction(|connection| {
+        let register = |connection: &Connection| {
             if let Some(existing) = self.row(connection, &record_key)? {
                 if [
                     "thread_id",
@@ -218,6 +215,7 @@ impl Store {
                 }
                 return Ok(false);
             }
+            let mut row = row.clone();
             if first(
                 connection,
                 "SELECT 1 FROM interruptions WHERE thread_id=? AND marker=? LIMIT 1",
@@ -281,17 +279,14 @@ impl Store {
                 },
             )?;
             if marked {
-                execute(
-                    connection,
-                    "INSERT INTO record_folders(interruption_id,folder) VALUES (?,?)",
-                    &[key_value, string(&options.folder)],
-                )?;
                 // Where that cannot be written the record is kept all the same.
                 let made = get(&row, "detected_at");
                 let _ = self.note_record_home(&record_key, made, &options.folder);
             }
             Ok(true)
-        })
+        };
+        let folder = marked.then_some(options.folder.as_str());
+        self.register_in_folder(folder, &record_key, now, register)
     }
 
     /// `chain_parent(thread_id, turn_id, owner_id)`: the record `register` would continue, nothing written.

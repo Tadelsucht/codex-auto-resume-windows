@@ -323,7 +323,7 @@ impl Homes {
             drop(edit);
             // Before any engine can be watched again. An error leaves the key for the next look.
             while let Some(key) = self.removed.first() {
-                let cancelled = store.cancel_home(key, app.now(), REMOVED)?;
+                let cancelled = retiring::cancel_removed(store, key, app.now(), &waiting)?;
                 if !changed(key) && !retiring::in_flight(store, key, app.now())? {
                     self.saved.settled(key);
                 }
@@ -427,18 +427,17 @@ impl Homes {
             lock.borrow_mut().exit();
             return Ok("unavailable");
         }
-        let built = (|| -> Res<(Box<dyn HomeBackend>, Box<dyn TickEngine>)> {
+        let built = (|| -> Res<_> {
             let backend = app.home_backend(path, exe)?;
             let engine = app.home_engine(store, path, exe, key, std::rc::Rc::clone(&lock))?;
+            // The engine retries a busy bind before its first queue check.
+            match store.prepare_folders() {
+                Err(e) if !e.is_busy() => return Err(e.into()),
+                _ => {}
+            }
             Ok((backend, engine))
         })();
-        let (backend, mut engine) = match built {
-            Ok(found) => found,
-            Err(failed) => {
-                lock.borrow_mut().exit();
-                return Err(failed);
-            }
-        };
+        let (backend, mut engine) = built.inspect_err(|_| lock.borrow_mut().exit())?;
         let retiring = self.saved.removing(key);
         engine.set_retiring(retiring || self.saved.busy);
         self.runs.push(HomeRun {

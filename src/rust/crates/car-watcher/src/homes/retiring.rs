@@ -1,4 +1,16 @@
 use super::*;
+
+// A previous version could watch several homes in the original schema.
+// A forgotten path alone is no reason to convert an otherwise idle store.
+pub(super) fn cancel_removed(store: &Store, key: &str, now: f64, waiting: &[String]) -> Res<i64> {
+    if store.schema_version()? == car_store::SCHEMA_VERSION
+        && (!store.records_in(waiting, Some(key))?.is_empty() || in_flight(store, key, now)?)
+    {
+        store.prepare_folders()?;
+    }
+    Ok(store.cancel_home(key, now, REMOVED)?)
+}
+
 pub(super) fn in_flight(store: &Store, key: &str, now: f64) -> Res<bool> {
     let watched: Vec<_> = WATCHED
         .iter()
@@ -48,6 +60,7 @@ pub(super) struct Saved {
     pub(super) busy: bool,
     dirty: bool,
     retry: Option<f64>,
+    retry_owners: Option<f64>,
 }
 
 impl Saved {
@@ -58,6 +71,9 @@ impl Saved {
         os: &dyn car_policy::settings::os::Os,
         now: f64,
     ) -> bool {
+        if self.retry_owners.is_none_or(|at| now >= at) && store.retry_folder_receipts().is_err() {
+            self.retry_owners = Some(now + 30.);
+        }
         if self.loaded || self.retry.is_some_and(|at| now < at) {
             return false;
         }

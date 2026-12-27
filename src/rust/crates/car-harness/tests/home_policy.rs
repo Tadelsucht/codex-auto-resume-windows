@@ -312,6 +312,8 @@ struct OneMessage(Arc<std::sync::Mutex<Message>>);
 
 #[derive(Default)]
 struct Message {
+    forgot_words: bool,
+    reason: Option<Value>,
     thread: String,
     sent: Option<(Value, f64)>,
     withdraw: bool,
@@ -320,77 +322,6 @@ struct Message {
 }
 
 const MESSAGE: &str = "00000000000000000000000000000000000000000000000000000000000000c7";
-
-impl car_policy::plug::Plug for OneMessage {
-    fn delivery(&self, _: &Value) -> car_policy::plug::Hook<car_policy::plug::Alternative> {
-        use car_policy::plug::{Alternative, Answer};
-        Ok(if self.0.lock().unwrap().marker_free {
-            Answer::Is(Alternative::ClientId)
-        } else {
-            Answer::Defer
-        })
-    }
-    fn edition(&self) -> car_policy::plug::Edition {
-        car_policy::plug::Edition::Advanced
-    }
-    fn wants(&self, point: car_policy::plug::Point) -> Result<bool, car_policy::plug::HookFailed> {
-        Ok(matches!(
-            point,
-            car_policy::plug::Point::Records
-                | car_policy::plug::Point::Moved
-                | car_policy::plug::Point::Delivery
-        ))
-    }
-    fn records(&self, view: &dyn car_policy::plug::View) -> car_policy::plug::Hook<Vec<Value>> {
-        let one = self.0.lock().unwrap();
-        let ended = ["withdrawn", "handed_over", "delivered", "unproven"];
-        if one.thread.is_empty() || one.told.iter().any(|each| ended.contains(&each.as_str())) {
-            return Ok(car_policy::plug::Answer::Is(Vec::new()));
-        }
-        let (state, words, at, queue) = match &one.sent {
-            None if view.watch_only() => return Ok(car_policy::plug::Answer::Is(Vec::new())),
-            None => (
-                "waiting",
-                "Go on with the list".into(),
-                Value::Null,
-                Value::Null,
-            ),
-            Some((queue, at)) => ("in_flight", Value::Null, Value::Float(*at), queue.clone()),
-        };
-        let marker = car_machine::domain::ids::short_marker(MESSAGE);
-        Ok(car_policy::plug::Answer::Is(vec![Value::Object(
-            [
-                ("record_id", MESSAGE.into()),
-                ("thread_id", one.thread.as_str().into()),
-                ("marker", marker.into()),
-                ("purpose", "message".into()),
-                ("ordinal", Value::Null),
-                ("state", state.into()),
-                ("words", words),
-                ("sent_at", at),
-                ("queue_id", queue),
-                ("withdraw", Value::Bool(one.withdraw)),
-            ]
-            .into_iter()
-            .map(|(name, value): (&str, Value)| (name.into(), value))
-            .collect(),
-        )]))
-    }
-    fn moved(&self, record: &Value, state: &str) -> car_policy::plug::Hook<()> {
-        let mut one = self.0.lock().unwrap();
-        if let Value::Object(row) = record
-            && row.get("record_id") == Some(&Value::from(MESSAGE))
-        {
-            if state == "sent" {
-                one.sent = Some((row["queue_id"].clone(), BASE + 1.0));
-            }
-            if state != "waiting" {
-                one.told.push(state.to_owned());
-            }
-        }
-        Ok(car_policy::plug::Answer::Defer)
-    }
-}
 
 /// A message of the plug's that waits in Codex's queue, sent by the engine itself.
 fn message(name: &str) -> (World, OneMessage) {

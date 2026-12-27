@@ -217,7 +217,7 @@ pub struct Engine {
     /// `_records_flying`: the plug's records watched in flight, by id, in the order first seen.
     pub(crate) records_flying: Map,
     /// `_back_refused`: the plug's records Codex would not give back out of its queue.
-    pub(crate) back_refused: HashMap<String, (String, f64)>,
+    pub(crate) back_refused: HashMap<String, recordchannel::Withdrawal>,
     /// The digest of each plug record's words as they were sent, until it ends (`recordchannel.rs`, A17). Never in the
     /// record: the plug is told what v0.6.26 told it.
     pub(crate) words_sent: HashMap<String, String>,

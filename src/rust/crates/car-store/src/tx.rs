@@ -11,7 +11,7 @@ impl crate::Store {
     pub(crate) fn launch_guard<T>(
         &self,
         consent: impl FnOnce(&Connection) -> crate::errors::Result<bool>,
-        launch: impl FnOnce(bool) -> T,
+        launch: impl FnOnce(Option<bool>) -> T,
     ) -> crate::errors::Result<T> {
         let db = self.open_connection()?;
         db.busy_timeout(std::time::Duration::ZERO)?;
@@ -19,10 +19,10 @@ impl crate::Store {
         db.busy_timeout(crate::session::BUSY_TIMEOUT)?;
         let tx = match acquired.map_err(crate::errors::Error::from) {
             Ok(tx) => tx,
-            Err(e) if e.is_busy() => return Ok(launch(false)),
+            Err(e) if e.is_busy() => return Ok(launch(None)),
             Err(_) => return Err(crate::errors::Error::store("State transaction failed")),
         };
-        let answer = launch(consent(db)?);
+        let answer = launch(Some(consent(db)?));
         tx.commit()?;
         Ok(answer)
     }

@@ -195,6 +195,12 @@ pub trait Plug: Send + Sync {
         Ok(Answer::Defer)
     }
 
+    /// Can P14 return this record to P2 automatically after a verified withdrawal for replacement?
+    /// Stores which discard the submitted words must let Codex finish the queued item.
+    fn resumes_after_pause(&self, _id: &str) -> Result<bool, HookFailed> {
+        Ok(false)
+    }
+
     /// P3: a gate's answer for one record, once core's own evaluation of that gate passed.
     fn gate(&self, _name: &str, _record: &Value, _facts: &Value) -> Hook<Alternative> {
         Ok(Answer::Defer)
@@ -547,15 +553,6 @@ impl Guarded {
                 self.failed();
                 null
             }
-        }
-    }
-
-    /// P2: the records the plug hands over that core can carry out. The Python's exception class where its check
-    /// raises one (a time too large for a float).
-    pub fn records(&self, view: &dyn View) -> Result<Vec<Value>, &'static str> {
-        match self.ask(|plug| plug.records(view), || NULL.records(view)).0 {
-            Answer::Is(found) => hands::records_of(Some(&found)),
-            Answer::Defer => Ok(Vec::new()),
         }
     }
 
