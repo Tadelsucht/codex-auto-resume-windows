@@ -56,7 +56,7 @@ class PopupFrames:
         self.locale = tray_popup.locale_of(self.strings)
         self.scale = scale
         self.design = design or brand.DEFAULT_DESIGN
-        self.renderer = render.renderer() if render is not None else tray_popup.Renderer()
+        self.renderer = (render if render is not None else shots.surface_session()).renderer()
         self.renderer.theme = theme
         self.renderer.design = self.design
         # v0.6.24: the popup is its card alone, with a float shadow under it (the card window and the shadow window);

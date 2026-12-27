@@ -26,7 +26,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
 
@@ -37,7 +36,6 @@ for _path in (str(ROOT / "src"), str(ROOT / "scripts" / "build")):
 
 import motion_plan  # noqa: E402
 
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 def compiler_available() -> bool:
     return os.name == "nt" and shutil.which("cargo") is not None
 
@@ -225,8 +223,7 @@ def render(exe: Path, job_data: dict, folder: Path) -> dict:
     from codex_auto_resume import config
     for override in (config.ENV_HOME, config.ENV_CODEX_EXE):
         environment.pop(override, None)
-    done = subprocess.run([str(exe)], env=environment, timeout=RENDER_LIMIT, creationflags=NO_WINDOW,
-                          capture_output=True)
+    done = shots.run_contained([str(exe)], timeout=RENDER_LIMIT, env=environment)
     result = Path(job_data["out"]) / "frames.json"
     if not result.is_file():
         raise RuntimeError("the render mode wrote no frames.json (exit %d)" % done.returncode)

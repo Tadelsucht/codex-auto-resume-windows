@@ -47,7 +47,7 @@ class TipFrames:
         self.scale = scale
         self.design = design or brand.DEFAULT_DESIGN
         self.work, self.monitor, self.box = tuple(work), tuple(monitor), tuple(box)
-        self.renderer = render.renderer() if render is not None else tipcard.TipRenderer()
+        self.renderer = (render if render is not None else shots.surface_session()).renderer()
         self.renderer.theme, self.renderer.design, self.renderer.contrast = theme, self.design, False
         self._plans = {}
         self._held = None                     # the reading whose ground the renderer's canvas holds, or None

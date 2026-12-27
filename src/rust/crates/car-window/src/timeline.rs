@@ -33,7 +33,7 @@ struct Line {
     time: f64,
 }
 
-use car_platform::ui::{Colour, Drawing, Pixels, Point, Rect, text::Reading};
+use car_platform::ui::{Drawing, Pixels, Point, Rect, text::Reading};
 use car_ui::layout::Flow;
 
 /// A picture job looks targets up in the laid-out tree. These placements have
@@ -91,12 +91,7 @@ impl Widget for Still {
     fn paint(&self, p: &Paint<'_, '_>, _: Rect) {
         let mut dialog = self.dialog.borrow_mut();
         let Some(d) = dialog.as_mut() else { return };
-        let room = self.room;
-        let s = room.scale;
-        let all = Rect::new(0., 0., room.width as f32 / s, room.height as f32 / s);
-        if let Some([a, r, g, b]) = car_ui::dialog::veil(p.skin.theme(), self.alpha) {
-            p.painter.fill(all, Colour { r, g, b, a })
-        }
+        // The picture job blends the veil into the owner once, before painting this dialog.
         let rect = d.tree.rect(d.tree.root());
         p.painter.faded(self.alpha as f32 / 255., |painter| {
             painter.shifted(self.by, |painter| {

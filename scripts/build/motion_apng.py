@@ -198,15 +198,106 @@ def _delay(ms: int) -> tuple:
     return share.numerator, share.denominator
 
 
+class Storyboard:
+    """Carry presentation cues with the iterable of drawings, without changing its frame format."""
+
+    def __init__(self, frames, plan):
+        self.frames = frames
+        self.moments = plan.get("presentation_ms", ())
+        self.combine = plan.get("combine_ms", ())
+        self.sparse = "popup" in plan
+
+    def __iter__(self):
+        return iter(self.frames)
+
+
+def presentation(frames, start: int, moments, combine):
+    """Keep the storyboard's presentation times when rasterisers round a fade differently.
+
+    A separate update of a light and a button can become a single changed rectangle, or
+    vice versa. Group simultaneous updates before splitting holds. Patches from the same
+    drawing share its final pixels. A repeated patch replaces itself exactly.
+    """
+    combined = []
+    join = set(combine)
+    at = start
+    for delay, scene, picture, box in frames:
+        if at in join and combined:
+            held, earlier, _, previous = combined.pop()
+            # Join independent patches only. A change of scene is never moved.
+            if earlier != scene:
+                raise ValueError("cannot join two scenes at %d" % at)
+            combined.append((held + delay, scene, picture, _join(previous, box)))
+        else:
+            combined.append((delay, scene, picture, box))
+        at += delay
+    pending = iter(moments)
+    at = next(pending, None)
+    for delay, scene, picture, box in combined:
+        end = start + delay
+        while at is not None and at < end:
+            if at < start:
+                raise ValueError("presentation times must increase and follow the first frame")
+            if at != start:
+                yield at - start, scene, picture, box
+                start = at
+            at = next(pending, None)
+        yield end - start, scene, picture, box
+        start = end
+    if at is not None:
+        raise ValueError("presentation time outside the picture")
+
+
+def encode(picture, width, box, bpp, canvas):
+    """An opaque change can be drawn over the previous pixels with transparent holes.
+
+    Keep a source patch whenever a changing pixel is translucent. This includes the
+    opening fade, moving shadow and clearing a layer. Compare both lossless encodings
+    for opaque updates so that a small switch need not repeat the text around it.
+    """
+    raw = rows(picture, width, box, bpp)
+    direct = zlib.compress(raw, LEVEL)
+    normal = APNG_SOURCE if bpp == 4 else APNG_OVER
+    if canvas is None:
+        return normal, direct
+    left, top, wide, tall = box
+    sparse = bytearray(len(raw)) if len(direct) > 500 else None
+    stride = wide * 4
+    for y in range(tall):
+        start = ((top + y) * width + left) * 4
+        end = start + stride
+        line = picture[start:end]
+        if line == canvas[start:end]:
+            continue
+        if sparse is not None:
+            offset = y * (stride + 1) + 1
+            before = memoryview(canvas)[start:end].cast("I")
+            after = memoryview(line).cast("I")
+            dest = memoryview(sparse)[offset:offset + stride].cast("I")
+            for x, value in enumerate(after):
+                if before[x] != value:
+                    if line[4 * x + 3] != 255:
+                        sparse = None
+                        break
+                    dest[x] = value
+        canvas[start:end] = line
+    if sparse is not None:
+        over = zlib.compress(sparse, LEVEL)
+        if len(over) < len(direct):
+            return APNG_OVER, over
+    return normal, direct
+
+
 def assemble(path, width: int, height: int, frames, *, still: bytes | None = None, target: int | None = None,
-             cap: int | None = None, alpha: bool = False) -> Report:
+             cap: int | None = None, alpha: bool = False, moments=(), combine=(), filters=False) -> Report:
     """Writes `frames` - (delay in ms, scene, picture) each, or (delay, scene, picture, whole), taken one at a time -
     to `path` as an APNG that loops forever, and reports it. A `whole` frame is written as one rectangle, never cut
     apart (see the module's docstring). A picture is RGB, or with `alpha` RGBA with straight alpha, every later rectangle
     then replacing what was under it. `still` is a PNG whose pixels frame 1 must be and whose chunks frame 1 is written
     as. Nothing is written when the picture is over `cap` (BudgetExceeded)."""
     bpp = 4 if alpha else 3
-    blend = APNG_SOURCE if alpha else APNG_OVER
+    if isinstance(frames, Storyboard):
+        moments, combine, filters = frames.moments, frames.combine, frames.sparse
     frames = iter(frames)
     first = next(frames, None)
     if first is None:
@@ -236,12 +327,16 @@ def assemble(path, width: int, height: int, frames, *, still: bytes | None = Non
             last = number == len(boxes) - 1
             later.append([delay - (len(boxes) - 1) * SHORTEST if last else SHORTEST, scene, picture, box])
         previous = picture
+    if moments or combine:
+        later = list(presentation(later, first[0], moments, combine))
+    canvas = bytearray(first[2]) if filters and alpha else None
     body, sequence = bytearray(), 1
     for delay, scene, picture, box in later:
+        blend, packed = encode(picture, width, box, bpp, canvas)
         numerator, denominator = _delay(delay)
         control = chunk(b"fcTL", struct.pack(">IIIIIHHBB", sequence, box[2], box[3], box[0], box[1],
                                              numerator, denominator, APNG_KEEP, blend))
-        data = chunk(b"fdAT", struct.pack(">I", sequence + 1) + zlib.compress(rows(picture, width, box, bpp), LEVEL))
+        data = chunk(b"fdAT", struct.pack(">I", sequence + 1) + packed)
         body += control + data
         scenes[scene] = scenes.get(scene, 0) + len(control) + len(data)
         sequence += 2
@@ -255,7 +350,7 @@ def assemble(path, width: int, height: int, frames, *, still: bytes | None = Non
     head += chunk(b"IHDR", header)
     head += chunk(b"acTL", struct.pack(">II", 1 + len(later), 0))
     head += chunk(b"fcTL", struct.pack(">IIIIIHHBB", 0, width, height, 0, 0, numerator, denominator,
-                                       APNG_KEEP, blend))
+                                       APNG_KEEP, APNG_SOURCE if alpha else APNG_OVER))
     whole = b"".join(idat)
     scenes[first[1]] = scenes.get(first[1], 0) + len(whole)
     out = bytes(head) + whole + bytes(body) + chunk(b"IEND", b"")

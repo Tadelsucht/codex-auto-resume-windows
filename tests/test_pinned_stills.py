@@ -145,23 +145,21 @@ class NoTitleBarTests(unittest.TestCase):
 
 
 class GeneratorTests(unittest.TestCase):
-    def test_the_window_is_drawn_at_the_pinned_dpi_unless_photographed(self):
-        with mock.patch.object(shots, "WINDOW_CAPTURE", False), \
-                mock.patch.object(shots, "system_dpi", return_value=192):
-            self.assertEqual(shots.window_dpi(), shots.PINNED_DPI)
-        with mock.patch.object(shots, "WINDOW_CAPTURE", True), \
-                mock.patch.object(shots, "system_dpi", return_value=192):
-            self.assertEqual(shots.window_dpi(), 192)
+    def test_the_window_is_drawn_at_the_pinned_dpi_even_on_another_display(self):
+        for dpi in (96, 192, 0):
+            with mock.patch.object(shots, "system_dpi", return_value=dpi) as display:
+                self.assertEqual(shots.window_dpi(), shots.PINNED_DPI)
+                display.assert_not_called()
 
-    def test_draw_window_draws_offscreen_and_captures_only_when_asked(self):
+    def test_draw_window_only_draws_offscreen_and_refuses_screen_capture(self):
         targets = {"overview": Path("x.png")}
-        for capture, wanted in ((False, "render_window_offscreen"), (True, "render_window")):
-            with mock.patch.object(shots, "WINDOW_CAPTURE", capture), \
-                    mock.patch.object(shots, "render_window_offscreen", return_value="drawn") as drawn, \
-                    mock.patch.object(shots, "render_window", return_value="captured") as captured:
-                shots.draw_window(targets, design=None)
-                self.assertEqual((drawn.called, captured.called), (wanted == "render_window_offscreen",
-                                                                    wanted == "render_window"))
+        with mock.patch.object(shots, "render_window_offscreen", return_value="drawn") as drawn:
+            self.assertEqual(shots.draw_window(targets, design=None), "drawn")
+            drawn.assert_called_once_with(targets, design=None, captured=None)
+        with mock.patch.object(shots, "run_jobs") as jobs, mock.patch("sys.stderr"), self.assertRaises(SystemExit) as stop:
+            shots.main(["--capture"])
+        self.assertNotEqual(stop.exception.code, 0)
+        jobs.assert_not_called()
 
     def test_a_still_drawn_offscreen_is_the_render_jobs_framed_still(self):
         source = shots.render_window_offscreen.__code__.co_names
@@ -193,9 +191,9 @@ class GeneratorTests(unittest.TestCase):
         import inspect
         text = inspect.getsource(shots.main)
         self.assertIn('"window_dpi": dpi', text)
-        self.assertIn('"window_drawn": "captured" if WINDOW_CAPTURE else "offscreen"', text)
+        self.assertIn('"window_drawn": "offscreen"', text)
         self.assertNotIn('"system_dpi": dpi', text)
-        self.assertIn("--capture", text)
+        self.assertNotIn("--capture", text)
         self.assertIn("scripts/build/motion_window.py", shots.WINDOW_INPUTS)
         # v0.6.24: the title bar once kept from a capture is no input: no window has one.
         for name in ("build/window_frame.py", "build/frame/window-caption.png", "build/frame/frame.json"):
@@ -244,7 +242,6 @@ class LiveTests(unittest.TestCase):
             exe = motion_window.compile_window(work / "exe")
             target = work / "screenshot-dashboard.png"
             with mock.patch.object(shots, "WINDOW_EXE", str(exe)), \
-                    mock.patch.object(shots, "WINDOW_CAPTURE", False), \
                     mock.patch.dict(os.environ, {l10n.ENV_LANG: "en"}):
                 shots.render_window_offscreen({"overview": target})
                 record = shots.window_record(target)

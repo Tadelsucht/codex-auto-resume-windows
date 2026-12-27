@@ -143,7 +143,9 @@ impl Editor {
             .max(1.);
         [
             (l.dy / line).floor() as i32,
-            l.blocks.len() as i32,
+            // The empty paragraph after a log's final newline holds the caret.
+            // It is not a line of output (installer_well follows the last full line).
+            l.blocks.len() as i32 - i32::from(self.value.ends_with('\n')),
             (l.room.h / line).floor().max(1.) as i32,
         ]
     }

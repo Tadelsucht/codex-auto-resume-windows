@@ -119,6 +119,10 @@ def load(name) -> dict:
     if "scenes_from" in plan:
         shared = json.loads((path.parent / plan["scenes_from"]).read_text(encoding="utf-8"))
         plan["events"], plan["scenes"] = shared.get("events"), shared.get("scenes")
+        # The last steps of the button fade, bar fills and light can quantise to the preceding
+        # pixels. Keep their presentation times across renderers, in both languages.
+        if "presentation_ms" in shared:
+            plan["presentation_ms"] = shared["presentation_ms"]
     # What a release changes, put in as it is now: the version and the name of the archive the setup program carries.
     import make_release
     values = dict(plan.get("values") or {}, version=version(),
@@ -605,7 +609,7 @@ def make(plan: dict, exe: Path, work: Path, still: tuple | None, caption: int, o
 
     budget = plan.get("budget") or {}
     return motion_apng.assemble(output, width, height, run(), target=budget.get("target"), cap=budget.get("cap"),
-                                alpha=True), (width, height)
+                                alpha=True, moments=plan.get("presentation_ms")), (width, height)
 
 
 def main(argv=None) -> int:

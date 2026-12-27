@@ -259,29 +259,28 @@ class CardFrames:
 
     `work` and `monitor` are the canvas's work area and whole area, (left, top, right, bottom) in its pixels, and
     `anchor` the tray icon's rectangle the card stands beside; `scale` its size (1.5 beside a window pictured at
-    150 %). `render`, a scripts/build/surface_render.py session, draws it through the host's render mode instead of the
-    reference's Card, with the same calls. Close it when done: the card holds GDI+ objects."""
+    150 %). The worker shares one pinned Rust session with the other surfaces. Close the card when done."""
 
     def __init__(self, locale: str, *, scale: float, work, monitor, anchor=None, theme: str = "light",
                  design: str | None = None, render=None):
         import make_screenshots
-        from codex_auto_resume import brand, notice_window
-        from codex_auto_resume.ui import popup as tray_popup
-        self._release = tray_popup._gdiplus_release
-        tray_popup._gdiplus_acquire()
-        self.card = None
+        from codex_auto_resume import brand
+        if render is None:
+            render = make_screenshots.surface_session()
+        self.card = self._interactive = None
         self.scale = scale
         where = {"dpi": int(round(96 * scale)), "work": (0, 0, 0, 0), "monitor": (0, 0, 0, 0), "anchor": None}
         drawn = {"theme": theme, "design": design or brand.DEFAULT_DESIGN, "contrast": False, "reduced": False}
         self._pinned = make_screenshots.pinned_face      # the stills' face (F1)
-        try:
+
+        def open_card():
             with self._pinned():
-                if render is not None:
-                    self.card = render.card(make_screenshots.card_notice(locale), now_ms=0, where=where, drawn=drawn,
-                                            hold=make_screenshots._NoStack().hold())
-                else:
-                    self.card = notice_window.Card(make_screenshots._NoStack(), make_screenshots.card_notice(locale),
-                                                   now_ms=0, where=where, drawn=drawn, windows=False)
+                return render.card(make_screenshots.card_notice(locale), now_ms=0, where=where, drawn=drawn,
+                                   hold=make_screenshots._NoStack().hold())
+
+        self._open_card = open_card
+        try:
+            self.card = open_card()
         except BaseException:
             self.close()
             raise
@@ -325,31 +324,34 @@ class CardFrames:
 
     def _drawn(self, t, born, *, hover, pressed, leave, light):
         from codex_auto_resume import notice_card
+        # Keep the original idle drawing. Repainting its labels when the pointer
+        # leaves can change glyph edges, creating an unrelated patch in the APNG.
         card = self.card
+        if hover or pressed:
+            if self._interactive is None:
+                self._interactive = self._open_card()
+                self._interactive.edge = card.edge
+            card = self._interactive
         motion = notice_card.CardMotion(born, hold_ms=FOREVER_MS)
         motion.move_to(born, self.place)
         if leave is not None:
             motion.retire(leave)
-        if hasattr(card, "follow"):                 # the render mode's card: the same motion, said to it
-            card.follow(motion, born, FOREVER_MS, self.place, leave)
-        else:
-            card.motion = motion
-            card.born = born
+        card.follow(motion, born, FOREVER_MS, self.place, leave)
         entering = t - born < notice_card.ENTRANCE_MS
         if light is None:
             light = born if entering else (t if leave is None else max(born + notice_card.ENTRANCE_MS,
                                                                         min(t, leave)))
         face = (self.target(hover) if hover else None, self.target(pressed) if pressed else None)
-        if face != self._face:
+        if card is self._interactive and face != self._face:
             # The pointer came onto a button or pressed it: the card draws its face again, with its light where
             # the breath is (Card.redraw).
             card.hover, card.pressed = face
             card._breathed = light
             card.redraw()
             self._face, self._light = face, light - born
-        elif light - born != self._light:
+        elif face != self._face or light - born != self._light:
             card._draw_light(light)
-            self._light = light - born
+            self._face, self._light = face, light - born
         painted = card.paint(t)
         frame = painted["frame"]
         if motion.gone:
@@ -375,9 +377,9 @@ class CardFrames:
         lay(canvas, width, height, drawn.body, drawn.alpha)
 
     def close(self) -> None:
+        if self._interactive is not None:
+            self._interactive.close()
+            self._interactive = None
         if self.card is not None:
             self.card.close()
             self.card = None
-        if self._release is not None:
-            self._release()
-            self._release = None

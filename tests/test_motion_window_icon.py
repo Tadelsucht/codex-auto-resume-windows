@@ -126,8 +126,7 @@ class BuildTests(unittest.TestCase):
 
             want_width, want_height, wanted = png_pixels(ico_png(24))
             self.assertEqual((width, height), (want_width, want_height))
-            # Windows stores premultiplied BGRA in the HICON.
-            wanted = [(round(r * a / 255), round(g * a / 255), round(b * a / 255), a) for r, g, b, a in wanted]
+            # GetDIBits returns the icon's straight channels, like the source PNG.
             worst = max(max(abs(p - q) for p, q in zip(one, other))
                         for one, other in zip(drawn, wanted) if other[3] > 0)
             self.assertLessEqual(worst, 2, "the icon a picture draws is the .ico's own 24 px image, not noise")

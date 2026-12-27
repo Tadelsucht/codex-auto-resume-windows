@@ -2632,8 +2632,8 @@
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "208685183ee695a1526034ada5e586f903b316054b8cbc339b58490b0f8e9523",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "8c74f2545124ffe5e91cc9f53216cdf8571161351c8a02fd2a8bd1c800e72857",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_motion_card_strip.py": {
@@ -2662,8 +2662,8 @@
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "13466ec6b990b45caf3486a74baf6cd37deba71b72a2948b6a7c2f4faaec41f3",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "46c89febe1c25ccf29da6d4257dabfd94a860dff5387e4dc63c8a5cabc699b1a",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_motion_plan.py": {
@@ -2722,8 +2722,8 @@
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "439ff0c99d9f1a85f52c9b3afd0296d7e79ede4b81ed84701acbd84e992019bd",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows, the picture executable still has the product icon beside it and the native Windows loader must return the same 24 px image, within two channel levels.",
+      "sha256": "b4c84f2d354dda0e253afaa8a4b9ed21b39a5162262cb48c3766d169d91e917b",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows, the picture executable still has the product icon beside it and the native Windows loader must return the same 24 px image, within two channel levels. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout. Names the relocated render tool. The icon checks are unchanged."
     },
     "tests/test_not_resumed_notice.py": {
@@ -2844,8 +2844,8 @@
         "d0da80e95",
         "be8523c87"
       ],
-      "sha256": "9e3b678938382a83e5e209a6a550de6a3755d0f803443198b99934d8a86582eb",
-      "keeps": "every test and assertion is the tag's; comments, docstrings and messages name the maintainer where they named the owner (maintainerword); the pinned-scale source check follows the stills' DPI refusal from make_motion.py into build/motion_pass.py, where seat picspeed moved the motion scheduling - make_motion, motion_pass and advanced_shots read no system DPI, motion_pass and advanced_shots refuse stills of another DPI Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements.",
+      "sha256": "9cd77ff8495a48f569b3e280027db47d6b0bc5b5bd0327012e323049d03ef9a7",
+      "keeps": "every test and assertion is the tag's; comments, docstrings and messages name the maintainer where they named the owner (maintainerword); the pinned-scale source check follows the stills' DPI refusal from make_motion.py into build/motion_pass.py, where seat picspeed moved the motion scheduling - make_motion, motion_pass and advanced_shots read no system DPI, motion_pass and advanced_shots refuse stills of another DPI Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
       "moved": "Checks the same source trees for readers of the removed title-bar frame tool. Keeps the test cases and their assertions on the same source inputs in the new layout. Checks the retired frame sources are absent from the current tool directory and still checks source references."
     },
     "tests/test_popup_card_still.py": {
@@ -3032,8 +3032,8 @@
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "b1107bbddc67854e1d542799186aebba56a201685ef422df8511781824e007e0",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements.",
+      "sha256": "387b3d71dd1f9cbb8a4a99c9c7753a9f21a72c87e93a12d2a1649bcbe7454ee0",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
       "moved": "Keeps the window source and bridge input checks in their original source scopes and stats the same published files around an audit render. Keeps the test cases and their assertions on the same source inputs in the new layout. Uses the current tools directory for the digest and scheduling fixtures. Their assertions are unchanged."
     },
     "tests/test_send_command_line.py": {
@@ -4118,8 +4118,8 @@
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
       "tests/test_diagnostics_v0617.py": {
-        "sha256": "221b6cd9062c9a31bba85f0a69c2bb15e8364628f903ae98727dfc574c5f4c09",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+        "sha256": "d26e91fba03f1905ddc24a794cbdd72bbad24d8d88e2521cff18645bb750fd7d",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window."
       },
       "tests/test_doctor_closed_app.py": {
         "sha256": "63cf1e865cb56d4fa1279ab4b933d8bd4dce08b9ea6ac3994ffb97c02989a78f",
@@ -4446,8 +4446,8 @@
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
       "tests/test_picture_popup_face_pinned.py": {
-        "sha256": "4ab4122028d7172ab3f763e493a03effc8e2c4728d8a5055540536eb903c0f21",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+        "sha256": "ca248ff9089b74c02b21e49ba8c90148a472f36f384cba3eb8a919d8a9070a7f",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window."
       },
       "tests/test_pinned_header_held.py": {
         "sha256": "08e2a6f3a35c79011e1976b5ab4c4cb5600bc14229b9822a85749624ebe721d7",
@@ -4506,8 +4506,8 @@
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
       "tests/test_render_machine_pins.py": {
-        "sha256": "66632f412432b6edd7dea9e37276c3dab041a5c2ac7319fe701c01e052d83d42",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements."
+        "sha256": "2e6d395e1ba39e4724c65fcb037d88dd69b651b72d367180774ee414801cdab7",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window."
       },
       "tests/test_reported_counts.py": {
         "sha256": "1214757bed53fc9da58e450a6f79f4cb56f4afb350fc5f7ffcecf9a3e28820b3",
@@ -4570,8 +4570,8 @@
         "keeps": "paths"
       },
       "tests/test_still_usage.py": {
-        "sha256": "850b3744f451a5be0bf99307e686704a5f1e36512f201f8bd505a3147ef263e2",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+        "sha256": "4334164205340990bc10918381bf2a132fe8daed99f66d1efb53d935c6590b00",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window."
       },
       "tests/test_surface_properties.py": {
         "sha256": "16a02455baa0f9e696498a7660f9b3c437a59b0578f8d2cb9befc0235aae42bf",

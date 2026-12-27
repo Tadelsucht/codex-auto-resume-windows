@@ -71,7 +71,10 @@ class InstallerRenderTests(unittest.TestCase):
         self.assertLess(INSTALLER.index(PIN), INSTALLER.index("Skin::new("))
 
     def test_the_pinned_scale_s_font_is_at_windows_default_size_and_style(self):
-        check_font(self, braces(INSTALLER, INSTALLER.index("fn draw(&mut self, job:")))
+        draw = braces(INSTALLER, INSTALLER.index("fn draw(&mut self, job:"))
+        self.assertIn("self.layout(&t, flow, &theme)", draw)
+        check_font(self, braces(INSTALLER, INSTALLER.index("fn layout<'a>(")))
+        check_font(self, braces(INSTALLER, INSTALLER.index("fn picture(")))
 
 
 @unittest.skipUnless(motion_window.compiler_available(), "needs Windows and Cargo")

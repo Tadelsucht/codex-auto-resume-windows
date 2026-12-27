@@ -82,6 +82,7 @@ def build(crate: str, example: str, *options: str, root: Path = ROOT, advanced=F
     workspace = (root / (ADVANCED if advanced else RUST)).resolve()
     env = rust_release.release_environment(workspace, (root / "src").resolve())
     if advanced:
+        env["CARGO_TARGET_DIR"] = str((root / RUST / "target").resolve())
         _metaseed(workspace, env)
     target = "--bin" if binary else "--example"
     command = [CARGO, "build", "--release", "--locked", "-p", crate, target, example, *options]

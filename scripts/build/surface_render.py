@@ -77,6 +77,7 @@ class Session:
     """One render mode, serving the calls of one picture maker. Close it when done."""
 
     def __init__(self, pinned: str | None = None, exe: Path | None = None):
+        self.pinned = pinned
         self.folder = Path(tempfile.mkdtemp(prefix="car-surface-render-"))
         job = self.folder / "job.json"
         job.write_text(json.dumps({"format": FORMAT, "serve": True, "frames": str(self.folder / "frames"),
@@ -284,7 +285,7 @@ class Card:
         """(top, bottom, the image's rows between) after the card's breath at `now_ms` (Card._draw_light)."""
         answer = self.session.call("card_light", card=self.handle, ms=float(now_ms))
         self._painted = None
-        top, bottom = answer["rows"]
+        self.halo_rows = top, bottom = answer["rows"]
         return top, bottom, self.session.picture(answer["band"])
 
     def _draw_light(self, now_ms):

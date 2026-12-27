@@ -65,9 +65,14 @@ struct Form {
     base: f64,
 }
 fn layout<'a>(look: &'a Look, clock: &'a Clock, setter: &'a Typesetter) -> Layout<'a> {
+    // The published Simplified Chinese window uses its wider opening size.
+    let (width, height) = match look.locale.as_str() {
+        "zh-CN" => (1100., 595.),
+        _ => (1000., 618.),
+    };
     let room = Room {
-        width: (1000. * look.scale).round_ties_even() as i32,
-        height: (618. * look.scale).round_ties_even() as i32,
+        width: (width * look.scale).round_ties_even() as i32,
+        height: (height * look.scale).round_ties_even() as i32,
         scale: look.scale,
         flow: look.flow,
     };
@@ -225,6 +230,24 @@ impl Window for Dashboard {
         stage.tree.settle(clock);
         stage.boxes = car_window::pages::settings::row_boxes(&stage.tree, form.shell.room, clock);
         stage.veil = car_window::timeline::veil(&stage.tree, &look.theme);
+        // Geometry probes ask the same placement function as the row menu.
+        if let Some(cases) = f.map("menu_places").as_array() {
+            use car_platform::ui::Pixels;
+            for (i, case) in cases.iter().enumerate() {
+                let read = |j: usize| {
+                    case[j]
+                        .as_i64()
+                        .and_then(|n| i32::try_from(n).ok())
+                        .ok_or("bad menu rectangle")
+                };
+                let (x, y, w, h) = (read(0)?, read(1)?, read(2)?, read(3)?);
+                let area = Pixels::new(0, 0, read(4)?, read(5)?);
+                let anchor = Pixels::new(x, y, 0, 0);
+                let pos =
+                    car_ui::menu::place(area, anchor, (w, h), None, Flow::LeftToRight, look.scale);
+                stage.boxes.push((format!("menu.place.{i}"), pos));
+            }
+        }
         result.map(|_| false)
     }
 }

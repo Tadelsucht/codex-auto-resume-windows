@@ -396,8 +396,8 @@ def make(plan: dict, exe: Path | None, work: Path, forms=None) -> object:
 
     budget = plan.get("budget") or {}
     try:
-        return motion_apng.assemble(ROOT / plan["output"], width, height,
-                                    run(plan, draw, icon_moments(plan, end)),
+        frames = motion_apng.Storyboard(run(plan, draw, icon_moments(plan, end)), plan)
+        return motion_apng.assemble(ROOT / plan["output"], width, height, frames,
                                     target=budget.get("target"), cap=budget.get("cap"), alpha=clear)
     finally:
         if card is not None:
