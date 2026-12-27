@@ -1,6 +1,34 @@
 use super::*;
 
 #[test]
+fn upgrading_the_only_home_spends_its_pending_words_once() {
+    for note in ["missing", "unchanged", "damaged"] {
+        let w = scratch(&format!("roles-upgrade-{note}"));
+        let side = Side::at(&w.store.state_dir.join("a"), BASE);
+        let folder = "a".repeat(64);
+        let thread = fail(&side);
+        match note {
+            "unchanged" => w.store.note_default_home(&folder).unwrap(),
+            "damaged" => {
+                std::fs::write(w.store.state_dir.join("default-home.txt"), "unknown\n").unwrap()
+            }
+            _ => {}
+        }
+        reader(&w, &side, "", "").tick().unwrap();
+        draft(&w, &w.record(thread), "Already waiting");
+        side.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+        side.clock.turn(130.);
+        for _ in 0..2 {
+            reader(&w, &side, &folder, "").tick().unwrap();
+            side.clock.turn(120.);
+        }
+        assert_eq!(sent(&side), 1);
+        assert!(message(&side).contains("Already waiting"));
+        assert_eq!(w.store.schema_version().unwrap(), 5);
+    }
+}
+
+#[test]
 fn a_receipts_write_failure_does_not_block_a_known_local_draft() {
     let w = scratch("roles-receipts-write");
     let side = Side::at(&w.store.state_dir.join("a"), BASE);

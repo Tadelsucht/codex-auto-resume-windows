@@ -152,10 +152,7 @@ impl Store {
         if first(db, change, &params)?.is_none() {
             // An older reader could have cancelled just one id since
             // promotion. No new role change is needed to inherit that stop.
-            if !home.is_empty() {
-                return Ok(());
-            }
-            let (query, args) = twins();
+            let (query, args) = twins(true);
             if first(db, &query, &args)?.is_none() {
                 return Ok(());
             }
@@ -192,23 +189,33 @@ impl Store {
 }
 
 // A previous reader knows the two ids, but not the folder extension.
-// Once promotion puts both on the same route, make a personal cancellation
-// effective there too. Never infer a cancellation from a removed home.
-const TWINS: &str = "SELECT w.rowid,w.interruption_id,c.interruption_id,coalesce(f.folder,g.folder)
+// A stop during submission sets only cancel_requested. The extra's role
+// key already proves its folder before promotion. Exclude administrative
+// removals and any pair whose known physical folders disagree.
+const TWINS: &str = "SELECT w.rowid,w.interruption_id,c.interruption_id,
+ coalesce(f.folder,nullif(w.home_key,''),g.folder,nullif(c.home_key,''))
  FROM interruptions c JOIN interruptions w
  ON c.thread_id=w.thread_id AND c.turn_id=w.turn_id AND c.ordinal=w.ordinal
- AND c.completed_at=w.completed_at AND c.started_at IS w.started_at AND c.home_key=w.home_key
+ AND c.completed_at=w.completed_at AND c.started_at IS w.started_at
  LEFT JOIN record_folders f ON f.interruption_id=w.interruption_id
  LEFT JOIN record_folders g ON g.interruption_id=c.interruption_id
- WHERE c.cancel_requested=1 AND c.last_error='user_cancelled' AND w.cancel_requested=0
+ WHERE c.cancel_requested=1 AND coalesce(c.last_error,'') NOT IN ('home_removed','home_not_watched')
+ AND w.cancel_requested=0
  AND w.submitted_at IS NULL AND w.state IN ({})
- AND coalesce(f.folder,g.folder)=coalesce(g.folder,f.folder)
+ AND coalesce(f.folder,nullif(w.home_key,''),g.folder,nullif(c.home_key,''))=
+     coalesce(g.folder,nullif(c.home_key,''),f.folder,nullif(w.home_key,''))
  AND w.rowid>? ORDER BY w.rowid LIMIT 1";
 
-fn twins() -> (String, Vec<car_machine::json::Value>) {
+fn twins(extended: bool) -> (String, Vec<car_machine::json::Value>) {
     use crate::value::{int, marks, words};
     let mut args = words(crate::machine::vocab::WAITING);
-    let query = TWINS.replace("{}", &marks(args.len()));
+    let mut query = TWINS.replace("{}", &marks(args.len()));
+    if !extended {
+        query.insert_str(
+            0,
+            "WITH record_folders(interruption_id,folder) AS (SELECT NULL,NULL WHERE 0) ",
+        );
+    }
     args.push(int(i64::MIN));
     (query, args)
 }
@@ -217,10 +224,18 @@ impl Store {
     pub(crate) fn carry_stops(&self, db: &Connection, now: f64) -> Result<()> {
         use crate::journal::{Event, event};
         use crate::value::{get, text_of};
-        if !exists(db)? {
+        let extended = exists(db)?;
+        if !extended
+            && first(
+                db,
+                "SELECT 1 FROM interruptions WHERE home_key<>'' LIMIT 1",
+                &[],
+            )?
+            .is_none()
+        {
             return Ok(());
         }
-        let (query, mut args) = twins();
+        let (query, mut args) = twins(extended);
         while let Some(pair) = first(db, &query, &args)? {
             *args.last_mut().unwrap() = pair[0].clone();
             let Some(row) = self.row(db, text(&pair[1]).unwrap_or_default())? else {
@@ -241,6 +256,14 @@ impl Store {
                 continue;
             };
             if !(pair[1] == bare && pair[2] == other || pair[1] == other && pair[2] == bare) {
+                continue;
+            }
+            if !extended
+                && let Some(bare_row) = self.row(db, text(&bare).unwrap_or_default())?
+                && self
+                    .record_owner(db, &bare_row)?
+                    .is_some_and(|key| string(&key) != pair[3])
+            {
                 continue;
             }
             execute(

@@ -239,7 +239,7 @@ impl Engine {
         if built.1.is_some()
             && self.home_key.is_empty()
             && !self.default_home_key.is_empty()
-            && self.store.default_owner(rec.row()).as_deref() != Some(&self.default_home_key)
+            && !self.store.may_use_draft(rec.row(), &self.default_home_key)
         {
             self.once_seen.remove(rec.key());
             self.log(
@@ -390,13 +390,7 @@ impl Engine {
         {
             return Ok(Some(plain));
         }
-        self.release(
-            &key,
-            Some(claim),
-            "waiting_retry",
-            "released_before_send",
-            self.options.state_poll_seconds,
-        )?;
+        self.refund_launch(claim, "waiting_retry", "released_before_send")?;
         Ok(None)
     }
 
@@ -487,7 +481,7 @@ impl Engine {
                     claim,
                     &row_pairs(vec![
                         ("outcome", "not_started".into()),
-                        ("error_code", "queue_consent_refused".into()),
+                        ("error_code", "local_refusal".into()),
                     ]),
                     resend,
                 )?;
@@ -506,6 +500,18 @@ impl Engine {
         // Before anything that can fail: the words were sent or were not, whatever the store says next.
         self.finish_once_words(&key, outcome_is("not_started"));
         let reserved = self.store.get(&key)?.ok_or("TypeError")?;
+        if crate::rec::state_of(&reserved) != Some(RecordState::Submitting) {
+            return Ok(()); // The queue watch has already settled this claim.
+        }
+        if resend
+            && outcome_is("not_started")
+            && matches!(
+                text_of(response, "error_code"),
+                Some("engine_incompatible" | "local_refusal")
+            )
+        {
+            return self.refund_launch(row, "submission_unknown", "released_before_send");
+        }
         if resend && !outcome_is("accepted") {
             return self.after_resend(&reserved, &outcome);
         }
@@ -530,8 +536,9 @@ impl Engine {
         }
         if outcome_is("not_started") {
             let poll = self.options.state_poll_seconds;
-            if let Some(code @ ("queue_consent_refused" | "engine_incompatible")) =
-                text(get(response, "error_code"))
+            if let Some(
+                code @ ("queue_consent_refused" | "engine_incompatible" | "local_refusal"),
+            ) = text(get(response, "error_code"))
             {
                 let (target, reason) = if truthy(get(&reserved, "cancel_requested")) {
                     ("cancelled".to_owned(), "user_cancelled")
@@ -540,7 +547,11 @@ impl Engine {
                 } else {
                     (self.waiting_state(&reserved)?, "released_before_send")
                 };
-                self.release(&key, Some(&reserved), &target, reason, poll)?;
+                if target == "cancelled" || code == "queue_consent_refused" {
+                    self.release(&key, Some(&reserved), &target, reason, poll)?;
+                } else {
+                    self.refund_launch(row, &target, reason)?;
+                }
                 self.log(Some(&thread), &target, Value::from(reason));
                 return Ok(());
             }

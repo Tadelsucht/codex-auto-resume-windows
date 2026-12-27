@@ -205,6 +205,9 @@ impl car_engine::Store for EngineStore {
     fn default_owner(&self, row: &Map) -> Option<String> {
         self.0.default_owner(row)
     }
+    fn may_use_draft(&self, row: &Map, folder: &str) -> bool {
+        self.0.may_use_draft(row, folder)
+    }
 
     reads! {
         fn claimed_on_thread(thread_id: &str) -> Vec<Map>;
@@ -235,6 +238,13 @@ impl car_engine::Store for EngineStore {
         body: &mut dyn FnMut(bool) -> Value,
     ) -> Py<Value> {
         py(self.0.submission_guard(interruption_id, body))
+    }
+    fn submission_consent(
+        &self,
+        id: &str,
+        body: &mut dyn FnMut(Option<bool>) -> Value,
+    ) -> Py<Value> {
+        py(self.0.submission_consent(id, body))
     }
     fn errand_guard(
         &self,
@@ -281,6 +291,16 @@ impl car_engine::Store for EngineStore {
         body: &mut dyn FnMut(bool) -> Value,
     ) -> Py<Value> {
         py(self.0.record_guard(record, ledger, now, body))
+    }
+    fn refund_launch(
+        &self,
+        before: &Map,
+        target: &str,
+        reason: &str,
+        now: f64,
+        next: f64,
+    ) -> Py<bool> {
+        py(self.0.refund_launch(before, target, reason, now, next))
     }
     fn release_claim(
         &self,

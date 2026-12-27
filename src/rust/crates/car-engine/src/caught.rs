@@ -88,6 +88,9 @@ impl Store for Caught<dyn Store> {
     fn default_owner(&self, row: &Row) -> Option<String> {
         catch(|| self.0.default_owner(row)).ok().flatten()
     }
+    fn may_use_draft(&self, row: &Row, folder: &str) -> bool {
+        catch(|| self.0.may_use_draft(row, folder)).unwrap_or(false)
+    }
     fn usage_snapshot(&self, now: f64) -> Row {
         catch(|| self.0.usage_snapshot(now)).unwrap_or_default()
     }
@@ -124,10 +127,12 @@ impl Store for Caught<dyn Store> {
         fn record_gates(interruption_id: &str, gates: &Vector, now: f64) -> ();
         fn record_would_send(interruption_id: &str, gates: &Vector, now: f64, next_retry_at: f64) -> bool;
         fn submission_guard(interruption_id: &str, body: &mut dyn FnMut(bool) -> Value) -> Value;
+        fn submission_consent(id: &str, body: &mut dyn FnMut(Option<bool>) -> Value) -> Value;
         fn recent_claims(thread_id: &str, since: f64) -> Vec<Value>;
         fn recent_claim_count(thread_id: &str, since: f64) -> i64;
         fn others_in_flight(thread_id: &str, exclude: &str) -> i64;
         fn reserve_detailed(interruption_id: &str, now: f64, claim: &Claim) -> Claimed;
+        fn refund_launch(before: &Row, target: &str, reason: &str, now: f64, next: f64) -> bool;
         fn reserve_ledgered(interruption_id: &str, now: f64, claim: &Claim, ledger: &Guarded) -> Claimed;
         fn reserve_record(record: &Map, now: f64, ledger: &Guarded, quiet_until: Option<f64>) -> Claimed;
         fn record_guard(

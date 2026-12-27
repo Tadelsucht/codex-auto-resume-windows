@@ -387,7 +387,7 @@ impl Engine {
     /// and pre-send look, and the one send inside `record_guard`. Never on a worker (P12 pools core's own alone).
     fn dispatch_record(&mut self, record: Map, app: &Value, latest: &Map) -> Py<()> {
         let lock = self.dispatch_lock.clone();
-        let _held = lock.as_ref().map(|lock| lock.lock());
+        let held = lock.as_ref().map(|lock| lock.lock());
         let record = Rec::from_row(record);
         let sender = self.plug.sender(record.whole());
         let carrier = match sender {
@@ -403,6 +403,7 @@ impl Engine {
             return Ok(());
         };
         let client = Engine::record_client(current)?;
+        drop(held);
         let response = {
             let guard = RecordGuard {
                 engine: self,
@@ -425,6 +426,7 @@ impl Engine {
                 _ => crate::py::row(vec![("outcome", Value::from("unknown"))]),
             }
         };
+        let _held = lock.as_ref().map(|lock| lock.lock());
         if self.record_sent(carried, &response, &thread).is_err() {
             self.log(Some(&thread), "post_send_bookkeeping_failed", Value::Null);
         }
@@ -628,6 +630,7 @@ impl Engine {
             .then(|| self.source.queued_rows(&thread, &proof))
             .transpose()?;
         let held = exists || unreceipted.as_ref().is_some_and(|items| !items.is_empty());
+        let deleted = self.pending_delete(record, held)?;
         if held && self.take_back(record, replacing, unreceipted.as_deref())? {
             return Ok(());
         }
@@ -639,6 +642,9 @@ impl Engine {
                 keep_newest(kept, marker);
             }
             return self.record_told(record, RecordMove::Delivered, None);
+        }
+        if let Some(why) = deleted {
+            return self.withdrawn(record, why);
         }
         if held {
             // Codex holds it with its marker: watched, never sent again, and never unproven while it is there.

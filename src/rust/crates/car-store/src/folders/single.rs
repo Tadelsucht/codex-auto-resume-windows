@@ -49,6 +49,26 @@ fn proof(row: &rusqlite::Row<'_>) -> Option<(String, f64, String)> {
 }
 
 impl Store {
+    /// Older writers did not mark individual drafts. A sole unchanged
+    /// default can use them, without assigning them to that folder forever.
+    pub fn may_use_draft(&self, row: &Row, folder: &str) -> bool {
+        self.read(|db| {
+            if let Some(owner) = self.record_owner(db, row)? {
+                return Ok(owner == folder);
+            }
+            Ok(!owners::exists(db)?
+                && text_of(row, "home_key") == Some("")
+                && first(
+                    db,
+                    "SELECT 1 FROM interruptions WHERE home_key<>'' LIMIT 1",
+                    &[],
+                )?
+                .is_none()
+                && !self.roles_changed(db, folder)?)
+        })
+        .unwrap_or(false)
+    }
+
     fn with_single_receipts<T>(&self, write: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let path = self.receipts()?;
         if !path.exists() {

@@ -5,8 +5,6 @@
 //! pre-send look, and the route called once, handed core's own look at whether the conversation is still not held.
 //! The standard edition's plug names no route, so none of this runs for it.
 
-use std::cell::Cell;
-
 use car_machine::domain::ids;
 use car_machine::json::{Map, Str, Value};
 use car_machine::pyval::{self, Py};
@@ -16,7 +14,7 @@ use car_policy::plug::{Alternative, Answer, Point, UnloadedAnswer};
 use crate::dispatch::Route;
 use crate::options::{LimitsMap, limits_of};
 use crate::py::{self, get, row, s, text, text_of, truthy, with};
-use crate::seam::{Claim, Correlate};
+use crate::seam::{Claim, Correlate, LaunchGuard};
 use crate::{Engine, Row};
 
 /// Where P16 is asked: a conversation the running app does not hold, and one nothing holds while the app is not
@@ -165,6 +163,7 @@ impl Engine {
         relaxed: Option<&'static str>,
         forced: bool,
         words: Option<Words>,
+        unlock: impl FnOnce(),
     ) -> Py<()> {
         let Some(Route::Plugged { route, .. }) = route else {
             return Ok(());
@@ -227,34 +226,28 @@ impl Engine {
             return Ok(()); // given back (engine/delivery.rs)
         }
         let thread_id = s(&claim, "thread_id");
-        let Some(message) = self.spend_once_words(&claim, once, message, plain)? else {
+        let Some(message) = self.spend_once_words(current, once, message, plain)? else {
             return Ok(());
         };
-        let refused = Cell::new(false);
+        unlock();
         let response = {
+            let guard = crate::launches::SubmissionGuard::new(self, key.clone(), None);
+            let authorized = || -> Py<bool> {
+                Ok(guard.prepared()
+                    && (self.home_lock)()?
+                    && guard.enter(&mut Value::Bool)? == Value::Bool(true))
+            };
             let still_unloaded = || -> bool {
                 // Consent again, as the launch guard asks it: a Cancel, Pause or observe-only set while the route's
                 // session started stops it here, before anything changes in Codex.
-                let mut permitted = false;
-                let entered = self.store.submission_guard(&key, &mut |allowed| {
-                    permitted = self.continuation_now(allowed);
-                    Value::Null
-                });
-                if entered.is_err() {
-                    return false;
-                }
-                if !permitted {
-                    refused.set(true);
-                    return false;
-                }
-                if matches!(app, Value::Null) {
-                    return self.unheld_now(&thread_id, true);
-                }
                 let look = || -> Py<bool> {
+                    if matches!(app, Value::Null) {
+                        return Ok(self.unheld_now(&thread_id, true));
+                    }
                     Ok(py::eq(&self.backend.app_identity()?, app)
                         && pyval::is(&self.backend.loaded(&thread_id, app)?, "notLoaded"))
                 };
-                look().unwrap_or(false)
+                look() == Ok(true) && authorized() == Ok(true)
             };
             let handed = message.as_ref().map(|message| {
                 if silent {
@@ -268,10 +261,7 @@ impl Engine {
             // `plughands.Route.resume(thread, launch_guard=store.submission_guard(key), ...)`: the guard entered
             // first - a raise is the route's raise - and the route called only where it permitted the launch.
             let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let permitted = self.store.submission_guard(&key, &mut |allowed| {
-                    Value::Bool(self.continuation_now(allowed))
-                })?;
-                if !matches!(permitted, Value::Bool(true)) {
+                if !authorized()? {
                     return Ok(crate::plugrecords::refused_launch());
                 }
                 Ok::<Value, &'static str>(route.resume(
@@ -282,18 +272,12 @@ impl Engine {
                 ))
             }));
             match found {
-                Ok(Ok(Value::Object(response))) => response,
+                Ok(Ok(Value::Object(response))) => guard.receipt(response),
                 _ => row(vec![("outcome", Value::from("unknown"))]),
             }
         };
-        let mut response = response;
-        if refused.get() && text(get(&response, "outcome")) == Some("not_started") {
-            // a Cancel is settled as one
-            response.insert(
-                Str::from("error_code"),
-                Value::from("queue_consent_refused"),
-            );
-        }
+        let lock = self.dispatch_lock.clone();
+        let _held = lock.as_ref().map(|lock| lock.lock());
         if self.after_resume(current, &response).is_err() {
             self.log(
                 Some(&s(current, "thread_id")),
@@ -368,6 +352,9 @@ impl Engine {
         let outcome = text(get(response, "outcome")).map(str::to_owned);
         self.finish_once_words(&key, outcome.as_deref() == Some("not_started"));
         let reserved = self.store.get(&key)?.ok_or("TypeError")?;
+        if crate::rec::state_of(&reserved) != Some(crate::RecordState::Submitting) {
+            return Ok(());
+        }
         let poll = self.options.state_poll_seconds;
         match outcome.as_deref() {
             Some("accepted") => self.transition(
@@ -406,7 +393,16 @@ impl Engine {
                     } else {
                         "released_before_send"
                     };
-                self.release(&key, Some(&reserved), &target, reason, poll)?;
+                if target != "cancelled"
+                    && matches!(
+                        text_of(response, "error_code"),
+                        Some("local_refusal" | "engine_incompatible")
+                    )
+                {
+                    self.refund_launch(row, &target, reason)?;
+                } else {
+                    self.release(&key, Some(&reserved), &target, reason, poll)?;
+                }
                 self.log(Some(&thread), &target, Value::from(reason));
                 Ok(())
             }

@@ -6,6 +6,8 @@ use car_machine::{
     pyval::Py,
 };
 use std::collections::BTreeSet;
+#[path = "night/routes.rs"]
+mod routes;
 struct Slow<T>(T, world::Clock);
 macro_rules! reads {
     ($(fn $name:ident($($arg:ident:$ty:ty),*) -> $out:ty;)*) => {$(
@@ -80,11 +82,60 @@ fn a_replacement_refused_after_reservation_preserves_both_budgets() {
     let row = w.store.get(&id).unwrap().unwrap();
     assert_eq!(row["state"], Value::from("waiting_for_app"));
     assert_eq!(row["last_error"], Value::from("engine_incompatible"));
-    for key in ["recovery_attempts", "retry_count"] {
+    for key in ["recovery_attempts", "retry_count", "attempt_count"] {
         assert_eq!(row[key], Value::from(0));
     }
+    assert_eq!(row["last_claim_at"], Value::Null);
     w.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
     w.tick(900.);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn an_actual_pause_keeps_the_released_attempt_like_the_python_store() {
+    let mut w = scratch("late-pause");
+    let (_, id) = due(&mut w, world::QUEUED);
+    let store = w.store.clone();
+    let clock = w.clock.clone();
+    w.engine.log_sink = Box::new(move |_, event, _| {
+        if event == "queue_submission_started" {
+            store.set_enabled(false, clock.now()).unwrap();
+        }
+    });
+    w.tick(130.);
+    let row = w.store.get(&id).unwrap().unwrap();
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 0);
+    assert_eq!(row["attempt_count"], Value::from(1));
+    assert_ne!(row["last_claim_at"], Value::Null);
+}
+
+#[test]
+fn five_busy_final_checks_cost_no_attempt_or_cooldown() {
+    let mut w = scratch("busy-five");
+    let (_, id) = due(&mut w, world::QUEUED);
+    let state = w.store.path.clone();
+    let blocked = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = blocked.clone();
+    w.engine.log_sink = Box::new(move |_, event, _| {
+        if event == "queue_submission_started" && count.get() < 5 {
+            let writer = Connection::open(&state).unwrap();
+            writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+            count.set(count.get() + 1);
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                writer.execute_batch("ROLLBACK").unwrap();
+            });
+        }
+    });
+    for i in 1..=5 {
+        w.tick(130.);
+        assert_eq!(blocked.get(), i);
+        let row = w.store.get(&id).unwrap().unwrap();
+        assert_eq!(row["attempt_count"], 0.into());
+        assert_eq!(row["last_claim_at"], Value::Null);
+        assert_eq!(w.sim.sends.load(Ordering::SeqCst), 0);
+    }
+    w.tick(130.);
     assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
 }
 
@@ -151,6 +202,29 @@ fn expired_usage_is_read_without_holding_dispatch() {
     w.engine.backend = Box::new(Probe(w.sim.clone(), w.clock.clone(), lock));
     w.tick(130.);
     assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_late_unknown_cannot_replace_a_pause_or_a_receipt() {
+    for state in ["withdrawn_unconfirmed", "queued"] {
+        let mut w = scratch(&format!("late-{state}"));
+        let (_, id) = due(&mut w, world::UNKNOWN);
+        let path = w.store.path.clone();
+        meter::on_send(move || {
+            let db = Connection::open(path).unwrap();
+            if state == "queued" {
+                db.execute("UPDATE interruptions SET state='queued',queue_id='22222222-2222-4222-8222-222222222222',first_queued_at=submitted_at",[]).unwrap();
+            } else {
+                db.execute("UPDATE interruptions SET state='withdrawn_unconfirmed',withdraw_reason='paused',withdrawn_at=submitted_at,withdraw_deleted=1",[]).unwrap();
+            }
+        });
+        w.tick(130.);
+        assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            w.store.get(&id).unwrap().unwrap()["state"],
+            Value::from(state)
+        );
+    }
 }
 
 #[test]
