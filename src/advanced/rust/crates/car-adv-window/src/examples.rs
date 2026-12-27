@@ -266,7 +266,9 @@ impl Examples {
         ))
     }
     pub fn route(&self, s: &Session, e: &Event) {
-        let Some(page) = self.0.get() else { return };
+        if self.0.get().is_none() {
+            return;
+        }
         let clock = Clock::new(Motion::Nothing);
         s.with_dialog(|d| {
             let id = match e {
@@ -300,16 +302,6 @@ impl Examples {
                         l.wheel(pos, (notches * 120.).round() as i32, Wheel::Lines(3), true);
                     }
                     Some(Change::Look)
-                });
-            }
-            if let Event::Pointer(Pointer::Wheel {
-                notches,
-                across: false,
-                ..
-            }) = e
-            {
-                d.tree.scroll(page, |p| {
-                    p.wheel(&clock, (notches * 120.).round() as i32, Wheel::Lines(3))
                 });
             }
         });

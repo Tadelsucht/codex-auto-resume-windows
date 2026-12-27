@@ -701,6 +701,8 @@ class InstallerShapeTests(unittest.TestCase):
         self.assertEqual(set(theirs) - set(ours), {"Get-ChosenPython", "Get-CompilePythons", "Invoke-Precompile"})
         self.assertEqual(set(ours) - set(theirs),
                          {"Get-PendingInstall", "Save-PendingInstall", "Set-InstallTag", "Complete-InstallRecord",
+                          # A version that is in place whose watcher was not seen starting (tests/test_install_boundaries.py).
+                          "Test-OwedStart",
                           "Invoke-InstalledEngine", "Save-MigratedFile", "Undo-Migration", "Complete-Migration",
                           "Test-KnowsWatcherWasStopped", "Wait-WatcherEnded", "Resolve-MigratingCopies",
                           # A failed migration's put-back of the state and the advanced settings (seat migundo), with

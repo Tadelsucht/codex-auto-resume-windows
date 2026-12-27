@@ -28,7 +28,6 @@ use car_ui::{
     edit::{Editor, Field, Kind as Edit, TextField},
     layout::{Edges, Kind, Measuring, Place, Style},
     list::providers::ButtonContext,
-    scroll::Wheel,
     theme::{Role, Token},
     tree::{Change, Label, NodeId as Id},
 };
@@ -502,11 +501,6 @@ impl Controls {
             if used {
                 return None;
             }
-        }
-        if let Event::Pointer(Pointer::Wheel { notches, .. }) = e {
-            d.tree.scroll(self.page.unwrap(), |p| {
-                p.wheel(clock, (notches * 120.).round() as i32, Wheel::Lines(3))
-            });
         }
         if let Some(input) = input {
             if let Some(i) = self.mode.position(id) {

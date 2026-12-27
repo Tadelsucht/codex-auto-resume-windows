@@ -42,6 +42,10 @@ impl Editor {
         match *event {
             Event::Woken if changed => {}
             Event::Key(k) => return self.key(k, c),
+            Event::Again if self.entering => {
+                self.insert("\n");
+            }
+            Event::Again => reply = Pass,
             Event::Text(ch) => {
                 self.type_char(ch);
             }

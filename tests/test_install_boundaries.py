@@ -118,10 +118,14 @@ $pickWatcherStopped = $%s
 $upgrade = $watcherWasRunning = $watcherUnconfirmed = $true
 $SkipStartup = $true
 Save-PendingInstall -Version '1' -From standard -Running $true
-""" + success + finish + h.Install.decision + h.Install.args + """
+""" + success + finish + """
+Write-Output "pending=$([bool](Get-PendingInstall $OwnedHome))"
+""" + h.Install.decision + h.Install.args + """
 Write-Output ($setupArgs -join ' ')
 $watcherUnconfirmed = $false
 """ + success + finish)
+        # The version is in place: nothing is unfinished, and another version may be picked (review 1227).
+        self.assertIn("pending=False", got)
         self.assertIn("setup --keep-state --no-startup", got)
         self.assertNotIn("--watcher-was-stopped", got)
         self.assertFalse((self.home / ".codex-auto-resume-installing").exists())

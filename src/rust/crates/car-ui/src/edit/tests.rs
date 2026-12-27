@@ -231,6 +231,33 @@ fn keyboard_and_busy_clipboard() {
     assert_eq!(e.value(), "ab cd\n😀");
     assert!(e.type_char('한'));
 }
+/// As in v0.6.28's boxes; a held Enter that opened a dialog writes nothing in the box it finds there.
+#[test]
+fn enter_held_down_goes_on_making_lines_in_the_box_it_was_pressed_in() {
+    let clock = crate::clock::Clock::new(crate::clock::Motion::Nothing);
+    let clicks = super::Clicks::system(1.);
+    let mut e = setup("");
+    let hear = |e: &mut Editor, event| {
+        e.route(&event, &clock, &clicks, &mut Clip::default())
+            .unwrap()
+    };
+    use car_platform::ui::window::Event;
+    assert_eq!(hear(&mut e, Event::Again), Reply::Pass);
+    hear(&mut e, Event::Key(key(13, false, false)));
+    assert_eq!(hear(&mut e, Event::Again), Reply::Taken);
+    hear(&mut e, Event::Again);
+    assert_eq!(e.value(), "\n\n\n");
+    let up = car_platform::ui::window::Key {
+        down: false,
+        ..key(13, false, false)
+    };
+    hear(&mut e, Event::Key(up));
+    assert_eq!(hear(&mut e, Event::Again), Reply::Pass);
+    hear(&mut e, Event::Key(key(13, false, false)));
+    e.focus(&clock, false);
+    assert_eq!(hear(&mut e, Event::Again), Reply::Pass);
+    assert_eq!(e.value(), "\n\n\n\n");
+}
 #[test]
 fn words_paragraphs_drag_and_edges() {
     let mut e = setup("one two\nthree\nfour\nfive\nsix");

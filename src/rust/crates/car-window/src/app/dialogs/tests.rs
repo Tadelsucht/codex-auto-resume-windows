@@ -16,7 +16,7 @@ thread_local! {
     static TOLD: RefCell<Vec<(Key, Outcome)>> = const { RefCell::new(vec![]) };
     /// The words of the lower dialog as its page read them last.
     static READ: RefCell<String> = const { RefCell::new(String::new()) };
-    /// The keys its page was given.
+    /// The keys its page was given, and [`WHEEL`] for a turn of that.
     static HEARD: RefCell<Vec<u16>> = const { RefCell::new(vec![]) };
 }
 const SPEC: crate::pages::PageSpec = PageSpec {
@@ -24,6 +24,7 @@ const SPEC: crate::pages::PageSpec = PageSpec {
     tab: "",
     create: || Box::new(Asker),
 };
+const WHEEL: u16 = 0;
 struct Asker;
 impl Page for Asker {
     fn build(&mut self, _: &mut crate::page::View<'_>) {}
@@ -52,9 +53,12 @@ impl Page for Asker {
     }
     fn dialog(&mut self, key: Key, s: &Session, e: Option<&Event>, _: &Data, _: &mut Vec<Effect>) {
         if key == "low" {
-            if let Some(Event::Key(k)) = e {
-                HEARD.with_borrow_mut(|heard| heard.push(k.code))
-            }
+            let heard = match e {
+                Some(Event::Key(k)) => Some(k.code),
+                Some(Event::Pointer(Pointer::Wheel { .. })) => Some(WHEEL),
+                _ => None,
+            };
+            HEARD.with_borrow_mut(|all| all.extend(heard));
             s.with_dialog(|d| {
                 d.tree.walk(|n| {
                     if let Some(e) = d.tree.get::<Editor>(n.id) {
@@ -326,4 +330,42 @@ fn a_window_under_a_prompt_of_windows_is_left_on_and_takes_no_input() {
     assert!(owner.held() && !owner.free());
     drop(hold);
     assert!(owner.free() && !owner.visible());
+}
+
+/// The dialog turns a box itself. A page that was told as well turned it a second time (review 1227).
+#[test]
+#[ignore = "gui_lock.sh, a hidden window and its dialogs, never shown"]
+fn a_turn_of_the_wheel_over_a_box_is_not_the_pages_too() {
+    asking(|bench, surface, s| {
+        send(bench, surface, "low");
+        bench.step(surface, s);
+        let (over, beside) = bench
+            .own(0)
+            .session
+            .with_dialog(|d| {
+                let mut boxed = None;
+                d.tree.walk(|n| {
+                    if d.tree.get::<Editor>(n.id).is_some() {
+                        boxed = Some(n.id)
+                    }
+                });
+                let rect = d.tree.rect(boxed.unwrap());
+                (rect.centre(), ui::Point::new(rect.x, rect.y - 4.))
+            })
+            .unwrap();
+        let text = bench.own(0).text;
+        for (at, heard) in [(over, vec![]), (beside, vec![WHEEL])] {
+            HEARD.with_borrow_mut(Vec::clear);
+            let at = ui::Point::new(at.x * text, at.y * text);
+            let turned = Event::Pointer(Pointer::Wheel {
+                at,
+                notches: -1.,
+                across: false,
+                held: Default::default(),
+            });
+            bench.own(0).mail.borrow_mut().0.push_back(turned);
+            bench.step(surface, s);
+            assert_eq!(HEARD.with_borrow(Clone::clone), heard, "{at:?}");
+        }
+    })
 }

@@ -427,7 +427,10 @@ impl Settings {
         if let Some(e) = event {
             let target = match *e {
                 Event::Pointer(
-                    Pointer::Down { at, .. } | Pointer::Moved(at) | Pointer::Up { at, .. },
+                    Pointer::Down { at, .. }
+                    | Pointer::Moved(at)
+                    | Pointer::Up { at, .. }
+                    | Pointer::Wheel { at, .. },
                 ) => d.tree.at(at),
                 _ => d.focus,
             };

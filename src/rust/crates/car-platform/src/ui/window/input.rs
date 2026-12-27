@@ -286,17 +286,19 @@ fn key_event(message: u32, w: WPARAM, l: LPARAM, held: Held) -> Option<Event> {
     });
     // Bit 30 follows the physical key across focus and window changes.
     // Keep key-up (Space releases its original button) and translated text.
-    if matches!(
-        key,
+    match key {
         Event::Key(Key {
-            code: 13 | 32,
+            code: 13,
             again: true,
             ..
-        })
-    ) {
-        return None;
+        }) => Some(Event::Again),
+        Event::Key(Key {
+            code: 32,
+            again: true,
+            ..
+        }) => None,
+        _ => Some(key),
     }
-    Some(key)
 }
 
 #[test]
@@ -304,7 +306,10 @@ fn first_hour_held_activation_never_reaches_the_next_window_or_control() {
     let send = |msg, code, flags| key_event(msg, WPARAM(code), LPARAM(flags), Held::default());
     for code in [13, 32] {
         assert!(send(WM_KEYDOWN, code, 1).is_some());
-        assert!(send(WM_KEYDOWN, code, 1 << 30).is_none());
+        assert!(!matches!(
+            send(WM_KEYDOWN, code, 1 << 30),
+            Some(Event::Key(_))
+        ));
         assert!(send(WM_KEYUP, code, 1 << 30).is_some());
         assert!(send(WM_KEYDOWN, code, 1).is_some());
     }
