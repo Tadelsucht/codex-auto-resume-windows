@@ -108,6 +108,8 @@ fn watched(name: &str) -> (Watcher, std::path::PathBuf, String) {
     (watcher, base, paths.state_dir)
 }
 
+mod actions;
+
 /// The tick asked before the click, and gets the popup after it: the dot is gone, and nothing is armed any more.
 #[test]
 fn a_tick_that_began_before_a_click_does_not_take_the_icons_answer_back() {

@@ -183,7 +183,7 @@ impl Watcher {
                 .map(Path::to_path_buf)
                 .unwrap_or_default(),
         };
-        let events = Arc::new(Events::new());
+        let events = Arc::new(Events::for_host());
         let state = Arc::new(Mutex::new(None));
         let plug = Arc::new(SharedPlug::new(factory));
         let popup = crate::surface::new_popup();
@@ -263,14 +263,13 @@ impl Watcher {
         crate::surface::names(&host, &paths.split_chains_file)
     }
 
-    /// The last snapshot again, at once, with the icon's answers asked again and the popup's view drawn from what the
-    /// click changed - where a tray snapshot was sent before.
+    /// Refresh the last tray snapshot from the popup's post-action state.
     fn snapshot_now(&self, control: &car_control::Control, popup: &mut crate::surface::Shared) {
         let Some(mut last) = popup.snapshot.clone() else {
             return;
         };
         crate::surface::icon_answers(control, &mut last);
-        popup.sync_switch(&mut last);
+        popup.sync_counts(&mut last);
         popup.snapshot = Some(last.clone());
         let mut field = popup.field(crate::clock::wall()).map;
         field.insert("revision".into(), popup.acted.count().into());

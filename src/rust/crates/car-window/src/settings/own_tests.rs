@@ -212,3 +212,21 @@ fn a_value_taken_is_as_wide_as_the_window_opened_with_it() {
         })
     }
 }
+
+#[test]
+fn first_hour_observed_custom_time_is_selectable() {
+    let d = super::tests::data(0);
+    let mut s = super::tests::settings(&d);
+    let mut map = d.settings.clone().unwrap();
+    for time in ["07:13", "13:47"] {
+        map.insert("quiet_hours_start".into(), time.into());
+        assert!(s.model.observe(&map, None));
+        assert_eq!(
+            s.model
+                .previous
+                .get("quiet_hours_start")
+                .map(String::as_str),
+            Some(time)
+        );
+    }
+}

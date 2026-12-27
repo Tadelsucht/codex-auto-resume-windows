@@ -55,6 +55,9 @@ impl Host {
             Kind::Own(own) => own.drawing(),
         })
     }
+    pub fn can_open(owner: &Window) -> bool {
+        owner.free() && owner.stance() != Stance::Minimised
+    }
     pub fn active(&self) -> bool {
         !self.live.is_empty()
     }
@@ -118,7 +121,7 @@ impl Host {
         let Desk { owner, data, .. } = desk;
         let focus = s.router.focus;
         let (next, under) = match self.live.last() {
-            None if owner.free() && owner.stance() != Stance::Minimised => (
+            None if Self::can_open(owner) => (
                 surface.book.next_dialog(surface.plug),
                 Under::Window(owner, focus),
             ),

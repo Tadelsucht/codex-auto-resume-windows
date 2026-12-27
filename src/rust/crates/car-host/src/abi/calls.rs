@@ -263,7 +263,7 @@ fn act_of(kind: ActionKind, fields: &Map) -> car_watcher::api::Act<'_> {
         ActionKind::NoticeAction => Act::NoticeAction(fields),
         ActionKind::NoticeComplete => Act::NoticeComplete(fields),
         ActionKind::Popup => Act::Popup(fields),
-        ActionKind::DisarmPower => Act::DisarmPower,
+        ActionKind::DisarmPower => Act::DisarmPower(fields),
         ActionKind::MarkSeen => Act::MarkSeen,
         ActionKind::FailureSeen => Act::FailureSeen(fields),
         ActionKind::Log => Act::Log(fields),

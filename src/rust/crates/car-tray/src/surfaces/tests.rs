@@ -26,6 +26,10 @@ impl Popup for StandIn {
         self.0.borrow_mut().push("settle".into())
     }
     fn snapshot(&mut self, view: &Value) {
+        let notice = text(crate::wire::get(view, "view"), "notice");
+        if !notice.is_empty() {
+            self.0.borrow_mut().push(notice.into());
+        }
         self.0.borrow_mut().push(text(view, "id").into())
     }
     fn strings(&mut self, _: &Content) {}
@@ -132,6 +136,8 @@ fn host() -> (Host, std::sync::mpsc::Receiver<Action>) {
     host.views.popup = Some(Box::<StandIn>::default());
     (host, rx)
 }
+mod reload;
+
 #[test]
 fn ledger_hold_at_open() {
     use crate::stage::presence::SAVER;
@@ -149,6 +155,7 @@ fn ledger_hold_at_open() {
     }
     h.actions.log.flush(Duration::from_secs(1));
 }
+
 #[test]
 fn ledger_hold_after_session() {
     let (mut h, _) = host();
@@ -181,7 +188,10 @@ fn ledger_commands_and_failure_seen() {
     assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
     for was in [true, false] {
         h.paused = was;
-        assert_eq!(menu::action(2, was), Some(Action::Toggle(was)));
+        assert_eq!(
+            menu::action(2, was, &Value::Null),
+            Some(Action::Toggle(was))
+        );
         h.act(2);
         assert_eq!(
             rx.recv_timeout(Duration::from_secs(2)).unwrap(),

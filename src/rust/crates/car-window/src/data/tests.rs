@@ -335,3 +335,49 @@ fn mend_sleep_ends_at_the_last_preview_deadline() {
     d.preview_due(400);
     assert_eq!(d.wait(ms(1000), ms(400)), ms(600));
 }
+
+#[test]
+fn first_hour_failed_strings_retry_until_loaded() {
+    let mut d = Data::new();
+    d.drain();
+    d.complete(Strings, Err(Error::Lost), 1);
+    for n in 1..=10 {
+        d.tick(n * 1000, 0, false);
+    }
+    assert_eq!(
+        commands(&mut d).iter().filter(|&&r| r == Strings).count(),
+        1
+    );
+    d.complete(Strings, golden("strings"), 11000);
+    for n in 12..=21 {
+        d.tick(n * 1000, 0, false);
+    }
+    assert!(!commands(&mut d).contains(&Strings));
+}
+
+#[test]
+fn first_hour_partial_read_preserves_tray_request() {
+    let mut d = Data::new();
+    d.page = "pending".into();
+    d.queued_row = Some("requested".into());
+    d.complete(
+        Dashboard,
+        good(r#"{"ok":true,"status_error":"x","pending_error":"y","history":[],"week":{}}"#),
+        1,
+    );
+    assert!(d.snapshot.is_some() && d.row_request.is_none());
+    d.complete(Dashboard, golden("dashboard"), 2);
+    assert_eq!(d.row_request.as_deref(), Some("requested"));
+    assert_eq!(d.row_generation, 1);
+}
+
+#[test]
+fn first_hour_edit_invalidates_preview_before_debounce() {
+    let mut d = Data::default();
+    d.schedule_preview(0, "a".into());
+    d.preview_due(350);
+    let first = d.drain()[0].0;
+    d.schedule_preview(355, "b".into());
+    d.complete(first, good(r#"{"ok":true,"result":{}}"#), 360);
+    assert!(!d.results.contains_key(&Preview(0)));
+}

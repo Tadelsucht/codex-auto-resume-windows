@@ -164,6 +164,18 @@ fn each_failure_costs_only_its_original_part() {
             "{case}"
         );
         if expected.is_empty() {
+            // No ordinary snapshot or extra plug call. The previous rows become read-only.
+            let event = snapshot(&events);
+            assert_eq!(
+                field(&event, "snapshot"),
+                &Value::Object(Map::from([("unavailable".into(), true.into())])),
+                "{case}"
+            );
+            let popup_field = field(&event, "popup");
+            assert_eq!(field(popup_field, "menus"), &Value::Array(Vec::new()));
+            let view = field(popup_field, "view");
+            assert_eq!(field(view, "toggle_busy"), &Value::Bool(true));
+            assert!(held(&popup).model.read_failed);
             assert_eq!(events.next(Duration::ZERO), None, "{case}");
         } else {
             let event = snapshot(&events);

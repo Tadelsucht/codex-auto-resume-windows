@@ -123,6 +123,7 @@ fn open(
     }
     let mut quiet = Quiet {
         reduced: prefs.reduced,
+        battery_saver: car_platform::presence::battery_saver(),
         animations_off: !desktop::animations(),
         contrast: prefs.theme.is_contrast(),
         ..Quiet::default()
@@ -235,6 +236,7 @@ fn open(
         window.come_forward();
     }
     drop(inactive);
+    let mut display = *monitor;
     let start = Instant::now();
     let canvas = mail
         .borrow_mut()
@@ -317,7 +319,7 @@ fn open(
             &mut state.borrow_mut(),
             &data,
             &drawing,
-            monitor.work,
+            display.work,
         )?;
         dialogs.edit_menu(&surface);
         if !dialogs.active() {
@@ -352,19 +354,28 @@ fn open(
                     surface.room.height = h;
                     rebuild = true;
                 }
+                Event::Around(ui::window::Around::Power) => replacement::battery(
+                    &mut quiet,
+                    &state.borrow().clock,
+                    car_platform::presence::battery_saver(),
+                ),
                 Event::Around(ui::window::Around::Settings) => {
                     let changed =
-                        Preferences::read(root, &request, monitor, &WinRegistry::current_user());
+                        Preferences::read(root, &request, &display, &WinRegistry::current_user());
                     follow.text_changed(factor, changed.text.factor());
                     quiet.animations_off = !desktop::animations();
                     state.borrow().clock.set_motion(Motion::of(quiet));
                     if let Some(map) = data.observed.as_ref().or(data.settings.as_ref()) {
-                        follow.observe(map, false, monitor)
+                        follow.observe(map, false, &display)
                     }
                     repaint = true;
                 }
                 Event::Scaled(d) => {
-                    surface.room.scale = d.scale() * factor;
+                    if let Some(next) = Screens::now().of(window.place()) {
+                        display = *next;
+                    }
+                    let fitted = Preferences::fit(&display, &WinRegistry::current_user()).factor();
+                    surface.room.scale = follow.monitor_scale(d, factor, fitted);
                     surface.setter.forget();
                     surface.skin.forget();
                     rebuild = true;
@@ -457,11 +468,14 @@ fn open(
                 if std::mem::take(&mut surface.book.look_changed)
                     && let Some(map) = &data.observed
                 {
-                    follow.observe(map, false, monitor);
+                    follow.observe(map, false, &display);
                 }
                 continue;
             }
             data.complete(read, answer, ms);
+            if read == Read::Strings {
+                follow.late_words(&data);
+            }
             if read == Read::Dashboard {
                 plug.snapshot(data.snapshot.as_ref());
                 surface.book.snapshot_changed(&data);
@@ -469,11 +483,11 @@ fn open(
             if read == Read::Observe
                 && let Some(map) = &data.observed
             {
-                follow.observe(map, false, monitor);
+                follow.observe(map, false, &display);
             }
             if read == Read::Settings && !data.settings_failed {
                 if let Some(map) = &data.settings {
-                    follow.observe(map, true, monitor);
+                    follow.observe(map, true, &display);
                 }
                 if data.page == "settings" {
                     data.building_on_screen()
@@ -506,7 +520,7 @@ fn open(
             note = surface.book.note();
             rebuild = true
         }
-        if opens.take(window.free(), &surface.book, &mut data, ms) {
+        if opens.activate(window.stance(), window.free(), &surface.book, &mut data, ms) {
             window.come_forward();
             rebuild = true;
         }
@@ -522,6 +536,11 @@ fn open(
         }
         if due {
             repaint = true;
+            replacement::battery(
+                &mut quiet,
+                &state.borrow().clock,
+                car_platform::presence::battery_saver(),
+            );
             let (year, month, day) = desktop::today();
             surface.follow_day(
                 &mut state.borrow_mut(),
@@ -658,41 +677,21 @@ fn open(
         if !mail.borrow().0.is_empty() {
             return Ok(None);
         }
-        let mut wait = data.wait(tick, start.elapsed());
-        wait = wait.min(editing.pull.wait(start.elapsed()));
-        if let Some(deadline) = arrival_wait {
-            wait = wait.min(deadline)
-        }
-        if let Some(remaining) = held.filter(|t| !t.is_zero()) {
-            wait = wait.min(remaining)
-        }
-        if floats.active()
+        let animated = floats.active()
             || dialogs.drawing()
             || installs.active()
-            || (!dialogs.active() && surface.book.asks())
-            || surface.book.setup.is_some()
-        {
-            wait = wait.min(Duration::from_millis(16));
-        }
-        if let Some(delay) = tip_wait.filter(|d| !d.is_zero()) {
-            wait = wait.min(delay)
-        }
-        if let Some(next) = next_mark {
-            wait = wait.min(next)
-        }
-        match pace {
-            Pace::Frame => {
-                let canvas = canvas.borrow();
-                let handles = canvas.ready().into_iter().collect::<Vec<_>>();
-                events::rest(Until::Frame(&handles));
-                repaint = true
-            }
-            Pace::Breath => {
-                events::rest(Until::Time(wait.min(car_ui::clock::BREATH)));
-                repaint = true
-            }
-            Pace::Still => events::rest(Until::Time(wait)),
-        }
+            || (!dialogs.active() && surface.book.asks() && dialogs::Host::can_open(&window))
+            || surface.book.setup.is_some();
+        let now = start.elapsed();
+        let wait = data.wait(tick, now).min(editing.pull.wait(now));
+        let delays = [
+            arrival_wait,
+            held.filter(|t| !t.is_zero()),
+            tip_wait.filter(|t| !t.is_zero()),
+            next_mark,
+            animated.then_some(Duration::from_millis(16)),
+        ];
+        repaint |= rest(&canvas, pace, wait, delays);
         Ok(None)
     };
     Ok(faults::turns(turn, || failed.set(true)))

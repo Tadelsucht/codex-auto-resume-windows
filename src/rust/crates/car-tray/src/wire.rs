@@ -81,7 +81,7 @@ pub enum Action {
     NoticeAction(String),
     NoticeComplete { id: Value, shown: bool },
     Popup(PopupCall, Value),
-    DisarmPower,
+    DisarmPower(Value),
     MarkSeen,
     FailureSeen(f64),
     Log(String),
@@ -126,7 +126,10 @@ impl Action {
                 put("args", args);
                 "popup"
             }
-            Self::DisarmPower => "disarm_power",
+            Self::DisarmPower(nonce) => {
+                put("nonce", nonce);
+                "disarm_power"
+            }
             Self::MarkSeen => "mark_seen",
             Self::FailureSeen(at) => {
                 put("through", at.into());

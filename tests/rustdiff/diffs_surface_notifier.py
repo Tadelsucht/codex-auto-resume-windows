@@ -16,6 +16,10 @@
 """
 from __future__ import annotations
 
+import copy
+import json
+
+from rustdiff import intended
 from rustdiff.surface import Surface, counted
 
 RECORD: list[str] = []
@@ -321,9 +325,24 @@ finish(cases, ops)
 
 class BuildDiff(Surface):
     def test_build(self):
-        done = self.family(BUILD, label="notifier-build", chunk=1500)
+        def power_page(_index, case, want, got):
+            if case[0] != "notifier.build" or case[2] != "power_now":
+                return False
+            # Check both routes for each language. Every other byte must still match.
+            adjusted = copy.deepcopy(got)
+            original, current = want["ok"], adjusted["ok"]
+            before, after = original["click"], current["click"]
+            self.assertEqual(dict(original["content"])["launch"], before)
+            self.assertEqual(dict(current["content"])["launch"], after)
+            current["click"] = before
+            current["content"][current["content"].index(["launch", after])][1] = before
+            self.assertEqual(json.dumps(adjusted, ensure_ascii=False), json.dumps(want, ensure_ascii=False))
+            intended.held(self, "power_now click and launch", before, after)
+            return True
+
+        done = self.family(BUILD, label="notifier-build", chunk=1500, judge=power_page)
         RECORD.append("notifier: %d build cases (every notice kind in 22 languages, each destination and kept kind), %d "
-                      "Open Codex, %d click and %d other cases equal the tag's" % (
+                      "Open Codex, %d click and %d other cases checked against the tag and the final power page" % (
                           counted(done, "notifier.build"), counted(done, "notifier.open_codex"),
                           counted(done, "notifier.click") + counted(done, "notifier.notice_page"),
                           len(done["cases"]) - counted(done, "notifier.build") - counted(done, "notifier.open_codex")

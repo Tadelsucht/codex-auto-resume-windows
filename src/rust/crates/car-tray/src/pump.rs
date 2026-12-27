@@ -59,7 +59,10 @@ impl Actions {
         // Reserve a place before spawning. Dropping the sender also covers a failed spawn or panic.
         let writing = matches!(
             action,
-            Action::Toggle(_) | Action::DisarmPower | Action::Popup(..) | Action::NoticeAction(_)
+            Action::Toggle(_)
+                | Action::DisarmPower(_)
+                | Action::Popup(..)
+                | Action::NoticeAction(_)
         );
         let token = writing.then(|| {
             let (tx, rx) = mpsc::channel();

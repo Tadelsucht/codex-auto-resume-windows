@@ -307,7 +307,8 @@ impl Input {
             {
                 click = target
             }
-            Some(Event::Pointer(Pointer::Wheel { at, .. })) => target = d.tree.at(*at),
+            // The dialog routes the wheel once, from the inner editor out.
+            Some(Event::Pointer(Pointer::Wheel { .. })) => return None,
             _ => {}
         }
         if let Some(id) = target {

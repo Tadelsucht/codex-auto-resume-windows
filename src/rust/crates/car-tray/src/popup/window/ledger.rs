@@ -1,6 +1,44 @@
 use super::*;
 use crate::stage;
 use car_platform::ui::access::Role;
+
+#[test]
+fn row_menu_uses_the_visible_row_and_current_rise_in_both_directions() {
+    let menu = decode(r#"[{"text":"a","enabled":true,"action":["postpone","old",1]}]"#);
+    let at = (-550, 83);
+    for locale in ["en", "ar"] {
+        let view = PopupView::read(decode(
+            r#"{"tasks":[{"interruption_id":"old","name":"Example"}]}"#,
+        ))
+        .unwrap();
+        let layout = layout::layout(&view, 1., locale, &crate::popup::tests::Measure);
+        let painted = Painted {
+            view,
+            layout,
+            origin: (at.0, at.1 - 3),
+            menus: vec![("other".into(), Value::Null), ("old".into(), menu.clone())],
+        };
+        let [left, top, right, bottom] = painted.layout.rows[0].1;
+        let focus = painted.layout.keys.first();
+        let (entries, origin) = painted.entries(None, focus, at).unwrap();
+        assert_eq!(
+            origin,
+            (at.0 + if locale == "ar" { right } else { left }, at.1 + top)
+        );
+        assert_eq!(entries, menu);
+        assert_eq!(
+            painted.entries(Some((left, top)), None, at).unwrap().1,
+            (at.0 + left, at.1 + top)
+        );
+        assert_eq!(painted.entries(Some((left, bottom)), focus, at), None);
+        assert_eq!(painted.entries(None, painted.layout.keys.last(), at), None);
+        let mut commands = vec![];
+        menu::numbered(list(&entries), &mut commands);
+        let call = fields(list(&commands[0])).unwrap();
+        assert_eq!(get(&call.action.request(), "args"), &decode(r#"["old",1]"#));
+    }
+}
+
 fn field() -> Value {
     decode(
         r#"{"read":true,"attention":false,"view":{"title":"Example","state":"waiting","light":"waiting","state_text":"Waiting","counts":[["Waiting","1"],["Recovering","0"],["Next check","0:42"]],"tasks":[{"name":"Example","interruption_id":"a","thread_id":"t","checked":true,"check_label":"Recover","status":"0:42","reason":"Network problem"}],"paused":false,"toggle_text":"Pause","dashboard_text":"Dashboard"},"menus":[]}"#,
@@ -175,6 +213,27 @@ fn standing() -> (Window, Icon, Clock, std::sync::mpsc::Receiver<Action>) {
 }
 fn asked(rx: &std::sync::mpsc::Receiver<Action>) -> String {
     format!("{:?}", rx.recv_timeout(Duration::from_secs(5)).unwrap())
+}
+
+#[test]
+fn tray_pointer_cannot_activate_hidden_keyboard_selection() {
+    for key in [13, 32] {
+        let (mut win, icon, clock, rx) = standing();
+        win.display.focus = Some(decode(r#"["toggle"]"#));
+        win.gate.keyboard = true;
+        win.input(
+            Input::Button {
+                point: (-1, -1),
+                right: false,
+                down: true,
+            },
+            &icon,
+            &clock,
+        );
+        win.input(Input::Key(key), &icon, &clock);
+        assert!(win.waiting.is_empty());
+        assert!(rx.try_recv().is_err());
+    }
 }
 
 #[test]

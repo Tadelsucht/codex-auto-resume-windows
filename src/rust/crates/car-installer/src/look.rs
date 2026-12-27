@@ -97,9 +97,16 @@ pub fn facts(root: &Path, edition: Edition, to: String) -> Facts {
         app.join(PENDING).is_file(),
         app.join(".codex-plugin/plugin.json").is_file(),
     );
-    // Get-PendingInstall wins over the removal note. Without a current
-    // install record, leftover program files do not identify an upgrade.
-    if facts.interrupted.is_none() && ordinary(&root.join(".codex-auto-resume-removing"), true) {
+    // Match install.ps1: an unfinished purge with surviving state still needs
+    // edition consent. A pending install takes precedence over either removal.
+    let removal = root.join(".codex-auto-resume-removing");
+    if facts.interrupted.is_none()
+        && ordinary(&removal, true)
+        && !(config.join("state.sqlite").exists()
+            && small(&removal)
+                .and_then(|b| crate::flow::record_text(&b))
+                .is_some_and(|s| s.trim() == "purge"))
+    {
         facts.installed = None;
         facts.from.clear();
     }
@@ -117,9 +124,24 @@ pub(crate) fn shortcut(root: &Path) -> bool {
     };
     ours(root, &path, &car_platform::shortcut::SystemShell)
 }
+fn desktop_file(attributes: u32) -> bool {
+    // Reparse files include hydrated cloud shortcuts. The shell check below
+    // rejects symlinks and verifies the target before reporting ownership.
+    const DIRECTORY: u32 = 0x10;
+    attributes & DIRECTORY == 0
+}
+
+#[test]
+fn a_hydrated_desktop_file_can_be_checked_by_the_shell() {
+    const REPARSE: u32 = 0x400;
+    const DIRECTORY: u32 = 0x10;
+    assert!(desktop_file(REPARSE | 0x20));
+    assert!(!desktop_file(REPARSE | DIRECTORY));
+}
+
 fn ours(root: &Path, path: &Path, shell: &dyn car_platform::shortcut::Shell) -> bool {
     !root.as_os_str().is_empty()
-        && ordinary(path, true)
+        && fs::symlink_metadata(path).is_ok_and(|m| desktop_file(m.file_attributes()))
         && car_platform::shortcut::inside(shell, path, root).unwrap_or(false)
 }
 
@@ -437,5 +459,35 @@ fn setup_takes_its_scale_from_the_monitor_under_the_pointer() {
                 display * factor
             );
         }
+    }
+}
+
+#[test]
+fn interrupted_purge_still_asks_for_edition_consent_while_state_survives() {
+    let dir = crate::folder::Folder::fresh(
+        &std::env::temp_dir(),
+        &format!("car-purge-{}", car_platform::random::token_hex(8).unwrap()),
+    )
+    .unwrap();
+    let root = &dir.path;
+    let package = root.join("app/src").join(ADVANCED_PACKAGE);
+    fs::create_dir_all(&package).unwrap();
+    fs::create_dir(root.join("config")).unwrap();
+    fs::write(root.join(".codex-auto-resume-removing"), "purge\r\n").unwrap();
+    let db = root.join("config/state.sqlite");
+    for target in [Edition::Advanced, Edition::Standard] {
+        if target == Edition::Standard {
+            fs::write(package.join("__init__.py"), "").unwrap();
+        }
+        let flow = |args: &[&str]| crate::Flow::setup(facts(root, target, "2".into()), args);
+        fs::write(&db, "").unwrap();
+        assert!(!flow(&[]).can_start());
+        assert!(
+            flow(&["-AllowEditionChange"])
+                .switches(&[])
+                .contains(&"-AllowEditionChange".into())
+        );
+        fs::remove_file(&db).unwrap();
+        assert!(!flow(&[]).upgrade());
     }
 }

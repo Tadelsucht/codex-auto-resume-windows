@@ -1734,8 +1734,7 @@ function Remove-HomeLocks {
 }
 
 function Get-PendingInstall {
-    # A pre-record installer replaces app wholesale. Its complete tree without our tag
-    # supersedes a leftover record, even after a downgrade to the same edition.
+    # A complete tree installed without our tag supersedes a leftover record.
     param([string]$Root)
     $name = '.codex-auto-resume-installing'
     $path = Join-Path $Root $name
@@ -1744,22 +1743,24 @@ function Get-PendingInstall {
     if ((Test-Path -LiteralPath (Join-Path $app '.codex-plugin\plugin.json') -PathType Leaf) -and
         -not (Test-Path -LiteralPath (Join-Path $app $name) -PathType Leaf)) { return }
     $line = [IO.File]::ReadAllText($path)
-    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) (running|stopped) (on|off) ([0-9A-Za-z.+-]*)\z') {
+    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) ((?:running|stopped)(?:-new)?) (on|off) ([0-9A-Za-z.+-]*)\z') {
         throw 'The unfinished installation record cannot be read. No program files were replaced. Uninstall, which keeps your settings, and install again.'
     }
+    $fresh = $Matches[2].EndsWith('-new')
     $returning = $Matches[1] -ceq 'first-advanced'
     $from = if ($returning) { 'first' } else { $Matches[1] }
-    return @{ From = $from; Returning = $returning; Running = $Matches[2] -ceq 'running'
+    return @{ From = $from; Returning = $returning; Fresh = $fresh; Running = $Matches[2].StartsWith('running')
               Skip = $Matches[3] -ceq 'off'; Version = $Matches[4] }
 }
 
 function Save-PendingInstall {
     # The install mutex is held. Publish atomically before stopping a watcher or moving
     # anything. The copy journal cannot do this job: it ends before setup even starts.
-    param([string]$From, [bool]$Running, [string]$Version)
+    param([string]$From, [bool]$Running, [string]$Version, [switch]$Fresh)
     if (-not $From) { $From = 'first' }
     if ($Version -cnotmatch '\A[0-9A-Za-z.+-]*\z') { $Version = '' }
     $watch = if ($Running) { 'running' } else { 'stopped' }
+    if ($Fresh) { $watch += '-new' }
     $signin = if ($SkipStartup) { 'off' } else { 'on' }
     $temp = $pendingPath + '.writing'
     if (Test-Path -LiteralPath $temp) { [IO.File]::Delete($temp) }
@@ -2782,7 +2783,8 @@ if ($Uninstall) {
     }
     $stuck = @()
     foreach ($stale in (Get-ChildItem -LiteralPath $OwnedHome -Filter '*.old-*' -ErrorAction SilentlyContinue)) {
-        if ($stale.Name -notmatch '^(app|runtime|CodexAutoResumeSettings\.exe|codex-auto-resume\.ico)\.old-[0-9]{14}(-new)?\z') { continue }
+        if ($stale.Name -notmatch '^(app|runtime|CodexAutoResumeSettings\.exe|codex-auto-resume\.ico)\.old-[0-9]{14}(-new)?\z' -and
+            -not ($stale.PSIsContainer -and $stale.Name -match '^(app|runtime)\.old-[0-9]{14}\.sweep\z')) { continue }
         # Its True or False is not a line for the log or the setup window.
         if (-not (Remove-OwnedItem $stale.FullName)) { $stuck += $stale.FullName }
     }
@@ -2944,7 +2946,13 @@ if (Test-Path -LiteralPath $gate) {
     $expected = [IO.File]::ReadAllText($gate) | ConvertFrom-Json
     $nowEdition = ''
     if (Test-Path -LiteralPath $AppDir) { $nowEdition = Get-Edition -Src (Join-Path $AppDir 'src') }
-    if ($expected.edition -cne $nowEdition -or $expected.version -cne [string](Get-AppVersion -Root $AppDir)) {
+    # Get-InstalledVersion ignores a partial copy until at least one engine exists.
+    $nowVersion = ''
+    if ((Test-Path -LiteralPath (Join-Path $RunDir 'python.exe') -PathType Leaf) -or
+        (Test-Path -LiteralPath (Join-Path $AppDir 'bin\codex-auto-resume.exe') -PathType Leaf)) {
+        $nowVersion = [string](Get-AppVersion -Root $AppDir)
+    }
+    if ($expected.edition -cne $nowEdition -or $expected.version -cne $nowVersion) {
         Fail 'The installation changed while this version was being prepared.'
         Write-Host 'Nothing was installed or changed.'
         exit 1
@@ -3192,15 +3200,8 @@ try {
         }
     }
 
-    # Which edition is installed, read while the old program files are still where they were.
-    # The move-aside below takes the whole app tree away, which is why no advanced package can
-    # outlive a move to the standard edition - and why this is the last moment to read it.
-    #
-    # Moving between editions is a reinstall, never an update, so it happens only when asked for.
-    # Refused before the sweep, the handover and the move: a run that stops here has changed
-    # nothing, and says what going ahead would keep and change. Install.cmd reads the code as its
-    # cue to ask y/N and run this again with -AllowEditionChange; the bootstrap passes that only
-    # after -Edition and -Force.
+    # Read the old edition before moving any tree. Refuse an unapproved change with exit 14
+    # before handover so Install.cmd can ask and retry with -AllowEditionChange.
     $EDITION_CHANGE_REFUSED = 14
     $previousEdition = $null
     if ($upgrade -and $pending) { $previousEdition = $pending.From }
@@ -3253,9 +3254,15 @@ try {
     if (-not $upgrade -and $edition -eq 'advanced' -and $advancedLeft -and $leftBy -ceq 'advanced') {
         $origin = 'first-advanced'
     }
-    Save-PendingInstall -From $origin -Running $watcherWasRunning -Version $installedVersion
+    # Remember a new database before setup creates it. A retry must distinguish it from kept settings.
+    $fresh = -not $upgrade -and (($pending -and $pending.Fresh) -or
+        -not (Test-Path -LiteralPath (Join-Path $OwnedHome 'config\state.sqlite')))
+    Save-PendingInstall -From $origin -Running $watcherWasRunning -Version $installedVersion -Fresh:$fresh
     # An uninstall that stopped half way is over: what is here is being installed again.
-    $null = Remove-OwnedItem (Join-Path $OwnedHome $RemovalNote)
+    $removing = Join-Path $OwnedHome $RemovalNote
+    if ((Test-Path -LiteralPath $removing) -and -not (Remove-OwnedItem $removing)) {
+        throw ('Setup did not complete. Nothing was removed; read the message above.' + ' ' + $removing)
+    }
 
     if ($upgrade) { Step 'Updating program files' } else { Step 'Installing program files' }
 
@@ -3264,7 +3271,7 @@ try {
     # journal still accounts for, which are either the tree just put back or the one an
     # interrupted run was replacing and could not.
     foreach ($stale in (Get-ChildItem -LiteralPath $OwnedHome -Directory -Filter '*.old-*' -ErrorAction SilentlyContinue)) {
-        if ($stale.Name -notmatch '^(app|runtime)\.old-[0-9]{14}(-new)?\z') { continue }
+        if ($stale.Name -notmatch '^(app|runtime)\.old-[0-9]{14}(-new|\.sweep)?\z') { continue }
         $canonical = Resolve-Canonical $stale.FullName
         if ($canonical -and ($claimedAside -contains $canonical)) {
             Step ('Keeping ' + $stale.Name + ' until this installation is complete')
@@ -3641,27 +3648,11 @@ try {
     # From here the new version's setup starts the watcher, and nothing else does.
     $script:WatcherStoppedForUpdate = $false
     $setupArgs = @('setup')
-    # An upgrade repairs an installation; it does not get to decide anything for its owner.
-    # Plain `setup` runs the engine's `enable` and registers the sign-in entry, so upgrading
-    # over an installation whose owner had paused recovery switched it back on, and put back
-    # a sign-in entry they had removed - silently, under the name of an update. `--keep-state`
-    # leaves the pause switch alone and only re-registers an autostart that is already ours,
-    # which still repairs a stale path after the runtime moves.
-    #
-    # Only on the upgrade branch. A first install has no decision to preserve, and has to end
-    # up enabled and registered or nothing is being watched.
+    # Upgrades preserve both switches. A reinstall keeps recovery consent from the database
+    # and may restore sign-in separately. Only a new database needs initial enablement.
     if ($upgrade) { $setupArgs += '--keep-state' }
-    # An edition change is the new edition's to act on, and only it knows what that means for it:
-    # entering the advanced edition starts every advanced feature off, whatever an earlier advanced
-    # installation left on. Setup carries the edition it replaced across to `install --edition-from`.
-    #
-    # A home with no program in it but advanced state in config\advanced is the other way in. An
-    # uninstall keeps config\ unless it purges, so the state of an advanced installation that was
-    # armed, moved to the standard edition and then uninstalled is still there, and nothing says
-    # which edition ran here last. The advanced archive installed over it enters from standard as
-    # far as setup is told, so every advanced feature starts off rather than coming back on.
-    # Unless the uninstall said it took the advanced edition away (config\edition-left.txt, v0.6.16): then this is the
-    # same edition coming back, and its choices stay as an update keeps them (K2, amended by the maintainer on 2026-10-18).
+    # Entering Advanced from Standard resets its choices. Kept config\advanced counts as
+    # Standard unless edition-left.txt or the pending record identifies a returning edition (K2).
     if ($editionChange) { $setupArgs += @('--edition-from', $previousEdition) }
     if ($fromPython -and $editionChange -and $edition -eq 'advanced') { $script:MigrationEditionFrom = $true }
     elseif (-not $upgrade -and $edition -eq 'advanced' -and $advancedLeft -and $leftBy -cne 'advanced') {
@@ -3739,10 +3730,14 @@ try {
         exit 1
     }
 
+    # After the change succeeded, never before: setup has finished, so the standard edition is what is installed.
+    $null = Remove-SavedAccounts -Asked ([bool]$DeleteSavedAccounts) -EditionChange $editionChange -Edition $edition
+
     # The new setup has run: the Python version this replaced goes now (PLAN 6.5).
     # Even if the health check never finishes, the choices now belong to the installed
     # edition. Replaying a first setup would enable recovery and register startup again.
-    Save-PendingInstall -Version (Get-AppVersion -Root $AppDir) -From $edition -Running $false
+    $needStart = -not $upgrade -or ($watcherWasRunning -and $watcherUnconfirmed)
+    Save-PendingInstall -Version (Get-AppVersion -Root $AppDir) -From $edition -Running $needStart
     if ($fromPython) { Complete-Migration -Moved $moved }
     Remove-LeftLauncher
     Remove-SignInLeft
@@ -3762,9 +3757,6 @@ try {
         if (Remove-OwnedItem $ChosenRuntimes) { Ok 'Removed the Pythons chosen in the advanced edition, which this version does not use' }
         else { Step 'A Python chosen in the advanced edition is still in use; it is removed by the next update or repair' }
     }
-
-    # After the change succeeded, never before: setup has finished, so the standard edition is what is installed.
-    $null = Remove-SavedAccounts -Asked ([bool]$DeleteSavedAccounts) -EditionChange $editionChange -Edition $edition
 
     Set-DesktopShortcut
 
@@ -3842,7 +3834,7 @@ try {
     Write-Host ''
     Write-Host 'To change anything: open Codex and ask "open auto resume settings",'
     Write-Host 'or use Start Menu > Codex Auto Resume.'
-    Complete-InstallRecord
+    if (-not ($needStart -and $watcherUnconfirmed)) { Complete-InstallRecord }
     exit 0
 } finally {
     # Every way out before the setup step - a put-back installation, a stop, an error - starts the stopped watcher again.

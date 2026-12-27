@@ -122,6 +122,20 @@ impl Opens {
     pub fn blocked(&self, book: &Book, d: &Data) -> bool {
         !self.0.is_empty() || book.opening(d)
     }
+    pub fn activate(
+        &mut self,
+        stance: Stance,
+        free: bool,
+        book: &Book,
+        d: &mut Data,
+        ms: u64,
+    ) -> bool {
+        // A queued question cannot open until the owner is restored.
+        if stance == Stance::Minimised && !self.0.is_empty() {
+            return true;
+        }
+        self.take(free, book, d, ms)
+    }
     pub fn take(&mut self, free: bool, book: &Book, d: &mut Data, ms: u64) -> bool {
         if !free || book.opening(d) {
             return false;
@@ -140,6 +154,29 @@ impl Opens {
         }
         true
     }
+}
+
+/// A prompt that cannot open while minimised needs no animation timer.
+pub(super) fn rest(
+    canvas: &RefCell<Canvas>,
+    pace: Pace,
+    deadline: Duration,
+    delays: [Option<Duration>; 5],
+) -> bool {
+    let wait = delays.into_iter().flatten().fold(deadline, Duration::min);
+    match pace {
+        Pace::Frame => {
+            let canvas = canvas.borrow();
+            let handles = canvas.ready().into_iter().collect::<Vec<_>>();
+            events::rest(Until::Frame(&handles));
+        }
+        Pace::Breath => events::rest(Until::Time(wait.min(car_ui::clock::BREATH))),
+        Pace::Still => {
+            events::rest(Until::Time(wait));
+            return false;
+        }
+    }
+    true
 }
 
 pub(super) fn presentation(behind: bool, maximized: bool, enabled: bool) -> Show {
@@ -476,4 +513,16 @@ mod tests {
         assert_eq!((at.w, at.h), (2400, 1260));
         assert_eq!(drawn_at(Dpi::new(144), 1.), Dpi::new(144));
     }
+}
+
+#[test]
+fn first_hour_open_restores_before_deferred_prompt() {
+    let mut opens = Opens::default();
+    opens.queue(peer::Request::read("history"));
+    let mut d = Data::new();
+    let b = Book::default();
+    assert!(opens.activate(Stance::Minimised, false, &b, &mut d, 0));
+    assert!(!opens.activate(Stance::Normal, false, &b, &mut d, 0));
+    assert!(opens.take(true, &b, &mut d, 0));
+    assert!(!opens.activate(Stance::Minimised, false, &b, &mut d, 0));
 }
