@@ -39,7 +39,7 @@ pub const ACTIONS: [Action; 12] = [
         shown,
         &["tip", "list", "menu", "hidden", "sized"],
     ),
-    ("looks", 3, looks, &["look", "another window"]),
+    ("looks", 12, looks, &["look", "another window"]),
     ("device", 3, device, &["device lost"]),
     (
         "mixed",

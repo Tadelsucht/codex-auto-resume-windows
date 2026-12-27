@@ -78,6 +78,12 @@ fn one(edition: &Edition, name: &str) -> i32 {
         let bytes = windows::NAMES.iter().position(|each| *each == "bytes");
         rooms[bytes.expect("a name")].floor += edition.last;
     }
+    if name == "looks" {
+        // Each look that finds no other window has started a program, for which Windows takes some 30 handles in all over
+        // the first 24 to 96 times, whichever is asked for, in steps of up to 14. One left behind each time is 24 here.
+        let handles = windows::NAMES.iter().position(|each| *each == "handles");
+        rooms[handles.expect("a name")].floor = 20;
+    }
     let found = windows::check(
         name,
         times,
