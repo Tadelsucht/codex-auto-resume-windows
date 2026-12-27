@@ -27,8 +27,10 @@ Remove-Item -LiteralPath $AppDir -Recurse
 [IO.File]::WriteAllText((Join-Path $OwnedHome 'config\state.sqlite'), 'partial')
 """ + h.Install.decision + r"""
 Write-Output ([IO.File]::ReadAllText($pendingPath))
+$again = Get-PendingInstall $OwnedHome
+Write-Output "$($again.Fresh) $($again.Keep)"
 """)
-        self.assertIn("first stopped-new on", got)
+        self.assertEqual(got.splitlines(), ["first stopped on ", "True False"])
 
     def test_saved_accounts_are_removed_before_the_change_is_retired(self):
         step = h.region(h.script, "        # A watcher stopped for this update", "    Set-DesktopShortcut\n")
