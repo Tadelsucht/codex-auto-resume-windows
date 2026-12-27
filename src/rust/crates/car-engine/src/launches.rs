@@ -56,54 +56,63 @@ impl<'a> SubmissionGuard<'a> {
     ) -> Self {
         Self { engine, key, check }
     }
+}
 
+impl Engine {
     // A9, A11, A18. The process and database reads can block. Do them after
     // transport preparation but outside the store lock that serializes consent.
-    fn current(&self, claim: &Map, app: &Value) -> bool {
+    pub(crate) fn launch_current(
+        &self,
+        claim: &Map,
+        app: &Value,
+        proof: &str,
+        valid: impl FnOnce(&Map) -> bool,
+    ) -> bool {
         use crate::py::{eq, get, s, truthy};
-        let engine = self.engine;
         let thread = s(claim, "thread_id");
-        if !engine.backend.app_identity().is_ok_and(|id| eq(&id, app))
-            || !engine
+        if !self.backend.app_identity().is_ok_and(|id| eq(&id, app))
+            || !self
                 .backend
                 .loaded(&thread, app)
                 .is_ok_and(|loaded| car_machine::pyval::is(&loaded, "loaded"))
         {
             return false;
         }
-        let Ok(Some(latest)) = engine.source.latest(&thread) else {
+        let Ok(Some(latest)) = self.source.latest(&thread) else {
             return false;
         };
-        if engine.valid_latest(claim, latest.clone()) != Ok(true) {
+        if !valid(&latest) {
             return false;
         }
-        let Ok(projection) = engine.source.projection(&thread) else {
+        let Ok(projection) = self.source.projection(&thread) else {
             return false;
         };
         let clear = |token: &str| {
-            engine
-                .source
+            self.source
                 .marker_presence(&thread, token)
                 .is_ok_and(|seen| !truthy(get(&seen, "history")) && !truthy(get(&seen, "queue")))
         };
-        let proof = engine.proof(claim);
         let marker = s(claim, "marker");
         !matches!(get(&projection, "table"), Value::Bool(false))
             && matches!(get(&projection, "fresh"), Value::Bool(true))
-            && clear(&proof)
+            && clear(proof)
             && (marker == proof || clear(&marker))
-            && engine.source.foreign_queued(&thread, &proof) == Ok(0)
+            && self.source.foreign_queued(&thread, proof) == Ok(0)
             // A queued message can become the latest turn while we inspect the queue.
-            && engine.source.latest(&thread) == Ok(Some(latest))
-            && engine.source.projection(&thread) == Ok(projection)
-            && (engine.home_lock)() == Ok(true)
+            && self.source.latest(&thread) == Ok(Some(latest))
+            && self.source.projection(&thread) == Ok(projection)
+            && (self.home_lock)() == Ok(true)
     }
 }
 
 impl LaunchGuard for SubmissionGuard<'_> {
     fn prepared(&self) -> bool {
-        self.check
-            .is_none_or(|(claim, app)| self.current(claim, app))
+        self.check.is_none_or(|(claim, app)| {
+            self.engine
+                .launch_current(claim, app, &self.engine.proof(claim), |latest| {
+                    self.engine.valid_latest(claim, latest.clone()) == Ok(true)
+                })
+        })
     }
 
     fn enter(&self, body: &mut dyn FnMut(bool) -> Value) -> Py<Value> {

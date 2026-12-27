@@ -89,6 +89,33 @@ fn removed_flags_in_prose_do_not_prove_the_queue_interface() {
     }
 }
 
+#[test]
+fn queue_declarations_allow_switches_and_lowercase_values() {
+    use car_codex::transport::offers;
+    assert!(offers("Options:\n  --remote   Use daemon", "--remote"));
+    assert!(offers("  --thread id", "--thread"));
+    assert!(offers("  -t, --thread=id  Thread id", "--thread"));
+    assert!(offers("  --message text\tMessage to send", "--message"));
+    assert!(offers("  --remote  ", "--remote"));
+    assert!(offers("  --remote [<addr>]  Endpoint", "--remote"));
+}
+
+#[test]
+fn queue_declarations_end_before_prose() {
+    use car_codex::transport::offers;
+    for line in [
+        "--thread=x was removed",
+        "--thread IS removed",
+        "--thread x--thread",
+        "--thread= was removed",
+        "--thread <id> was removed",
+        "--thread is obsolete",
+        "--thread-id id",
+    ] {
+        assert!(!offers(line, "--thread"), "{line}");
+    }
+}
+
 struct Stand {
     program_files: String,
     local: String,

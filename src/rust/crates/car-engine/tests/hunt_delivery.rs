@@ -4,6 +4,28 @@ use car_machine::json::Value;
 use r6_world::{NOW, World, record};
 
 #[test]
+fn a_busy_retry_lookup_defers_the_wake_decision() {
+    let w = World {
+        wake_test: true,
+        ..World::default()
+    };
+    let mut row = record();
+    row.insert("next_retry_at".into(), Value::Float(NOW - 1.0));
+    w.current.replace(Some(row));
+    let mut engine = w.engine();
+    engine
+        .policy_values
+        .insert("ask_after_sleep_minutes".into(), "m30".into());
+    let mut wake = || engine.after_sleep(NOW - 3605., 3600., NOW - 5.);
+    let first = wake();
+    assert!(called(&w, "retried_at"));
+    assert!(!called(&w, "hold_waiting"));
+    assert_eq!(first, Err("StoreError"));
+    assert_eq!(wake(), Ok(0));
+    assert!(!called(&w, "hold_waiting"));
+}
+
+#[test]
 fn retry_now_cannot_lift_a_reset_on_a_reading_from_before_the_failure() {
     for (age, reads) in [(20.0, 1), (5.0, 1), (4.5, 1), (4.0, 0), (2.0, 0)] {
         let w = World {

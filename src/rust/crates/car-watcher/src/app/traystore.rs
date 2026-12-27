@@ -91,7 +91,9 @@ impl App {
         }
         // With the icon off at startup, the host is listening but no surfaces exist yet.
         if self.events.hosted && !self.tray {
-            self.start_tray();
+            if self.events.tray_can_start() {
+                self.start_tray();
+            }
             if !self.tray {
                 return self.edition_surface(store);
             }

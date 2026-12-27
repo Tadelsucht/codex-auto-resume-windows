@@ -901,18 +901,10 @@ function Get-UpdateEventName {
 
 function Get-OwnedWatcherProcess {
     <#
-        Watcher candidates by installed image. The installed engine verifies a legacy
-        interpreter independently. Interpreters outside the installation are ignored.
-        From v0.6.27 also the Rust watcher's host, app\bin\CodexAutoResume.exe of *this*
-        installation, by its image's path (PLAN 6.2): an update from a Python version waits
-        for the Python one, an update of a Rust one for the host.
-
-        An upgrade has to know, because renaming the program directories under a running
-        watcher succeeds and leaves the old code executing from the renamed copy. v0.5.7
-        is a security fix; an upgrade that left the vulnerable watcher running until the
-        next sign-in would not have fixed anything yet.
+        A Python image is only a candidate. The installed engine confirms a running watcher.
+        HostOnly selects the Rust host for rollback and the uninstall exemption.
     #>
-    param([switch]$RequireAnswer)
+    param([switch]$RequireAnswer, [switch]$HostOnly, [switch]$Watching)
     $found = @()
     $onError = if ($RequireAnswer) { 'Stop' } else { 'SilentlyContinue' }
     $all = @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe' OR Name='CodexAutoResume.exe'" -Property Name,ProcessId,ExecutablePath -ErrorAction $onError)
@@ -924,15 +916,14 @@ function Get-OwnedWatcherProcess {
             if (Test-PathInside $exe (Join-Path $AppDir 'bin')) { $found += $process }
             continue
         }
+        if ($HostOnly) { continue }
         if (-not (Test-PathInside $exe $RunDir) -and -not (Test-PathInside $exe $ChosenRuntimes)) { continue }
         # The installed interpreter may be the watcher. Only the installed engine can confirm that.
         $found += $process
     }
-    # The leading comma keeps an empty or one-element result an array. Callers read
-    # (Get-OwnedWatcherProcess).Count; wrapping the call in @() instead would make a
-    # one-element array of the array, whose Count is always 1 - which is exactly how
-    # the first version of the upgrade handover waited sixty seconds for a watcher
-    # that had exited in under one.
+    if ($Watching -and $found.Count -and -not ($found | Where-Object { $_.Name -ieq 'CodexAutoResume.exe' }) -and
+        (Invoke-InstalledEngine @('watcher-running')) -ne 0) { return ,@() }
+    # Always return one array, including when empty.
     return ,$found
 }
 
@@ -1077,7 +1068,7 @@ function Get-InstallationHolder {
     while ($true) {
         $all = @(Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,ExecutablePath -ErrorAction SilentlyContinue)
         # Each list taken whole first: the two hand back one array (their leading comma).
-        $watchers = Get-OwnedWatcherProcess
+        $watchers = Get-OwnedWatcherProcess -HostOnly
         $launchers = Get-OwnedMcpProcess -Roots @($OwnedHome, $PluginCacheRoot)
         $spared = @($watchers | ForEach-Object { [int]$_.ProcessId }) + @($launchers | ForEach-Object { [int]$_.ProcessId })
         # And what each of those started, however deep.
@@ -1092,7 +1083,11 @@ function Get-InstallationHolder {
         $held = @()
         foreach ($process in $all) {
             $exe = [string]$process.ExecutablePath
-            if (-not $exe -or [int]$process.ProcessId -eq $PID -or $spared -contains [int]$process.ProcessId) { continue }
+            if ([int]$process.ProcessId -eq $PID -or $spared -contains [int]$process.ProcessId) { continue }
+            if ([string]::IsNullOrWhiteSpace($exe)) {
+                if ($process.Name -in 'python.exe','pythonw.exe','CodexAutoResume.exe') { $held += $process }
+                continue
+            }
             $near = $false
             foreach ($root in $roots) { if ($exe.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { $near = $true } }
             if ($near -and (Test-PathInside $exe $OwnedHome)) { $held += $process }
@@ -2324,7 +2319,7 @@ function Wait-WatcherEnded {
     #>
     $deadline = (Get-Date).AddSeconds(60)
     while ($true) {
-        if ((Get-OwnedWatcherProcess).Count -eq 0) {
+        if ((Get-OwnedWatcherProcess -HostOnly).Count -eq 0) {
             $free = $true
             if (Test-Path -LiteralPath $Core -PathType Leaf) {
                 $ErrorActionPreference = 'Continue'
@@ -3331,12 +3326,16 @@ try {
         # held, so the new one starts only once this one has let go.
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $null = Invoke-InstalledEngine @('stop')
-        while ($clock.ElapsedMilliseconds -lt 60000 -and (Get-OwnedWatcherProcess).Count -gt 0) {
+        while ($clock.ElapsedMilliseconds -lt 60000 -and ($remaining = Get-OwnedWatcherProcess -Watching).Count -gt 0) {
+            # Checking an interpreter starts a process. Space those checks out within the same minute.
+            $delay = if ($remaining | Where-Object Name -Match '^pythonw?\.exe$') { 5000L } else { 500L }
             $left = 60000 - $clock.ElapsedMilliseconds
-            if ($left -gt 0) { Start-Sleep -Milliseconds ([Math]::Min(500L, $left)) }
+            if ($left -gt 0) { Start-Sleep -Milliseconds ([Math]::Min($delay, $left)) }
         }
         if ((Get-OwnedWatcherProcess).Count -gt 0) {
-            $previousWatcherStillRunning = $true
+            $previousWatcherStillRunning = (Get-OwnedWatcherProcess -Watching).Count -gt 0
+        }
+        if ($previousWatcherStillRunning) {
             Warn 'The previous watcher is still finishing and was left running.'
         } else {
             Ok 'The previous watcher stopped'

@@ -601,6 +601,7 @@ impl Engine {
                     && self
                         .store
                         .retried_at(rec.key(), time_in(row, "next_retry_at"))
+                        .map_err(|error| error.class())?
             };
             if asleep {
                 due.push(s(row, "interruption_id"));
