@@ -93,6 +93,22 @@ fn a_request(name: &str) -> bool {
     named(name, "", "", hex) || name == "early" || named(name, "", ".tmp", counted)
 }
 
+/// The launcher and start-with-Codex write these beside the rotating logs.
+/// The caller checks each file again and takes the directory marker last.
+pub fn startup_logs(paths: &Paths) -> Vec<String> {
+    if !paths.owns(&paths.logs_dir) {
+        return Vec::new();
+    }
+    ["launcher.log", "codex-start.log", "unsupervised.txt"]
+        .map(|name| {
+            Path::new(&paths.logs_dir)
+                .join(name)
+                .to_string_lossy()
+                .into_owned()
+        })
+        .into()
+}
+
 /// The folders a purge lets go of once they are empty, before the state's own: the accounts' and the requests'.
 pub fn purged_dirs(paths: &Paths) -> Vec<String> {
     let mut found = paths.owned_account_dirs();
@@ -209,7 +225,7 @@ pub(crate) fn remove_startup(
     };
     if value
         .as_ref()
-        .is_some_and(|value| !car_platform::startup::belongs_to(value, &paths.home))
+        .is_some_and(|value| !car_platform::startup::run_belongs_to(value, &paths.home))
     {
         return Ok(value);
     }

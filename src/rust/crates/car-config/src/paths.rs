@@ -17,12 +17,9 @@ pub use which::Which;
 pub const ENV_HOME: &str = "CODEX_AUTO_RESUME_HOME";
 pub const ENV_CODEX_EXE: &str = "CODEX_AUTO_RESUME_CODEX_EXE";
 /// Provenance marker: uninstall deletes ONLY inside a directory this tool created.
-pub const OWNER_MARKER: &str = ".owned-by-codex-auto-resume";
+pub use car_machine::pyfile::{OWNER_MARKER, OWNER_TEXT_ON_DISK};
 pub const OWNER_TEXT: &str =
     "Created by codex-auto-resume. Deleting this file makes `uninstall` skip this directory.\n";
-/// What `write_text` puts on disk: the text with Windows' line end (text mode).
-pub const OWNER_TEXT_ON_DISK: &str =
-    "Created by codex-auto-resume. Deleting this file makes `uninstall` skip this directory.\r\n";
 const REPARSE_POINT: u32 = 0x400;
 
 /// Static reason only; never includes file contents.
@@ -92,11 +89,7 @@ pub struct Os {
     pub links: Arc<dyn Links>,
 }
 
-/// The one question the config asks of Windows about a path that it cannot ask by itself: whether the path is a
-/// symbolic link as Python's `Path.is_symlink()` says (cut C3, as car-store's `Links`). A junction is not one, so a
-/// junction inside the home passes `ensure()`, `claim_home()` and `owns_home()`, as in the reference; the reference's
-/// own `config.is_link` - any reparse point at all - is [`is_link`], which needs no tag. car-platform has the one
-/// probe (`car_platform::links::is_symlink`); the harness and the entry points wire it in.
+/// The platform distinguishes symbolic links and junctions for the resolved path walk.
 pub trait Links: Send + Sync + std::fmt::Debug {
     /// `Path(path).is_symlink()`.
     fn is_symlink(&self, path: &Path) -> bool;
@@ -418,37 +411,43 @@ impl Paths {
         }
     }
 
-    /// `ensure()`: the two owned directories and their markers. A `mkdir` that fails raises its OSError there and then
-    /// (`logs/` is not made after a `config` that could not be), as the reference's does.
+    /// Mark config before creating logs. A settings edit needs only the first step.
     pub fn ensure(&self) -> Result<(), EnsureError> {
-        for directory in [&self.state_dir, &self.logs_dir] {
-            let exists = Path::new(directory).exists();
-            // F1 (AUDIT-v0628): a junction is refused as a symbolic link is. v0.6.26 asked `is_symlink()` alone, so a
-            // junction at `config/` or `logs/` whose target is inside the home was made into and marked.
-            if self.is_name_surrogate(directory) || (exists && !self.confined(directory)) {
-                return Err(ConfigError(
-                    "Owned directory is a link/junction escaping the home; refusing".into(),
-                )
-                .into());
-            }
-            if let Err(error) = fs::create_dir_all(directory) {
-                return Err(EnsureError::Os {
-                    class: car_machine::pyfile::os_error_class(&error),
-                    message: error.to_string(),
-                });
-            }
-            if !self.confined(directory) {
-                return Err(ConfigError(
-                    "Owned directory escapes the configured home; refusing".into(),
-                )
-                .into());
-            }
-            let marker = child(directory, OWNER_MARKER);
-            if !Path::new(&marker).exists() {
-                // A missing marker only makes uninstall MORE conservative.
-                let _ = car_machine::pyfile::write_text(&marker, OWNER_TEXT);
-            }
+        self.ensure_state()?;
+        self.ensure_directory(&self.logs_dir)
+    }
+
+    pub fn ensure_state(&self) -> Result<(), EnsureError> {
+        self.ensure_directory(&self.state_dir)
+    }
+
+    fn ensure_directory(&self, directory: &str) -> Result<(), EnsureError> {
+        if self.is_name_surrogate(directory)
+            || is_link(directory)
+            || is_link(&self.home)
+            || !self.confined(directory)
+        {
+            return Err(ConfigError(
+                "Owned directory is a link/junction escaping the home; refusing".into(),
+            )
+            .into());
         }
+        if let Err(error) = fs::create_dir_all(directory) {
+            return Err(EnsureError::Os {
+                class: car_machine::pyfile::os_error_class(&error),
+                message: error.to_string(),
+            });
+        }
+        if !self.confined(directory) {
+            return Err(ConfigError(
+                "Owned directory escapes the configured home; refusing".into(),
+            )
+            .into());
+        }
+        car_machine::pyfile::mark(Path::new(directory)).map_err(|error| EnsureError::Os {
+            class: car_machine::pyfile::os_error_class(&error),
+            message: error.to_string(),
+        })?;
         Ok(())
     }
 
@@ -466,14 +465,13 @@ impl Paths {
 
     /// `claim_home()`: mark the installation root as ours. Called when the program files are put there.
     pub fn claim_home(&self) -> bool {
-        if self.is_symlink(&self.home) || !self.confined(&self.home) {
+        if is_link(&self.home) || !self.confined(&self.home) {
             return false;
         }
         if fs::create_dir_all(&self.home).is_err() {
             return false;
         }
-        let marker = child(&self.home, OWNER_MARKER);
-        Path::new(&marker).exists() || car_machine::pyfile::write_text(&marker, OWNER_TEXT).is_ok()
+        car_machine::pyfile::mark(Path::new(&self.home)).is_ok()
     }
 
     /// `owns_home()`: whether this installation root is one we created: its marker, `config/`'s marker, or a

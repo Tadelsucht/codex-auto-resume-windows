@@ -118,6 +118,7 @@ impl Store for Caught<dyn Store> {
 
     held_each! {
         fn session() -> Session;
+        fn queue_digest(id: &str, save: Option<&str>) -> Option<String>;
         fn usage_check_asked(interruption_id: &str, now: f64) -> Value;
         fn errand_guard(check: &mut dyn FnMut() -> Py<bool>, body: &mut dyn FnMut(bool) -> Value) -> Value;
         fn record_gates(interruption_id: &str, gates: &Vector, now: f64) -> ();

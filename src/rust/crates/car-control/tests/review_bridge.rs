@@ -380,6 +380,79 @@ fn a_record_gone_after_the_cancel_is_answered_as_no_such_interruption() {
     }
 }
 
+#[test]
+fn settings_on_an_unmarked_home_do_not_need_a_log_marker() {
+    let folder = scratch("settings").join("\u{d55c}\u{ae00}.\u{540d}");
+    let control = control(&folder, false);
+    let home = folder.join("home");
+    std::fs::create_dir_all(home.join("logs").join(car_config::paths::OWNER_MARKER)).unwrap();
+    let changes = car_machine::json::from_str(r#"{"notifications":true}"#).unwrap();
+    let saved = control.update_settings(&changes);
+    let marked = home
+        .join("config")
+        .join(car_config::paths::OWNER_MARKER)
+        .is_file();
+    std::fs::remove_dir_all(folder.parent().unwrap()).unwrap();
+    saved.unwrap();
+    assert!(marked);
+}
+
+#[test]
+fn ownership_is_checked_again_before_settings_edits() {
+    let folder = scratch("edit");
+    let control = control(&folder, false);
+    let config = folder.join("home/config");
+    let changes = car_machine::json::from_str(r#"{"notifications":true}"#).unwrap();
+    control.update_settings(&changes).unwrap();
+    std::fs::rename(&config, folder.join("saved")).unwrap();
+    std::fs::create_dir_all(config.join(car_config::paths::OWNER_MARKER)).unwrap();
+    let refused = control.update_settings(&changes).is_err() && control.restore_defaults().is_err();
+    let untouched = !config.join("settings.json").exists();
+    std::fs::remove_dir_all(folder).unwrap();
+    assert!(refused && untouched);
+}
+
+#[test]
+fn a_bridge_rechecks_a_junction_before_the_first_and_every_settings_save() {
+    #[derive(Debug)]
+    struct Redirected(Arc<AtomicBool>);
+    impl car_config::paths::Links for Redirected {
+        fn is_symlink(&self, _: &Path) -> bool {
+            false
+        }
+        fn is_name_surrogate(&self, path: &Path) -> bool {
+            path.ends_with("config") && self.0.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+    let folder = scratch("edit-junction");
+    let mut control = control(&folder, false);
+    let link = Arc::new(AtomicBool::new(true));
+    let os = car_config::Os::here(false, Arc::new(Redirected(link.clone())));
+    let home = folder.join("home");
+    control.paths = car_config::Paths::new(home.to_str(), "", &|_| None, os).unwrap();
+    let edit = |enabled| {
+        control.update_settings(
+            &car_machine::json::from_str(&format!(r#"{{"notifications":{enabled}}}"#)).unwrap(),
+        )
+    };
+    assert!(edit(false).is_err());
+    assert!(
+        std::fs::read_dir(home.join("config"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+    link.store(false, std::sync::atomic::Ordering::SeqCst);
+    edit(true).unwrap();
+    let path = control.settings_path();
+    let saved = std::fs::read(&path).unwrap();
+    link.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(edit(false).is_err());
+    assert!(control.restore_defaults().is_err());
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 fn junction(link: &Path, target: &Path) -> bool {
     use std::os::windows::process::CommandExt;
     std::process::Command::new("cmd")

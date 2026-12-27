@@ -13,6 +13,68 @@ use std::path::Path;
 #[cfg(windows)]
 use std::path::PathBuf;
 
+pub const OWNER_MARKER: &str = ".owned-by-codex-auto-resume";
+pub const OWNER_TEXT_ON_DISK: &str =
+    "Created by codex-auto-resume. Deleting this file makes `uninstall` skip this directory.\r\n";
+
+/// Refuse even a link to a sibling. Only absence is permission to create.
+pub fn ordinary(path: &Path, directory: bool) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => {
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if meta.file_attributes() & 0x400 != 0 {
+                    return false;
+                }
+            }
+            if directory {
+                meta.is_dir()
+            } else {
+                meta.is_file()
+            }
+        }
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+pub fn mark(directory: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    let marker = directory.join(OWNER_MARKER);
+    if !ordinary(&marker, false) {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    if marker.is_file() {
+        return Ok(());
+    }
+    match options().write(true).create_new(true).open(&marker) {
+        Ok(mut file) => file.write_all(OWNER_TEXT_ON_DISK.as_bytes()),
+        Err(error)
+            if error.kind() == std::io::ErrorKind::AlreadyExists
+                && ordinary(&marker, false)
+                && marker.is_file() =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// The host can need a log even before the core has loaded.
+pub fn log_path(home: &Path, name: &str) -> Option<std::path::PathBuf> {
+    let logs = home.join("logs");
+    if !ordinary(home, true) || !ordinary(&logs, true) {
+        return None;
+    }
+    std::fs::create_dir_all(&logs).ok()?;
+    let path = logs.join(name);
+    if !ordinary(&logs, true) || !ordinary(&path, false) {
+        return None;
+    }
+    mark(&logs).ok()?;
+    Some(path)
+}
+
 /// `FILE_SHARE_READ | FILE_SHARE_WRITE`: the C runtime's `_SH_DENYNO`, which every Python open uses.
 pub const PYTHON_SHARE: u32 = 0x1 | 0x2;
 

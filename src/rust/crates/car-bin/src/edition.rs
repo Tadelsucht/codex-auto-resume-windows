@@ -126,6 +126,12 @@ pub(crate) fn downgrade(app: &crate::cli::App, target: i64) -> car_store::Result
         target,
         car_store::session::wall_clock(),
         &car_control::host::Probe,
+        // Opening the CLI already marked config and logs. Only the installer
+        // claims the root or puts a program manifest in it.
+        app.paths.owns(&app.paths.home)
+            || std::path::Path::new(&app.paths.home)
+                .join("app/.codex-plugin/plugin.json")
+                .is_file(),
         || {
             ready(
                 &app.machine,

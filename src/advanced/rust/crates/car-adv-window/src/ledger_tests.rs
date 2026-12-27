@@ -3,7 +3,7 @@
 mod accounts;
 mod cards;
 mod fleet;
-mod window;
+pub(crate) mod window;
 
 use crate::{
     Advanced,

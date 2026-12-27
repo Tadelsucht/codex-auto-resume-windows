@@ -237,11 +237,12 @@ impl App {
     /// the watcher's log is mirrored on this process's stderr (`setup_logging(console=True)`, seat coreport2).
     pub fn for_command_line(start: Start, codex_exe: Option<String>, console: bool) -> App {
         let codex_exe_arg = codex_exe.filter(|named| !named.is_empty());
-        let _ = start.paths.ensure();
+        let paths = &start.paths;
+        let log_file = paths.ensure().ok().map(|()| paths.log_file.as_str());
         // The engine's transitions are said by their state (logbook.STATE_CODES), in the one log of the watcher.
         let log = crate::join::SharedLog::new(
-            car_config::logbook::Logbook::open(
-                &start.paths.log_file,
+            car_config::logbook::Logbook::checked(
+                log_file,
                 "",
                 car_machine::vocab_gen::domain_states::STATES,
             )
@@ -253,11 +254,6 @@ impl App {
         crate::api::set_log(Arc::new(move |line: &str| sink.info(line)));
         let os: Arc<dyn Os + Send + Sync> = Arc::new(car_control::host::PlatformOs);
         let managed = start.host.managed();
-        let lock_dir = std::env::var("LOCALAPPDATA")
-            .ok()
-            .filter(|found| !found.is_empty())
-            // `Path(os.environ.get("LOCALAPPDATA") or Path.home())`: raises RuntimeError where no home can be told.
-            .unwrap_or_else(car_platform::paths::path_home);
         let acted = crate::surface::held(&start.popup).acted.clone();
         let mut app = App {
             tray_control: car_control::Control::new(
@@ -286,11 +282,7 @@ impl App {
             stop: None,
             wake: None,
             home_lock: Rc::new(RefCell::new(None)),
-            lock_dir: Path::new(&lock_dir)
-                .join("codex-auto-resume")
-                .join("homes")
-                .to_string_lossy()
-                .into_owned(),
+            lock_dir: car_platform::names::lock_root(None).unwrap_or_default(),
             tray: false,
             baseline: None,
             pending_words: None,
@@ -489,6 +481,9 @@ fn adapter(error: car_machine::domain::errors::AdapterError) -> Adapter {
 
 impl World for App {
     fn enter_mutex(&mut self) -> Result<bool, Adapter> {
+        self.paths
+            .ensure()
+            .map_err(|error| Adapter(error.message()))?;
         let mut mutex =
             car_platform::sync::Mutex::new(&self.paths.state_dir, 0.0).map_err(adapter)?;
         mutex.enter().map_err(adapter)?;

@@ -122,7 +122,7 @@ impl Engine {
             let id = text_field(&record, "record_id")?.to_owned();
             self.flying()
                 .insert(Str::from(id.as_str()), Value::Object(record.clone()));
-            self.watch_record(&record)
+            self.watch_record(&record, false)
         } else if Engine::worded(&record) {
             self.try_record(record)
         } else {
@@ -269,7 +269,7 @@ impl Engine {
                 _ => None,
             };
             let watched = match &record {
-                Value::Object(record) => self.watch_record(record),
+                Value::Object(record) => self.watch_record(record, false),
                 _ => Err("TypeError"),
             };
             if watched.is_err() {
@@ -604,7 +604,7 @@ impl Engine {
 
     /// `_watch_record(record)`: a record of the plug's in flight - delivered, handed over, taken back, kept while Codex
     /// holds it, or unproven a day after it was sent or last seen in Codex's queue.
-    pub(crate) fn watch_record(&mut self, record: &Map) -> Py<()> {
+    pub(crate) fn watch_record(&mut self, record: &Map, replacing: bool) -> Py<()> {
         let thread = text_field(record, "thread_id")?.to_owned();
         let proof = Engine::record_proof(record)?;
         let queue_id = field(record, "queue_id")?.clone();
@@ -628,7 +628,7 @@ impl Engine {
             .then(|| self.source.queued_rows(&thread, &proof))
             .transpose()?;
         let held = exists || unreceipted.as_ref().is_some_and(|items| !items.is_empty());
-        if held && self.take_back(record, unreceipted.as_deref())? {
+        if held && self.take_back(record, replacing, unreceipted.as_deref())? {
             return Ok(());
         }
         // Neither a matching turn nor a history outage can veto the stop above.

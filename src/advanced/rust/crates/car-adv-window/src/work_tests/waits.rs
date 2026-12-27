@@ -73,19 +73,9 @@ fn round() {
 
 #[test]
 fn five_waits_finish_without_retaining_a_round() {
-    use std::os::windows::process::CommandExt;
-    const CHILD: &str = "CAR_TEST_WAIT_HEAP";
-    if std::env::var_os(CHILD).is_none() {
-        let ran = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                std::thread::current().name().unwrap(),
-                "--nocapture",
-            ])
-            .env(CHILD, "1")
-            .creation_flags(0x0800_0000)
-            .output()
-            .unwrap();
+    use crate::ledger_tests::window::{ALONE, alone};
+    if std::env::var_os(ALONE).is_none() {
+        let ran = alone(std::thread::current().name().unwrap(), &[]);
         assert!(
             ran.status.success(),
             "{}",

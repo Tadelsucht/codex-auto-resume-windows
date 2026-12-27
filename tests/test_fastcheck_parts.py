@@ -166,7 +166,7 @@ sys.exit((1 if "WRONG" in sys.argv[2] else 0) if again else int(sys.argv[3]))
 """, first, second, code], keep, {"CAR_REPEAT_SEED": "7", **(told or {})})
             fastcheck.run(step, keep)
             self.assertIn(first, next(keep.glob("*.log")).read_text(encoding="utf-8"))
-            return step, (keep / "calls").read_text().splitlines()
+            return step, (keep / "calls").read_text(encoding="utf-8").splitlines()
 
     def test_only_the_named_actions_are_measured_twice_and_both_are_reported(self):
         first = ('    WRONG look: bytes grew by 16416 over 12 repetitions and then by 38584 and 7 (room 2048)\n'

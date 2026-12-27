@@ -197,5 +197,7 @@ fn archive(host: &Arc<Knobs>, home: &Path) -> Machine {
     )
 }
 
+#[path = "choices.rs"]
+mod choices;
 #[path = "first.rs"]
 mod first;

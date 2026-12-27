@@ -85,6 +85,10 @@ pub struct Session {
 
 /// The engine's store: the reference's `Store` methods the engine calls, beyond the watch's.
 pub trait Store: car_scheduler::Store {
+    fn queue_digest(&self, _id: &str, _save: Option<&str>) -> Py<Option<String>> {
+        Ok(None)
+    }
+
     /// A transient store has no prior session. A persisted journal can recognize repeat results.
     fn entered_before(&self, _id: &str, _state: &str) -> Py<bool> {
         Ok(false)
