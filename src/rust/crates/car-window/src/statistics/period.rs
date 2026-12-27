@@ -169,7 +169,7 @@ impl Period {
             v.tree.pixels(id),
             v.room.flow,
             3,
-            8,
+            10,
             line,
             widest,
         ) {

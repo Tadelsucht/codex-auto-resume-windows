@@ -386,6 +386,26 @@ impl Drop for Tray {
 mod tests {
     use super::*;
     #[test]
+    fn only_the_instrumented_host_hides_the_icon_on_add_modify_and_frame() {
+        for system in [true, false] {
+            for (change, changes_icon) in [
+                (Change::Add, true),
+                (Change::Version, false),
+                (Change::Frame, true),
+                (Change::Modify, true),
+                (Change::Delete, false),
+                (Change::Add, true),
+            ] {
+                let d = data(HWND::default(), HICON::default(), change, "Working", system);
+                let hidden = cfg!(feature = "soak-tray") && changes_icon;
+                assert_eq!(d.uFlags.0 & 8 != 0, hidden, "{change:?}");
+                assert_eq!(d.dwState.0, u32::from(hidden), "{change:?}");
+                assert_eq!(d.dwStateMask.0, u32::from(hidden), "{change:?}");
+            }
+        }
+    }
+
+    #[test]
     fn identity_flags_and_message_coordinates_are_the_shells() {
         for change in [
             Change::Add,
@@ -402,12 +422,24 @@ mod tests {
                 true,
             );
             assert_eq!(d.uID, 1);
-            if matches!(change, Change::Add | Change::Modify) {
-                assert_eq!(d.uFlags, NIF_MESSAGE | NIF_TIP | NIF_ICON | NIF_SHOWTIP);
-                assert_eq!(d.szTip[127], 0);
-                assert_eq!(d.uCallbackMessage, 0x8001);
-            } else if change == Change::Frame {
-                assert_eq!(d.uFlags, NIF_ICON)
+            // Match the actual shell request in both builds. A status update
+            // and an animation frame must never undo the probe's hidden state.
+            let state = if cfg!(feature = "soak-tray") {
+                NIF_STATE.0
+            } else {
+                0
+            };
+            match change {
+                Change::Add | Change::Modify => {
+                    assert_eq!(
+                        d.uFlags.0,
+                        (NIF_MESSAGE | NIF_TIP | NIF_ICON | NIF_SHOWTIP).0 | state
+                    );
+                    assert_eq!(d.szTip[127], 0);
+                    assert_eq!(d.uCallbackMessage, 0x8001);
+                }
+                Change::Frame => assert_eq!(d.uFlags.0, NIF_ICON.0 | state),
+                Change::Delete | Change::Version => assert_eq!(d.uFlags.0, 0),
             }
         }
         assert_eq!(

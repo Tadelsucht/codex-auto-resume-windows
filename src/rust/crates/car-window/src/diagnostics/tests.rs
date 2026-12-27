@@ -393,3 +393,32 @@ fn the_watcher_button_offers_the_other_state_and_waits_while_something_is_in_fli
         }
     })
 }
+
+#[test]
+fn current_memory_disappears_and_never_exceeds_the_displayed_peak() {
+    let mut d = start();
+    let mut h = Health::default();
+    for (reply, expected) in [
+        (None, ["-", ""]),
+        (Some(CHANGED.to_owned()), ["2 MB", "2 MB"]),
+        (Some(CHANGED.replace("1048577", "0")), ["1 MB", ""]),
+        (
+            Some(CHANGED.replace("1048577", "1048576")),
+            ["1 MB", "1 MB"],
+        ),
+        (
+            Some(CHANGED.replace(r#","memory_now":1048577"#, "")),
+            ["1 MB", ""],
+        ),
+    ] {
+        if let Some(body) = reply {
+            deliver(&mut d, Read::Dashboard, &body);
+        }
+        let w = Words {
+            locale: "en",
+            data: &d,
+        };
+        h.read(&w, None, &Default::default());
+        assert_eq!(&h.values[7..=8], expected);
+    }
+}

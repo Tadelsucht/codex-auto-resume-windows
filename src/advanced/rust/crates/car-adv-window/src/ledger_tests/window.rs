@@ -104,11 +104,33 @@ fn mounted(
     (shell, lines)
 }
 
+#[test]
+fn the_narrow_screen_audit_detects_clipped_tabs() {
+    let plug = edition("en", Some(true));
+    let (_, small) = mounted("en", 1., 320., "overview", &plug);
+    assert!(
+        small.iter().any(|line| line.contains("needs ")),
+        "{small:?}"
+    );
+    let mut words = crate::held_tests::words("en");
+    let long = "W".repeat(200);
+    words.insert("page.nav".into(), long.clone().into());
+    plug.adopt_catalog("en", &words);
+    let (shell, lines) = mounted("en", 1., 816., "overview", &plug);
+    assert_eq!(shell.tabs.len(), 8);
+    assert!(
+        lines.iter().any(|line| line.contains("window/tab")
+            && line.contains(&long)
+            && line.contains("is cut off")),
+        "{lines:?}"
+    );
+}
+
 /// Until the list says whether chat is on its tab has its room; once it is off the others only spread into it.
 #[test]
 fn the_tabs_take_back_chats_room_when_it_is_off() {
-    for locale in ["en", "ko", "de", "ar", "ru"] {
-        for scale in [1f32, 1.5, 2.] {
+    for &locale in car_words::l10n::LOCALES {
+        for scale in [1f32, 1.25, 1.5, 1.75, 2.] {
             // As narrow as the window may be: with the version beside them the tabs stand closer.
             let setter = setter(&Drawing::new().unwrap(), locale);
             let room = Room {

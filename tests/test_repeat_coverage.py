@@ -78,12 +78,39 @@ class Items:
 
 def menu(items: Items) -> None:
     tray = ROOT / "src/rust/crates/car-tray/src"
-    code = bare((tray / "menu.rs").read_text(encoding="utf-8"), rust=True)
+    source = (tray / "menu.rs").read_text(encoding="utf-8")
+    surface = (tray / "surfaces.rs").read_text(encoding="utf-8")
+    check_menu(source, surface, items)
+
+
+def check_menu(source: str, surface: str, items: Items) -> None:
+    code = bare(source, rust=True)
     start = code.index("pub fn items(")
-    offered = re.findall(r"\bitem\(\s*(\d+),", code[start:block_end(code, start)])
+    end = block_end(code, start)
+    offered = re.findall(r"\bitem\(\s*(\d+),", code[start:end])
     commands = ("Status", "Open", "Toggle", "Stop", "Pending", "PowerOff", "Popup")
     if sorted(map(int, offered)) != list(range(len(commands))):
         raise ScanError("unexpected tray menu ids %s" % offered)
+    # A command counts only if both its displayed item and its dispatch agree.
+    labels = ("status.into()", "menu.open", "menu.resume", "menu.stop", "menu.pending",
+              "menu.power_off.", "menu.open_popup")
+    positions = list(re.finditer(r"\bitem\(\s*(\d+),", code[start:end]))
+    for index, match in enumerate(positions):
+        stop = positions[index + 1].start() if index + 1 < len(positions) else end - start
+        body = source[start + match.end():start + stop]
+        label = labels[int(match[1])]
+        if label not in body or (match[1] == "2" and "menu.pause" not in body):
+            raise ScanError("wrong label for menu id " + match[1])
+    start = code.index("pub fn action(")
+    dispatch = code[start:block_end(code, start)]
+    actual = re.findall(r"([0-9 |]+)\s*=>\s*Action::(\w+)", dispatch)
+    if {int(i): name for ids, name in actual for i in ids.split("|")} != {
+            1: "Dashboard", 4: "Dashboard", 2: "Toggle", 3: "Stop", 5: "DisarmPower"}:
+        raise ScanError("wrong menu dispatch")
+    if not re.search(r'if id == 4\s*\{\s*"pending"', source[start:block_end(code, start)]):
+        raise ScanError("missing pending destination")
+    if not re.search(r"if id == 6\s*\{\s*self.open\(Open::Show\)", bare(surface, rust=True)):
+        raise ScanError("missing local popup")
     for name in commands:
         items.add("menu", "Menu" + name)
 
@@ -149,7 +176,7 @@ def without_tests(code: str) -> str:
     """Rust code with every `#[cfg(test)]` item made blank (a `mod x;` is its file's: see test_files)."""
     at = 0
     while True:
-        found = re.compile(r"#\[cfg\((?:test|all\(test[^\]]*)\)\]").search(code, at)
+        found = re.compile(r"#\[(?:test|cfg\((?:test|all\(test[^\]]*)\))\]").search(code, at)
         if found is None:
             return code
         semicolon, brace = code.find(";", found.end()), code.find("{", found.end())
@@ -209,6 +236,13 @@ def listed() -> dict:
     return json.loads(LIST.read_text(encoding="utf-8"))["items"]
 
 
+# The checks of the windows in Rust: what their actions are called here, how many each has at least, and where they are declared.
+SURFACES = (("tray-", 10, "src/rust/crates/car-tray/tests/repeat/actions.rs"),
+            ("dash-", 12, "src/rust/crates/car-window/tests/repeat/actions.rs"),
+            ("adv-", 10, "src/advanced/rust/crates/car-adv-window/tests/repeat_advanced.rs"),
+            ("setup-", 5, "src/rust/crates/car-installer/tests/repeat_setup.rs"))
+
+
 def rust_actions() -> set:
     """The Rust side's actions, read where each is declared: the engine's events, the watcher's posts and bridge commands."""
     shared = ROOT / "src" / "rust" / "crates" / "car-harness" / "tests" / "repeat"
@@ -224,16 +258,20 @@ def rust_actions() -> set:
     days = {"days"} if "toasts.call(" in (shared / "days.rs").read_text(encoding="utf-8") else set()
     # The advanced edition's own threads, each started and ended (advanced/.../tests/repeat_threads.rs).
     threads = set(re.findall(r'"(thread-[a-z-]+)"', (ROOT / "src/advanced/rust/crates/car-adv/tests/repeat_threads.rs").read_text(encoding="utf-8")))
-    # The host's surfaces in Rust, on a desktop of their own (car-tray's tests/repeat_tray.rs).
-    listed = (ROOT / "src/rust/crates/car-tray/tests/repeat/actions.rs").read_text(encoding="utf-8")
-    listed = re.search(r"(?s)pub const ACTIONS: .*?^\];", listed, re.M).group()
-    tray = {"tray-" + name for name in re.findall(r'\(\s*"([a-z]+)",\s*\d+,\s*\w+,', listed)}
-    if len(tray) < 10:
-        raise ScanError("only %d actions of the tray read" % len(tray))
+    # The surfaces in Rust, each on a desktop of its own (repeat_tray.rs, repeat_dashboard.rs, repeat_advanced.rs, repeat_setup.rs).
+    # The offscreen page walk and the private desktop actions are separate checks.
     window = (ROOT / "src/rust/crates/car-window/tests/repeat_window.rs").read_text(encoding="utf-8")
-    pages = {"window-pages"} if re.search(r"= PAGES\s*\.iter\(\)", window) else set()
-    return pages | set(events) | {"bridge-" + name for name in commands} | (set(watcher) - set(commands)) | days | threads | tray
-
+    if not re.search(r"= PAGES\s*\.iter\(\)", window):
+        raise ScanError("the offscreen Dashboard no longer walks its pages")
+    surfaces = {"window-pages"}
+    for prefix, fewest, where in SURFACES:
+        text = (ROOT / where).read_text(encoding="utf-8")
+        text = re.search(r"(?sm)^(?:pub )?const ACTIONS: .*?^\];", text).group()
+        found = {prefix + name for name in re.findall(r'\(\s*"([a-z]+)",\s*\d+,\s*(?:\w+::)?\w+,', text)}
+        if len(found) < fewest:
+            raise ScanError("only %d actions of %s read" % (len(found), where))
+        surfaces |= found
+    return set(events) | {"bridge-" + name for name in commands} | (set(watcher) - set(commands)) | days | threads | surfaces
 
 
 def actions() -> set:
@@ -291,9 +329,21 @@ class CoverageTests(unittest.TestCase):
         # A mixture is the others again, in another order, and these events end in no record: they cover nothing the list has.
         spare = {"mixed", "host-mixed", "event-tick", "event-watch", "event-new-conversation", "event-history-unreadable",
                  "event-turned-off-and-on"}
-        # The tray mixture and tooltip have no timer or worker of their own.
-        spare |= {"tray-mixed", "tray-tip"}
+        # Mixed runs, visual variations and the tooltip have no dedicated timer or worker.
+        spare |= {"tray-mixed", "tray-tip", "dash-mixed", "adv-mixed", "adv-days", "setup-looks"}
         self.assertEqual(sorted(actions() - named - spare), [], "an action that covers nothing the code has")
+
+
+class DispatchTests(unittest.TestCase):
+    def test_a_correct_id_with_the_wrong_action_is_not_coverage(self):
+        tray = ROOT / "src/rust/crates/car-tray/src"
+        source = (tray / "menu.rs").read_text(encoding="utf-8")
+        surface = (tray / "surfaces.rs").read_text(encoding="utf-8")
+        check_menu(source, surface, Items())
+        for before, after in [("3 => Action::Stop", "3 => Action::Toggle(false)"),
+                              ('"menu.pending"', '"menu.stop"'), ('"pending".into()', '"history".into()')]:
+            with self.subTest(before=before), self.assertRaises(ScanError):
+                check_menu(source.replace(before, after), surface, Items())
 
 
 class RuleTests(unittest.TestCase):
@@ -316,7 +366,7 @@ class RuleTests(unittest.TestCase):
                     'self.tray.timer(D, None);', rust=True)
         self.assertEqual(TIMER.findall(code), [("C", ""), ("", "D")])
         rust_code = ('fn a<\'a>(x: &\'a str) { std::thread::spawn(|| {}); }\n// thread::spawn(\nconst T: &str = r#"thread::spawn("#;\n'
-                     '#[cfg(test)]\nmod tests { fn b() { std::thread::spawn(|| { }); } }\nfn c() { try_spawn_deep("x", f); }\n')
+                     '#[cfg(test)]\nmod tests { fn b() { std::thread::spawn(|| { }); } }\n#[test] fn hidden() { thread::spawn(|| {}); } fn c() { try_spawn_deep("x", f); }\n')
         found = [one.group() for one in RUST.finditer(without_tests(bare(rust_code, rust=True)))]
         self.assertEqual(found, ["thread::spawn(", "try_spawn_deep("])
 

@@ -4,7 +4,7 @@
 use car_machine::json::Value;
 use car_platform::ui::core_dll::Core;
 use car_tray::{
-    log::{self, Log},
+    log,
     wire::{decode, encode, get, object, text},
 };
 use std::{
@@ -69,12 +69,7 @@ fn logs(home: &Path, task: &Value) {
     let image = env::current_exe().unwrap();
     assert_eq!(image.ancestors().nth(3), Some(home));
     let core = Arc::new(Core::load().unwrap());
-    let surface = || {
-        let path = home.to_owned();
-        Log::start(core.clone(), move |line| {
-            log::note(&path, &format!("watcher host: {line}"))
-        })
-    };
+    let surface = || car_tray::pump::host_log(core.clone(), home);
     let before = surface();
     for message in array(get(task, "before")).iter().filter_map(line) {
         before.write(message);
@@ -100,7 +95,15 @@ fn logs(home: &Path, task: &Value) {
         writer.flush(Duration::from_secs(5));
         appeared(home, sentinel, 60)
     };
-    core.stop();
+    assert!(
+        stop_and_wait(
+            || {
+                core.stop();
+            },
+            |ms| core.next(ms)
+        ),
+        "the core never said ended"
+    );
     assert!(
         started && arrived,
         "the watcher did not log the expected lines"
@@ -114,4 +117,46 @@ fn main() {
         [op, home, path] if op == "log" => logs(Path::new(home), &job(Path::new(path))),
         _ => std::process::exit(2),
     }
+}
+
+fn stop_and_wait(stop: impl FnOnce(), mut next: impl FnMut(u32) -> Option<String>) -> bool {
+    stop();
+    for _ in 0..120 {
+        if let Some(reply) = next(500)
+            && text(&decode(&reply), "kind") == "ended"
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[test]
+fn a_stop_request_is_not_an_end_acknowledgement() {
+    let stopped = std::cell::Cell::new(false);
+    let mut events = [
+        None,
+        Some("bad".into()),
+        Some(r#"{"kind":"snapshot"}"#.into()),
+        Some(r#"{"kind":"ended","exit_code":0}"#.into()),
+    ]
+    .into_iter();
+    assert!(stop_and_wait(
+        || stopped.set(true),
+        |ms| {
+            assert!(stopped.get());
+            assert_eq!(ms, 500);
+            events.next().expect("read past ended")
+        }
+    ));
+    assert_eq!(events.len(), 0);
+    let mut pulls = 0;
+    assert!(!stop_and_wait(
+        || {},
+        |_| {
+            pulls += 1;
+            Some(r#"{"kind":"snapshot","message":"ended"}"#.into())
+        }
+    ));
+    assert_eq!(pulls, 120);
 }

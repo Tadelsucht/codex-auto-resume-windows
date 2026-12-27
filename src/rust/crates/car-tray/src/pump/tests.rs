@@ -348,3 +348,27 @@ fn sign_out_gives_an_outstanding_cancel_time_to_finish() {
     done.recv_timeout(Duration::from_secs(1)).unwrap();
     worker.join().unwrap();
 }
+
+#[test]
+fn refused_host_lines_reach_the_launcher_once_in_order() {
+    let home = std::env::temp_dir().join(format!(
+        "car-log-{}",
+        car_platform::random::token_hex(8).unwrap()
+    ));
+    std::fs::create_dir(&home).unwrap();
+    let core = Arc::new(Fake::default());
+    let logger = host_log(core.clone(), &home);
+    logger.write("first");
+    logger.write("두 번째");
+    logger.flush(Duration::from_secs(5));
+    let lines = std::fs::read_to_string(home.join("logs/launcher.log"));
+    std::fs::remove_dir_all(&home).unwrap();
+    let lines = lines.unwrap();
+    assert!(lines.ends_with("\r\n"));
+    let messages: Vec<_> = lines.split_terminator("\r\n").map(|s| &s[22..]).collect();
+    assert_eq!(messages, ["watcher host: first", "watcher host: 두 번째"]);
+    assert_eq!(
+        *core.actions.lock().unwrap(),
+        [Action::Log("first".into()), Action::Log("두 번째".into())]
+    );
+}

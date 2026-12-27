@@ -263,10 +263,7 @@ pub fn run(
     home: &Path,
     make: impl FnOnce(Actions) -> Box<dyn Surfaces>,
 ) -> i32 {
-    let path = home.to_owned();
-    let log = Log::start(core.clone(), move |line| {
-        log::note(&path, &format!("watcher host: {line}"))
-    });
+    let log = host_log(core.clone(), home);
     let code = catch(|| drive(core.clone(), image, home, &log, make))
         .ok()
         .flatten();
@@ -275,6 +272,14 @@ pub fn run(
     }
     log.flush(Duration::from_secs(5));
     code.unwrap_or(1)
+}
+
+/// The host and its console probe use exactly the same fallback writer.
+pub fn host_log(core: Arc<dyn Core>, home: &Path) -> Log {
+    let path = home.to_owned();
+    Log::start(core, move |line| {
+        log::note(&path, &format!("watcher host: {line}"))
+    })
 }
 
 #[cfg(test)]
