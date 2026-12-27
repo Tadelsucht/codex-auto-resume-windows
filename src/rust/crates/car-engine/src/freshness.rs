@@ -89,9 +89,14 @@ impl Engine {
 
     /// `usage()`: the backend's usage reading, reused for 30 seconds (C9). v0.6.18: a clock set back ends a reading.
     pub fn usage(&mut self) -> Py<Value> {
+        self.usage_releasing(|| {})
+    }
+
+    pub(crate) fn usage_releasing(&mut self, unlock: impl FnOnce()) -> Py<Value> {
         let now = self.now();
         let elapsed = (self.monotonic)();
         if !self.usage_fresh(now, elapsed) {
+            unlock();
             let read = self.backend.usage()?;
             self.usage_since = elapsed;
             self.usage_cache = Some((now, read));

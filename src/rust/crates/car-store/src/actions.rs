@@ -135,6 +135,7 @@ impl Store {
                     effects.insert(name, string(effect));
                 }
             }
+            self.carry_stops(connection, now)?;
             let mut answer = Row::new();
             answer.insert(Str::lit("changed"), Value::Bool(changed));
             answer.insert(Str::lit("effects"), Value::Object(effects));

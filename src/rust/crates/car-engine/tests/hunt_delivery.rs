@@ -70,6 +70,29 @@ fn corroboration_requires_a_post_failure_reading() {
 }
 
 #[test]
+fn an_unavailable_reading_does_not_rule_out_the_next_one() {
+    let w = World {
+        unknown_age: Some(5.),
+        ..World::default()
+    };
+    let mut engine = w.engine();
+    let reading = |fields| Some((NOW, Value::Object(car_engine::py::row(fields))));
+    engine.set_usage_cache(reading(vec![("available", Value::Null)]));
+    engine.collect().unwrap();
+    assert!(!called(&w, "register"));
+    let spent = car_engine::py::row(vec![
+        ("bucket", "codex".into()),
+        ("used_percent", 100.into()),
+    ]);
+    engine.set_usage_cache(reading(vec![
+        ("available", false.into()),
+        ("windows", Value::Array(vec![Value::Object(spent)])),
+    ]));
+    engine.collect().unwrap();
+    assert!(called(&w, "register"));
+}
+
+#[test]
 fn only_a_recent_failure_can_ask_for_usage_to_confirm_a_high_snapshot() {
     for (age, expected) in [(900.0, true), (901.0, false), (0.0, true), (-1.0, false)] {
         let w = World {

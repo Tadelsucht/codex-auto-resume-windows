@@ -211,7 +211,13 @@ impl Engine {
     /// survive a person's edit (A17). Known only against the digest kept from the send, in this process's memory. A
     /// record with none - seen first after a restart - and an item that cannot be compared are ours by their marker or
     /// client id and their queue id, as v0.6.28 has it: a person's stop is never left undone for a doubt.
-    fn edited_in_queue(&self, record: &Map, thread: &str, queue_id: &str) -> bool {
+    fn edited_in_queue(
+        &self,
+        record: &Map,
+        thread: &str,
+        queue_id: &str,
+        unreceipted: Option<&[Map]>,
+    ) -> bool {
         let (Ok(id), Ok(proof)) = (
             text_field(record, "record_id"),
             Engine::record_proof(record),
@@ -221,18 +227,26 @@ impl Engine {
         let Some(sent) = self.words_sent.get(id) else {
             return false;
         };
-        self.source.queued_rows(thread, &proof).is_ok_and(|items| {
+        let edited = |items: &[Map]| {
             items.iter().any(|item| {
                 crate::py::text_of(item, "id") == Some(queue_id)
                     && crate::py::text_of(item, "words_hash").is_some_and(|now| now != sent)
             })
-        })
+        };
+        unreceipted.map_or_else(
+            || {
+                self.source
+                    .queued_rows(thread, &proof)
+                    .is_ok_and(|items| edited(&items))
+            },
+            edited,
+        )
     }
 
     /// `_take_back(record)`: a record still in Codex's queue a person cancelled - or any while recovery is paused (but
     /// one marked `pause_keeps`) or its conversation off - taken back out of the queue: WITHDRAWN once Codex deleted
     /// it and its marker is nowhere in the history, WITHDRAW_REFUSED where Codex would not. True where asked.
-    pub(crate) fn take_back(&mut self, record: &Map) -> Py<bool> {
+    pub(crate) fn take_back(&mut self, record: &Map, unreceipted: Option<&[Map]>) -> Py<bool> {
         let thread = text_field(record, "thread_id")?.to_owned();
         let settings = self.store.settings()?;
         let enabled = pyval::truthy(settings.get("enabled").unwrap_or(&Value::Null));
@@ -245,30 +259,34 @@ impl Engine {
             return Ok(false);
         }
         let id = text_field(record, "record_id")?.to_owned();
-        if self.back_refused.contains(&id) {
-            return Ok(false); // asked once and refused: watched as it is, never asked every tick
-        }
         let queue_id = match field(record, "queue_id")? {
             Value::Str(queue) => queue.as_str().unwrap_or_default().to_owned(),
             // The one item in the queue that is ours by its proof, or none: watched as it is.
             Value::Null => {
-                let proof = Engine::record_proof(record)?;
                 let client = Engine::record_client(record)?;
-                match recovered_item(
-                    &self.source.queued_rows(&thread, &proof)?,
-                    client.as_deref(),
-                ) {
+                match recovered_item(unreceipted.unwrap_or_default(), client.as_deref()) {
                     Some(id) => id,
                     None => return Ok(false),
                 }
             }
             _ => return Err("TypeError"),
         };
-        if self.edited_in_queue(record, &thread, &queue_id) {
+        if self.edited_in_queue(record, &thread, &queue_id, unreceipted) {
             // Somebody wrote other words over ours in Codex's queue: it is theirs now, and never deleted.
             self.record_told(record, RecordMove::HandedOver, None)?;
             return Ok(true);
         }
+        let now = self.now();
+        if self.back_refused.get(&id).is_some_and(|(item, at)| {
+            item == &queue_id && (0.0..self.options.delete_retry_seconds).contains(&(now - at))
+        }) {
+            return Ok(true);
+        }
+        if self.back_refused.len() >= NOTED_LIMIT {
+            self.back_refused.clear();
+        }
+        self.back_refused
+            .insert(id.clone(), (queue_id.clone(), now));
         let deleted = matches!(
             self.backend.delete_queue(&thread, &queue_id)?,
             Value::Bool(true)
@@ -283,10 +301,6 @@ impl Engine {
             self.record_told(record, RecordMove::Withdrawn, Some(("consent", reason)))?;
             self.log(Some(&thread), "plug_record_withdrawn", Value::Null);
         } else {
-            if self.back_refused.len() >= NOTED_LIMIT {
-                self.back_refused.clear();
-            }
-            self.back_refused.insert(id);
             self.record_told(
                 record,
                 RecordMove::WithdrawRefused,

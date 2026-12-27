@@ -5,6 +5,7 @@ struct SimApp<'a> {
     side: &'a Side,
     settings: With,
     exits: Rc<std::cell::Cell<usize>>,
+    check_at_cancel: Option<std::path::PathBuf>,
 }
 
 struct Lock(Rc<std::cell::Cell<usize>>);
@@ -29,6 +30,21 @@ impl HomesApp for SimApp<'_> {
         panic!("{label}: {failed:?}")
     }
     fn now(&mut self) -> f64 {
+        if let Some(dir) = &self.check_at_cancel {
+            let db = rusqlite::Connection::open(dir.join("usage-answers.sqlite")).unwrap();
+            let confirmed: bool = db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM watched_folders WHERE removing=1)",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            if confirmed {
+                // A competing settings edit at entry to the blocked cancellation.
+                car_machine::pyfile::sole(&dir.join("settings.json.lock")).unwrap();
+                self.check_at_cancel = None;
+            }
+        }
         self.side.clock.now()
     }
     fn monotonic(&mut self) -> f64 {
@@ -73,6 +89,7 @@ fn app(side: &Side) -> SimApp<'_> {
         side,
         settings: With(vec![side.codex()]),
         exits: Rc::default(),
+        check_at_cancel: None,
     }
 }
 
@@ -200,6 +217,31 @@ fn an_unwritable_note_does_not_stop_watching_or_retiring() {
 }
 
 #[test]
+fn a_blocked_cancellation_leaves_settings_free_after_confirmation() {
+    let w = World::new("roles-edit", &|_, _, _| Arc::new(Guarded::null()));
+    let side = Side::at(&w.store.state_dir.join("extra"), BASE);
+    let mut app = app(&side);
+    let mut homes = Homes::new();
+    let thread = limit(&side, 1, BASE + 60.);
+    homes.sync(&mut app, &w.store).unwrap();
+    homes.runs[0].engine.tick().unwrap();
+    let db = car_store::session::connect(&w.store.path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER busy BEFORE UPDATE ON interruptions BEGIN SELECT RAISE(ABORT,'busy'); END",
+    )
+    .unwrap();
+    app.check_at_cancel = Some(w.store.state_dir.clone());
+    app.settings.0.clear();
+    assert!(homes.sync(&mut app, &w.store).is_err());
+    assert!(app.check_at_cancel.is_none());
+    db.execute_batch("DROP TRIGGER busy").unwrap();
+    app.settings.0.push(side.codex());
+    homes.sync(&mut app, &w.store).unwrap();
+    assert_eq!(field(&w.store, &thread, "state"), "cancelled");
+    homes.close(&mut app);
+}
+
+#[test]
 fn a_busy_removal_survives_restart_and_readdition() {
     let w = World::new("roles-busy", &|_, _, _| Arc::new(Guarded::null()));
     let side = Side::at(&w.store.state_dir.join("extra"), BASE);
@@ -219,7 +261,15 @@ fn a_busy_removal_survives_restart_and_readdition() {
     db.execute_batch("DROP TRIGGER busy").unwrap();
     side.clock.turn(200.);
     app.settings.0.push(side.codex());
+    let receipts =
+        rusqlite::Connection::open(w.store.state_dir.join("usage-answers.sqlite")).unwrap();
+    receipts.execute_batch("BEGIN EXCLUSIVE").unwrap();
     let mut homes = Homes::new();
+    homes.sync(&mut app, &w.store).unwrap();
+    homes.runs[0].engine.tick().unwrap();
+    assert_eq!(side.sim.sends.load(Ordering::SeqCst), 0);
+    receipts.execute_batch("ROLLBACK").unwrap();
+    side.clock.turn(30.);
     homes.sync(&mut app, &w.store).unwrap();
     homes.runs[0].engine.tick().unwrap();
     assert_eq!(side.sim.sends.load(Ordering::SeqCst), 0);

@@ -1,0 +1,61 @@
+use super::*;
+
+#[test]
+fn a_matching_turn_does_not_hide_the_queued_message_from_pause() {
+    let (mut w, plug) = message("stop-overlap");
+    let thread = plug.0.lock().unwrap().thread.clone();
+    let now = w.clock.now();
+    w.codex(|home| home.fail_with(&thread, now, "serverOverloaded"));
+    let history =
+        rusqlite::Connection::open(w.sim.home().root.join("thread_history_1.sqlite")).unwrap();
+    let marker = car_machine::domain::ids::short_marker(MESSAGE);
+    assert_eq!(
+        history
+            .execute(
+                "UPDATE thread_items SET item_json=json_set(item_json,'$.content[0].text',?1)
+         WHERE turn_id=(SELECT turn_id FROM thread_turns ORDER BY rollout_ordinal DESC LIMIT 1)
+         AND item_type='userMessage'",
+                [format!("Go on with the list\n\n{marker}")]
+            )
+            .unwrap(),
+        1
+    );
+    w.store.set_enabled(false, now).unwrap();
+    w.tick(1.);
+    assert_eq!(queued(&w), 0);
+    w.tick(60.);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_paused_message_retries_a_refused_delete_even_without_history() {
+    for outage in [true, false] {
+        let (mut w, plug) = message(&format!("stop-outage-{outage}"));
+        let history =
+            rusqlite::Connection::open(w.sim.home().root.join("thread_history_1.sqlite")).unwrap();
+        if outage {
+            history
+                .execute_batch("ALTER TABLE thread_items RENAME TO away")
+                .unwrap();
+        }
+        w.store.set_enabled(false, w.clock.now()).unwrap();
+        let queue = queue_db(&w);
+        queue.execute_batch("CREATE TRIGGER refuse BEFORE DELETE ON queued_items BEGIN SELECT RAISE(IGNORE); END").unwrap();
+        w.tick(1.);
+        assert_eq!(queued(&w), 1);
+        assert_eq!(plug.0.lock().unwrap().told, ["sent", "withdraw_refused"]);
+        queue.execute_batch("DROP TRIGGER refuse").unwrap();
+        w.tick(1.);
+        assert_eq!(queued(&w), 1);
+        w.tick(11.);
+        assert_eq!(queued(&w), 0);
+        if outage {
+            assert!(!plug.0.lock().unwrap().told.iter().any(|s| s == "withdrawn"));
+            history
+                .execute_batch("ALTER TABLE away RENAME TO thread_items")
+                .unwrap();
+        }
+        w.tick(60.);
+        assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+    }
+}

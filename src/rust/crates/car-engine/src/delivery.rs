@@ -223,7 +223,44 @@ impl Engine {
     // --------------------------------------------------------------- words for this time (v0.6.16-beta.3)
     /// `_once_words(row, message, limits)`: (the continuation with this interruption's words for this time after it,
     /// the words), or (`message`, None).
-    pub(crate) fn once_words_for(
+    pub(crate) fn draft(
+        &mut self,
+        rec: &crate::Rec,
+        message: String,
+        limits: &LimitsMap,
+        resend: bool,
+    ) -> Py<Option<(String, Option<Value>)>> {
+        if resend {
+            return Ok(Some((message, None)));
+        }
+        let built = self.once_words_for(rec, message, limits);
+        // A bare legacy id and an identical turn can exist in a copy. A
+        // default's date range cannot authorize disclosure of private words.
+        if built.1.is_some()
+            && self.home_key.is_empty()
+            && !self.default_home_key.is_empty()
+            && self.store.default_owner(rec.row()).as_deref() != Some(&self.default_home_key)
+        {
+            self.once_seen.remove(rec.key());
+            self.log(
+                Some(&s(rec.row(), "thread_id")),
+                "once_words_kept",
+                Value::Null,
+            );
+            self.transition(
+                rec.row(),
+                "waiting_retry",
+                Some("released_before_send"),
+                Some(60.),
+                None,
+                Row::new(),
+            )?;
+            return Ok(None);
+        }
+        Ok(Some(built))
+    }
+
+    fn once_words_for(
         &mut self,
         rec: &crate::Rec,
         message: String,
@@ -314,7 +351,16 @@ impl Engine {
 
     /// `_spend_once_words(claim, words)`: the words taken off the file as the continuation carrying them is handed to
     /// Codex, so they are never sent twice.
-    pub(crate) fn spend_once_words(&mut self, claim: &Row, words: &Value) -> bool {
+    pub(crate) fn spend_once_words<T>(
+        &mut self,
+        claim: &Row,
+        once: Option<Value>,
+        message: T,
+        plain: T,
+    ) -> Py<Option<T>> {
+        let Some(words) = once.as_ref() else {
+            return Ok(Some(message));
+        };
         let key = s(claim, "interruption_id");
         let spent = match self.once_words.as_ref() {
             Some(once) => once
@@ -324,7 +370,7 @@ impl Engine {
             None => false,
         };
         if spent {
-            self.once_sent.insert(key, words.clone());
+            self.once_sent.insert(key.clone(), words.clone());
         }
         let event = if spent {
             "once_words_sent"
@@ -332,7 +378,26 @@ impl Engine {
             "once_words_kept"
         };
         self.log(Some(&s(claim, "thread_id")), event, Value::Null);
-        spent
+        if spent {
+            return Ok(Some(message));
+        }
+        // Only a confirmed clear authorizes the plain text. A changed
+        // draft or an unavailable ticket must be read again next time.
+        if self
+            .once_words
+            .as_ref()
+            .is_some_and(|once| once.unchanged(&key, &Value::Null) == Ok(Value::Bool(true)))
+        {
+            return Ok(Some(plain));
+        }
+        self.release(
+            &key,
+            Some(claim),
+            "waiting_retry",
+            "released_before_send",
+            self.options.state_poll_seconds,
+        )?;
+        Ok(None)
     }
 
     pub(crate) fn finish_once_words(&mut self, key: &str, not_started: bool) {
@@ -604,21 +669,16 @@ impl Engine {
         self.pooling = false;
     }
 
-    /// `_settle_launch(current, response)`: what came of a send a worker waited for, on the tick thread and under the
-    /// dispatch lock (taken here unless the dispatch taking a slot holds it already), as dispatch settles its own.
+    /// Both inline and worker receipts settle on the tick thread under the dispatch lock.
     pub(crate) fn settle_launch(
         &mut self,
         current: &Row,
         response: &car_machine::json::Map,
-        lock: bool,
+        resend: bool,
     ) {
         let held = self.dispatch_lock.clone();
-        let _held = if lock {
-            held.as_ref().map(|lock| lock.lock())
-        } else {
-            None
-        };
-        if self.after_send(current, response, false).is_err() {
+        let _held = held.as_ref().map(|lock| lock.lock());
+        if self.after_send(current, response, resend).is_err() {
             let thread = crate::py::s(current, "thread_id");
             self.log(Some(&thread), "post_send_bookkeeping_failed", Value::Null);
         }

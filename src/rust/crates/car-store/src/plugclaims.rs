@@ -135,7 +135,7 @@ impl Store {
         now: f64,
         body: impl FnOnce(bool) -> T,
     ) -> Result<T> {
-        self.transaction(|connection| {
+        let consent = |connection: &rusqlite::Connection| {
             let settings = read_settings(connection)?;
             let on = |name: &str| crate::value::truthy(crate::value::get(&settings, name));
             let mut permitted = !ledger.is_null() && on("enabled") && !on("observe_only");
@@ -157,8 +157,9 @@ impl Store {
                     &[Point::Records],
                 )?;
             }
-            Ok(body(permitted))
-        })
+            Ok(permitted)
+        };
+        self.launch_guard(consent, body)
     }
 }
 

@@ -53,6 +53,16 @@ impl car_scheduler::Store for Caught<dyn Store> {
             .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
     }
 
+    fn followed_records(
+        &self,
+        states: &[RecordState],
+        home: Option<&HomeKey>,
+        time: &dyn Fn() -> (f64, f64),
+    ) -> Result<Vec<Record>, Fault> {
+        catch(|| self.0.followed_records(states, home, time))
+            .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
+    }
+
     held_each! {
         fn get(interruption_id: &str) -> Option<Row>;
         fn update(

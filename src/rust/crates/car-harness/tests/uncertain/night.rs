@@ -1,0 +1,272 @@
+//! The simulated clock accounts for every history and queue read.
+use super::*;
+use car_engine::{Backend, LaunchGuard, Source};
+use car_machine::{
+    json::{Map, Str},
+    pyval::Py,
+};
+use std::collections::BTreeSet;
+struct Slow<T>(T, world::Clock);
+macro_rules! reads {
+    ($(fn $name:ident($($arg:ident:$ty:ty),*) -> $out:ty;)*) => {$(
+        fn $name(&self,$($arg:$ty),*) -> Py<$out> {
+            self.1.turn(2.);
+            self.0.$name($($arg),*)
+        }
+    )*}
+}
+
+impl car_scheduler::Source for Slow<Box<dyn Source>> {
+    reads! {
+        fn marker_rows(t:&str,m:&str)->Vec<Map>;
+        fn queued_rows(t:&str,m:&str)->Vec<Map>;
+        fn queue_row(t:&str,id:&str,m:&str)->Map;
+        fn later_turns(t:&str,o:&Value,m:&str)->Vec<Map>;
+        fn foreign_queued(t:&str,m:&str)->i64;
+    }
+}
+impl Source for Slow<Box<dyn Source>> {
+    reads! {
+        fn latest(t:&str)->Option<Map>;
+        fn progress(t:&str,o:&Value)->Map;
+        fn latest_failures(s:f64,k:&[&str],a:bool,b:bool)->Vec<Map>;
+        fn passed_over(s:f64,b:f64,k:&BTreeSet<String>)->Map;
+        fn reset_hint(t:&str,id:&str)->Map;
+        fn failure_snapshot(t:&str,id:&str)->Map;
+        fn turn_markers(t:&str,id:&str,m:&[String])->Vec<String>;
+        fn turn_progress(t:&str,id:&str)->Option<bool>;
+        fn turn_observation(t:&str,id:&str,m:&str)->Map;
+        fn marker_presence(t:&str,m:&str)->Map;
+        fn projection(t:&str)->Map;
+        fn project_key(t:&str)->Option<String>;
+        fn task_facts(t:&str,a:bool,b:bool)->Map;
+        fn stalled_turns(s:f64,q:f64,n:f64)->Vec<Map>;
+        fn activity(t:&[String],n:f64,b:&Value)->Map;
+        fn newer_than_engine(t:&str,k:&BTreeSet<String>,v:&Value)->bool;
+        fn taken(t:&str,k:&BTreeSet<String>,w:&BTreeSet<String>)->bool;
+        fn detect(r:&Value)->Option<Map>;
+        fn admissible(r:&Value)->Option<Map>;
+        fn needing(r:&Value,k:&[&str])->Option<Map>;
+    }
+    fn set_kinds(&mut self, k: &BTreeSet<String>, w: &BTreeSet<String>) {
+        self.0.set_kinds(k, w)
+    }
+}
+impl Backend for Slow<world::Sim> {
+    reads! {
+        fn app_identity()->Value;
+        fn loaded(t:&str,a:&Value)->Value;
+        fn usage()->Value;
+        fn delete_queue(t:&str,q:&str)->Value;
+    }
+    fn send(&self, t: &str, p: &Str, g: &dyn LaunchGuard) -> Py<Value> {
+        if self.0.outcome.load(Ordering::SeqCst) == world::NOT_STARTED {
+            return Ok(Value::Object(Map::from([
+                ("outcome".into(), "not_started".into()),
+                ("error_code".into(), "engine_incompatible".into()),
+            ])));
+        }
+        assert!(g.prepared());
+        self.0.send(t, p, g)
+    }
+}
+
+#[test]
+fn a_replacement_refused_after_reservation_preserves_both_budgets() {
+    let mut w = scratch("replacement");
+    let (_, id) = due(&mut w, world::NOT_STARTED);
+    w.engine.backend = Box::new(Slow(w.sim.clone(), w.clock.clone()));
+    w.tick(130.);
+    let row = w.store.get(&id).unwrap().unwrap();
+    assert_eq!(row["state"], Value::from("waiting_for_app"));
+    assert_eq!(row["last_error"], Value::from("engine_incompatible"));
+    for key in ["recovery_attempts", "retry_count"] {
+        assert_eq!(row[key], Value::from(0));
+    }
+    w.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    w.tick(900.);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_writer_after_preparation_cannot_authorize_a_stale_launch() {
+    let mut w = scratch("busy-launch");
+    let (thread, _) = due(&mut w, world::QUEUED);
+    let state = w.store.path.clone();
+    let queue = w.sim.home().root.join("queue_1.sqlite");
+    let id = thread.clone();
+    let join = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let waiting = join.clone();
+    w.engine.log_sink = Box::new(move |_, event, _| {
+        if event == "queue_submission_started" {
+            let writer = Connection::open(&state).unwrap();
+            writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+            let path = queue.clone();
+            let t = id.clone();
+            waiting.replace(Some(std::thread::spawn(move ||{
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                Connection::open(path).unwrap().execute("INSERT INTO queued_items(id,thread_id,payload_json,queue_order) VALUES('pending',?1,'{}',1)",[t]).unwrap();
+                writer.execute_batch("ROLLBACK").unwrap();
+            })));
+        }
+    });
+    w.tick(130.);
+    join.borrow_mut().take().unwrap().join().unwrap();
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 0);
+    w.engine.log_sink = Box::new(|_, _, _| {});
+    w.tick(1000.);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 0);
+    assert_eq!(w.state(&thread).0, "waiting_retry");
+}
+
+#[test]
+fn expired_usage_is_read_without_holding_dispatch() {
+    struct Probe(world::Sim, world::Clock, Arc<std::sync::Mutex<()>>);
+    impl Backend for Probe {
+        fn app_identity(&self) -> Py<Value> {
+            self.0.app_identity()
+        }
+        fn loaded(&self, t: &str, a: &Value) -> Py<Value> {
+            if self.2.try_lock().is_err() {
+                self.1.turn(31.)
+            }
+            self.0.loaded(t, a)
+        }
+        fn usage(&self) -> Py<Value> {
+            assert!(self.2.try_lock().is_ok());
+            self.0.usage()
+        }
+        fn delete_queue(&self, t: &str, id: &str) -> Py<Value> {
+            self.0.delete_queue(t, id)
+        }
+        fn send(&self, t: &str, p: &Str, g: &dyn LaunchGuard) -> Py<Value> {
+            assert!(g.prepared());
+            self.0.send(t, p, g)
+        }
+    }
+    let mut w = scratch("usage-lock");
+    let _ = due(&mut w, world::QUEUED);
+    let lock = Arc::new(std::sync::Mutex::new(()));
+    w.engine.dispatch_lock = Some(lock.clone());
+    w.engine.backend = Box::new(Probe(w.sim.clone(), w.clock.clone(), lock));
+    w.tick(130.);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn the_receipt_wait_leaves_dispatch_free() {
+    let mut w = scratch("receipt-lock");
+    let _ = due(&mut w, world::QUEUED);
+    let lock = Arc::new(std::sync::Mutex::new(()));
+    w.engine.dispatch_lock = Some(lock.clone());
+    let free = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = free.clone();
+    meter::on_send(move || seen.set(lock.try_lock().is_ok()));
+    w.tick(130.);
+    assert!(free.get());
+}
+
+#[test]
+fn expired_unknown_rows_do_not_reach_the_watch_or_projection_even_paused() {
+    use car_machine::domain::states::RecordState::SubmissionUnknown;
+    let mut w = scratch("expired");
+    let (_, id) = due(&mut w, world::UNKNOWN);
+    w.tick(130.);
+    let db = Connection::open(&w.store.path).unwrap();
+    let columns: String = db
+        .query_row(
+            "SELECT group_concat(CASE name
+        WHEN 'interruption_id' THEN 'printf(''%064x'',i)'
+        WHEN 'marker' THEN 'printf(?2,i)'
+        ELSE name END,',') FROM pragma_table_info('interruptions')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    db.execute(&format!("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<2000)
+        INSERT INTO interruptions SELECT {columns} FROM interruptions CROSS JOIN n WHERE interruption_id=?1"),[&id,&car_machine::domain::ids::marker("%064x")]).unwrap();
+    w.store.set_enabled(false, w.clock.now()).unwrap();
+    let source = car_codex::source::LocalSource::new(
+        Arc::new(car_control::host::PlatformOs),
+        &w.sim.home().root.to_string_lossy(),
+        None,
+    )
+    .unwrap_or_else(|_| panic!("scratch source"));
+    let inner: Box<dyn Source> = Box::new(car_watcher::join::codex::CodexSource(source));
+    w.engine.source = Box::new(Slow(inner, w.clock.clone()));
+    w.clock.turn(86401.);
+    let before = w.clock.now();
+    w.engine.tick().unwrap();
+    assert_eq!(w.clock.now(), before);
+    let rows = || car_scheduler::Host::records_with(&w.engine, &[SubmissionUnknown]).unwrap();
+    assert!(rows().is_empty());
+    assert_eq!(
+        w.store
+            .records_with(&[SubmissionUnknown], None)
+            .unwrap()
+            .len(),
+        2001
+    );
+    db.execute(
+        "UPDATE interruptions SET queue_id=thread_id WHERE interruption_id=?",
+        [&id],
+    )
+    .unwrap();
+    assert_eq!(rows().len(), 1);
+    w.clock.turn(-1.);
+    assert_eq!(rows().len(), 2001);
+}
+
+#[test]
+fn an_ordinary_night_sends_once_on_the_third_waking_look() {
+    let mut w = scratch("night");
+    let (thread, id) = due(&mut w, world::QUEUED);
+    history(&w)
+        .execute(
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<12000)
+        INSERT INTO thread_items(thread_id,turn_id,item_id,rollout_ordinal,item_type,item_json)
+        SELECT ?1,'old','item'||i,-i,'agentMessage','{}' FROM n",
+            [&thread],
+        )
+        .unwrap();
+    let source = car_codex::source::LocalSource::new(
+        Arc::new(car_control::host::PlatformOs),
+        &w.sim.home().root.to_string_lossy(),
+        None,
+    )
+    .unwrap_or_else(|_| panic!("scratch source"));
+    let inner: Box<dyn Source> = Box::new(car_watcher::join::codex::CodexSource(source));
+    w.engine.source = Box::new(Slow(inner, w.clock.clone()));
+    w.engine.backend = Box::new(Slow(w.sim.clone(), w.clock.clone()));
+    let since = w.clock.now();
+    w.clock.turn(7200.);
+    w.engine.after_sleep(since, 7200., w.clock.now()).unwrap();
+    w.sim.app.store(0, Ordering::SeqCst);
+    w.tick(1.);
+    assert_eq!(w.state(&thread).0, "waiting_for_app");
+    w.sim.app.store(11, Ordering::SeqCst);
+    let db = Connection::open(&w.store.path).unwrap();
+    db.execute_batch("CREATE TRIGGER busy BEFORE UPDATE ON interruptions WHEN NEW.state='submitting' BEGIN SELECT RAISE(ABORT,'busy'); END").unwrap();
+    w.clock.turn(900.);
+    w.engine.tick().unwrap();
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 0);
+    db.execute_batch("DROP TRIGGER busy").unwrap();
+    let clock = w.clock.clone();
+    w.engine.log_sink = Box::new(move |_, event, _| {
+        if event == "queue_submission_started" {
+            clock.turn(31.)
+        }
+    });
+    w.tick(900.);
+    assert_eq!(
+        w.sim.sends.load(Ordering::SeqCst),
+        1,
+        "{:?}",
+        w.state(&thread)
+    );
+    w.tick(60.);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+    let row = w.store.get(&id).unwrap().unwrap();
+    assert_eq!(row["attempt_count"], Value::from(1));
+    assert_eq!(row["recovery_attempts"], Value::from(0));
+}

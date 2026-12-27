@@ -378,13 +378,11 @@ impl Engine {
         if completed > now {
             return Ok(None); // A clock correction can bring it into the window on a later look.
         }
-        if !quiet
-            && failures::snapshot_high(&snapshot)
-            && now - completed <= failures::CORROBORATION_SECONDS
+        if failures::snapshot_high(&snapshot) && now - completed <= failures::CORROBORATION_SECONDS
         {
             // No reading is started while the wait for a connection holds (`usage_later`'s), and an unreadable one is no
             // evidence either way: looked at again at the next check, while still fresh.
-            if self.offline() {
+            if quiet || self.offline() {
                 return Ok(None);
             }
             self.usage_after(completed, 0.0);
@@ -403,6 +401,10 @@ impl Engine {
                 }
                 .to_owned();
                 return Ok(Some((record, failures::corroborated_hint(&reset, &limit))));
+            }
+            if !matches!(&reading, Value::Object(read) if matches!(get(read,"available"),Value::Bool(_)))
+            {
+                return Ok(None);
             }
         }
         if self.uncorroborated.len() > 512 {

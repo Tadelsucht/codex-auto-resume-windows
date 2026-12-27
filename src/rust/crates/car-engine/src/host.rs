@@ -45,7 +45,13 @@ impl Host for Engine {
             changed = HomeKey::new(self.home_key.as_str().into());
             &changed
         };
-        self.store.records_with(states, Some(home))
+        if states.contains(&RecordState::SubmissionUnknown) {
+            self.store.followed_records(states, Some(home), &|| {
+                (self.now(), self.option("unknown_reconcile_window_seconds"))
+            })
+        } else {
+            self.store.records_with(states, Some(home))
+        }
     }
     fn proof(&self, row: &Row) -> String {
         Engine::proof(self, row)
