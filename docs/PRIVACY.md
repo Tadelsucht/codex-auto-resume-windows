@@ -4,18 +4,15 @@ Codex Auto Resume runs on your machine. It has no server, no account and no tele
 the watcher makes no outbound network request of its own.
 
 This page describes the standard edition. From v0.6.11 there is an advanced edition as well
-([EDITIONS.md](EDITIONS.md)): it
-does everything described here and, only for a capability a person has turned on, or while a
-person runs one of its measurements by hand, what [The advanced edition](#the-advanced-edition)
-adds. With none turned on and no measurement run, what it adds is little more than a word in the
-status saying which edition it is.
+([EDITIONS.md](EDITIONS.md)). [The advanced edition](#the-advanced-edition) describes its extra
+features and measurements. Even with all features off, the watcher can run Codex to check compatibility.
 
 It does cause network traffic, though, and that is worth stating up front rather than in a
 footnote. There are four kinds, and they are genuinely different:
 
 - **OpenAI, through Codex.** The watcher drives the official Codex binary already signed in
   on your machine. When a recovery is due, it asks Codex for your current usage, and Codex
-  asks OpenAI. From v0.6.11 it keeps the numbers of the last answer, to show you, and asks for
+  asks OpenAI. A recent unknown error with a high usage reading can also prompt this check. From v0.6.11 it keeps the numbers of the last answer, to show you, and asks for
   nothing more for them. Codex identifies these requests as coming from this tool (client name
   `codex_auto_resume` and a version number), so OpenAI can see that you use it and when it
   checks. The resumed turn itself runs in your Codex desktop app and goes to OpenAI like any
@@ -179,19 +176,17 @@ file with `-ArchivePath`.
   standard User-Agent, which names your Windows version and locale (for example `ko-KR`),
   as it would for any download made from PowerShell.
 
-The downloaded archive is checked before anything in it runs: against the digest pinned for
-that version in the plugin's `scripts/release.json`, which comes from the main branch, where
-each version's digest is committed after its release is published; or, for a version with no
-pin yet, against the `.sha256` published beside it. The bootstrap says which of the two it
+Before running anything in the download, the bootstrap checks the archive against the digest
+for that version in the plugin's copy of `scripts/release.json`. When that copy has no pin,
+including for pre-releases, it uses the `.sha256` published beside the archive. It says which it
 used. When you hand the bootstrap a file with `-ArchivePath` instead and the version has no
 pinned digest, there is nothing to compare the file with; the bootstrap says so, and only
 its checks of the archive's contents apply.
 
-The installer it then runs copies the program into the installation directory, registers
-that copy with Codex as a local plugin marketplace, and installs the plugin from those files,
-so Codex does not fetch the plugin again. Installing repoints the `codex-auto-resume-windows`
-marketplace at this installation, replacing whatever source that name had. The installer
-then asks Codex to refresh marketplaces, and how far that reaches depends on the version:
+The installer copies the program into the installation directory and asks Codex to register it
+as the local `codex-auto-resume-windows` marketplace and install the plugin from those files.
+If registration fails, an earlier Git source can remain. The installer also asks Codex to refresh
+marketplaces. How far that reaches depends on the version.
 
 - From v0.6.0, the installer runs `codex plugin marketplace upgrade codex-auto-resume-windows`
   — this product's marketplace, by name, and not the form that refreshes every Git marketplace
@@ -219,10 +214,10 @@ whatever it was unpacked from — so check the ZIP before you extract it. In Pow
 ```
 
 Compare the result, ignoring case, with the `.sha256` file published beside the archive,
-and with the digest pinned for that version in
+and, if listed, with the digest for that version in
 [`scripts/release.json`](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/scripts/release.json)
 on the main branch. The pinned digest reaches you by a different channel — a commit in this
-repository, not a release asset. A version is pinned once its archive has been published,
+repository, not a release asset. Only final releases are pinned once their archives have been published,
 so for the newest release there may briefly be only the `.sha256` to compare with. With the
 GitHub CLI you can also check which workflow built the archive, for releases from v0.5.4 on
 (this asks GitHub for the archive's attestation, and fetches Sigstore's public signing
@@ -264,8 +259,8 @@ resuming is safe. Codex's databases are opened read-only (SQLite `mode=ro` with
 - the error Codex recorded for the failed turn. The category comes from the structured error
   code Codex recorded and the HTTP status it carries. The error's message text is consulted
   only when Codex recorded no code at all, and then only for a short fixed list of
-  connection, timeout and stream-interruption phrases. Either way only a category name is
-  kept, and the error itself is dropped at once;
+  connection, timeout and stream-interruption phrases. It keeps the category and drops the error text.
+  Self-check also keeps the newest unknown error code from the last day and how many latest turns failed with it.
 - the exact conversation UUID, turn id and turn ordinal;
 - the conversation's row in Codex's thread list and the first line of its rollout file (the
   session header). The header is parsed whole, up to 256 KiB, and only its id and origin
@@ -376,10 +371,11 @@ comes from the UUID, never from a label.
 
 Five reads pass over your conversation itself, and it is better to say so plainly:
 
-- **For a usage limit only**, to find when the limit resets, it reads up to 8 MiB of the
-  conversation's rollout file ending at the failure, into memory. That part of the file is
-  your conversation. It keeps only the rate-limit numbers and whether the failure was a
-  usage limit, and discards the rest when the scan ends.
+- **To check for a usage limit or find its reset time**, the watcher can automatically read up to
+  8 MiB of the conversation's rollout file ending at the failure. An unknown error code can trigger
+  this even if the failure turns out to have another cause. If the history lacks the end-offset column,
+  for an unknown code it first searches the last 32 MiB for the turn's end. It keeps the limit numbers
+  and whether the failure was a usage limit, and discards the conversation content.
 - **To prove its own message arrived**, it has SQLite search that conversation's user
   messages and queued messages for its own marker. SQLite reads those rows to answer; only
   rows containing the marker — the tool's own continuation message — come back.
@@ -471,8 +467,10 @@ coming from this tool (client name `codex_auto_resume` and a version number), so
 that you use it and when it checks. Every App Server session it opens, including one that only
 withdraws its own queued message, introduces itself to Codex that way. In v0.5.7 and earlier
 releases the version it gives is a fixed `0.1`; giving the product's real version is new in
-v0.6.0. It asks for usage when a recovery is due and the conversation is open in the app, and once when you press Retry now or Rescan on a recovery waiting for a usage reset;
-it reuses an answer for 30 seconds. What a Codex process does on its own account when it
+v0.6.0. It asks for usage when a recovery is due and the conversation is open in the app, or when you press
+Retry now or Rescan on a recovery waiting for a usage reset. It can also check automatically before any recovery
+is due if an unknown error is at most 15 minutes old and the snapshot suggests at least 90% of the primary
+Codex limit was used. It reuses an answer for 30 seconds. What a Codex process does on its own account when it
 starts — keeping its sign-in current, for instance — is Codex's behaviour, not something this
 tool requests, and it has not been measured.
 
@@ -501,7 +499,9 @@ conversation to OpenAI like any tool output. That is:
   advanced, or advanced_not_loaded), whether recovery is on, whether the watcher is running and
   whether sign-in autostart is registered, counts by state, and your settings — which
   say only whether you set a Codex executable path, never the path itself, and, from v0.6.3, the text of any Custom
-  message you have written (Codex can read it there, not change it). From v0.6.5 it also
+  message you have written. Codex cannot write that text. Restoring defaults clears it and the project lists
+  and turns off Observe only. While the watcher runs, the structured reply also includes its self-check,
+  including the newest unknown error code in the last day and its count, if any. From v0.6.5 it also
   carries the Codex compatibility summary that the Dashboard's Diagnostics page shows, as codes
   only: the overall result and the one the watcher acts on, whether the
   compatibility report could be used, where the compatibility data came from and its sequence
@@ -524,10 +524,9 @@ conversation to OpenAI like any tool output. That is:
 - from `get_recovery_statistics`: over the last few days or all of it, how many interruptions
   were detected and how many continuations were sent, how they ended, the medians and a count by
   kind — numbers only;
-- from `preview_recovery_message`: the exact text a continuation would have for one kind of
-  interruption, under your settings or under a language and style given for the preview —
-  this product's message or, when the Custom style is selected, your Custom message. It saves
-  nothing and sends nothing;
+- from `preview_recovery_message`: a sample continuation for one kind of interruption, using your settings
+  or the language and style given, including your Custom text if selected. It uses sample times and attempts
+  and leaves out a conversation's own message and words for this time. It saves and sends nothing.
 - in the advanced edition, from the tool that lists its capabilities: each capability's id, whether it
   is on, watched or off, since when, from which surface and why, whether it is kept on and whether
   with Send again, the code of what a capability kept on would otherwise have turned itself off for,
@@ -590,7 +589,8 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   you: at most 50 each, and each project only as the 64-digit digest described above - never its
   name or its path; and a message you wrote for one conversation, from its task's row in the
   Dashboard, beside that conversation's id: at most 50 of them, each a Custom message in every way;
-- `config/strings-cache.json` — written by the Dashboard window so it can show its first screen
+- `config/strings-cache.json`, up to v0.6.29-beta.3 (the window has its text inside since then, and neither writes nor
+  reads this file; one an earlier version left stays where it is) — written by the Dashboard window so it can show its first screen
   without waiting for the core: the interface text in the language it resolved, the stored
   Interface language and the language Windows prefers, and the key that says whether the copy is
   still good - the window's version, the installation's full path (which normally includes your
@@ -600,7 +600,8 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   your conversations, and it holds no Custom message text. The window uses it only while that key
   still matches and writes a new one otherwise; deleting it only makes the next opening a little
   slower. `Uninstall.cmd` with `-Purge` removes it with the rest of `config/`;
-- `config/window-start.jit`, from v0.6.24 - the Dashboard's start profile: the list of the window's own
+- `config/window-start.jit`, from v0.6.24 to v0.6.29-beta.3 (the window no longer uses .NET since then; one an earlier version
+  left stays where it is) - the Dashboard's start profile: the list of the window's own
   methods that .NET's multicore JIT wrote down as the window started, so that the next start can compile
   them ahead on other cores. Method names only: nothing of yours, no conversation, path or text. A
   profile that cannot be read is no profile, and deleting it only makes the next opening a little
@@ -760,8 +761,9 @@ One more file exists only if you ask for it, and only where you put it. **Export
 diagnostics...** in the window, or `codex-auto-resume.exe diagnostics` on the command line (`--out`
 names the file; without it, a new one in the current directory), writes one JSON file: your
 settings (of a Custom message only that one is set, never its text), one entry per recovery with its state,
-reason and the checks it is waiting on, up to 2,000 journal entries, the last 300 lines
-of each log and, from v0.6.19, this PC's own compatibility report - counts, states, times and
+reason and the checks it is waiting on, up to 2,000 journal entries and up to 300 lines from the end
+of each of `auto-resume.log`, `errors.log`, `launcher.log` and `codex-start.log`. It leaves out `numbers.log`.
+From v0.6.19 it also includes this PC's compatibility report - counts, states, times and
 Codex versions, with its SHA-256. Conversation and interruption ids are replaced by aliases that mean nothing
 outside that one file; paths, your Windows user name and e-mail-shaped text are removed.
 `errors.log` can carry exception text this tool did not write, which is redacted the same way
@@ -872,12 +874,12 @@ language Windows lists on this machine; a language you choose is stored in
 
 From v0.6.11 there is a second edition, and this section is what it adds to everything above. Its
 capabilities are each off until a person turns one on, in the Dashboard's **Advanced features** page.
-With none on, and no measurement asked for, it runs nothing more and asks Codex for nothing more; it
-reads more only when its capabilities are listed or one is being turned on - and, while a capability
-that takes up failures is on or watched, from Codex's history the failures the standard edition
+Even with them all off, when Codex changes the watcher can run it in an empty temporary Codex home
+without signing in. It checks the version, `queue --help`, the app-server schema and the feature list.
+While a capability that takes up failures is on or watched, it also reads from Codex's history the failures the standard edition
 leaves alone: their kind, Codex's error code and status number, and whether an error message exists,
 never the message; for the one that retries failures it cannot classify, also how many items of each
-kind the failed turn left - and Codex's tools learn which edition it is and that none is on. Its
+kind the failed turn left. Codex's tools can tell which edition it is and which capabilities are on. Its
 code reaches the network only from its courier's own folder (in the Python reference, a test checks
 that as it checks the standard edition's code, `tests/test_privacy_claims.py`), and what its capabilities ask of
 anything, they ask of the Codex already on this machine - but for the compatibility report, which asks
@@ -899,7 +901,8 @@ and is never offered: the product is no longer Python.
   status.openai.com's public summary while a recovery waits for a usage limit or a connection failure,
   and keeps two words and a count; that page sees this PC's address and the time. The addresses,
   tokens and passwords you type are kept in Windows Credential Manager, never in a file, a log or
-  the diagnostics. While recovery is paused nothing is sent or read.
+  the diagnostics. Pausing recovery stops push notices and status checks. The status server and
+  Telegram commands still work if you have turned them on.
 
 - **What goes into the folder you sync** (v0.6.22). With *See your other PCs* on, this PC writes one file every 5
   minutes into the folder you chose, named with the name you gave this PC: that name, the edition, when it was written,
@@ -980,15 +983,14 @@ and is never offered: the product is no longer Python.
   app server on this PC, started by this program and signed in as you, under the conversation's own
   saved settings. Like every turn it reaches OpenAI through Codex. The program reads only the kinds of
   items the turn left and Codex's error codes, never what anyone wrote.
-- **Saved Codex accounts.** One feature, off until you turn it on, switches between your own Codex
-  accounts at a usage limit, and is the one exception to this page's word that the program never sees
-  your sign-in: for each account you save it keeps a copy of Codex's sign-in file `auth.json`, with the
+- **Saved Codex accounts.** The two account cards share saved sign-ins. You can save an account with
+  either feature on or set to *Watch first*. The program reads Codex's sign-in file `auth.json` and keeps a copy with the
   account's address and plan, sealed for your Windows user, in the installation's `accounts` folder,
-  and reads each saved account's usage on a private Codex home there. The Dashboard shows the address
-  masked; nothing of it goes into the settings, a log, diagnostics, a report or anywhere else. Delete
-  them on their card at any time - the feature on, off or hidden - or with an uninstall that deletes
-  the settings. Turning it off stops every switch, with one exception: a switch that did not finish is
-  still undone - the account signed in before it is put back - and nothing else is switched.
+  and checks saved accounts' usage in a private Codex home there. Addresses are masked by default.
+  **Show full email addresses** reveals the current and saved addresses on this Dashboard. No copy goes
+  into settings, logs, diagnostics or reports. You can delete the copies on the card or by uninstalling
+  with settings removed. Turning off automatic switching still lets you switch by hand, and a switch that did not finish is
+  still undone by putting the previous account back.
   A switch itself writes the chosen account's `auth.json` into Codex's own home, which makes this feature an
   exception, too, to the statement that the program does not open a Codex file for writing.
   A change to the standard edition keeps the saved accounts, unused, and the setup window says so; a box
