@@ -905248,9 +905248,13 @@
    "threads / line 40": {
     "reference": {"$sha256": "04ad31b6d04ac490a577c71ea12ec330a290cfbf23caf34ed3b4b6a8698b61f7"},
     "rust": {"$sha256": "18bf1b19593fe988d703efc1e47872a95cd488535c0538631ba0881b8d3eb2de"}
+   },
+   "threads / state": {
+    "reference": {"config/state.sqlite events": [], "config/state.sqlite interruptions": [["9999999999999999999999999999999999999999999999999999999999999999", "55555555-5555-7555-8555-555555555555", "0a1b2c3d-0301-7000-8000-000000000009", 1799992799.0, 1799992560.0, 2, 1799992800.0, null, "server_5xx", 0, "retry_budget_exhausted", 0, 1799992860.0, null, null, "[codex-auto-resume:9999999999999999]", null, null, 0, 0, "server_5xx", 4, 0, null, null, null, 0, 0, 0, null, null, 0, 0, null, null, null, null, null, "9999999999999999999999999999999999999999999999999999999999999999", 1799992800.0, 0, 0, 0, 0.0, null, null, null, null, null, null, null, null, null, null, ""]], "config/state.sqlite sqlite_sequence": [["events", 48]]},
+    "rust": {"config/state.sqlite events": [[1800000000.0, "9999999999999999999999999999999999999999999999999999999999999999", "9999999999999999999999999999999999999999999999999999999999999999", "held", "retry_budget_exhausted", "retry_budget_exhausted", null, "gui", null, 0, null]], "config/state.sqlite interruptions": [["9999999999999999999999999999999999999999999999999999999999999999", "55555555-5555-7555-8555-555555555555", "0a1b2c3d-0301-7000-8000-000000000009", 1799992799.0, 1799992560.0, 2, 1799992800.0, null, "server_5xx", 0, "retry_budget_exhausted", 0, 1799992860.0, null, null, "[codex-auto-resume:9999999999999999]", null, null, 0, 0, "server_5xx", 4, 0, null, null, null, 0, 0, 0, null, null, 0, 0, null, null, null, null, null, "9999999999999999999999999999999999999999999999999999999999999999", 1799992800.0, 0, 0, 0, 0.0, null, null, null, null, null, "ask", null, null, null, null, ""]], "config/state.sqlite sqlite_sequence": [["events", 49]]}
    }
   },
-  "summary": "A conversation newly set to ask first also holds its recovery that is being sent, queued or taken back: should it come back to waiting, it asks. v0.6.26 held only what was waiting, and such a recovery went on without asking."
+  "summary": "A conversation newly set to ask first also holds its recovery that is being sent, queued or taken back, or has used up its attempts: should it come back to waiting, it asks. v0.6.26 held only what was waiting, and such a recovery went on without asking."
  },
  {
   "id": "sweep-only-installer-backups",

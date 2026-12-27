@@ -24,6 +24,7 @@ Run by run.py; never by the lanes' discovery.
 """
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 from pathlib import Path
@@ -157,13 +158,15 @@ class ActingBase(BridgeBase):
         return super().template(kind)
 
     def run_both(self, kind, *, requests=None, world=None, tune=None, label="", mode="serve", argv=(),
-                 method=None, args=(), stdin=None, held=False, held_calls=False, compare_logs=None):
+                 method=None, args=(), stdin=None, held=False, held_calls=False, held_state=False,
+                 compare_logs=None):
         """Both sides on fresh copies at one path; everything compared. Returns the reference's output.
 
         `held`: True judges the method's answer through `intended.held`; a tuple of file names (seat cxstart) judges the
         answer, those files' text (the workspace as `<ws>`, a log line's time left out) and whether python_launcher was
         asked as one value there, and compares the other files and the other Host calls as always. `held_calls` (seat
-        auditbugs) judges the Host calls through `intended.held` too."""
+        auditbugs) judges the Host calls through `intended.held` too, and `held_state` the rows by which the databases
+        differ, each side's own; every other row is the same."""
         ran = []
         for side in ("reference", "rust"):
             workspace = self.workspace(kind, tune)
@@ -219,6 +222,9 @@ class ActingBase(BridgeBase):
                 # Seat auditbugs (REVRACE inherited 3): Stop watcher asks again while the mutex is held and no signal
                 # has landed, so its calls may be an entry's.
                 intended.held(self, label, theirs, mine)
+                continue
+            if mine != theirs and what == "the state written" and held_state:
+                intended.held(self, label + " / state", *rows_apart(theirs, mine))
                 continue
             if mine != theirs:
                 self.fail("%s: %s differ at %s (reference stderr %r)" % (label, what, first_difference(theirs, mine),
@@ -283,6 +289,28 @@ def held_run(workspace: Path, names: tuple, result, files: dict, calls: list):
     held_files = {"home/" + name for name in names}
     rest = {name: data for name, data in files.items() if name not in held_files}
     return value, rest, [call for call in calls or [] if call[:1] != ["python_launcher"]]
+
+
+def rows_apart(theirs, mine) -> tuple:
+    """The rows each side alone has written, by file and table, in their order. A row's number is left out: one row more
+    moves the numbers of all that follow."""
+    ours = ({}, {})
+    for path in sorted(set(theirs) | set(mine)):
+        tables = [side.get(path) or {} for side in (theirs, mine)]
+        for table in sorted(set(tables[0]) | set(tables[1])):
+            whole = [side.get(table) for side in tables]
+            if not all(isinstance(each, list) for each in whole):
+                if whole[0] != whole[1]:
+                    for side, found in zip(ours, whole):
+                        side["%s %s" % (path, table)] = found
+                continue
+            rows = [[row[1:] if table == "events" else row for row in each] for each in whole]
+            keys = [[json.dumps(row, sort_keys=True, default=str) for row in side] for side in rows]
+            for mark, a, b, c, d in difflib.SequenceMatcher(None, *keys, autojunk=False).get_opcodes():
+                if mark != "equal":
+                    for side, found in zip(ours, (rows[0][a:b], rows[1][c:d])):
+                        side.setdefault("%s %s" % (path, table), []).extend(found)
+    return ours
 
 
 def first_difference(theirs, mine, path="") -> str:
@@ -564,7 +592,7 @@ class ActionsDiff(ActingBase):
                                  ident=3 * index + 1),
                          request("cancel-thread", {"thread_id": thread}, ident=3 * index + 2),
                          request("thread-tier", {"thread_id": thread, "tier": "ask_first"}, ident=3 * index + 3)]
-        self.run_both("acts", requests=requests + [request("pending-all", ident=99)], label="threads")
+        self.run_both("acts", requests=requests + [request("pending-all", ident=99)], label="threads", held_state=True)
 
     def test_postpone_every_way(self):
         ways = [{"preset": p} for p in ("10_minutes", "30_minutes", "1_hour", "3_hours", "tomorrow_morning",
