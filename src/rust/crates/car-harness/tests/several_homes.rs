@@ -659,3 +659,6 @@ fn restoring_two_homes_one_save_at_a_time_keeps_both_recoveries() {
 
 #[path = "several/stops.rs"]
 mod stops;
+
+#[path = "several/retired.rs"]
+mod retired;

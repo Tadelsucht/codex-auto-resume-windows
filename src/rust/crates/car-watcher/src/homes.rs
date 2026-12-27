@@ -20,6 +20,8 @@ use crate::fail::{Fault, Res, guarded};
 use crate::waking::Sleeper;
 use crate::watchloop::{Adapter, TickEngine, World};
 
+mod retired;
+
 /// How often a home that could not be watched is tried again, and how often a watched one is asked whether the
 /// ChatGPT app runs on it.
 pub const RETRY_SECONDS: f64 = 600.0;
@@ -109,6 +111,7 @@ pub struct Homes {
     /// key -> HomeState of a configured home not watched now.
     pub states: Vec<(String, &'static str)>,
     tried: Vec<(String, f64)>,
+    saved: retired::Saved,
     swept: bool,
     // Remember configured homes even where the Codex database could not be opened.
     previous: Vec<(String, Str)>,
@@ -211,6 +214,7 @@ impl Homes {
         let wanted = Homes::configured(app);
         let now = app.monotonic();
         let os = app.path_os();
+        self.saved.load(&store.state_dir, &mut self.removed, &*os);
         let written = |path: &str| configured::as_written(&*os, &Str::from(path));
         let named: Vec<Str> = wanted.iter().map(|(_, (path, _))| written(path)).collect();
         // A folder that is away has another key than when it is there, and is no less in Settings. A path that leads to
@@ -245,6 +249,7 @@ impl Homes {
                 .home_keys()?
                 .iter()
                 .map(car_machine::pytext::py_str)
+                .chain(self.saved.keys().cloned())
                 .filter(|key| find(&wanted, key).is_none())
                 .collect();
             if orphans.is_empty()
@@ -275,6 +280,7 @@ impl Homes {
         // Retiring before anything that can fail: nothing new is taken up or sent there from this look on.
         for run in &mut self.runs {
             if !run.retiring && changed(&run.key) && !away.contains(&&written(&run.path)) {
+                self.saved.keep(&run.key, &run.path);
                 run.retiring = true;
                 run.engine.set_retiring(true);
                 self.removed.insert(run.key.clone());
@@ -302,14 +308,19 @@ impl Homes {
             self.lost = self
                 .removed
                 .extract_if(.., |key| {
-                    missing.as_ref().is_none_or(|keys| keys.contains(key))
-                        || (changed(key)
-                            && saved.as_ref().is_none_or(|list| find(list, key).is_some()))
+                    !self.saved.removing(key)
+                        && (missing.as_ref().is_none_or(|keys| keys.contains(key))
+                            || (changed(key)
+                                && saved.as_ref().is_none_or(|list| find(list, key).is_some())))
                 })
                 .collect();
             // Before any engine can be watched again. An error leaves the key for the next look.
             while let Some(key) = self.removed.first() {
+                self.saved.removal(&store.state_dir, key);
                 let cancelled = store.cancel_home(key, app.now(), REMOVED)?;
+                if !changed(key) && !retired::in_flight(store, key)? {
+                    self.saved.settled(key);
+                }
                 if self.unsaid.remove(key) {
                     app.info(&format!(
                     "a Codex home was removed from Settings; {cancelled} waiting recover{} cancelled, and it is watched until what was sent there settles",
@@ -324,37 +335,19 @@ impl Homes {
             let key = self.runs[index].key.clone();
             let present = find(&wanted, &key).is_some();
             let run = &mut self.runs[index];
-            if run.retiring {
-                let watched: Vec<String> = WATCHED
-                    .iter()
-                    .chain(OBSERVING)
-                    .map(|each| (*each).to_owned())
-                    .collect();
-                let mut in_flight = false;
-                for row in store.records_in(&watched, Some(&key))? {
-                    let state = row.get("state").cloned().unwrap_or(Value::Null);
-                    let queue = row.get("queue_id").cloned().unwrap_or(Value::Null);
-                    if OBSERVING.iter().any(|s| car_machine::pyval::is(&state, s))
-                        || car_store::machine::may_be_queued(&state, &queue)?
-                    {
-                        in_flight = true;
-                        break;
-                    }
-                }
-                if !in_flight {
-                    if present {
-                        run.retiring = false;
-                        run.engine.set_retiring(false);
-                        index += 1;
-                        continue;
-                    }
-                    let mut gone = self.runs.remove(index);
-                    gone.close();
-                    app.info(
-                        "a removed Codex home has nothing in flight any more; its lock is let go",
-                    );
+            if run.retiring && !retired::in_flight(store, &key)? {
+                self.saved.settled(&key);
+                if present {
+                    run.retiring = false;
+                    run.engine.set_retiring(false);
+                    index += 1;
                     continue;
                 }
+                let mut gone = self.runs.remove(index);
+                self.tried.retain(|(each, _)| each != &key);
+                gone.close();
+                app.info("a removed Codex home has nothing in flight any more; its lock is let go");
+                continue;
             }
             index += 1;
         }
@@ -399,7 +392,7 @@ impl Homes {
             put(&mut self.states, key, state);
         }
         self.states.retain(|(key, _)| find(&wanted, key).is_some());
-        Ok(())
+        self.retired(app, store, &wanted, now, exe.as_deref())
     }
 
     /// `_start(store, key, path, alias, exe)`: watch one home, or say why it is not watched.
@@ -443,6 +436,10 @@ impl Homes {
             lock.borrow_mut().exit();
             return Ok("duplicate");
         }
+        if configured::key(&*os, &Str::from(path)).as_deref() != Ok(key) {
+            lock.borrow_mut().exit();
+            return Ok("unavailable");
+        }
         let built = (|| -> Res<(Box<dyn HomeBackend>, Box<dyn TickEngine>)> {
             let backend = app.home_backend(path, exe)?;
             let engine = app.home_engine(store, path, exe, key, std::rc::Rc::clone(&lock))?;
@@ -455,7 +452,8 @@ impl Homes {
                 return Err(failed);
             }
         };
-        engine.set_retiring(false);
+        let retiring = self.saved.removing(key);
+        engine.set_retiring(retiring);
         self.runs.push(HomeRun {
             key: key.to_owned(),
             path: path.to_owned(),
@@ -463,7 +461,7 @@ impl Homes {
             lock,
             backend,
             engine,
-            retiring: false,
+            retiring,
             other_home: false,
             asked_at: f64::NEG_INFINITY,
         });

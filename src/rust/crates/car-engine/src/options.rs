@@ -429,6 +429,20 @@ impl Engine {
 
     /// `allowed(row)`: consent, as the last look before a send asks it again.
     pub fn allowed(&self, row: &Row) -> Py<bool> {
+        let folder = if self.home_key.is_empty() {
+            &self.default_home_key
+        } else {
+            &self.home_key
+        };
+        if !folder.is_empty()
+            && (py::text_of(row, "home_key") != Some(self.home_key.as_str())
+                || !self
+                    .store
+                    .owns_record(&py::s(row, "interruption_id"), folder)
+                    .map_err(|error| error.class())?)
+        {
+            return Ok(false);
+        }
         let settings = self.store.session()?;
         Ok(settings.enabled
             && self.store.thread_enabled(&py::s(row, "thread_id"))?

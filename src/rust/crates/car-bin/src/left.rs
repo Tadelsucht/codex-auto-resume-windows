@@ -77,6 +77,8 @@ fn beside_the_state(name: &str) -> bool {
             | "usage-answers.sqlite-wal"
             | "usage-answers.sqlite-shm"
             | "default-home.txt"
+            | "watch-homes.txt"
+            | "watch-homes.tmp"
             | "homes-lost.txt"
             | ".state-new.lock"
     ) || named(name, "default-home.", ".tmp", |byte| byte.is_ascii_digit())
@@ -295,6 +297,8 @@ fn a_purge_names_the_receipts_the_tickets_and_the_requests() {
         "usage-answers.sqlite",
         "usage-answers.sqlite-journal",
         "default-home.txt",
+        "watch-homes.txt",
+        "watch-homes.tmp",
         "homes-lost.txt",
         "default-home.4242.tmp",
         ".state-new.lock",

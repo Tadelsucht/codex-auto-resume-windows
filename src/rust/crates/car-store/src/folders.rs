@@ -1,10 +1,12 @@
 //! A Codex home that changed its part: the folder of the default home became one of the others in Settings, or back.
 //!
-//! The default home's records have no folder in them - an empty `home_key`, and the ids v0.6.26 and v0.6.28 make, which
-//! wait on people's PCs and which those versions must find again. So the store keeps, beside the state, which folder the
+//! The default home's records start with an empty `home_key` and the ids v0.6.26 and v0.6.28 make. Their folder is kept
+//! in the same transaction (owners.rs). For earlier readers the store also notes beside the state which folder the
 //! default home was and since when: `default-home.txt`, a line for each change, `<since> <key>`. A record those lines
 //! would give to another folder, as one made after the clock went back, has a line of its own, `record:<id> <key>`. No
 //! path is in it.
+pub(crate) mod owners;
+
 use std::path::PathBuf;
 
 use car_machine::domain::states::RecordState;
@@ -17,7 +19,7 @@ use crate::journal::{Event, event};
 use crate::machine::{ids, vocab::WAITING};
 use crate::records::Register;
 use crate::validate::now as check_now;
-use crate::value::{Row, execute, first, get, marks, string, text, text_of, words};
+use crate::value::{Row, execute, first, get, marks, string, text, text_of, truthy, words};
 
 const FILE: &str = "default-home.txt";
 const KEPT: usize = 50;
@@ -110,7 +112,7 @@ impl Store {
     fn write_homes(path: PathBuf, homes: Defaults) -> Result<()> {
         let (lines, owners) = (homes.changes, homes.owners);
         let from = lines.len().saturating_sub(KEPT);
-        let own = owners.len().saturating_sub(OWNERS);
+        let own = owners.len().saturating_sub(OWNERS - (lines.len() - from));
         let lines = lines[from..].iter();
         let owners = owners[own..].iter();
         let said: String = lines
@@ -124,6 +126,26 @@ impl Store {
             let _ = std::fs::remove_file(&temp);
             failed(error)
         })
+    }
+
+    /// `home_keys()`: the other Codex homes records waiting now are of, sorted.
+    pub fn home_keys(&self) -> Result<Vec<Value>> {
+        let waiting = words(WAITING);
+        let found = self.read(|connection| {
+            let listed = if owners::exists(connection)? {
+                "AND NOT EXISTS (SELECT 1 FROM record_folders f WHERE f.interruption_id=interruptions.interruption_id AND f.listed=0)"
+            } else {
+                ""
+            };
+            Ok(crate::value::tuples(
+                connection,
+                &format!("SELECT DISTINCT home_key FROM interruptions WHERE home_key<>'' AND state IN ({}) {listed}", marks(waiting.len())),
+                &waiting,
+            )?)
+        })?;
+        Ok(crate::policy::sorted_set(
+            found.into_iter().map(|mut row| row.remove(0)).collect(),
+        ))
     }
 
     /// `cancel_home(home_key, now, reason)`: how many of that home's waiting records were cancelled.
@@ -178,6 +200,46 @@ impl Store {
         )?;
         if let Some(drift) = drift {
             let other = self.row(connection, text(&drift[0]).unwrap_or_default())?;
+            let folder = text(home)
+                .filter(|key| !key.is_empty())
+                .unwrap_or(&options.folder);
+            if let Some(previous) = &other
+                && ["started_at", "completed_at", "ordinal"]
+                    .iter()
+                    .all(|field| crate::value::py_eq(get(row, field), get(previous, field)))
+                && owners::owner(connection, text(&drift[0]).unwrap_or_default())?.as_deref()
+                    == Some(folder)
+                && car_machine::domain::ids::interruption_id(
+                    thread,
+                    turn,
+                    get(row, "completed_at"),
+                    get(row, "ordinal"),
+                    &string(if *home == string("") { folder } else { "" }),
+                )
+                .as_deref()
+                .ok()
+                    == text(&drift[0])
+            {
+                // A removal ended only the extra home's wait. An older
+                // reader can also have closed a wait on seeing just the id
+                // of the other role. The same local failure is current again.
+                let removed = *home == string("")
+                    && text_of(previous, "state") == Some("cancelled")
+                    && text_of(previous, "last_error") == Some("home_removed");
+                let closed = text_of(previous, "state") == Some("superseded")
+                    && text_of(previous, "last_error") == Some("latest_turn_changed")
+                    && !truthy(get(previous, "cancel_requested"))
+                    && !truthy(get(previous, "attempt_count"));
+                if (removed || closed) && matches!(get(previous, "submitted_at"), Value::Null) {
+                    execute(
+                        connection,
+                        "UPDATE interruptions SET state=?, last_error=NULL,
+                        outcome_at=NULL, cancel_requested=0 WHERE interruption_id=?",
+                        &[string(&options.state), drift[0].clone()],
+                    )?;
+                }
+                return Ok(true);
+            }
             let said = Event {
                 record: other.as_ref(),
                 ..Event::default()
@@ -190,12 +252,15 @@ impl Store {
             " WHERE thread_id=? AND turn_id=? AND home_key<>? AND (home_key='' OR ?='')",
             &[thread.clone(), turn.clone(), home.clone(), home.clone()],
         )?;
-        for other in others.iter().filter(|other| decided(other)) {
+        for other in &others {
             let same = if *home == string("") {
-                text_of(other, "home_key") == Some(options.folder.as_str())
+                decided(other) && text_of(other, "home_key") == Some(options.folder.as_str())
             } else {
-                self.default_owner(other)
-                    .is_some_and(|key| *home == string(&key))
+                // A past watcher may have made this row while a different
+                // default was in force. Dates cannot prove or disprove that.
+                // Do not start a second recovery for an ambiguous turn.
+                self.default_owner(connection, other)?
+                    .is_none_or(|key| *home == string(&key) && decided(other))
             };
             if same {
                 return Ok(true);
@@ -204,15 +269,19 @@ impl Store {
         Ok(false)
     }
 
-    /// The folder that was the default home when `row` was made, or None where that cannot be read: then another folder's
-    /// record is never taken for this one's, as in v0.6.28.
-    fn default_owner(&self, row: &Row) -> Option<String> {
-        let (_, homes) = self.default_homes().ok()?;
-        let id = text_of(row, "interruption_id")?;
-        let own = homes.owners.iter().rev().find(|(known, _)| known == id);
-        own.map(|(_, key)| key.as_str())
-            .or_else(|| homes.at(get(row, "detected_at")))
-            .map(str::to_owned)
+    fn default_owner(&self, connection: &Connection, row: &Row) -> Result<Option<String>> {
+        let id = text_of(row, "interruption_id").unwrap_or_default();
+        if let Some(key) = owners::owner(connection, id)? {
+            return Ok(Some(key));
+        }
+        Ok(self.default_homes().ok().and_then(|(_, homes)| {
+            homes
+                .owners
+                .into_iter()
+                .rev()
+                .find(|(known, _)| known == id)
+                .map(|(_, key)| key)
+        }))
     }
 }
 

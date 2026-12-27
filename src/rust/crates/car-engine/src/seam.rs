@@ -24,6 +24,7 @@
 use std::collections::BTreeSet;
 
 use car_machine::json::{Map, Str, Value};
+use car_machine::lax::Fault;
 use car_machine::pyval::Py;
 use car_policy::classify::gates::{Limits, Vector};
 use car_policy::plug::Point;
@@ -84,6 +85,16 @@ pub struct Session {
 
 /// The engine's store: the reference's `Store` methods the engine calls, beyond the watch's.
 pub trait Store: car_scheduler::Store {
+    /// Bind a watcher engine to its physical folder before its first read.
+    fn bind_home(&self, _home: &str, _default: &str) -> Result<(), Fault> {
+        Ok(())
+    }
+
+    /// A row handed to dispatch can predate a change of default.
+    fn owns_record(&self, _id: &str, _folder: &str) -> Result<bool, Fault> {
+        Ok(true)
+    }
+
     /// No snapshot or a failed snapshot means the caller asks for consent
     /// first and reads the record only if it still needs it.
     fn record_facts(&self, _interruption_id: &str, _thread_id: &str) -> Option<Py<RecordFacts>> {

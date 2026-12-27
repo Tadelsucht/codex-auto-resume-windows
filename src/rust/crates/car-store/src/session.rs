@@ -441,7 +441,7 @@ impl Store {
 
     /// `_forensic_copy(version)`: a copy of the old state taken before any schema change. Forensic only,
     /// never a restore path.
-    fn forensic_copy(&self, version: i64) -> Result<()> {
+    pub(crate) fn forensic_copy(&self, version: i64) -> Result<()> {
         let name = |at| {
             self.state_dir
                 .join(format!("state.v{version}-backup-{}.sqlite", utc_stamp(at)))

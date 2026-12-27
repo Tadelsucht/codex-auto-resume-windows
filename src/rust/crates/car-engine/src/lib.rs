@@ -146,6 +146,7 @@ pub struct Engine {
     /// The key of the folder the default home is: what a new record of its is compared by where that folder was one of
     /// the others before (car-store's `folders.rs`). Never in an id: v0.6.26 and v0.6.28 make the same ones.
     pub default_home_key: String,
+    bound_home: Option<(String, String)>,
     pub wake_pending: Box<dyn Fn() -> bool>,
     home: HomeKey,
     pub retiring: bool,
@@ -319,6 +320,7 @@ impl Engine {
             home: HomeKey::new(given.home_key.as_str().into()),
             home_key: given.home_key,
             default_home_key: String::new(),
+            bound_home: None,
             wake_pending: Box::new(|| false),
             retiring: false,
             open_store: given.open_store,
@@ -403,6 +405,7 @@ impl Engine {
     /// `tick()`: one pass of the loop. v0.6.19 (issue #50): a person's usage check is served at this tick's looks or
     /// said not checked at its end.
     pub fn tick(&mut self) -> Py<()> {
+        self.bind_home().map_err(|error| error.class())?;
         let now = self.now();
         let before = self.store.usage_checks_asked(now).unwrap_or_default();
         // `try: self._tick() finally: self._usage_checks_left(before)`: run however the tick ends, a panic included,

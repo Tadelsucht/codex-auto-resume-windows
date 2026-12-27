@@ -48,17 +48,25 @@ impl Engine {
 
     /// `_keyed(found)`: a failure as this engine's home knows it (v0.6.15-beta).
     pub fn keyed(&self, found: Option<Map>) -> Py<Option<Map>> {
+        Self::in_home(found, &self.home_key).map_err(|error| error.0)
+    }
+
+    pub(crate) fn in_home(
+        found: Option<Map>,
+        home: &str,
+    ) -> Result<Option<Map>, car_policy::plug::ReadFailed> {
         let Some(mut found) = found else {
             return Ok(None);
         };
-        if !self.home_key.is_empty() {
+        if !home.is_empty() {
             let key = ids::interruption_id(
                 get(&found, "thread_id"),
                 get(&found, "turn_id"),
                 get(&found, "completed_at"),
                 get(&found, "ordinal"),
-                &Value::from(self.home_key.as_str()),
-            )?;
+                &Value::from(home),
+            )
+            .map_err(car_policy::plug::ReadFailed)?;
             found.insert(Str::from("interruption_id"), Value::from(key));
         }
         Ok(Some(found))

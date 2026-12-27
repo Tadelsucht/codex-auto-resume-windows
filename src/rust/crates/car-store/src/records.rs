@@ -17,8 +17,7 @@ use crate::machine::{has, ids, plain_move_allowed};
 use crate::session::Store;
 use crate::validate::{is_usage, now as check_now, uuid_text, validated_record};
 use crate::value::{
-    Row, execute, first, get, int, marks, py_eq, set, set_lit, string, text, text_of, truthy,
-    tuples, words,
+    Row, execute, first, get, int, marks, py_eq, set, set_lit, string, text, text_of, truthy, words,
 };
 
 /// A record's `columns`, in their order; one it does not have is left out.
@@ -199,6 +198,10 @@ impl Store {
             set(&mut row, name, value);
         }
         validated_record(row.clone())?;
+        let marked = options.home_key == string("") && ids::is_digest_text(&options.folder);
+        if marked {
+            self.prepare_folders()?;
+        }
         self.transaction(|connection| {
             if let Some(existing) = self.row(connection, &record_key)? {
                 if [
@@ -277,7 +280,12 @@ impl Store {
                     ..Event::default()
                 },
             )?;
-            if options.home_key == string("") {
+            if marked {
+                execute(
+                    connection,
+                    "INSERT INTO record_folders(interruption_id,folder) VALUES (?,?)",
+                    &[key_value, string(&options.folder)],
+                )?;
                 // Where that cannot be written the record is kept all the same.
                 let made = get(&row, "detected_at");
                 let _ = self.note_record_home(&record_key, made, &options.folder);
@@ -488,21 +496,6 @@ impl Store {
                 keep,
             )
         })
-    }
-
-    /// `home_keys()`: the other Codex homes records waiting now are of, sorted.
-    pub fn home_keys(&self) -> Result<Vec<Value>> {
-        let waiting = words(WAITING);
-        let found = self.read(|connection| {
-            Ok(tuples(
-                connection,
-                &format!("SELECT DISTINCT home_key FROM interruptions WHERE home_key<>'' AND state IN ({})", marks(waiting.len())),
-                &waiting,
-            )?)
-        })?;
-        Ok(crate::policy::sorted_set(
-            found.into_iter().map(|mut row| row.remove(0)).collect(),
-        ))
     }
 
     /// `pending()`: every record not final.
