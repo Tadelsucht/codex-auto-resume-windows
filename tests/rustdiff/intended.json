@@ -905236,6 +905236,23 @@
   "summary": "The watcher's final power notification opens Settings, where power actions are, and is otherwise v0.6.26's to the letter."
  },
  {
+  "id": "J4-10-a-new-tier-holds-what-is-on-its-way",
+  "source": {"file": "AUDIT-v0628.md", "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_bridge_acting",
+  "test": "ActionsDiff.test_threads_of_every_kind",
+  "cases": {
+   "threads / line 15": {
+    "reference": {"id": 15, "reply": {"ok": true, "result": {"held": 0, "thread_id": "55555555-5555-7555-8555-555555555555", "tier": "ask_first"}}},
+    "rust": {"id": 15, "reply": {"ok": true, "result": {"held": 1, "thread_id": "55555555-5555-7555-8555-555555555555", "tier": "ask_first"}}}
+   },
+   "threads / line 40": {
+    "reference": {"$sha256": "04ad31b6d04ac490a577c71ea12ec330a290cfbf23caf34ed3b4b6a8698b61f7"},
+    "rust": {"$sha256": "18bf1b19593fe988d703efc1e47872a95cd488535c0538631ba0881b8d3eb2de"}
+   }
+  },
+  "summary": "A conversation newly set to ask first also holds its recovery that is being sent, queued or taken back: should it come back to waiting, it asks. v0.6.26 held only what was waiting, and such a recovery went on without asking."
+ },
+ {
   "id": "sweep-only-installer-backups",
   "source": {
    "file": "AUDIT-v0628.md",
