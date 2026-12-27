@@ -102,11 +102,13 @@ fn input_during_the_final_notice_prevents_power() {
         ("action", "sleep".into()),
         ("nonce", "aaaaaaaaaaaaaaaa".into()),
     ]));
-    for (active, stopped, busy) in [
-        (false, false, false),
-        (true, false, false),
-        (false, true, false),
-        (false, false, true),
+    for (active, stopped, busy, others) in [
+        (false, false, false, Some(0)),
+        (true, false, false, Some(0)),
+        (false, true, false, Some(0)),
+        (false, false, true, Some(0)),
+        (false, false, false, Some(1)),
+        (false, false, false, None),
     ] {
         let running = Cell::new(false);
         let mut engine = FinalActivity(&running);
@@ -122,6 +124,7 @@ fn input_during_the_final_notice_prevents_power() {
         let notice = |_: &str, _: Map, last: bool| {
             if last {
                 running.set(busy);
+                pc.other.set(others);
                 pc.active.set(active);
                 stop.set(stopped)
             }
@@ -139,14 +142,14 @@ fn input_during_the_final_notice_prevents_power() {
             clock: &crate::clock::LogClock::here(),
         };
         work.finish(&armed, 500., &mut look, &[]).unwrap();
-        assert_eq!(
-            WITHHELD.take(),
-            (active || stopped || busy).then_some(active)
-        );
-        if pc.acted.get() != (!active && !stopped && !busy) {
+        let withheld = active || stopped || busy || others != Some(0);
+        assert_eq!(WITHHELD.take(), withheld.then_some(active));
+        if pc.acted.get() == withheld {
             drop(store);
             let _ = std::fs::remove_dir_all(&path);
-            panic!("unexpected act after final notice: active={active} stopped={stopped}");
+            panic!(
+                "unexpected act: active={active} stopped={stopped} busy={busy} others={others:?}"
+            );
         }
     }
     drop(store);
@@ -162,7 +165,7 @@ fn no_power_request_with_another_session_or_an_unreadable_count() {
             let port = AtRequest(pc.clone(), || false);
             assert_eq!(
                 port.act(&action.into()).unwrap(),
-                Value::Null,
+                Value::from("other_people"),
                 "{action} {count:?}"
             );
             assert!(!pc.acted.get());

@@ -46,6 +46,7 @@ function Remove-SavedAccounts {
 }
 try {
 """ + step + """
+    throw 'account removal was not reached'
 } catch { if ($_.Exception.Message -ne 'cut') { throw } }
 (Get-PendingInstall $OwnedHome).From
 """)
@@ -55,15 +56,22 @@ try {
         (self.home / "runtime/python.exe").unlink()
         (self.home / ".codex-auto-resume-installing").write_text("first stopped on ", encoding="utf-8")
         (self.home / "app/.codex-auto-resume-installing").touch()
-        version = self.run_body(h.BOOT, "[string](Get-InstalledVersion $OwnedHome)").strip()
-        self.assertEqual(version, "")
+        # The manifest guards against downgrades. Only the executable version is empty at handover.
         import json
-        (self.home / ".codex-auto-resume-expected.json").write_text(
-            json.dumps(dict(version=version, edition="standard")), encoding="ascii")
+        found = h.region(h.bootstrap, "$foundVersion = [string](Get-InstalledVersion", "# ---")
+        handover = h.region(h.bootstrap, "            $expected = @{ version", "            $gate = Join-Path")
+        gate = self.run_body(h.BOOT, found + handover + "ConvertTo-Json $expected -Compress")
+        self.assertEqual(json.loads(gate), dict(version="", edition="standard", manifest="0.6.29"))
+        (self.home / ".codex-auto-resume-expected.json").write_text(gate, encoding="ascii")
         check = h.region(h.script, "$edition = Get-Edition -Src (Join-Path $Payload",
                          "$script:SetupClaim = Get-SetupClaim")
         body = h.Install.prelude + "$Payload = Join-Path $OwnedHome 'payload'\n" + check + "'passed'"
         self.assertIn("passed", self.run_body(h.INSTALL, body))
+        manifest = self.home / "app/.codex-plugin/plugin.json"
+        original = manifest.read_bytes()
+        manifest.write_text('{"version":"0.6.28"}', encoding="ascii")
+        self.run_body(h.INSTALL, body, expected=1)
+        manifest.write_bytes(original)
         (self.home / "app/bin").mkdir()
         (self.home / "app/bin/codex-auto-resume.exe").touch()
         self.run_body(h.INSTALL, body, expected=1)
