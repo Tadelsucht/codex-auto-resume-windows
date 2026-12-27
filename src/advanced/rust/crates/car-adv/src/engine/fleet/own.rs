@@ -5,7 +5,31 @@ use std::path::{Path, PathBuf};
 
 use car_machine::json::Value;
 
-use super::{Access, FORMAT, LIMIT, field, installed, linked, loads_strict, path_text, word};
+use super::{
+    Access, Bound, FORMAT, FleetView, LIMIT, OptionKey, Raised, field, installed, linked,
+    loads_strict, lock, path_text, word,
+};
+
+impl FleetView {
+    /// The time of the write that went through last, kept whatever its pass came to after it: a pass that is given up
+    /// while it reads the others' files has written all the same, and the next one may fail before it writes.
+    pub(super) fn keep_written(&self, bound: &Bound) -> Result<(), Raised> {
+        let Some(at) = lock(&self.inner.pass).wrote else {
+            return Ok(());
+        };
+        bound.read(|scoped| {
+            scoped.stamp(
+                &word(OptionKey::FleetWroteAt.as_str()),
+                &Value::Int(at.into()),
+            )
+        })?;
+        let mut pass = lock(&self.inner.pass);
+        if pass.wrote == Some(at) {
+            (pass.wrote, pass.left) = (None, Some(Value::Null));
+        }
+        Ok(())
+    }
+}
 
 /// `_ours(target, alias, wrote_before)`: whether the file at `target` may be replaced.
 pub fn ours(target: &Path, alias: &str, wrote_before: &Value) -> Result<bool, Access> {

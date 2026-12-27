@@ -21,8 +21,9 @@ impl super::AdvancedState {
         })
     }
 
-    /// An edit whose pictures could not be put in place, taken back: the prompt waits as `old` (its row before) says,
-    /// with the pictures `kept` lists. False where it is no longer the prompt that edit left.
+    /// An edit whose pictures could not be put in place, taken back: the prompt is as `old` (its row before) says, with
+    /// the pictures `kept` lists - one an earlier save had left held stays held (`PLACING`: the only held one an edit
+    /// takes). False where it is no longer the prompt that edit left.
     pub fn undo_edit(&self, old: &sql::Row, kept: &Value) -> Result<bool> {
         const FIELDS: [&str; 12] = [
             "words",
@@ -39,6 +40,7 @@ impl super::AdvancedState {
             "gate_reason",
         ];
         let id = sql::get(old, "prompt_id").clone();
+        let held = *sql::get(old, "state") == sql::string("held");
         self.writing(|db| {
             let sets = FIELDS.map(|name| format!("{name}=?")).join(",");
             let mut values: Vec<Value> = FIELDS
@@ -48,10 +50,11 @@ impl super::AdvancedState {
                     value => value.clone(),
                 })
                 .collect();
+            values.push(sql::string(if held { "held" } else { "waiting" }));
             values.push(id.clone());
             let put = sql::exec(
                 db,
-                &format!("UPDATE prompts SET {sets},state='waiting' WHERE prompt_id=? AND {PLACING}"),
+                &format!("UPDATE prompts SET {sets},state=? WHERE prompt_id=? AND {PLACING}"),
                 &values,
             )?;
             if put == 0 {
@@ -59,8 +62,9 @@ impl super::AdvancedState {
             }
             sql::exec(
                 db,
-                "DELETE FROM options WHERE capability='prompt_queue' AND (choice='placing:'||?1 OR choice GLOB 'pictures:'||?1||':*')",
-                std::slice::from_ref(&id),
+                "DELETE FROM options WHERE capability='prompt_queue' AND \
+                 ((NOT ?2 AND choice='placing:'||?1) OR choice GLOB 'pictures:'||?1||':*')",
+                &[id.clone(), Value::Bool(held)],
             )?;
             if *kept != Value::Null {
                 sql::exec(
@@ -198,6 +202,21 @@ pub(super) fn current(db: &Connection, row: &sql::Row) -> Result<bool> {
 }
 
 impl super::AdvancedState {
+    /// The occurrences a watcher that ended left between their launch and Codex's answer went when they were launched: from
+    /// then on Cancel asks for them back. For a look's beginning, when nothing is being sent.
+    pub fn settle_launched_prompts(&self) -> Result<()> {
+        self.transaction(false, |db| match db {
+            None => Ok(()),
+            Some(db) => sql::exec(
+                db,
+                "UPDATE prompts SET sent_at=launching_at WHERE state='ready' AND launching_at IS NOT NULL AND \
+                 sent_at IS NULL AND record_id IN (SELECT record_id FROM records WHERE state='in_flight')",
+                &[],
+            )
+            .map(|_| ()),
+        })
+    }
+
     /// Sweep only names already present when the current owners are read.
     pub fn sweep_images(&self, pending: &[String]) {
         crate::images::sweep_checked(self.folder(), pending, |id| {

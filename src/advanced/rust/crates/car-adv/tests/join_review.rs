@@ -271,3 +271,103 @@ fn a_choice_over_an_older_state_is_said_as_that() {
         );
     });
 }
+
+/// Cancel pressed while Codex is being asked: refused with its word, and the page says the message is on its way.
+#[test]
+fn cancel_while_a_chat_message_is_being_sent_says_so() {
+    scratch("chat", &["codex_chat"], |runtime| {
+        let key = text(&"a".repeat(64));
+        let state = &runtime.state;
+        state
+            .add_chat(&text(THREAD), &text("hi"), &key, &Value::Null)
+            .unwrap();
+        let stamp = |sql: &str| {
+            state
+                .writing(|db| {
+                    db.execute_batch(sql).unwrap();
+                    Ok(())
+                })
+                .unwrap();
+        };
+        stamp("UPDATE records SET state='in_flight',claims=1,claimed_at=1");
+        stamp("UPDATE chat_messages SET sent_at=unixepoch()");
+        let cancel = || {
+            ask(
+                runtime,
+                "advanced-chat-cancel",
+                fields([
+                    ("thread_id", text(THREAD)),
+                    ("generation", generation(runtime)),
+                ]),
+            )
+        };
+        let refused = cancel();
+        assert_eq!(field(&refused, "refusal"), text("being_sent"));
+        let row = state.chats(&Value::Null, &Value::Bool(true), &50.into());
+        assert_eq!(row.unwrap()[0]["state"], text("in_flight"));
+        // Codex could not be asked after all: it waits again, and Cancel is Cancel.
+        state
+            .chat_moved(&key, &text("not_started"), &Value::Null, &Value::Null)
+            .unwrap();
+        done(&cancel());
+        let row = state.chats(&Value::Null, &Value::Null, &50.into());
+        assert_eq!(row.unwrap()[0]["state"], text("cancelled"));
+    });
+}
+
+/// A watcher that ended while Codex was being asked for a scheduled message: the next one's first look settles when it
+/// went, so Cancel takes it back instead of saying for a day that it is being sent.
+#[test]
+fn a_scheduled_message_left_at_its_launch_can_be_cancelled_after_the_restart() {
+    struct Paused;
+    impl car_policy::plug::View for Paused {
+        fn watch_only(&self) -> bool {
+            true
+        }
+    }
+    scratch("launch", &["prompt_queue"], |runtime| {
+        let state = &runtime.state;
+        let id = state
+            .add_prompt(
+                &text(THREAD),
+                &text("hi"),
+                &text("after_turn"),
+                &Default::default(),
+            )
+            .unwrap();
+        let key = "a".repeat(64);
+        state
+            .writing(|db| {
+                db.execute_batch(&format!(
+                    "INSERT INTO records (record_id,capability,thread_id,state,created_at,claimed_at,claims)
+                     VALUES ('{key}','prompt_queue','{THREAD}','in_flight',1,1,1);
+                     UPDATE prompts SET state='ready',record_id='{key}',launching_at=unixepoch()-60;"
+                ))
+                .unwrap();
+                Ok(())
+            })
+            .unwrap();
+        let cancel = || {
+            ask(
+                runtime,
+                "advanced-prompt-cancel",
+                fields([
+                    ("prompt", Value::from(id)),
+                    ("generation", generation(runtime)),
+                ]),
+            )
+        };
+        assert_eq!(field(&cancel(), "refusal"), text("being_sent"));
+        let Ok(found) = runtime.records(&Paused) else {
+            panic!("a look raised")
+        };
+        assert_eq!(field(&found[0], "record_id"), text(&key));
+        let row = state.prompt(&Value::from(id)).unwrap().unwrap();
+        assert_eq!(row["sent_at"], row["launching_at"]);
+        done(&cancel());
+        let Ok(found) = runtime.records(&Paused) else {
+            panic!("a look raised")
+        };
+        assert_eq!(field(&found[0], "withdraw"), Value::Bool(true));
+    });
+}
