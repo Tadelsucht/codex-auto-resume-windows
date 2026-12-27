@@ -1,11 +1,13 @@
 //! A Codex home that changed its part: the folder of the default home became one of the others in Settings, or back.
 //!
 //! The default home's records start with an empty `home_key` and the ids v0.6.26 and v0.6.28 make. Their folder is kept
-//! in the same transaction (owners.rs). For earlier readers the store also notes beside the state which folder the
-//! default home was and since when: `default-home.txt`, a line for each change, `<since> <key>`. A record those lines
+//! in the same transaction, in receipts for a single home and in state once roles matter. For earlier readers the
+//! store also notes the default folder and when it changed in `default-home.txt`, one line per change, `<since> <key>`. A record those lines
 //! would give to another folder, as one made after the clock went back, has a line of its own, `record:<id> <key>`. No
 //! path is in it.
 pub(crate) mod owners;
+mod single;
+pub(crate) use single::Unwritten;
 
 use std::path::PathBuf;
 
@@ -207,6 +209,7 @@ impl Store {
                 && ["started_at", "completed_at", "ordinal"]
                     .iter()
                     .all(|field| crate::value::py_eq(get(row, field), get(previous, field)))
+                && owners::exists(connection)?
                 && owners::owner(connection, text(&drift[0]).unwrap_or_default())?.as_deref()
                     == Some(folder)
                 && car_machine::domain::ids::interruption_id(
@@ -288,7 +291,12 @@ impl Store {
 
     fn record_owner(&self, connection: &Connection, row: &Row) -> Result<Option<String>> {
         let id = text_of(row, "interruption_id").unwrap_or_default();
-        if let Some(key) = owners::owner(connection, id)? {
+        let proven = if owners::exists(connection)? {
+            owners::owner(connection, id)?
+        } else {
+            self.single_owner(row)
+        };
+        if let Some(key) = proven {
             return Ok(Some(key));
         }
         Ok(self.default_homes().ok().and_then(|(_, homes)| {

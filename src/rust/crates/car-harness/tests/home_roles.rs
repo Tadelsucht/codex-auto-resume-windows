@@ -1,5 +1,7 @@
 //! Only scratch homes and the simulated backend. Each Side starts with the same
 //! turn ids and its own valid local rollouts, as after restoring a copy.
+#[path = "home_roles/single.rs"]
+mod single;
 #[path = "repeat/world.rs"]
 mod world;
 mod meter {
@@ -298,6 +300,8 @@ fn a_schema_five_reader_can_still_open_the_file_and_the_older_conversion_works()
     let thread = fail(&side);
     reader(&w, &side, &"a".repeat(64), "").tick().unwrap();
     let id = w.record(thread);
+    w.store.bind_home(&"b".repeat(64), "").unwrap();
+    assert_eq!(w.store.schema_version().unwrap(), 6);
     let reopened =
         car_store::Store::open(&w.store.state_dir, Arc::new(car_control::host::Probe)).unwrap();
     assert_eq!(reopened.readable_from().unwrap(), 5);

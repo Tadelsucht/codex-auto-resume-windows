@@ -223,7 +223,16 @@ impl Store {
         self.open_connection()?;
         let path = self.receipts()?;
         Self::receipts_made(&path)?;
-        let path = pyfile::extended(&path);
+        self.with_attached_receipts(&path, write)
+    }
+
+    pub(crate) fn with_attached_receipts<T>(
+        &self,
+        path: &Path,
+        write: impl FnOnce(&Connection) -> Result<T>,
+    ) -> Result<T> {
+        self.open_connection()?;
+        let path = pyfile::extended(path);
         let name = path
             .to_str()
             .ok_or_else(|| Error::store("Invalid state path"))?;

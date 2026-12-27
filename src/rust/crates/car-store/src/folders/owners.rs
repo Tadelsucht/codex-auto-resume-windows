@@ -38,9 +38,9 @@ pub(crate) fn ours(db: &Connection) -> Result<bool> {
 }
 
 impl Store {
-    /// Called by the watcher only. The first folder-aware writer makes the
-    /// extension once. A schema-5 reader continues to read and write its rows.
-    pub(crate) fn prepare_folders(&self) -> Result<()> {
+    /// Only the watcher introducing another home or changing roles creates
+    /// the extension. Older single-home installations stay at version 5.
+    pub fn prepare_folders(&self) -> Result<()> {
         let db = self.open_connection()?;
         if exists(db)? {
             return Ok(());
@@ -49,6 +49,7 @@ impl Store {
         if version != SCHEMA_VERSION {
             return Err(Error::store("Unsupported or malformed state schema"));
         }
+        let receipts = self.single_receipts()?;
         self.forensic_copy(version)?;
         // Only explicit exceptions identify a legacy record. A timestamp
         // may predate an intervening writer that knew nothing of this note.
@@ -58,6 +59,7 @@ impl Store {
                 return Err(Error::store("Unsupported or malformed state schema"));
             }
             execute(db, CREATE, &[])?;
+            self.import_single_owners(db, receipts.as_ref())?;
             if let Some((_, homes)) = notes {
                 for (id, key) in homes.owners.into_iter().rev().take(super::OWNERS) {
                     execute(
@@ -77,9 +79,6 @@ impl Store {
 }
 
 pub(super) fn owner(db: &Connection, id: &str) -> Result<Option<String>> {
-    if !exists(db)? {
-        return Ok(None);
-    }
     let row = first(
         db,
         "SELECT folder FROM record_folders WHERE interruption_id=?",
@@ -99,6 +98,13 @@ impl Store {
             let folders = if exists(db)? {
                 "SELECT interruption_id,folder FROM record_folders"
             } else {
+                if let Some(row) = self.row(db, id)?
+                    && self
+                        .record_owner(db, &row)?
+                        .is_some_and(|key| key != folder)
+                {
+                    return Ok(false);
+                }
                 "SELECT NULL AS interruption_id, NULL AS folder WHERE 0"
             };
             Ok(first(
@@ -129,10 +135,11 @@ impl Store {
             return Ok(());
         }
         let db = self.open_connection()?;
-        if home.is_empty() {
+        if !exists(db)? {
+            if home.is_empty() && !self.roles_changed(db, folder)? {
+                return Ok(());
+            }
             self.prepare_folders()?;
-        } else if !exists(db)? {
-            return Ok(());
         }
         let demote = "UPDATE interruptions SET home_key=f.folder FROM record_folders f
             WHERE interruptions.interruption_id=f.interruption_id AND home_key=''
