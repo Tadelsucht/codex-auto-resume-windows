@@ -272,7 +272,6 @@ fn a_clock_cannot_complete_a_step_and_skipped_steps_vanish() {
 
 #[test]
 fn the_plugin_question_precedes_the_wait_and_a_timeout_ends_the_calls() {
-    use std::{os::windows::process::CommandExt, path::PathBuf, process::Command};
     let script = include_str!("../../../../../setup/rust/install.ps1");
     let defs = script
         .lines()
@@ -309,20 +308,19 @@ function Get-MarketplaceRoot {{ Write-Host 'marketplace' }}
 "#,
             flag = u8::from(timeout)
         );
-        let result = Command::new(
-            PathBuf::from(std::env::var_os("SystemRoot").unwrap())
-                .join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
-        )
-        .args(["-NoProfile", "-NonInteractive", "-Command", &probe])
-        .creation_flags(0x08000000)
-        .output()
-        .unwrap();
-        assert!(
-            result.status.success(),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
+        let powershell = format!(
+            r"{}\System32\WindowsPowerShell\v1.0\powershell.exe",
+            std::env::var("SystemRoot").unwrap()
         );
-        let out = String::from_utf8_lossy(&result.stdout);
+        let asked = [
+            &powershell,
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &probe,
+        ];
+        let (done, out, errors) = ran(&asked, &temp());
+        assert!(done, "{errors}");
         let mut lines = out.lines().map(str::trim).filter(|s| !s.is_empty());
         let c = Clock::at_moment(Duration::ZERO);
         let mut w = running(Flow::setup(Facts::default(), &["-Uninstall"]), &c);

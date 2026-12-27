@@ -905223,6 +905223,19 @@
   "summary": "The final power notification opens Settings from the card or the Windows notification body, as documented in GUIDE.md."
  },
  {
+  "id": "J3-22-final-power-page-watcher",
+  "source": {"file": "AUDIT-v0628.md", "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_covstd",
+  "test": "WatcherNoticeDiff.test_watcher_notices",
+  "cases": {
+   "power_now address": {
+    "reference": ["codex-auto-resume:open?page=overview"],
+    "rust": ["codex-auto-resume:open?page=settings"]
+   }
+  },
+  "summary": "The watcher's final power notification opens Settings, where power actions are, and is otherwise v0.6.26's to the letter."
+ },
+ {
   "id": "sweep-only-installer-backups",
   "source": {
    "file": "AUDIT-v0628.md",

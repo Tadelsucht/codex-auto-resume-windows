@@ -55,8 +55,11 @@ fn repeated_changes_preserve_the_other_installations_target() {
     };
     assert_eq!(shortcut::desktop_dir(), expected);
 
-    let root = std::env::temp_dir().join(format!(
-        "car-v0629-g8b-{}",
+    // By its long name: a link is written with that one where Windows gives the temporary folder's short name.
+    let temp = fs::canonicalize(std::env::temp_dir()).unwrap();
+    let temp = temp.to_str().unwrap();
+    let root = Path::new(temp.strip_prefix(r"\\?\").unwrap_or(temp)).join(format!(
+        "car-desktop-changes-{}",
         car_platform::random::token_hex(8).unwrap()
     ));
     fs::create_dir(&root).unwrap();

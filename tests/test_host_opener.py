@@ -69,7 +69,7 @@ class PauseResumeTwinTests(unittest.TestCase):
     def test_the_watchers_toggle_changes_the_paused_state_and_starts_nothing(self):
         """The watcher's toggle (on_toggle(paused): paused -> resume, running -> pause) sets the enabled state to the drawn
         `paused` and does nothing else: no hand-over, no start."""
-        toggle = arm(api(), 'Act::Toggle(_) | Act::DisarmPower =>', 'Act::Popup(fields) =>')
+        toggle = arm(api(), 'Act::Toggle(fields) | Act::DisarmPower(fields) =>', 'Act::Popup(fields) =>')
         self.assertIn('let paused = fields.get("paused").is_some_and(car_machine::pyval::truthy); '
                       'control.set_enabled(paused).is_ok()', toggle)
         for never in ("dashboard", "hand_over", "start", "Spawn"):

@@ -281,9 +281,32 @@ fn progress_steps_and_log_survive_toggle_and_reset_next_time() {
     assert_eq!(SCRIPT_MS, 1_800_000);
 }
 
+/// The temporary folder by its long name: where Windows gives the short one, a shortcut answers with the long.
+pub(crate) fn temp() -> std::path::PathBuf {
+    let long = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let said = long.to_str().unwrap();
+    said.strip_prefix(r"\\?\").unwrap_or(said).into()
+}
+
+/// A program run to its end, with no window: whether it succeeded, what it printed and its errors.
+pub(crate) fn ran(argv: &[&str], folder: &std::path::Path) -> (bool, String, String) {
+    use car_platform::spawn::{Spawn, Stream, SystemStarter};
+    let spawn = Spawn::new(argv.iter().copied())
+        .with_cwd(folder)
+        .with_streams(Stream::Null, Stream::Piped, Stream::Piped);
+    let ended = SystemStarter.start_listed_guarded(&spawn, true);
+    let ended = ended.unwrap().wait_with_output().unwrap();
+    let text = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned();
+    (
+        ended.status.success(),
+        text(ended.stdout),
+        text(ended.stderr),
+    )
+}
+
 pub(crate) fn scratch(tag: &str) -> folder::Folder {
     folder::Folder::fresh(
-        &std::env::temp_dir(),
+        &temp(),
         &format!("car-setup-rows-{tag}-{}", std::process::id()),
     )
     .unwrap()
