@@ -546,6 +546,8 @@ impl Live {
         let still = car_platform::presence::still;
         self.ambient
             .keep(&n.scene.borrow().clock, self.motion, still);
+        let seen = n.handle.seen();
+        n.scene.borrow_mut().window.visibility(seen);
         n.tick(now);
         let batch = std::mem::take(&mut self.mail.borrow_mut().0);
         for event in batch {

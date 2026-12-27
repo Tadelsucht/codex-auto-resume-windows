@@ -172,6 +172,17 @@ impl Look {
     }
     pub fn display(&self, m: &Monitor) -> (Theme, Motion, f32) {
         let reg = WinRegistry::current_user();
+        let (theme, motion) = self.preferences(&reg, desktop::contrast(), desktop::animations());
+        let text = TextSize::new(car_platform::registry_reads::text_size(&reg) as f32);
+        (theme, motion, Self::scale(m, text))
+    }
+
+    fn preferences(
+        &self,
+        reg: &dyn car_platform::registry::Registry,
+        colours: Option<[car_platform::ui::Colour; 7]>,
+        animations: bool,
+    ) -> (Theme, Motion) {
         let appearance = if let Some(
             [
                 window,
@@ -182,7 +193,7 @@ impl Look {
                 highlight,
                 highlight_text,
             ],
-        ) = desktop::contrast()
+        ) = colours
         {
             Appearance::Contrast(SystemColours {
                 window,
@@ -197,7 +208,7 @@ impl Look {
             || self.theme != "light"
                 && matches!(
                     Open::read(
-                        &reg,
+                        reg,
                         Root::CurrentUser,
                         r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
                         KEY_READ
@@ -218,16 +229,11 @@ impl Look {
         };
         let motion = Motion::of(Quiet {
             reduced: self.reduce || self.design == "still",
-            animations_off: !desktop::animations(),
+            animations_off: !animations,
             contrast,
             ..Default::default()
         });
-        let text = TextSize::new(car_platform::registry_reads::text_size(&reg) as f32);
-        (
-            Theme::new(appearance, design, None),
-            motion,
-            Self::scale(m, text),
-        )
+        (Theme::new(appearance, design, None), motion)
     }
 
     fn scale(m: &Monitor, text: TextSize) -> f32 {
@@ -435,6 +441,74 @@ fn setup_takes_its_scale_from_the_monitor_under_the_pointer() {
             assert_eq!(
                 Look::scale(monitor, TextSize::new(factor)),
                 display * factor
+            );
+        }
+    }
+}
+
+#[test]
+fn setup_and_removal_read_only_user_preferences_before_the_first_frame() {
+    use car_platform::registry::{Call, FakeRegistry};
+    let temp = crate::contracts::scratch("look");
+    let root = &temp.path;
+    fs::create_dir(root.join("config")).unwrap();
+    for (settings, appearance, design, motion) in [
+        ("", Appearance::Dark, Design::Soft, Motion::All),
+        (
+            r#"{"theme":"light","design":"classic"}"#,
+            Appearance::Light,
+            Design::Classic,
+            Motion::All,
+        ),
+        (
+            r#"{"theme":"dark","design":"soft"}"#,
+            Appearance::Dark,
+            Design::Soft,
+            Motion::All,
+        ),
+        (
+            r#"{"reduce_motion":true}"#,
+            Appearance::Dark,
+            Design::Soft,
+            Motion::Nothing,
+        ),
+    ] {
+        if !settings.is_empty() {
+            fs::write(root.join("config/settings.json"), settings).unwrap()
+        }
+        for switches in [&[][..], &["-Uninstall"][..]] {
+            let reg = FakeRegistry::new();
+            reg.seed(
+                Root::CurrentUser,
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                &[("AppsUseLightTheme", Stored::Int(0), TYPE_DWORD)],
+            );
+            let saved = reg.dump();
+            let f = crate::Flow::setup(facts(root, Edition::Standard, "2".into()), switches);
+            let look = Look::read(Path::new(&f.facts.home));
+            let (theme, m) = look.preferences(&reg, None, true);
+            assert_eq!(
+                (theme.appearance(), theme.design(), m),
+                (appearance, design, motion)
+            );
+            let colours = [theme.colour(car_ui::theme::Token::Canvas); 7];
+            let (contrast, m) = look.preferences(&reg, Some(colours), true);
+            assert!(contrast.is_contrast());
+            assert_eq!((contrast.design(), m), (Design::Soft, Motion::Nothing));
+            assert_eq!(reg.dump(), saved);
+            assert!(reg.calls().iter().all(|call| matches!(
+                call,
+                Call::OpenKey {
+                    root: Root::CurrentUser,
+                    access: KEY_READ,
+                    ..
+                } | Call::QueryValueEx { .. }
+                    | Call::Close { .. }
+            )));
+            assert!(
+                !f.switches(switches)
+                    .iter()
+                    .any(|s| s.eq_ignore_ascii_case("-Verb") || s.eq_ignore_ascii_case("RunAs"))
             );
         }
     }

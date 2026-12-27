@@ -189,8 +189,10 @@ impl View {
                 }
             }
             if Some(id) == self.bar {
+                let at = (w.bar.shown(c) * 100.).round_ties_even();
+                n.said.help = format!("{at}%").into();
                 n.said.value = access::Value::Range {
-                    at: (w.bar.shown(c) * 100.).round_ties_even(),
+                    at,
                     least: 0.,
                     most: 100.,
                     step: 1.,

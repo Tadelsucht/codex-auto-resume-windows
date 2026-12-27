@@ -249,7 +249,7 @@ pub(super) fn drive(
     script_text: &str,
     limit: Duration,
     request: &Request,
-    window: &Window,
+    window: &dyn Hearing,
 ) -> Output {
     let folder = Folder::new();
     let file = script(&folder.0);
