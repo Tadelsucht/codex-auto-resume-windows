@@ -80,7 +80,7 @@ impl Store {
             .or_else(|| self.standing(key))
     }
 
-    fn receipts(&self) -> Result<std::path::PathBuf> {
+    pub(crate) fn receipts(&self) -> Result<std::path::PathBuf> {
         let path = self.state_dir.join("usage-answers.sqlite");
         if self.links.is_name_surrogate(&path) {
             return Err(Error::store("State paths must not be symbolic links"));
@@ -140,15 +140,7 @@ impl Store {
         let Some(request) = request else {
             return self.transaction(write);
         };
-        let path = self.receipts()?;
-        Self::receipts_made(&path)?;
-        let db = self.open_connection()?;
-        let path = pyfile::extended(&path);
-        let name = path
-            .to_str()
-            .ok_or_else(|| Error::store("Invalid state path"))?;
-        db.execute("ATTACH DATABASE ? AS receipts", [name])?;
-        let result = self.transaction(|db| {
+        let answer = self.with_receipts(|db| {
             let known = "SELECT EXISTS(SELECT 1 FROM receipts.answers WHERE id=? AND token=?)";
             let request = [&request.key, &request.fingerprint];
             if db.query_row(known, request, |row| row.get(0))? {
@@ -161,10 +153,25 @@ impl Store {
                 [],
             )?;
             write(db)
-        });
-        db.execute_batch("DETACH DATABASE receipts")?;
-        let answer = result?;
+        })?;
         request.take(self);
         Ok(answer)
+    }
+
+    pub(crate) fn with_receipts<T>(
+        &self,
+        write: impl FnOnce(&Connection) -> Result<T>,
+    ) -> Result<T> {
+        let path = self.receipts()?;
+        Self::receipts_made(&path)?;
+        let db = self.open_connection()?;
+        let path = pyfile::extended(&path);
+        let name = path
+            .to_str()
+            .ok_or_else(|| Error::store("Invalid state path"))?;
+        db.execute("ATTACH DATABASE ? AS receipts", [name])?;
+        let result = self.transaction(write);
+        db.execute_batch("DETACH DATABASE receipts")?;
+        result
     }
 }

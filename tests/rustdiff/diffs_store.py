@@ -325,6 +325,12 @@ class StoreBase(Base):
 
     def same_files(self, theirs: Path, mine: Path, label: str):
         a, b = dump(theirs / "state.sqlite"), dump(mine / "state.sqlite")
+        if label == "prune":
+            previous = a["tables"]["events"]["rows"]
+            kept = b["tables"]["events"]["rows"]
+            intended.held(self, "prune-retention", previous, kept)
+            self.assertEqual(kept, previous[-5000:])
+            a["tables"]["events"]["rows"] = previous[-5000:]
         if a != b:
             for part in a:
                 if a[part] != b.get(part):
@@ -708,7 +714,7 @@ class ScriptDiff(StoreBase):
                                  len(shape["tables"]["events"]["rows"]), reference.TAG, len(READS)))
 
     def test_the_journal_is_pruned_alike(self):
-        """Every 256th entry prunes: first by age (300 entries a day apart), then by count (5,200 at one time, past
+        """The reference prunes every 256th entry, Rust at each write: by age (300 entries a day apart), then by count (5,200 at one time, past
         EVENT_LIMIT) - entries of no record, so nothing running keeps them."""
         theirs, mine = self.home("ref"), self.home("rust")
         tiers = ("automatic", "objection_window")
@@ -720,7 +726,7 @@ class ScriptDiff(StoreBase):
         shape = self.same_files(theirs, mine, "prune")
         events = shape["tables"]["events"]["rows"]
         self.assertLess(len(events), 5500 - 100)
-        RECORD.append("journal: 5,500 entries pruned by age and by count to the same %d (first kept id %s)"
+        RECORD.append("journal: 5,500 entries pruned by age and by count to the newest %d (first kept id %s)"
                       % (len(events), events[0][0][1]))
 
 

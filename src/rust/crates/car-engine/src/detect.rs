@@ -219,11 +219,22 @@ impl Engine {
         }
         let proofs: Vec<String> = candidates.iter().map(|row| self.proof(row)).collect();
         let present = self.source.turn_markers(thread_id, turn_id, &proofs)?;
-        let present: BTreeSet<String> = present.into_iter().collect();
-        Ok(candidates
+        let owners: Vec<_> = candidates
             .iter()
-            .find(|row| present.contains(&self.proof(row)))
-            .map(|row| s(row, "interruption_id")))
+            .filter(|row| present.contains(&self.proof(row)))
+            .collect();
+        // Only the watch can release an ambiguous turn as an independent failure.
+        let untied = |row: &&Row| {
+            matches!(
+                text_of(row, "last_error"),
+                Some("ambiguous_receipt" | "duplicate_marker")
+            )
+        };
+        match owners.as_slice() {
+            _ if owners.iter().all(untied) => Ok(None),
+            [one] if present.len() == 1 => Ok(Some(s(one, "interruption_id"))),
+            _ => Err("SourceError"),
+        }
     }
 
     /// `_legacy_carry(detection)`: the v0.5 no-progress carry, for a predecessor recorded before chains existed.
@@ -379,6 +390,9 @@ impl Engine {
             return Ok(Some((record, hint)));
         }
         let now = self.now();
+        if completed > now {
+            return Ok(None); // A clock correction can bring it into the window on a later look.
+        }
         if !quiet
             && failures::snapshot_high(&snapshot)
             && now - completed <= failures::CORROBORATION_SECONDS

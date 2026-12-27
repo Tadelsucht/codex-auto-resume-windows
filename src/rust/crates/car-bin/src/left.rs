@@ -4,8 +4,38 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::cli::{CliError, Io};
-use car_config::Paths;
+use car_config::{Paths, Which};
 use car_control::host::Host;
+
+/// The installed edition's word and Windows line ending. A retry with only
+/// an archive or a partially removed tree must leave that word alone.
+pub fn note_edition_left(paths: &Paths, io: &mut Io, pid: u32, edition: &str) {
+    let target = &paths.edition_left_file;
+    if !paths.owns(&paths.state_dir) || car_config::paths::is_link(target) {
+        return;
+    }
+    if !paths.confined(&paths.state_dir) {
+        return;
+    }
+    let temporary = paths
+        .path(Which::StateDir)
+        .join(format!("edition-left.{pid}.tmp"));
+    let written = std::fs::write(&temporary, format!("{edition}\r\n"))
+        .and_then(|_| std::fs::rename(&temporary, Path::new(target)));
+    if written.is_err() {
+        io.say("warning: could not note which edition was uninstalled; reinstalling it starts its features off");
+        let _ = std::fs::remove_file(&temporary);
+    }
+}
+
+/// `_forget_edition_left(paths)`.
+pub fn forget_edition_left(paths: &Paths) {
+    let target = &paths.edition_left_file;
+    if Path::new(target).is_file() && !car_config::paths::is_link(target) && paths.confined(target)
+    {
+        let _ = std::fs::remove_file(target);
+    }
+}
 
 /// The state on its way back after another version could not be installed (scripts/bootstrap.ps1
 /// `Restore-AfterFailedPick`): the whole recovery history, and left there where a restart ended that. A purge takes it

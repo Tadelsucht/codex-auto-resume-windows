@@ -113,6 +113,15 @@ impl Engine {
         quiet_until: Option<f64>,
     ) -> Py<((String, String), Option<Rec>)> {
         let row = rec.row();
+        // A12: a reading for another conversation cannot lift a limit reached since it was taken.
+        // Do this before both Retry now and the ordinary due-time gate.
+        if text_of(row, "category") == Some(USAGE_LIMIT)
+            && self.usage_cache.as_ref().is_some_and(|(at, _)| {
+                *at < time_in(row, "completed_at").max(time_in(row, "usage_probe_at"))
+            })
+        {
+            self.clear_usage_cache();
+        }
         let found = gate_schedule(row, now, quiet_until, false, false);
         let ahead = py::or_number(get(row, "reset_at"), 0.0).unwrap_or(0.0) > now;
         if !(found.1 == "waiting_reset" || (found.1 == "not_due" && ahead)) {
@@ -341,7 +350,7 @@ impl Engine {
     }
 
     /// `valid_interruption(row)`: whether the record is still its conversation's latest failure.
-    pub fn valid_interruption(&mut self, row: &Row) -> Py<bool> {
+    pub fn valid_interruption(&self, row: &Row) -> Py<bool> {
         let Some(latest) = self.source.latest(&s(row, "thread_id"))? else {
             return Ok(false);
         };

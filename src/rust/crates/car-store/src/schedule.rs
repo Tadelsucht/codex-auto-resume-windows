@@ -436,12 +436,33 @@ impl Store {
 
     /// Whether a person's Retry now brought the record's next look to `at`.
     pub fn retried_at(&self, interruption_id: &str, at: f64) -> Result<bool> {
+        let path = self.receipts()?;
+        if path.exists() {
+            let db = crate::session::connect(&path)?;
+            db.execute_batch("PRAGMA trusted_schema=OFF")?;
+            let made =
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='retries')";
+            if db.query_row(made, [], |row| row.get(0))? {
+                use rusqlite::OptionalExtension;
+                let matching: Option<bool> = db
+                    .query_row(
+                        "SELECT at=? FROM retries WHERE id=?",
+                        rusqlite::params![at, interruption_id],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                if let Some(found) = matching {
+                    return Ok(found);
+                }
+            }
+        }
+        // Old state or lost receipts: a possible Retry now should still hold for review after sleep.
         self.read(|connection| {
             Ok(integer(
                 connection,
-                "SELECT count(*) FROM events WHERE code='retry_now' AND interruption_id=? AND at=?",
+                "SELECT count(*) FROM interruptions WHERE interruption_id=? AND retry_now_count>0 AND next_retry_at=?",
                 &[string(interruption_id), Value::Float(at)],
-            )? > 0)
+            )? != 0)
         })
     }
 

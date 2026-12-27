@@ -490,7 +490,9 @@ pub fn run(machine: &Machine, args: &Namespace, io: &mut Io) -> i32 {
         "run" => cmd_run(machine, &global, args),
         "stop" => cmd_stop(machine, &global, io),
         "install" => cmd_install(machine, &global, args, io),
-        "uninstall" => cmd_uninstall(machine, &global, args, io),
+        "uninstall" => {
+            return uninstall(machine, global.home, false, args.get("keep_logs").on(), io);
+        }
         "doctor" => cmd_doctor(machine, &global, io),
         "compat" => cmd_compat(machine, &global, args, io),
         "activate" => cmd_activate(machine, &global, args, io),
@@ -498,6 +500,10 @@ pub fn run(machine: &Machine, args: &Namespace, io: &mut Io) -> i32 {
         "downgrade-state" => cmd_downgrade_state(machine, &global, args, io),
         _ => Err(CliError(format!("unknown command {command}"))),
     };
+    finish(done, io)
+}
+
+fn finish(done: Done, io: &mut Io) -> i32 {
     match done {
         Ok(code) => code,
         Err(CliError(message)) => {
@@ -1694,38 +1700,27 @@ pub fn edition_running(machine: &Machine) -> car_policy::plug::Edition {
     car_policy::plug::edition::name(&Path::new(&machine.project_root).join("src"))
 }
 
-/// The installed edition's word and Windows line ending. A retry with only
-/// an archive or a partially removed tree must leave that word alone.
-pub fn note_edition_left(paths: &Paths, io: &mut Io, pid: u32, edition: &str) {
-    let target = &paths.edition_left_file;
-    if !paths.owns(&paths.state_dir) || car_config::paths::is_link(target) {
-        return;
-    }
-    if !paths.confined(&paths.state_dir) {
-        return;
-    }
-    let temporary = paths
-        .path(Which::StateDir)
-        .join(format!("edition-left.{pid}.tmp"));
-    let written = std::fs::write(&temporary, format!("{edition}\r\n"))
-        .and_then(|_| std::fs::rename(&temporary, Path::new(target)));
-    if written.is_err() {
-        io.say("warning: could not note which edition was uninstalled; reinstalling it starts its features off");
-        let _ = std::fs::remove_file(&temporary);
-    }
+pub use crate::left::{forget_edition_left, note_edition_left};
+
+/// Only setup's explicit --purge opts into the deletion of pending work.
+pub(crate) fn uninstall(
+    machine: &Machine,
+    home: Option<&str>,
+    purge: bool,
+    keep_logs: bool,
+    io: &mut Io,
+) -> i32 {
+    finish(cmd_uninstall(machine, home, !purge, keep_logs, io), io)
 }
 
-/// `_forget_edition_left(paths)`.
-pub fn forget_edition_left(paths: &Paths) {
-    let target = &paths.edition_left_file;
-    if Path::new(target).is_file() && !car_config::paths::is_link(target) && paths.confined(target)
-    {
-        let _ = std::fs::remove_file(target);
-    }
-}
-
-fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io) -> Done {
-    let paths = machine.paths(global.home).map_err(CliError)?;
+fn cmd_uninstall(
+    machine: &Machine,
+    home: Option<&str>,
+    keep_state: bool,
+    keep_logs: bool,
+    io: &mut Io,
+) -> Done {
+    let paths = machine.paths(home).map_err(CliError)?;
     let app = App::new(machine, paths.clone(), None, None, false, false, "")?;
     let host = app.host();
     let mut removed: Vec<String> = Vec::new();
@@ -1736,7 +1731,6 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
         io.say("uninstall aborted before removing anything; stop the watcher and retry");
         return Ok(EXIT_ERROR);
     }
-    let keep_state = args.get("keep_state").on();
     let keep_entry = machine
         .env(car_platform::addremove::KEEP_ENTRY_ENV)
         .is_some_and(|each| !each.is_empty());
@@ -1792,7 +1786,6 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
             Err(raised) => io.say(&format!("warning: {}", raised.message)),
         }
     }
-    let keep_logs = args.get("keep_logs").on();
     let mut considered: Vec<String> = Vec::new();
     if !keep_logs {
         considered.push(paths.logs_dir.clone());

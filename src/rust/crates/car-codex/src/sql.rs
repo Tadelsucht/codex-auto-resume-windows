@@ -276,6 +276,12 @@ pub fn columns(connection: &Connection, table: &str) -> rusqlite::Result<Vec<Str
     )
 }
 
+pub(crate) fn projection_columns(names: &[String]) -> bool {
+    ["thread_id", "next_rollout_byte_offset"]
+        .iter()
+        .all(|wanted| names.iter().any(|name| name == wanted))
+}
+
 /// `{row[1]: str(row[2] or "").upper()}`: the columns of a table with their declared type, upper-cased.
 pub fn column_types(
     connection: &Connection,

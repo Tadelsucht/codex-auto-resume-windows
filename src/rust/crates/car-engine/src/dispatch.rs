@@ -664,10 +664,8 @@ impl Engine {
             return Ok(());
         }
         let response = {
-            let guard = SubmissionGuard {
-                engine: self,
-                key: key.clone(),
-            };
+            let check = route.is_none().then_some((&claim, app));
+            let guard = SubmissionGuard::new(self, key.clone(), check);
             let words = Str::from(words.as_str());
             // `try: response = sender.send(...) except Exception: response = {"outcome": "unknown"}`: a panic too.
             let sent = car_scheduler::caught(|| match &sender {

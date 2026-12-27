@@ -1,7 +1,5 @@
 //! What the watcher says to its host (P6-DESIGN 1.5, the event table car-host's `abi.rs` holds): one queue the host
-//! pulls with `next_event`, and the two waits the reference's icon thread makes - up to 5 s for the icon to come up
-//! (`Tray.start`, answered by the `tray_started` action) and up to 5 s for it to go (`Tray.stop`'s join, answered by
-//! `closed`).
+//! pulls with `next_event`. Startup is asynchronous. Only shutdown waits for a host reply.
 //!
 //! Each event is `{"kind": ..., <its fields in the table's order>}`; `ended` is always the last.
 
@@ -16,7 +14,7 @@ use car_surface::notifier::Notice;
 
 use crate::surface::Catalog;
 
-/// `Tray.start` waits this long for the icon's thread; `Tray.stop` joins it this long.
+/// Maximum wait for the icon thread to close.
 pub const SURFACE_WAIT_SECONDS: f64 = 5.0;
 
 #[derive(Default)]
@@ -92,7 +90,7 @@ impl Events {
         }
     }
 
-    /// The `surfaces` event, and the wait for `tray_started` (`Tray.start`): whether the icon came up. The catalog's
+    /// Queue the surfaces before any snapshot, without waiting for the host. The catalog's
     /// locale and letters go with it, so the first frame is drawn in that language (DECISIONS.md's addendum).
     pub fn start_surfaces(
         &self,
@@ -114,9 +112,11 @@ impl Events {
                 ("letters", Value::from(catalog.letters.as_str())),
             ],
         ));
-        // A timeout means the host is still starting. Keep sending snapshots and close.
-        self.wait(SURFACE_WAIT_SECONDS, |queue| queue.started.is_some())
-            .unwrap_or(true)
+        self.tray_requested()
+    }
+
+    pub(crate) fn tray_requested(&self) -> bool {
+        self.lock().started != Some(false)
     }
 
     fn wait(&self, seconds: f64, done: impl Fn(&Queue) -> bool) -> Option<bool> {
@@ -142,7 +142,7 @@ impl Events {
     pub fn close_surfaces(&self) {
         {
             let mut queue = self.lock();
-            if queue.closing || queue.ended {
+            if queue.closing || queue.ended || queue.started == Some(false) {
                 return;
             }
             queue.closing = true;
@@ -286,7 +286,7 @@ impl Events {
         self.ready.notify_all();
     }
 
-    /// The host's answers to the two waits and the card stack's attachment.
+    /// The host's answers and the card stack's attachment.
     pub fn tray_started(&self, started: bool) {
         self.lock().started = Some(started);
         self.ready.notify_all();
@@ -352,6 +352,17 @@ mod tests {
         assert!(events.detach_cards().is_empty());
         events.end(0);
         assert!(events.posted.lock().unwrap().1.is_empty());
+    }
+
+    #[test]
+    fn a_late_refusal_ends_the_tray_request() {
+        let events = Events::new();
+        assert!(events.start_surfaces("", &crate::surface::catalog(), &Value::Null, "", ""));
+        events.tray_started(false);
+        assert!(!events.tray_requested());
+        events.close_surfaces();
+        assert!(events.next(Duration::ZERO).is_some());
+        assert!(events.next(Duration::ZERO).is_none());
     }
 
     #[test]

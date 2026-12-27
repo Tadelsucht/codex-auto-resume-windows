@@ -274,7 +274,10 @@ class CommandsDiff(CliBase):
                     if made.get("startup_value") == "x":
                         made["startup_value"] = cw_rust_watcher(workspace)
                     return made
-                self.run_cli(["--home", H, *argv], world=run_world, tune=tune)
+                meant = ""
+                if argv == ["uninstall"] and "startup_value" in world:
+                    meant = "D10 preserve state with foreign registrations"
+                self.run_cli(["--home", H, *argv], world=run_world, tune=tune, meant=meant)
 
     def test_activate_diagnostics_downgrade(self):
         nonce = "0123456789abcdef"

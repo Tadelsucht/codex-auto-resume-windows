@@ -25,17 +25,23 @@ impl ControlError {
     pub fn new(message: impl Into<Str>, code: &str) -> ControlError {
         ControlError {
             message: message.into(),
-            code: if code.is_empty() {
-                FALLBACK_CODE.to_owned()
-            } else {
-                code.to_owned()
-            },
+            code: car_machine::vocab_gen::domain_vocabulary::ErrorCode::parse(code)
+                .map_or(FALLBACK_CODE, |known| known.as_str())
+                .to_owned(),
         }
     }
 
     /// `ControlError(message)`: the fallback code.
     pub fn plain(message: impl Into<Str>) -> ControlError {
         ControlError::new(message, FALLBACK_CODE)
+    }
+}
+
+#[test]
+fn a_front_end_never_gets_an_unregistered_refusal_code() {
+    assert_eq!(ControlError::new("busy", "state_busy").code, "state_busy");
+    for unknown in ["", "unregistered_value", "failure\nextra"] {
+        assert_eq!(ControlError::new("failed", unknown).code, FALLBACK_CODE);
     }
 }
 

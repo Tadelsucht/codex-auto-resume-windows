@@ -321,7 +321,8 @@ impl Version {
 pub(super) fn projection_table(db: &Connection) -> Result<bool> {
     let sql =
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='thread_history_projection_state'";
-    Ok(sql::first(db, sql, &[])?.is_some())
+    Ok(sql::first(db, sql, &[])?.is_some()
+        && sql::projection_columns(&sql::columns(db, "thread_history_projection_state")?))
 }
 
 pub(super) const CHUNK: usize = 64;

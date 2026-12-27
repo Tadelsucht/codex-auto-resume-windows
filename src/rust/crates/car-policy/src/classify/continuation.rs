@@ -114,12 +114,11 @@ fn refusal(message: String, code: &'static str, detail: Option<String>) -> Custo
 
 /// `validate_custom(text)`: the text unchanged, or a refusal a person can act on.
 pub fn validate_custom(value: &Value) -> Result<String, CustomMessageError> {
-    let Value::Str(said) = value else {
-        return Err(refusal(
-            "A custom message has to be text.".into(),
-            "not_text",
-            None,
-        ));
+    // Windows arguments end at NUL. Refuse it before a claim is spent.
+    let message = "A custom message has to be text.";
+    let said = match value {
+        Value::Str(text) if !text.as_bytes().contains(&0) => text,
+        _ => return Err(refusal(message.into(), "not_text", None)),
     };
     if !has_non_space(said) {
         return Err(refusal(

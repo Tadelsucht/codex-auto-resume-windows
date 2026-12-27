@@ -132,6 +132,10 @@ impl LocalSource {
                     }
                 }
             }
+            // Only observation orders items. Older histories can still support detection and labels.
+            if !sql::columns(connection, "thread_items")?.iter().any(|name| name == "rollout_ordinal") {
+                return Err(Error::Sqlite);
+            }
             let progress_marks = vec!["?"; PROGRESS_ITEM_TYPES.len()].join(",");
             let mut parameters = vec![
                 Param::Text(&turns),
@@ -306,7 +310,7 @@ impl LocalSource {
     }
 
     /// `turn_markers(thread_id, turn_id, markers)`: which of these markers - or client ids a marker-free
-    /// continuation was queued under - appear in a user message of one turn. Booleans only.
+    /// continuation was queued under - appear in a user message of one turn. Count only as far as ambiguity.
     pub fn turn_markers(
         &self,
         thread_id: &str,
@@ -327,18 +331,25 @@ impl LocalSource {
                 let mut parameters = texts(&chain);
                 parameters.push(Param::Text(turn_id));
                 parameters.push(Param::Text(marker));
-                let row = sql::first(
+                let rows = sql::query(
                     connection,
                     &format!(
-                        "SELECT EXISTS(SELECT 1 FROM thread_items WHERE {} AND turn_id=? \
-                         AND item_type='userMessage' AND instr(item_json,?)>0)",
+                        "SELECT item_json FROM thread_items WHERE {} AND turn_id=? \
+                         AND item_type='userMessage' AND instr(item_json,?)>0",
                         of(&chain, "thread_id")
                     ),
                     &parameters,
                 )?;
-                if row.is_some_and(|each| each.at(0).truthy()) {
-                    found.push((*marker).clone());
+                let mut count = 0;
+                for row in rows {
+                    if let Some(item) = json_of(&row.value("item_json")) {
+                        count += payload::item_copies(&item, marker);
+                        if count >= 2 {
+                            break;
+                        }
+                    }
                 }
+                found.extend(std::iter::repeat_n((*marker).clone(), count.min(2)));
             }
             Ok(())
         })?;
@@ -490,12 +501,7 @@ impl LocalSource {
         type Read = (Vec<(Cell, Cell)>, Vec<Row>);
         let read = (|| -> Result<Read> {
             let offsets = self.with_db("history", |connection| {
-                let table = sql::first(
-                    connection,
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='thread_history_projection_state'",
-                    &[],
-                )?;
-                if table.is_none() {
+                if !batch::projection_table(connection)? {
                     return Ok(None);
                 }
                 Ok(Some(

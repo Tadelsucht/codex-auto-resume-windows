@@ -62,7 +62,11 @@ impl LocalSource {
                 .and_then(|id| chain.iter().position(|each| each == id))
                 .ok_or(Error::Python("ValueError"))?;
             let placed = rollout::placed(&row.dict(), &Value::from(thread_id), index);
-            if let Some(one) = marker_row(&placed, marker)? {
+            if let Some((one, repeated)) = payload::marker_evidence(&placed, marker)? {
+                // The watcher treats multiple matches as ambiguous, even in the same row.
+                if repeated {
+                    found.push(one.clone());
+                }
                 found.push(one);
             }
         }
