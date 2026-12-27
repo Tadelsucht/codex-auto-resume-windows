@@ -151,7 +151,7 @@ impl Native {
         let canvas = Canvas::new(
             &drawing,
             handle.host(),
-            Driver::Hardware,
+            Driver::OURS,
             view.room.width as u32,
             view.room.height as u32,
             scale,

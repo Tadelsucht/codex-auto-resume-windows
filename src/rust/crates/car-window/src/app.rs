@@ -170,7 +170,7 @@ fn open(
     let mut canvas = Canvas::new(
         &drawing,
         window.host(),
-        Driver::Hardware,
+        Driver::OURS,
         at.w as u32,
         at.h as u32,
         dpi.scale(),

@@ -4,8 +4,9 @@
 //!
 //! [`Canvas::draw`] is the whole of it for a caller: it hands the areas that changed, `paint` is asked to draw each,
 //! and the frame is shown. When the device is lost anywhere in between, everything on it is made again and `paint` is
-//! asked for the whole surface in the same call. Three losses within a minute mean the card or its driver does not
-//! hold, and the canvas draws with WARP, Windows' software device, for the rest of its life ([`LossRule`]).
+//! asked for the whole surface in the same call. Our windows draw with WARP, Windows' software device ([`Driver::OURS`]).
+//! On a card, three losses within a minute mean that it or its driver does not hold, and the canvas goes over to WARP
+//! for the rest of its life ([`LossRule`]).
 //!
 //! The swap chain keeps two buffers and turns them over, so the one drawn on holds the frame before last: what changed
 //! in the last frame is drawn again with what changes in this one. (Windows was seen to carry the rest over by itself,
@@ -52,6 +53,21 @@ use crate::win;
 pub enum Driver {
     Hardware,
     Warp,
+}
+
+impl Driver {
+    /// What every window of ours draws with. A card's driver keeps tens of megabytes for each process that draws with it,
+    /// more with every page looked at: the Dashboard stood at 58 to 72 MiB with its first page and at 100 to 146 after a
+    /// hundred rounds of all its pages, with 3 of them ours; with WARP at 18 and at 39. A page still comes in within the
+    /// time of a frame, on a window of 3840 by 2160 too, for some 1 to 5 hundredths more of one processor (2026-12-27).
+    pub const OURS: Driver = Driver::Warp;
+
+    fn other(self) -> Driver {
+        match self {
+            Driver::Hardware => Driver::Warp,
+            Driver::Warp => Driver::Hardware,
+        }
+    }
 }
 
 /// Where the frames go.
@@ -568,14 +584,16 @@ impl Canvas {
     }
 
     fn make(&mut self) -> Drawn<Held> {
-        let made = Held::new(&self.drawing, self.driver, self.host, self.size, self.scale);
-        match (made, self.driver) {
-            // No card that Direct2D can draw with (a virtual machine, a remote session): Windows' own.
-            (Err(error), Driver::Hardware) if !error.is_loss() => {
-                self.driver = Driver::Warp;
-                Held::new(&self.drawing, self.driver, self.host, self.size, self.scale)
+        let made = |driver| Held::new(&self.drawing, driver, self.host, self.size, self.scale);
+        match made(self.driver) {
+            // No card that Direct2D can draw with (a virtual machine, a remote session), or a Windows without its own
+            // device: the other one, where there is that.
+            Err(error) if !error.is_loss() => {
+                let held = made(self.driver.other()).map_err(|_| error)?;
+                self.driver = self.driver.other();
+                Ok(held)
             }
-            (made, _) => made,
+            made => made,
         }
     }
 

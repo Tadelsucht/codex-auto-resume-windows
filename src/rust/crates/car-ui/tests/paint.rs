@@ -399,3 +399,67 @@ fn a_window_drawn_part_by_part_is_the_window_drawn_whole() {
     }
     assert!(parts > 8, "{parts}: hardly a frame was drawn in parts");
 }
+
+/// A window of ours shows what the documentation's pictures show, which are held to the C# window's: with the device all our
+/// windows draw with it is the same picture to the byte. (A card's differed in two bytes of a hundred, most by one or two
+/// steps, on 2026-12-27.)
+#[test]
+fn a_window_shows_what_its_picture_shows() {
+    for (appearance, design) in [
+        (Appearance::Light, Design::Soft),
+        (Appearance::Dark, Design::Soft),
+        (Appearance::Light, Design::Classic),
+        (Appearance::Dark, Design::Classic),
+    ] {
+        let (drawing, skin) = skin(appearance, design);
+        let setter = common::setter(&drawing, "ko");
+        let text = TextSize::default();
+        let words = ["세션을 다시 시작합니다", "Retry now", "알림", "5시간 한도"].repeat(5);
+        let (mut tree, _) = common::page(&words);
+        let room = Room {
+            width: 700,
+            height: 460,
+            scale: 1.5,
+            flow: Flow::LeftToRight,
+        };
+        let measuring = Measuring {
+            measure: &setter,
+            text,
+            scale: room.scale,
+        };
+        let clock = Clock::new(Motion::Nothing);
+        clock.tick(Duration::from_millis(40));
+        tree.arrange(room, measuring);
+        tree.settle(&clock);
+        let whole = tree.rect(tree.root());
+        let tree = std::cell::RefCell::new(tree);
+        let paint = |painter: &Painter<'_>, area: Rect| {
+            let with = Paint {
+                painter,
+                skin: &skin,
+                setter: &setter,
+                clock: &clock,
+                flow: room.flow,
+                text,
+                ground: skin.colour(Token::Canvas),
+            };
+            tree.borrow_mut().paint(&with, area);
+        };
+        // Not always to the byte while another program draws the same face (car-installer render_job/tests.rs).
+        let same = (0..12).any(|_| {
+            let mut window = Canvas::new(&drawing, Host::Composition, Driver::OURS, 700, 460, 1.5);
+            window
+                .draw(Duration::ZERO, &[], &mut |painter, area| {
+                    paint(painter, area)
+                })
+                .unwrap();
+            let mut picture = Bitmap::new(&drawing, 700, 460, 1.5, Ground::Opaque).unwrap();
+            picture.draw(|painter| paint(painter, whole)).unwrap();
+            window.pixels().unwrap()[..] == picture.pixels().unwrap()[..]
+        });
+        assert!(
+            same,
+            "{appearance:?} {design:?}: no window of twelve is its picture"
+        );
+    }
+}

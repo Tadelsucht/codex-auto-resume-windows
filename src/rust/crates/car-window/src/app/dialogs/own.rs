@@ -120,7 +120,7 @@ impl Own {
                 Canvas::new(
                     drawing,
                     w.host(),
-                    Driver::Hardware,
+                    Driver::OURS,
                     r.width as u32,
                     r.height as u32,
                     r.scale,
