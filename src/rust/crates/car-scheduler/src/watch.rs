@@ -242,7 +242,19 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
                 {
                     // Between polls only look for the stopped item. In particular an
                     // empty queue must not move the next history check forward.
-                    stops::without_history(host, row, None).map_err(|fault| fault.class())?;
+                    if stops::retained_stop(row).is_some() {
+                        // A returned item merits a history check now. Only
+                        // readable history can start a new settlement.
+                        if !host
+                            .watch_source()
+                            .queued_rows(&thread_of(row), &host.proof(row))?
+                            .is_empty()
+                        {
+                            watch_record(host, row)?;
+                        }
+                    } else {
+                        stops::without_history(host, row, None).map_err(|fault| fault.class())?;
+                    }
                 } else {
                     watch_record(host, row)?;
                 }

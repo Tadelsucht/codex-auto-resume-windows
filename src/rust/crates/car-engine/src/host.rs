@@ -137,6 +137,17 @@ impl Host for Engine {
 }
 
 impl Engine {
+    pub(crate) fn bind_home(&mut self) -> Result<(), Fault> {
+        if self.bound_home.as_ref().is_none_or(|(home, default)| {
+            home != &self.home_key || default != &self.default_home_key
+        }) {
+            self.store
+                .bind_home(&self.home_key, &self.default_home_key)?;
+            self.bound_home = Some((self.home_key.clone(), self.default_home_key.clone()));
+        }
+        Ok(())
+    }
+
     /// `watch_needed()` (engine/reconcile.py): whether anything may be sitting in Codex's queue right now.
     pub fn watch_needed(&self) -> Py<bool> {
         car_scheduler::watch::watch_needed(self)
@@ -144,6 +155,7 @@ impl Engine {
 
     /// `watch()` (engine/reconcile.py): one pass over everything that may be in Codex's queue.
     pub fn watch(&mut self) -> Py<()> {
+        self.bind_home().map_err(|error| error.class())?;
         car_scheduler::watch::watch(self)
     }
 

@@ -1,6 +1,18 @@
 //! An explicit stop follows even a late receipt, independently of the history database.
 use super::*;
 
+// These stops are final even if the switch has since changed. Starting
+// another withdrawal for one of them can never release a second send.
+pub(super) fn retained_stop(row: &Row) -> Option<&str> {
+    match (state_of(row), text_of(row, "withdraw_reason")) {
+        (
+            Some(RecordState::SubmissionUnknown),
+            Some(reason @ ("paused_unknown" | "observe_only_unknown" | "projection_stale")),
+        ) => Some(reason),
+        _ => None,
+    }
+}
+
 pub(super) fn requested<H: Host>(host: &H, row: &Row) -> Result<Option<String>, Fault> {
     let thread = thread_of(row);
     let take = |reason: &str| Ok(Some(reason.to_owned()));
@@ -18,10 +30,7 @@ pub(super) fn requested<H: Host>(host: &H, row: &Row) -> Result<Option<String>, 
     let retained = text_of(row, "withdraw_reason");
     // A late reappearance after an unconfirmed withdrawal cannot turn it
     // back into an ordinary queue entry, even if its original switch is off.
-    if state_of(row) == Some(RecordState::SubmissionUnknown)
-        && let Some(reason @ ("paused_unknown" | "observe_only_unknown" | "projection_stale")) =
-            retained
-    {
+    if let Some(reason) = retained_stop(row) {
         return take(reason);
     }
     let enabled = truthy(get(&settings, "enabled")) && retained != Some("paused");
@@ -108,18 +117,24 @@ fn settling(row: &Row) -> bool {
             && text_of(row, "last_error") == Some("withdraw_unconfirmed"))
 }
 
+fn retry_pending<H: Host>(host: &H, row: &Row, id: &Value) -> bool {
+    let left = or_zero(get(row, "next_retry_at")) - host.clock();
+    state_of(row) == Some(RecordState::SubmissionUnknown)
+        && pyval::eq(id, get(row, "queue_id"))
+        && left > 0.0
+        && left <= host.option("delete_retry_seconds")
+}
+
 /// GFR-1: commit the no-release decision before another delete. Even if the watcher
 /// ends during that delete, a second window can never be mistaken for the first.
 pub(super) fn returned<H: Host>(host: &mut H, row: &Row, queued: &[Map]) -> Result<(), Fault> {
     host.sighted(&key_of(row));
-    let retry = state_of(row) == Some(RecordState::SubmissionUnknown);
     let Some(first) = queued.first() else {
         return Ok(());
     };
     let id = get(first, "id");
     let pace = host.option("delete_retry_seconds");
-    let left = or_zero(get(row, "next_retry_at")) - host.clock();
-    if retry && pyval::eq(id, get(row, "queue_id")) && left > 0.0 && left <= pace {
+    if retry_pending(host, row, id) {
         return Ok(());
     }
     let extra = row_of(vec![("queue_id", id.clone())]);
@@ -154,8 +169,15 @@ pub(super) fn guard<H: Host>(
     queued: &[Map],
     stop: Option<&str>,
 ) -> Result<(), Fault> {
-    if settling(row) && !queued.is_empty() {
-        return returned(host, row, queued);
+    if settling(row)
+        && let Some(first) = queued.first()
+    {
+        if retained_stop(row).is_none() {
+            return returned(host, row, queued);
+        }
+        if retry_pending(host, row, get(first, "id")) {
+            return Ok(());
+        }
     }
     if host.watch_source().queue_fingerprints()
         && ownership::edited(host, row, queued).map_err(Fault::from_class)?

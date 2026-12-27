@@ -410,10 +410,25 @@ impl Engine {
         } else {
             self.source.detect(&whole).map_err(ReadFailed)?
         };
-        let found = self.keyed(found).map_err(ReadFailed)?;
-        Ok(found.is_some_and(|found| {
-            py::eq(get(&found, "interruption_id"), get(row, "interruption_id"))
-        }))
+        let Some(found) = found else { return Ok(false) };
+        let same = |found: &Map| py::eq(get(found, "interruption_id"), get(row, "interruption_id"));
+        // A role change routes the original record to its folder. Its id,
+        // proof in Codex and key in the person's words file never change.
+        if same(&found)
+            && (self.home_key.is_empty()
+                || text_of(row, "home_key") == Some(self.home_key.as_str()))
+        {
+            return Ok(true);
+        }
+        let folder = if self.home_key.is_empty() {
+            &self.default_home_key
+        } else {
+            &self.home_key
+        };
+        Ok(!folder.is_empty()
+            && Self::in_home(Some(found), folder)?
+                .as_ref()
+                .is_some_and(same))
     }
 
     /// Why this failure may not be continued now - the state it goes to, the reason and the delay, none for an end - or

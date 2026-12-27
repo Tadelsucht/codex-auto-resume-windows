@@ -147,6 +147,18 @@ impl EngineStore {
 }
 
 impl car_engine::Store for EngineStore {
+    fn bind_home(&self, home: &str, default: &str) -> Result<(), Fault> {
+        self.0
+            .bind_home(home, default)
+            .map_err(|error| Fault::from_class(error.class()))
+    }
+
+    fn owns_record(&self, id: &str, folder: &str) -> Result<bool, Fault> {
+        self.0
+            .owns_record(id, folder)
+            .map_err(|error| Fault::from_class(error.class()))
+    }
+
     fn record_facts(&self, id: &str, thread: &str) -> Option<Py<RecordFacts>> {
         let key = InterruptionId::new(id.into());
         let conversation = ThreadId::new(thread.into());
