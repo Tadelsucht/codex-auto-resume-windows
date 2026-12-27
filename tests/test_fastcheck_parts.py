@@ -138,6 +138,87 @@ class ReportOfThisRunTests(unittest.TestCase):
                 self.assertEqual(code, wanted, said)
 
 
+class PopupOrderTests(unittest.TestCase):
+    def test_the_host_has_the_unread_snapshot_before_the_icon_is_pressed(self):
+        folder = ROOT / "src/rust/crates/car-tray/tests/repeat"
+        popup = (folder / "actions.rs").read_text(encoding="utf-8").split("fn popup(", 1)[1].split("\n}", 1)[0]
+        order = ['put(&mut unread, "read", false)', "w.snapshot(i, &unread)", "w.wait_for_unread()",
+                 "w.icon(DOUBLE)", "w.shown(POPUP, 1)", 'w.did("first read waited for")', "w.snapshot(i, &now)"]
+        for line in order:
+            self.assertIn(line, popup)
+            popup = popup.split(line, 1)[1]
+        world = (folder / "world.rs").read_text(encoding="utf-8")
+        self.assertLess(world.index("self.host.snapshot("), world.index("self.unread.try_send("))
+
+
+class SecondReadingTests(unittest.TestCase):
+    def measure(self, name, first, second, told=None, code=1):
+        with tempfile.TemporaryDirectory() as folder:
+            keep = Path(folder)
+            step = fastcheck.Step("actions", "standard", name, [sys.executable, "-c", """
+import os, pathlib, sys
+calls = pathlib.Path("calls")
+again = calls.exists()
+with calls.open("a") as out:
+    print(os.getenv("CAR_REPEAT_ONLY"), os.getenv("CAR_REPEAT_SEED"), file=out)
+print(sys.argv[2 if again else 1].replace("{action}", os.getenv("CAR_REPEAT_ONLY", "")))
+sys.exit((1 if "WRONG" in sys.argv[2] else 0) if again else int(sys.argv[3]))
+""", first, second, code], keep, {"CAR_REPEAT_SEED": "7", **(told or {})})
+            fastcheck.run(step, keep)
+            self.assertIn(first, next(keep.glob("*.log")).read_text(encoding="utf-8"))
+            return step, (keep / "calls").read_text().splitlines()
+
+    def test_only_the_named_actions_are_measured_twice_and_both_are_reported(self):
+        first = ('    WRONG look: bytes grew by 16416 over 12 repetitions and then by 38584 and 7 (room 2048)\n'
+                 '    WRONG popup: never did: first read waited for\ntray: failed ["popup Ok(1)", "look Ok(1)"]')
+        step, calls = self.measure("repeat_tray", first, "{action}    N=6    60.0 s  blocks 4535+5+4+0+1\ntray: failed []")
+        self.assertTrue(step.passed, step.said)
+        self.assertCountEqual(calls[1:], ["look 8", "popup 8"])
+        for report in (step.said, fastcheck.table([step], ["actions"], ["standard"])):
+            self.assertIn("look measured twice", report)
+            self.assertIn("popup measured twice", report)
+            self.assertIn("38584", report)
+            self.assertIn("first read waited for", report)
+
+    def test_an_empty_second_run_does_not_clear_the_first(self):
+        first = ('    WRONG mixed: native grew by 4064628 over 2 repetitions and then by 6851702 and -1436452 (room 2097152)\n'
+                 'repeat_advanced: failed ["mixed Ok(1)"]')
+        step, calls = self.measure("repeat_advanced", first, "repeat_advanced: failed []")
+        self.assertFalse(step.passed)
+        self.assertEqual(calls[1:], ["mixed 8"])
+        self.assertIn("no reading", step.said)
+
+    def test_two_real_plant_readings_still_fail(self):
+        for plant, title, reading in (
+            ("tray-block", "tray", "blocks grew by 146 over 4 repetitions and then by 20 and 20 (room 4)"),
+            ("dash-block", "repeat_dashboard", "blocks grew by 3720 over 4 repetitions and then by 3706 and 3712 (room 24)"),
+        ):
+            with self.subTest(plant):
+                _, name, told, *_ = repeatrust.PLANTS[plant]
+                action = told["CAR_REPEAT_ONLY"]
+                log = f'    KEPT {reading}\n    WRONG {action}: {reading}\n{title}: failed ["{action} Ok(1)"]'
+                step, calls = self.measure(name, log, log, told)
+                self.assertFalse(step.passed)
+                self.assertEqual(calls, [action + " 7", action + " 8"])
+                self.assertEqual(step.said.count(reading), 2)
+
+    def test_a_crash_timeout_missing_verdict_or_missed_plant_stays_red(self):
+        wrong = "    WRONG mixed: native grew by 4064628\n"
+        failed = 'repeat_advanced: failed ["mixed Ok(1)"]'
+        for name, log, code in (
+            ("repeat_advanced", wrong + failed, 101),
+            ("repeat_advanced", wrong + failed.replace("]", ', "pages Ok(101)"]'), 1),
+            ("repeat_advanced", wrong + failed.replace("]", ', "pages Err(TimedOut)"]'), 1),
+            ("repeat_advanced", wrong, 1),
+            ("repeat_advanced", failed, 1),
+            ("repeatrust-windows", "NOT CAUGHT\n" + wrong + failed, 1),
+        ):
+            with self.subTest(log=log, code=code):
+                step, calls = self.measure(name, log, "", code=code)
+                self.assertFalse(step.passed)
+                self.assertEqual(len(calls), 1)
+
+
 class RealHostTests(unittest.TestCase):
     """`real` runs the watcher host the archives carry, car-tray's, and what only that host keeps is found."""
 

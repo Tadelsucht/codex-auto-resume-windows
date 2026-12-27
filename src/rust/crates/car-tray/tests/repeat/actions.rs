@@ -258,6 +258,7 @@ fn popup(w: &mut World, i: usize) {
     let mut unread = now.clone();
     put(&mut unread, "read", false);
     w.snapshot(i, &unread);
+    w.wait_for_unread();
     let began = Instant::now();
     w.icon(DOUBLE);
     let open = w.shown(POPUP, 1);
