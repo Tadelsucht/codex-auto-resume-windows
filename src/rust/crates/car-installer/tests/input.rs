@@ -296,3 +296,36 @@ fn forward_focus_tab_space_click_log_and_close() {
         assert_eq!(user.event(Event::EndSession).effect, Effect::Closed);
     }
 }
+
+#[test]
+fn tab_reaches_the_toggle_then_the_log_and_skips_a_hidden_log() {
+    for f in [
+        Flow::setup(Facts::default(), &[]),
+        Flow::setup(Facts::default(), &["-Uninstall"]),
+        Flow::update(Facts::default(), false),
+        Flow::update(Facts::default(), true),
+    ] {
+        with_input(f, |u| {
+            u.w.shown(&u.clock);
+            for _ in 0..2 {
+                if !u.w.running() {
+                    u.click(Action::Forward);
+                }
+            }
+            assert_eq!(u.w.page, Page::Progress);
+            assert_eq!(u.w.focus, Some(Action::Toggle));
+            for (shift, expected) in [(false, Action::Log), (true, Action::Toggle)] {
+                u.key(9, shift);
+                assert_eq!(u.w.focus, Some(expected));
+                assert_eq!(u.v.focus(&u.w), u.v.node(expected));
+            }
+            u.key(13, false);
+            assert!(u.v.node(Action::Log).is_none());
+            u.key(9, false);
+            assert_eq!(u.w.focus, Some(Action::Toggle));
+            u.key(13, false);
+            u.key(9, false);
+            assert_eq!(u.w.focus, Some(Action::Log));
+        });
+    }
+}

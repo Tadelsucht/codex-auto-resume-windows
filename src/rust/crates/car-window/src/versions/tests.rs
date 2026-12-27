@@ -1,3 +1,5 @@
+#[path = "consent_tests.rs"]
+mod consent;
 #[path = "endings.rs"]
 mod endings;
 use super::*;
@@ -12,7 +14,6 @@ use std::{
     rc::Rc,
     sync::mpsc::{Sender, channel},
 };
-
 // WindowAudit.AuditedVersions
 const LISTED: &str = "version: 0.6.13 standard offered newer,release,kept,latest
 version: 0.6.13 advanced offered newer,release,kept,latest,edition
@@ -171,7 +172,6 @@ fn picker_and_confirmation() {
         issues
     });
 }
-
 #[test]
 fn an_early_close_drops_only_its_listing_and_refusals_never_proceed() {
     let fake = Fake::default();

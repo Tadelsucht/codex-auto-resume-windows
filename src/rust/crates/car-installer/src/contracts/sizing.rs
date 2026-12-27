@@ -15,10 +15,10 @@ use car_ui::{
 fn fixed_setup_measures_the_tallest_sheet_and_reserves_the_buttons() {
     let drawing = Drawing::new().unwrap();
     let theme = Theme::new(Appearance::Light, Design::Soft, None);
-    for locale in ["en", "ar", "de", "ko", "fr"] {
+    for &locale in car_words::l10n::OFFERED {
         let flow = Direction::of(locale);
         let setter = typesetter(&drawing, locale, flow);
-        for scale in [1.0f32, 1.25, 1.5, 2.] {
+        for scale in [1.0f32, 1.25, 1.5, 1.75, 2., 2.25] {
             let m = Measuring {
                 measure: &setter,
                 text: TextSize::default(),
@@ -92,6 +92,13 @@ fn fixed_setup_measures_the_tallest_sheet_and_reserves_the_buttons() {
                         let v = layout.build(&w);
                         let size = (width, need.max(width.min(cap)));
                         assert_eq!((v.room.width, v.room.height), size);
+                        let mut headers = 0;
+                        v.tree.walk(|n| {
+                            if v.tree.pixels(n.id) == Pixels::new(pad, pad, width - 2 * pad, head) {
+                                headers += 1;
+                            }
+                        });
+                        assert_eq!(headers, 1, "{locale} {scale} {page:?}");
                         let body = v.tree.pixels(v.body);
                         assert_eq!(
                             (body.x, body.y, body.w),

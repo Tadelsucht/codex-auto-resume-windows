@@ -5,7 +5,7 @@ use crate::{
 };
 use car_machine::{caught::catch, json::Value};
 use car_platform::{
-    files::file_identity,
+    files::image_probe,
     ui::{
         core_dll,
         host_window::HostWindow,
@@ -198,12 +198,13 @@ fn drive(
     let (tx, rx) = mpsc::channel();
     let bell = host.waker();
     let (image, home) = (image.to_owned(), home.to_owned());
-    let original = file_identity(&image);
+    let probe = image_probe(&image);
+    let original = probe();
     let worker = car_machine::stack::try_spawn_deep("car-pump", move || {
         let outcome = catch(|| {
             car_platform::ui::host_window::in_mta(|| {
                 let moved = || {
-                    if original.is_none() || file_identity(&image) == original {
+                    if original.is_none() || probe() == original {
                         return false;
                     }
                     let path = image.display();

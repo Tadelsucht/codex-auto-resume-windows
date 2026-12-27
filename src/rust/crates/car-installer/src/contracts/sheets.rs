@@ -22,7 +22,7 @@ use car_ui::{
     tree::{Change, Label, NodeId, Widget},
 };
 
-fn measure(locale: &str, scale: f32, run: impl FnOnce(Layout<'_>, &Skin)) {
+pub(super) fn measure(locale: &str, scale: f32, run: impl FnOnce(Layout<'_>, &Skin)) {
     let d = Drawing::new().unwrap();
     let skin = Skin::new(&d, Theme::new(Appearance::Light, Design::Soft, None));
     let flow = Direction::of(locale);
@@ -96,50 +96,58 @@ fn welcome_points_and_the_language_list_follow_the_preferred_language() {
         (["ar-SA", "en-US"], "ar"),
         (["ko-KR", "en-US"], "ko"),
         (["en-US", "ar"], "en"),
-    ] {
+    ]
+    .into_iter()
+    .chain(
+        car_words::l10n::OFFERED
+            .iter()
+            .map(|&tag| ([tag, "en"], tag)),
+    ) {
         let words = Words::resolve(None, &languages.map(str::to_owned));
         assert_eq!(words.0, locale);
-        measure(locale, 1., |layout, _| {
-            let w = Window::new(Flow::setup(Facts::default(), &[]), words);
-            let v = layout.build(&w);
-            let picker = v.node(Action::Language).unwrap();
-            let combo = v.tree.get::<Combo>(picker).unwrap();
-            let names = car_words::l10n::offered_endonyms();
-            assert_eq!(
-                combo.items(),
-                names.iter().map(|(_, s)| s.to_string()).collect::<Vec<_>>()
-            );
-            assert_eq!(
-                combo.selected(),
-                car_words::l10n::OFFERED.iter().position(|&l| l == locale)
-            );
-            let mut last = v.tree.pixels(v.node(Action::Guide).unwrap());
-            for (i, key) in ["notices", "resumes", "message"].into_iter().enumerate() {
-                let title = words.say(&format!("installer.welcome.{key}"));
-                let id = named(&v, &w, &c, &title);
-                let r = v.tree.pixels(id);
-                assert!(r.y >= last.y + last.h);
-                let reference = Label::new(&title, Role::Name, Token::Ink);
+        for scale in [1., 1.25, 1.5, 1.75, 2., 2.25] {
+            measure(locale, scale, |layout, _| {
+                let w = Window::new(Flow::setup(Facts::default(), &[]), words);
+                let v = layout.build(&w);
+                let picker = v.node(Action::Language).unwrap();
+                let combo = v.tree.get::<Combo>(picker).unwrap();
+                let names = car_words::l10n::offered_endonyms();
                 assert_eq!(
-                    v.tree
-                        .get::<Label>(id)
-                        .unwrap()
-                        .widths(&layout.measure)
-                        .ideal,
-                    reference.widths(&layout.measure).ideal
+                    combo.items(),
+                    names.iter().map(|(_, s)| s.to_string()).collect::<Vec<_>>()
                 );
-                last = v.tree.pixels(named(
-                    &v,
-                    &w,
-                    &c,
-                    &words.say(&format!("installer.welcome.{key}_help")),
-                ));
-                let disc = v.tree.pixels(named(&v, &w, &c, &(i + 1).to_string()));
-                assert_eq!((r.x, r.w), (last.x, last.w));
-                assert!((disc.y * 2 + disc.h - r.y - last.y - last.h).abs() <= 2);
-            }
-            assert!(last.y + last.h <= v.tree.pixels(picker).y);
-        });
+                assert_eq!(
+                    combo.selected(),
+                    car_words::l10n::OFFERED.iter().position(|&l| l == locale)
+                );
+                let mut last = v.tree.pixels(v.node(Action::Guide).unwrap());
+                for (i, key) in ["notices", "resumes", "message"].into_iter().enumerate() {
+                    let title = words.say(&format!("installer.welcome.{key}"));
+                    let id = named(&v, &w, &c, &title);
+                    let r = v.tree.pixels(id);
+                    assert!(r.y >= last.y + last.h);
+                    let reference = Label::new(&title, Role::Name, Token::Ink);
+                    assert_eq!(
+                        v.tree
+                            .get::<Label>(id)
+                            .unwrap()
+                            .widths(&layout.measure)
+                            .ideal,
+                        reference.widths(&layout.measure).ideal
+                    );
+                    last = v.tree.pixels(named(
+                        &v,
+                        &w,
+                        &c,
+                        &words.say(&format!("installer.welcome.{key}_help")),
+                    ));
+                    let disc = v.tree.pixels(named(&v, &w, &c, &(i + 1).to_string()));
+                    assert_eq!((r.x, r.w), (last.x, last.w));
+                    assert!((disc.y * 2 + disc.h - r.y - last.y - last.h).abs() <= 2);
+                }
+                assert!(last.y + last.h <= v.tree.pixels(picker).y);
+            });
+        }
     }
     for f in routes().into_iter().skip(2) {
         let w = make(f);
@@ -158,55 +166,61 @@ fn welcome_points_and_the_language_list_follow_the_preferred_language() {
 fn components_have_rules_and_align_on_either_side_or_stack() {
     let c = Clock::at_moment(Duration::ZERO);
     let mut seen = [false; 2];
-    for locale in ["en", "ar", "ko", "de", "fr", "es", "ru"] {
-        measure(locale, 1., |layout, _| {
-            for edition in [Edition::Standard, Edition::Advanced] {
-                let mut w = Window::new(
-                    Flow::setup(
-                        Facts {
-                            edition,
-                            ..Default::default()
-                        },
-                        &[],
-                    ),
-                    Words::new(locale),
-                );
-                w.press(Action::Forward, &c);
-                let v = layout.build(&w);
-                let rows = w.rows(w.page);
-                let say = |key: &str| w.words.say(&format!("installer.options.{key}"));
-                let mut index = rows
-                    .iter()
-                    .position(|r| r.text == say("installed"))
-                    .unwrap()
-                    + 1;
-                for key in ["watcher", "dashboard", "plugin_name", "advanced"] {
-                    if key == "advanced" && edition == Edition::Standard {
-                        break;
+    for &locale in car_words::l10n::OFFERED {
+        for scale in [1., 1.25, 1.5, 1.75, 2., 2.25] {
+            measure(locale, scale, |layout, _| {
+                for edition in [Edition::Standard, Edition::Advanced] {
+                    let mut w = Window::new(
+                        Flow::setup(
+                            Facts {
+                                edition,
+                                ..Default::default()
+                            },
+                            &[],
+                        ),
+                        Words::new(locale),
+                    );
+                    w.press(Action::Forward, &c);
+                    let v = layout.build(&w);
+                    let rows = w.rows(w.page);
+                    let say = |key: &str| w.words.say(&format!("installer.options.{key}"));
+                    let mut index = rows
+                        .iter()
+                        .position(|r| r.text == say("installed"))
+                        .unwrap()
+                        + 1;
+                    for key in ["watcher", "dashboard", "plugin_name", "advanced"] {
+                        if key == "advanced" && edition == Edition::Standard {
+                            break;
+                        }
+                        assert_eq!(rows[index].text, say(key));
+                        let Item::Pair(help) = &rows[index].item else {
+                            panic!()
+                        };
+                        let a = v.tree.pixels(named(&v, &w, &c, &say(key)));
+                        let b = v.tree.pixels(named(&v, &w, &c, help));
+                        let (left, right) = if matches!(locale, "ar" | "he" | "fa") {
+                            (b, a)
+                        } else {
+                            (a, b)
+                        };
+                        assert_eq!(left.x, v.inner.x);
+                        assert_eq!(right.x + right.w, v.inner.x + v.inner.w);
+                        if a.y == b.y {
+                            seen[0] = true;
+                            assert!(left.x + left.w < right.x)
+                        } else {
+                            seen[1] = true;
+                            assert!(b.y >= a.y + a.h);
+                            assert_eq!(a.w, b.w)
+                        }
+                        assert!(matches!(rows[index + 1].item, Item::Rule));
+                        index += 2;
                     }
-                    assert_eq!(rows[index].text, say(key));
-                    let Item::Pair(help) = &rows[index].item else {
-                        panic!()
-                    };
-                    let a = v.tree.pixels(named(&v, &w, &c, &say(key)));
-                    let b = v.tree.pixels(named(&v, &w, &c, help));
-                    let (left, right) = if locale == "ar" { (b, a) } else { (a, b) };
-                    assert_eq!(left.x, v.inner.x);
-                    assert_eq!(right.x + right.w, v.inner.x + v.inner.w);
-                    if a.y == b.y {
-                        seen[0] = true;
-                        assert!(left.x + left.w < right.x)
-                    } else {
-                        seen[1] = true;
-                        assert!(b.y >= a.y + a.h);
-                        assert_eq!(a.w, b.w)
-                    }
-                    assert!(matches!(rows[index + 1].item, Item::Rule));
-                    index += 2;
+                    assert_eq!(rows[index].text, say("no_admin"));
                 }
-                assert_eq!(rows[index].text, say("no_admin"));
-            }
-        })
+            })
+        }
     }
     assert_eq!(seen, [true, true]);
 }
@@ -270,8 +284,8 @@ fn the_options_audit_names_both_oversize_controls() {
 
 #[test]
 fn every_page_uses_the_tallest_measured_sheet() {
-    for locale in ["en", "ko", "ar"] {
-        for scale in [1., 1.25, 1.5, 1.75, 2.] {
+    for &locale in car_words::l10n::OFFERED {
+        for scale in [1., 1.25, 1.5, 1.75, 2., 2.25] {
             measure(locale, scale, |layout, _| {
                 let same = Facts {
                     installed: Some(Edition::Standard),
@@ -313,7 +327,7 @@ fn every_page_uses_the_tallest_measured_sheet() {
                         let need = 4 * px(16) + header + px(32) + tallest + buttons;
                         assert_eq!((v.room.width, v.room.height), (px(600), need.max(px(600))));
                         // The released square-client cases are 100, 150 and 200 percent.
-                        if locale != "ar" && matches!(scale, 1.0 | 1.5 | 2.0) {
+                        if matches!(locale, "en" | "ko") && matches!(scale, 1.0 | 1.5 | 2.0) {
                             assert_eq!(
                                 v.room.height,
                                 px(600),
@@ -346,48 +360,50 @@ fn steps(v: &View, w: &Window, c: &Clock) -> Vec<Pixels> {
 #[test]
 fn the_log_takes_the_remaining_room_and_steps_tighten_only_as_needed() {
     let c = Clock::at_moment(Duration::ZERO);
-    for scale in [1., 1.5, 2.] {
-        measure("en", scale, |layout, _| {
-            let mut pitches = vec![];
-            for f in routes() {
-                let w = running(f, &c);
-                let v = layout.build(&w);
-                let log = v.tree.pixels(v.node(Action::Log).unwrap());
-                let link = v.tree.pixels(v.node(Action::Toggle).unwrap());
-                assert_eq!(
-                    named(&v, &w, &c, &w.words.say("installer.log.hide")),
-                    v.node(Action::Toggle).unwrap()
-                );
-                let m = Measures {
-                    m: layout.measure,
-                    flow: layout.flow,
-                    width: v.inner.w,
-                };
-                assert_eq!(
-                    (log.x, log.w, log.y + log.h),
-                    (v.inner.x, v.inner.w, v.inner.y + v.inner.h)
-                );
-                assert!(log.h >= 4 * m.line(Role::Body) + 2 * m.px(12));
-                let rows = steps(&v, &w, &c);
-                let pitch = rows[1].y - rows[0].y;
+    for &locale in car_words::l10n::OFFERED {
+        for scale in [1., 1.25, 1.5, 1.75, 2., 2.25] {
+            measure(locale, scale, |layout, _| {
+                let mut pitches = vec![];
+                for f in routes() {
+                    let mut w = running(f, &c);
+                    w.words = Words::new(locale);
+                    let v = layout.build(&w);
+                    let log = v.tree.pixels(v.node(Action::Log).unwrap());
+                    let link = v.tree.pixels(v.node(Action::Toggle).unwrap());
+                    assert_eq!(
+                        named(&v, &w, &c, &w.words.say("installer.log.hide")),
+                        v.node(Action::Toggle).unwrap()
+                    );
+                    let m = Measures {
+                        m: layout.measure,
+                        flow: layout.flow,
+                        width: v.inner.w,
+                    };
+                    assert_eq!(
+                        (log.x, log.w, log.y + log.h),
+                        (v.inner.x, v.inner.w, v.inner.y + v.inner.h)
+                    );
+                    assert!(log.h >= 4 * m.line(Role::Body) + 2 * m.px(12));
+                    let rows = steps(&v, &w, &c);
+                    let pitch = rows[1].y - rows[0].y;
 
-                pitches.push(pitch);
-                for pair in rows.windows(2) {
-                    assert_eq!(pair[1].y - pair[0].y, pitch);
-                    assert!(pair[0].h >= m.px(17), "{pair:?}");
+                    pitches.push(pitch);
+                    for pair in rows.windows(2) {
+                        assert_eq!(pair[1].y - pair[0].y, pitch);
+                        assert!(pair[0].h >= m.px(17), "{pair:?}");
+                    }
+                    let last = rows.last().unwrap();
+                    assert!(link.y - last.y - last.h >= m.px(6));
+                    let bar = v.tree.pixels(v.bar.unwrap());
+                    assert!(rows[0].y - bar.y - bar.h >= m.px(6));
                 }
-                let last = rows.last().unwrap();
-                assert!(link.y - last.y - last.h >= m.px(6));
-                let bar = v.tree.pixels(v.bar.unwrap());
-                assert!(rows[0].y - bar.y - bar.h >= m.px(6));
-            }
-            if scale == 1. {
-                assert_eq!(pitches, [23, 21, 19, 23])
-            }
-        })
+                if locale == "en" && scale == 1. {
+                    assert_eq!(pitches, [23, 21, 19, 23])
+                }
+            })
+        }
     }
 }
-
 #[test]
 fn real_steps_and_log_toggles_pass_the_sheet_audit() {
     let c = Clock::at_moment(Duration::ZERO);

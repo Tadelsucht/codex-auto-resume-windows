@@ -478,6 +478,8 @@ fn a_six_line_note_is_announced_in_full() {
     assert_eq!(note.said().live, car_ui::access::Live::Polite);
 }
 
+#[path = "age_tests.rs"]
+mod age;
 #[path = "cards_tests.rs"]
 mod cards;
 #[path = "hidden_scene.rs"]
@@ -613,3 +615,6 @@ fn the_status_light_speaks_every_new_headline() {
         check(scene);
     });
 }
+
+#[path = "dismiss_tests.rs"]
+mod dismiss_tests;

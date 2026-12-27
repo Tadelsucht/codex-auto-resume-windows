@@ -177,6 +177,27 @@ fn a_log_that_grows_by_a_line_a_frame_stands_at_its_newest() {
 #[test]
 fn removal_and_refusal_override_a_minimised_launch_before_the_first_frame() {
     let d = Drawing::new().unwrap();
+    // Follow the real entry points to the first frame drawn below. A call
+    // only in a test or after the pump starts cannot present that frame.
+    let removal = include_str!("remove.rs");
+    assert_eq!(removal.matches("live::present(w,").count(), 2);
+    assert!(removal.contains("installer::allow_foreground,"));
+    let live = include_str!("live.rs");
+    let mut rest = live;
+    for step in [
+        "let initial = live.native.show()?;",
+        "live.native.handle.come_forward();",
+        "Ok(Some(live))",
+        "Live::open(window, None, work)?",
+        "events::pump()",
+    ] {
+        rest = rest
+            .split_once(step)
+            .unwrap_or_else(|| panic!("missing or out of order: {step}"))
+            .1;
+    }
+    let native = include_str!("native.rs");
+    assert!(native.contains("self.handle.show(how);"));
     for refused in [false, true] {
         let mut s = scene(
             &d,
