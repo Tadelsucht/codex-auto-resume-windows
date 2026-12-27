@@ -37,7 +37,7 @@ pub trait PowerControl {
     fn power_batch_end(&self, nonce: &Value, result: &str, now: f64) -> Res<bool>;
     fn power_batch_finish(&self, nonce: &Value, now: f64) -> Res<Option<String>>;
     fn power_refused(&self, now: f64) -> Res<bool>;
-    fn power_withheld(&self, finished: f64, active: bool, now: f64) -> Res<bool>;
+    fn power_withheld(&self, finished: f64, by_person: bool, now: f64) -> Res<bool>;
     fn power_show(&self, nonce: &Value, shown: &Value) -> Res<bool>;
     /// `control.plug.power(facts)`: P21's checked answer, or None.
     fn plug_power(&self, facts: &Value) -> Res<Option<Value>>;
@@ -594,8 +594,8 @@ impl AfterWork {
                     Some("person_active" | "paused" | "other_people" | "idle_unknown")
                 ))
         {
-            let active = pyval::is(reason, "person_active");
-            self.control.power_withheld(now, active, (self.clock)())?;
+            let person = matches!(pyval::text(reason), Some("person_active" | "paused"));
+            self.control.power_withheld(now, person, (self.clock)())?;
             let why = pyval::text(reason).unwrap_or(STOPPING);
             self.line("power_countdown_ended", Some(why.into()), None, look);
         } else if !matches!(result, Ok(Value::Bool(true))) {

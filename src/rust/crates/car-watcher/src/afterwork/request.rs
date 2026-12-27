@@ -51,9 +51,9 @@ impl PowerControl for car_control::Control {
     fn power_batch_finish(&self, nonce: &Value, now: f64) -> Res<Option<String>> {
         Ok(car_control::Control::power_batch_finish(self, nonce, Some(now)).map(str::to_owned))
     }
-    fn power_withheld(&self, finished: f64, active: bool, now: f64) -> Res<bool> {
+    fn power_withheld(&self, finished: f64, by_person: bool, now: f64) -> Res<bool> {
         Ok(car_control::Control::power_withheld(
-            self, finished, active, now,
+            self, finished, by_person, now,
         ))
     }
     fn power_refused(&self, now: f64) -> Res<bool> {

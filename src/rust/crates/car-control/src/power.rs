@@ -507,17 +507,12 @@ impl Control {
         self.correct_last(None, "failed", now.unwrap_or_else(|| self.host.now()))
     }
 
-    /// The final safety check withheld the request. Correct only the batch we finished.
-    pub fn power_withheld(&self, finished: f64, active: bool, now: f64) -> bool {
-        self.correct_last(
-            Some(finished),
-            if active {
-                "person_active"
-            } else {
-                "interrupted"
-            },
-            now,
-        )
+    /// The final safety check withheld the request: the person came back or paused, or something else stood in the way.
+    /// Corrects only the batch we finished, in words v0.6.26 reads: a word of our own would make it drop the whole
+    /// file, and with it the action that is armed.
+    pub fn power_withheld(&self, finished: f64, by_person: bool, now: f64) -> bool {
+        let result = if by_person { "skipped" } else { "unavailable" };
+        self.correct_last(Some(finished), result, now)
     }
 
     fn correct_last(&self, finished: Option<f64>, result: &str, now: f64) -> bool {
