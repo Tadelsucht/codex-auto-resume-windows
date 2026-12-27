@@ -69,3 +69,71 @@ fn entered(machine: &Machine, previous: &str) -> Result<&'static str, CliError> 
     }
     tell(machine, &paths, previous).map(|(edition, _)| edition)
 }
+
+/// The installed core is asked under the installation lock, after its watcher has stopped.
+/// An unknown argument, an unverified home or a concurrent watcher vetoes replacement.
+pub fn prepare(machine: &Machine, argv: &[String], _io: &mut Io, _stdin: &mut dyn Read) -> i32 {
+    let older = match argv {
+        [mode] if mode == "older" => true,
+        [mode] if mode == "edition" => false,
+        _ => return 2,
+    };
+    let Ok(home) = runtime_home(machine) else {
+        return EXIT_ERROR;
+    };
+    let Ok(paths) = machine.paths(Some(&home)) else {
+        return EXIT_ERROR;
+    };
+    if !matches!(paths.owns_home(), Ok(true)) {
+        return EXIT_ERROR;
+    }
+    let Ok(_held) = machine
+        .outside
+        .watcher_mutex(std::path::Path::new(&paths.state_dir), 0.0)
+    else {
+        return EXIT_ERROR;
+    };
+    if ready(machine, paths, older, &machine.host.codex_home(), None) {
+        EXIT_OK
+    } else {
+        EXIT_ERROR
+    }
+}
+
+fn ready(
+    machine: &Machine,
+    paths: Paths,
+    older: bool,
+    codex_home: &str,
+    codex_exe: Option<&str>,
+) -> bool {
+    let plug = machine.plugs.get(&paths);
+    car_watcher::handover::prepare(
+        paths,
+        &machine.project_root,
+        codex_home,
+        codex_exe,
+        plug,
+        machine.host.clone(),
+        older,
+    )
+}
+
+/// Also protect a direct downgrade-state, which already holds the watcher mutex.
+pub(crate) fn downgrade(app: &crate::cli::App, target: i64) -> car_store::Result<car_store::Row> {
+    car_store::downgrade::downgrade_after(
+        std::path::Path::new(&app.paths.state_dir),
+        target,
+        car_store::session::wall_clock(),
+        &car_control::host::Probe,
+        || {
+            ready(
+                &app.machine,
+                app.paths.clone(),
+                true,
+                &app.codex_home,
+                app.codex_exe_override.as_deref(),
+            )
+        },
+    )
+}

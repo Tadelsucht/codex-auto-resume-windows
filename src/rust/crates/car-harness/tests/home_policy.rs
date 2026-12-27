@@ -1,4 +1,3 @@
-//! Scratch rollouts, SQLite files and backend only.
 #[path = "repeat/world.rs"]
 mod world;
 
@@ -305,8 +304,8 @@ fn queued(w: &World) -> i64 {
         .unwrap()
 }
 
-/// The edition's plug with one message of a person's: what it hands of one in flight holds no words, as the advanced
-/// edition's own records do.
+#[path = "handover/messages.rs"]
+mod messages;
 #[derive(Clone, Default)]
 struct OneMessage(Arc<std::sync::Mutex<Message>>);
 

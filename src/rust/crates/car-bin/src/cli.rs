@@ -1907,7 +1907,6 @@ fn with_mutex<T>(app: &App, timeout: f64, work: impl FnOnce() -> T) -> Result<T,
 fn cmd_downgrade_state(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io) -> Done {
     let app = app_of(machine, global)?;
     let target = i64::try_from(args.get("to").int().unwrap_or(0)).unwrap_or(0);
-    let links = car_control::host::Probe;
     if args.get("stop_watcher").on() {
         let mut asking = car_control::lifecycle::StopAsking::first(app.host(), app.state_dir());
         let (_, waited) = asking.while_held(40, 0.25);
@@ -1915,7 +1914,7 @@ fn cmd_downgrade_state(machine: &Machine, global: &Global, args: &Namespace, io:
             app.info(io, "downgrade-state asked the watcher to stop");
         }
         let done = with_mutex(&app, STOP_WAIT_SECONDS - f64::from(waited) * 0.25, || {
-            car_store::downgrade::downgrade_state(&app.state_dir(), target, &links)
+            crate::edition::downgrade(&app, target)
         });
         let result = match done {
             Err(message) if message == "mutex_busy" => {
@@ -1949,9 +1948,7 @@ fn cmd_downgrade_state(machine: &Machine, global: &Global, args: &Namespace, io:
         ));
         return Ok(EXIT_OK);
     }
-    let done = with_mutex(&app, 0.0, || {
-        car_store::downgrade::downgrade_state(&app.state_dir(), target, &links)
-    });
+    let done = with_mutex(&app, 0.0, || crate::edition::downgrade(&app, target));
     let result = match done {
         Err(_) => {
             io.say("the watcher is running; stop it first (stop), then run this again");

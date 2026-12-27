@@ -321,6 +321,31 @@ fn registry(
     }
 }
 
+pub(crate) fn joined_app(
+    paths: car_config::Paths,
+    project_root: &str,
+    codex_home: &str,
+    codex_exe: Option<&str>,
+    plug: Arc<car_policy::plug::Guarded>,
+    host: Arc<dyn car_control::host::Host>,
+    console: bool,
+) -> crate::app::App {
+    crate::app::App::for_command_line(
+        crate::app::Start {
+            paths,
+            project_root: project_root.to_owned(),
+            codex_home: codex_home.to_owned(),
+            plug,
+            host,
+            events: Arc::new(crate::events::Events::new()),
+            maker: Box::new(crate::join::Joined::new()),
+            popup: crate::surface::new_popup(),
+        },
+        codex_exe.map(str::to_owned),
+        console,
+    )
+}
+
 /// `app.run(once=..., poll=...)` of the App `run` builds (`commands/watcher.cmd_run`): the watch loop in this process,
 /// in the foreground, over the engine joined as the host joins it ([`crate::join::Joined`]), with the edition's plug
 /// of the home and the command line's `--codex-exe` and `--codex-home`. No icon: nothing draws one here. `console`
@@ -337,18 +362,13 @@ pub fn run(
     poll: Option<i64>,
     console: bool,
 ) -> i32 {
-    let mut app = crate::app::App::for_command_line(
-        crate::app::Start {
-            paths,
-            project_root: project_root.to_owned(),
-            codex_home: codex_home.to_owned(),
-            plug,
-            host,
-            events: Arc::new(crate::events::Events::new()),
-            maker: Box::new(crate::join::Joined::new()),
-            popup: crate::surface::new_popup(),
-        },
-        codex_exe.map(str::to_owned),
+    let mut app = joined_app(
+        paths,
+        project_root,
+        codex_home,
+        codex_exe,
+        plug,
+        host,
         console,
     );
     let mut state = crate::watchloop::Loop::new();

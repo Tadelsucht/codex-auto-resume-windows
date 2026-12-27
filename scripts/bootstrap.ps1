@@ -2410,15 +2410,8 @@ function Write-HandedOver {
 }
 
 function Invoke-InstalledSetup {
-    <#
-        The installation's own plugin_setup.py with $Arguments, run by its own runtime\python.exe:
-        the version that is installed now, whatever this run is about to install. Returns what it
-        printed and its exit code. A console program, by the call operator, in this console.
-
-        -Outside (v0.6.17), for a run that writes the registrations: inside another app's private view it runs
-        outside instead, through the outside gate above - what it prints passed on, not returned (Printed is
-        empty), and its exit code the run's - or here, after the gate's one warning, where it cannot get out.
-    #>
+    # The installed runtime's plugin_setup.py. Return its output and exit code.
+    # Registration changes use the outside gate where available. That route returns only the code.
     param([string]$Home_, [string[]]$Arguments, [switch]$Outside)
     $python = Join-Path $Home_ 'runtime\python.exe'
     $setup = Join-Path $Home_ 'app\scripts\plugin_setup.py'
@@ -2437,14 +2430,8 @@ function Invoke-InstalledSetup {
 }
 
 function Convert-StateForOlder {
-    <#
-        The state converted for a version on schema 4 or 3 (-To), before that version's installer runs: the
-        installed version's own `downgrade-state --to <-To> --stop-watcher`, which asks the watcher to
-        stop, waits for it a minute at most and never kills it. Its one `downgrade:` line has to
-        agree with its exit code, and the answer is that line's: 'converted <rows> <made_final>
-        <conversations_off> <unfollowed_off> <0|1>', 'nothing', 'watcher-running' - or 'failed',
-        which is also what a line and a code that disagree, no line, or two lines are.
-    #>
+    # Ask the installed version to stop and convert to schema 3 or 4. The one answer line
+    # must agree with the exit code. No line, two lines or any other answer is failure.
     param([string]$Home_, [int]$To = 3)
     if ($To -ne 3 -and $To -ne 4) { return 'failed' }
     $done = Invoke-InstalledSetup -Home_ $Home_ -Arguments @('downgrade-state', '--to', [string]$To, '--stop-watcher')
@@ -2493,6 +2480,34 @@ function Stop-WatcherBeforeConversion {
         if ($left -le 0) { return $false }
         Start-Sleep -Milliseconds ([Math]::Min(500L, $left))
     }
+}
+
+function Confirm-OlderReader {
+    # The outgoing watcher alone can still compare the queued words. Stop it under the
+    # installation lock, then have its own core finish one watch-only pass. An older
+    # archive with its own setup takes the lock itself, so this must precede handover too.
+    param([string]$Home_, [string]$Was, [string]$Edition, [string]$Mode)
+    $lock = [Threading.Mutex]::new($false, 'Local\CodexAutoResume.Install')
+    try { $held = $lock.WaitOne(0) }
+    catch [System.Threading.AbandonedMutexException] { $held = $true }
+    if (-not $held) { $lock.Dispose(); return $false }
+    # Watcher starts check for the handle, not ownership. Keep it open across the handover.
+    $script:ReaderLock = $lock
+    try {
+        if (Get-PendingInstall $Home_) { return $false }
+        if ((Get-InstalledVersion -Home_ $Home_) -cne $Was -or (Get-InstalledEdition -Home_ $Home_) -cne $Edition) { return $false }
+        Resume-InterruptedPick -Home_ $Home_ -NoStartup:$NoStartup
+        $stopped = Test-CurrentWatcherStopped -Home_ $Home_
+        if ($null -eq $stopped) { return $false }
+        if (-not $stopped) {
+            if ((Stop-WatcherBeforeConversion -Home_ $Home_) -ne $true) { return $false }
+            $script:RestartAfterCheck = $true
+        }
+        $core = Join-Path $Home_ 'app\bin\codex-auto-resume.exe'
+        $global:LASTEXITCODE = 1
+        try { $null = @(& $core 'prepare-change' $Mode 2>$null) } catch { return $false }
+        return ($LASTEXITCODE -eq 0)
+    } finally { $lock.ReleaseMutex() }
 }
 
 function Remove-EntryBeforeOlder {
@@ -2581,26 +2596,9 @@ function Test-PathInside {
 }
 
 function Stop-WatcherBeforeOlder {
-    <#
-        v0.6.27 (PLAN 6.10): before the installer of a Python version - v0.6.26 or an earlier one - runs over a Rust
-        installation, the Rust watcher is stopped here. That installer looks for a running watcher only as
-        runtime\pythonw.exe running watcher-launcher.py, so it would not see the Rust one (app\bin\CodexAutoResume.exe):
-        it would move the program aside under a running watcher, whose mutex its own watcher would then find held. The
-        installed core is asked itself - `stop`, then `watcher-running` until it answers that the watcher does not run,
-        for a minute at most - and nothing is ever ended any other way. Not through runtime\python.exe: car-legacy takes
-        only the lines earlier versions used, and no earlier version asked `stop` so. 'not-needed' - the installation is
-        not a Rust one, or the archive is itself a Rust one, whose installer sees the host - 'not-running' (no watcher
-        ran, so nothing was asked), 'stopped' (one ran and has stopped: Start-WatcherAfterOlder starts it again on the
-        older version once its installer is done), or 'watcher-running'. On every route whose archive is a Python one,
-        not only Install another version (review 9, S2): -ArchivePath with -Force installs an older archive too.
-        'no-core' (review 9, S4): a Rust installation whose core is gone while its host runs - nothing here can ask that
-        host to stop (car-legacy hands every line to the core that is missing), so the older installer must not run
-        over it; the caller refuses, and a repair by the installed version's own installer (whose archive carries the
-        core) stops it.
-    #>
-    # -WaitSeconds: how long a watcher asked to stop is watched (a minute; tests shorten it), by a Stopwatch - a clock set
-    # back or a change to or from daylight saving time stretched a wall-clock deadline (review of the beta.2 line's
-    # installer, 2026-12-08).
+    # A Python installer cannot see a Rust watcher. Even for -ArchivePath -Force, ask the
+    # installed core directly to stop and confirm within a minute using a monotonic clock.
+    # car-legacy has no such stop command. A missing core with a live host requires repair.
     param([string]$Home_, [string]$Unpacked, [int]$WaitSeconds = 60)
     if (Test-Path -LiteralPath (Join-Path $Unpacked 'payload\app\bin\codex-auto-resume.exe') -PathType Leaf) { return 'not-needed' }
     $core = Join-Path $Home_ 'app\bin\codex-auto-resume.exe'
@@ -2636,15 +2634,8 @@ function Stop-WatcherBeforeOlder {
 }
 
 function Start-WatcherAfterOlder {
-    <#
-        v0.6.27 (PLAN 6.10; review 9, S1): after the older version's installer ended 0 over the Rust installation whose
-        watcher Stop-WatcherBeforeOlder stopped, that watcher runs again - now the older version's. That installer saw
-        no watcher (it looks only for pythonw.exe), so it told its setup none ran (--watcher-was-stopped), and where the
-        start at sign-in is off its setup left recovery off: an Install another version nobody asked to stop anything
-        turned it off. The now-installed version is asked whether its watcher runs (`watcher-running` 0), and where it
-        does not, its own `setup --keep-state` (Start-CurrentWatcher without -WasStopped: one did run) starts it, as the
-        repair branch does. 'running' (its setup started it already), 'started', or 'not-started'.
-    #>
+    # A legacy installer saw no Python watcher. If we stopped a Rust one and setup did
+    # not restart it, ask the installed version to resume it even when sign-in is off.
     param([string]$Home_, [switch]$NoStartup)
     $running = $null
     try { $running = (Invoke-InstalledSetup -Home_ $Home_ -Arguments @('watcher-running')).Code } catch { $running = $null }
@@ -2814,14 +2805,8 @@ function Get-StateForm {
 }
 
 function Resume-InterruptedPick {
-    <#
-        A pick that ended without a word - the power went - before the older version's installer replaced anything: what
-        it had changed is put back as a failed pick's is (Restore-AfterFailedPick). The caller holds the install lock; a
-        run that hands over to a setup program holds none, and that archive's install.ps1 does this under its own. The state
-        only where nothing has opened it since: still on the older version's schema, with this pick's copy of it on this
-        version's; a watcher that ran since has brought it up again and may have added to it. Where another version is
-        installed by now, the record is only removed.
-    #>
+    # Under the install lock, repair a pick interrupted before replacement. A watcher
+    # may already have restored the original schema. Never overwrite subsequent changes.
     param([string]$Home_, [switch]$NoStartup)
     $path = Join-Path $Home_ $PickRecordName
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
@@ -3488,6 +3473,20 @@ try {
         if ($Pick) { Write-Host 'pick: refused state'; exit $ExitPickRefused }
         exit 1
     }
+    $script:RestartAfterCheck = $false
+    $script:ReaderLock = $null
+    $check = ''
+    if ((Test-Path variable:foundVersion) -and $foundVersion -and (Compare-ProductVersion -Left $target -Right '0.6.29-beta.4') -le 0 -and
+        (Compare-ProductVersion -Left $foundVersion -Right '0.6.29-beta.4') -ge 0) {
+        if ($target -cne '0.6.29-beta.4') { $check = 'older' }
+        elseif ($foundEdition -ceq 'advanced' -and $targetEdition -ceq 'standard') { $check = 'edition' }
+    }
+    if ($check -and -not (Confirm-OlderReader -Home_ $installHome -Was $foundVersion -Edition $foundEdition -Mode $check)) {
+        Fail 'The state could not be converted for that version, so it is as it was.'
+        Step 'Nothing was installed.'
+        if ($Pick) { Write-Host 'pick: refused state'; exit $ExitPickRefused }
+        exit 1
+    }
     # The handover: the setup program uses this schema and takes the install lock itself.
     # Start via Dashboard or the shell without inheriting handles. Wait before removing the extraction.
     if ($handover) {
@@ -3592,6 +3591,7 @@ try {
         # ran, and the uninstaller kept for the entry in Add or remove programs, saved before remove-entry takes it.
         $pickSince = Get-Date
         $pickWatcherStopped = Test-CurrentWatcherStopped -Home_ $installHome
+        if ((Test-Path variable:RestartAfterCheck) -and $RestartAfterCheck) { $pickWatcherStopped = $false }
         $pickKeptCopy = Join-Path $work 'kept-uninstaller.ps1'
         $pickKept = Join-Path (Join-Path $installHome 'uninstall') 'install.ps1'
         # Read through .NET, not Get-Item: a plain file, never a link.
@@ -3635,6 +3635,7 @@ try {
             if ($converted -cnotlike 'converted *' -and $converted -cne 'nothing') {
                 Fail 'The state could not be converted for that version, so it is as it was.'
                 if ($pickWatcherStopped -ne $true) { Start-CurrentWatcher -Home_ $installHome -NoStartup:$NoStartup }
+                $script:RestartAfterCheck = $false
                 Write-Host 'pick: refused state'
                 if ($pickWatcherStopped -eq $true) { Step 'Nothing was installed, and the state was not converted.' }
                 else { Step 'Nothing was installed, and the watcher was started again.' }
@@ -3767,17 +3768,12 @@ try {
     }
     # The installer ended, and a failed one's changes are put back: nothing is left for a later run to put right.
     if ($Pick -and (Test-Path variable:PickRecordName)) { Remove-PickRecord -Home_ $installHome }
-    # The Rust watcher stopped for the older installer runs again (review 9, S1), on whichever version is installed now:
-    # the older one after its installer ended 0, or the one left after it failed - except where a failed pick's
-    # put-back above already started the version that was installed. `$older` is set above on every route that reaches
-    # here; it is read only where it exists, so this region runs on its own as v0.6.26's tests run it (StrictMode 2.0).
-    # A pick that converted the state had the watcher stopped already (Convert-StateForOlder asks downgrade-state to), so
-    # Stop-WatcherBeforeOlder found none and `$older` is 'not-running': one that ran when the pick began
-    # (`$pickWatcherStopped` is $false) runs again too (review of the beta.2 line's installer, 2026-12-08: going down to
-    # a version on state schema 3 or 4 left recovery off until the next sign-in).
+    # The Rust watcher stopped for the older installer runs again unless repair restarted it.
+    # Conversion can also stop it before the older installer sees it.
     $startAgain = (Test-Path variable:older) -and $older -ceq 'stopped'
     $convertedForOlder = (Test-Path variable:converted) -and $converted -clike 'converted *'
     if ($convertedForOlder -and (Test-Path variable:pickWatcherStopped) -and $pickWatcherStopped -eq $false) { $startAgain = $true }
+    if ($startAgain -or $restored -ceq 'restored') { $script:RestartAfterCheck = $false }
     if ($startAgain -and -not ($restored -ceq 'restored')) {
         # A start that throws - a TEMP folder it cannot write to - is a watcher not started, never the install's failure:
         # the exit code stays the installer's (review of the beta.2 line's installer, 2026-12-08).
@@ -3800,6 +3796,11 @@ try {
     else { Step 'Nothing was installed.' }
     exit 1
 } finally {
+    if ((Test-Path variable:ReaderLock) -and $ReaderLock) { $ReaderLock.Dispose() }
+    if ((Test-Path variable:RestartAfterCheck) -and $RestartAfterCheck) {
+        try { $null = Start-WatcherAfterOlder -Home_ $installHome -NoStartup:$NoStartup }
+        catch { Warn ('The watcher could not be started: ' + $_.Exception.Message) }
+    }
     # The download is deleted whether it was used or not: a rejected archive should not
     # be left on disk where someone could run it by hand. Never under a program the Dashboard started out of it.
     if ($dashboardFolder) { $null = Wait-FolderProcess -Folder $work -Program '' }

@@ -392,7 +392,7 @@ impl Homes {
     }
 
     /// `_start(store, key, path, alias, exe)`: watch one home, or say why it is not watched.
-    fn start(
+    pub(crate) fn start(
         &mut self,
         app: &mut dyn HomesApp,
         store: &Rc<Store>,

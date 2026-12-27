@@ -65,6 +65,12 @@ impl TickEngine for Driven {
     fn tick(&mut self) -> Res<()> {
         py(self.0.tick())
     }
+    fn handover(&mut self, row: Option<&Map>, until: std::time::Instant) -> bool {
+        match row {
+            Some(row) => car_scheduler::watch::handover(&mut self.0, row) == Ok(true),
+            None => self.0.finish_records(until),
+        }
+    }
     fn watch_needed(&mut self) -> Res<bool> {
         py(self.0.watch_needed())
     }

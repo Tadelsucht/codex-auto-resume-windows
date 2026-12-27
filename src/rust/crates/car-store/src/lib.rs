@@ -46,6 +46,7 @@ pub mod machine;
 pub mod memprobe;
 pub mod migrations;
 pub mod open;
+pub mod pick;
 pub mod plugclaims;
 pub mod policy;
 pub mod read_batch;
