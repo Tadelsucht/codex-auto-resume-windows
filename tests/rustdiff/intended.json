@@ -1,5 +1,53 @@
 [
  {
+  "id": "D2-sign-in-length",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_store_values",
+  "test": "SignInDiff.test_the_sign_ins_a_heartbeat_keeps",
+  "cases": {
+   "sign-ins": {
+    "reference": {"$sha256": "127bb7ae3935e8c5332614dbdd0e4e1ab22ec7aae871ab9ca1141e10f3249c08"},
+    "rust": {"$sha256": "8a02355b8bb30c63a77eb8b78b256fe2b818b2026244271df146d85b72ed4da4"}
+   }
+  },
+  "summary": "D2 excludes controls in stored identifiers. A sign-in with a final newline is discarded, as every other malformed sign-in is."
+ },
+ {
+  "id": "D4-journal-retention",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_store",
+  "test": "ScriptDiff.test_the_journal_is_pruned_alike",
+  "cases": {
+   "prune-retention": {
+    "reference": {"$sha256": "8fe346817c1530cb73420ba48959ae62535b0f80d6512e532b2180a40b48ab7c"},
+    "rust": {"$sha256": "fc0942ef233075b152d3e45f9645b8fb3394988fc0d48c67872c5caab9b5ac00"}
+   }
+  },
+  "summary": "D4 bounds the journal on every write. After 5,499 changes the reference keeps 5,123 rows and Rust keeps exactly the newest 5,000 of those same rows."
+ },
+ {
+  "id": "A27-no-nul-in-custom-words",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_classify_continuation",
+  "test": "CheckDiff.test_checks_of_a_persons_words",
+  "cases": {
+   "continuation-checks: [\"continuation.validate_custom\", \"a\\u0000b\"]": {
+    "reference": {"ok": ["ok", "a\u0000b"]},
+    "rust": {"ok": ["refused", "not_text", null, "A custom message has to be text."]}
+   }
+  },
+  "summary": "A Custom message containing NUL is refused before saving or claiming because it cannot reach Codex as one Windows argument."
+ },
+ {
   "id": "O3-m1-completions",
   "source": {
    "file": "AUDIT-v0628.md",

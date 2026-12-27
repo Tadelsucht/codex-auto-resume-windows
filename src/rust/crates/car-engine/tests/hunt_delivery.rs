@@ -3,6 +3,46 @@ use car_engine::py::{get, text_of};
 use car_machine::json::Value;
 use r6_world::{NOW, World, record};
 
+#[test]
+fn retry_now_cannot_lift_a_reset_on_a_reading_from_before_the_failure() {
+    for (age, reads) in [(20.0, 1), (2.0, 0)] {
+        let w = World {
+            usage_reset: Some(NOW + 60.0),
+            ..World::default()
+        };
+        let mut before = record();
+        before.insert("category".into(), "usage_limit".into());
+        before.insert("state".into(), "waiting_reset".into());
+        before.insert("completed_at".into(), Value::Float(NOW - 5.0));
+        before.insert("next_retry_at".into(), Value::Float(NOW));
+        before.insert("reset_at".into(), Value::Float(NOW + 60.0));
+        w.current.replace(Some(before.clone()));
+        let mut engine = w.engine();
+        let available = car_engine::py::row(vec![("available", Value::Bool(true))]);
+        engine.set_usage_cache(Some((NOW - age, Value::Object(available))));
+        engine.attempt(&before).unwrap();
+        assert!(called(&w, "usage_answered"));
+        assert_eq!(
+            w.calls.borrow().iter().filter(|s| *s == "usage").count(),
+            reads,
+            "{age}"
+        );
+    }
+}
+
+#[test]
+fn only_a_recent_failure_can_ask_for_usage_to_confirm_a_high_snapshot() {
+    for (age, expected) in [(900.0, true), (901.0, false), (0.0, true), (-1.0, false)] {
+        let w = World {
+            unknown_age: Some(age),
+            ..World::default()
+        };
+        w.engine().collect().unwrap();
+        assert!(called(&w, "failure_snapshot"));
+        assert_eq!(called(&w, "usage"), expected, "{age}");
+    }
+}
+
 fn chain(state: &str) -> World {
     let mut parent = record();
     parent.insert("state".into(), state.into());
@@ -21,6 +61,23 @@ fn chain(state: &str) -> World {
 
 fn called(w: &World, name: &str) -> bool {
     w.calls.borrow().iter().any(|s| s == name)
+}
+
+#[test]
+fn a_turn_with_two_matches_is_never_assigned_to_the_first_parent() {
+    let mut w = chain("submission_unknown");
+    w.duplicate_proof = true;
+    assert!(w.engine().owner("fixture-thread", "child").is_err());
+    w.parent
+        .as_mut()
+        .unwrap()
+        .insert("last_error".into(), "duplicate_marker".into());
+    assert!(
+        w.engine()
+            .owner("fixture-thread", "child")
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -161,6 +218,34 @@ fn missing_history_is_not_a_later_turn() {
     w.lagging.set(false);
     w.engine().tick().unwrap();
     assert!(called(&w, "send"));
+}
+
+#[test]
+fn changes_during_transport_preparation_return_the_claim_before_launch() {
+    for change in [
+        "app",
+        "loaded",
+        "latest",
+        "queued",
+        "error",
+        "lag",
+        "lock",
+        "unchanged",
+    ] {
+        let w = World {
+            during_preflight: Some(change),
+            ..World::default()
+        };
+        w.current.replace(Some(record()));
+        w.engine().tick().unwrap();
+        assert!(called(&w, "send"));
+        assert_eq!(called(&w, "launch"), change == "unchanged", "{change}");
+        assert_eq!(
+            called(&w, "release_claim"),
+            change != "unchanged",
+            "{change}"
+        );
+    }
 }
 
 #[test]

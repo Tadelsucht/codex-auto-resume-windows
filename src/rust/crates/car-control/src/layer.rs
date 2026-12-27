@@ -392,6 +392,11 @@ impl Control {
 
     /// `restore_defaults()`.
     pub fn restore_defaults(&self) -> Res<Map> {
+        self.restore_settings(false)
+    }
+
+    /// The MCP reset has the same write permissions as a settings update.
+    pub(crate) fn restore_settings(&self, from_codex: bool) -> Res<Map> {
         let os = self.host.os();
         let path = self.settings_path();
         let refused = |error: SettingsError| -> Failure {
@@ -404,14 +409,19 @@ impl Control {
         let _whole = settings::hold(&path).map_err(refused)?;
         // The Codex homes are where to watch, not a preference: Restore defaults keeps them.
         let (mut backup, mut lost) = (None, None);
-        let homes = |found: Map| {
-            let field = found.get(homes::FIELD).cloned().unwrap_or(Value::Null);
-            Map::from([(Str::from(homes::FIELD), field)])
+        let keep = |mut found: Map| {
+            found.retain(|key, _| {
+                key.as_str().is_some_and(|name| {
+                    name == homes::FIELD
+                        || (from_codex && (settings::is_custom_text(name) || name == "codex_exe"))
+                })
+            });
+            found
         };
         let aside =
             || crate::aside::set_aside(&*self.host, &*os, &path, self.host.now()).map_err(refused);
         let kept = match settings::kept(&*os, &path) {
-            Ok(found) => homes(found),
+            Ok(found) => keep(found),
             Err(SettingsError::Unreadable {
                 transient: true,
                 reason,
@@ -431,7 +441,7 @@ impl Control {
                 // Of a newer version: no save may drop what only that version knows, so all of it is kept beside first.
                 let found = settings::load(&*os, &path).map_err(refused)?;
                 backup = aside()?;
-                homes(found)
+                keep(found)
             }
             Err(error) => return Err(other(error)),
         };

@@ -45,9 +45,55 @@ pub type Call = Box<dyn FnOnce(&dyn LaunchGuard) -> Py<Value> + Send>;
 pub struct SubmissionGuard<'a> {
     pub engine: &'a Engine,
     pub key: String,
+    check: Option<(&'a Map, &'a Value)>,
+}
+
+impl<'a> SubmissionGuard<'a> {
+    pub(crate) fn new(
+        engine: &'a Engine,
+        key: String,
+        check: Option<(&'a Map, &'a Value)>,
+    ) -> Self {
+        Self { engine, key, check }
+    }
+
+    // A9, A11, A18. The process and database reads can block. Do them after
+    // transport preparation but outside the store lock that serializes consent.
+    fn current(&self, claim: &Map, app: &Value) -> Py<bool> {
+        use crate::py::{eq, get, s, truthy};
+        let engine = self.engine;
+        let thread = s(claim, "thread_id");
+        if !eq(&engine.backend.app_identity()?, app)
+            || !car_machine::pyval::is(&engine.backend.loaded(&thread, app)?, "loaded")
+            || !engine.valid_interruption(claim)?
+        {
+            return Ok(false);
+        }
+        let projection = engine.source.projection(&thread)?;
+        if matches!(get(&projection, "table"), Value::Bool(false))
+            || !matches!(get(&projection, "fresh"), Value::Bool(true))
+        {
+            return Ok(false);
+        }
+        let proof = engine.proof(claim);
+        let marker = s(claim, "marker");
+        let present = |token: &str| -> Py<bool> {
+            let seen = engine.source.marker_presence(&thread, token)?;
+            Ok(truthy(get(&seen, "history")) || truthy(get(&seen, "queue")))
+        };
+        Ok(!present(&proof)?
+            && (marker == proof || !present(&marker)?)
+            && engine.source.foreign_queued(&thread, &proof)? == 0
+            && (engine.home_lock)()?)
+    }
 }
 
 impl LaunchGuard for SubmissionGuard<'_> {
+    fn prepared(&self) -> bool {
+        self.check
+            .is_none_or(|(claim, app)| self.current(claim, app).unwrap_or(false))
+    }
+
     fn enter(&self, body: &mut dyn FnMut(bool) -> Value) -> Py<Value> {
         self.engine
             .store

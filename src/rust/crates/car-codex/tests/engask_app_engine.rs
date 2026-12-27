@@ -30,6 +30,51 @@ enum Listed {
     Fails,
 }
 
+#[test]
+fn a_running_daemon_requires_remote_support_even_when_help_omits_it() {
+    let lock = ONE_AT_A_TIME.lock().unwrap();
+    let home = r"C:\fixture\home";
+    let daemon = format!(r"{home}\packages\app-server-daemon\releases\1\bin\codex.exe");
+    let system = Arc::new(Stand {
+        program_files: String::new(),
+        local: String::new(),
+        listed: Mutex::new(Listed::Rows(vec![row(10, 1, &daemon)])),
+        listings: Mutex::new(0),
+        holders: Mutex::new(Vec::new()),
+    });
+    let mut backend =
+        car_codex::transport::Backend::new(system.clone(), home, "codex.exe", false, "1");
+    let unsupported = backend.queue_daemon_remote();
+    backend.queue_remote_supported = true;
+    assert!(backend.queue_daemon_remote().unwrap());
+    backend.queue_remote_supported = false;
+    *system.listed.lock().unwrap() = Listed::Rows(vec![]);
+    assert!(!backend.queue_daemon_remote().unwrap());
+    *system.listed.lock().unwrap() = Listed::Fails;
+    let unavailable = backend.queue_daemon_remote();
+    pairing::reset();
+    drop(lock);
+    assert!(unsupported.is_err());
+    assert!(unavailable.is_err());
+}
+
+#[test]
+fn removed_flags_in_prose_do_not_prove_the_queue_interface() {
+    use car_codex::transport::offers;
+    for flag in ["--message", "--thread"] {
+        assert!(!offers("Removed options: --thread and --message", flag));
+        assert!(offers(
+            "Usage: codex queue --thread <ID> --message <TEXT>",
+            flag
+        ));
+        assert!(offers(
+            "Options:\n  -t, --thread <ID>\n      --message <TEXT>",
+            flag
+        ));
+        assert!(!offers("  --threads <ID>\n --message-file <PATH>", flag));
+    }
+}
+
 struct Stand {
     program_files: String,
     local: String,

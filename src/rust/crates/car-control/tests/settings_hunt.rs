@@ -34,6 +34,29 @@ fn restore_prunes_only_names_it_can_write() {
 use car_machine::json::{Value, from_str};
 
 #[test]
+fn restoring_from_codex_keeps_dashboard_only_settings() {
+    let m = made("restore-mcp");
+    let path = m.control.settings_path();
+    let before = r#"{"observe_only":true,"custom_message":"keep","custom_message_timeout":"wait","custom_message_by_thread":{"019a0000-0000-7000-8000-000000000001":"thread"},"codex_exe":"Z:\\private\\codex.exe"}"#;
+    fs::write(&path, before).unwrap();
+    let call = from_str(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"restore_default_settings","arguments":{}}}"#).unwrap();
+    let mut server = car_control::mcp::server::Server::new(&m.control);
+    let reply = server.handle(&call.into_object().unwrap()).unwrap();
+    assert!(!format!("{reply:?}").contains("private"));
+    let saved = m.control.get_settings().unwrap();
+    assert_eq!(saved["observe_only"], Value::Bool(false));
+    for (key, value) in from_str(before).unwrap().into_object().unwrap() {
+        if key.as_str() != Some("observe_only") {
+            assert_eq!(saved.get(&key), Some(&value), "{key:?}");
+        }
+    }
+    assert_eq!(
+        m.control.restore_defaults().unwrap()["custom_message"],
+        Value::Null
+    );
+}
+
+#[test]
 fn restore_never_vacates_the_settings_path() {
     let m = made("restore-failure");
     let path = m.control.settings_path();

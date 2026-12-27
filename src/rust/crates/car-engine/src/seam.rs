@@ -306,6 +306,10 @@ pub trait Source: car_scheduler::Source {
 /// conversation switched off that commits a moment before cannot be launched past. A backend that reads the permission
 /// and launches after `enter` returns sends under a doubt the reference holds.
 pub trait LaunchGuard {
+    /// Recheck external state after slow transport preparation, before taking the write lock.
+    fn prepared(&self) -> bool {
+        true
+    }
     fn enter(&self, body: &mut dyn FnMut(bool) -> Value) -> Py<Value>;
     /// The record whose `store.submission_guard(key)` this is, where there is one: what a backend that is handed the
     /// reference's own guard object (the scenario proxy's, asked back over a pipe) builds it from.

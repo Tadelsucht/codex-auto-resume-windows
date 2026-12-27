@@ -256,6 +256,46 @@ fn one_claim_then_possibly_sent() {
 }
 
 #[test]
+fn an_existing_file_is_not_a_copy_of_the_state_being_upgraded() {
+    use car_store::session::{utc_stamp, wall_clock};
+    let home = scratch("forensic");
+    drop(Store::open_with(&home, pinned(true)).unwrap());
+    car_store::downgrade::downgrade_state(&home, 4, &StdLinks).unwrap();
+    let start = wall_clock();
+    // Cover a change of second while the store opens.
+    for offset in 0..30 {
+        let stamp = utc_stamp(start + f64::from(offset));
+        std::fs::write(
+            home.join(format!("state.v4-backup-{stamp}.sqlite")),
+            b"unrelated",
+        )
+        .unwrap();
+    }
+    let opened = Store::open_with(&home, pinned(true));
+    let refused = opened.is_err();
+    drop(opened);
+    let old = rusqlite::Connection::open(home.join("state.sqlite")).unwrap();
+    let version: i64 = old
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    drop(old);
+    std::fs::remove_dir_all(home).unwrap();
+    assert!(refused);
+    assert_eq!(version, 4);
+}
+
+#[test]
+fn state_text_refuses_every_control_character() {
+    for c in (0_u8..=31).chain(127..=159) {
+        let value = Value::from(format!("a{}b", char::from(c)));
+        assert!(
+            car_store::validate::short_text(&value, "last_error", 240, true).is_err(),
+            "{c}"
+        );
+    }
+}
+
+#[test]
 fn an_older_schema_waits_for_the_watcher_and_a_newer_one_is_refused() {
     let home = scratch("versions");
     drop(Store::open_with(&home, pinned(false)).unwrap());
@@ -378,6 +418,33 @@ fn a_state_folder_that_is_a_junction_is_refused() {
     );
     assert!(!home.join("state.sqlite").exists(), "nothing was written");
     std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn retry_after_wake_is_independent_of_the_journal() {
+    let home = scratch("retry-receipt");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    store.set_enabled(true, NOW).unwrap();
+    assert!(
+        store
+            .register(&record(0, "server_5xx"), NOW, &Register::default())
+            .unwrap()
+    );
+    let id = key(0);
+    let at = NOW + 2.0;
+    assert!(store.request_retry_now(&id, at, "gui").unwrap().0);
+    drop(store);
+    let db = rusqlite::Connection::open(home.join("state.sqlite")).unwrap();
+    db.execute_batch("DELETE FROM events").unwrap();
+    drop(db);
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    let found = (
+        store.retried_at(&id, at).unwrap(),
+        store.retried_at(&id, at + 1.0).unwrap(),
+    );
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+    assert_eq!(found, (true, false));
 }
 
 /// The receipts' file as a first answer that could not be written left it, one that is no database any more, and many

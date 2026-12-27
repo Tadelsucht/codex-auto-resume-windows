@@ -1,15 +1,8 @@
 //! `runtime/app.py`: the composition root - the log, the settings, the state, the named objects, the health,
 //! waking and power-action parts, and the icon's events - built once and handed to the loop as its [`World`].
 //!
-//! The engine and what it is built from (discovery of codex.exe, the backend, the Compatibility Registry's
-//! evaluator, the layout watch, the notifier) come in through [`EngineMaker`], one seam: car-engine, car-codex's
-//! transport and evaluator are each ported and diffed on their own (S3.3, S4.1), and the integration that joins them
-//! to this world is the host's (S6.2b with the integration seat). Until it is joined the standard maker refuses with
-//! a typed failure (`EngineNotJoined`), which the loop logs as the reference logs an engine that will not start:
-//! "initialising Codex adapter failed (...)"; nothing is sent.
-//!
-//! The icon is the host's to draw (P6-DESIGN 1.4, 1.5): `start_tray` queues the `surfaces` event and waits up to 5 s
-//! for `tray_started`; `update_tray` queues a `snapshot`; `stop_tray` queues `close` and waits up to 5 s for `closed`.
+//! The engine and its adapters come through [`EngineMaker`]. The host draws the icon asynchronously
+//! from the surfaces and snapshot events. Only shutdown waits for the icon thread.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -201,6 +194,7 @@ pub struct App {
     home_lock: Rc<RefCell<Option<car_platform::homelock::HomeLock>>>,
     lock_dir: String,
     tray: bool,
+    baseline: Option<f64>,
     pending_words: Option<crate::surface::Catalog>,
     /// `self.settings`, as the notifier reads it on its own thread at every event.
     shared_settings: Arc<std::sync::Mutex<Map>>,
@@ -300,6 +294,7 @@ impl App {
                 .to_string_lossy()
                 .into_owned(),
             tray: false,
+            baseline: None,
             pending_words: None,
             demo: None,
             shared_settings: Arc::new(std::sync::Mutex::new(Map::new())),
@@ -711,12 +706,10 @@ impl World for App {
         self.settings_good
     }
     fn failure_baseline(&mut self) {
-        if let Err(failure) = self.tray_control.acknowledge_failure(None, true) {
-            let failed = Fault::from(failure);
-            self.info(&format!(
-                "failure baseline not written ({})",
-                failed.class()
-            ));
+        let started = *self.baseline.get_or_insert_with(crate::clock::wall);
+        if let Err(failure) = self.tray_control.baseline_at(started) {
+            let class = Fault::from(failure).class().to_owned();
+            self.info(&format!("failure baseline not written ({class})"));
         }
     }
     fn sweep_set_aside(&mut self) -> Res<()> {

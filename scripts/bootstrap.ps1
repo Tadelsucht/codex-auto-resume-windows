@@ -1450,6 +1450,7 @@ function Get-Remote {
                                  -Seconds $TimeoutSec -MaxBytes $MaxBytes
             return
         }
+        if ($MaxBytes -gt 0) { throw ($What + " cannot be downloaded within its size limit.") }
         $response = Invoke-BoundedWebRequest -What $What -Seconds $TimeoutSec -Parameters @{
             Uri = $Uri; OutFile = $OutFile; UseBasicParsing = $true; PassThru = $true; MaximumRedirection = 5
             TimeoutSec = $TimeoutSec }
@@ -1604,9 +1605,8 @@ function Open-Download {
         deadline for all of it, from when that clock started: each request gets only what is left of it.
     #>
     param([Uri]$Uri, [long]$Offset, [Net.CookieContainer]$Cookies, [string]$What, [string[]]$Hosts,
-          [int]$TimeoutSec, $Request, [Diagnostics.Stopwatch]$Clock)
+          [int]$TimeoutSec, $Request, [Diagnostics.Stopwatch]$Clock, [hashtable]$Redirects = @{ Left = 5 })
     $address = $Uri
-    $hops = 0
     while ($true) {
         if ($null -eq $Request) {
             $seconds = $TimeoutSec
@@ -1631,12 +1631,12 @@ function Open-Download {
                 (Get-ThrownException $_.Exception), [Net.WebExceptionStatus]::ProtocolError, $response))
         }
         $response.Close()
-        if ($hops -ge 5) {
+        if ($Redirects.Left -le 0) {
             throw (New-Object Net.WebException(
                 (Get-DownloadWords -Source 'net' -Name 'net_tooManyRedirections' -Fallback 'Too many automatic redirections were attempted.'),
                 [Net.WebExceptionStatus]::ProtocolError))
         }
-        $hops++
+        $Redirects.Left--
         $address = $next
         Assert-TrustedHop -Uri $address -What $What -Hosts $Hosts
     }
@@ -1668,9 +1668,11 @@ function Save-StreamedDownload {
         first byte is the download's answer, as it was.
     #>
     param($First, [Uri]$Uri, [string]$OutFile, [string]$What, [string[]]$Hosts, [int]$TimeoutSec, [switch]$Count)
+    # Each resume spends what remains of the same download's five redirects.
+    $redirects = @{ Left = 5 }
     $cookies = $First.CookieContainer
     $response = Open-Download -Uri $Uri -Offset 0 -Cookies $cookies -What $What -Hosts $Hosts -TimeoutSec $TimeoutSec `
-                              -Request $First
+                              -Request $First -Redirects $redirects
     $partial = $OutFile + '.' + [Guid]::NewGuid().ToString('N') + '.partial'
     $file = $null
     $kept = $false
@@ -1730,7 +1732,7 @@ function Save-StreamedDownload {
             $response = $null
             try {
                 $response = Open-Download -Uri $Uri -Offset $received -Cookies $cookies -What $What -Hosts $Hosts `
-                                          -TimeoutSec $TimeoutSec
+                                          -TimeoutSec $TimeoutSec -Redirects $redirects
             } catch {
                 $failure = Get-ThrownException $_.Exception
                 $asked = $short + ' Asking for the rest: ' + $failure.Message
@@ -1787,8 +1789,11 @@ function Save-BoundedDownload {
     $late = $What + ' did not arrive within ' + $Seconds + ' s.'
     $deadline = [long]$Seconds * 1000
     try {
+        # The compatibility document is one request to its fixed address.
+        $redirects = @{ Left = 5 }
+        if ($MaxBytes -gt 0) { $redirects.Left = 0 }
         $response = Open-Download -Uri $Uri -Offset 0 -Cookies $First.CookieContainer -What $What -Hosts $Hosts `
-                                  -TimeoutSec $Seconds -Request $First -Clock $clock
+                                  -TimeoutSec $Seconds -Request $First -Clock $clock -Redirects $redirects
     } catch {
         $limit = Get-RateLimitReset $_.Exception
         if ($limit) { $script:RateLimitReset = $limit }
@@ -2612,7 +2617,7 @@ function Stop-WatcherBeforeOlder {
         # Get-OwnedWatcherProcess finds it): the image path of a host whose home is reached through a junction names the
         # junction's target, so a comparison of the spellings missed it (review of the beta.2 line's installer, 2026-12-08).
         $bin = Join-Path $Home_ 'app\bin'
-        $hosts = @(Get-CimInstance Win32_Process -Filter "Name='CodexAutoResume.exe'" -ErrorAction SilentlyContinue |
+        $hosts = @(Get-CimInstance Win32_Process -Filter "Name='CodexAutoResume.exe'" -Property ExecutablePath -ErrorAction SilentlyContinue |
                    Where-Object { $_.ExecutablePath -and (Test-PathInside ([string]$_.ExecutablePath) $bin) })
         if ($hosts.Count -gt 0) { return 'no-core' }
         return 'not-needed'
@@ -2914,8 +2919,14 @@ Write-Host 'Codex Auto Resume - setting up'
 Write-Host ''
 
 # Not $version: PowerShell's names ignore case, and that one would overwrite -Version.
-$pluginVersion = Get-PluginVersion
-$release = Read-Json (Join-Path $PSScriptRoot 'release.json')
+try {
+    $pluginVersion = Get-PluginVersion
+    $release = Read-Json (Join-Path $PSScriptRoot 'release.json')
+} catch {
+    if (-not $CheckOnly) { throw }
+    Write-Host 'update: unavailable'
+    exit $ExitUnavailable
+}
 $installHome = $env:CODEX_AUTO_RESUME_PLUGIN_HOME
 if ([string]::IsNullOrWhiteSpace($installHome)) {
     $installHome = Join-Path $env:USERPROFILE '.codex-auto-resume'
@@ -3799,5 +3810,14 @@ try {
     # The download is deleted whether it was used or not: a rejected archive should not
     # be left on disk where someone could run it by hand. Never under a program the Dashboard started out of it.
     if ($dashboardFolder) { $null = Wait-FolderProcess -Folder $work -Program '' }
-    Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
+        try {
+            if (-not (Test-Path -LiteralPath $work -ErrorAction Stop)) { break }
+        } catch {
+            # The folder may still be held. Keep the original result, and report any uncertainty.
+        }
+        if ($attempt -lt 3) { Start-Sleep -Milliseconds 200 }
+        else { Warn "Could not confirm that the temporary download was removed. Do not run its files. Folder: $work" }
+    }
 }

@@ -253,6 +253,10 @@ fn classify_parts(
         let length = message.len();
         if 0 < length && length <= 4096 {
             let lowered = text::lower(message);
+            // A14: an explicit refusal in an unstructured error outweighs a transport symptom.
+            if text::refusal(&lowered) {
+                return FailureCategory::Unknown;
+            }
             for (alternatives, category) in MESSAGE_PATTERNS {
                 if text::search_bounded(&lowered, alternatives) {
                     return FailureCategory::parse(category).expect("known message category");

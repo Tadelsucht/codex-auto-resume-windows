@@ -22,7 +22,6 @@ use car_platform::spawn::{Spawn, Stream, SystemStarter};
 use car_policy::classify::continuation::{
     COMMAND_LINE_UNITS, PROMPT_SEND_LIMIT, command_line_units,
 };
-use car_policy::classify::text::is_word;
 
 use crate::appserver::{AddAnswer, Helper, PendingAdd, Protocol, Results};
 use crate::errors::{Error, Result};
@@ -35,6 +34,7 @@ use crate::usage::parse_usage;
 mod output;
 mod route;
 mod telemetry;
+pub use output::offers;
 pub(crate) use output::*;
 pub use route::*;
 pub use telemetry::telemetry_off;
@@ -52,18 +52,6 @@ pub const VERSION_SECONDS: f64 = 10.0;
 pub const HELP_SECONDS: f64 = 20.0;
 pub const SEND_SECONDS: f64 = 45.0;
 pub const KILLED_SECONDS: f64 = 5.0;
-
-/// `offers(help_text, flag)`: whether a `--help` text lists `flag` as an option of its own.
-pub fn offers(help_text: &str, flag: &str) -> bool {
-    let text = points(help_text);
-    let wanted = points(flag);
-    let fence = |c: Option<&u32>| c.is_some_and(|c| is_word(*c) || *c == u32::from(b'-'));
-    (0..text.len()).any(|at| {
-        text[at..].starts_with(&wanted)
-            && !fence(at.checked_sub(1).and_then(|before| text.get(before)))
-            && !fence(text.get(at + wanted.len()))
-    })
-}
 
 /// `canonical_uuid(value)`: the value, where it is a canonical UUID; a ValueError otherwise.
 pub fn canonical_uuid(value: &str) -> Result<()> {
@@ -253,9 +241,6 @@ impl Backend {
 
     /// `_queue_daemon_remote()`: whether a managed daemon of this home runs, so a send names it with `--remote`.
     pub fn queue_daemon_remote(&self) -> Result<bool> {
-        if !self.queue_remote_supported {
-            return Ok(false);
-        }
         let folder = winpath::path_str(&winpath::join(
             &winpath::join(
                 &winpath::join(&self.codex_home, "packages"),
@@ -273,7 +258,7 @@ impl Backend {
             }
             Err(other) => return Err(other),
         };
-        Ok(rows.iter().any(|row| {
+        let running = rows.iter().any(|row| {
             let Value::Object(map) = row else {
                 return false;
             };
@@ -292,7 +277,11 @@ impl Backend {
                 return false;
             };
             end > 0 && refold::exactly(rest, end, "\\bin\\codex.exe")
-        }))
+        });
+        if running && !self.queue_remote_supported {
+            return Err(Error::Adapter("queue_preflight_failed"));
+        }
+        Ok(running)
     }
 
     fn keep(&mut self, checks: &Map) -> Map {

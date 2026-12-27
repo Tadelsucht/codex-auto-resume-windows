@@ -141,8 +141,14 @@ pub fn later_turn(row: &Map) -> Py<Map> {
 /// `marker_row(row, marker)`: one history row holding our marker, as `marker_rows` gives it - None where its message
 /// is not ours after all.
 pub fn marker_row(row: &Map, marker: &str) -> Py<Option<Map>> {
+    Ok(marker_evidence(row, marker)?.map(|(row, _)| row))
+}
+
+/// One message can contain both copies, including in two distinct text parts.
+pub(crate) fn marker_evidence(row: &Map, marker: &str) -> Py<Option<(Map, bool)>> {
     let payload = json_of(field(row, "item_json")).unwrap_or(Value::Null);
-    if !item_is_ours(&payload, marker) {
+    let copies = item_copies(&payload, marker);
+    if copies == 0 {
         return Ok(None);
     }
     let client = dict_field(&payload, "clientId");
@@ -186,7 +192,7 @@ pub fn marker_row(row: &Map, marker: &str) -> Py<Option<Map>> {
             Value::Null
         },
     );
-    Ok(Some(found))
+    Ok(Some((found, copies > 1)))
 }
 
 /// `admissible(row)`: a failed turn of a kind the standard edition never recovers alone and the edition's plug may
@@ -195,28 +201,35 @@ pub fn admissible(row: &Value) -> Py<Option<Map>> {
     needing(row, failures::ADMISSIBLE)
 }
 
-/// `marker in text` of a Python `str`: its code points are contiguous exactly where its UTF-8 bytes are.
-fn contains(text: &Str, needle: &str) -> bool {
-    let bytes = text.as_bytes();
-    let wanted = needle.as_bytes();
-    wanted.is_empty() || bytes.windows(wanted.len()).any(|window| window == wanted)
+/// Count only as far as ambiguity, without joining separate text parts.
+fn marker_copies(content: &Value, marker: &str) -> usize {
+    let Value::Array(items) = content else {
+        return 0;
+    };
+    let mut count = 0;
+    for item in items {
+        if pyval::is(dict_field(item, "type"), "text")
+            && let Value::Str(text) = dict_field(item, "text")
+        {
+            if marker.is_empty() {
+                return 1;
+            }
+            count += text
+                .as_bytes()
+                .windows(marker.len())
+                .filter(|part| *part == marker.as_bytes())
+                .take(2)
+                .count();
+            if count > 1 {
+                return 2;
+            }
+        }
+    }
+    count
 }
 
-/// `_content_has_marker(content, marker)`.
 pub fn content_has_marker(content: &Value, marker: &str) -> bool {
-    let Value::Array(items) = content else {
-        return false;
-    };
-    items.iter().any(|item| {
-        let Value::Object(map) = item else {
-            return false;
-        };
-        pyval::is(field(map, "type"), "text")
-            && match field(map, "text") {
-                Value::Str(text) => contains(text, marker),
-                _ => false,
-            }
-    })
+    marker_copies(content, marker) > 0
 }
 
 /// The digest of a queued item's words: of its one text item, whatever pictures stand beside it (a message of the
@@ -260,17 +273,18 @@ pub fn queue_has_marker(payload: &Value, marker: &str) -> bool {
 /// `_item_is_ours(payload, proof)`: whether a history row's user message is our continuation: it carries our marker
 /// in its words, or - sent with none (P15) - Codex keeps our client id on it as `clientId`.
 pub fn item_is_ours(payload: &Value, proof: &str) -> bool {
-    if !matches!(payload, Value::Object(_))
-        || !pyval::is(dict_field(payload, "type"), "userMessage")
-    {
-        return false;
-    }
-    if ids::is_marker(&Value::from(proof)) {
-        return content_has_marker(dict_field(payload, "content"), proof);
-    }
-    pyval::is(dict_field(payload, "clientId"), proof)
+    item_copies(payload, proof) > 0
 }
 
+pub(crate) fn item_copies(payload: &Value, proof: &str) -> usize {
+    if !pyval::is(dict_field(payload, "type"), "userMessage") {
+        return 0;
+    }
+    if ids::is_marker(&Value::from(proof)) {
+        return marker_copies(dict_field(payload, "content"), proof);
+    }
+    usize::from(pyval::is(dict_field(payload, "clientId"), proof))
+}
 /// `_choose_reset(buckets, completed_at)`: the reset hint of the rate-limit snapshots before a usage-limit failure.
 pub fn choose_reset(buckets: &Value, completed_at: &Value) -> Py<Map> {
     let Value::Object(buckets) = buckets else {

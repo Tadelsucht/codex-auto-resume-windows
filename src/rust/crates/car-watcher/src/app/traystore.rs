@@ -84,6 +84,11 @@ fn tray_early_failure_replaces_even_the_first_popup_read() {
 
 impl App {
     pub(super) fn update_surfaces(&mut self, store: &Store, blocked: bool) {
+        // Nothing waits for the host's word: one that says later that no icon came up is asked again at the next look.
+        if self.tray && !self.events.tray_requested() {
+            self.stop_tray();
+            return self.edition_surface(store);
+        }
         // With the icon off at startup, the host is listening but no surfaces exist yet.
         if self.events.hosted && !self.tray {
             self.start_tray();

@@ -447,7 +447,9 @@ impl Store {
             utc_stamp(wall_clock())
         ));
         if target.exists() {
-            return Ok(());
+            return Err(Error::store(
+                "Cannot take a copy of the state before upgrading it",
+            ));
         }
         let target = target.to_string_lossy().into_owned();
         execute(self.connection(), "VACUUM INTO ?", &[string(&target)])

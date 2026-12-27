@@ -39,6 +39,10 @@ param(
     [string]$MarketplaceName = 'codex-auto-resume-windows'
 )
 
+if ($MarketplaceName -cne 'codex-auto-resume-windows') {
+    throw 'Only the Codex Auto Resume marketplace can be installed or removed.'
+}
+
 # Every published bootstrap from v0.5.2 to v0.6.10 passes its -NoStartup in an array splatted
 # into this script: `$arguments += '-SkipStartup'; & $installer @arguments`. An array binds by
 # position, so the word lands in the first positional parameter, $PluginName, and -SkipStartup
@@ -911,20 +915,25 @@ function Get-OwnedWatcherProcess {
         is a security fix; an upgrade that left the vulnerable watcher running until the
         next sign-in would not have fixed anything yet.
     #>
+    param([switch]$RequireAnswer)
     $found = @()
-    $all = @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe' OR Name='CodexAutoResume.exe'" -ErrorAction SilentlyContinue)
+    $onError = if ($RequireAnswer) { 'Stop' } else { 'SilentlyContinue' }
+    $all = @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe' OR Name='CodexAutoResume.exe'" -Property Name,ProcessId,ExecutablePath -ErrorAction $onError)
     foreach ($process in $all) {
         $exe = $process.ExecutablePath
-        $line = $process.CommandLine
         if ([string]::IsNullOrWhiteSpace($exe)) { continue }
         if ([string]$process.Name -ieq 'CodexAutoResume.exe') {
             if (Test-PathInside $exe (Join-Path $AppDir 'bin')) { $found += $process }
             continue
         }
-        if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        # v0.6.23: or a Python the person chose in the advanced edition (src/codex_auto_resume/chosen_runtime.py).
         if (-not (Test-PathInside $exe $RunDir) -and -not (Test-PathInside $exe $ChosenRuntimes)) { continue }
-        if ($line -notmatch 'watcher-launcher\.py') { continue }
+        # With no verifier left, any running copy of this installation's interpreter blocks removal.
+        if ($RequireAnswer) { $found += $process; continue }
+        # Distinguish the legacy launcher from other tools only in this installation's own runtime.
+        $image = $exe.Replace('\', '\\').Replace("'", "\'")
+        $filter = "ProcessId=$([int]$process.ProcessId) AND ExecutablePath='$image'"
+        $legacy = Get-CimInstance Win32_Process -Filter $filter -Property CommandLine -ErrorAction SilentlyContinue
+        if (-not $legacy -or $legacy.CommandLine -notmatch 'watcher-launcher\.py') { continue }
         $found += $process
     }
     # The leading comma keeps an empty or one-element result an array. Callers read
@@ -2604,6 +2613,15 @@ if ($Uninstall) {
         Write-RootNotResolved -Done 'removed'
         exit 1
     }
+    if ($finishing) {
+        # A previous uninstall stopped its watcher. Its note cannot vouch for a later start.
+        try { $stopped = (Get-OwnedWatcherProcess -RequireAnswer).Count -eq 0 }
+        catch { $stopped = $false }
+        if (-not $stopped) {
+            Fail 'The watcher could not be confirmed stopped, so nothing was removed.'
+            exit 1
+        }
+    }
     # Before the first removal: the Dashboard asked to close, and nothing else of this installation's left holding
     # its files (Get-UninstallBlocker). An uninstall that stops here has changed nothing, and says what holds them.
     $blockers = Get-UninstallBlocker
@@ -3582,18 +3600,19 @@ try {
             $added = Invoke-Codex $codex @('plugin', 'marketplace', 'add', $AppDir)
         }
     }
-    if ($added.Code -ne 0) { Warn 'Could not register the local marketplace; the Codex skill may be unavailable.' }
-    # Three commands to Codex - add the marketplace, upgrade it, add the plugin - each counted once done (Progress).
     Progress 'plugin' 1 3
-    # Ours, by name - never the no-name form. Without a name, Codex refreshes every Git
-    # marketplace the user has configured and reinstalls those vendors' plugins: an action on
-    # other people's software that nobody asked this installer to take, and a network fetch on
-    # the route that promises none. Measured in an isolated CODEX_HOME: for the local
-    # marketplace registered above, the named form is a no-op ("not configured as a Git
-    # marketplace"); it only does anything when a GitHub registration survived the repoint.
-    if ($null -ne $codex) { $null = Invoke-Codex $codex @('plugin', 'marketplace', 'upgrade', $MarketplaceName) }
+    # A failed repoint may leave a Git marketplace under our name. Only install from this payload.
+    $local = $false
+    if ($added.Code -eq 0) {
+        $root = Get-MarketplaceRoot $codex $MarketplaceName
+        if ($root) {
+            $resolved = Resolve-Canonical $root
+            $local = $resolved -and ($resolved -eq (Resolve-Canonical $AppDir))
+        }
+    }
+    if (-not $local) { Warn 'Could not register the local marketplace; the Codex skill may be unavailable.' }
     Progress 'plugin' 2 3
-    $installed = if ($null -eq $codex) { $notRun } else { Invoke-Codex $codex @('plugin', 'add', ($PluginName + '@' + $MarketplaceName)) }
+    $installed = if (-not $local) { $notRun } else { Invoke-Codex $codex @('plugin', 'add', ($PluginName + '@' + $MarketplaceName)) }
     if ($installed.Code -ne 0 -and (($installed.Err + $installed.Out) -match 'os error 5|back up plugin cache')) {
         # Codex replaces the plugin by backing up its cache directory, and it cannot while
         # a file inside that directory is open. The open file is ours: Codex starts this

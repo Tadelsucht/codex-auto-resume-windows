@@ -219,7 +219,7 @@ impl Joined {
         );
         bound.log.info(&format!(
             "engine {} {}. Delivery is still proven per interruption before anything is marked resumed.",
-            engine_version.as_deref().unwrap_or("None"),
+            engine_version.as_deref().filter(|v| car_codex::layout::version_label(v)).unwrap_or("None"),
             crate::cliengine::engine_log_words(Some(word), app_server)
         ));
         self.backend_stamp = file_stamp(&backend.codex_exe);

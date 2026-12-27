@@ -1,5 +1,24 @@
 //! A child's output read to its end: `Output`, `communicate`, `deadline` and the runs to an end.
 
+/// Look for an option declaration or the command synopsis. Prose may mention removed options.
+pub fn offers(help: &str, flag: &str) -> bool {
+    help.lines().any(|line| {
+        let line = line.trim_start();
+        if let Some(usage) = line.strip_prefix("Usage:") {
+            return usage
+                .split_whitespace()
+                .any(|word| word.trim_matches(['[', ']']) == flag);
+        }
+        let option = match line.split_once(',') {
+            Some((short, rest)) if short.starts_with('-') && short.len() == 2 => rest.trim_start(),
+            _ => line,
+        };
+        option.strip_prefix(flag).is_some_and(|rest| {
+            rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with('=')
+        })
+    })
+}
+
 use super::*;
 
 /// What a process run to its end left: its exit code (as Windows gives it, unsigned) and its output, decoded.
