@@ -38,6 +38,45 @@ fn ownership_is_the_command_and_not_just_an_argument() {
 }
 
 #[test]
+fn published_entries_survive_a_redirected_or_non_ascii_profile() {
+    for root in [
+        "D:\\Example User.\\copy",
+        "E:\\\u{d55c}\u{ae00} \u{540d}\\copy",
+    ] {
+        let home = Path::new(root);
+        let launcher = text(&home.join(startup::BUNDLED_PYTHONW.join("\\")));
+        let script = home.join(r"app\src\auto_resume.py");
+        let run = startup::command_line(&script, Some(home), &launcher, &[]);
+        assert!(startup::run_belongs_to(&run, root));
+        assert!(!startup::run_belongs_to(&format!("{run} extra"), root));
+        for switches in [&[][..], &startup::NO_REMOTE_DEBUG[..]] {
+            let protocol = startup::protocol_command_line(&script, home, &launcher, switches);
+            assert!(startup::protocol_belongs_to(&protocol, root));
+            assert!(!startup::protocol_belongs_to(
+                &format!("{protocol} extra"),
+                root
+            ));
+        }
+        let mut values = entry_values(home, "Example", "1");
+        assert!(owned(Some(&values), home));
+        let file = text(&kept_script(home));
+        let shell = text(&powershell());
+        values[0].1 = Value::Str(quote_all(&[
+            shell,
+            "-NoLogo".into(),
+            "-File".into(),
+            file,
+            "-Uninstall".into(),
+        ]));
+        assert!(owned(Some(&values), home));
+        if let Value::Str(command) = &mut values[0].1 {
+            command.push_str(" extra");
+        }
+        assert!(!owned(Some(&values), home));
+    }
+}
+
+#[test]
 fn ownership_before_an_edition_switch() {
     use crate::registry::{FakeRegistry, Root};
     let home = std::env::temp_dir().join(format!("car-register-{}", std::process::id()));

@@ -142,7 +142,7 @@ impl Control {
 
     /// The settings held for an edit made from what is stored: a list or a table with one entry changed (PLAT-5).
     pub(crate) fn hold_settings(&self) -> Res<settings::Held> {
-        self.paths.ensure().map_err(|error| {
+        self.paths.ensure_state().map_err(|error| {
             Failure::Control(ControlError::new(error.message(), "request_failed"))
         })?;
         let path = self.settings_path();

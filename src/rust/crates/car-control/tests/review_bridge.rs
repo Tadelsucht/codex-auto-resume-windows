@@ -381,6 +381,23 @@ fn a_record_gone_after_the_cancel_is_answered_as_no_such_interruption() {
 }
 
 #[test]
+fn settings_on_an_unmarked_home_do_not_need_a_log_marker() {
+    let folder = scratch("settings").join("\u{d55c}\u{ae00}.\u{540d}");
+    let control = control(&folder, false);
+    let home = folder.join("home");
+    std::fs::create_dir_all(home.join("logs").join(car_config::paths::OWNER_MARKER)).unwrap();
+    let changes = car_machine::json::from_str(r#"{"notifications":true}"#).unwrap();
+    let saved = control.update_settings(&changes);
+    let marked = home
+        .join("config")
+        .join(car_config::paths::OWNER_MARKER)
+        .is_file();
+    std::fs::remove_dir_all(folder.parent().unwrap()).unwrap();
+    saved.unwrap();
+    assert!(marked);
+}
+
+#[test]
 fn ownership_is_checked_again_before_settings_edits() {
     let folder = scratch("edit");
     let control = control(&folder, false);

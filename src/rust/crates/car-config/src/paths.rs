@@ -89,11 +89,7 @@ pub struct Os {
     pub links: Arc<dyn Links>,
 }
 
-/// The one question the config asks of Windows about a path that it cannot ask by itself: whether the path is a
-/// symbolic link as Python's `Path.is_symlink()` says (cut C3, as car-store's `Links`). A junction is not one, so a
-/// junction inside the home passes `ensure()`, `claim_home()` and `owns_home()`, as in the reference; the reference's
-/// own `config.is_link` - any reparse point at all - is [`is_link`], which needs no tag. car-platform has the one
-/// probe (`car_platform::links::is_symlink`); the harness and the entry points wire it in.
+/// The platform distinguishes symbolic links and junctions for the resolved path walk.
 pub trait Links: Send + Sync + std::fmt::Debug {
     /// `Path(path).is_symlink()`.
     fn is_symlink(&self, path: &Path) -> bool;
@@ -415,39 +411,43 @@ impl Paths {
         }
     }
 
-    /// `ensure()`: the two owned directories and their markers. A `mkdir` that fails raises its OSError there and then
-    /// (`logs/` is not made after a `config` that could not be), as the reference's does.
+    /// Mark config before creating logs. A settings edit needs only the first step.
     pub fn ensure(&self) -> Result<(), EnsureError> {
-        for directory in [&self.state_dir, &self.logs_dir] {
-            // F1 (AUDIT-v0628): a junction is refused as a symbolic link is. v0.6.26 asked `is_symlink()` alone, so a
-            // junction at `config/` or `logs/` whose target is inside the home was made into and marked.
-            if self.is_name_surrogate(directory)
-                || is_link(directory)
-                || is_link(&self.home)
-                || !self.confined(directory)
-            {
-                return Err(ConfigError(
-                    "Owned directory is a link/junction escaping the home; refusing".into(),
-                )
-                .into());
-            }
-            if let Err(error) = fs::create_dir_all(directory) {
-                return Err(EnsureError::Os {
-                    class: car_machine::pyfile::os_error_class(&error),
-                    message: error.to_string(),
-                });
-            }
-            if !self.confined(directory) {
-                return Err(ConfigError(
-                    "Owned directory escapes the configured home; refusing".into(),
-                )
-                .into());
-            }
-            car_machine::pyfile::mark(Path::new(directory)).map_err(|error| EnsureError::Os {
+        self.ensure_state()?;
+        self.ensure_directory(&self.logs_dir)
+    }
+
+    pub fn ensure_state(&self) -> Result<(), EnsureError> {
+        self.ensure_directory(&self.state_dir)
+    }
+
+    fn ensure_directory(&self, directory: &str) -> Result<(), EnsureError> {
+        if self.is_name_surrogate(directory)
+            || is_link(directory)
+            || is_link(&self.home)
+            || !self.confined(directory)
+        {
+            return Err(ConfigError(
+                "Owned directory is a link/junction escaping the home; refusing".into(),
+            )
+            .into());
+        }
+        if let Err(error) = fs::create_dir_all(directory) {
+            return Err(EnsureError::Os {
                 class: car_machine::pyfile::os_error_class(&error),
                 message: error.to_string(),
-            })?;
+            });
         }
+        if !self.confined(directory) {
+            return Err(ConfigError(
+                "Owned directory escapes the configured home; refusing".into(),
+            )
+            .into());
+        }
+        car_machine::pyfile::mark(Path::new(directory)).map_err(|error| EnsureError::Os {
+            class: car_machine::pyfile::os_error_class(&error),
+            message: error.to_string(),
+        })?;
         Ok(())
     }
 
