@@ -60,6 +60,10 @@ fn stacks() -> MutexGuard<'static, Option<Stacks>> {
     STACKS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Blocks this large are few, and each has its stack written down whatever sizes were met before: a table with a limit
+/// doubles once in many calls, and its new block is of a size no earlier call made.
+const LARGE: usize = 16 * 1024;
+
 /// Counts every live block of this process, and while NAMING keeps each new one's stack.
 pub struct Recording;
 
@@ -79,7 +83,7 @@ impl Recording {
                 return;
             }
             INSIDE.with(|inside| inside.set(true));
-            let wanted = sample > 0 || {
+            let wanted = sample > 0 || size >= LARGE || {
                 let wanted = WANTED.lock().unwrap_or_else(PoisonError::into_inner);
                 wanted.contains(&class(size))
             };
@@ -248,7 +252,10 @@ pub fn name_keepers(calls: usize, bounded: &Bounded, act: &mut dyn FnMut()) -> K
     for (size, call, stack) in held.values() {
         // Reading a stack's names fills them in, inside the record: the recorder's own, as the record is.
         INSIDE.with(|inside| inside.set(true));
-        let place = stack.as_ref().map(ours).unwrap_or_default();
+        let place = stack.as_ref().map_or_else(
+            || format!("(a block of {size} bytes, whose stack was not written down)"),
+            ours,
+        );
         INSIDE.with(|inside| inside.set(false));
         let known = groups.entry(String::from(place.as_str()));
         INSIDE.with(|inside| inside.set(true));
