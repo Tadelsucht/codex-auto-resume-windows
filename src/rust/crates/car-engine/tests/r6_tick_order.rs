@@ -439,4 +439,19 @@ fn opening_a_channel_checks_consent_twice_but_launches_once() {
         1,
         "{calls:?}"
     );
+
+    let queued = World {
+        channel: true,
+        during_preflight: Some("channel_queue"),
+        ..World::default()
+    };
+    let mut engine = queued.engine();
+    engine.plug = Arc::new(Guarded::new(Box::new(Messages(sent.clone()))));
+    engine.plug_records(NOW);
+    assert!(queued.calls.borrow().iter().any(|s| s == "opening"));
+    assert_eq!(
+        sent.load(Ordering::SeqCst),
+        1,
+        "input arrived while opening"
+    );
 }

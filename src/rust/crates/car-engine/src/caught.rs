@@ -128,8 +128,9 @@ impl Store for Caught<dyn Store> {
     fn usage_check_done(&self, interruption_id: &str, asked: f64, now: f64) -> bool {
         held(|| Ok(self.0.usage_check_done(interruption_id, asked, now))).unwrap_or(false)
     }
-    fn retried_at(&self, interruption_id: &str, at: f64) -> bool {
-        held(|| Ok(self.0.retried_at(interruption_id, at))).unwrap_or(true)
+    fn retried_at(&self, interruption_id: &str, at: f64) -> Result<bool, Fault> {
+        catch(|| self.0.retried_at(interruption_id, at))
+            .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
     }
 }
 

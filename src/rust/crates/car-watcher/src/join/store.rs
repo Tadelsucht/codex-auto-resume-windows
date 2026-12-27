@@ -349,8 +349,10 @@ impl car_engine::Store for EngineStore {
             .usage_check_done(interruption_id, asked, now)
             .unwrap_or(false)
     }
-    fn retried_at(&self, interruption_id: &str, at: f64) -> bool {
-        self.0.retried_at(interruption_id, at).unwrap_or(true)
+    fn retried_at(&self, interruption_id: &str, at: f64) -> Result<bool, Fault> {
+        self.0
+            .retried_at(interruption_id, at)
+            .map_err(|error| Fault::from_class(error.class()))
     }
     fn early_check_asked(&self, now: f64) -> Py<bool> {
         Ok(self.0.early_check_asked(now))
@@ -398,6 +400,15 @@ mod tests {
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| name.len() == 64 && name.bytes().all(|b| b == b'd'))
         }
+    }
+
+    #[test]
+    fn a_failed_retry_lookup_is_never_a_click() {
+        let home = Home::new("retry");
+        let mut store = Store::open(&home.0, Arc::new(Links)).unwrap();
+        store.close();
+        let answer = EngineStore(Rc::new(store), None).retried_at(&"a".repeat(64), NOW);
+        assert_eq!(answer.unwrap_err().class(), "StoreError");
     }
 
     #[test]

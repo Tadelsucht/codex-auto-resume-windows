@@ -174,9 +174,13 @@ pub trait Store: car_scheduler::Store {
     fn usage_check_done(&self, _interruption_id: &str, _asked: f64, _now: f64) -> bool {
         false
     }
-    /// Whether a person's Retry now set the record's next look to `at`; where that cannot be read, that one did.
-    fn retried_at(&self, _interruption_id: &str, _at: f64) -> bool {
-        false
+    /// An unreadable click time defers the wake decision.
+    fn retried_at(
+        &self,
+        _interruption_id: &str,
+        _at: f64,
+    ) -> Result<bool, car_machine::lax::Fault> {
+        Ok(false)
     }
     fn early_check_asked(&self, now: f64) -> Py<bool>;
     fn early_check_taken(&self) -> Py<()>;

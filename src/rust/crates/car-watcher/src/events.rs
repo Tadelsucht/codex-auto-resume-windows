@@ -32,6 +32,12 @@ struct Queue {
     stop_asked: bool,
 }
 
+impl Queue {
+    fn tray_can_start(&self) -> bool {
+        !self.ended && !self.closing && (!self.closed || self.attempts == 0) && self.attempts < 3
+    }
+}
+
 /// The queue and the waits, and the card stack's inbox (`App._inbox`): attached while the host's stack is
 /// (`cards_attached`), each notice it takes handed over as a `notice` event under an id of its own, kept until the
 /// host ends it (`notice_complete`).
@@ -112,9 +118,11 @@ impl Events {
     ) -> bool {
         {
             let mut queue = self.lock();
-            if queue.ended || queue.closing || queue.attempts >= 3 {
+            if !queue.tray_can_start() {
                 return false;
             }
+            // An unsolicited close before the first request cannot answer it.
+            queue.closed = false;
             queue.attempts += 1;
             queue.started = None;
         }
@@ -134,8 +142,13 @@ impl Events {
         true
     }
 
+    pub(crate) fn tray_can_start(&self) -> bool {
+        self.lock().tray_can_start()
+    }
+
     pub(crate) fn tray_requested(&self) -> bool {
-        self.lock().started != Some(false)
+        let queue = self.lock();
+        !queue.closed && !queue.closing && !queue.ended && queue.started != Some(false)
     }
 
     fn wait(&self, seconds: f64, done: impl Fn(&Queue) -> bool) -> Option<bool> {
@@ -321,7 +334,12 @@ impl Events {
 
     /// The host's answers and the card stack's attachment.
     pub fn tray_started(&self, started: bool) {
-        self.lock().started = Some(started);
+        let mut queue = self.lock();
+        // A delayed acknowledgement cannot reopen a request the host already closed.
+        if queue.closed || queue.closing || queue.ended || queue.started == Some(false) {
+            return;
+        }
+        queue.started = Some(started);
         self.ready.notify_all();
     }
 
