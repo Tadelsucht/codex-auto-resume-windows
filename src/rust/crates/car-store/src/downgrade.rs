@@ -117,7 +117,9 @@ fn downgrade_open(
         report.insert(Str::lit("rows"), Value::Null);
         return Ok(report);
     }
-    if !matches!(version, 3..=5) {
+    let folders =
+        version == crate::folders::owners::VERSION && crate::folders::owners::ours(connection)?;
+    if !matches!(version, 3..=5) && !folders {
         return Err(Error::store(
             "Only a schema-5, schema-4 or schema-3 state can be downgraded",
         ));
@@ -143,12 +145,15 @@ fn downgrade_open(
         }
         let mut report = Row::new();
         report.insert(Str::lit("changed"), Value::Bool(true));
-        if version == 5 {
+        if folders {
+            execute(connection, "DROP TABLE record_folders", &[])?;
+        }
+        if version >= 5 {
             for (name, value) in to_v4(connection, now)? {
                 report.insert(name, value);
             }
         }
-        if (version == 4 || version == 5) && target <= 3 {
+        if version >= 4 && target <= 3 {
             let fours = count(&report, "made_final");
             for (name, value) in to_v3(connection, now)? {
                 report.insert(name, value);

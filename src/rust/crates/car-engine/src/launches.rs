@@ -119,7 +119,7 @@ impl LaunchGuard for SubmissionGuard<'_> {
         self.engine
             .store
             .submission_guard(&self.key, &mut |permitted| {
-                body(self.engine.launch_now(permitted))
+                body(self.engine.continuation_now(permitted))
             })
     }
     fn key(&self) -> Option<&str> {

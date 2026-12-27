@@ -197,8 +197,8 @@ impl Store {
         ) {
             return Ok(());
         }
-        let mut db = crate::session::connect(&self.receipts()?)?;
-        db.busy_timeout(std::time::Duration::ZERO)?;
+        let mut db =
+            crate::session::connect_with_timeout(&self.receipts()?, std::time::Duration::ZERO)?;
         db.execute_batch("PRAGMA trusted_schema=OFF; CREATE TABLE IF NOT EXISTS notices (id TEXT,state TEXT,generation TEXT NOT NULL,PRIMARY KEY(id,state))")?;
         let tx = db.transaction()?;
         tx.execute(
@@ -215,8 +215,7 @@ impl Store {
         if !path.exists() {
             return Ok(false);
         }
-        let db = crate::session::connect(&path)?;
-        db.busy_timeout(std::time::Duration::ZERO)?;
+        let db = crate::session::connect_with_timeout(&path, std::time::Duration::ZERO)?;
         db.execute_batch("PRAGMA trusted_schema=OFF")?;
         Ok(db.query_row(
             "SELECT EXISTS(SELECT 1 FROM notices WHERE id=? AND state=? AND generation=?)",

@@ -130,3 +130,123 @@ fn an_unsettled_withdrawal_keeps_its_stop_if_the_item_returns() {
         assert_eq!(core.state(), "withdrawn_unconfirmed");
     }
 }
+
+#[test]
+fn only_readable_history_can_start_another_non_releasable_settlement() {
+    for outage in [false, true] {
+        for due in [false, true] {
+            let mut core = Core::new(stub(false).0);
+            let deadline = if due { T0 + 10. } else { T0 + 900. };
+            core.queued(&[
+                ("state", "submission_unknown".into()),
+                ("queue_id", Value::Null),
+                ("withdraw_reason", "paused_unknown".into()),
+                ("withdrawn_at", Value::Float(T0)),
+                ("last_error", "withdraw_unconfirmed".into()),
+                ("next_retry_at", Value::Float(deadline)),
+            ]);
+            core.world.outage.set(outage);
+            core.at(42.);
+            assert_eq!(core.world.deleted.get(), 1);
+            if outage {
+                assert_eq!(core.state(), "submission_unknown");
+                assert_eq!(get(&core.row(), "withdrawn_at"), &Value::Float(T0));
+            } else {
+                assert_eq!(core.state(), "withdrawn_unconfirmed");
+                assert_eq!(get(&core.row(), "withdrawn_at"), &Value::Float(T0 + 42.));
+            }
+            core.world.outage.set(false);
+            core.at(400.).at(2000.);
+            assert_eq!(core.world.released.get(), 0);
+        }
+    }
+}
+
+#[test]
+fn history_returning_does_not_accelerate_a_failed_delete() {
+    let mut core = Core::new(stub(false).0);
+    core.queued(&[
+        ("state", "submission_unknown".into()),
+        ("queue_id", Value::Null),
+        ("withdraw_reason", "paused_unknown".into()),
+        ("withdrawn_at", Value::Float(T0)),
+        ("last_error", "withdraw_unconfirmed".into()),
+        ("next_retry_at", Value::Float(T0 + 900.)),
+    ]);
+    core.world.outage.set(true);
+    core.world.deletes.borrow_mut().push(false);
+    core.at(42.);
+    assert_eq!(core.world.deleted.get(), 1);
+    core.world.outage.set(false);
+    core.at(43.);
+    assert_eq!(core.world.deleted.get(), 1);
+    core.at(53.);
+    assert_eq!(core.world.deleted.get(), 2);
+    assert_eq!(core.state(), "withdrawn_unconfirmed");
+    core.at(400.);
+    assert_eq!(core.world.released.get(), 0);
+}
+
+#[test]
+fn a_returned_item_during_history_failure_is_never_released() {
+    for enabled in [false, true] {
+        for deleted in [false, true] {
+            let mut core = withdrawn("paused", "paused", false);
+            core.world.enabled.set(enabled);
+            core.world.outage.set(true);
+            core.world.deletes.borrow_mut().push(deleted);
+            core.world
+                .queue
+                .borrow_mut()
+                .push((QUEUE_ID.into(), THREAD.into(), MARKER.into()));
+            core.at(101.0);
+            assert_eq!(core.state(), "submission_unknown");
+            assert_eq!(
+                text_of(&core.row(), "last_error"),
+                Some("withdraw_unconfirmed")
+            );
+            assert_eq!(core.world.deleted.get(), 1);
+            core.at(102.0);
+            assert_eq!(core.world.deleted.get(), 1);
+            if !deleted && enabled {
+                core.at(112.0);
+                assert_eq!(core.world.deleted.get(), 2);
+            }
+            assert_eq!(core.state(), "submission_unknown");
+            core.world.queue.borrow_mut().clear();
+            // The queue can confirm absence even during a long history outage.
+            core.at(1_100.0);
+            assert_eq!(get(&core.row(), "queue_id"), &Value::Null);
+            assert!(!watch::watch_needed(&core).unwrap());
+            core.world.outage.set(false);
+            core.world.enabled.set(true);
+            core.at(90.0).at(400.0).at(1500.0);
+            assert_eq!(core.state(), "submission_unknown");
+            assert_eq!(core.world.released.get(), 0);
+        }
+    }
+}
+/// A continuation withdrawn at +10 s with `reason` stored and `shown` its last error, our delete confirmed; its item
+/// back in Codex's queue at +100 s or not.
+pub(super) fn withdrawn(reason: &str, shown: &str, back: bool) -> Core {
+    let (plug, _) = stub(false);
+    let mut core = Core::new(plug);
+    core.queued(&[
+        ("state", Value::from("withdrawn_unconfirmed")),
+        ("withdraw_reason", Value::from(reason)),
+        ("last_error", Value::from(shown)),
+        ("withdrawn_at", Value::Float(T0 + 10.0)),
+        ("withdraw_deleted", Value::Bool(true)),
+    ]);
+    core.world.queue.borrow_mut().clear();
+    core.at(50.0);
+    assert_eq!(core.state(), "withdrawn_unconfirmed", "{reason}");
+    if back {
+        core.world
+            .queue
+            .borrow_mut()
+            .push((QUEUE_ID.into(), THREAD.into(), MARKER.into()));
+    }
+    core.at(100.0);
+    core
+}

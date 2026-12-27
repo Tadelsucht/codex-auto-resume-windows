@@ -36,40 +36,181 @@ fn retiring_keeps_a_late_receipt_until_the_follow_boundary() {
     assert!(!follow(&row, 86411.).unwrap());
 }
 
+use std::collections::{BTreeMap, BTreeSet};
+
+// Keep the running view even when the optional receipts are busy. No timer:
+// retry a failed read or write at an ordinary later settings check.
+#[derive(Default)]
+pub(super) struct Saved {
+    entries: BTreeMap<String, String>,
+    removing: BTreeSet<String>,
+    loaded: bool,
+    dirty: bool,
+    retry: Option<f64>,
+}
+
+impl Saved {
+    pub(super) fn load(
+        &mut self,
+        store: &Store,
+        removed: &mut BTreeSet<String>,
+        os: &dyn car_policy::settings::os::Os,
+        now: f64,
+    ) -> bool {
+        if self.loaded || self.retry.is_some_and(|at| now < at) {
+            return false;
+        }
+        let Ok(rows) = store.watched_folders() else {
+            self.retry = Some(now + RETRY_SECONDS);
+            return false;
+        };
+        self.loaded = true;
+        self.retry = None;
+        for (key, path, removing) in rows {
+            if !valid(&path)
+                || configured::key(os, &Str::from(path.as_str())).as_deref() != Ok(&key)
+            {
+                continue;
+            }
+            if self.entries.len() < Store::WATCHED_LIMIT || self.entries.contains_key(&key) {
+                self.entries.insert(key.clone(), path);
+                if removing {
+                    self.removing.insert(key.clone());
+                    removed.insert(key);
+                }
+            }
+        }
+        true
+    }
+
+    pub(super) fn keys(&self) -> impl Iterator<Item = &String> {
+        self.entries.keys()
+    }
+
+    pub(super) fn keep(&mut self, key: &str, path: &str) {
+        if self.entries.get(key).is_some_and(|known| known == path)
+            || self.entries.len() >= Store::WATCHED_LIMIT
+            || !valid(path)
+            || !car_store::machine::ids::is_digest_text(key)
+        {
+            return;
+        }
+        self.entries.insert(key.into(), path.into());
+        self.dirty = true;
+    }
+
+    pub(super) fn removing(&self, key: &str) -> bool {
+        self.removing.contains(key)
+    }
+
+    // Under the settings hold, before cancellation can fail. A damaged
+    // settings list cannot set this bit.
+    pub(super) fn removal(&mut self, store: &Store, key: &str, now: f64) {
+        if self.entries.contains_key(key) && self.removing.insert(key.into()) {
+            self.dirty = true;
+            self.retry = None;
+            self.save(store, now);
+        }
+    }
+
+    pub(super) fn settled(&mut self, key: &str) {
+        self.dirty |= self.removing.remove(key);
+    }
+
+    fn save(&mut self, store: &Store, now: f64) {
+        if !self.loaded || !self.dirty || self.retry.is_some_and(|at| now < at) {
+            return;
+        }
+        let rows = self
+            .entries
+            .iter()
+            .map(|(key, path)| (key.as_str(), path.as_str(), self.removing(key)));
+        if store.save_watched_folders(rows).is_ok() {
+            self.dirty = false;
+            self.retry = None;
+        } else {
+            self.retry = Some(now + RETRY_SECONDS);
+        }
+    }
+}
+
+fn valid(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\')
+        && path.chars().count() <= configured::PATH_MAX
+        && !path.chars().any(char::is_control)
+}
+
 impl Homes {
-    /// A removed folder can only reconcile. Recheck its identity before taking its lock.
+    pub(super) fn finish_retiring(&mut self, app: &mut dyn HomesApp, store: &Store) -> Res<()> {
+        let mut index = 0;
+        while index < self.runs.len() {
+            let key = self.runs[index].key.clone();
+            let present = find(&self.previous, &key).is_some();
+            let run = &mut self.runs[index];
+            if run.retiring && !in_flight(store, &key, app.now())? {
+                self.saved.settled(&key);
+                if present {
+                    run.retiring = false;
+                    run.engine.set_retiring(false);
+                    index += 1;
+                    continue;
+                }
+                let mut gone = self.runs.remove(index);
+                self.tried.retain(|(each, _)| each != &key);
+                gone.close();
+                app.info("a removed Codex home has nothing in flight any more; its lock is let go");
+                continue;
+            }
+            index += 1;
+        }
+        Ok(())
+    }
+
     pub(super) fn resume_retiring(
         &mut self,
         app: &mut dyn HomesApp,
         store: &Rc<Store>,
-        exe: Option<&str>,
+        wanted: &[(String, (String, Value))],
         now: f64,
+        exe: Option<&str>,
     ) -> Res<()> {
-        if exe.is_none()
-            || self
-                .retirement_check
-                .is_some_and(|at| now - at < RETRY_SECONDS)
-        {
-            return Ok(());
-        }
-        self.retirement_check = Some(now);
-        let os = app.path_os();
-        for (key, path) in store.watched_folders().unwrap_or_default() {
-            if find(&self.previous, &key).is_some()
-                || self.runs.iter().any(|run| run.key == key)
-                || !in_flight(store, &key, app.now())?
-            {
+        // Only on startup, a removal or a failed reopen. A running home
+        // already checks settlement in sync, and drops its entry on close.
+        let missing: Vec<_> = self
+            .saved
+            .entries
+            .iter()
+            .filter(|(key, _)| {
+                find(wanted, key).is_none() && !self.runs.iter().any(|run| &run.key == *key)
+            })
+            .map(|(key, path)| (key.clone(), path.clone()))
+            .collect();
+        for (key, path) in missing {
+            if find(&self.tried, &key).is_some_and(|at| now - at < RETRY_SECONDS) {
                 continue;
             }
+            if !in_flight(store, &key, app.now())? {
+                self.saved.settled(&key);
+                self.saved.entries.remove(&key);
+                self.saved.dirty = true;
+                continue;
+            }
+            if exe.is_none() {
+                continue;
+            }
+            put(&mut self.tried, &key, now);
+            let os = app.path_os();
+            let text = Str::from(path.as_str());
             let entry = Value::Object(Map::from([
                 ("path".into(), path.as_str().into()),
                 ("alias".into(), "retiring".into()),
             ]));
             if !configured::well_formed(&*os, &Value::Array(vec![entry]))
-                || configured::key(&*os, &Str::from(path.as_str()))
-                    .ok()
-                    .as_ref()
-                    != Some(&key)
+                || configured::key(&*os, &text).as_deref() != Ok(key.as_str())
             {
                 continue;
             }
@@ -79,11 +220,17 @@ impl Homes {
                     run.retiring = true;
                     run.engine.set_retiring(true);
                 }
-                Ok(_) => {}
-                Err(failed) if failed.is_newer() => return Err(failed),
-                Err(failed) => app.record_failure("retiring Codex home", &failed),
+                Err(error) if error.is_newer() => return Err(error),
+                Err(error) => app.record_failure("other Codex homes", &error),
+                _ => {}
             }
         }
+        for run in &self.runs {
+            self.saved.keep(&run.key, &run.path);
+        }
+        self.saved.save(store, now);
+        self.tried
+            .retain(|(key, _)| find(wanted, key).is_some() || self.saved.entries.contains_key(key));
         Ok(())
     }
 }

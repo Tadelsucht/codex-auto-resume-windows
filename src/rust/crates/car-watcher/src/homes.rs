@@ -110,8 +110,8 @@ pub struct Homes {
     pub states: Vec<(String, &'static str)>,
     activity_failed: bool,
     tried: Vec<(String, f64)>,
+    saved: retiring::Saved,
     swept: bool,
-    retirement_check: Option<f64>,
     // Remember configured homes even where the Codex database could not be opened.
     previous: Vec<(String, Str)>,
     /// Homes out of Settings whose waiting recoveries are still to be cancelled: a busy store leaves one for the next look.
@@ -213,6 +213,9 @@ impl Homes {
         let wanted = Homes::configured(app);
         let now = app.monotonic();
         let os = app.path_os();
+        if self.saved.load(store, &mut self.removed, &*os, now) {
+            self.swept = false;
+        }
         let written = |path: &str| configured::as_written(&*os, &Str::from(path));
         let named: Vec<Str> = wanted.iter().map(|(_, (path, _))| written(path)).collect();
         // A folder that is away has another key than when it is there, and is no less in Settings. A path that leads to
@@ -247,6 +250,7 @@ impl Homes {
                 .home_keys()?
                 .iter()
                 .map(car_machine::pytext::py_str)
+                .chain(self.saved.keys().cloned())
                 .filter(|key| find(&wanted, key).is_none())
                 .collect();
             if orphans.is_empty()
@@ -276,7 +280,12 @@ impl Homes {
         self.removed.append(&mut self.lost); // judged anew at each look
         // Retiring before anything that can fail: nothing new is taken up or sent there from this look on.
         for run in &mut self.runs {
-            if !run.retiring && changed(&run.key) && !away.contains(&&written(&run.path)) {
+            // A busy receipts database may reveal a removal after the run reopened.
+            if !run.retiring
+                && (self.saved.removing(&run.key)
+                    || changed(&run.key) && !away.contains(&&written(&run.path)))
+            {
+                self.saved.keep(&run.key, &run.path);
                 run.retiring = true;
                 run.engine.set_retiring(true);
                 self.removed.insert(run.key.clone());
@@ -304,14 +313,19 @@ impl Homes {
             self.lost = self
                 .removed
                 .extract_if(.., |key| {
-                    missing.as_ref().is_none_or(|keys| keys.contains(key))
-                        || (changed(key)
-                            && saved.as_ref().is_none_or(|list| find(list, key).is_some()))
+                    !self.saved.removing(key)
+                        && (missing.as_ref().is_none_or(|keys| keys.contains(key))
+                            || (changed(key)
+                                && saved.as_ref().is_none_or(|list| find(list, key).is_some())))
                 })
                 .collect();
             // Before any engine can be watched again. An error leaves the key for the next look.
             while let Some(key) = self.removed.first() {
+                self.saved.removal(store, key, now);
                 let cancelled = store.cancel_home(key, app.now(), REMOVED)?;
+                if !changed(key) && !retiring::in_flight(store, key, app.now())? {
+                    self.saved.settled(key);
+                }
                 if self.unsaid.remove(key) {
                     app.info(&format!(
                     "a Codex home was removed from Settings; {cancelled} waiting recover{} cancelled, and it is watched until what was sent there settles",
@@ -321,30 +335,7 @@ impl Homes {
                 self.removed.pop_first();
             }
         }
-        let mut index = 0;
-        while index < self.runs.len() {
-            let key = self.runs[index].key.clone();
-            let present = find(&wanted, &key).is_some();
-            let run = &mut self.runs[index];
-            if run.retiring {
-                let in_flight = retiring::in_flight(store, &key, app.now())?;
-                if !in_flight {
-                    if present {
-                        run.retiring = false;
-                        run.engine.set_retiring(false);
-                        index += 1;
-                        continue;
-                    }
-                    let mut gone = self.runs.remove(index);
-                    gone.close();
-                    app.info(
-                        "a removed Codex home has nothing in flight any more; its lock is let go",
-                    );
-                    continue;
-                }
-            }
-            index += 1;
-        }
+        self.finish_retiring(app, store)?;
         let exe = guarded(|| Ok(app.default_codex_exe())).unwrap_or(None);
         if let Some(exe) = &exe
             && Some(exe) != self.exe.as_ref()
@@ -385,10 +376,8 @@ impl Homes {
             let state = self.start(app, store, key, path, alias, exe.as_deref())?;
             put(&mut self.states, key, state);
         }
-        self.tried.retain(|(key, _)| find(&wanted, key).is_some());
-        self.resume_retiring(app, store, exe.as_deref(), now)?;
         self.states.retain(|(key, _)| find(&wanted, key).is_some());
-        Ok(())
+        self.resume_retiring(app, store, &wanted, now, exe.as_deref())
     }
 
     /// `_start(store, key, path, alias, exe)`: watch one home, or say why it is not watched.
@@ -432,6 +421,10 @@ impl Homes {
             lock.borrow_mut().exit();
             return Ok("duplicate");
         }
+        if configured::key(&*os, &Str::from(path)).as_deref() != Ok(key) {
+            lock.borrow_mut().exit();
+            return Ok("unavailable");
+        }
         let built = (|| -> Res<(Box<dyn HomeBackend>, Box<dyn TickEngine>)> {
             let backend = app.home_backend(path, exe)?;
             let engine = app.home_engine(store, path, exe, key, std::rc::Rc::clone(&lock))?;
@@ -444,10 +437,8 @@ impl Homes {
                 return Err(failed);
             }
         };
-        engine.set_retiring(false);
-        if find(&self.previous, key).is_some() && store.remember_folder(key, path).is_err() {
-            app.info("could not remember a watched folder for reconciliation after restart");
-        }
+        let retiring = self.saved.removing(key);
+        engine.set_retiring(retiring);
         self.runs.push(HomeRun {
             key: key.to_owned(),
             path: path.to_owned(),
@@ -455,7 +446,7 @@ impl Homes {
             lock,
             backend,
             engine,
-            retiring: false,
+            retiring,
             other_home: false,
             asked_at: f64::NEG_INFINITY,
         });
@@ -509,7 +500,7 @@ impl Homes {
     /// A person's request to read usage for a recovery of a home no engine of this watcher looks at (its lock is another
     /// watcher's, its folder cannot be read): taken and said not checked, once every home watched has had its look.
     pub fn requests_left(&self, store: &Store, now: f64) -> Res<()> {
-        for key in store.usage_checks_asked(now)?.keys() {
+        for (key, token) in &store.usage_snapshot()? {
             let Some(key) = key.as_str() else {
                 continue;
             };
@@ -522,7 +513,7 @@ impl Homes {
                 _ => "",
             };
             if !home.is_empty() && self.runs.iter().all(|run| run.key != home) {
-                store.usage_not_checked(key, now, "held")?;
+                store.usage_left(key, token, now, Some("held"))?;
             }
         }
         Ok(())
@@ -622,10 +613,15 @@ impl crate::afterwork::Activity for PowerActivity<'_> {
                 .states
                 .iter()
                 .any(|(_, state)| !matches!(*state, "watched" | "duplicate"))
-            || homes.previous.iter().any(|(key, _)| {
-                !homes.runs.iter().any(|run| run.key == *key)
-                    && find(&homes.states, key) != Some(&"duplicate")
-            })
+            || homes
+                .previous
+                .iter()
+                .map(|(key, _)| key)
+                .chain(homes.saved.keys())
+                .any(|key| {
+                    !homes.runs.iter().any(|run| run.key == *key)
+                        && find(&homes.states, key) != Some(&"duplicate")
+                })
         {
             return Ok(Value::Null);
         }
@@ -672,9 +668,20 @@ mod power_tests {
     fn an_unreadable_extra_home_cannot_be_counted_as_idle() {
         let mut homes = Homes::new();
         homes.states.push(("other".into(), "unavailable"));
+        assert_unknown(&mut homes);
+    }
+
+    #[test]
+    fn a_retiring_home_waiting_for_its_lock_cannot_be_counted_as_idle() {
+        let mut homes = Homes::new();
+        homes.saved.keep(&"a".repeat(64), "D:/test");
+        assert_unknown(&mut homes);
+    }
+
+    fn assert_unknown(homes: &mut Homes) {
         let mut every = PowerActivity {
             default: &mut Idle,
-            homes: &mut homes,
+            homes,
         };
         let found = every.activity(&[]).unwrap();
         assert_eq!(

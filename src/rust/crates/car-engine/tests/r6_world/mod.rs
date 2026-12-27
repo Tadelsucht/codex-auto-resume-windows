@@ -36,6 +36,7 @@ pub struct World {
     pub odd_settings: bool,
     pub failed: bool,
     pub markers_error: bool,
+    pub observation_missing: bool,
     pub duplicate_proof: bool,
     pub parent: Option<Row>,
     pub progress: Option<bool>,
@@ -123,12 +124,13 @@ impl car_scheduler::Store for World {
             return Ok(None);
         }
         self.note("get");
-        let submitting = |row: &Row| s(row, "state") == "submitting";
-        if self.fail_claim_read.get() && self.current.borrow().as_ref().is_some_and(submitting) {
+        let current = self.current.borrow();
+        let state = current.as_ref().and_then(|row| row.get("state"));
+        if self.fail_claim_read.get() && state == Some(&Value::from("submitting")) {
             self.fail_claim_read.set(false);
             return Err("StoreError");
         }
-        Ok(self.current.borrow().clone())
+        Ok(current.clone())
     }
     fn update(&self, _: &str, changes: &Row, _: Option<f64>, _: Option<&str>, _: i64) -> Py<()> {
         self.note("update");
@@ -508,7 +510,11 @@ impl Source for World {
     }
     fn turn_observation(&self, _: &str, _: &str, _: &str) -> Py<Map> {
         self.note("turn_observation");
-        Ok(Default::default())
+        let found = self.parent.is_some() && !self.observation_missing;
+        Ok(row(vec![
+            ("found", found.into()),
+            ("foreign_user_messages", 0.into()),
+        ]))
     }
     fn marker_presence(&self, _: &str, _: &str) -> Py<Map> {
         self.note("marker_presence");

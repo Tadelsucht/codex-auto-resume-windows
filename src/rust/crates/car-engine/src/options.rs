@@ -380,7 +380,11 @@ impl Engine {
     /// (`permitted`): the look before it (`presend_problem`) can be minutes old by then - a busy store, a clock set
     /// ahead, a PC that slept (FLOW-4). What cannot be told is not a launch.
     pub(crate) fn launch_now(&self, permitted: bool) -> bool {
-        permitted && matches!(self.quiet_until(self.now()), Ok(None)) && !(self.wake_pending)()
+        permitted && self.launch_at(self.now())
+    }
+
+    pub(crate) fn launch_at(&self, now: f64) -> bool {
+        matches!(self.quiet_until(now), Ok(None)) && !(self.wake_pending)()
     }
 
     /// The seconds between `from` and `to` that lie outside quiet hours, as the quiet hours are set now, counted no
@@ -429,6 +433,20 @@ impl Engine {
 
     /// `allowed(row)`: consent, as the last look before a send asks it again.
     pub fn allowed(&self, row: &Row) -> Py<bool> {
+        let folder = if self.home_key.is_empty() {
+            &self.default_home_key
+        } else {
+            &self.home_key
+        };
+        if !folder.is_empty()
+            && (py::text_of(row, "home_key") != Some(self.home_key.as_str())
+                || !self
+                    .store
+                    .owns_record(&py::s(row, "interruption_id"), folder)
+                    .map_err(|error| error.class())?)
+        {
+            return Ok(false);
+        }
         let settings = self.store.session()?;
         Ok(settings.enabled
             && self.store.thread_enabled(&py::s(row, "thread_id"))?

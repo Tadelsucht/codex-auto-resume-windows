@@ -108,11 +108,14 @@ pub fn cap_page_cache(connection: &Connection, schema: &str) -> rusqlite::Result
 
 /// Python's connection settings with a smaller page cache. See [`cap_page_cache`].
 pub fn connect(path: &Path) -> rusqlite::Result<Connection> {
+    connect_with_timeout(path, BUSY_TIMEOUT)
+}
+pub(crate) fn connect_with_timeout(path: &Path, timeout: Duration) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
         | OpenFlags::SQLITE_OPEN_CREATE
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let connection = Connection::open_with_flags(car_machine::pyfile::extended(path), flags)?;
-    connection.busy_timeout(BUSY_TIMEOUT)?;
+    connection.busy_timeout(timeout)?;
     cap_page_cache(&connection, "main")?;
     Ok(connection)
 }
@@ -442,7 +445,7 @@ impl Store {
 
     /// `_forensic_copy(version)`: a copy of the old state taken before any schema change. Forensic only,
     /// never a restore path.
-    fn forensic_copy(&self, version: i64) -> Result<()> {
+    pub(crate) fn forensic_copy(&self, version: i64) -> Result<()> {
         let name = |at| {
             self.state_dir
                 .join(format!("state.v{version}-backup-{}.sqlite", utc_stamp(at)))

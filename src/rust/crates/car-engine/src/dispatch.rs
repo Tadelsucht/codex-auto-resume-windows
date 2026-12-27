@@ -475,8 +475,7 @@ impl Engine {
             return self
                 .resume_unloaded(current, vector, limits, route, app, relaxed, forced, None);
         }
-        // The text is decided before the claim, not after it: a failure building it has to happen while the record is
-        // still merely waiting. Nothing about the text can change what is allowed.
+        // A failure building the text must happen before the claim, while the record is still waiting.
         let message = match self.continuation_for(&rec, &self.policy(), limits) {
             Ok(message) => message,
             Err(_) => {
@@ -589,7 +588,7 @@ impl Engine {
             return Ok(());
         }
         self.moved(current, "submitting");
-        let (claim, mut problem) = self.presend_look(current, forced)?;
+        let (claim, mut problem) = self.presend_look(current, forced, at)?;
         if problem.is_none()
             && let Some(client) = &client
             && self.proof(&claim) != *client

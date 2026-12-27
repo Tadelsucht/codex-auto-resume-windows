@@ -21,7 +21,7 @@ impl Engine {
     // A sole possible parent still supplies stops and budgets, even when the watch
     // cannot confirm a receipt. Multiple candidates must wait for better evidence.
     pub(crate) fn lineage(
-        &self,
+        &mut self,
         thread_id: &str,
         turn_id: &str,
     ) -> Result<(Option<String>, bool), ReadFailed> {
@@ -33,6 +33,11 @@ impl Engine {
             .collect();
         if candidates.is_empty() {
             return Ok((None, false));
+        }
+        // During a rebuild the failed turn can precede its user messages.
+        // Check before reading markers so a catch-up cannot validate an earlier empty read.
+        if self.projection_now(thread_id) != Some(true) {
+            return Err(ReadFailed("SourceError"));
         }
         let proofs: Vec<String> = candidates.iter().map(|row| self.proof(row)).collect();
         let present = self
@@ -59,6 +64,31 @@ impl Engine {
         }
     }
 
+    // A copied history can have the same thread and turn in two folders.
+    // Only use a correlated parent from this engine's route. A local marker
+    // still counts if another folder already claimed the turn id.
+    pub(crate) fn local_parent(
+        &self,
+        thread: &str,
+        turn: &str,
+        owner: Option<&str>,
+    ) -> Result<Option<Row>, ReadFailed> {
+        let local = |row: &Row| text_of(row, "home_key").unwrap_or_default() == self.home_key;
+        let parent = self
+            .store
+            .chain_parent(thread, turn, owner)
+            .map_err(ReadFailed)?;
+        if parent.as_ref().is_none_or(local) {
+            return Ok(parent);
+        }
+        let Some(id) = owner else { return Ok(None) };
+        Ok(self
+            .store
+            .get(id)
+            .map_err(ReadFailed)?
+            .filter(|row| local(row) && text_of(row, "thread_id") == Some(thread)))
+    }
+
     // A failure can arrive between observe and collect. Give observe a chance
     // to record a person's handover before register inherits the counters.
     pub(crate) fn child_ready(
@@ -68,7 +98,10 @@ impl Engine {
         owner: Option<&str>,
         progress: Option<bool>,
     ) -> Py<bool> {
-        let Some(parent) = self.store.chain_parent(thread, turn, owner)? else {
+        let Some(parent) = self
+            .local_parent(thread, turn, owner)
+            .map_err(|err| err.0)?
+        else {
             return Ok(true);
         };
         // A turn the watch has not tied to its record yet has not been observed either. The next watch does, or says
@@ -94,7 +127,34 @@ impl Engine {
             }
             _ => false,
         };
-        Ok(progress.is_some() && !unobserved)
+        if progress.is_none() || unobserved {
+            return Ok(false);
+        }
+        if state == Some(RecordState::SubmissionUnknown)
+            && !truthy(get(&parent, "cancel_requested"))
+            && !truthy(get(&parent, "user_joined"))
+        {
+            // No observe pass will settle this receipt. Keep the handover evidence
+            // before registration, without claiming the send was confirmed.
+            let seen = self
+                .source
+                .turn_observation(thread, turn, &self.proof(&parent))?;
+            if !truthy(get(&seen, "found")) {
+                return Ok(false);
+            }
+            if pyval::greater(get(&seen, "foreign_user_messages"), &Value::from(0))?
+                && !matches!(get(&seen, "progress_before_foreign"), Value::Bool(true))
+            {
+                self.store.update(
+                    &s(&parent, "interruption_id"),
+                    &py::row(vec![("user_joined", Value::Bool(true))]),
+                    Some(self.now()),
+                    None,
+                    0,
+                )?;
+            }
+        }
+        Ok(true)
     }
 
     // ----------------------------------------------------------- the outcome

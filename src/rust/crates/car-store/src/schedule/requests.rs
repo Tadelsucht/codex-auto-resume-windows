@@ -36,7 +36,7 @@ pub(crate) struct Request {
     pub(super) key: String,
     pub(super) source: &'static str,
     pub(super) at: f64,
-    fingerprint: String,
+    pub(super) fingerprint: String,
 }
 
 impl Request {
@@ -152,8 +152,7 @@ impl Store {
         if !path.exists() {
             return Ok(false);
         }
-        let db = crate::session::connect(&path)?;
-        db.busy_timeout(std::time::Duration::ZERO)?;
+        let db = crate::session::connect_with_timeout(&path, std::time::Duration::ZERO)?;
         db.execute_batch("PRAGMA trusted_schema=OFF")?;
         // A file without the table was made by an answer that could not be written: no request has one yet.
         if !db.query_row(HAS_ANSWERS, [], |row| row.get(0))? {
@@ -170,8 +169,7 @@ impl Store {
     /// request was answered, so a file that is no database any more is made again: Retry now goes on working.
     fn receipts_made(path: &Path) -> Result<()> {
         let make = || {
-            let db = crate::session::connect(path)?;
-            db.busy_timeout(std::time::Duration::ZERO)?;
+            let db = crate::session::connect_with_timeout(path, std::time::Duration::ZERO)?;
             db.execute_batch(
                 "CREATE TABLE IF NOT EXISTS answers (id TEXT PRIMARY KEY, token TEXT NOT NULL)",
             )

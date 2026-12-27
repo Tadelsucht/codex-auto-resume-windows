@@ -146,6 +146,7 @@ pub struct Engine {
     /// The key of the folder the default home is: what a new record of its is compared by where that folder was one of
     /// the others before (car-store's `folders.rs`). Never in an id: v0.6.26 and v0.6.28 make the same ones.
     pub default_home_key: String,
+    bound_home: Option<(String, String)>,
     pub wake_pending: Box<dyn Fn() -> bool>,
     home: HomeKey,
     pub retiring: bool,
@@ -319,6 +320,7 @@ impl Engine {
             home: HomeKey::new(given.home_key.as_str().into()),
             home_key: given.home_key,
             default_home_key: String::new(),
+            bound_home: None,
             wake_pending: Box::new(|| false),
             retiring: false,
             open_store: given.open_store,
@@ -403,8 +405,9 @@ impl Engine {
     /// `tick()`: one pass of the loop. v0.6.19 (issue #50): a person's usage check is served at this tick's looks or
     /// said not checked at its end.
     pub fn tick(&mut self) -> Py<()> {
+        self.bind_home().map_err(|error| error.class())?;
         let now = self.now();
-        let before = self.store.usage_checks_asked(now).unwrap_or_default();
+        let before = self.store.usage_snapshot(now);
         // `try: self._tick() finally: self._usage_checks_left(before)`: run however the tick ends, a panic included,
         // which then goes on to the caller as the exception would.
         // Lend one value to all the looks. Restore the public map before
@@ -578,12 +581,22 @@ impl Engine {
 
     /// `_claimed(thread_id)`: this home's records that may have put a continuation into `thread_id`.
     pub fn claimed(&self, thread_id: &str) -> Py<Vec<Row>> {
-        Ok(self
-            .store
-            .claimed_on_thread(thread_id)?
-            .into_iter()
-            .filter(|row| py::text_of(row, "home_key") == Some(self.home_key.as_str()))
-            .collect())
+        let mut matches = Vec::new();
+        for row in self.store.claimed_on_thread(thread_id)? {
+            let Some(home) = py::text_of(&row, "home_key") else {
+                continue;
+            };
+            // A change of role changes the key, but the old marker still belongs to this folder.
+            let ours = if home.is_empty() && !self.home_key.is_empty() {
+                self.store.default_owner(&row).as_deref() == Some(self.home_key.as_str())
+            } else {
+                home == self.home_key || (self.home_key.is_empty() && home == self.default_home_key)
+            };
+            if ours {
+                matches.push(row);
+            }
+        }
+        Ok(matches)
     }
 }
 

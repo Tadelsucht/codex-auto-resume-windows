@@ -75,6 +75,33 @@ impl car_scheduler::Store for Caught<dyn Store> {
 }
 
 impl Store for Caught<dyn Store> {
+    fn default_owner(&self, row: &Row) -> Option<String> {
+        catch(|| self.0.default_owner(row)).ok().flatten()
+    }
+    fn usage_snapshot(&self, now: f64) -> Row {
+        catch(|| self.0.usage_snapshot(now)).unwrap_or_default()
+    }
+    fn usage_left(
+        &self,
+        key: &str,
+        token: &Value,
+        now: f64,
+        why: Option<&str>,
+    ) -> Result<(), Fault> {
+        catch(|| self.0.usage_left(key, token, now, why))
+            .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
+    }
+
+    fn bind_home(&self, home: &str, default: &str) -> Result<(), Fault> {
+        catch(|| self.0.bind_home(home, default))
+            .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
+    }
+
+    fn owns_record(&self, id: &str, folder: &str) -> Result<bool, Fault> {
+        catch(|| self.0.owns_record(id, folder))
+            .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
+    }
+
     fn record_facts(&self, id: &str, thread: &str) -> Option<Py<RecordFacts>> {
         catch(|| self.0.record_facts(id, thread)).unwrap_or(Some(Err("Exception")))
     }

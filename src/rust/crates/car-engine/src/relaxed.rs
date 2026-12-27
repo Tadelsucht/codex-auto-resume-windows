@@ -106,9 +106,9 @@ impl Engine {
                 Some((Answer::Defer, None))
             });
         }
-        let parent =
-            self.store
-                .chain_parent(&s(record, "thread_id"), &s(record, "turn_id"), owner)?;
+        let parent = self
+            .local_parent(&s(record, "thread_id"), &s(record, "turn_id"), owner)
+            .map_err(|err| err.0)?;
         let progress = progress.map_or(Value::Null, Value::Bool);
         if admissible
             && birth_stop(
