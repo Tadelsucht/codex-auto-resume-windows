@@ -204,16 +204,18 @@ impl Waking {
     /// When this PC woke, by a wall clock that reads `at` with the counts at `now`: as long ago as it has been awake
     /// since Windows said so. `at` where the look came first, for then the sleep has only just ended.
     fn woke_when(&self, at: f64, now: (f64, f64)) -> f64 {
-        match *self
+        let mut stamp = self
             .woken_at
             .lock()
-            .unwrap_or_else(|held| held.into_inner())
+            .unwrap_or_else(|held| held.into_inner());
+        // If the uptime counts spoke first, retain that boundary across a failed read.
+        // A later notification of the same wake must not move it forward either.
+        if stamp
+            .is_none_or(|before| asleep_in_all(now) - asleep_in_all(before) >= SAME_SLEEP_SECONDS)
         {
-            Some(woken) if asleep_in_all(now) - asleep_in_all(woken) < SAME_SLEEP_SECONDS => {
-                at - (now.1 - woken.1).max(0.0)
-            }
-            _ => at,
+            *stamp = Some(now);
         }
+        at - (now.1 - stamp.unwrap_or(now).1).max(0.0)
     }
 
     fn listen(&mut self) {

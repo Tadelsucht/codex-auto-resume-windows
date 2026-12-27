@@ -86,6 +86,10 @@ const WATCHER_FILES: [&str; 2] = ["CodexAutoResume.exe", "car_core.dll"];
 
 /// The questions, for the archive at `root` and the installation home `home` (install.ps1's own reading of it).
 pub fn ask(root: &Path, home: Option<&Path>) -> Answers {
+    preflight(root, home, false)
+}
+
+pub(crate) fn preflight(root: &Path, home: Option<&Path>, update: bool) -> Answers {
     let core = root
         .join("payload")
         .join("app")
@@ -100,14 +104,21 @@ pub fn ask(root: &Path, home: Option<&Path>) -> Answers {
     if let Some(why) = core.parent().and_then(watcher_file_refusal) {
         return Answers::Blocked(refusal(&why, installed));
     }
-    claim(root, &core.to_string_lossy(), installed)
+    claim(root, &core.to_string_lossy(), installed, update)
 }
 
-/// The one start of the new core: `setup-answers`, no window, its two lines read.
-fn claim(root: &Path, core: &str, installed: bool) -> Answers {
-    let spawn = Spawn::new([core, "setup-answers"])
-        .with_cwd(root)
-        .with_streams(Stream::Null, Stream::Piped, Stream::Null);
+/// Exercise the new core even on update, but never create a removed home before the locked check.
+fn claim(root: &Path, core: &str, installed: bool, update: bool) -> Answers {
+    let query = if update {
+        "verify-home"
+    } else {
+        "setup-answers"
+    };
+    let spawn = Spawn::new([core, query]).with_cwd(root).with_streams(
+        Stream::Null,
+        Stream::Piped,
+        Stream::Null,
+    );
     let output = match run_tree(&spawn, ANSWER_LIMIT) {
         Ok(Some(output)) => output,
         Ok(None) => return Answers::Unasked,
@@ -125,6 +136,9 @@ fn claim(root: &Path, core: &str, installed: bool) -> Answers {
     let lines: Vec<&str> = said.lines().collect();
     if code != EXIT_OK && lines.len() < 2 {
         return Answers::Blocked(refusal(&no_answer(core, code), installed));
+    }
+    if update && !installed {
+        return Answers::Unasked;
     }
     match lines[..] {
         ["owned" | "claimed", home] if code == EXIT_OK && !home.is_empty() => {

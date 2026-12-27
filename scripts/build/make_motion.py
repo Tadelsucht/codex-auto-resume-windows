@@ -25,7 +25,7 @@ on a clear ground; the logos the icon's own watching motion.
 A plan (scripts/build/motion_plan.py, scripts/build/motion/*.json) says what a person does, scene by scene, on one clock. Each frame
 is then drawn:
 
-- the window's client area by the window itself, in its render mode (src/gui/WindowRender.cs, scripts/build/motion_window.py):
+- the window's client area by the window itself, in its render mode (dashboard_job, scripts/build/motion_window.py):
   a compiled copy of the working tree's window, never on the screen, answered from the generator's pinned scratch
   installation, put in the frame's page, section, scroll, hover or pressed face, drop-down value or open list, its
   lights at the frame's moment;
@@ -40,8 +40,8 @@ Then identical frames are merged and the frames written as a lossless APNG withi
 every page the window draws at rest is held to today's committed still (scripts/build/motion_fidelity.py) and the result is
 recorded, with the picture's inputs, in assets/motion.json; a page that fails stops the run.
 
-It captures nothing and moves no pointer: nothing is shown on the screen. It needs Windows (the window and the card
-are drawn with its GDI and GDI+) and the in-box C# compiler; the window is drawn at the stills' pinned scale
+It captures nothing and moves no pointer: nothing is shown on the screen. It needs Windows and Cargo.
+The Rust window is drawn at the stills' pinned scale
 (assets/screenshots.json's window_dpi, 150 %) whatever the display is. Run it from the main session after the stills are made, detached, under
 plans/proof/quiet.sh like every picture; it takes minutes, most of them the window settling on each page.
 """
@@ -289,7 +289,7 @@ def make(plan: dict, exe: Path | None, work: Path, forms=None) -> object:
     popup_plan, popup, tip = plan.get("popup"), None, None
     # P6-DESIGN 3.3 C: with CODEX_AR_SURFACE_RENDER the popup, the hover card and the notification card are drawn by the
     # host's render mode (scripts/build/surface_render.py), the plans and everything around them unchanged.
-    render = surface_render.session() if (plan.get("popup") or plan.get("tip") or plan.get("card"))         and surface_render.wanted() else None
+    render = surface_render.session() if plan.get("popup") or plan.get("tip") or plan.get("card") else None
     popup_at, seen_bounds_at_start = (0, 0), {}
     if popup_plan:
         import motion_popup
@@ -396,8 +396,8 @@ def make(plan: dict, exe: Path | None, work: Path, forms=None) -> object:
 
     budget = plan.get("budget") or {}
     try:
-        return motion_apng.assemble(ROOT / plan["output"], width, height,
-                                    run(plan, draw, icon_moments(plan, end)),
+        frames = motion_apng.Storyboard(run(plan, draw, icon_moments(plan, end)), plan)
+        return motion_apng.assemble(ROOT / plan["output"], width, height, frames,
                                     target=budget.get("target"), cap=budget.get("cap"), alpha=clear)
     finally:
         if card is not None:
@@ -424,7 +424,7 @@ def draw_one(plan: dict, exe: Path | None, work: Path) -> dict:
         plan_forms = {locale: {"answers": motion_window.answers(locale, stored)}
                       for locale, stored in plan.get("forms", {}).items()}
         # Another state of the installation each language's frames may be in (`variant`): the replies of a
-        # paused one, under "<locale>-paused" (src/gui/WindowRender.cs opens the window on them).
+        # paused one, under "<locale>-paused" (dashboard_job opens the window on them).
         for variant in plan.get("variants", ()):
             for locale, stored in plan.get("forms", {}).items():
                 plan_forms["%s-%s" % (locale, variant)] = {"answers": motion_window.answers(

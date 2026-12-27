@@ -79,7 +79,8 @@ pub fn setup(archive: Carried<'static>, args: Vec<String>, outside: bool) -> i32
         flow.notes = zip.notes(words.0);
     }
     let result = present(Window::new(flow, words), move |answered, updates| {
-        archive.logged(&answered.switches(&refs(&args)), &mut |d| updates.tell(d))
+        let args = answered.switches(&refs(&args));
+        archive.logged(answered.confirmation(), &args, &mut |d| updates.tell(d))
     });
     match result {
         Ok(done) => {
@@ -235,11 +236,9 @@ impl Follow {
             return;
         }
         self.last = Some(now);
-        let next = if running {
-            peer::shown_from(folder, dashboard::PROGRAM)
-        } else {
-            None
-        };
+        let next = running
+            .then(|| peer::shown_from(folder, dashboard::PROGRAM))
+            .flatten();
         drop(s);
         match self.consider(now, next.is_some(), running) {
             Some(true) => {

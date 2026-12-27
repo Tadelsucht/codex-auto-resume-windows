@@ -240,8 +240,7 @@ class ManifestTests(unittest.TestCase):
     def test_the_window_inputs_include_what_the_dashboard_is_computed_by(self):
         """The window's list went stale once already, by missing files like these.
 
-        Its compiled half is still a list, so every C# file `make_gui.ps1` compiles into the
-        window is on it, beside what the compiler is handed and the scripts that capture it.
+        The compiled half includes the Rust workspace's files, the job driver and its build tools.
 
         Its Python half is the bridge envelope. A missing file cannot happen there, but a
         missing question can - so each thing the Dashboard's figures, rows, names, headline and
@@ -251,21 +250,15 @@ class ManifestTests(unittest.TestCase):
         """
         generator = self.generator()
         inputs = set(generator.WINDOW_INPUTS)
-        # `src/gui/window.sources`, not a regex over the build script. That regex read
-        # `gui\\([A-Za-z]+\.cs)` out of the `-Sources` line, and its character class holds no
-        # digit and no dot: a source named `Controls2.cs` or `Dashboard.Pages.cs` was missed
-        # silently, and this test then said the window's inputs were complete. Since
-        # v0.6.10-alpha the build reads the same file, so there is one answer to compare with.
-        compiled = set(guiscan.manifest())
-        self.assertIn("src/gui/Dashboard.cs", compiled)
-        self.assertIn("src/gui/SettingsApp.cs", compiled)
-        # The sources are one input, `<window sources>`, whose value is every compiled file
-        # in compile order - so a file added to the window is an input without this list, or
-        # any other, being edited.
-        self.assertIn("<window sources>", inputs)
-        expected = {"<window sources>", "src/gui/app.manifest", "assets/codex-auto-resume.ico",
-                    ".codex-plugin/plugin.json", "scripts/build/capture_window.ps1",
-                    "scripts/build/make_gui.ps1", "scripts/build/make_screenshots.py",
+        compiled = set(generator.window_sources())
+        for path in ("src/rust/crates/car-window/src/app.rs", "src/rust/crates/car-ui/src/render_job/window.rs",
+                     "src/rust/crates/car-window/examples/dashboard_job/driver.rs", "src/rust/crates/car-bin/app.manifest",
+                     "src/rust/crates/car-words/locales/en.json", "src/rust/Cargo.lock", "src/rust/rust-toolchain.toml",
+                     "scripts/build/picture_jobs.py", "scripts/build/rust_release.py"):
+            self.assertIn(path, compiled)
+        self.assertFalse(any("car-tray/" in path or "car-watcher/" in path for path in compiled))
+        expected = {"<window sources>", "assets/codex-auto-resume.ico", ".codex-plugin/plugin.json",
+                    "scripts/build/make_screenshots.py",
                     # v0.6.20: the stills are drawn offscreen by the render job. v0.6.24: the window draws its
                     # own caption, so no title bar kept from a capture frames them any more (test_pinned_stills
                     # holds that build/window_frame.py and build/frame/ are gone).
@@ -903,7 +896,7 @@ class BreathingPictureTests(unittest.TestCase):
                 width, height, pictures = apng_frames(target)
                 timeline = g.light_timeline(record)
                 strings, view = g.popup_view("en")
-                renderer = tray_popup.Renderer()
+                renderer = g.surface_session().renderer()
                 renderer.theme, renderer.design = g.THEME, "soft"
                 renderer.lone = True
                 # v0.6.26 (audit4 F1): drawn in the face the picture is made in (`pinned_face`), not this machine's
@@ -1247,10 +1240,16 @@ class ContentTests(unittest.TestCase):
         # Since v0.6.10 the installation stores the theme it is given, which is THEME unless the
         # audit sheets (`--audit`, never published) ask for the other: no published picture asks.
         # And the design it is given, which is Soft unless the picture is of another design.
-        self.assertIn("write_settings(home, theme, design)", inspect.getsource(make_screenshots.scratch_installation))
-        self.assertNotIn("policy.defaults()", inspect.getsource(make_screenshots.scratch_installation))
-        self.assertNotIn("--theme", inspect.getsource(make_screenshots.render_window))
-        for published in (make_screenshots.scratch_installation, make_screenshots.render_window,
+        import motion_window
+        seed = inspect.getsource(make_screenshots.pinned_installation)
+        self.assertIn("write_settings(home, design=design)", seed)
+        self.assertNotIn("policy.defaults()", seed)
+        still = inspect.getsource(make_screenshots.render_window_offscreen)
+        self.assertNotIn("--theme", still)
+        self.assertIn('stored["theme"] = theme', still)
+        self.assertIn('stored["design"] = design', still)
+        self.assertIn("values.update(stored)", inspect.getsource(motion_window.answers))
+        for published in (
                           make_screenshots.render_window_offscreen,
                           make_screenshots.render_panel, make_screenshots.render_popup):
             self.assertIsNone(inspect.signature(published).parameters["theme"].default, published.__name__)
@@ -1283,7 +1282,10 @@ class ContentTests(unittest.TestCase):
                 pass
 
         # v0.6.24: the popup's picture is its card alone (card_still, still_pad) - stood in for, as the renderer is.
-        with tempfile.TemporaryDirectory() as scratch, patch.object(tray_popup, "Renderer", Renderer),                 patch.object(tray_popup, "card_still", lambda renderer, plan, pad: (1, 1, bytes(4))),                 patch.object(tray_popup.layers, "still_pad", lambda scale: 0):
+        with tempfile.TemporaryDirectory() as scratch, patch.object(make_screenshots, "surface_session") as session, \
+                patch.object(tray_popup, "card_still", lambda renderer, plan, pad: (1, 1, bytes(4))), \
+                patch.object(tray_popup.layers, "still_pad", lambda scale: 0):
+            session.return_value.renderer.side_effect = Renderer
             make_screenshots.render_popup(Path(scratch) / "popup.png", "en")
             make_screenshots.render_popup(Path(scratch) / "popup.png", "en", design="plain")
         self.assertEqual(seen, [(theme, "soft"), (theme, "plain")])
@@ -1435,9 +1437,10 @@ class EnvelopeTests(unittest.TestCase):
         page = g.panel_html()
         self.assertLess(page.index(g.pinned_clock()), page.rindex("<script>"),
                         "the page's clock is pinned before the panel's own script reads it")
-        capture = inspect.getsource(g.render_window)
-        self.assertIn("seed_window_state(home, codex, now)", capture)
-        self.assertIn("CODEX_AR_STILL_NOW=repr(now), CODEX_AR_STILL_CLOCK=repr(WINDOW_CLOCK)", capture)
+        import motion_window
+        self.assertIn("seed_window_state(home, codex, ENVELOPE_NOW)", inspect.getsource(g.pinned_installation))
+        self.assertIn("CODEX_AR_STILL_NOW=repr(shots.ENVELOPE_NOW), CODEX_AR_STILL_CLOCK=repr(shots.WINDOW_CLOCK)",
+                      inspect.getsource(motion_window.render))
 
     def test_the_diagnostics_card_reads_the_report_the_watcher_writes(self):
         """Not "not checked yet", and no word the product cannot say. The Diagnostics card reads the
@@ -2304,7 +2307,7 @@ class AuditSheetTests(unittest.TestCase):
             size = next(part.split("=", 1)[1] for part in argv if part.startswith("--window-size="))
             picture(Path(shot), *(int(value) for value in size.split(",")))
 
-        mocks = {"render_window": MagicMock(side_effect=window),
+        mocks = {"render_window_offscreen": MagicMock(side_effect=window),
                  "render_panel": MagicMock(side_effect=lambda target, **_options: picture(target, 20, 30)),
                  "render_popup": MagicMock(side_effect=lambda target, _locale, **_options: picture(target, 10, 16)),
                  "render_card": MagicMock(side_effect=lambda target, _locale, _theme, **_options: picture(target, 11, 7)),
@@ -2337,7 +2340,7 @@ class AuditSheetTests(unittest.TestCase):
                                           + ["sheet-%s.%s" % (theme, kind) for theme in ("dark", "light")
                                              for kind in ("html", "png")]))
             # Each surface in each theme, at the window's scale, from the one fixture.
-            self.assertEqual([call.kwargs["theme"] for call in mocks["render_window"].call_args_list], ["light", "dark"])
+            self.assertEqual([call.kwargs["theme"] for call in mocks["render_window_offscreen"].call_args_list], ["light", "dark"])
             for name in ("render_panel", "render_popup"):
                 self.assertEqual([(call.kwargs["theme"], call.kwargs["scale"]) for call in mocks[name].call_args_list],
                                  [("light", 1.5), ("dark", 1.5)], name)
@@ -2482,9 +2485,13 @@ class FasterRunTests(unittest.TestCase):
         self.assertIn("if (Soft.StillReady != null) created.ExStyle |= 0x08000000;", window)
         # A window that is busy when the wait runs out is waited for before the turn is taken, not while holding it.
         self.assertLess(script.index("SendMessage($handle, 0x0000"), taken)
-        # The old wait is the limit, and the generator asks for it.
-        self.assertEqual(g.CAPTURE_WAIT, 15)
-        self.assertIn('"-Wait", str(CAPTURE_WAIT)', inspect.getsource(g.render_window))
+        # The Rust renderer must return the completed job before a single page is copied.
+        import motion_window
+        still = inspect.getsource(g.render_window_offscreen)
+        self.assertLess(still.index("motion_window.render("), still.index("copy_file("))
+        render = inspect.getsource(motion_window.render)
+        self.assertLess(render.index("run_contained("), render.index("result.is_file()"))
+        self.assertIn('read.get("error") or done.returncode != 0', render)
         # The window reads the name once, beside the other two things only a picture asks of it, and sets the event
         # in one place; nothing the product runs names it.
         named = {path.name for path in guiscan.sources() if "CODEX_AR_STILL_READY" in path.read_text(encoding="utf-8")}
@@ -2593,8 +2600,8 @@ class FasterRunTests(unittest.TestCase):
         import uuid
         g = self.generator
         self.assertEqual(g.WINDOWS_AT_ONCE, 1)
-        source = inspect.getsource(g.render_window)
-        self.assertLess(source.index("with window_turn():"), source.index('"powershell.exe"'))
+        source = inspect.getsource(g.render_window_offscreen)
+        self.assertLess(source.index("with window_turn():"), source.index("motion_window.render("))
         if os.name != "nt":
             self.skipTest("a turn is a Windows mutex")
         for count in (1, 2, 3):
@@ -2785,17 +2792,18 @@ class FasterRunTests(unittest.TestCase):
         """With every processor taken by other work, windows took more than the five minutes a capture was given, and
         four of seven window jobs failed a run over windows that were only slow; the last job took 45 minutes."""
         g = self.generator
-        self.assertIn("timeout=CAPTURE_LIMIT", inspect.getsource(g.render_window))
+        import motion_window
+        self.assertIn("timeout=RENDER_LIMIT", inspect.getsource(motion_window.render))
         self.assertIn("timeout=JOB_LIMIT", inspect.getsource(g.run_jobs))
-        self.assertGreaterEqual(g.CAPTURE_LIMIT, 30 * 60)
+        self.assertGreaterEqual(motion_window.RENDER_LIMIT, 30 * 60)
         self.assertGreater(g.JOB_LIMIT, 45 * 60)
-        # A window is still photographed after CAPTURE_WAIT whether it said it was ready or not.
-        self.assertLess(g.CAPTURE_WAIT, g.CAPTURE_LIMIT)
+        self.assertLess(motion_window.RENDER_LIMIT, g.JOB_LIMIT)
 
     def test_a_capture_leaves_nothing_it_started_running(self):
         """A capture killed for its time left its window open, which then reopened itself in the defaults."""
         g = self.generator
-        self.assertIn("run_contained(", inspect.getsource(g.render_window))
+        import motion_window
+        self.assertIn("run_contained(", inspect.getsource(motion_window.render))
         if os.name != "nt":
             self.skipTest("a Windows job")
         import ctypes
@@ -2816,74 +2824,91 @@ class FasterRunTests(unittest.TestCase):
                 kernel32.CloseHandle(handle)
 
     def test_the_mutex_holder_lives_exactly_as_long_as_its_capture(self):
-        """No timer: it holds until its standard input closes, which `render_window` does, or its parent ends."""
-        import subprocess
+        """The scratch watcher is held by a thread for the lifetime of the answers, without a timer."""
+        import threading
+        from codex_auto_resume import config
         g = self.generator
-        self.assertNotIn("time.time() - started <", g.HOLD_MUTEX)
-        self.assertIn("sys.stdin.buffer.read()", g.HOLD_MUTEX)
-        self.assertIn("release(holder)", inspect.getsource(g.render_window))
-        self.assertNotIn("holder.kill()", inspect.getsource(g.render_window))
-        with tempfile.TemporaryDirectory() as scratch:
-            home = Path(scratch) / "home"
-            holder = subprocess.Popen([sys.executable, "-c", g.HOLD_MUTEX, str(ROOT / "src"), str(home), "unknown"],
-                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                      encoding="utf-8", errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            try:
-                self.assertEqual(holder.stdout.readline().strip(), "held")
-                with self.assertRaises(subprocess.TimeoutExpired):
-                    holder.wait(2.5)
-                g.release(holder)
-                self.assertEqual(holder.returncode, 0, holder.stderr.read())
-            finally:
-                if holder.poll() is None:
-                    holder.kill()
-                    holder.wait(10)
-                holder.stdout.close()
-                holder.stderr.close()
+        source = inspect.getsource(g._watcher_mutex_held)
+        self.assertIn("done.wait()", source)
+        self.assertIn("done.set()", source)
+        self.assertIn("holder.join(", source)
+        self.assertIn("_watcher_mutex_held(paths)", inspect.getsource(g.pinned_installation))
+        if os.name != "nt":
+            self.skipTest("a Windows mutex")
+        from codex_auto_resume.windows import Mutex
+        for error in (False, True):
+            with tempfile.TemporaryDirectory() as scratch:
+                paths = config.Paths(Path(scratch))
+                before = set(threading.enumerate())
+                try:
+                    with g._watcher_mutex_held(paths):
+                        holder, = [t for t in threading.enumerate() if t not in before and t.name == "screenshot-mutex"]
+                        holder.join(2.5)
+                        self.assertTrue(holder.is_alive())
+                        if error:
+                            raise InterruptedError()
+                except InterruptedError:
+                    self.assertTrue(error)
+                self.assertFalse(holder.is_alive())
+                with Mutex(str(paths.state_dir), timeout=0):
+                    pass
 
     def test_the_mutex_holder_ends_with_the_capture_that_started_it_however_that_ends(self):
-        """A capture killed outright - for its time, or with its run - closes nothing itself: its end of the holder's
-        standard input is closed by Windows as the process goes, and the holder, reading it, ends at once. Nothing
-        else holds that end open: it is not handed to any process the capture starts."""
+        """Killing the job must release the actual scratch mutex, even with another child still running."""
         import subprocess
-        import time
-        g = self.generator
-        source = inspect.getsource(g.render_window)
-        self.assertIn("stdin=subprocess.PIPE", source[source.index("holder = subprocess.Popen("):])
-        # The capture, as `render_window` starts its holder; and, as `render_window` does, it starts another
-        # process after it, which must not keep the holder's input open either.
-        capture = ("import subprocess, sys\n"
-                   "holder = subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2], sys.argv[3], 'unknown'],\n"
-                   "                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,\n"
-                   "                          text=True, creationflags=0x08000000)\n"
-                   "assert holder.stdout.readline().strip() == 'held'\n"
-                   "other = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],\n"
-                   "                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=0x08000000)\n"
-                   "print(holder.pid, other.pid, flush=True)\n"
-                   "import time; time.sleep(60)\n")
+        if os.name != "nt":
+            self.skipTest("a Windows mutex")
+        from codex_auto_resume import config
+        from codex_auto_resume.windows import Mutex
+        capture = """
+import subprocess, sys, time
+sys.path.insert(0, sys.argv[1])
+import make_screenshots as shots
+from codex_auto_resume import config
+with shots._watcher_mutex_held(config.Paths(sys.argv[2])):
+    other = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=0x08000000)
+    print(other.pid, flush=True)
+    time.sleep(60)
+"""
         with tempfile.TemporaryDirectory() as scratch:
             home = Path(scratch) / "home"
-            parent = subprocess.Popen([sys.executable, "-c", capture, g.HOLD_MUTEX, str(ROOT / "src"), str(home)],
+            parent = subprocess.Popen([sys.executable, "-c", capture, str(ROOT / "scripts/build"), str(home)],
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
-                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            pids = []
+                                      creationflags=subprocess.CREATE_NO_WINDOW)
+            child = None
             try:
-                line = parent.stdout.readline()
-                pids = [int(word) for word in line.split()]
-                self.assertEqual(len(pids), 2, line + parent.stderr.read() if parent.poll() is not None else line)
-                holder = pids[0]
-                self.assertFalse(process_ended(holder, wait=1), "the holder ended while its capture ran")
-                parent.kill()
-                parent.wait(10)
-                begun = time.monotonic()
-                self.assertTrue(process_ended(holder, wait=20), "the holder outlived the capture that started it")
-                self.assertLess(time.monotonic() - begun, 15)
+                child = int(parent.stdout.readline())
+                self.assertFalse(process_ended(parent.pid, wait=1))
+                paths = config.Paths(home)
+                # Observe this scratch object's lifetime directly. Keep a handle through
+                # termination so a new mutex with the same name cannot pass this check.
+                import ctypes
+                from ctypes import wintypes
+                kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+                kernel.OpenMutexW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
+                kernel.OpenMutexW.restype = wintypes.HANDLE
+                kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+                kernel.ReleaseMutex.argtypes = kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+                handle = kernel.OpenMutexW(0x100001, False, Mutex(str(paths.state_dir)).name)
+                self.assertTrue(handle, ctypes.get_last_error())
+                try:
+                    self.assertEqual(kernel.WaitForSingleObject(handle, 0), 258, "the holder owns the mutex")
+                    parent.kill()
+                    parent.wait(10)
+                    self.assertEqual(kernel.WaitForSingleObject(handle, 10000), 128, "the mutex was abandoned")
+                    self.assertTrue(kernel.ReleaseMutex(handle))
+                    self.assertFalse(process_ended(child, wait=0))
+                finally:
+                    kernel.CloseHandle(handle)
+                with Mutex(str(paths.state_dir), timeout=0):
+                    pass
             finally:
                 if parent.poll() is None:
                     parent.kill()
                     parent.wait(10)
-                for pid in pids:
-                    end_process(pid)
+                if child is not None:
+                    end_process(child)
                 parent.stdout.close()
                 parent.stderr.close()
 
@@ -3093,7 +3118,8 @@ class PinnedClockTests(unittest.TestCase):
         self.assertEqual(window.count(".ToLocalTime()"), 1)
         self.assertIn(".ToLocalTime()", guiscan.member_body("SettingsForm", "OnTheClock"))
         self.assertNotIn("DateTime.Now.Date", window)
-        self.assertIn("CODEX_AR_STILL_CLOCK=repr(WINDOW_CLOCK)", inspect.getsource(g.render_window))
+        import motion_window
+        self.assertIn("CODEX_AR_STILL_CLOCK=repr(shots.WINDOW_CLOCK)", inspect.getsource(motion_window.render))
 
 
 # PersistentBridge.Queue in the compiled window, on a bridge rooted where nothing is - no call is made on it. The pool is

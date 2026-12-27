@@ -42,7 +42,7 @@ for _path in (str(ROOT / "src"), str(ROOT / "scripts" / "build")):
 class PopupFrames:
     """One popup, for one picture: `drawn(frame, closed)` is the picture at the frame's moment.
 
-    `render`, a scripts/build/surface_render.py session, draws it through the host's render mode (the C# surfaces) instead of
+    `render`, a scripts/build/surface_render.py session, draws it through the host's render mode (the Rust surfaces) instead of
     the reference's renderer: the same calls with the same arguments. Close it when done: the renderer holds GDI+
     objects."""
 
@@ -56,7 +56,7 @@ class PopupFrames:
         self.locale = tray_popup.locale_of(self.strings)
         self.scale = scale
         self.design = design or brand.DEFAULT_DESIGN
-        self.renderer = render.renderer() if render is not None else tray_popup.Renderer()
+        self.renderer = (render if render is not None else shots.surface_session()).renderer()
         self.renderer.theme = theme
         self.renderer.design = self.design
         # v0.6.24: the popup is its card alone, with a float shadow under it (the card window and the shadow window);

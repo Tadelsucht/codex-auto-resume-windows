@@ -15,10 +15,9 @@ use crate::machine::policy::gates::{Limits, birth_stop, inherited, was_resent};
 use crate::machine::vocab::{STATES, TERMINAL, WAITING};
 use crate::machine::{has, ids, plain_move_allowed};
 use crate::session::Store;
-use crate::validate::{is_usage, now as check_now, uuid_text, validated_record};
+use crate::validate::{is_usage, now as check_now, validated_record};
 use crate::value::{
-    Row, execute, first, get, int, marks, py_eq, set, set_lit, string, text, text_of, truthy,
-    tuples, words,
+    Row, execute, first, get, int, marks, py_eq, set, set_lit, string, text, text_of, truthy, words,
 };
 
 /// A record's `columns`, in their order; one it does not have is left out.
@@ -199,6 +198,10 @@ impl Store {
             set(&mut row, name, value);
         }
         validated_record(row.clone())?;
+        let marked = options.home_key == string("") && ids::is_digest_text(&options.folder);
+        if marked {
+            self.prepare_folders()?;
+        }
         self.transaction(|connection| {
             if let Some(existing) = self.row(connection, &record_key)? {
                 if [
@@ -277,24 +280,17 @@ impl Store {
                     ..Event::default()
                 },
             )?;
-            if options.home_key == string("") {
+            if marked {
+                execute(
+                    connection,
+                    "INSERT INTO record_folders(interruption_id,folder) VALUES (?,?)",
+                    &[key_value, string(&options.folder)],
+                )?;
                 // Where that cannot be written the record is kept all the same.
                 let made = get(&row, "detected_at");
                 let _ = self.note_record_home(&record_key, made, &options.folder);
             }
             Ok(true)
-        })
-    }
-
-    /// `claimed_on_thread(thread_id)`: records that may have put a continuation into this thread.
-    pub fn claimed_on_thread(&self, thread_id: &str) -> Result<Vec<Row>> {
-        uuid_text(thread_id, "thread_id")?;
-        self.read(|connection| {
-            self.records(
-                connection,
-                " WHERE thread_id=? AND (last_claim_at IS NOT NULL OR submitted_at IS NOT NULL OR legacy=1) ORDER BY detected_at",
-                &[string(thread_id)],
-            )
         })
     }
 
@@ -306,7 +302,13 @@ impl Store {
         owner_id: Option<&str>,
     ) -> Result<Option<Row>> {
         self.read(|connection| {
-            self.find_parent(connection, &string(thread_id), &string(turn_id), owner_id)
+            self.find_parent(
+                connection,
+                &string(thread_id),
+                &string(turn_id),
+                owner_id,
+                None,
+            )
         })
     }
 
@@ -316,22 +318,21 @@ impl Store {
         thread_id: &Value,
         turn_id: &Value,
         owner_id: Option<&str>,
+        home: Option<&Value>,
     ) -> Result<Option<Row>> {
+        let local = |parent: &Row| home.is_none_or(|key| get(parent, "home_key") == key);
         let found = self.records(
             connection,
             " WHERE thread_id=? AND recovery_turn_id=?",
             &[thread_id.clone(), turn_id.clone()],
         )?;
-        if let Some(found) = found.into_iter().next() {
+        if let Some(found) = found.into_iter().find(local) {
             return Ok(Some(found));
         }
-        let Some(owner_id) = owner_id else {
-            return Ok(None);
-        };
-        match self.row(connection, owner_id)? {
-            Some(owner) if py_eq(get(&owner, "thread_id"), thread_id) => Ok(Some(owner)),
-            _ => Ok(None),
-        }
+        let Some(id) = owner_id else { return Ok(None) };
+        Ok(self
+            .row(connection, id)?
+            .filter(|owner| local(owner) && py_eq(get(owner, "thread_id"), thread_id)))
     }
 
     fn parent(
@@ -345,6 +346,7 @@ impl Store {
             get(row, "thread_id"),
             get(row, "turn_id"),
             owner_id,
+            Some(get(row, "home_key")),
         )?;
         let Some(mut owner) = owner else {
             return Ok(None);
@@ -488,21 +490,6 @@ impl Store {
                 keep,
             )
         })
-    }
-
-    /// `home_keys()`: the other Codex homes records waiting now are of, sorted.
-    pub fn home_keys(&self) -> Result<Vec<Value>> {
-        let waiting = words(WAITING);
-        let found = self.read(|connection| {
-            Ok(tuples(
-                connection,
-                &format!("SELECT DISTINCT home_key FROM interruptions WHERE home_key<>'' AND state IN ({})", marks(waiting.len())),
-                &waiting,
-            )?)
-        })?;
-        Ok(crate::policy::sorted_set(
-            found.into_iter().map(|mut row| row.remove(0)).collect(),
-        ))
     }
 
     /// `pending()`: every record not final.
@@ -654,7 +641,9 @@ impl Store {
             if has(WAITING, new_state) && was_resent(&old) {
                 return Err(Error::store("A resent continuation never waits again"));
             }
-            let names: Vec<&str> = changes.keys().filter_map(|name| name.as_str()).collect();
+            let mut names: Vec<&str> = changes.keys().filter_map(|name| name.as_str()).collect();
+            let row = self.finish_unsent(&old, row, &mut names, options.at)?;
+            let new_state = text_of(&row, "state").expect("validated");
             let assignments = names
                 .iter()
                 .map(|name| format!("{name}=?"))
@@ -667,7 +656,7 @@ impl Store {
                 &format!("UPDATE interruptions SET {assignments} WHERE interruption_id=?"),
                 &values,
             )?;
-            let entry = |connection: &Connection, code: &str| -> Result<()> {
+            let entry = |code: &str| {
                 event(
                     connection,
                     self.now(options.at)?,
@@ -684,11 +673,11 @@ impl Store {
                 )
             };
             if let Some(code) = &options.event {
-                entry(connection, code)?;
+                entry(code)?;
             } else if old_state != new_state
                 || !py_eq(get(&old, "last_error"), get(&row, "last_error"))
             {
-                entry(connection, "state")?;
+                entry("state")?;
             }
             Ok((old_state != new_state).then_some(row))
         })?;

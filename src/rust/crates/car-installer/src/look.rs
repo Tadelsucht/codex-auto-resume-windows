@@ -84,10 +84,24 @@ pub fn notes(docs: &Path, language: &str, version: &str) -> Option<String> {
 pub fn facts(root: &Path, edition: Edition, to: String) -> Facts {
     let app = root.join("app");
     let config = root.join("config");
+    let identity = car_platform::addremove::installation_id(root).unwrap_or_default();
     let mut facts = Facts {
         accounts: accounts(root),
         ..installed(root, edition, to)
     };
+    let stamp = |dir: &Path| fs::symlink_metadata(dir).map_or(0, |m| m.creation_time());
+    let kind = match facts.installed {
+        Some(Edition::Standard) => "standard",
+        Some(Edition::Advanced) => "advanced",
+        None => "",
+    };
+    facts.removal_identity = format!(
+        "{identity}|{}|{}|{}|{}",
+        stamp(root),
+        stamp(&app),
+        kind,
+        facts.from.trim()
+    );
     const PENDING: &str = ".codex-auto-resume-installing";
     let pending = fs::read(root.join(PENDING))
         .ok()

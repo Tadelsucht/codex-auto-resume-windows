@@ -65,6 +65,12 @@ impl TickEngine for Driven {
     fn tick(&mut self) -> Res<()> {
         py(self.0.tick())
     }
+    fn handover(&mut self, row: Option<&Map>, until: std::time::Instant) -> bool {
+        match row {
+            Some(row) => car_scheduler::watch::handover(&mut self.0, row) == Ok(true),
+            None => self.0.finish_records(until),
+        }
+    }
     fn watch_needed(&mut self) -> Res<bool> {
         py(self.0.watch_needed())
     }
@@ -143,10 +149,9 @@ impl Words {
 
 impl car_engine::OnceWords for Words {
     fn words(&self, interruption_id: &str) -> Py<Value> {
-        Ok(self
-            .held()
-            .words(interruption_id)?
-            .map_or(Value::Null, Value::Str))
+        let held = self.held();
+        held.recover_one(interruption_id);
+        Ok(held.words(interruption_id)?.map_or(Value::Null, Value::Str))
     }
     fn unchanged(&self, interruption_id: &str, seen: &Value) -> Py<Value> {
         let seen = match seen {
@@ -177,7 +182,7 @@ impl car_engine::OnceWords for Words {
         const DAY: std::time::Duration = std::time::Duration::from_secs(86400);
         if self.swept.get().is_none_or(|at| at.elapsed() > DAY) {
             self.swept.set(Some(std::time::Instant::now()));
-            self.held().sweep_tickets();
+            self.held().sweep(|key| keep(key).ok());
         }
         // `keep` raising ends the prune with its exception; the entries it already answered for stay as they were
         // only where the file is not written (car-control's prune takes an infallible `keep`: after the first

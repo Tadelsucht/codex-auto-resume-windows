@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -13,7 +13,7 @@ use car_platform::ui::dpi::PerMonitor;
 use car_platform::ui::elsewhere::{self, Explorer, Look, Reader, Standing};
 use car_tray::pump::{self, Core};
 use car_tray::surfaces::{Host, Live};
-use car_tray::wire::{Action, decode, encode, get, object, text};
+use car_tray::wire::{Action, Surfaces, decode, encode, get, object, text};
 
 use crate::meter::{self, Seeded};
 
@@ -123,7 +123,50 @@ pub struct Variant {
     look: Look,
 }
 
+/// The shell's messages can overtake the core's events. Acknowledge the unread
+/// view on the UI thread, only after the real host has installed it.
+struct Observed {
+    host: Host,
+    unread: SyncSender<()>,
+}
+impl Surfaces for Observed {
+    fn snapshot(&mut self, snapshot: &Value, popup: &Value) {
+        self.host.snapshot(snapshot, popup);
+        if get(popup, "read") == &Value::Bool(false) {
+            self.unread.try_send(()).expect("one unread view at a time");
+        }
+    }
+    fn start(&mut self, event: &Value) {
+        self.host.start(event);
+    }
+    fn strings(&mut self, event: &Value) {
+        self.host.strings(event);
+    }
+    fn settings(&mut self, settings: &Value) {
+        self.host.settings(settings);
+    }
+    fn notice(&mut self, notice: &Value) {
+        self.host.notice(notice);
+    }
+    fn demo(&mut self, notice: &Value) {
+        self.host.demo(notice);
+    }
+    fn paint_cards(&mut self) {
+        self.host.paint_cards();
+    }
+    fn close(&mut self) {
+        self.host.close();
+    }
+    fn openings(&self) -> u64 {
+        self.host.openings()
+    }
+    fn tick(&mut self) -> Option<Duration> {
+        self.host.tick()
+    }
+}
+
 pub struct World {
+    unread: Receiver<()>,
     fed: Arc<Fed>,
     tell: Sender<String>,
     host: Option<std::thread::JoinHandle<i32>>,
@@ -219,6 +262,7 @@ impl World {
         elsewhere::look_as(variants[0].look);
         let shell = Explorer::new();
         let (tell, events) = channel();
+        let (applied, unread) = sync_channel(1);
         let fed = Arc::new(Fed {
             events: Mutex::new(events),
             idle: AtomicUsize::new(0),
@@ -230,11 +274,15 @@ impl World {
         let host = std::thread::spawn(move || {
             car_machine::stack::run_deep(move || {
                 pump::run(core, &program, &home, |actions| {
-                    Box::new(Host::new(actions).with(Box::new(Live)))
+                    Box::new(Observed {
+                        host: Host::new(actions).with(Box::new(Live)),
+                        unread: applied,
+                    })
                 })
             })
         });
         let mut world = World {
+            unread,
             fed,
             tell,
             host: Some(host),
@@ -268,6 +316,11 @@ impl World {
     // ---------------------------------------------------------------- what the core says
     pub fn event(&self, event: &Value) {
         self.tell.send(encode(event).unwrap()).unwrap();
+    }
+    pub fn wait_for_unread(&self) {
+        self.unread
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the host received the unread view");
     }
     pub fn snapshot(&self, snapshot: usize, popup: &Value) {
         self.says(&self.snapshots[snapshot % TURN], popup);

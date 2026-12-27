@@ -5,6 +5,8 @@
 
 #[path = "setup_refusals/installation.rs"]
 mod installation;
+#[path = "setup_refusals/retries.rs"]
+mod retries;
 mod twin_machine;
 
 use std::path::{Path, PathBuf};

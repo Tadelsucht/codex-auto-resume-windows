@@ -16,6 +16,23 @@ use crate::pwsh;
 use crate::registry::{Registry, Value};
 use crate::startup::{self, StartupError};
 
+/// Directory IDs survive renames, but change on replacement even when Windows
+/// gives the new directory its predecessor's creation time.
+pub fn installation_id(home: &Path) -> Option<String> {
+    let (volume, root) = crate::files::file_identity(home)?;
+    let app = home.join("app");
+    let program = if app.try_exists().ok()? {
+        let (drive, file) = crate::files::file_identity(&app)?;
+        if drive != volume {
+            return None;
+        }
+        file
+    } else {
+        0
+    };
+    Some(format!("{volume}-{root}-{program}"))
+}
+
 pub const UNINSTALL_ROOT: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
 pub const BASE_NAME: &str = "CodexAutoResume";
 pub const PUBLISHER: &str = "songyb111-gachon";
@@ -365,6 +382,36 @@ fn same_values(left: &[(String, Value)], right: &[(String, Value)]) -> bool {
             .all(|(name, value)| get(right, name) == Some(value))
 }
 
+fn creation_tag(home: &Path) -> String {
+    format!(
+        "CAR-{}",
+        crate::paths::sha256_hex(text(home).to_lowercase().as_bytes())
+    )
+}
+
+fn interrupted(
+    registry: &dyn Registry,
+    edition: &str,
+    home: &Path,
+    old: &[(String, Value)],
+    repair: bool,
+) -> Result<bool, StartupError> {
+    if !old.is_empty() {
+        if old.len() != 1
+            || old[0].0 != "UninstallString"
+            || old[0].1 != Value::Str(uninstall_command(home, false))
+        {
+            return Ok(false);
+        }
+        if repair {
+            return Ok(true);
+        }
+    }
+    registry
+        .tagged_with_count(&key_path(edition), &creation_tag(home), old.len() as u32)
+        .map_err(|_| StartupError("Cannot read the current user's registry key"))
+}
+
 /// True when this key describes the installation rooted at `home`: it is installed there, and what it runs to
 /// uninstall is this home's kept uninstaller.
 pub fn owned(values: Option<&[(String, Value)]>, home: &Path) -> bool {
@@ -418,7 +465,7 @@ pub fn register(
     // exception never authorises removal, or repair of a display name alone.
     if let Some(old) = existing.as_deref()
         && !owned(Some(old), home)
-        && old != &values[..1]
+        && !interrupted(registry, edition, home, old, true)?
     {
         return Ok(done);
     }
@@ -426,7 +473,12 @@ pub fn register(
         .as_deref()
         .is_none_or(|existing| !same_values(existing, &values))
     {
-        startup::write_key(registry, &key_path(edition), &values)?;
+        startup::write_tagged(
+            registry,
+            &key_path(edition),
+            &values,
+            Some(&creation_tag(home)),
+        )?;
         done.push(format!("wrote {}", key_name(edition)));
     }
     for &other in editions {
@@ -444,7 +496,10 @@ pub fn remove_edition(
     home: &Path,
 ) -> Result<bool, StartupError> {
     let values = read(registry, edition)?;
-    if !owned(values.as_deref(), home) {
+    let Some(values) = values else {
+        return Ok(false);
+    };
+    if !owned(Some(&values), home) && !interrupted(registry, edition, home, &values, false)? {
         return Ok(false);
     }
     startup::delete_key(registry, &key_path(edition))

@@ -17,19 +17,33 @@ pub fn offers(help: &str, flag: &str) -> bool {
             Some((short, rest)) if short.starts_with('-') && short.len() == 2 => rest.trim_start(),
             _ => line,
         };
-        option.strip_prefix(flag).is_some_and(|rest| {
+        // The description is a separate column. A single space introduces
+        // one placeholder, never the first word of a sentence.
+        let column = option.split_once('\t').map_or(option, |(left, _)| left);
+        let declaration = column
+            .split_once("  ")
+            .map_or(column, |(left, _)| left)
+            .trim_end();
+        declaration.strip_prefix(flag).is_some_and(|rest| {
             if rest.is_empty() {
                 return true;
             }
-            if let Some(value) = rest.strip_prefix('=') {
-                return !value.is_empty();
-            }
-            rest.starts_with(char::is_whitespace)
-                && rest.split_whitespace().next().is_some_and(|value| {
-                    value.starts_with('<')
-                        || value.starts_with('[')
-                        || value.bytes().all(|c| c.is_ascii_uppercase() || c == b'_')
-                })
+            let Some(value) = rest.strip_prefix(['=', ' ']) else {
+                return false;
+            };
+            let value = value
+                .strip_prefix('[')
+                .and_then(|s| s.strip_suffix(']'))
+                .unwrap_or(value);
+            let name = value
+                .strip_prefix('<')
+                .and_then(|s| s.strip_suffix('>'))
+                .unwrap_or(value);
+            name.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                && !name.contains("--")
+                && name
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
         })
     })
 }

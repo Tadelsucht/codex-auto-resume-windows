@@ -68,13 +68,14 @@ pub trait TickEngine: crate::waking::Sleeper + crate::afterwork::Activity {
     fn tick(&mut self) -> Res<()>;
     fn watch_needed(&mut self) -> Res<bool>;
     fn watch(&mut self) -> Res<()>;
+    /// Reconcile one claim, or the outgoing plug's watch-only batch for None.
+    fn handover(&mut self, _row: Option<&Map>, _until: std::time::Instant) -> bool {
+        false
+    }
     /// `engine.last_usage()`: (when, windows) of the last reading, or None.
     fn last_usage(&mut self) -> Res<Option<(Value, Value)>>;
-    /// `engine.detection_failed`.
     fn detection_failed(&self) -> Option<bool>;
-    /// `engine.handed_waits`.
     fn handed_waits(&self) -> Map;
-    /// `engine.apply_policy(values, managed)`.
     fn apply_policy(&mut self, values: &Value, managed: &car_policy::settings::managed::Managed);
     /// `engine.retiring = value`.
     fn set_retiring(&mut self, retiring: bool);
@@ -93,13 +94,10 @@ pub trait TickEngine: crate::waking::Sleeper + crate::afterwork::Activity {
     }
 }
 
-/// What a reload hands the new policy on to (`refresh_settings(engine)` with an engine, runtime/app.py:402-449): the
-/// default home's engine, the state it was built on (`engine.store`, where Observe only and the administrator's
-/// pause are written), and the other homes' engines (`self._homes`, made as the loop starts; None before that).
+/// Engines and state that receive a policy reload.
 pub struct Reload<'a> {
     pub engine: &'a mut dyn TickEngine,
-    /// `engine.store`: always the loop's store in the product; None only where a harness hands an engine that was
-    /// built on no state (seat ui5's App route), and then nothing is written.
+    /// The loop's store, absent only on a harness engine built without state.
     pub store: Option<&'a Store>,
     pub homes: Option<&'a mut Homes>,
 }

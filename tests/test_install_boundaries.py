@@ -46,6 +46,7 @@ function Remove-SavedAccounts {
 }
 try {
 """ + step + """
+    throw 'account removal was not reached'
 } catch { if ($_.Exception.Message -ne 'cut') { throw } }
 (Get-PendingInstall $OwnedHome).From
 """)
@@ -55,18 +56,35 @@ try {
         (self.home / "runtime/python.exe").unlink()
         (self.home / ".codex-auto-resume-installing").write_text("first stopped on ", encoding="utf-8")
         (self.home / "app/.codex-auto-resume-installing").touch()
-        version = self.run_body(h.BOOT, "[string](Get-InstalledVersion $OwnedHome)").strip()
-        self.assertEqual(version, "")
         import json
-        (self.home / ".codex-auto-resume-expected.json").write_text(
-            json.dumps(dict(version=version, edition="standard")), encoding="ascii")
+        # The bootstrap reads the manifest even without an engine. Exercise its actual
+        # handover, including the empty version older installers still expect.
+        hand = h.region(h.bootstrap, "        $mode = 'install'", "        Step ('Handing over")
+        self.run_body(h.BOOT, h.Install.prelude + """
+$unpacked = $OwnedHome
+$foundVersion = [string](Get-InstalledVersion $OwnedHome)
+$targetEdition = $foundEdition = 'standard'
+$Force = $Pick = $NoStartup = $DeleteSavedAccounts = $false
+$Update = $true
+$plan = @{ Verdict='same' }
+""" + hand)
+        gate = json.loads((self.home / ".codex-auto-resume-expected.json").read_text(encoding="utf-8"))
+        self.assertEqual(gate, dict(version="", edition="standard", manifest="0.6.29"))
         check = h.region(h.script, "$edition = Get-Edition -Src (Join-Path $Payload",
                          "$script:SetupClaim = Get-SetupClaim")
-        body = h.Install.prelude + "$Payload = Join-Path $OwnedHome 'payload'\n" + check + "'passed'"
+        body = h.Install.prelude + "$Payload = Join-Path $OwnedHome 'payload'\n$env:CODEX_AR_HANDOVER_UPDATE = 'update'\n" + check + "'passed'"
         self.assertIn("passed", self.run_body(h.INSTALL, body))
+        # The same gated repair also works for a caller without a handover mode.
+        self.assertIn("passed", self.run_body(h.INSTALL, body.replace("'update'", "'install'", 1)))
+        manifest = self.home / "app/.codex-plugin/plugin.json"
+        original = manifest.read_bytes()
+        manifest.write_text('{"version":"0.6.28"}', encoding="ascii")
+        self.run_body(h.INSTALL, body, expected=1)
+        manifest.write_bytes(original)
         (self.home / "app/bin").mkdir()
         (self.home / "app/bin/codex-auto-resume.exe").touch()
         self.run_body(h.INSTALL, body, expected=1)
+        self.run_body(h.INSTALL, body.replace("'update'", "'install'", 1), expected=1)
 
     def test_purge_includes_interrupted_sweeps(self):
         for name in ("app.old-20261227091500.sweep", "runtime.old-20261227091500.sweep",
@@ -108,8 +126,10 @@ $NoStartup = $false
 $converted = 'failed'
 $pickWatcherStopped = $%s
 """ % stopped + refuse, expected=15)
-        self.assertEqual(calls.read_text(encoding="utf-8").splitlines(), [
-            "setup --keep-state --watcher-was-stopped", "setup --keep-state"])
+            # A keep-state repair can itself start the watcher when Run is on.
+            if stopped == "true":
+                self.assertFalse(calls.exists())
+        self.assertEqual(calls.read_text(encoding="utf-8").splitlines(), ["setup --keep-state"])
 
     def test_unconfirmed_update_retries_a_previously_running_watcher(self):
         success = h.region(h.script, "    # The new setup has run:", "    foreach ($name in @($PickRecord,")

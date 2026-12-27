@@ -322,6 +322,7 @@ input[type=number] { width: var(--size-number-width); text-align: end; font-vari
                             border: 1px solid var(--line); border-radius: 999px; }
 ::-webkit-scrollbar-track:horizontal { margin: 0 var(--space-xs); }
 ::-webkit-scrollbar-thumb { min-height: var(--space-xxl); min-width: var(--space-xxl); background: var(--raised);
+                            background-color: light-dark(var(--card-ground), var(--raised));
                             background-clip: padding-box; border: 2px solid transparent;
                             border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line); }
 ::-webkit-scrollbar-thumb:hover { box-shadow: inset 0 0 0 1px var(--muted); }

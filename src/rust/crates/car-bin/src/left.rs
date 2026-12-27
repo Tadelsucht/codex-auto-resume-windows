@@ -242,36 +242,46 @@ pub(crate) fn removed_edition(
         .then(|| car_policy::plug::edition::name(&src))
 }
 
-/// A Dashboard repair does not run install.ps1. Put the saved uninstaller back
-/// before register checks for it, and only for the same interrupted pick.
-pub(crate) fn restore_uninstaller(home: &Path, version: &str) {
+/// The pick record survives both failed entry removal and a cut during rollback.
+/// Only the exact installation named there can take back its script and watcher state.
+pub(crate) fn restore_uninstaller(home: &Path, version: &str) -> bool {
     use car_machine::json::{Value, from_str};
-    use car_platform::addremove;
-
-    let kept = addremove::kept_script(home);
     let record = home.join(".codex-auto-resume-pick.json");
-    let copy = home.join(".codex-auto-resume-pick-uninstaller.ps1");
-    let Some(folder) = kept.parent() else { return };
     if version.is_empty()
         || version == "unknown"
-        || kept.exists()
-        || !record.is_file()
-        || !copy.is_file()
-        || [home, folder, &record, &copy]
-            .iter()
-            .any(|path| car_config::paths::is_link(&path.to_string_lossy()))
+        || car_config::paths::is_link(&home.to_string_lossy())
+        || car_config::paths::is_link(&record.to_string_lossy())
+        || !std::fs::symlink_metadata(&record).is_ok_and(|m| m.is_file() && m.len() <= 1_048_576)
     {
-        return;
+        return false;
     }
     let Ok(text) = std::fs::read_to_string(record) else {
-        return;
+        return false;
     };
     let Ok(Value::Object(pick)) = from_str(&text) else {
-        return;
+        return false;
+    };
+    let Some(Value::Bool(stopped)) = pick.get("stopped") else {
+        return false;
     };
     if pick.get("installed") != Some(&Value::from(version))
-        || !matches!(pick.get("stopped"), Some(Value::Bool(_)))
         || !matches!(pick.get("before"), Some(Value::Array(_)))
+    {
+        return false;
+    }
+    restore_kept(home);
+    *stopped
+}
+
+fn restore_kept(home: &Path) {
+    let kept = car_platform::addremove::kept_script(home);
+    let copy = home.join(".codex-auto-resume-pick-uninstaller.ps1");
+    let Some(folder) = kept.parent() else { return };
+    if [folder, &copy]
+        .iter()
+        .any(|path| car_config::paths::is_link(&path.to_string_lossy()))
+        || kept.exists()
+        || !copy.is_file()
     {
         return;
     }
@@ -322,4 +332,38 @@ fn a_purge_names_the_receipts_the_tickets_and_the_requests() {
     for name in ["notes", "notes.lock", "notes.tmp", ".tmp"] {
         assert!(!a_request(name), "{name}");
     }
+}
+
+pub(crate) fn remove_links(
+    outside: &dyn crate::seam::Outside,
+    home: &str,
+    start_menu: bool,
+    io: &mut Io,
+    removed: &mut Vec<String>,
+) -> Result<(), CliError> {
+    use crate::seam::ShortcutFailure;
+    let retry = |io: &mut Io, reason: String| {
+        io.say("The installed runtime was kept so this uninstall can be retried.");
+        CliError(reason)
+    };
+    if start_menu
+        && outside
+            .shortcut_uninstall()
+            .map_err(|e| retry(io, e.to_string()))?
+    {
+        removed.push("start menu entry".to_owned());
+    }
+    match outside.desktop_uninstall(home) {
+        Ok(true) => removed.push("desktop shortcut".to_owned()),
+        Ok(false) => {}
+        Err(ShortcutFailure::Failed(text))
+            if text == car_platform::shortcut::DESKTOP_DELETE_FAILED =>
+        {
+            return Err(retry(io, text));
+        }
+        Err(ShortcutFailure::Taken(text) | ShortcutFailure::Failed(text)) => {
+            io.say(&format!("warning: {text}"))
+        }
+    }
+    Ok(())
 }

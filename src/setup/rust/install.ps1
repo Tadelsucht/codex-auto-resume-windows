@@ -438,11 +438,9 @@ if ([string]::IsNullOrWhiteSpace($InstallHome)) {
 $AppDir      = Join-Path $InstallHome 'app'
 $RunDir      = Join-Path $InstallHome 'runtime'
 $ChosenRuntimes = Join-Path $InstallHome 'runtimes'
-# The longest the uninstall waits for Codex to list its plugins (v0.6.27-beta.4, the maintainer's decision 6 of 2026-12-10):
-# the beta's live acceptance measured 135.7 s and about 150 s for one `codex plugin list --json`, and v0.6.26 waited
-# without a limit (Invoke-Codex's $script:CodexWaitSeconds, Get-InstalledPluginSource).
+# Each Codex call has the same budget as plugin listing (which took up to 150 s in live acceptance).
 $CodexListSeconds = 300
-$script:CodexWaitSeconds = 0
+$script:CodexWaitSeconds = $CodexListSeconds
 # Where Codex keeps its copy of this plugin. The MCP launcher runs from there rather than
 # from the installation, so recognising our own process needs both roots.
 $codexHomeDir = $env:CODEX_HOME
@@ -839,20 +837,8 @@ function Write-PluginNotUpdated {
 }
 
 function Get-OwnedMcpProcess {
-    <#
-        Running MCP launchers that belong to an installation we are managing.
-
-        A process name is not ownership. This used to match `Name='codex-auto-resume-mcp.exe'`
-        and force-stop every hit, so a build, a test fixture or a second installation
-        running an executable with the same filename was killed by an unrelated install.
-
-        The launcher normally runs from the Codex plugin cache rather than from the
-        installation, so both roots count - and the cache path has to name *this* plugin,
-        not merely be somewhere under the cache.
-
-        A process whose ExecutablePath cannot be read is skipped: not being able to tell
-        is not permission to kill.
-    #>
+    # A name alone never authorizes stopping a launcher. Require a known image under an owned root,
+    # including this plugin's specific cache folder. Skip unreadable paths.
     param([string[]]$Roots)
     $found = @()
     $all = @(Get-CimInstance Win32_Process -Filter "Name='codex-auto-resume-mcp.exe'" -Property ProcessId,ExecutablePath -ErrorAction SilentlyContinue)
@@ -867,12 +853,7 @@ function Get-OwnedMcpProcess {
 }
 
 function Get-OwnedDashboardProcess {
-    <#
-        This installation's Dashboard windows that are open, found as the MCP launchers are: by their
-        executable's path inside the installation, never by name alone. The one that started this update
-        (CODEX_AUTO_RESUME_UPDATING_DASHBOARD, its process id) is not among them: it waits for this, and
-        opens the new version itself once it is done.
-    #>
+    # Only this home's windows. The initiating Dashboard reopens itself after setup exits.
     $found = @()
     $starter = 0
     [void][int]::TryParse([string]$env:CODEX_AUTO_RESUME_UPDATING_DASHBOARD, [ref]$starter)
@@ -901,18 +882,10 @@ function Get-UpdateEventName {
 
 function Get-OwnedWatcherProcess {
     <#
-        Watcher candidates by installed image. The installed engine verifies a legacy
-        interpreter independently. Interpreters outside the installation are ignored.
-        From v0.6.27 also the Rust watcher's host, app\bin\CodexAutoResume.exe of *this*
-        installation, by its image's path (PLAN 6.2): an update from a Python version waits
-        for the Python one, an update of a Rust one for the host.
-
-        An upgrade has to know, because renaming the program directories under a running
-        watcher succeeds and leaves the old code executing from the renamed copy. v0.5.7
-        is a security fix; an upgrade that left the vulnerable watcher running until the
-        next sign-in would not have fixed anything yet.
+        A Python image is only a candidate. The installed engine confirms a running watcher.
+        HostOnly selects the Rust host for rollback and the uninstall exemption.
     #>
-    param([switch]$RequireAnswer)
+    param([switch]$RequireAnswer, [switch]$HostOnly, [switch]$Watching)
     $found = @()
     $onError = if ($RequireAnswer) { 'Stop' } else { 'SilentlyContinue' }
     $all = @(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe' OR Name='CodexAutoResume.exe'" -Property Name,ProcessId,ExecutablePath -ErrorAction $onError)
@@ -924,32 +897,44 @@ function Get-OwnedWatcherProcess {
             if (Test-PathInside $exe (Join-Path $AppDir 'bin')) { $found += $process }
             continue
         }
+        if ($HostOnly) { continue }
         if (-not (Test-PathInside $exe $RunDir) -and -not (Test-PathInside $exe $ChosenRuntimes)) { continue }
         # The installed interpreter may be the watcher. Only the installed engine can confirm that.
         $found += $process
     }
-    # The leading comma keeps an empty or one-element result an array. Callers read
-    # (Get-OwnedWatcherProcess).Count; wrapping the call in @() instead would make a
-    # one-element array of the array, whose Count is always 1 - which is exactly how
-    # the first version of the upgrade handover waited sixty seconds for a watcher
-    # that had exited in under one.
+    if ($Watching -and $found.Count -and -not ($found | Where-Object { $_.Name -ieq 'CodexAutoResume.exe' }) -and
+        (Invoke-InstalledEngine @('watcher-running')) -ne 0) { return ,@() }
+    # Always return one array, including when empty.
     return ,$found
 }
 
 function Get-DashboardPage {
-    <#
-        The page an older Dashboard window was opened on, read from its command line: the one thing a window that does
-        not answer an update's request says about where it is. Only the words its own reopen takes for a page
-        (`--page=<name>`, and `--settings`, the older spelling); '' where it says none, and it opens on the Overview.
-    #>
-    param([string]$CommandLine)
-    $page = ''
-    foreach ($word in @([regex]::Matches([string]$CommandLine, '"([^"]*)"|(\S+)') |
-                        ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })) {
-        if ($word -cmatch '^--page=(overview|pending|history|statistics|diagnostics|settings)$') { $page = $Matches[1] }
-        elseif ($word -ceq '--settings') { $page = 'settings' }
-    }
-    return $page
+    param($window)
+    if (Get-Variable Uninstall -ValueOnly -ErrorAction SilentlyContinue) { return '' }
+    $exe = $window.ExecutablePath
+    if ($exe -ine (Join-Path $OwnedHome 'CodexAutoResumeSettings.exe')) { return '' }
+    try {
+        $live = Get-Process -Id $window.ProcessId -ErrorAction Stop
+        try {
+            $handle = $live.MainWindowHandle
+            if ($live.Path -ine $exe -or $handle -eq [IntPtr]::Zero) { return '' }
+            # Dashboard.cs NavAccessible exposes Selected. PageOrder is independent of the display language.
+            Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes -ErrorAction Stop
+            if (-not $live.Responding) { return '' }
+            $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
+            if ($root.Current.ProcessId -ne $window.ProcessId) { return '' }
+            $type = [Windows.Automation.AutomationElement]::ControlTypeProperty
+            $tabs = $root.FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($type, [Windows.Automation.ControlType]::Tab))
+            foreach ($tab in $tabs) {
+                $items = $tab.FindAll('Children', [Windows.Automation.PropertyCondition]::new($type, [Windows.Automation.ControlType]::TabItem))
+                if ($items.Count -ne 6) { continue }
+                $selected = [Windows.Automation.SelectionItemPattern]::IsSelectedProperty
+                $index = @(0..5 | Where-Object { $items[$_].GetCurrentPropertyValue($selected) -eq $true })
+                if ($index.Count -eq 1) { return @('overview','pending','history','statistics','diagnostics','settings')[$index[0]] }
+            }
+            return ''
+        } finally { $live.Dispose() }
+    } catch { return '' }
 }
 
 function Test-DashboardAnswered {
@@ -985,23 +970,8 @@ function Close-DashboardWindow {
 }
 
 function Close-OwnedDashboard {
-    <#
-        Asks this installation's open Dashboard windows to close, and says how it went: before an update or a repair
-        replaces the files they run, and before an uninstall removes them.
-
-        Each window is asked through its own close (gui/WindowReopen.cs): the event named after the installation
-        (Get-UpdateEventName). A window of this version answers at once - it writes where it was and closes, or writes
-        that it keeps unsaved Settings changes and stays open. A window of an earlier version does not listen for the
-        event and answers nothing: most updates come from v0.6.15, and such a window kept the update waiting a minute
-        and was then said to have unsaved changes it never had (v0.6.16 acceptance). So a window that has not answered
-        in $AnswerSeconds is closed as a person closes it (Close-DashboardWindow), and opens again on the new version
-        (Open-ClosedDashboard) on the page its command line names, else the Overview.
-
-        Nothing is ended by force. Returns Unsaved - the windows that answered that they keep unsaved changes - and
-        Stuck - the windows still open that did not say so, which could not be asked or did not close - and
-        Fallback, the page of each window closed by the fallback ('' for the Overview), which is also kept for
-        Open-ClosedDashboard. Sets $script:DashboardsAskedAt, so the windows open again on every way out.
-    #>
+    # Ask each window to write its reopen record or report unsaved edits. Only silent windows get WM_CLOSE.
+    # Keep pages only for those that actually exited, including when the update rolls back.
     param([int]$AnswerSeconds = 10, [int]$CloseSeconds = 20)
     $result = @{ Unsaved = 0; Stuck = 0; Fallback = @() }
     if ((Get-OwnedDashboardProcess).Count -eq 0) { return $result }
@@ -1036,8 +1006,9 @@ function Close-OwnedDashboard {
         $windows = Get-OwnedDashboardProcess
         foreach ($process in $windows) {
             if (Test-DashboardAnswered $process.ProcessId) { continue }
+            $page = Get-DashboardPage $process
             if (Close-DashboardWindow $process.ProcessId) {
-                $fallback += @{ Id = [int]$process.ProcessId; Page = '' }
+                $fallback += @{ Id = [int]$process.ProcessId; Page = $page }
             }
         }
         # Every window but one that keeps unsaved changes closes now, and its bridge with it.
@@ -1064,20 +1035,14 @@ function Close-OwnedDashboard {
 }
 
 function Get-InstallationHolder {
-    <#
-        What of this installation still runs that an uninstall does not stop itself, and so would hold its files: each
-        process whose program is inside the installation - a Dashboard that stayed open, the runtime python.exe one
-        started, a command run by hand - but the watcher, which the uninstall's own first step stops, and this
-        installation's tool launchers, which it ends before the files go, with whatever each of them started. Waits up
-        to $Seconds for what is closing to have closed. Changes nothing.
-    #>
+    # Wait for tools holding the installation. Uninstall stops the host, launchers and their children itself.
     param([int]$Seconds = 10)
     $roots = @($OwnedHome, $InstallHome) | Where-Object { $_ } | Select-Object -Unique
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ($true) {
         $all = @(Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,ExecutablePath -ErrorAction SilentlyContinue)
         # Each list taken whole first: the two hand back one array (their leading comma).
-        $watchers = Get-OwnedWatcherProcess
+        $watchers = Get-OwnedWatcherProcess -HostOnly
         $launchers = Get-OwnedMcpProcess -Roots @($OwnedHome, $PluginCacheRoot)
         $spared = @($watchers | ForEach-Object { [int]$_.ProcessId }) + @($launchers | ForEach-Object { [int]$_.ProcessId })
         # And what each of those started, however deep.
@@ -1092,7 +1057,11 @@ function Get-InstallationHolder {
         $held = @()
         foreach ($process in $all) {
             $exe = [string]$process.ExecutablePath
-            if (-not $exe -or [int]$process.ProcessId -eq $PID -or $spared -contains [int]$process.ProcessId) { continue }
+            if ([int]$process.ProcessId -eq $PID -or $spared -contains [int]$process.ProcessId) { continue }
+            if ([string]::IsNullOrWhiteSpace($exe)) {
+                if ($process.Name -in 'python.exe','pythonw.exe','CodexAutoResume.exe') { $held += $process }
+                continue
+            }
             $near = $false
             foreach ($root in $roots) { if ($exe.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { $near = $true } }
             if ($near -and (Test-PathInside $exe $OwnedHome)) { $held += $process }
@@ -1167,10 +1136,7 @@ function Invoke-Codex {
     # before this call's own arguments; the variable for this call alone. `codex -c ... plugin ...` measured on
     # codex-cli 0.163.0-alpha.11 against a scratch CODEX_HOME (tests/test_installer_codex_telemetry.py).
     #
-    # $script:CodexWaitSeconds (decision 6), where a caller sets it for its call: the longest this waits; past it the
-    # codex.exe this call started - that one process, by its own handle, never a pattern - is ended and the answer is
-    # TimedOut, with no code. Unset, as before. (A variable, not a parameter: the installer doubles stand in for this
-    # function with their own two parameters.)
+    # Bound each request. End only the process this call started.
     param([string]$Exe, [string[]]$Arguments)
     $TimeoutSeconds = [int]$script:CodexWaitSeconds
     $telemetryOff = @('-c', 'analytics.enabled=false', '-c', 'otel.exporter="none"', '-c', 'otel.trace_exporter="none"',
@@ -1182,20 +1148,14 @@ function Invoke-Codex {
     $otelBefore = $env:OTEL_SDK_DISABLED
     try {
         $env:OTEL_SDK_DISABLED = 'true'
-        if ($TimeoutSeconds -gt 0) {
-            $p = Start-Process -FilePath $Exe -ArgumentList $line -NoNewWindow -PassThru `
-                 -RedirectStandardOutput $out -RedirectStandardError $err
-            # The handle taken now, so the exit code can still be read once it has ended.
-            $null = $p.Handle
-            if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
-                try { $p.Kill() } catch { }
-                $null = $p.WaitForExit(10000)
-                return @{ Code = $null; TimedOut = $true; Out = $null; Err = $null }
-            }
-            $p.WaitForExit()
-        } else {
-            $p = Start-Process -FilePath $Exe -ArgumentList $line -NoNewWindow -Wait -PassThru `
-                 -RedirectStandardOutput $out -RedirectStandardError $err
+        $p = Start-Process -FilePath $Exe -ArgumentList $line -NoNewWindow -PassThru `
+             -RedirectStandardOutput $out -RedirectStandardError $err
+        # The handle taken now, so the exit code can still be read once it has ended.
+        $null = $p.Handle
+        if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
+            try { $p.Kill() } catch { }
+            $null = $p.WaitForExit(10000)
+            return @{ Code = $null; TimedOut = $true; Out = $null; Err = $null }
         }
         # A native program writes UTF-8 to the file its output is redirected to, and Windows PowerShell 5.1 reads a file
         # without a byte-order mark in the ANSI code page (949 on a Korean PC): a path with Korean letters in codex's
@@ -1296,14 +1256,7 @@ function Get-MarketplaceRoot {
 }
 
 function Get-InstalledPluginSource {
-    <#
-        Where the installed plugin was installed from, or $null if it cannot be told.
-
-        `codex plugin list --json` returns installed entries carrying `source.path`. Waited for at most
-        $CodexListSeconds (decision 6): past it $script:CodexTimedOut is set, and the answer is $null.
-        Note that the sibling `marketplaceSource.source` arrives with a `\\?\` prefix;
-        Resolve-Canonical strips it, but `source.path` is the field this reads.
-    #>
+    # Only a valid array can establish absence. Timeout has its own removal policy.
     param([string]$Exe, [string]$Plugin, [string]$Marketplace)
     $script:CodexTimedOut = $false
     $script:CodexWaitSeconds = $CodexListSeconds
@@ -1313,16 +1266,22 @@ function Get-InstalledPluginSource {
     if ($result['TimedOut']) { $script:CodexTimedOut = $true; return $null }
     if ($result.Code -ne 0 -or [string]::IsNullOrWhiteSpace($result.Out)) { return $null }
     try { $parsed = $result.Out | ConvertFrom-Json } catch { return $null }
-    if (-not $parsed.PSObject.Properties.Match('installed').Count) { return $null }
+    if ($null -eq $parsed -or -not $parsed.PSObject.Properties.Match('installed').Count -or
+        $parsed.installed -isnot [array]) { return $null }
+    $path = ''
     foreach ($entry in $parsed.installed) {
-        if ($entry.name -eq $Plugin -and $entry.marketplaceName -eq $Marketplace) {
-            if ($entry.PSObject.Properties.Match('source').Count -and $entry.source) {
-                return $entry.source.path
-            }
-            return $null
-        }
+        if ($null -eq $entry -or -not $entry.PSObject.Properties.Match('name').Count -or
+            $entry.name -isnot [string] -or [string]::IsNullOrWhiteSpace($entry.name)) { return $null }
+        if ($entry.name -ne $Plugin) { continue }
+        if (-not $entry.PSObject.Properties.Match('marketplaceName').Count -or
+            $entry.marketplaceName -isnot [string] -or [string]::IsNullOrWhiteSpace($entry.marketplaceName)) { return $null }
+        if ($entry.marketplaceName -ne $Marketplace) { continue }
+        if ($path -or -not $entry.PSObject.Properties.Match('source').Count -or -not $entry.source -or
+            -not $entry.source.PSObject.Properties.Match('path').Count -or $entry.source.path -isnot [string] -or
+            $entry.source.path -notmatch '\A(?:[a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)') { return $null }
+        $path = $entry.source.path
     }
-    return ''               # configured marketplace, but this plugin is not installed
+    return $path
 }
 
 function Remove-OwnedItem {
@@ -2298,7 +2257,7 @@ function Wait-WatcherEnded {
     #>
     $deadline = (Get-Date).AddSeconds(60)
     while ($true) {
-        if ((Get-OwnedWatcherProcess).Count -eq 0) {
+        if ((Get-OwnedWatcherProcess -HostOnly).Count -eq 0) {
             $free = $true
             if (Test-Path -LiteralPath $Core -PathType Leaf) {
                 $ErrorActionPreference = 'Continue'
@@ -2521,26 +2480,25 @@ if ($env:OS -ne 'Windows_NT') { Fail 'This tool targets Windows only.'; exit 1 }
 
 # ----------------------------------------------------------------------- uninstall
 if ($Uninstall) {
-    # Nothing is deleted until this installation can prove the root belongs to it.
-    #
-    # $InstallHome comes from an environment variable, so it can point anywhere, and
-    # this branch used to delete `app`, `runtime`, every `*.old-*`, and - with -Purge -
-    # `config` and `logs` beneath it, with no check at all. A directory that happened to
-    # contain folders with those names was indistinguishable from an installation.
-    #
-    # The question is answered by the engine rather than re-implemented here: `verify-home`
-    # applies the same provenance rule the Python uninstall has always applied, and prints
-    # the canonical root. Every deletion below is confined to that canonical path, not to
-    # the string this script started from - so a junction cannot widen the target after
-    # the check has passed.
-    # Ask the *payload's* copy of the core, not the installed one.
-    #
-    # `verify-home` arrived in v0.5.4, and this uninstaller has to work against an
-    # installation made by an earlier version - where asking the installed copy gets an
-    # argparse error, a non-zero exit, and a refusal to uninstall a perfectly legitimate
-    # installation. The payload travels with this script and is always its own version,
-    # so it can always answer. Measured, by running exactly that against a v0.5.3 tree.
-    # The kept uninstaller has no payload beside it, and asks the installation's own core.
+    # Nothing is deleted until the locked installation matches the confirmation, including the purge answer.
+    if ($env:CODEX_AR_REMOVE_CONFIRM) {
+        $rootStamp = (Get-Item -LiteralPath $InstallHome -Force -ErrorAction Stop).CreationTimeUtc.ToFileTimeUtc()
+        $stamp = 0; $kind = ''
+        if (Test-Path -LiteralPath $AppDir -PathType Container -ErrorAction Stop) {
+            $stamp = (Get-Item -LiteralPath $AppDir -Force -ErrorAction Stop).CreationTimeUtc.ToFileTimeUtc()
+            $kind = Get-Edition -Src (Join-Path $AppDir 'src')
+        }
+        $accounts = Join-Path $InstallHome 'accounts'
+        $saved = (Test-Path -LiteralPath $accounts -PathType Container -ErrorAction Stop) -and
+            @(Get-ChildItem -LiteralPath $accounts -File -Force -ErrorAction Stop | Where-Object { $_.Extension -ieq '.dat' } | Select-Object -First 1).Count -gt 0
+        $current = @($rootStamp,$stamp,$kind,[string](Get-AppVersion -Root $AppDir),[int]$saved,[int][bool]$Purge) -join '|'
+        $proof = $env:CODEX_AR_REMOVE_CONFIRM -split '\|',2
+        if ($proof.Count -ne 2 -or $proof[0] -cnotmatch '^\d+-\d+-\d+$' -or $proof[1] -cne $current) {
+            Fail 'The installation changed while this version was being prepared.'
+            exit 1
+        }
+    }
+    # Verify ownership using the payload core or, for a kept script, the installed core.
     $verifier = $PayloadCore
     if (-not (Test-Path -LiteralPath $verifier -PathType Leaf)) { $verifier = $Core }
     # Unless an uninstall here already did what the core does, and a restart ended it among the program files, the core
@@ -2577,6 +2535,7 @@ if ($Uninstall) {
         exit 1
     }
     if ($LASTEXITCODE -ne 0) {
+        if (@($verify)[0] -ceq 'changed') { Fail 'The installation changed while this version was being prepared.'; exit 1 }
         Fail 'This directory is not a Codex Auto Resume installation, so nothing was removed.'
         Write-Host ('       ' + $InstallHome)
         Write-Host '       Refusing to delete anything here: no installation of ours has ever'
@@ -2648,6 +2607,7 @@ if ($Uninstall) {
             exit 1
         }
         if ($code -ne 0) {
+            if ($script:SetupLines -contains 'The installed runtime was kept so this uninstall can be retried.') { exit 1 }
             Fail 'The watcher could not be stopped, so nothing was removed.'
             Write-Host '       Close the ChatGPT/Codex app, wait a moment, and run this again.'
             exit 1
@@ -2687,7 +2647,7 @@ if ($Uninstall) {
             Write-Host ('       codex plugin remove ' + $PluginName + '@' + $MarketplaceName)
             Write-Host ('       codex plugin marketplace remove ' + $MarketplaceName)
         } elseif ($null -eq $pluginSource) {
-            Warn 'Could not tell where the installed Codex plugin came from; leaving it alone.'
+            Fail 'Could not tell where the installed Codex plugin came from; leaving it alone.'
         } elseif ($pluginSource -eq '') {
             Step 'The Codex plugin is not installed; nothing to remove'
         } elseif (Test-PathInside $pluginSource $AppDir) {
@@ -2706,6 +2666,10 @@ if ($Uninstall) {
             Write-Host ('       leaving it installed. Source: ' + $pluginSource)
         }
 
+        if ($script:Failed -and -not $script:CodexTimedOut) {
+            Write-Host 'The installed runtime was kept so this uninstall can be retried.'
+            exit 1
+        }
         # Codex that did not answer the list is not asked again: the commands above remove the marketplace too.
         $marketplaceRoot = $null
         if (-not $script:CodexTimedOut) { $marketplaceRoot = Get-MarketplaceRoot $codex $MarketplaceName }
@@ -2933,19 +2897,30 @@ if (-not (Test-Path -LiteralPath $Payload)) { Fail 'This installer is missing it
 $edition = Get-Edition -Src (Join-Path $Payload 'app\src')
 Write-Host ('edition: ' + $edition)
 
-# The bootstrap's last look was before the handover. Under the install lock and before
-# claim-home or any move, check that the installation it was asked to replace is still here.
+# Also check pre-gate update handovers before claiming anything.
 $gate = Join-Path (Split-Path -Parent $Payload) '.codex-auto-resume-expected.json'
-if (Test-Path -LiteralPath $gate) {
-    $expected = [IO.File]::ReadAllText($gate) | ConvertFrom-Json
+$updating = $env:CODEX_AR_HANDOVER_UPDATE -ceq 'update'
+$env:CODEX_AR_HANDOVER_UPDATE = $null
+$gated = Test-Path -LiteralPath $gate
+if ($updating -or $gated) {
     $nowEdition = ''
     if (Test-Path -LiteralPath $AppDir) { $nowEdition = Get-Edition -Src (Join-Path $AppDir 'src') }
-    # Get-InstalledVersion ignores a partial copy until at least one engine exists.
+    # The bootstrap sends the manifest separately when neither engine exists.
     $nowVersion = ''
     if ((Test-Path -LiteralPath (Join-Path $RunDir 'python.exe') -PathType Leaf) -or
         (Test-Path -LiteralPath (Join-Path $AppDir 'bin\codex-auto-resume.exe') -PathType Leaf)) {
         $nowVersion = [string](Get-AppVersion -Root $AppDir)
     }
+    if ($gated) { $expected = [IO.File]::ReadAllText($gate) | ConvertFrom-Json }
+    # A current bootstrap may have seen a damaged installation before download.
+    $repair = $gated -and $expected.PSObject.Properties.Match('manifest').Count -and $expected.manifest
+    if ($updating -and -not $nowVersion -and -not $repair) {
+        Fail 'The installation changed while this version was being prepared.'
+        Write-Host 'Nothing was installed or changed.'
+        exit 1
+    }
+}
+if ($gated) {
     if ($expected.edition -cne $nowEdition -or $expected.version -cne $nowVersion -or
         ($expected.PSObject.Properties.Match('manifest').Count -and $expected.manifest -cne [string](Get-AppVersion -Root $AppDir))) {
         Fail 'The installation changed while this version was being prepared.'
@@ -2966,22 +2941,13 @@ Ok 'Found Codex'
 
 # An engine still to be asked about ($script:EngineUnproven) is not started: the setup program, which did ask, has seen
 # that it takes plugins.
-if (-not $script:EngineUnproven -and (Invoke-Codex $codex @('plugin', '--help')).Code -ne 0) {
-    Fail 'This Codex build has no plugin support. Update Codex and try again.'; exit 1
+if (-not $script:EngineUnproven) {
+    $support = Invoke-Codex $codex @('plugin', '--help')
+    if ($support['TimedOut']) { $codex = $null }
+    elseif ($support.Code -ne 0) { Fail 'This Codex build has no plugin support. Update Codex and try again.'; exit 1 }
 }
 
 # Nothing under this root is destroyed unless the installation can claim it.
-#
-# `$InstallHome` comes from an environment variable, and three deletions below act on
-# whatever is beneath it: the `*.old-*` sweep, the move-aside of `app` and `runtime`, and
-# the removal of the copies moved aside. The uninstall branch above already refuses a
-# directory no installation of ours has claimed - and an install into that same directory
-# used to delete inside it and finish with "Installed and running."
-#
-# `claim-home` answers the install-side half of the question, in the same engine and by
-# the same rule: ours already, or empty of anything of ours - in which case it is claimed
-# now, before a byte is written. That ordering is the whole point. A marker written after
-# the deletions would authorise them backwards, which is not authorisation.
 # The archive's own core asks it, as the uninstall branch asks verify-home - started by the setup program before this
 # script where there is one ($script:SetupClaim: the marker is there, and this is the root), and here everywhere else.
 # Either way the new core has started and answered on this PC before the first file moves (issue #80).
@@ -3108,7 +3074,7 @@ function Open-ClosedDashboard {
         }
     }
     # A window of an earlier version, closed by the fallback (Close-OwnedDashboard), wrote no record: it opens on the
-    # page its command line named, else the Overview - one for each window closed so.
+    # selected tab, else the Overview - one for each window closed so.
     foreach ($page in @($script:DashboardsFallback)) {
         if (-not (Test-Path -LiteralPath $dashboard -PathType Leaf)) { break }
         try {
@@ -3284,20 +3250,9 @@ try {
     $retryCopy = $upgrade -and $pending -and -not $fromPython -and (Test-Path -LiteralPath $Journal -PathType Leaf)
     if (-not $retryCopy) { Resolve-MigratingCopies -PythonInstalled $fromPython }
 
-    # Hand over from a running watcher before its files are replaced.
-    #
-    # Renaming app\ and runtime\ under a live watcher succeeds - Windows allows it - and the
-    # old process carries on running the old code from the renamed copy, while setup below
-    # sees the watcher mutex held, reports it already running and starts nothing. For an
-    # ordinary upgrade that only delays the new version until the next sign-in. For a
-    # security fix it means the fix is installed and not in effect. So the running watcher
-    # is asked to stop through its own stop event - the same request "stop" and uninstall
-    # make - and waited for.
-    #
-    # It is asked, never killed. A watcher stopped mid-submission would leave that recovery
-    # unable to prove whether it was sent, and the product then refuses to send it again.
-    # If it does not finish within the wait, the upgrade still completes and says plainly
-    # that the old version is still running and how to replace it.
+    # Hand over from a running watcher before its files are replaced. Windows can rename the
+    # trees under a live watcher. Ask it to stop and never kill it mid-submission. An ordinary
+    # update can warn and continue, but an edition change cannot abandon a queued message.
     $previousWatcherStillRunning = $false
     # Whether a watcher of this installation ran before the update: the setup below starts the new version's again only
     # then, or where it runs at sign-in anyway - never one the person had stopped (--watcher-was-stopped, v0.6.16).
@@ -3308,12 +3263,16 @@ try {
         # held, so the new one starts only once this one has let go.
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $null = Invoke-InstalledEngine @('stop')
-        while ($clock.ElapsedMilliseconds -lt 60000 -and (Get-OwnedWatcherProcess).Count -gt 0) {
+        while ($clock.ElapsedMilliseconds -lt 60000 -and ($remaining = Get-OwnedWatcherProcess -Watching).Count -gt 0) {
+            # Checking an interpreter starts a process. Space those checks out within the same minute.
+            $delay = if ($remaining | Where-Object Name -Match '^pythonw?\.exe$') { 5000L } else { 500L }
             $left = 60000 - $clock.ElapsedMilliseconds
-            if ($left -gt 0) { Start-Sleep -Milliseconds ([Math]::Min(500L, $left)) }
+            if ($left -gt 0) { Start-Sleep -Milliseconds ([Math]::Min($delay, $left)) }
         }
         if ((Get-OwnedWatcherProcess).Count -gt 0) {
-            $previousWatcherStillRunning = $true
+            $previousWatcherStillRunning = (Get-OwnedWatcherProcess -Watching).Count -gt 0
+        }
+        if ($previousWatcherStillRunning) {
             Warn 'The previous watcher is still finishing and was left running.'
         } else {
             Ok 'The previous watcher stopped'
@@ -3391,13 +3350,8 @@ try {
         Resolve-MigratingCopies -PythonInstalled $retryCopy
     }
     $pairs = @(@{ src = 'app'; dst = $AppDir }, @{ src = 'runtime'; dst = $RunDir })
-    # The files the payload carries at its root, by name - the settings window and its icon,
-    # which is exactly what build/make_release.py puts there. Named rather than enumerated:
-    # copying whatever happened to be at the payload root wrote every stray file into the
-    # installation home, including names this product reads as proof that the home is ours
-    # (`runtime.json`, `.owned-by-codex-auto-resume`) or as state. An installer authors
-    # neither. Checked here, before anything is moved, so a payload missing one of them
-    # fails while putting it back is still free.
+    # Copy only these root files. Stray files could claim ownership or overwrite state.
+    # Verify the payload before moving either tree.
     $rootFiles = @('CodexAutoResumeSettings.exe', 'codex-auto-resume.ico')
     foreach ($pair in $pairs) {
         if (-not (Test-Path -LiteralPath (Join-Path $Payload $pair.src))) { Fail ('Payload is incomplete: ' + $pair.src); exit 1 }
@@ -3410,6 +3364,20 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $Payload $name))) { Fail ('Payload is incomplete: ' + $name); exit 1 }
     }
 
+    # Settle before moving either tree. An earlier engine cannot do that, so the payload
+    # checks its ledger read-only and refuses a change that would orphan a queue item.
+    if ($editionChange -and $previousEdition -eq 'advanced' -and
+        ($previousWatcherStillRunning -or (Test-Path -LiteralPath (Join-Path $OwnedHome 'config\advanced\advanced.sqlite') -ErrorAction Stop))) {
+        $checker = $PayloadCore
+        $outgoing = Join-Path $AppDir 'scripts\bootstrap.ps1'
+        if ((Test-Path -LiteralPath $Core -PathType Leaf) -and (Test-Path -LiteralPath $outgoing -PathType Leaf) -and
+            (Select-String -LiteralPath $outgoing -Encoding UTF8 -SimpleMatch "'prepare-change'" -Quiet)) { $checker = $Core }
+        if ($previousWatcherStillRunning -or (Invoke-Setup @('prepare-change', 'edition') -Program $checker) -ne 0) {
+            $script:PutBackWhole = $upgrade -and -not $pending
+            Fail 'The state could not be converted for that version, so it is as it was.'
+            exit 1
+        }
+    }
     # Advanced settings an earlier advanced installation left here, entered again from the standard edition: every
     # advanced feature goes off BEFORE any file of the advanced edition is in place, asked of the archive's own core.
     # Setup is told the same below, but the start at sign-in names app\bin: a PC restarted between the copy and setup
@@ -3781,15 +3749,15 @@ try {
     }
 
     # The new setup has run: the Python version this replaced goes now (PLAN 6.5).
+    if ($canRestore) { Complete-Migration -Moved $moved }
+    # After the change succeeded, keep the previous edition on record until account removal returns.
+    if ($DeleteSavedAccounts) {
+        $null = Remove-SavedAccounts -Asked $true -EditionChange $editionChange -Edition $edition
+    }
     # Even if the health check never finishes, the choices now belong to the installed
     # edition. Replaying a first setup would enable recovery and register startup again.
     $needStart = -not $keepStartup -or ($watcherWasRunning -and $watcherUnconfirmed)
     Save-PendingInstall -Version (Get-AppVersion -Root $AppDir) -From $edition -Running $needStart
-    if ($canRestore) { Complete-Migration -Moved $moved }
-    # After the change succeeded, never before: setup has finished, so the standard edition is what is installed.
-    if ($DeleteSavedAccounts) {
-        $null = Remove-SavedAccounts -Asked $true -EditionChange $editionChange -Edition $edition
-    }
 
     if ($canRestore) { & $registerPlugin }
     Remove-LeftLauncher

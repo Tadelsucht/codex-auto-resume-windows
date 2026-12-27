@@ -414,7 +414,9 @@ fn draw(
         let (stage, setter, look) = (&mut open.stage, &open.setter, &open.look);
         let size = stage.size;
         // The window's edge first, and then what lies over the window - but a still is cut from the whole picture.
-        let first = settings.edge_dpi > 0 && settings.still.is_none() && stage.tree.covered();
+        let veil = stage.veil;
+        let first = veil.is_some()
+            || (settings.edge_dpi > 0 && settings.still.is_none() && stage.tree.covered());
         let mut drawn = |part: Part<'_>| {
             let tree = &mut stage.tree;
             let bytes = picture(
@@ -446,11 +448,23 @@ fn draw(
             }
             picture
         };
-        let still = settings.still.map(|(corner, dpi)| (cut(corner, dpi), dpi));
         let shown = if first {
-            let mut edged = cut(Corner::Own, settings.edge_dpi);
+            let mut edged = if settings.edge_dpi > 0 && settings.still.is_none() {
+                cut(Corner::Own, settings.edge_dpi)
+            } else {
+                uncut.clone()
+            };
             for pixel in edged.bytes.as_chunks_mut::<4>().0 {
-                pixel[3] = 255
+                // Blend straight channels with one rounding. A translucent Direct2D brush
+                // rounds its premultiplied colour before it reaches the owner's hairline.
+                if let Some([alpha, red, green, blue]) = veil {
+                    let a = u32::from(alpha);
+                    for (channel, ink) in pixel.iter_mut().zip([blue, green, red]) {
+                        let sum = u32::from(ink) * a + u32::from(*channel) * (255 - a);
+                        *channel = ((sum + 127) / 255) as u8;
+                    }
+                }
+                pixel[3] = 255;
             }
             let under = Stamp::new(width, height, edged.bytes, (0, 0), (0, 0));
             drawn(Part::Over(&under.ok_or("the window has no picture")?))?
@@ -459,6 +473,15 @@ fn draw(
         } else {
             uncut
         };
+        let still = settings.still.map(|(corner, dpi)| {
+            let mut picture = shown.clone();
+            if !window.cut(&mut picture, &open.look, corner, dpi) {
+                writer
+                    .notes
+                    .push("this window cuts no outer corner: its pictures are square".into());
+            }
+            (picture, dpi)
+        });
         let bounds = bounds(&open.stage, &settings.targets);
         writer.write(frame.index(), shown, bounds, open.stage.veil)?;
         if let Some((still, dpi)) = still {

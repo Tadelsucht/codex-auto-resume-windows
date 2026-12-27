@@ -29,6 +29,37 @@ pub fn release_clears_client_id(row: &Row) -> bool {
 }
 
 impl Store {
+    // A cancel may have committed after the engine reread the claim. Only
+    // update's validated proof of non-launch permits this final cancellation.
+    pub(crate) fn finish_unsent(
+        &self,
+        old: &Row,
+        mut row: Row,
+        names: &mut Vec<&str>,
+        at: Option<f64>,
+    ) -> Result<Row> {
+        if text_of(old, "state") == Some("submitting")
+            && truthy(get(old, "cancel_requested"))
+            && !matches!(get(old, "submitted_at"), Value::Null)
+            && matches!(get(&row, "submitted_at"), Value::Null)
+            && !was_resent(old)
+        {
+            let now = Value::Float(self.now(at)?);
+            for (key, value) in [
+                ("state", string("cancelled")),
+                ("last_error", string("user_cancelled")),
+                ("outcome_at", now.clone()),
+                ("next_retry_at", now),
+            ] {
+                row.insert(key.into(), value);
+                if !names.contains(&key) {
+                    names.push(key);
+                }
+            }
+        }
+        Ok(row)
+    }
+
     /// `release_claim(interruption_id, target, reason, now, next_retry_at=None, actor="engine")`: undo a claim
     /// whose send never started.
     pub fn release_claim(
@@ -62,6 +93,11 @@ impl Store {
             {
                 return Ok(false);
             }
+            let (target, reason, next_retry_at) = if truthy(get(&row, "cancel_requested")) {
+                ("cancelled", "user_cancelled", None)
+            } else {
+                (target, reason, next_retry_at)
+            };
             execute(
                 connection,
                 &format!(

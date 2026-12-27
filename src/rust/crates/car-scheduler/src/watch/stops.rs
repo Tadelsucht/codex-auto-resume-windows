@@ -1,6 +1,18 @@
 //! An explicit stop follows even a late receipt, independently of the history database.
 use super::*;
 
+// These stops are final even if the switch has since changed. Starting
+// another withdrawal for one of them can never release a second send.
+pub(super) fn retained_stop(row: &Row) -> Option<&str> {
+    match (state_of(row), text_of(row, "withdraw_reason")) {
+        (
+            Some(RecordState::SubmissionUnknown),
+            Some(reason @ ("paused_unknown" | "observe_only_unknown" | "projection_stale")),
+        ) => Some(reason),
+        _ => None,
+    }
+}
+
 pub(super) fn requested<H: Host>(host: &H, row: &Row) -> Result<Option<String>, Fault> {
     let thread = thread_of(row);
     let take = |reason: &str| Ok(Some(reason.to_owned()));
@@ -18,10 +30,7 @@ pub(super) fn requested<H: Host>(host: &H, row: &Row) -> Result<Option<String>, 
     let retained = text_of(row, "withdraw_reason");
     // A late reappearance after an unconfirmed withdrawal cannot turn it
     // back into an ordinary queue entry, even if its original switch is off.
-    if state_of(row) == Some(RecordState::SubmissionUnknown)
-        && let Some(reason @ ("paused_unknown" | "observe_only_unknown" | "projection_stale")) =
-            retained
-    {
+    if let Some(reason) = retained_stop(row) {
         return take(reason);
     }
     let enabled = truthy(get(&settings, "enabled")) && retained != Some("paused");
@@ -65,7 +74,11 @@ pub(super) fn without_history<H: Host>(
     error: Option<&'static str>,
 ) -> Result<(), Fault> {
     let unavailable = || error.map_or(Ok(()), |class| Err(Fault::from_class(class)));
-    let Some(reason) = requested(host, row)? else {
+    let reason = if settling(row) {
+        None
+    } else if let Some(reason) = requested(host, row)? {
+        Some(reason)
+    } else {
         return unavailable();
     };
     let queued = host
@@ -73,8 +86,22 @@ pub(super) fn without_history<H: Host>(
         .queued_rows(&thread_of(row), &host.proof(row))
         .map_err(Fault::from_class)?;
     if queued.is_empty() {
+        // When a returned item is gone, its old id must not keep the
+        // one-second watch alive throughout a history outage.
+        if reason.is_none()
+            && state_of(row) == Some(RecordState::SubmissionUnknown)
+            && !matches!(get(row, "queue_id"), Value::Null)
+        {
+            let changes = row_of(vec![("queue_id", Value::Null)]);
+            host.watch_store()
+                .update(&key_of(row), &changes, Some(host.clock()), None, 0)
+                .map_err(Fault::from_class)?;
+        }
         return unavailable();
     }
+    let Some(reason) = reason else {
+        return returned(host, row, &queued);
+    };
     host.sighted(&key_of(row));
     let reason = match reason.as_str() {
         "paused" => "paused_unknown",
@@ -84,12 +111,74 @@ pub(super) fn without_history<H: Host>(
     guard(host, row, &queued, Some(reason))
 }
 
+fn settling(row: &Row) -> bool {
+    state_of(row) == Some(RecordState::WithdrawnUnconfirmed)
+        || (state_of(row) == Some(RecordState::SubmissionUnknown)
+            && text_of(row, "last_error") == Some("withdraw_unconfirmed"))
+}
+
+fn retry_pending<H: Host>(host: &H, row: &Row, id: &Value) -> bool {
+    let left = or_zero(get(row, "next_retry_at")) - host.clock();
+    state_of(row) == Some(RecordState::SubmissionUnknown)
+        && pyval::eq(id, get(row, "queue_id"))
+        && left > 0.0
+        && left <= host.option("delete_retry_seconds")
+}
+
+/// GFR-1: commit the no-release decision before another delete. Even if the watcher
+/// ends during that delete, a second window can never be mistaken for the first.
+pub(super) fn returned<H: Host>(host: &mut H, row: &Row, queued: &[Map]) -> Result<(), Fault> {
+    host.sighted(&key_of(row));
+    let Some(first) = queued.first() else {
+        return Ok(());
+    };
+    let id = get(first, "id");
+    let pace = host.option("delete_retry_seconds");
+    if retry_pending(host, row, id) {
+        return Ok(());
+    }
+    let extra = row_of(vec![("queue_id", id.clone())]);
+    host.transition(
+        row,
+        RecordState::SubmissionUnknown.as_str(),
+        Some("withdraw_unconfirmed"),
+        Some(host.option("conservative_poll_seconds")),
+        None,
+        extra,
+    )
+    .map_err(Fault::from_class)?;
+    let thread = thread_of(row);
+    let mut failed = false;
+    for item in queued {
+        failed |= !delete(host, row, &thread, get(item, "id"), false);
+    }
+    if failed {
+        // Pace another deletion as usual, without opening a new settlement window.
+        let now = host.clock();
+        let wait = row_of(vec![("next_retry_at", Value::Float(now + pace))]);
+        host.watch_store()
+            .update(&key_of(row), &wait, Some(now), None, 0)
+            .map_err(Fault::from_class)?;
+    }
+    Ok(())
+}
+
 pub(super) fn guard<H: Host>(
     host: &mut H,
     row: &Row,
     queued: &[Map],
     stop: Option<&str>,
 ) -> Result<(), Fault> {
+    if settling(row)
+        && let Some(first) = queued.first()
+    {
+        if retained_stop(row).is_none() {
+            return returned(host, row, queued);
+        }
+        if retry_pending(host, row, get(first, "id")) {
+            return Ok(());
+        }
+    }
     if host.watch_source().queue_fingerprints()
         && ownership::edited(host, row, queued).map_err(Fault::from_class)?
     {

@@ -45,6 +45,7 @@ pub(crate) struct Output<'a> {
     send: &'a dyn Fn(bool, &[u8]),
     hear: Option<&'a mut dyn FnMut(Delivery)>,
     log: Option<File>,
+    pub confirmation: Option<String>,
 }
 impl<'a> Output<'a> {
     pub fn silent(send: &'a dyn Fn(bool, &[u8])) -> Self {
@@ -52,6 +53,7 @@ impl<'a> Output<'a> {
             send,
             hear: None,
             log: None,
+            confirmation: None,
         }
     }
     pub fn hearing(hear: &'a mut dyn FnMut(Delivery)) -> Self {
@@ -189,10 +191,16 @@ impl Carried<'static> {
             .ok()?,
         })
     }
-    pub fn logged(&self, args: &[String], hear: &mut dyn FnMut(Delivery)) -> i32 {
+    pub fn logged(
+        &self,
+        confirmation: Option<String>,
+        args: &[String],
+        hear: &mut dyn FnMut(Delivery),
+    ) -> i32 {
         let temp = setup::temp();
         let log = fresh_log(&temp);
         let mut out = Output {
+            confirmation,
             log,
             ..Output::hearing(hear)
         };

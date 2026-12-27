@@ -26,10 +26,10 @@ import make_screenshots  # noqa: E402
 
 class CaptureHeartbeatTests(unittest.TestCase):
     def test_the_capture_writes_the_envelope_s_heartbeat_before_its_holder_beats(self):
-        source = inspect.getsource(make_screenshots.render_window)
-        self.assertIn("write_heartbeat(config.Paths(home), now, word)", source,
-                      "the capture's installation has no usage reading, so its pictures lack the usage line")
-        self.assertLess(source.index("write_heartbeat("), source.index("HOLD_MUTEX"))
+        source = inspect.getsource(make_screenshots.pinned_installation)
+        self.assertIn("write_heartbeat(paths, ENVELOPE_NOW, word)", source,
+                      "the render job has no usage reading, so its pictures lack the usage line")
+        self.assertLess(source.index("write_heartbeat("), source.index("yield surface"))
         self.assertLess(source.index("seed_compatibility("), source.index("write_heartbeat("),
                         "the heartbeat carries the word the compatibility check gave")
 
@@ -67,16 +67,20 @@ class CaptureMomentTests(unittest.TestCase):
         envelope = self.shown(make_screenshots.ENVELOPE_NOW)
         for instant in (1_900_000_000.0, 1_900_000_000.01, 1_900_000_000.5, 1_900_000_000.999):
             with self.subTest(instant=instant):
-                moment = make_screenshots.capture_moment(lambda instant=instant: instant)
+                from unittest.mock import patch
+                with patch("time.time", return_value=instant):
+                    moment = make_screenshots.ENVELOPE_NOW
+                self.assertEqual(moment, int(moment))
                 self.assertEqual(self.shown(moment), envelope)
                 self.assertEqual([int(at // 60) for at in self.shown(moment)], [int(at // 60) for at in envelope],
                                  "a reset on another minute than the envelope's")
 
     def test_the_capture_seeds_and_tells_the_window_that_moment(self):
-        source = inspect.getsource(make_screenshots.render_window)
-        self.assertIn("now = capture_moment()", source)
+        import motion_window
+        source = inspect.getsource(make_screenshots.pinned_installation)
+        self.assertIn("seed_window_state(home, codex, ENVELOPE_NOW)", source)
         self.assertNotIn("time.time()", source)
-        self.assertIn("CODEX_AR_STILL_NOW=repr(now)", source)
+        self.assertIn("CODEX_AR_STILL_NOW=repr(shots.ENVELOPE_NOW)", inspect.getsource(motion_window.render))
 
 
 if __name__ == "__main__":

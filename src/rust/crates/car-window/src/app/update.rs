@@ -85,6 +85,9 @@ enum Leaving {
     #[default]
     No,
     Answered,
+    /// The first write failed. Try once more before agreeing to leave.
+    Retry,
+    Refresh,
     /// Closed meanwhile, by the person or by the installer. Nothing is left to open it by.
     Closed,
 }
@@ -167,7 +170,10 @@ impl Watch {
                 false
             }
             Decision::Reopen => {
-                write(root, false, &record());
+                if !write(root, false, &record()) {
+                    self.leaving.set(Leaving::Retry);
+                    return false;
+                }
                 // An order under way is no unsaved edit, and is not left behind.
                 if book.stopping() {
                     self.leaving.set(Leaving::Answered);
@@ -188,13 +194,13 @@ impl Watch {
     ) -> bool {
         let path = root.join("config").join(file(false, std::process::id()));
         self.signal.heard = raised;
-        if book.closes() && self.leaving.replace(Leaving::Closed) == Leaving::Answered {
+        if book.closes() && self.leaving.replace(Leaving::Closed) != Leaving::Closed {
             let _ = std::fs::remove_file(&path);
         }
         if book.stopping() || reopening {
             return false;
         }
-        let closed = self.leaving.replace(Leaving::No) == Leaving::Closed;
+        let previous = self.leaving.replace(Leaving::No);
         if book.composing || book.dirty() {
             // Something was typed since: the window stays, as it would have.
             let _ = std::fs::remove_file(&path);
@@ -202,21 +208,47 @@ impl Watch {
             self.signal.retry = raised && !write(root, true, "unsaved");
             return false;
         }
-        if closed {
+        if previous == Leaving::Retry {
+            if raised && write(root, false, &record()) {
+                return true;
+            }
+            self.signal.refused = raised;
+            self.signal.retry = false;
+            return false;
+        }
+        if previous == Leaving::Closed {
             return true;
         }
         // Where it is now, unless the installer has read the first word and opened another in its place.
         let now = record();
-        if std::fs::read_to_string(&path).is_ok_and(|was| was != now)
-            && let Ok(mut there) = std::fs::File::options()
-                .write(true)
-                .truncate(true)
-                .open(path)
-        {
-            let _ = std::io::Write::write_all(&mut there, now.as_bytes());
+        match refresh(&path, &now) {
+            Ok(()) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            Err(_) => {
+                if previous == Leaving::Answered {
+                    self.leaving.set(Leaving::Refresh);
+                } else {
+                    self.signal.refused = raised;
+                    self.signal.retry = false;
+                }
+                false
+            }
         }
-        true
     }
+}
+
+fn refresh(path: &Path, now: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    if std::fs::read_to_string(path)? != now {
+        // Never recreate an answer that setup has already consumed.
+        let mut file = std::fs::File::options()
+            .write(true)
+            .truncate(true)
+            .open(path)?;
+        file.write_all(now.as_bytes())?;
+        file.sync_all()?;
+    }
+    Ok(())
 }
 
 fn file(unsaved: bool, pid: u32) -> String {
@@ -229,7 +261,14 @@ fn file(unsaved: bool, pid: u32) -> String {
 }
 fn write(root: &Path, unsaved: bool, text: &str) -> bool {
     let dir = root.join("config");
-    dir.is_dir() && std::fs::write(dir.join(file(unsaved, std::process::id())), text).is_ok()
+    use std::io::Write;
+    dir.is_dir()
+        && std::fs::File::create(dir.join(file(unsaved, std::process::id())))
+            .and_then(|mut f| {
+                f.write_all(text.as_bytes())?;
+                f.sync_all()
+            })
+            .is_ok()
 }
 
 #[cfg(test)]
@@ -338,6 +377,59 @@ mod tests {
     impl Drop for Bench {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn a_clean_window_retries_before_closing_and_stays_on_persistent_failure() {
+        for pending in [false, true] {
+            for denied in [false, true] {
+                let mut b = Bench::new(&format!("write-{pending}-{denied}"));
+                let path = b.root.join("config").join(file(false, std::process::id()));
+                std::fs::create_dir(&path).unwrap();
+                if !pending {
+                    b.done(true);
+                }
+                assert!(!b.turn(true, "overview"));
+                if pending {
+                    b.done(true);
+                }
+                if !denied {
+                    std::fs::remove_dir(&path).unwrap();
+                }
+                assert_eq!(b.turn(true, "history"), !denied);
+                if denied {
+                    std::fs::remove_dir(&path).unwrap();
+                    assert!(!b.turn(true, "history"));
+                    assert!(!b.turn(false, "history"));
+                    assert!(b.turn(true, "history"));
+                }
+                assert_eq!(b.there(false).as_deref(), Some("--page=history"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_refresh_does_not_approve_an_outdated_page() {
+        use std::os::windows::fs::OpenOptionsExt;
+        for closed in [false, true] {
+            let mut b = Bench::new("refresh");
+            assert!(!b.turn(true, "overview"));
+            let path = b.root.join("config").join(file(false, std::process::id()));
+            let held = std::fs::File::options()
+                .read(true)
+                .share_mode(1)
+                .open(path)
+                .unwrap();
+            b.done(true);
+            assert!(!b.turn(true, "history"));
+            drop(held);
+            b.book.close = closed;
+            assert!(b.turn(true, "history"));
+            assert_eq!(
+                b.there(false).as_deref(),
+                (!closed).then_some("--page=history")
+            );
         }
     }
 

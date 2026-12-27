@@ -5,12 +5,19 @@ use std::time::Duration;
 fn tray_failed_rebuild_keeps_a_frame_for_a_new_failure() {
     let mut icon = crate::stage::icon();
     icon.motion.frames = Some(IconFrames::new(16, ICON_MOTION.at("tray_fine").i(), day()).unwrap());
+    // Compare the fallback with the same still frame. On a slow build the
+    // first refresh can already be partway through the animated pulse.
+    crate::plan::set(&mut icon.content.settings, "reduce_motion", true);
     icon.refresh(false);
     let old = icon.motion.key;
+    assert!(old.is_some());
+    crate::plan::set(&mut icon.content.settings, "reduce_motion", false);
+    icon.refresh(false);
     let (tx, rx) = std::sync::mpsc::channel();
     icon.motion.pending = Some(rx);
     tx.send(Err("over its time budget")).unwrap();
     icon.built(false);
+    assert_eq!(icon.motion.key, old);
     icon.content.snapshot =
         crate::wire::decode(r#"{"failures":{"failed_at":10},"failure_unseen":true}"#);
     icon.refresh(false);

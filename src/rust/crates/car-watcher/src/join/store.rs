@@ -147,6 +147,18 @@ impl EngineStore {
 }
 
 impl car_engine::Store for EngineStore {
+    fn bind_home(&self, home: &str, default: &str) -> Result<(), Fault> {
+        self.0
+            .bind_home(home, default)
+            .map_err(|error| Fault::from_class(error.class()))
+    }
+
+    fn owns_record(&self, id: &str, folder: &str) -> Result<bool, Fault> {
+        self.0
+            .owns_record(id, folder)
+            .map_err(|error| Fault::from_class(error.class()))
+    }
+
     fn record_facts(&self, id: &str, thread: &str) -> Option<Py<RecordFacts>> {
         let key = InterruptionId::new(id.into());
         let conversation = ThreadId::new(thread.into());
@@ -177,6 +189,10 @@ impl car_engine::Store for EngineStore {
             .0
             .usage_check_asked(id)
             .map_or(Value::Null, Value::Float))
+    }
+
+    fn default_owner(&self, row: &Map) -> Option<String> {
+        self.0.default_owner(row)
     }
 
     reads! {
@@ -326,6 +342,20 @@ impl car_engine::Store for EngineStore {
     fn raise_notice(&self, notice_key: &str, thread_id: &str, kind: &str, now: f64) -> Py<bool> {
         py(self.0.raise_notice(notice_key, thread_id, kind, now))
     }
+    fn usage_snapshot(&self, _: f64) -> Map {
+        self.0.usage_snapshot().unwrap_or_default()
+    }
+    fn usage_left(
+        &self,
+        key: &str,
+        token: &Value,
+        now: f64,
+        why: Option<&str>,
+    ) -> Result<(), Fault> {
+        self.0
+            .usage_left(key, token, now, why)
+            .map_err(|error| Fault::from_class(error.class()))
+    }
     fn usage_not_checked(&self, interruption_id: &str, now: f64, why: &str) -> Py<()> {
         py(self.0.usage_not_checked(interruption_id, now, why))
     }
@@ -349,8 +379,10 @@ impl car_engine::Store for EngineStore {
             .usage_check_done(interruption_id, asked, now)
             .unwrap_or(false)
     }
-    fn retried_at(&self, interruption_id: &str, at: f64) -> bool {
-        self.0.retried_at(interruption_id, at).unwrap_or(true)
+    fn retried_at(&self, interruption_id: &str, at: f64) -> Result<bool, Fault> {
+        self.0
+            .retried_at(interruption_id, at)
+            .map_err(|error| Fault::from_class(error.class()))
     }
     fn early_check_asked(&self, now: f64) -> Py<bool> {
         Ok(self.0.early_check_asked(now))
@@ -398,6 +430,15 @@ mod tests {
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| name.len() == 64 && name.bytes().all(|b| b == b'd'))
         }
+    }
+
+    #[test]
+    fn a_failed_retry_lookup_is_never_a_click() {
+        let home = Home::new("retry");
+        let mut store = Store::open(&home.0, Arc::new(Links)).unwrap();
+        store.close();
+        let answer = EngineStore(Rc::new(store), None).retried_at(&"a".repeat(64), NOW);
+        assert_eq!(answer.unwrap_err().class(), "StoreError");
     }
 
     #[test]

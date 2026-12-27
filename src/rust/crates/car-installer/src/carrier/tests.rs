@@ -31,6 +31,7 @@ fn unpacking_is_the_plans_first_and_only_announcement() {
     let mut events = vec![];
     let mut hear = |d| events.push(d);
     let mut out = Output {
+        confirmation: None,
         send: &|_, _| panic!(),
         hear: Some(&mut hear),
         log: None,
@@ -83,6 +84,7 @@ fn digest_precedes_the_zip_and_the_checked_bytes_are_unpacked() {
     let mut events = vec![];
     let mut hear = |d| events.push(d);
     let mut output = Output {
+        confirmation: None,
         send: &|_, _| panic!("unexpected bytes"),
         hear: Some(&mut hear),
         log: None,
@@ -166,6 +168,7 @@ fn hooks_remove_the_folder_even_on_bad_paths_and_never_install() {
         let mut refused = vec![];
         let mut hear = |d| refused.push(d);
         let mut output = Output {
+            confirmation: None,
             send: &|_, _| panic!("unexpected bytes"),
             hear: Some(&mut hear),
             log: None,
@@ -385,6 +388,7 @@ fn disk_log_omits_counts_and_records_the_actual_outcome() {
     let path = dir.path.join("CodexAutoResume-Setup.log");
     std::fs::write(&path, "old".repeat(999)).unwrap();
     let mut out = Output {
+        confirmation: None,
         send: &|_, _| panic!("unexpected bytes"),
         hear: Some(&mut |_| {}),
         log: fresh_log(&dir.path),

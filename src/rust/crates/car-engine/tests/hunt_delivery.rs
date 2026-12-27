@@ -4,6 +4,28 @@ use car_machine::json::Value;
 use r6_world::{NOW, World, record};
 
 #[test]
+fn a_busy_retry_lookup_defers_the_wake_decision() {
+    let w = World {
+        wake_test: true,
+        ..World::default()
+    };
+    let mut row = record();
+    row.insert("next_retry_at".into(), Value::Float(NOW - 1.0));
+    w.current.replace(Some(row));
+    let mut engine = w.engine();
+    engine
+        .policy_values
+        .insert("ask_after_sleep_minutes".into(), "m30".into());
+    let mut wake = || engine.after_sleep(NOW - 3605., 3600., NOW - 5.);
+    let first = wake();
+    assert!(called(&w, "retried_at"));
+    assert!(!called(&w, "hold_waiting"));
+    assert_eq!(first, Err("StoreError"));
+    assert_eq!(wake(), Ok(0));
+    assert!(!called(&w, "hold_waiting"));
+}
+
+#[test]
 fn retry_now_cannot_lift_a_reset_on_a_reading_from_before_the_failure() {
     for (age, reads) in [(20.0, 1), (5.0, 1), (4.5, 1), (4.0, 0), (2.0, 0)] {
         let w = World {
@@ -352,4 +374,80 @@ fn a_failed_claim_reread_releases_only_the_claim_we_just_made() {
     w.engine().watch().unwrap();
     assert!(!called(&w, "release_claim"));
     assert!(!called(&w, "send"));
+}
+
+#[test]
+fn a_failed_reread_reports_the_new_claim_to_the_ledger() {
+    use car_policy::plug::{Answer, Guarded, Hook, Plug};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Ledger(Arc<Mutex<Vec<(Value, Value)>>>);
+    impl Plug for Ledger {
+        fn moved(&self, record: &Value, state: &str) -> Hook<()> {
+            if state == "submission_unknown"
+                && let Value::Object(row) = record
+            {
+                self.0.lock().unwrap().push((
+                    get(row, "submitted_at").clone(),
+                    get(row, "last_claim_at").clone(),
+                ));
+            }
+            Ok(Answer::Defer)
+        }
+    }
+    let w = World::default();
+    let ledger = Ledger::default();
+    let mut engine = w.engine();
+    engine.plug = Arc::new(Guarded::new(Box::new(ledger.clone())));
+    let mut before = record();
+    let (a, b) = engine.resend_window();
+    let old = Value::Float(NOW - (a + b) / 2.0);
+    before.insert("state".into(), "submission_unknown".into());
+    before.insert(
+        "last_error".into(),
+        "queue_result_unknown_do_not_resend".into(),
+    );
+    before.insert("submitted_at".into(), old.clone());
+    before.insert("last_claim_at".into(), old);
+    w.current.replace(Some(before.clone()));
+    w.fail_claim_read.set(true);
+    let limits = engine.limits();
+    engine
+        .dispatch(
+            &before,
+            &"fixture-app".into(),
+            &mut Default::default(),
+            &limits,
+            None,
+            None,
+            true,
+            false,
+        )
+        .unwrap();
+    assert!(!w.fail_claim_read.get(), "{:?}", w.calls.borrow());
+    assert!(!called(&w, "send"));
+    assert_eq!(
+        *ledger.0.lock().unwrap(),
+        vec![(Value::Float(NOW), Value::Float(NOW))]
+    );
+}
+
+#[test]
+fn an_ambiguous_parent_waits_for_handover_evidence_even_after_restart() {
+    let mut w = chain("submission_unknown");
+    w.parent
+        .as_mut()
+        .unwrap()
+        .insert("last_error".into(), "ambiguous_receipt".into());
+    w.observation_missing = true;
+    for _ in 0..2 {
+        w.engine().collect().unwrap();
+        assert!(called(&w, "turn_observation"));
+        assert!(!called(&w, "register"));
+    }
+    w.observation_missing = false;
+    w.engine().collect().unwrap();
+    assert!(called(&w, "register"));
+    assert!(called(&w, "inherited"));
 }

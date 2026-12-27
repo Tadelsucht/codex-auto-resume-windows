@@ -819,6 +819,7 @@ fn cmd_run(machine: &Machine, global: &Global, args: &Namespace) -> Done {
 
 fn cmd_stop(machine: &Machine, global: &Global, io: &mut Io) -> Done {
     let app = app_of(machine, global)?;
+    car_control::lifecycle::cancel_owed_start(&app.paths);
     // Asked again while the mutex is held and no signal has landed (car-control `StopAsking`, seat stopfix).
     let (signalled, running) =
         car_control::lifecycle::stop_and_wait(app.host(), app.state_dir(), 40, 0.25);
@@ -1750,17 +1751,14 @@ fn cmd_uninstall(
             Ok(false) => {}
             Err(raised) => io.say(&format!("warning: {}", raised.message)),
         }
-        if machine.outside.shortcut_uninstall() {
-            removed.push("start menu entry".to_owned());
-        }
     }
-    match machine.outside.desktop_uninstall(&paths.home) {
-        Ok(true) => removed.push("desktop shortcut".to_owned()),
-        Ok(false) => {}
-        Err(ShortcutFailure::Taken(text) | ShortcutFailure::Failed(text)) => {
-            io.say(&format!("warning: {text}"))
-        }
-    }
+    crate::left::remove_links(
+        machine.outside.as_ref(),
+        &paths.home,
+        owner != Some(false),
+        io,
+        &mut removed,
+    )?;
     match host.protocol_value() {
         Ok(Some(registered)) if !registered.is_empty() => {
             if car_platform::startup::belongs_to(&registered, &paths.home) {
@@ -1909,7 +1907,6 @@ fn with_mutex<T>(app: &App, timeout: f64, work: impl FnOnce() -> T) -> Result<T,
 fn cmd_downgrade_state(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io) -> Done {
     let app = app_of(machine, global)?;
     let target = i64::try_from(args.get("to").int().unwrap_or(0)).unwrap_or(0);
-    let links = car_control::host::Probe;
     if args.get("stop_watcher").on() {
         let mut asking = car_control::lifecycle::StopAsking::first(app.host(), app.state_dir());
         let (_, waited) = asking.while_held(40, 0.25);
@@ -1917,7 +1914,7 @@ fn cmd_downgrade_state(machine: &Machine, global: &Global, args: &Namespace, io:
             app.info(io, "downgrade-state asked the watcher to stop");
         }
         let done = with_mutex(&app, STOP_WAIT_SECONDS - f64::from(waited) * 0.25, || {
-            car_store::downgrade::downgrade_state(&app.state_dir(), target, &links)
+            crate::edition::downgrade(&app, target)
         });
         let result = match done {
             Err(message) if message == "mutex_busy" => {
@@ -1951,9 +1948,7 @@ fn cmd_downgrade_state(machine: &Machine, global: &Global, args: &Namespace, io:
         ));
         return Ok(EXIT_OK);
     }
-    let done = with_mutex(&app, 0.0, || {
-        car_store::downgrade::downgrade_state(&app.state_dir(), target, &links)
-    });
+    let done = with_mutex(&app, 0.0, || crate::edition::downgrade(&app, target));
     let result = match done {
         Err(_) => {
             io.say("the watcher is running; stop it first (stop), then run this again");

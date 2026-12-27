@@ -206,6 +206,9 @@ pub trait Host {
     fn foreign(&mut self, row: &Row, turn: &Map) -> bool;
     /// `valid_interruption(row)` (engine/detect.py).
     fn valid_interruption(&mut self, row: &Row) -> Py<bool>;
+    fn superseded(&mut self, row: &Row) -> Result<bool, Fault> {
+        Ok(!self.valid_interruption(row).map_err(Fault::from_class)?)
+    }
     /// `loaded(thread_id)` (engine/freshness.py).
     fn loaded(&mut self, thread_id: &str) -> Py<Value>;
     /// `for_open(row)` (engine/foropen.py).

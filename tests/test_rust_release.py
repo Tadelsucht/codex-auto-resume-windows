@@ -497,6 +497,9 @@ class EntryRunTests(unittest.TestCase):
         if not tags_present():
             raise unittest.SkipTest("no published tag in this checkout")
         cls.bootstraps = [legacy.lift(ROOT, tag) for tag in legacy.published(ROOT, VERSION)]
+        # And this tree's own, which has no tag yet: v0.6.29-beta.4's was first asked by its own release run.
+        cls.bootstraps.append(legacy.Bootstrap("this tree", (ROOT / "scripts/bootstrap.ps1").read_bytes(),
+                                               (ROOT / "scripts/release.json").read_bytes()))
 
     def test_every_bootstrap_line_reaches_the_core(self):
         self.assertEqual(rust_legacy_bootstraps.check_entry(self.bootstraps, self.legacy, self.core), [])

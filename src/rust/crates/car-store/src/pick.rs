@@ -1,0 +1,157 @@
+//! A sign-in between Save-PickRecord and program replacement must not upgrade
+//! the reduced copy. The installer retains the record to repair registrations.
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read};
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+use crate::Store;
+use crate::value::text_of;
+use car_machine::json::{self, Map, Value};
+use car_machine::pyfile;
+
+const RECORD: &str = ".codex-auto-resume-pick.json";
+
+pub fn pending(state: &Path) -> bool {
+    state
+        .parent()
+        .is_some_and(|home| home.join(RECORD).try_exists().unwrap_or(true))
+}
+
+fn refused() -> io::Error {
+    io::ErrorKind::InvalidData.into()
+}
+
+fn read(store: &Store, path: &Path) -> io::Result<Map> {
+    if store.links.is_name_surrogate(path) {
+        return Err(refused());
+    }
+    let mut text = String::new();
+    File::open(path)?.take(262145).read_to_string(&mut text)?;
+    if text.len() > 262144 {
+        return Err(refused());
+    }
+    json::from_str(text.trim_start_matches('\u{feff}'))
+        .ok()
+        .and_then(|v| v.into_object().ok())
+        .ok_or_else(refused)
+}
+
+fn backup_name(name: &str) -> bool {
+    let pattern = "state.v5-backup-00000000T000000Z.sqlite";
+    name.len() == pattern.len()
+        && name.bytes().zip(pattern.bytes()).all(|(byte, want)| {
+            if want == b'0' {
+                byte.is_ascii_digit()
+            } else {
+                byte == want
+            }
+        })
+}
+
+fn backup(store: &Store, record: &Map) -> io::Result<PathBuf> {
+    let Some(Value::Array(before)) = record.get("before") else {
+        return Err(refused());
+    };
+    let known = before
+        .iter()
+        .map(car_machine::pyval::text)
+        .collect::<Option<std::collections::BTreeSet<_>>>()
+        .ok_or_else(refused)?;
+    let mut found = None;
+    for (index, entry) in fs::read_dir(&store.state_dir)?.enumerate() {
+        if index >= 4096 {
+            return Err(refused());
+        }
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|n| backup_name(n)) else {
+            continue;
+        };
+        let meta = entry.metadata()?;
+        if !meta.is_file() || store.links.is_name_surrogate(&entry.path()) {
+            continue;
+        }
+        // DateTime.Ticks starts in year 1, Windows FILETIME in 1601.
+        let ticks = meta
+            .last_write_time()
+            .checked_add(504_911_232_000_000_000)
+            .ok_or_else(refused)?;
+        if known.contains(format!("{name}|{ticks}|{}", meta.len()).as_str()) {
+            continue;
+        }
+        if found.replace(entry.path()).is_some() {
+            return Err(refused());
+        }
+    }
+    found.ok_or_else(refused)
+}
+
+pub(crate) fn restore(store: &Store) -> io::Result<()> {
+    let home = store.state_dir.parent().ok_or_else(refused)?;
+    let record = read(store, &home.join(RECORD))?;
+    let app = home.join("app");
+    let folder = app.join(".codex-plugin");
+    if store.links.is_name_surrogate(&app) || store.links.is_name_surrogate(&folder) {
+        return Err(refused());
+    }
+    let manifest = read(store, &folder.join("plugin.json"))?;
+    let installed = text_of(&record, "installed")
+        .filter(|s| !s.is_empty())
+        .ok_or_else(refused)?;
+    if text_of(&manifest, "version") != Some(installed) {
+        return Err(refused());
+    }
+    let source = backup(store, &record)?;
+    // Hold writers off from the last counter check through atomic replacement, like Restore-PickedState.
+    let mut guard = OpenOptions::new()
+        .read(true)
+        .share_mode(1 | 4)
+        .open(&store.path)?;
+    let mut head = [0u8; 64];
+    guard.read_exact(&mut head)?;
+    let change = u32::from_be_bytes(head[24..28].try_into().unwrap());
+    if head[18..20] != [1, 1]
+        || !matches!(&head[60..64], [0, 0, 0, 3 | 4])
+        || record.get("change") != Some(&Value::from(i64::from(change)))
+        || store.state_dir.join("state.sqlite-journal").try_exists()?
+        || store.state_dir.join("state.sqlite-wal").try_exists()?
+    {
+        return Err(refused());
+    }
+    let mut original = OpenOptions::new().read(true).share_mode(1).open(&source)?;
+    let db =
+        rusqlite::Connection::open_with_flags(&source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|_| refused())?;
+    db.execute_batch("PRAGMA trusted_schema=OFF")
+        .map_err(|_| refused())?;
+    if crate::value::integer(&db, "PRAGMA user_version", &[]).ok() != Some(crate::SCHEMA_VERSION)
+        || crate::schema::validate_schema(&db, false).is_err()
+        || db
+            .query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))
+            .as_deref()
+            != Ok("ok")
+    {
+        return Err(refused());
+    }
+    drop(db);
+    let writing = store.state_dir.join("state.sqlite.restoring");
+    // A second power cut may have left the partial copy. Never truncate through a link.
+    if store.links.is_name_surrogate(&writing) {
+        return Err(refused());
+    }
+    if writing.try_exists()? {
+        pyfile::unlink(&writing)?;
+    }
+    let mut temp = File::create_new(&writing)?;
+    let result = (|| {
+        io::copy(&mut original, &mut temp)?;
+        temp.sync_all()?;
+        drop(temp);
+        fs::rename(&writing, &store.path)
+    })();
+    if result.is_err() {
+        let _ = pyfile::unlink(writing);
+    }
+    result
+}

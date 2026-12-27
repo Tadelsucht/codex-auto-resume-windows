@@ -24,6 +24,7 @@ const CLAIMS: [&str; 3] = [
     "CODEX_AUTO_RESUME_SETUP_CLAIMED_CORE",
     "CODEX_AUTO_RESUME_SETUP_CLAIMED_TOKEN",
 ];
+pub(crate) const CONFIRM: &str = "CODEX_AR_REMOVE_CONFIRM";
 const ANSWERED: &str = "CODEX_AUTO_RESUME_SETUP_SIGN_IN_ANSWERED";
 const ANSWER_MS: u64 = 240_000;
 const HEADER: &str = "answers: home, core, token";
@@ -38,7 +39,7 @@ fn environment(
         .filter(|(key, _)| {
             !CLAIMS
                 .iter()
-                .chain([&VARIABLE, &ANSWERED])
+                .chain([&VARIABLE, &ANSWERED, &CONFIRM])
                 .any(|name| key.eq_ignore_ascii_case(name))
         })
         .collect();
@@ -343,6 +344,9 @@ fn install_with(
         }
     };
     let mut env = environment(std::env::vars_os(), out.window());
+    if let Some(value) = &out.confirmation {
+        env.push((CONFIRM.into(), value.into()));
+    }
     if let Err(refusal) = asked(folder, args, &mut env, installed, start) {
         for line in refusal {
             out.line(&line)

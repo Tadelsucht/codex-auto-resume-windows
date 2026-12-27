@@ -67,6 +67,7 @@ fn pixels(pic: &mut Picture, files: &mut Pictures) -> Answer<Json> {
     files.hand(pic.bytes(), w as u32, h as u32)
 }
 struct Layout {
+    owner: i32,
     plan: Plan,
     locale: String,
     tip: bool,
@@ -124,6 +125,11 @@ impl Session {
     }
     pub(super) fn call(&mut self, name: &str, args: &Value, files: &mut Pictures) -> Answer<Json> {
         match name {
+            "objects" => {
+                return Ok(Json::from(
+                    self.renderers.len() + self.plans.len() + self.cards.len(),
+                ));
+            }
             "open_renderer" => {
                 let id = self.id();
                 self.renderers.insert(
@@ -137,7 +143,9 @@ impl Session {
             }
             "close" => {
                 let id = n(get(args, "handle"));
-                self.renderers.remove(&id);
+                if self.renderers.remove(&id).is_some() {
+                    self.plans.retain(|_, plan| plan.owner != id);
+                }
                 self.plans.remove(&id);
                 self.cards.remove(&id);
                 return Ok(Json::Null);
@@ -198,6 +206,7 @@ impl Session {
             self.plans.insert(
                 id,
                 Layout {
+                    owner: n(get(args, "renderer")),
                     plan,
                     locale: locale.into(),
                     tip,
@@ -291,6 +300,7 @@ struct Notice {
     ui: Interaction,
     layers: Layers,
     halo: Halo,
+    idle: Option<(Picture, Halo)>,
     motion: model::CardMotion,
     born: f64,
     breathed: f64,
@@ -325,6 +335,7 @@ impl Notice {
         let dump = card::layout(&vm, scale, &c).ok_or("card layout")?;
         let plan = card::plan(&dump).ok_or("card plan")?;
         let layout = Layout {
+            owner: 0,
             plan,
             locale,
             tip: false,
@@ -349,6 +360,7 @@ impl Notice {
             ui,
             layers,
             halo,
+            idle: None,
             motion,
             born,
             breathed: born,
@@ -397,9 +409,22 @@ impl Notice {
                 }
             }
             "card_redraw" => {
-                let mut body = paint(&self.canvas, &self.layout, &self.ui, &Value::Null, true)?;
-                self.halo = Halo::keep(&self.layout.plan, &mut body);
-                self.layers.body = body;
+                // Keep the first idle face on this card. Repainting the text when
+                // the pointer leaves can change glyph edges far from the button.
+                if self.ui.hover.is_none() && self.ui.down.is_none() {
+                    if let Some((body, halo)) = self.idle.take() {
+                        self.layers.body = body;
+                        self.halo = halo;
+                    }
+                } else {
+                    let mut body = paint(&self.canvas, &self.layout, &self.ui, &Value::Null, true)?;
+                    let halo = Halo::keep(&self.layout.plan, &mut body);
+                    let previous = (
+                        std::mem::replace(&mut self.layers.body, body),
+                        std::mem::replace(&mut self.halo, halo),
+                    );
+                    let _ = self.idle.get_or_insert(previous);
+                }
                 self.light(self.breathed);
             }
             "card_light" => {

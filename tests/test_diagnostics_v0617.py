@@ -181,9 +181,11 @@ class HostAppPictureTests(ControlTestCase):
             sys.path.insert(0, build)
         import make_screenshots
         import srcscan
-        capture = inspect.getsource(make_screenshots.render_window)
-        self.assertIn('CODEX_AR_STILL_HOST="outside")', capture)
-        self.assertLess(capture.index('CODEX_AR_STILL_HOST="outside"'), capture.index("env=environment"))
+        import motion_window
+        self.assertIn("pinned_installation(", inspect.getsource(motion_window.answers))
+        capture = inspect.getsource(make_screenshots.pinned_installation)
+        self.assertIn('patch.object(kernel, "host_app"', capture)
+        self.assertLess(capture.index('"state": "outside"'), capture.index("yield surface"))
         readers = [srcscan.relative(path) for path in srcscan.package_files()
                    if "CODEX_AR_STILL_HOST" in srcscan.read(path)]
         self.assertEqual(readers, ["codex_auto_resume/control/tools.py"])

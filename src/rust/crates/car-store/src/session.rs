@@ -106,17 +106,16 @@ pub fn cap_page_cache(connection: &Connection, schema: &str) -> rusqlite::Result
     ))
 }
 
-/// Open a connection as Python's `sqlite3.connect(path, timeout=10, isolation_level=None)` does, with one difference:
-/// its page cache is capped at [`CACHE_SIZE_KIB`] where Python's keeps SQLite's default of 2 MiB (`PRAGMA cache_size`
-/// answers -256 here and -2000 there), see [`cap_page_cache`]. The cap changes no answer: the rows, the errors, the
-/// file and the moment another connection is locked out by a large transaction are the same; only the memory the
-/// connection holds is smaller.
+/// Python's connection settings with a smaller page cache. See [`cap_page_cache`].
 pub fn connect(path: &Path) -> rusqlite::Result<Connection> {
+    connect_with_timeout(path, BUSY_TIMEOUT)
+}
+pub(crate) fn connect_with_timeout(path: &Path, timeout: Duration) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
         | OpenFlags::SQLITE_OPEN_CREATE
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let connection = Connection::open_with_flags(car_machine::pyfile::extended(path), flags)?;
-    connection.busy_timeout(BUSY_TIMEOUT)?;
+    connection.busy_timeout(timeout)?;
     cap_page_cache(&connection, "main")?;
     Ok(connection)
 }
@@ -212,6 +211,11 @@ impl Store {
         if (1..SCHEMA_VERSION).contains(&version) {
             if !migrate_allowed {
                 return Err(pending());
+            }
+            if crate::pick::pending(&self.state_dir) {
+                self.close();
+                crate::pick::restore(self).map_err(|_| pending())?;
+                return self.opening(false, check);
             }
             self.forensic_copy(version)?;
         }
@@ -441,7 +445,7 @@ impl Store {
 
     /// `_forensic_copy(version)`: a copy of the old state taken before any schema change. Forensic only,
     /// never a restore path.
-    fn forensic_copy(&self, version: i64) -> Result<()> {
+    pub(crate) fn forensic_copy(&self, version: i64) -> Result<()> {
         let name = |at| {
             self.state_dir
                 .join(format!("state.v{version}-backup-{}.sqlite", utc_stamp(at)))

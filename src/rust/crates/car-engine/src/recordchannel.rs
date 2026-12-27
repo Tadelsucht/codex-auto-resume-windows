@@ -49,6 +49,26 @@ impl car_policy::plug::View for Paused {
 }
 
 impl Engine {
+    /// The replacement cannot keep watching these records. Ask for one watch-only batch,
+    /// using the same proof, edit check and callbacks as a pause. No stored switch changes.
+    pub fn finish_records(&mut self, until: std::time::Instant) -> bool {
+        self.restore_flying();
+        let pending: Vec<_> = self.flying().values().cloned().collect();
+        for item in pending {
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            let Value::Object(mut record) = item else {
+                return false;
+            };
+            record.insert("withdraw".into(), Value::Bool(true));
+            if self.watch_record(&record).is_err() {
+                return false;
+            }
+        }
+        self.flying().is_empty() && self.plug.records(&Paused).is_ok_and(|rows| rows.is_empty())
+    }
+
     /// The records in flight this watcher has not seen itself, from the plug: a watcher started while recovery is paused
     /// has none of its own, and the pause takes them back too. One it sent or watched stays as it holds it - paused, the
     /// plug says nothing new of those - and one a pause leaves in Codex's queue (`pause_keeps`) is not asked back

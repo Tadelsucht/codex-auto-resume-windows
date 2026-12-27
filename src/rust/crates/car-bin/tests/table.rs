@@ -49,7 +49,7 @@ fn errors_are_argparse_s_with_the_subparser_s_usage() {
 }
 
 #[test]
-fn the_standard_edition_s_roles_are_the_bridge_the_mcp_server_and_the_installers_three_words() {
+fn the_standard_edition_s_roles_are_the_bridge_the_mcp_server_and_the_installers_four_words() {
     let words: Vec<&str> = car_bin::roles::STANDARD
         .iter()
         .map(|role| role.word)
@@ -61,6 +61,7 @@ fn the_standard_edition_s_roles_are_the_bridge_the_mcp_server_and_the_installers
             "mcp",
             "engine-trusted",
             "setup-answers",
+            "prepare-change",
             "enter-edition"
         ]
     );

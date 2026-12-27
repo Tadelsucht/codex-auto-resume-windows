@@ -27,6 +27,17 @@ def run_ps(script, **values):
                               timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
+class ProcessQueries(unittest.TestCase):
+    def test_no_process_query_names_a_command_line(self):
+        # Only Create takes our own arguments. Check WQL, projections and property reads alike.
+        for name, source in (("installer", INSTALL), ("bootstrap", SCRIPT)):
+            with self.subTest(script=name):
+                without_create = re.sub(
+                    r"(?im)Invoke-CimMethod -ClassName Win32_Process -MethodName Create[^\n]*-Arguments @\{\s*"
+                    r"CommandLine\s*=\s*\$line;", "", source)
+                self.assertIsNone(re.search(r"(?i)\bCommandLine\b", without_create))
+
+
 @unittest.skipUnless(POWERSHELL.is_file(), "Windows PowerShell required")
 class SetupBoundaries(unittest.TestCase):
     def test_an_interrupted_uninstall_still_checks_for_a_watcher(self):

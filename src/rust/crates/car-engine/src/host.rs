@@ -88,6 +88,13 @@ impl Host for Engine {
     fn valid_interruption(&mut self, row: &Row) -> Py<bool> {
         Engine::valid_interruption(self, row)
     }
+    fn superseded(&mut self, row: &Row) -> Result<bool, Fault> {
+        // A missing turn during a rebuild is a wait, just as it is before a claim.
+        Ok(self
+            .unsendable(row)
+            .map_err(Fault::from_class)?
+            .is_some_and(|(_, _, delay)| delay == 0.0))
+    }
     fn loaded(&mut self, thread_id: &str) -> Py<Value> {
         Engine::loaded(self, thread_id)
     }
@@ -130,6 +137,17 @@ impl Host for Engine {
 }
 
 impl Engine {
+    pub(crate) fn bind_home(&mut self) -> Result<(), Fault> {
+        if self.bound_home.as_ref().is_none_or(|(home, default)| {
+            home != &self.home_key || default != &self.default_home_key
+        }) {
+            self.store
+                .bind_home(&self.home_key, &self.default_home_key)?;
+            self.bound_home = Some((self.home_key.clone(), self.default_home_key.clone()));
+        }
+        Ok(())
+    }
+
     /// `watch_needed()` (engine/reconcile.py): whether anything may be sitting in Codex's queue right now.
     pub fn watch_needed(&self) -> Py<bool> {
         car_scheduler::watch::watch_needed(self)
@@ -137,6 +155,7 @@ impl Engine {
 
     /// `watch()` (engine/reconcile.py): one pass over everything that may be in Codex's queue.
     pub fn watch(&mut self) -> Py<()> {
+        self.bind_home().map_err(|error| error.class())?;
         car_scheduler::watch::watch(self)
     }
 

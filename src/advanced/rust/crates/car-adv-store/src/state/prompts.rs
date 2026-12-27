@@ -504,8 +504,7 @@ impl AdvancedState {
             let row = sql::one(
                 connection,
                 "SELECT thread_id, position, due_at, record_id, trigger, every, sent_count, occurrences, until \
-                 FROM prompts WHERE prompt_id=? AND state=? AND NOT EXISTS
-                 (SELECT 1 FROM options WHERE capability='prompt_queue' AND choice='placing:'||prompt_id)",
+                 FROM prompts WHERE prompt_id=? AND state=? AND reason IS NOT NULL AND NOT EXISTS (SELECT 1 FROM options WHERE capability='prompt_queue' AND choice='placing:'||prompt_id)",
                 &[prompt_id.clone(), string(PromptState::Held.as_str())],
             )?;
             let Some(row) = row else { return Ok(false) };

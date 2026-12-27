@@ -62,18 +62,58 @@ pub(super) fn startup_enabled(machine: &Machine, home: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// A repair can complete without install.ps1, while a failed removal still
-/// identifies this home as uninstalled to the next archive.
-pub(super) fn retire_removal(home: &str) -> Result<(), CliError> {
-    let root = std::path::Path::new(home);
+use car_config::{Paths, paths::is_link};
+use std::{
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+};
+
+fn plain(paths: &Paths, file: &Path) -> Result<bool, CliError> {
+    let text = file.to_string_lossy();
+    match fs::symlink_metadata(file) {
+        Ok(m) => Ok(m.is_file() && !is_link(&text) && paths.confined(&text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(CliError(e.to_string())),
+    }
+}
+
+fn removal(paths: &Paths) -> Result<Option<(PathBuf, Option<PathBuf>)>, CliError> {
+    let root = Path::new(&paths.home);
     let note = root.join(".codex-auto-resume-removing");
-    let failed = |e: std::io::Error| CliError(e.to_string());
-    if note.try_exists().map_err(failed)? {
-        std::fs::remove_file(note).map_err(failed)?;
-        let sign_in = root.join("config/sign-in-left.txt");
-        if sign_in.is_file() && !car_config::paths::is_link(&root.join("config").to_string_lossy())
-        {
-            std::fs::remove_file(sign_in).map_err(failed)?;
+    if !plain(paths, &note)? {
+        return Ok(None);
+    }
+    let sign = root.join("config/sign-in-left.txt");
+    let saved = !is_link(&paths.state_dir) && plain(paths, &sign)?;
+    Ok(Some((note, saved.then_some(sign))))
+}
+
+fn word(path: &Path) -> Result<String, CliError> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .and_then(|f| f.take(65).read_to_end(&mut bytes))
+        .map_err(|e| CliError(e.to_string()))?;
+    Ok(if bytes.len() > 64 {
+        String::new()
+    } else {
+        String::from_utf8_lossy(&bytes).trim().to_owned()
+    })
+}
+
+pub(super) fn restore_sign_in(paths: &Paths) -> Result<bool, CliError> {
+    let Some((note, Some(sign))) = removal(paths)? else {
+        return Ok(false);
+    };
+    Ok(word(&note)? != "purge" && word(&sign)? == "on")
+}
+
+/// Recheck both files after restoring Run. A held removal note must leave the answer available for retry.
+pub(super) fn retire_removal(paths: &Paths) -> Result<(), CliError> {
+    if let Some((note, sign)) = removal(paths)? {
+        fs::remove_file(note).map_err(|e| CliError(e.to_string()))?;
+        if let Some(sign) = sign {
+            fs::remove_file(sign).map_err(|e| CliError(e.to_string()))?;
         }
     }
     Ok(())

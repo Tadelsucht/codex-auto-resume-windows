@@ -231,6 +231,68 @@ def region(source, start, end):
     return source[at:source.index(end, at)]
 
 
+class Outgoing(Scratch):
+    def test_an_older_archive_waits_for_the_outgoing_reader(self):
+        # Only a PowerShell stand-in can be started. The real installation lock is never opened.
+        core = self.root / "car-v0629-lset2-check.ps1"
+        core.write_text('Write-Host ($args -join " ")\nexit ([int]$env:CODE)\n', encoding="utf-8")
+        check = region(bootstrap, "function Confirm-OlderReader", "function Remove-EntryBeforeOlder")
+        check = check.replace(pick.older_route.REAL_LOCK, pick.ps("Local\\car-v0629-lset2-%d" % os.getpid()))
+        self.assertNotIn("CodexAutoResume.Install", check)
+        check = check.replace(r"Join-Path $Home_ 'app\bin\codex-auto-resume.exe'", pick.ps(core))
+        gate = region(bootstrap, "    $script:RestartAfterCheck = $false", "    # The handover:")
+        restart = region(bootstrap, "    if ((Test-Path variable:ReaderLock)", "    # The download is deleted")
+        body = check + r"""
+Set-StrictMode -Version 2
+$NoStartup = $false
+$foundVersion = '0.6.29'
+$foundEdition = $targetEdition = 'standard'
+$target = '0.6.28'
+$Pick = $true
+$ExitPickRefused = 15
+function Test-CurrentWatcherStopped { return ($env:WAS -eq 'off') }
+function Stop-WatcherBeforeConversion { Write-Host 'STOP'; return $true }
+function Start-WatcherAfterOlder { Write-Host 'START' }
+try {
+""" + gate + "Write-Host 'REPLACE'\n} finally {\n" + restart + "}\n"
+        for was, code in (("on", 0), ("off", 0), ("on", 1), ("off", 1)):
+            with self.subTest(was=was, code=code):
+                out = self.run_body(BOOT, body, 15 if code else 0, WAS=was, CODE=str(code))
+                self.assertIn("prepare-change older", out)
+                self.assertEqual("STOP" in out, was == "on")
+                self.assertEqual("START" in out, was == "on")
+                self.assertEqual("REPLACE" in out, not code)
+                self.assertEqual("pick: refused state" in out, bool(code))
+
+    def test_an_edition_change_must_pass_before_either_tree_moves(self):
+        folder = self.config / "advanced"
+        folder.mkdir()
+        (folder / "advanced.sqlite").touch()
+        app = self.home / "app"
+        (app / "scripts").mkdir()
+        (app / "core").touch()
+        gate = region(script, "    # Settle before moving", "    # Advanced settings an earlier")
+        self.assertLess(script.index(gate), script.index("    $entersAdvanced ="))
+        body = r"""
+$editionChange = $upgrade = $true
+$previousEdition = 'advanced'
+$pending = $previousWatcherStillRunning = $false
+$Core = Join-Path $AppDir 'core'
+$PayloadCore = 'archive'
+function Invoke-Setup { param($Arguments, $Program)
+    Write-Host ($Program + ' ' + ($Arguments -join ' '))
+    return [int]$env:CODE
+}
+""" + gate + "Write-Host 'REPLACE'\n"
+        for checker in ("archive", "core"):
+            if checker == "core":
+                (app / "scripts/bootstrap.ps1").write_text(bootstrap, encoding="utf-8")
+            for code in (1, 0):
+                out = self.run_body(INSTALL, body, code, CODE=str(code))
+                self.assertIn(checker + " prepare-change edition", out)
+                self.assertEqual("REPLACE" in out, not code)
+
+
 class Install(Scratch):
     prelude = r"""
 $edition = 'standard'

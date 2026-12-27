@@ -240,7 +240,8 @@ class StopWatchesByAStopwatchAndCanonicalPaths(Scratch):
 
     def host_table(self, image: Path) -> str:
         return ("function Get-CimInstance {\n"
-                "    [CmdletBinding()] param([Parameter(Position = 0)] $ClassName, $Filter)\n"
+                "    [CmdletBinding()] param([Parameter(Position = 0)] $ClassName, $Filter, $Property)\n"
+                "    if ($Property -cne 'ExecutablePath') { throw 'unexpected process query' }\n"
                 "    return @([pscustomobject]@{ Name = 'CodexAutoResume.exe'; ExecutablePath = %s })\n"
                 "}\n" % ps(image))
 

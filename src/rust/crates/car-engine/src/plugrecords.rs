@@ -8,12 +8,12 @@ use car_machine::pyval::{self, Py};
 use car_policy::classify::continuation;
 use car_policy::classify::gates::{HELD, OBSERVE_ONLY, QUIET_HOURS};
 use car_policy::classify::power;
-use car_policy::plug::{Edition, RecordMove, RecordPurpose, Sender};
+use car_policy::plug::{RecordMove, RecordPurpose, Sender};
 
 use crate::py::{get, text_of, with};
 use crate::recordchannel::Carrier;
-use crate::seam::LaunchGuard;
 use crate::{Engine, Rec};
+use handover::RecordGuard;
 
 mod handover;
 pub(crate) use handover::{guarded_send, refused_launch};
@@ -87,42 +87,6 @@ fn purpose_is(record: &Map, purpose: RecordPurpose) -> Py<bool> {
     Ok(pyval::text(field(record, "purpose")?) == Some(purpose.as_str()))
 }
 
-/// The launch guard of a record of the plug's own: `store.record_guard(record, plug, now)`, entered when the send
-/// enters it.
-struct RecordGuard<'a> {
-    engine: &'a Engine,
-    record: &'a Map,
-    now: f64,
-    opening: std::cell::Cell<bool>,
-}
-
-impl LaunchGuard for RecordGuard<'_> {
-    fn enter(&self, body: &mut dyn FnMut(bool) -> Value) -> Py<Value> {
-        let mut record = self.record.clone();
-        if self.opening.replace(false) {
-            record.insert("opening".into(), Value::Bool(true));
-        }
-        if self.engine.plug.edition() == Edition::Advanced
-            && purpose_is(&record, RecordPurpose::Message)?
-        {
-            let thread = text_field(&record, "thread_id")?;
-            let idle = self
-                .engine
-                .source
-                .latest(thread)
-                .ok()
-                .flatten()
-                .is_some_and(|row| text_of(&row, "status").is_some_and(|s| FINAL.contains(&s)));
-            record.insert("turn_idle".into(), Value::Bool(idle));
-        }
-        self.engine
-            .store
-            .record_guard(&record, &self.engine.plug, self.now, &mut |permitted| {
-                body(self.engine.launch_now(permitted))
-            })
-    }
-}
-
 impl Engine {
     /// `plug_records(view)`: P2 - every record the plug hands over, each tried, sent or watched once; one that raises
     /// costs only itself.
@@ -186,9 +150,13 @@ impl Engine {
     }
 
     /// `_not_ones_own(record)`: (move, gate, reason) for a record that may not go to its conversation now, or None.
-    fn not_ones_own(&self, record: &Map) -> Py<Option<(RecordMove, &'static str, &'static str)>> {
+    fn not_ones_own(
+        &self,
+        record: &Map,
+        latest: Option<&Map>,
+    ) -> Py<Option<(RecordMove, &'static str, &'static str)>> {
         let thread = text_field(record, "thread_id")?;
-        let Some(latest) = self.source.latest(thread)? else {
+        let Some(latest) = latest else {
             return Ok(Some((
                 RecordMove::Waiting,
                 "identity",
@@ -197,8 +165,8 @@ impl Engine {
         };
         let superseded = Some((RecordMove::Superseded, "identity", "latest_turn_changed"));
         if purpose_is(record, RecordPurpose::WrapUp)? {
-            if !crate::py::eq(get(&latest, "ordinal"), field(record, "ordinal")?)
-                || !crate::py::eq(get(&latest, "status"), &Value::from("inProgress"))
+            if !crate::py::eq(get(latest, "ordinal"), field(record, "ordinal")?)
+                || !crate::py::eq(get(latest, "status"), &Value::from("inProgress"))
             {
                 return Ok(superseded);
             }
@@ -208,8 +176,8 @@ impl Engine {
             return Ok(None);
         }
         let ordinal = field(record, "ordinal")?;
-        if !crate::py::eq(get(&latest, "ordinal"), ordinal)
-            || !pyval::text(get(&latest, "status")).is_some_and(|status| FINAL.contains(&status))
+        if !crate::py::eq(get(latest, "ordinal"), ordinal)
+            || !pyval::text(get(latest, "status")).is_some_and(|status| FINAL.contains(&status))
             || !self
                 .source
                 .later_turns(thread, ordinal, text_field(record, "marker")?)?
@@ -359,7 +327,8 @@ impl Engine {
             Some(false) => return self.record_waits(&record, "identity", "projection_stale"),
             None => return self.record_waits(&record, "identity", "projection_table_missing"),
         }
-        if let Some((movement, gate, reason)) = self.not_ones_own(&record)? {
+        let latest = self.source.latest(&thread)?;
+        if let Some((movement, gate, reason)) = self.not_ones_own(&record, latest.as_ref())? {
             return self.record_told(&record, movement, Some((gate, reason)));
         }
         let app = self.backend.app_identity()?;
@@ -395,7 +364,7 @@ impl Engine {
             };
             return self.record_waits(&record, "usage", reason);
         }
-        self.dispatch_record(record, &app)
+        self.dispatch_record(record, &app, latest.as_ref().ok_or("SourceError")?)
     }
 
     /// `_record_would_send(record)`: observe only - the line that says one would have been sent now, once a process.
@@ -415,12 +384,15 @@ impl Engine {
 
     /// `dispatch(record, app, None, None, record=True)`: P5 asked, the record carried marker-free or not, its own claim
     /// and pre-send look, and the one send inside `record_guard`. Never on a worker (P12 pools core's own alone).
-    fn dispatch_record(&mut self, record: Map, app: &Value) -> Py<()> {
+    fn dispatch_record(&mut self, record: Map, app: &Value, latest: &Map) -> Py<()> {
         let lock = self.dispatch_lock.clone();
         let _held = lock.as_ref().map(|lock| lock.lock());
         let record = Rec::from_row(record);
         let sender = self.plug.sender(record.whole());
         let carrier = match sender {
+            Sender::Backend if !self.backend.queue_ready() => {
+                return self.record_waits(record.row(), "engine_compatible", "engine_incompatible");
+            }
             Sender::Backend => Carrier::Backend,
             Sender::Channel { .. } => Carrier::Channel,
         };
@@ -433,8 +405,11 @@ impl Engine {
         let response = {
             let guard = RecordGuard {
                 engine: self,
+                app,
+                latest,
                 record: current,
                 now,
+                channel: carrier == Carrier::Channel,
                 opening: std::cell::Cell::new(carrier == Carrier::Channel),
             };
             let words = Str::from(words.as_str());
@@ -549,7 +524,9 @@ impl Engine {
         if self.projection_now(&thread) != Some(true) {
             return Ok(Some((RecordMove::Released, "identity", "projection_stale")));
         }
-        if let Some((movement, gate, reason)) = self.not_ones_own(record)? {
+        if let Some((movement, gate, reason)) =
+            self.not_ones_own(record, self.source.latest(&thread)?.as_ref())?
+        {
             let movement = if movement == RecordMove::Waiting {
                 RecordMove::Released
             } else {
@@ -626,7 +603,7 @@ impl Engine {
 
     /// `_watch_record(record)`: a record of the plug's in flight - delivered, handed over, taken back, kept while Codex
     /// holds it, or unproven a day after it was sent or last seen in Codex's queue.
-    fn watch_record(&mut self, record: &Map) -> Py<()> {
+    pub(crate) fn watch_record(&mut self, record: &Map) -> Py<()> {
         let thread = text_field(record, "thread_id")?.to_owned();
         let proof = Engine::record_proof(record)?;
         if !self.source.marker_rows(&thread, &proof)?.is_empty() {

@@ -350,6 +350,15 @@ impl Store {
 
     /// `usage_checks_asked(now)`: {id: when it was asked} (0 where the time cannot be read).
     pub fn usage_checks_asked(&self, _now: f64) -> Result<Row> {
+        self.list_requests(false)
+    }
+
+    /// Cleanup needs the exact click. Even the time and source together can repeat.
+    pub fn usage_snapshot(&self) -> Result<Row> {
+        self.list_requests(true)
+    }
+
+    fn list_requests(&self, fingerprints: bool) -> Result<Row> {
         let mut found = Row::new();
         let Ok(folder) = self.usage_checks() else {
             return Ok(found);
@@ -366,8 +375,15 @@ impl Store {
             if !ids::is_digest_text(&name) || self.links.is_symlink(&path) {
                 continue;
             }
-            let at = usage_request_time(&path);
-            found.insert(crate::value::key(&name), Value::Float(at));
+            let token = if fingerprints {
+                let Some(request) = requests::Request::read(&path, &name) else {
+                    continue;
+                };
+                Value::from(request.fingerprint)
+            } else {
+                Value::Float(usage_request_time(&path))
+            };
+            found.insert(crate::value::key(&name), token);
         }
         Ok(found)
     }
@@ -421,6 +437,34 @@ impl Store {
     pub fn usage_not_checked(&self, interruption_id: &str, now: f64, why: &str) -> Result<()> {
         check_now(now)?;
         let request = self.observed(interruption_id);
+        self.refuse_request(interruption_id, now, why, request)
+    }
+
+    /// The tick (or the sweep of unwatched homes) did not serve this particular
+    /// click. Never use observed's fallback to a replacement request here.
+    pub fn usage_left(&self, key: &str, token: &Value, now: f64, why: Option<&str>) -> Result<()> {
+        check_now(now)?;
+        let Some(request) = self
+            .standing(key)
+            .filter(|request| token == &Value::from(request.fingerprint.as_str()))
+        else {
+            return Ok(());
+        };
+        if let Some(why) = why {
+            self.refuse_request(key, now, why, Some(request))
+        } else {
+            request.take(self);
+            Ok(())
+        }
+    }
+
+    fn refuse_request(
+        &self,
+        interruption_id: &str,
+        now: f64,
+        why: &str,
+        request: Option<requests::Request>,
+    ) -> Result<()> {
         let source = request.as_ref().map(|request| request.source);
         let index = NOT_CHECKED
             .iter()

@@ -130,4 +130,12 @@ class LinesDiff(AppBase):
             return format(int("".join("1" if v else "0" for v in values), 2), "0500x")
 
         self.script([{"world": {}, "ops": [op("offers_many", *probes)]}], "queue help", compare=bits)
-        RECORD.append("appserver: %d equal rules and 2000 queue help answers checked" % calls)
+        declarations = [
+            op("offers", "  --remote   Use daemon", "--remote"),
+            op("offers", "  --thread id", "--thread"),
+            op("offers", "  -m, --message=text  Message", "--message"),
+            op("offers", "--thread=x was removed", "--thread"),
+            op("offers", "--thread IS removed", "--thread"),
+        ]
+        self.script([{"world": {}, "ops": declarations}], "queue declarations")
+        RECORD.append("appserver: %d equal rules and 2005 queue help answers checked" % calls)

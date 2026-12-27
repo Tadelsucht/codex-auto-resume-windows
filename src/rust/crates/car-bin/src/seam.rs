@@ -93,7 +93,7 @@ pub trait Outside: Send + Sync {
     /// `shortcut.install(**opens)`.
     fn shortcut_install(&self, opens: &Opens) -> Result<bool, ShortcutFailure>;
     /// `shortcut.uninstall()`.
-    fn shortcut_uninstall(&self) -> bool;
+    fn shortcut_uninstall(&self) -> std::io::Result<bool>;
     /// `shortcut.shortcut_path().name`.
     fn shortcut_name(&self) -> String {
         car_platform::shortcut::SHORTCUT_NAME.to_owned()
@@ -308,8 +308,8 @@ impl Outside for SystemOutside {
         )
         .map_err(shortcut_failure)
     }
-    fn shortcut_uninstall(&self) -> bool {
-        car_platform::shortcut::uninstall()
+    fn shortcut_uninstall(&self) -> std::io::Result<bool> {
+        car_platform::shortcut::try_uninstall()
     }
     fn desktop_install(&self, home: &str, opens: &Opens) -> Result<bool, ShortcutFailure> {
         car_platform::shortcut::install_desktop(
