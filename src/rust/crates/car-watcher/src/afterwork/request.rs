@@ -20,12 +20,10 @@ impl<P: Powerdown, F: Fn() -> bool> Powerdown for AtRequest<P, F> {
         if (self.1)() {
             return Ok(Value::Null);
         }
-        let others = if pyval::is(action, "shut_down") {
-            self.other_sessions()?
-        } else {
-            0.into()
-        };
-        if decision::judge_presence(action, &others, &self.idle_seconds()?).is_some() || (self.1)()
+        // Idle time describes only this session. Another sign-in could be using the PC.
+        if self.other_sessions()? != Value::from(0)
+            || decision::judge_presence(action, &Value::from(0), &self.idle_seconds()?).is_some()
+            || (self.1)()
         {
             return Ok(Value::Null);
         }

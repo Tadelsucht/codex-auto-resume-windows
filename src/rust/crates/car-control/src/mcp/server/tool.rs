@@ -178,11 +178,31 @@ impl<'a> Server<'a> {
                 };
                 Ok(reply(said, &object([("preview", preview)]), None))
             }
-            "restore_default_settings" => Ok(reply(
-                "Settings restored to their defaults.",
-                &object([("settings", Value::Object(control.restore_defaults()?))]),
-                None,
-            )),
+            "restore_default_settings" => {
+                let mut saved = control.restore_settings(true)?;
+                // Keep Dashboard text on disk and out of the reset reply.
+                let mut kept = false;
+                for (name, value) in &mut saved {
+                    if name
+                        .as_str()
+                        .is_some_and(car_policy::settings::is_custom_text)
+                        && *value != Value::Null
+                    {
+                        kept = true;
+                        *value = Value::Null;
+                    }
+                }
+                let summary = if kept {
+                    "Settings restored to their defaults. Custom and conversation messages were kept."
+                } else {
+                    "Settings restored to their defaults."
+                };
+                Ok(reply(
+                    summary,
+                    &object([("settings", Value::Object(saved))]),
+                    None,
+                ))
+            }
             "pause_auto_recovery" => {
                 let done = control.set_enabled(false)?;
                 Ok(reply(

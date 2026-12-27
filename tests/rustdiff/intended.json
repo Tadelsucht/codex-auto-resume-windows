@@ -905225,5 +905225,201 @@
    }
   },
   "summary": "A line of the advanced journal older than the journal keeps goes with the next line written; v0.6.26 looked for such lines at one write in many."
+ },
+ {
+  "id": "G7-live-check-binary",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "The words of v0.6.29: every translation reviewed, every sentence held against the code (main session, 2026-12-23)"
+  },
+  "family": "diffs_codex_compat_io",
+  "test": "ViewsDiff.test_views",
+  "cases": {
+   "views case 0, op 225 (registry.live_report)": {
+    "reference": {
+     "$sha256": "5cc5c61a0a50b41f59effce3bf6ac1b1223902918373bfa4d6b55c4d803332f7"
+    },
+    "rust": {
+     "$sha256": "d2821abcae1cc58428ca449139143750a9f0423d76a679ce4268c212c926d630"
+    }
+   },
+   "views case 0, op 226 (registry.live_report)": {
+    "reference": {
+     "$sha256": "2347fcaa70b3ecf8ddaa2f4c8a7bb6f0627074a329e5c6e09226ea8b51b25c3b"
+    },
+    "rust": {
+     "$sha256": "5ad1da07a9983607134051770b70373a6dc29a44565ce5e5cee45eaf56d33c7f"
+    }
+   },
+   "views case 0, op 227 (registry.live_view)": {
+    "reference": {
+     "$sha256": "7d5c6d3d8a965e7fec8d6c93cdf58aafd34130572b82234102c8a4d8447597c8"
+    },
+    "rust": {
+     "$sha256": "95e3af043e74859bde49f31927d5e41528a0327d6042c51c5537abc36b130502"
+    }
+   }
+  },
+  "summary": "G7 binds a watcher check to the executable it checked. Without a matching path and file signature the live check is unavailable, even if an earlier check failed."
+ },
+ {
+  "id": "G6-future-publication",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "The words of v0.6.29: every translation reviewed, every sentence held against the code (main session, 2026-12-23)"
+  },
+  "family": "diffs_codex_compat_io",
+  "test": "FilesDiff.test_cache",
+  "cases": {
+   "cache reads case 5, op 0 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "e8e7e4d7f57cfbdfcfac290e52b42ba021550d0b2369bcc706c59067d94bd02c"
+    },
+    "rust": {
+     "$sha256": "ff67aa28c71260b9fa900be2872aeb694966978904b45486061193ff350a5489"
+    }
+   },
+   "cache reads case 5, op 12 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "e8e7e4d7f57cfbdfcfac290e52b42ba021550d0b2369bcc706c59067d94bd02c"
+    },
+    "rust": {
+     "$sha256": "ff67aa28c71260b9fa900be2872aeb694966978904b45486061193ff350a5489"
+    }
+   },
+   "cache reads case 5, op 16 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "d933a29782952b9ea3cfb47e43bb111310904209422b289353fc388acb51e2d0"
+    },
+    "rust": {
+     "$sha256": "12e7886fd4dad69ed2ef55060347319aefd56489933dd318bce3cab373410e9a"
+    }
+   },
+   "cache reads case 5, op 28 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "d933a29782952b9ea3cfb47e43bb111310904209422b289353fc388acb51e2d0"
+    },
+    "rust": {
+     "$sha256": "12e7886fd4dad69ed2ef55060347319aefd56489933dd318bce3cab373410e9a"
+    }
+   },
+   "cache reads case 5, op 128 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "ebbdb5903350103b946671f6f444c5ef7489a97f581d4e1b40287a5487a87fb0"
+    },
+    "rust": {
+     "$sha256": "4dcdcb0a0d0c80342a113765dcade7b15625f7cce3dce76dd5a577d94937037a"
+    }
+   },
+   "cache reads case 5, op 140 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "ebbdb5903350103b946671f6f444c5ef7489a97f581d4e1b40287a5487a87fb0"
+    },
+    "rust": {
+     "$sha256": "4dcdcb0a0d0c80342a113765dcade7b15625f7cce3dce76dd5a577d94937037a"
+    }
+   },
+   "cache reads case 5, op 192 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "e8e7e4d7f57cfbdfcfac290e52b42ba021550d0b2369bcc706c59067d94bd02c"
+    },
+    "rust": {
+     "$sha256": "ff67aa28c71260b9fa900be2872aeb694966978904b45486061193ff350a5489"
+    }
+   },
+   "cache reads case 5, op 204 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "e8e7e4d7f57cfbdfcfac290e52b42ba021550d0b2369bcc706c59067d94bd02c"
+    },
+    "rust": {
+     "$sha256": "ff67aa28c71260b9fa900be2872aeb694966978904b45486061193ff350a5489"
+    }
+   },
+   "cache reads case 6, op 0 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "76c6d7a70613433711784ba53e09ade3575df9ba0b70518b9995e93fa72b769e"
+    },
+    "rust": {
+     "$sha256": "c234d59e80d2dd7287104114c54f9efa0e3a5c10d970db3ef9cff8222ce7bf32"
+    }
+   },
+   "cache reads case 6, op 12 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "76c6d7a70613433711784ba53e09ade3575df9ba0b70518b9995e93fa72b769e"
+    },
+    "rust": {
+     "$sha256": "c234d59e80d2dd7287104114c54f9efa0e3a5c10d970db3ef9cff8222ce7bf32"
+    }
+   },
+   "cache reads case 6, op 16 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "35f71569ffe50097504801f245418a57c0687f8e6d42ef63efb8d640e2d048e8"
+    },
+    "rust": {
+     "$sha256": "f0cd2885fac3166015832fb4b97a9948cd29593991eb210a9ac2e559cef4a614"
+    }
+   },
+   "cache reads case 6, op 28 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "35f71569ffe50097504801f245418a57c0687f8e6d42ef63efb8d640e2d048e8"
+    },
+    "rust": {
+     "$sha256": "f0cd2885fac3166015832fb4b97a9948cd29593991eb210a9ac2e559cef4a614"
+    }
+   },
+   "cache reads case 6, op 128 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "feeecb5cfd49c70ad358baddf396acc61ede03262f0a6f608348cd16e2b0e2dc"
+    },
+    "rust": {
+     "$sha256": "5594d4dce8861f653873b15de7386f381b7cdd5bc8bb4b2f6825a5d37356ae2d"
+    }
+   },
+   "cache reads case 6, op 140 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "feeecb5cfd49c70ad358baddf396acc61ede03262f0a6f608348cd16e2b0e2dc"
+    },
+    "rust": {
+     "$sha256": "5594d4dce8861f653873b15de7386f381b7cdd5bc8bb4b2f6825a5d37356ae2d"
+    }
+   },
+   "cache reads case 6, op 192 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "76c6d7a70613433711784ba53e09ade3575df9ba0b70518b9995e93fa72b769e"
+    },
+    "rust": {
+     "$sha256": "c234d59e80d2dd7287104114c54f9efa0e3a5c10d970db3ef9cff8222ce7bf32"
+    }
+   },
+   "cache reads case 6, op 204 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "76c6d7a70613433711784ba53e09ade3575df9ba0b70518b9995e93fa72b769e"
+    },
+    "rust": {
+     "$sha256": "c234d59e80d2dd7287104114c54f9efa0e3a5c10d970db3ef9cff8222ce7bf32"
+    }
+   }
+  },
+  "summary": "G6 permits a document published later today to be imported for restrictions. It cannot lend trust until its publication time."
+ },
+ {
+  "id": "G12-unsupported-tier",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "The words of v0.6.29: every translation reviewed, every sentence held against the code (main session, 2026-12-23)"
+  },
+  "family": "diffs_codex_compat_registry",
+  "test": "RegistryDiff.test_reports",
+  "cases": {
+   "reports and views case 0, op 1311 (registry.build_report)": {
+    "reference": {
+     "$sha256": "f7460412fa02003f025d87775b20d0403c3b17d4dee158c43685cb60be69c013"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   }
+  },
+  "summary": "G12 fixes the tiers of unsupported capabilities. A report giving one a conservative tier fails its own validation."
  }
 ]

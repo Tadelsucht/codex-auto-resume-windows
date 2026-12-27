@@ -2109,11 +2109,14 @@ function Get-Edition {
 function Get-InstalledVersion {
     param([string]$Home_)
     $manifest = Join-Path $Home_ 'app\.codex-plugin\plugin.json'
-    if (-not (Test-Path -LiteralPath (Join-Path $Home_ 'runtime\python.exe') -PathType Leaf) -and
-        -not (Test-Path -LiteralPath (Join-Path $Home_ 'app\bin\codex-auto-resume.exe') -PathType Leaf)) { return $null }
-    if (-not (Test-Path -LiteralPath $manifest)) { return $null }
-    try { return (Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json).version }
-    catch { return $null }
+    # A lost executable must not make the plugin's older version stand in for an installed one.
+    # A damaged manifest goes through the existing unreadable-version refusal, including -Force.
+    if (-not (Test-Path -LiteralPath (Join-Path $Home_ 'app'))) { return $null }
+    try {
+        $version = (Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).version
+        if ($version -is [string] -and $version) { return $version }
+    } catch { }
+    return 'unreadable'
 }
 
 function Get-IncompleteWatcherFile {

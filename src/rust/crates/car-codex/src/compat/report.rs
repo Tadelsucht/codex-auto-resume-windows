@@ -202,7 +202,7 @@ fn clean_capabilities(value: &Value) -> Clean<Value> {
         return Err(Refused::No);
     };
     let mut clean = Map::new();
-    for (name, _, tier) in CAPABILITIES {
+    for (name, _, expected) in CAPABILITIES {
         let entry = map.get(name).unwrap_or(&car_machine::json::NULL);
         if matches!(entry, Value::Null) {
             clean.insert(
@@ -211,7 +211,7 @@ fn clean_capabilities(value: &Value) -> Clean<Value> {
                     ("state", Value::from(UNKNOWN)),
                     ("reason", Value::from("local_check_unavailable")),
                     ("source", Value::from("local")),
-                    ("tier", Value::from(tier)),
+                    ("tier", Value::from(expected)),
                 ]),
             );
             continue;
@@ -229,7 +229,7 @@ fn clean_capabilities(value: &Value) -> Clean<Value> {
         if !pyval::in_tuple(&state, words::STATES)
             || !in_frozen(&reason, words::RESOLUTION_REASONS)?
             || !pyval::in_tuple(&source, words::SOURCES)
-            || !pyval::in_tuple(&tier, words::TIERS)
+            || !pyval::is(&tier, expected)
         {
             return Err(Refused::No);
         }
@@ -573,4 +573,15 @@ pub fn mcp_view(view: &Value) -> Py<Value> {
         ("checked_at", checked),
         ("capabilities", Value::Object(capabilities)),
     ]))
+}
+
+#[test]
+fn an_unsupported_capability_cannot_claim_a_checked_tier() {
+    let entry = car_machine::json::from_str(r#"{"state":"UNKNOWN","reason":"local_check_unavailable","source":"local","tier":"conservative"}"#).unwrap();
+    for (name, checks, _) in CAPABILITIES {
+        if checks.is_empty() {
+            let value = Value::Object(Map::from([(Str::from(name), entry.clone())]));
+            assert!(clean_capabilities(&value).is_err(), "{name}");
+        }
+    }
 }

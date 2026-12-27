@@ -211,6 +211,16 @@ fn coerced(row: &Row) -> Row {
 }
 
 impl Store {
+    /// An earlier transition, still in the bounded event journal after a watcher restart.
+    pub fn entered_before(&self, id: &str, state: &str) -> Result<bool> {
+        self.read(|connection| {
+            Ok(integer(connection,
+                "SELECT EXISTS(SELECT 1 FROM events WHERE interruption_id=? AND to_state=? AND from_state IS NOT to_state)",
+                &[string(id), string(state)],
+            )? != 0)
+        })
+    }
+
     /// `events(interruption_id=None, chain_origin_id=None, limit=500)`: journal entries, oldest first, each
     /// coerced to the vocabulary - never trusted, never a failed read.
     pub fn events(

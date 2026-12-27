@@ -56,6 +56,14 @@ impl Store {
         self.read(read_settings)
     }
 
+    /// Serialize the last check before a watcher start with Pause. Observe only still needs its watcher.
+    pub fn start_if_enabled<T>(&self, start: impl FnOnce() -> T) -> Result<Option<T>> {
+        self.transaction(|connection| {
+            let settings = read_settings(connection)?;
+            Ok(matches!(settings.get("enabled"), Some(Value::Bool(true))).then(start))
+        })
+    }
+
     /// `set_enabled(enabled, now)`: a new enable period starts at `now`.
     pub fn set_enabled(&self, enabled: bool, now: f64) -> Result<()> {
         check_now(now)?;
@@ -66,6 +74,11 @@ impl Store {
             let settings = read_settings(connection)?;
             let was = matches!(get(&settings, "enabled"), Value::Bool(true));
             let armed_at = if enabled && !was {
+                // Until Resume, the switch itself asks for withdrawal. Don't lose that request
+                // when both clicks land between looks, even across a restart or a clock change.
+                execute(connection, "UPDATE interruptions SET withdraw_reason='paused' \
+                    WHERE state IN ('queued','submitting','submission_unknown') AND submitted_at IS NOT NULL \
+                    AND withdraw_reason IS NULL", &[])?;
                 Value::Float(now)
             } else {
                 get(&settings, "armed_at").clone()

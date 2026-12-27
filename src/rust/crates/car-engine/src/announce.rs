@@ -56,9 +56,14 @@ impl Engine {
         if target.is_some_and(RecordState::is_terminal) && changed && !outcome_given {
             values.insert(Str::from("outcome_at"), Value::Float(self.now()));
         }
+        // Look before update records this transition. A restart or a full in-memory set must
+        // not announce a second result when a withdrawal comes back uncertain.
+        let key = s(row, "interruption_id");
+        let notice = target
+            .and_then(notify_on)
+            .filter(|_| changed && !self.store.entered_before(&key, state).unwrap_or(false));
         let at = self.now();
-        self.store
-            .update(&s(row, "interruption_id"), &values, Some(at), event, 0)?;
+        self.store.update(&key, &values, Some(at), event, 0)?;
         self.moved(row, state);
         let thread = opt(row, "thread_id");
         let reason_changed = !pyval::eq(get(row, "last_error"), &py::word(reason));
@@ -66,7 +71,7 @@ impl Engine {
             self.log(thread.as_deref(), state, py::word(reason));
         }
         // Announced from the transition itself, so the notification and the recorded state never disagree.
-        if changed && let Some(event) = target.and_then(notify_on) {
+        if let Some(event) = notice {
             let detail = py::row(vec![
                 ("state", Value::from(state)),
                 ("reason", py::word(reason)),

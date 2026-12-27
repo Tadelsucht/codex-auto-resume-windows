@@ -318,16 +318,17 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
         io.say(&format!("  {conflict}"));
         return Ok(EXIT_ERROR);
     }
-    install_launcher(
-        machine,
-        &home,
-        if installed_as_plugin(machine) {
-            "plugin"
-        } else {
-            "local"
-        },
-    )?;
+    let mode = if installed_as_plugin(machine) {
+        "plugin"
+    } else {
+        "local"
+    };
+    install_launcher(machine, &home, mode)?;
     progress(machine, io, "setup", 1, SETUP_STEPS);
+    // A reinstall can have kept state even when no program files were left. Check before install creates it.
+    let paths = machine.paths(Some(&home)).map_err(CliError)?;
+    let state = paths.path(Which::StateDir).join("state.sqlite");
+    let retained = state.try_exists().unwrap_or(true);
     let mut prepare = vec!["--quiet", "install"];
     let edition_from = args.get("edition_from").text().map(str::to_owned);
     if let Some(edition) = &edition_from {
@@ -344,7 +345,7 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
     }
     progress(machine, io, "setup", 2, SETUP_STEPS);
     let keep_state = args.get("keep_state").on();
-    if !keep_state {
+    if !keep_state && !retained {
         incomplete |= run_cli(machine, &home, &["--quiet", "enable"], io, true) != cli::EXIT_OK;
     }
     progress(machine, io, "setup", 3, SETUP_STEPS);

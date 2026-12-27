@@ -10,6 +10,14 @@ use windows::core::PCWSTR;
 
 use crate::paths::{from_wide, pathlib_text, realpath, wide};
 
+/// A JSON argument of the old settings window, checked with the bridge's own parser.
+pub fn json_object_argument(word: &str) -> bool {
+    matches!(
+        car_machine::json::from_str(word),
+        Ok(car_machine::json::Value::Object(_))
+    )
+}
+
 /// `subprocess.list2cmdline`: an argument is quoted only when it has a space or a tab or is empty; a run of
 /// backslashes is doubled only before a quote - and, as CPython writes it, at the end of a quoted argument twice
 /// over (the reference does that, and the line must equal it).

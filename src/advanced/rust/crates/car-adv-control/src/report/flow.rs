@@ -316,14 +316,8 @@ impl Flow {
         Ok(None)
     }
 
-    /// `pause()`: why nothing may be checked or sent, or None: recovery paused, or a switch that cannot be read - a pull
-    /// request cannot be taken back, so not knowing is no.
     pub fn pause(&self) -> Option<String> {
-        match reading::paused(&self.paths) {
-            None => Some(ReportRefusal::StateUnreadable.as_str().to_owned()),
-            Some(true) => Some(ReportRefusal::Paused.as_str().to_owned()),
-            Some(false) => None,
-        }
+        reading::pause_reason(reading::paused(&self.paths)).map(|reason| reason.as_str().to_owned())
     }
 
     // ------------------------------------------------------------------ writing and saving
@@ -516,14 +510,17 @@ impl Flow {
     }
 
     fn inspect(&self, build: &Build) -> Result<Inspected, GhError> {
-        github::inspect(
-            build.raw.as_bytes(),
-            &build.document,
-            &build.login,
-            self.gh().as_deref(),
-            &self.paths.advanced_dir,
-            &*self.config.runner,
-        )
+        let gh = self.gh();
+        reading::inspect_after_lock(reading::paused(&self.paths), || {
+            github::inspect(
+                build.raw.as_bytes(),
+                &build.document,
+                &build.login,
+                gh.as_deref(),
+                &self.paths.advanced_dir,
+                &*self.config.runner,
+            )
+        })
     }
 
     fn check(

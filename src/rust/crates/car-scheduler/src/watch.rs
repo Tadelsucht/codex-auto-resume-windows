@@ -410,11 +410,9 @@ pub fn guard_queued<H: Host>(host: &mut H, row: &Row, queued: &[Map]) -> Py<()> 
 
 /// `withdraw_reason(row)`: why our queued item must be taken back now, or None to leave it queued.
 ///
-/// Cancel and a disabled thread withdraw it at once; so does any sign that the failure it answers is no longer the
-/// thread's latest state, and then Pause. A turn that is running but has not yet recorded who started it holds back
-/// only the decisions that depend on that - the supersede and expiry withdrawals - never a cancel or a Pause. A
-/// submission already known to be uncertain is still withdrawn by a Pause, under its own reason; Observe only takes it
-/// back as a Pause does, under reasons of its own.
+/// Cancellation and a disabled conversation win. A pause survives Resume until the queue item is
+/// withdrawn. Neither a pause nor a cancel waits for an undetermined turn to identify its author.
+/// An uncertain submission has its own final reason even if withdrawal succeeds.
 pub fn withdraw_reason<H: Host>(host: &mut H, row: &Row) -> Py<Reason> {
     let now = host.clock();
     let (thread, marker) = (thread_of(row), host.proof(row));
@@ -425,58 +423,63 @@ pub fn withdraw_reason<H: Host>(host: &mut H, row: &Row) -> Py<Reason> {
     if !host.watch_store().thread_enabled(&thread)? {
         return take("thread_disabled");
     }
-    // v0.6.16-beta.3: a turn a wrap-up of this product's started is not someone else's (persons_turns).
-    let later = host
-        .watch_source()
-        .later_turns(&thread, get(row, "ordinal"), &marker)?;
-    let turns = host.persons_turns(&thread, later);
-    let undetermined = turns
-        .iter()
-        .any(|turn| text_of(turn, "kind") == Some("undetermined"));
-    if turns.iter().any(|turn| host.foreign(row, turn)) {
-        return take("superseded_by_user");
-    }
-    if host.watch_source().foreign_queued(&thread, &marker)? != 0 {
-        return take("user_queued_input");
-    }
-    if turns.is_empty() && !host.valid_interruption(row)? {
-        return take("superseded");
+    // Keep a known supersession ahead of Pause. An unreadable history can hold
+    // decisions about other turns, but cannot override the person's stop.
+    let checked = (|| -> Py<(bool, Option<&'static str>)> {
+        let later = host
+            .watch_source()
+            .later_turns(&thread, get(row, "ordinal"), &marker)?;
+        let turns = host.persons_turns(&thread, later);
+        let pending = turns
+            .iter()
+            .any(|t| text_of(t, "kind") == Some("undetermined"));
+        let reason = if turns.iter().any(|turn| host.foreign(row, turn)) {
+            Some("superseded_by_user")
+        } else if host.watch_source().foreign_queued(&thread, &marker)? != 0 {
+            Some("user_queued_input")
+        } else if turns.is_empty() && !host.valid_interruption(row)? {
+            Some("superseded")
+        } else {
+            None
+        };
+        Ok((pending, reason))
+    })();
+    if let Ok((_, Some(reason))) = checked {
+        return take(reason);
     }
     let settings = host.watch_store().settings()?;
-    let enabled = truthy(get(&settings, "enabled"));
-    if !enabled || host.observing(&settings) {
-        let reason = if !enabled { "paused" } else { "observe_only" };
-        // v0.6.14: or one resent.
-        let uncertain = state_of(row) == Some(RecordState::SubmissionUnknown) || was_resent(row);
-        return if uncertain {
-            take(&format!("{reason}_unknown"))
-        } else {
-            take(reason)
-        };
+    let paused =
+        !truthy(get(&settings, "enabled")) || text_of(row, "withdraw_reason") == Some("paused");
+    if paused || host.observing(&settings) {
+        let reason = if paused { "paused" } else { "observe_only" };
+        if state_of(row) == Some(RecordState::SubmissionUnknown) || was_resent(row) {
+            return take(&format!("{reason}_unknown"));
+        }
+        return take(reason);
     }
+    let (undetermined, _) = checked?;
     let loaded = host.loaded(&thread)?;
-    // v0.6.16-beta.4: or sent to another session.
-    if host.for_open(row)? || host.to_session(row) {
-        let reason = if host.for_open(row)? {
+    let decide = |reason: String| {
+        if undetermined && undetermined_wait(&reason) {
+            Err(Undetermined)
+        } else {
+            Ok(Some(reason))
+        }
+    };
+    let open = host.for_open(row)?;
+    if open || host.to_session(row) {
+        let reason = if open {
             host.open_reason(row, &loaded, now)?
         } else {
             host.session_reason(row, &loaded, now)
         };
         if let Some(reason) = reason {
-            return Ok(if undetermined && undetermined_wait(&reason) {
-                Err(Undetermined)
-            } else {
-                Ok(Some(reason))
-            });
+            return Ok(decide(reason));
         }
     } else {
         // v0.6.27 beta (P23): an edition's channel's continuation Codex did not take in time, before core's own.
         if let Some(reason) = host.channel_reason(row, now)? {
-            return Ok(if undetermined && undetermined_wait(&reason) {
-                Err(Undetermined)
-            } else {
-                Ok(Some(reason))
-            });
+            return Ok(decide(reason));
         }
         if pyval::is(&loaded, "notLoaded") {
             return take("not_loaded");
@@ -484,18 +487,17 @@ pub fn withdraw_reason<H: Host>(host: &mut H, row: &Row) -> Py<Reason> {
             return Ok(if undetermined {
                 Err(Undetermined)
             } else {
-                Ok(Some("expired".to_owned()))
+                Ok(Some("expired".into()))
             });
         }
     }
     if host.projection_fresh(&thread) == Some(false) {
         return take("projection_stale");
     }
-    Ok(if undetermined {
-        Err(Undetermined)
-    } else {
-        Ok(None)
-    })
+    if undetermined {
+        return Ok(Err(Undetermined));
+    }
+    Ok(Ok(None))
 }
 
 /// `_delete(thread, queue_id)`: whether the backend said the delete happened (`is True`); a failure is no.
@@ -630,12 +632,8 @@ pub fn settle<H: Host>(host: &mut H, row: &Row) -> Py<()> {
         for item in &queued {
             delete(host, row, &thread, get(item, "id"));
         }
-        // v0.6.27 beta (seat GF2, REVIEW-gf GFR-1; DECISIONS.md "GFR-1's rule goes core-wide (maintainer, 2026-12-02 ~04:10)"):
-        // an item that came back after Codex said it was deleted is never released - the window below counts from the
-        // FIRST delete, so a release could follow the second by seconds and two continuations run. Every withdrawn row
-        // (a Pause, Observe only, a window ended, queue_for_open, other_sessions, the Goal try's take-back) ends unknown,
-        // never sent again. v0.6.26 (reconcile.py:262-270) deleted it again and kept the window: the intended difference
-        // GFR1-returned-item-unknown.
+        // DECISIONS.md GFR-1 (GFR1-returned-item-unknown): the window counts from the FIRST delete.
+        // Releasing a returned item could run two continuations. Every such withdrawal ends unknown.
         host.transition(
             row,
             RecordState::SubmissionUnknown.as_str(),

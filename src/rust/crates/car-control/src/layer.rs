@@ -191,11 +191,31 @@ impl Control {
         } else {
             None
         };
-        let saved = settings::update(&*os, &path, &changes).map_err(refused)?;
+        // A watcher can be between reloads. Close its final send gate before publishing Observe only.
+        // When lifting the block the order stays reversed: first save the file, then open the gate.
+        let blocking = held.force_observe_only
+            || matches!(&changes, Value::Object(map) if map.get("observe_only") == Some(&Value::Bool(true)));
+        let first = if blocking {
+            settings::validate_update(&*os, &changes).map_err(refused)?;
+            settings::kept(&*os, &path).map_err(refused)?;
+            let store = self.open_current()?;
+            store
+                .set_observe_only(true)
+                .map_err(from_store)?
+                .then_some(store)
+        } else {
+            None
+        };
+        let saved = settings::update(&*os, &path, &changes).map_err(|error| {
+            if let Some(store) = first {
+                let _ = store.set_observe_only(false);
+            }
+            refused(error)
+        })?;
         let stays = said.is_some_and(|said| !said.over());
         let saved = managed::clamp(&saved, &held);
         let named = matches!(&changes, Value::Object(map) if map.contains_key("observe_only"));
-        if named || held.force_observe_only {
+        if named && !blocking {
             self.observe_only(&saved)?;
         }
         if stays {
@@ -302,6 +322,13 @@ impl Control {
     /// generic refusal, after the settings were written.
     fn observe_only(&self, values: &Map) -> Res<()> {
         let on = values.get("observe_only").is_some_and(pyval::truthy);
+        if on {
+            return self
+                .open_current()?
+                .set_observe_only(true)
+                .map(|_| ())
+                .map_err(from_store);
+        }
         match self.open(false) {
             Ok(State::Current(store)) => match store.set_observe_only(on) {
                 Ok(_) | Err(StoreError::Store(..)) => Ok(()),
@@ -357,6 +384,10 @@ impl Control {
 
     /// `restore_defaults()`.
     pub fn restore_defaults(&self) -> Res<Map> {
+        self.restore_settings(false)
+    }
+
+    pub(crate) fn restore_settings(&self, keep_messages: bool) -> Res<Map> {
         let os = self.host.os();
         let path = self.settings_path();
         let refused = |error: SettingsError| -> Failure {
@@ -369,14 +400,18 @@ impl Control {
         let _whole = settings::hold(&path).map_err(refused)?;
         // The Codex homes are where to watch, not a preference: Restore defaults keeps them.
         let (mut backup, mut lost) = (None, None);
-        let homes = |found: Map| {
-            let field = found.get(homes::FIELD).cloned().unwrap_or(Value::Null);
-            Map::from([(Str::from(homes::FIELD), field)])
+        let retained = |mut found: Map| {
+            found.retain(|key, _| {
+                key.as_str().is_some_and(|name| {
+                    name == homes::FIELD || (keep_messages && settings::is_custom_text(name))
+                })
+            });
+            found
         };
         let aside =
             || crate::aside::set_aside(&*self.host, &*os, &path, self.host.now()).map_err(refused);
         let kept = match settings::kept(&*os, &path) {
-            Ok(found) => homes(found),
+            Ok(found) => retained(found),
             Err(SettingsError::Unreadable {
                 transient: true,
                 reason,
@@ -396,7 +431,7 @@ impl Control {
                 // Of a newer version: no save may drop what only that version knows, so all of it is kept beside first.
                 let found = settings::load(&*os, &path).map_err(refused)?;
                 backup = aside()?;
-                homes(found)
+                retained(found)
             }
             Err(error) => return Err(other(error)),
         };

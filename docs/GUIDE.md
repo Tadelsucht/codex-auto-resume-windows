@@ -2045,9 +2045,10 @@ See [SECURITY.md](SECURITY.md) for the full model, the review process, and the i
 found and fixed. In short: the recovery runtime has no network code and reads no credentials;
 it reads Codex's state read-only, opens none of Codex's files for writing, and makes its
 changes to Codex's state by asking Codex through official interfaces; what reaches OpenAI is
-Codex's own traffic; it fails closed; and uninstall is conservative. The only download the
-shipped code makes itself is the plugin's setup script fetching the matching release from
-GitHub, which it checks before installing; the v0.5.7 installer also asks Codex to refresh your
+Codex's own traffic; it fails closed; and uninstall is conservative. The plugin's setup script downloads the matching release from
+GitHub and checks it before installing. When you request an update check, the standard edition also
+reads GitHub's release list and refreshes the Codex compatibility data. You can request a separate
+refresh of that data. The v0.5.7 installer also asks Codex to refresh your
 configured Git marketplaces (see [From the release archive](#from-the-release-archive)).
 Release archives from v0.5.4 on also carry a GitHub build provenance attestation, and
 [docs/VERIFY.md](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/docs/VERIFY.md)

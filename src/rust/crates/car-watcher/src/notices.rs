@@ -177,11 +177,10 @@ impl Route {
         {
             return Ok(false);
         }
-        let environ = |name: &str| std::env::var(name).ok();
-        let locale = car_words::interface::language(
-            &environ,
-            &car_platform::languages::preferred_ui_languages,
-        );
+        let locale = match &values {
+            Value::Object(settings) => crate::surface::language(settings),
+            _ => crate::surface::language(&Map::new()),
+        };
         let clock = local_clock();
         let speech = car_surface::speech::Speech::new(locale, clock.as_ref());
         let stay = Value::Array(
@@ -227,8 +226,16 @@ impl WatcherNotices {
     }
 
     pub fn notice(&self, event: &str, detail: Map, last: bool) -> Res<bool> {
-        if last {
-            return self.route.watcher_notice(event, &detail, true);
+        // The countdown may start only if the card or toast actually accepted it.
+        if last || event == crate::afterwork::GRACE {
+            let accepted = self.route.watcher_notice(event, &detail, last)?;
+            if !accepted && event == crate::afterwork::GRACE {
+                return Err(Fault::named(
+                    "OSError",
+                    "power countdown notice unavailable",
+                ));
+            }
+            return Ok(accepted);
         }
         let toasts = self.toasts.get_or_init(|| {
             let route = self.route.clone();

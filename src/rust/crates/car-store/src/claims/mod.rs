@@ -302,8 +302,7 @@ impl Store {
         self.read(|connection| others_in_flight(connection, &string(thread_id), exclude))
     }
 
-    /// `submission_guard(interruption_id)`: final consent, serialized with the queue launch under the write
-    /// lock; `launch` runs inside it with whether the launch is permitted.
+    /// Check final consent and call `launch` with the decision under one write lock.
     pub fn submission_guard<T>(
         &self,
         interruption_id: &str,
@@ -320,6 +319,7 @@ impl Store {
                         && matches!(get(row, "queue_id"), Value::Null)
                         && !truthy(get(row, "cancel_requested"))
                         && matches!(get(row, "hold"), Value::Null)
+                        && text_of(row, "withdraw_reason") != Some("paused")
                         && on("enabled")
                         && !on("observe_only")
                         && thread_enabled(
@@ -435,7 +435,7 @@ impl Store {
             execute(
                 connection,
                 &format!(
-                    "UPDATE interruptions SET state='submitting', attempt_count=attempt_count+1, {}, submitted_at=?, last_claim_at=?, last_error=NULL, gate_eval=coalesce(?, gate_eval), gate_eval_at=coalesce(?, gate_eval_at), chain_first_detected_at=? WHERE interruption_id=?",
+                    "UPDATE interruptions SET state='submitting', withdraw_reason=NULL, attempt_count=attempt_count+1, {}, submitted_at=?, last_claim_at=?, last_error=NULL, gate_eval=coalesce(?, gate_eval), gate_eval_at=coalesce(?, gate_eval_at), chain_first_detected_at=? WHERE interruption_id=?",
                     priced(self, connection, &row, false)?
                 ),
                 &[
@@ -522,7 +522,7 @@ impl Store {
         }
         execute(
             connection,
-            "UPDATE interruptions SET state='submitting', attempt_count=attempt_count+1, submitted_at=?, last_claim_at=?, last_error=NULL, gate_eval=?, gate_eval_at=? WHERE interruption_id=?",
+            "UPDATE interruptions SET state='submitting', withdraw_reason=NULL, attempt_count=attempt_count+1, submitted_at=?, last_claim_at=?, last_error=NULL, gate_eval=?, gate_eval_at=? WHERE interruption_id=?",
             &[
                 Value::Float(now),
                 Value::Float(now),

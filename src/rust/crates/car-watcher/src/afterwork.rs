@@ -552,6 +552,18 @@ impl AfterWork {
         let until = now + number(&grace)?;
         let nonce = key(armed, "nonce")?;
         let action = key(armed, "action")?;
+        (look.notice)(
+            GRACE,
+            for_tasks(
+                armed,
+                map([
+                    ("action", action.clone()),
+                    ("until", Value::Float(until)),
+                    ("nonce", nonce.clone()),
+                ]),
+            ),
+            false,
+        )?;
         self.countdown = Some(Countdown {
             nonce: nonce.clone(),
             started: now,
@@ -562,18 +574,6 @@ impl AfterWork {
         self.said = None;
         let seconds = Some(py_str(&grace));
         self.line("power_countdown", Some(py_str(&action)), seconds, look);
-        raise(
-            look,
-            GRACE,
-            for_tasks(
-                armed,
-                map([
-                    ("action", action),
-                    ("until", Value::Float(until)),
-                    ("nonce", nonce),
-                ]),
-            ),
-        );
         Ok(())
     }
 

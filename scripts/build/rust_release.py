@@ -657,6 +657,31 @@ def collect_tree(stage: Path, source: str, placed: str, data_only: bool) -> int:
     return count
 
 
+def check_evidence(baseline: Path) -> None:
+    """A staged claim needs the evidence in the source tree. Installed readers never follow citations."""
+    records = {}
+    for engine in json.loads(baseline.read_bytes())["engines"]:
+        version = engine["version"]
+        for capability, claim in engine["capabilities"].items():
+            for citation in claim.get("evidence", []):
+                path = ROOT / citation
+                if not path.is_file():
+                    raise SystemExit("missing compatibility evidence: " + citation)
+                if claim["state"] not in ("VERIFIED", "CHECKED"):
+                    continue
+                try:
+                    if citation not in records:
+                        records[citation] = json.loads(path.read_bytes())
+                    record = records[citation]
+                    matches = (record["codex_version"] in (version, version.removeprefix("codex-cli "))
+                               and record["capabilities"][capability]["level"] == claim["state"]
+                               and (claim["state"] != "VERIFIED" or record["verdict"] == "PASS"))
+                except (OSError, ValueError, KeyError, TypeError):
+                    matches = False
+                if not matches:
+                    raise SystemExit(f"invalid compatibility evidence for {version} {capability}: {citation}")
+
+
 def collect_app(stage: Path, edition: str, release: str) -> None:
     app = stage / "payload" / "app"
     for tree in DATA_TREES:
@@ -692,9 +717,8 @@ def collect_app(stage: Path, edition: str, release: str) -> None:
         collect_tree(stage, ADVANCED_DATA[0], ADVANCED_DATA[1], data_only=True)
         collect_tree(stage, ADVANCED_SKILL[0], ADVANCED_SKILL[1], data_only=False)
         write(stage, ADVANCED_STUB[0], ADVANCED_STUB[1].encode("utf-8"))
-    for name in make_release.REQUIRED_APP_FILES:
-        if not (app / name).is_file():
-            raise SystemExit("missing %s in the payload" % name)
+    make_release.check_app_files(stage)
+    check_evidence(app / make_release.REQUIRED_APP_FILES[0])
 
 
 def collect_window(stage: Path, edition: str, window: Path | None, launcher: Path | None,

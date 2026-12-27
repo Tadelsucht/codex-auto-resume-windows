@@ -25,6 +25,7 @@ impl PowerControl for Control {
 #[derive(Default)]
 struct Pc {
     active: Cell<bool>,
+    other: Cell<Option<i64>>,
     acted: Cell<bool>,
 }
 impl Powerdown for Rc<Pc> {
@@ -32,7 +33,7 @@ impl Powerdown for Rc<Pc> {
         Ok((true, None))
     }
     fn other_sessions(&self) -> Res<Value> {
-        Ok(0.into())
+        Ok(self.other.get().map_or(Value::Null, Value::from))
     }
     fn idle_seconds(&self) -> Res<Value> {
         Ok(if self.active.get() { 0 } else { 600 }.into())
@@ -59,6 +60,7 @@ fn input_during_the_final_notice_prevents_power() {
         let stop = Rc::new(Cell::new(false));
         let signal = stop.clone();
         let pc = Rc::new(Pc::default());
+        pc.other.set(Some(0));
         let mut work = AfterWork::new(
             Box::new(Control),
             Box::new(AtRequest(pc.clone(), move || signal.get())),
@@ -91,4 +93,53 @@ fn input_during_the_final_notice_prevents_power() {
     }
     drop(store);
     let _ = std::fs::remove_dir_all(path);
+}
+
+#[test]
+fn no_power_request_with_another_session_or_an_unreadable_count() {
+    for action in ["sleep", "hibernate", "shut_down"] {
+        for count in [Some(1), None] {
+            let pc = Rc::new(Pc::default());
+            pc.other.set(count);
+            let port = AtRequest(pc.clone(), || false);
+            assert_eq!(
+                port.act(&action.into()).unwrap(),
+                Value::Null,
+                "{action} {count:?}"
+            );
+            assert!(!pc.acted.get());
+        }
+    }
+}
+
+#[test]
+fn a_failed_countdown_notice_leaves_no_countdown_to_expire() {
+    let path = std::env::temp_dir().join(format!("car-power-notice-{}", std::process::id()));
+    let store = Store::open(&path, Arc::new(crate::app::Probe)).unwrap();
+    let mut work = AfterWork::new(
+        Box::new(Control),
+        Box::new(Rc::new(Pc::default())),
+        Box::new(|| 500.),
+    );
+    let armed = Value::Object(map([
+        ("action", "sleep".into()),
+        ("nonce", "aaaaaaaaaaaaaaaa".into()),
+        ("grace_seconds", 60.into()),
+    ]));
+    let look = Look {
+        store: &store,
+        engine: None,
+        ok: true,
+        waking: None,
+        settings: &Value::Null,
+        managed: &Managed::default(),
+        log: &|_| {},
+        notice: &|_, _, _| Err(Fault::named("OSError", "")),
+        clock: &crate::clock::LogClock::here(),
+    };
+    let result = work.start(&armed, 500., &look);
+    drop(store);
+    std::fs::remove_dir_all(path).unwrap();
+    assert!(result.is_err());
+    assert!(work.countdown.is_none());
 }

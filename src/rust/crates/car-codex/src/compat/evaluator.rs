@@ -219,7 +219,7 @@ impl Evaluator {
                 Some(backend) => self.acting_for(backend),
                 None => word_of(get(&report, "overall")),
             };
-            if !pyval::is(get(&report, "acting"), acting) {
+            if self.write_failed || !pyval::is(get(&report, "acting"), acting) {
                 self.report = Some(with_acting(report, acting));
                 self.write();
             }
@@ -232,7 +232,7 @@ impl Evaluator {
     /// `_write()`: the report, atomically; a failure is said once in the log.
     fn write(&mut self) {
         let report = self.report.clone().unwrap_or(Value::Null);
-        match write_json_atomic(&self.registry.report_file, &report, "compatibility.") {
+        match publish_report(&self.registry.report_file, &report) {
             Ok(()) => self.write_failed = false,
             Err(_) => {
                 if !self.write_failed {
@@ -554,4 +554,57 @@ pub fn run_refresh(
         reason = Value::from(word.as_str());
     }
     Ok(answer(said, sequence, reason))
+}
+
+fn publish_report(file: &str, report: &Value) -> std::io::Result<()> {
+    // A reader can have the old report open without sharing delete. Mark that report
+    // unusable beside it until the next successful replace. Never truncate a held report.
+    let marker = super::views::unpublished(file);
+    if let Err(error) = write_json_atomic(file, report, "compatibility.") {
+        let _ = std::fs::File::create_new(marker);
+        return Err(error);
+    }
+    match std::fs::symlink_metadata(&marker) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+        Ok(info) if info.is_file() && info.len() == 0 => std::fs::remove_file(marker),
+        _ => Err(std::io::Error::other("unexpected report marker")),
+    }
+}
+
+#[test]
+fn a_locked_report_cannot_keep_a_previous_grade_in_force() {
+    use std::fs;
+    use std::os::windows::fs::OpenOptionsExt;
+    let home = std::env::temp_dir().join(format!("car-report-replace-{}", std::process::id()));
+    fs::create_dir_all(&home).unwrap();
+    let file = home.join("compatibility.json");
+    let path = file.to_str().unwrap();
+    let report=car_machine::json::from_str(r#"{
+        "format":"codex-auto-resume-compat-report/1","checked_at":1790000000,"product":"0.6.26",
+        "engine":{"found":false,"version":null,"signature":null,"path_digest":null,"candidates":0},
+        "data":{"bundled":"ok","bundled_sequence":14,"cache":"absent","cache_sequence":null,
+                "cache_origin":null,"fetched_at":null,"source":"bundled","expired":false},
+        "overall":"structurally_compatible","checks":{"app_server_matched":"FAIL"},"capabilities":{
+            "engine_present":{"state":"COMPATIBLE","reason":"local_checks_passed","source":"local","tier":"conservative"},
+            "exact_thread_recovery":{"state":"COMPATIBLE","reason":"local_checks_passed","source":"local","tier":"conservative"}},
+        "acting":"structurally_compatible"}"#).unwrap();
+    let read = || super::views::read_report(path, 1790000001.).unwrap().1;
+    publish_report(path, &report).unwrap();
+    assert_eq!(read(), "ok");
+    let lock = fs::File::options()
+        .read(true)
+        .share_mode(1)
+        .open(&file)
+        .unwrap();
+    let mut updated = report.clone().into_object().unwrap();
+    updated.insert("acting".into(), Value::from("incompatible"));
+    let updated = Value::Object(updated);
+    assert!(publish_report(path, &updated).is_err());
+    let while_locked = read();
+    drop(lock);
+    publish_report(path, &updated).unwrap();
+    assert_eq!(read(), "ok");
+    fs::remove_dir_all(home).unwrap();
+    assert_eq!(while_locked, "invalid");
 }

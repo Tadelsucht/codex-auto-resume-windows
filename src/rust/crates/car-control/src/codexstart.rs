@@ -379,13 +379,13 @@ impl Control {
         car_platform::startup::host_program(&home).is_file() && home.join(RUNTIME_RECORD).is_file()
     }
 
-    /// `_paused()`: the global switch turned off in a state that already exists. Never raises a refusal.
+    /// A missing state has no switch yet. Losing access to an existing switch must not permit a start.
     fn paused_for_codex(&self) -> Result<bool, Failure> {
         if !self
-            .paths
-            .path(Which::StateDir)
+            .state_dir()
             .join("state.sqlite")
-            .is_file()
+            .try_exists()
+            .map_err(|_| Failure::Other("OSError".to_owned()))?
         {
             return Ok(false);
         }
@@ -394,7 +394,6 @@ impl Control {
             Ok(State::Legacy(store)) => store
                 .settings()
                 .map(|row| row.get("enabled").is_some_and(pyval::truthy)),
-            Err(Failure::Control(_)) => return Ok(false),
             Err(other) => return Err(other),
         };
         match enabled {
@@ -424,7 +423,25 @@ impl Control {
                 &car_platform::startup::NO_REMOTE_DEBUG,
             )
         };
-        let outcome = route.start(&[command]);
+        // Choosing the route may have taken long enough for Pause to commit.
+        let start = || route.start(&[command]);
+        let outcome = if self
+            .state_dir()
+            .join("state.sqlite")
+            .try_exists()
+            .map_err(|_| "OSError")?
+        {
+            let started = match self.open(true).map_err(|_| "ControlError")? {
+                State::Current(store) => store.start_if_enabled(start),
+                State::Legacy(store) => store.start_if_enabled(start),
+            };
+            let Some(result) = started.map_err(|_| "StoreError")? else {
+                return Ok("not started: recovery is paused".to_owned());
+            };
+            result
+        } else {
+            start()
+        };
         let outcome = match outcome {
             Value::Object(map) => map,
             _ => Map::new(),

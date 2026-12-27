@@ -693,7 +693,7 @@ impl World for App {
         let settings = Value::Object(self.settings.clone());
         self.events.queue_settings(&settings);
         if self.settings.get("interface_language") != previous.as_ref() && self.tray {
-            self.pending_words = Some(crate::surface::catalog());
+            self.pending_words = Some(crate::surface::catalog_for(&self.settings));
             crate::surface::refresh_words(&self.popup, &mut self.pending_words, &self.events);
         }
         self.info("settings reloaded");
@@ -802,7 +802,7 @@ impl World for App {
                 .into_owned()
         };
         let edition = car_policy::plug::edition::shown(&self.plug);
-        let catalog = crate::surface::catalog();
+        let catalog = crate::surface::catalog_for(&self.settings);
         crate::surface::held(&self.popup).adopt(&catalog);
         self.tray = self.events.start_surfaces(
             &icon,

@@ -116,7 +116,11 @@ pub fn judge_cache(cache: &Cache, bundled: Option<&Document>, product: &str, now
     let Some(validated) = &cache.validated else {
         return cache.clone();
     };
-    let standing = document_standing(validated, product, bundled, now, false);
+    // The one-day clock allowance admits an import, never a grant of trust.
+    let standing = match document_standing(validated, product, bundled, now, false) {
+        "ok" if validated.published_at > now => "from_the_future",
+        state => state,
+    };
     Cache {
         state: standing,
         document: words::RESTRICTING_STATES
@@ -223,11 +227,14 @@ pub fn import_document(
         "rejected" => return refused("invalid_field", sequence),
         _ => {}
     }
-    let current = read_cache(cache_path, bundled.as_ref(), product, now);
-    if let Some(held) = current.sequence
-        && current.state != "rejected"
-        && document.sequence < held
-    {
+    let would_roll_back = || {
+        let current = read_cache(cache_path, bundled.as_ref(), product, now);
+        current.state != "rejected"
+            && current
+                .sequence
+                .is_some_and(|held| document.sequence < held)
+    };
+    if would_roll_back() {
         return refused("rollback", sequence);
     }
     let mut envelope = Map::new();
@@ -244,7 +251,19 @@ pub fn import_document(
     if encoded.len() > MAX_CACHE_BYTES {
         return refused("too_large", sequence);
     }
-    if !ensure() || write_json_atomic(cache_path, &envelope, "compat-cache.").is_err() {
+    if !ensure() {
+        return refused("write_failed", sequence);
+    }
+    // Hold the config folder's existing settings lock across the last comparison and replace.
+    // Preparation can take long enough for a second importer to have put a newer document there.
+    let settings = Path::new(cache_path).with_file_name("settings.json");
+    let Ok(_held) = car_policy::settings::hold(&settings) else {
+        return refused("write_failed", sequence);
+    };
+    if would_roll_back() {
+        return refused("rollback", sequence);
+    }
+    if write_json_atomic(cache_path, &envelope, "compat-cache.").is_err() {
         return refused("write_failed", sequence);
     }
     let mut out = Map::new();
@@ -262,4 +281,77 @@ pub fn coerce(result: &Value) -> &'static str {
         .copied()
         .find(|word| pyval::is(result, word))
         .unwrap_or(UNAVAILABLE)
+}
+
+#[cfg(test)]
+mod standards {
+    use super::*;
+    use std::fs;
+
+    const PUBLISHED: f64 = 1_735_689_600.;
+    const PRODUCT: &str = "0.6.26";
+
+    fn scratch(label: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("car-registry-{}-{label}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for seq in [1, 2, 3] {
+            let doc = r#"{"format":"codex-auto-resume-compat/1","sequence":SEQ,"min_product":"0.6.5",
+                "published_at":"2025-01-01T00:00:00Z","expires_at":"2025-01-03T00:00:00Z"}"#;
+            fs::write(
+                dir.join(format!("{seq}.json")),
+                doc.replace("SEQ", &seq.to_string()),
+            )
+            .unwrap();
+        }
+        dir
+    }
+
+    fn import(dir: &Path, seq: i64, ensure: &dyn Fn() -> bool) -> Value {
+        import_document(
+            dir.join("1.json").to_str().unwrap(),
+            dir.join("cache.json").to_str().unwrap(),
+            ensure,
+            dir.join(format!("{seq}.json")).to_str(),
+            &Value::from("file"),
+            PRODUCT,
+            PUBLISHED - 3600.,
+        )
+    }
+
+    #[test]
+    fn importing_tomorrows_document_does_not_grant_trust_today() {
+        let dir = scratch("future");
+        let answer = import(&dir, 2, &|| true);
+        let cache = read_cache(
+            dir.join("cache.json").to_str().unwrap(),
+            None,
+            PRODUCT,
+            PUBLISHED - 3600.,
+        );
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(get(&answer, "imported"), &Value::Bool(true), "{answer:?}");
+        assert_eq!(cache.state, "from_the_future");
+        assert!(cache.document.is_some());
+        assert!(!sources_of(None, &cache)[1].2);
+        assert_eq!(judge_cache(&cache, None, PRODUCT, PUBLISHED).state, "ok");
+    }
+
+    #[test]
+    fn a_newer_import_during_preparation_cannot_be_rolled_back() {
+        let dir = scratch("race");
+        let older = import(&dir, 2, &|| {
+            let newer = import(&dir, 3, &|| true);
+            assert_eq!(get(&newer, "imported"), &Value::Bool(true), "{newer:?}");
+            true
+        });
+        let cache = read_cache(
+            dir.join("cache.json").to_str().unwrap(),
+            None,
+            PRODUCT,
+            PUBLISHED,
+        );
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(cache.sequence, Some(3));
+        assert_eq!(get(&older, "reason"), &Value::from("rollback"));
+    }
 }

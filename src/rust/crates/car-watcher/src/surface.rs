@@ -40,9 +40,21 @@ pub struct Catalog {
 /// `interface.catalog()` and its locale and letters, for the language a `system` choice resolves to: Windows' preferred
 /// UI languages (car-platform `languages`, as v0.6.26's `l10n._windows_preferred`), then the environment's.
 pub fn catalog() -> Catalog {
-    let environ = |name: &str| std::env::var(name).ok();
-    let language =
-        car_words::interface::language(&environ, &car_platform::languages::preferred_ui_languages);
+    catalog_for(&Map::new())
+}
+
+pub(crate) fn language(settings: &Map) -> &'static str {
+    car_words::interface::resolve(
+        settings
+            .get("interface_language")
+            .and_then(car_machine::pyval::text),
+        &|name: &str| std::env::var(name).ok(),
+        &car_platform::languages::preferred_ui_languages,
+    )
+}
+
+pub(crate) fn catalog_for(settings: &Map) -> Catalog {
+    let language = language(settings);
     let table = car_words::l10n::catalog(language);
     let mut strings = Map::new();
     for (key, value) in table.iter() {
@@ -531,6 +543,16 @@ mod tests {
         let found = catalog();
         assert_eq!(found.letters, letters_of(&found.locale));
         assert!(!found.strings.is_empty());
+    }
+
+    #[test]
+    fn the_catalog_follows_each_saved_interface_language() {
+        for language in ["ko", "de", "en"] {
+            let settings = Map::from([("interface_language".into(), language.into())]);
+            let found = catalog_for(&settings);
+            assert_eq!(found.locale, language);
+            assert_eq!(found.letters, letters_of(language));
+        }
     }
 
     #[test]

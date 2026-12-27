@@ -549,7 +549,7 @@ impl Engine {
         let Some(threshold) = power::sleep_threshold(&self.policy()) else {
             return Ok(0);
         };
-        if slept == 0.0 || slept < threshold as f64 {
+        if !past_sleep_limit(slept, threshold) {
             return Ok(0);
         }
         let now = self.now();
@@ -598,4 +598,15 @@ impl Engine {
         }
         Ok(held)
     }
+}
+
+fn past_sleep_limit(slept: f64, threshold: i64) -> bool {
+    slept > threshold as f64
+}
+
+#[test]
+fn sleep_must_last_longer_than_the_selected_interval() {
+    assert!(!past_sleep_limit(1799.99, 1800));
+    assert!(!past_sleep_limit(1800., 1800));
+    assert!(past_sleep_limit(1800.01, 1800));
 }

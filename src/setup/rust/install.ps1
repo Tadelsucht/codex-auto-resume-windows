@@ -2126,8 +2126,8 @@ function Undo-Migration {
     # not end, nothing is put back: the new version is whole and running, so the migration is finished instead.
     if (Test-Path -LiteralPath $Core -PathType Leaf) { $null = Invoke-Setup @('stop') }
     if (-not (Wait-WatcherEnded)) {
-        Fail 'The new version''s watcher did not stop within a minute, so the Python version was not put back.'
-        Write-Host '       It was asked to stop, and was not stopped any other way. Putting the Python version back under it'
+        Fail 'The new version''s watcher did not stop within a minute, so the previous version was not put back.'
+        Write-Host '       It was asked to stop, and was not stopped any other way. Putting the previous version back under it'
         Write-Host '       would have left neither version whole, so this version stays installed.'
         Complete-Migration -Moved $Moved
         return 'kept-new'
@@ -2187,7 +2187,7 @@ function Undo-Migration {
     if ($null -ne $failed) {
         foreach ($undo in $back) { Move-Item -LiteralPath $undo.to -Destination $undo.from -ErrorAction SilentlyContinue }
         foreach ($new in $asideNew) { Move-Item -LiteralPath $new.from -Destination $new.to -ErrorAction SilentlyContinue }
-        Fail 'The Python version that was installed could not be put back:'
+        Fail 'The previous installation could not be put back:'
         Write-Host ('       ' + $failed.from + ' could not be put back at ' + $failed.to)
         Write-Host '       It is kept under that name until an installation completes, and this version was left in place.'
         Write-Host '       Close the ChatGPT/Codex app and run this installer again.'
@@ -2209,7 +2209,8 @@ function Undo-Migration {
     }
     $script:MigrationAdded = @()
     if (Test-Path -LiteralPath $Journal) { $null = Remove-OwnedItem $Journal }
-    Ok 'The Python version that was installed here was put back as it was'
+    if ($fromPython) { Ok 'The Python version that was installed here was put back as it was' }
+    else { Ok 'The previous program files were restored' }
     # The put-back version's own words (Get-KeepStateSetup): v0.5.x takes no --keep-state.
     $restartArgs = @(Get-KeepStateSetup (Get-AppVersion -Root $AppDir))
     if ($SkipStartup) { $restartArgs += '--no-startup' }
@@ -2523,6 +2524,7 @@ function Complete-Migration {
     $script:MigrationAdded = @()
     if ($null -ne $script:AdvancedCopy -and $script:AdvancedCopy.Copy) { $null = Remove-OwnedItem $script:AdvancedCopy.Copy }
     $script:AdvancedCopy = $null
+    if (-not $fromPython) { return }
     if ($left -gt 0) { Step 'Part of the Python version is still open in a running program, usually the window that started this update; it is removed after that program has closed, at the latest when the watcher next starts' }
     else { Ok 'The Python runtime of the version this replaced was removed' }
 }
@@ -3497,15 +3499,12 @@ try {
         Write-Host '       Close the ChatGPT/Codex app and run this installer again.'
         exit 1
     }
-    # Both trees are in place, so nothing is waiting to be put back and the copies moved
-    # aside are leftovers again rather than the last good ones - except in a migration, where they are the Python
-    # version, kept with the journal until the new setup has run (Complete-Migration, Undo-Migration).
-    # In a migration, every way out from here goes through Undo-Migration or Complete-Migration (review 9, note 2): the
-    # setup's own outcome below calls one of them, and any other way out - the core missing after the copy (an
-    # antivirus), a throw - reaches the `finally` at the end, which puts the Python version back while this is set.
+    # Keep the last installation and its journal until setup succeeds. An early exit after the copy
+    # (a missing core, a failed root file or a throw) goes through Undo-Migration in finally too.
     $script:SetupNeverRan = $true
-    if ($fromPython) { $script:PendingMigration = @{ Moved = $moved; WasRunning = $watcherWasRunning } }
-    if (-not $fromPython) {
+    $canRestore = $fromPython -or ($upgrade -and $moved.Count -eq 2)
+    if ($canRestore) { $script:PendingMigration = @{ Moved = $moved; WasRunning = $watcherWasRunning } }
+    if (-not $canRestore) {
         if (Test-Path -LiteralPath $Journal) { $null = Remove-OwnedItem $Journal }
         foreach ($old in $moved) { $null = Remove-OwnedItem $old.from }
     }
@@ -3517,7 +3516,7 @@ try {
     foreach ($name in $rootFiles) {
         $source = Join-Path $Payload $name
         $target = Join-Path $InstallHome $name
-        if ($fromPython) { Save-MigratedFile $target }
+        if ($canRestore) { Save-MigratedFile $target }
         try {
             Copy-Item -LiteralPath $source -Destination $target -Force -ErrorAction Stop
         } catch {
@@ -3528,6 +3527,7 @@ try {
             try { Copy-Item -LiteralPath $source -Destination $target -Force -ErrorAction Stop }
             catch {
                 Fail ($name + ' could not be replaced: ' + $_.Exception.Message)
+                if ($canRestore) { exit 1 }
                 Write-Host '       Close the Dashboard and run this installer again; the rest of the update goes on.'
             }
         }
@@ -3537,13 +3537,12 @@ try {
         $null = Remove-OwnedItem $stale.FullName
     }
     if (-not (Test-Path -LiteralPath $Core)) {
-        # Copied a moment ago, so it is not the payload that lacks it. In a migration the `finally` at the end puts the
-        # Python version back and says so; in every other run the version that was here is already replaced.
+        # Copied a moment ago. Where a previous installation was kept, finally puts it back.
         $then = 'The version that was installed is put back now.'
-        if (-not $fromPython -and $upgrade) {
+        if (-not $canRestore -and $upgrade) {
             $then = @('The installed version had already been replaced, so nothing is being recovered now.',
                       'Your settings and pending recoveries were kept. Run this installer again to finish it.')
-        } elseif (-not $fromPython) { $then = 'The other files were copied, but nothing was set up and nothing runs.' }
+        } elseif (-not $canRestore) { $then = 'The other files were copied, but nothing was set up and nothing runs.' }
         Write-StartRefusal -Why ('A security program on this PC may have stopped or removed codex-auto-resume.exe: it was copied into ' +
                                  'place and is gone.') -Then $then
         exit 1
@@ -3630,7 +3629,7 @@ try {
     # Dashboard starts names it so, and kept nothing until v0.6.17 - which this puts back, update by update.
     if ([string]::IsNullOrWhiteSpace($env:CODEX_AUTO_RESUME_PLUGIN_HOME) -or
         (Test-DefaultHome -Root $OwnedHome -Profile $env:USERPROFILE)) {
-        if ($fromPython) { Save-MigratedFile (Join-Path (Join-Path $OwnedHome 'uninstall') 'install.ps1') }
+        if ($canRestore) { Save-MigratedFile (Join-Path (Join-Path $OwnedHome 'uninstall') 'install.ps1') }
         $null = Install-KeptUninstaller -Source $PSCommandPath
     }
 
@@ -3648,9 +3647,11 @@ try {
     # leaves the pause switch alone and only re-registers an autostart that is already ours,
     # which still repairs a stale path after the runtime moves.
     #
-    # Only on the upgrade branch. A first install has no decision to preserve, and has to end
-    # up enabled and registered or nothing is being watched.
-    if ($upgrade) { $setupArgs += '--keep-state' }
+    # Missing app files can also mean a damaged installation. Keep its startup choice unless
+    # the reinstall has an answer of its own. Setup preserves an existing pause independently.
+    $keepStartup = $upgrade -or (-not $pending -and -not $script:SignInAnswered -and
+        (Test-Path -LiteralPath (Join-Path $OwnedHome 'config\state.sqlite')) -and -not (Get-SignInLeft))
+    if ($keepStartup) { $setupArgs += '--keep-state' }
     # An edition change is the new edition's to act on, and only it knows what that means for it:
     # entering the advanced edition starts every advanced feature off, whatever an earlier advanced
     # installation left on. Setup carries the edition it replaced across to `install --edition-from`.
@@ -3668,7 +3669,7 @@ try {
         $setupArgs += @('--edition-from', 'standard')
     }
     if ($SkipStartup) { $setupArgs += '--no-startup' }
-    if ($upgrade -and -not $watcherWasRunning) { $setupArgs += '--watcher-was-stopped' }
+    if ($keepStartup -and -not $watcherWasRunning) { $setupArgs += '--watcher-was-stopped' }
     # 2 means everything was done but the watcher was not seen running - a real outcome that
     # is neither success nor failure. Treating it as failure would roll back a good install;
     # treating it as success is how this script came to end with "Installed and running."
@@ -3708,8 +3709,9 @@ try {
     $watcherLeftStopped = $code -eq $SETUP_LEFT_STOPPED
     $watcherStartedAgain = $code -eq $SETUP_STARTED_AGAIN
     if ($watcherStartedAgain) { $code = 0 }
-    if ($code -ne 0 -and -not $watcherUnconfirmed -and -not $watcherLeftStopped -and $fromPython) {
-        Fail 'Setup did not complete, so the Python version that was installed is put back; read the message above.'
+    if ($code -ne 0 -and -not $watcherUnconfirmed -and -not $watcherLeftStopped -and $canRestore) {
+        if ($fromPython) { Fail 'Setup did not complete, so the Python version that was installed is put back; read the message above.' }
+        else { Fail 'Setup did not complete. Restoring the previous installation.' }
         # The last word says what was put back, and only that (review 9, B1).
         $undone = Undo-Migration -Moved $moved -WasRunning $watcherWasRunning
         if ($undone -ceq 'restored') {
@@ -3739,11 +3741,11 @@ try {
         exit 1
     }
 
-    # The new setup has run: the Python version this replaced goes now (PLAN 6.5).
+    # The new setup has run. The previous program files can go now.
     # Even if the health check never finishes, the choices now belong to the installed
     # edition. Replaying a first setup would enable recovery and register startup again.
     Save-PendingInstall -Version (Get-AppVersion -Root $AppDir) -From $edition -Running $false
-    if ($fromPython) { Complete-Migration -Moved $moved }
+    if ($canRestore) { Complete-Migration -Moved $moved }
     Remove-LeftLauncher
     Remove-SignInLeft
     foreach ($name in @($PickRecord, ($PickRecord + '.writing'), $PickUninstaller)) {
@@ -3851,7 +3853,7 @@ try {
     if ($null -ne $script:PendingMigration) {
         try {
             $pending = $script:PendingMigration
-            Fail 'The update stopped before its setup ran, so the Python version that was installed is put back.'
+            Fail 'The update stopped before setup completed. Restoring the previous installation.'
             $undone = Undo-Migration -Moved $pending.Moved -WasRunning $pending.WasRunning
             if ($undone -ceq 'restored') { Write-Host 'Nothing was changed: the version that was installed is installed again.' }
         } catch { }

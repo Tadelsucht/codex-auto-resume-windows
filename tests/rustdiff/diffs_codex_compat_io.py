@@ -362,7 +362,15 @@ class ViewsDiff(AppBase):
                      NOW, False)]
         cases = [{"world": world, "ops": ops + lives},
                  {"world": {"env": {"LOCALAPPDATA": str(local)}, "processes": {"raise": "OSError"}}, "ops": ops[:40]}]
-        count, calls = self.script(cases, "views", chunk=2)
+        def checked_path(operation, answer):
+            # Check both digests independently before giving the scratch path a stable name in intended.json.
+            if operation["op"] == "registry.live_report" and operation["args"][2]:
+                record = answer["ok"]["engine"]
+                self.assertEqual(record["path_digest"], digest)
+                record["path_digest"] = "<scratch-engine>"
+            return answer
+
+        count, calls = self.script(cases, "views", chunk=2, compare=checked_path)
         RECORD.append("compatio: read_report, read_view, reader_view, binding, reported_for, assemble and live reports "
                       "over %d report files, %d cases equal" % (len(reports) + 1, calls))
 
