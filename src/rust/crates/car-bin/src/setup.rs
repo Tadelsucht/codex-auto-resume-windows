@@ -311,18 +311,19 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
         io.say(&format!("  {conflict}"));
         return Ok(EXIT_ERROR);
     }
-    install_launcher(
-        machine,
-        &home,
-        if installed_as_plugin(machine) {
-            "plugin"
-        } else {
-            "local"
-        },
-    )?;
+    let mode = if installed_as_plugin(machine) {
+        "plugin"
+    } else {
+        "local"
+    };
+    install_launcher(machine, &home, mode)?;
     progress(machine, io, "setup", 1, SETUP_STEPS);
     let keep_state = args.get("keep_state").on();
     let first = first::read(&home, keep_state)?;
+    // A reinstall can have kept state even when no program files were left. Check before install creates it.
+    let paths = machine.paths(Some(&home)).map_err(CliError)?;
+    let state = paths.path(Which::StateDir).join("state.sqlite");
+    let retained = state.try_exists().map_err(|e| CliError(e.to_string()))?;
     let mut prepare = vec!["--quiet", "install"];
     let edition_from = args.get("edition_from").text().map(str::to_owned);
     if let Some(edition) = &edition_from {
@@ -337,7 +338,7 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
         return Ok(EXIT_ERROR);
     }
     progress(machine, io, "setup", 2, SETUP_STEPS);
-    if !keep_state && first.as_ref().is_none_or(|install| install.fresh) {
+    if !keep_state && first.as_ref().map_or(!retained, |install| install.fresh) {
         incomplete |= run_cli(machine, &home, &["--quiet", "enable"], io, true) != cli::EXIT_OK;
     }
     if incomplete && first.is_some() {
@@ -376,12 +377,12 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
     if keep_state && !incomplete {
         repair::retire_removal(&home)?;
     }
-    if first.is_some() {
-        first::commit(&home, &edition, &version, register_startup)?;
-    }
     let was_stopped = keep_state && args.get("watcher_was_stopped").on();
     let started_again = was_stopped && ended_by_itself(machine, &home);
     let left_stopped = was_stopped && !started_again && !repair::startup_enabled(machine, &home);
+    if first.is_some() {
+        first::commit(&home, &edition, &version, register_startup, !left_stopped)?;
+    }
     let started = if left_stopped {
         "left-stopped".to_owned()
     } else {

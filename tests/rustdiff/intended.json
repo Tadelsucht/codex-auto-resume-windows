@@ -905696,5 +905696,1790 @@
    }
   },
   "summary": "Stopping the same batch twice succeeds both times. Only the first stop writes a confirmation to the log and shows a toast."
+ },
+ {
+  "id": "G7-live-check-binary",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "The words of v0.6.29: every translation reviewed, every sentence held against the code (main session, 2026-12-23)"
+  },
+  "family": "diffs_codex_compat_io",
+  "test": "ViewsDiff.test_views",
+  "cases": {
+   "views case 0, op 225 (registry.live_report)": {
+    "reference": {
+     "$sha256": "5cc5c61a0a50b41f59effce3bf6ac1b1223902918373bfa4d6b55c4d803332f7"
+    },
+    "rust": {
+     "$sha256": "d2821abcae1cc58428ca449139143750a9f0423d76a679ce4268c212c926d630"
+    }
+   },
+   "views case 0, op 226 (registry.live_report)": {
+    "reference": {
+     "$sha256": "2347fcaa70b3ecf8ddaa2f4c8a7bb6f0627074a329e5c6e09226ea8b51b25c3b"
+    },
+    "rust": {
+     "$sha256": "5ad1da07a9983607134051770b70373a6dc29a44565ce5e5cee45eaf56d33c7f"
+    }
+   },
+   "views case 0, op 227 (registry.live_view)": {
+    "reference": {
+     "$sha256": "7d5c6d3d8a965e7fec8d6c93cdf58aafd34130572b82234102c8a4d8447597c8"
+    },
+    "rust": {
+     "$sha256": "95e3af043e74859bde49f31927d5e41528a0327d6042c51c5537abc36b130502"
+    }
+   }
+  },
+  "summary": "G7 binds a watcher check to the executable it checked. Without a matching path and file signature the live check is unavailable, even if an earlier check failed."
+ },
+ {
+  "id": "G6-future-publication",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "The words of v0.6.29: every translation reviewed, every sentence held against the code (main session, 2026-12-23)"
+  },
+  "family": "diffs_codex_compat_io",
+  "test": "FilesDiff.test_cache",
+  "cases": {
+   "cache reads case 5, op 0 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "e8e7e4d7f57cfbdfcfac290e52b42ba021550d0b2369bcc706c59067d94bd02c"
+    },
+    "rust": {
+     "$sha256": "ff67aa28c71260b9fa900be2872aeb694966978904b45486061193ff350a5489"
+    }
+   },
+   "cache reads case 5, op 12 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "e8e7e4d7f57cfbdfcfac290e52b42ba021550d0b2369bcc706c59067d94bd02c"
+    },
+    "rust": {
+     "$sha256": "ff67aa28c71260b9fa900be2872aeb694966978904b45486061193ff350a5489"
+    }
+   },
+   "cache reads case 5, op 16 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "d933a29782952b9ea3cfb47e43bb111310904209422b289353fc388acb51e2d0"
+    },
+    "rust": {
+     "$sha256": "12e7886fd4dad69ed2ef55060347319aefd56489933dd318bce3cab373410e9a"
+    }
+   },
+   "cache reads case 5, op 28 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "d933a29782952b9ea3cfb47e43bb111310904209422b289353fc388acb51e2d0"
+    },
+    "rust": {
+     "$sha256": "12e7886fd4dad69ed2ef55060347319aefd56489933dd318bce3cab373410e9a"
+    }
+   },
+   "cache reads case 5, op 128 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "ebbdb5903350103b946671f6f444c5ef7489a97f581d4e1b40287a5487a87fb0"
+    },
+    "rust": {
+     "$sha256": "4dcdcb0a0d0c80342a113765dcade7b15625f7cce3dce76dd5a577d94937037a"
+    }
+   },
+   "cache reads case 5, op 140 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "ebbdb5903350103b946671f6f444c5ef7489a97f581d4e1b40287a5487a87fb0"
+    },
+    "rust": {
+     "$sha256": "4dcdcb0a0d0c80342a113765dcade7b15625f7cce3dce76dd5a577d94937037a"
+    }
+   },
+   "cache reads case 5, op 192 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "e8e7e4d7f57cfbdfcfac290e52b42ba021550d0b2369bcc706c59067d94bd02c"
+    },
+    "rust": {
+     "$sha256": "ff67aa28c71260b9fa900be2872aeb694966978904b45486061193ff350a5489"
+    }
+   },
+   "cache reads case 5, op 204 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "e8e7e4d7f57cfbdfcfac290e52b42ba021550d0b2369bcc706c59067d94bd02c"
+    },
+    "rust": {
+     "$sha256": "ff67aa28c71260b9fa900be2872aeb694966978904b45486061193ff350a5489"
+    }
+   },
+   "cache reads case 6, op 0 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "76c6d7a70613433711784ba53e09ade3575df9ba0b70518b9995e93fa72b769e"
+    },
+    "rust": {
+     "$sha256": "c234d59e80d2dd7287104114c54f9efa0e3a5c10d970db3ef9cff8222ce7bf32"
+    }
+   },
+   "cache reads case 6, op 12 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "76c6d7a70613433711784ba53e09ade3575df9ba0b70518b9995e93fa72b769e"
+    },
+    "rust": {
+     "$sha256": "c234d59e80d2dd7287104114c54f9efa0e3a5c10d970db3ef9cff8222ce7bf32"
+    }
+   },
+   "cache reads case 6, op 16 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "35f71569ffe50097504801f245418a57c0687f8e6d42ef63efb8d640e2d048e8"
+    },
+    "rust": {
+     "$sha256": "f0cd2885fac3166015832fb4b97a9948cd29593991eb210a9ac2e559cef4a614"
+    }
+   },
+   "cache reads case 6, op 28 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "35f71569ffe50097504801f245418a57c0687f8e6d42ef63efb8d640e2d048e8"
+    },
+    "rust": {
+     "$sha256": "f0cd2885fac3166015832fb4b97a9948cd29593991eb210a9ac2e559cef4a614"
+    }
+   },
+   "cache reads case 6, op 128 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "feeecb5cfd49c70ad358baddf396acc61ede03262f0a6f608348cd16e2b0e2dc"
+    },
+    "rust": {
+     "$sha256": "5594d4dce8861f653873b15de7386f381b7cdd5bc8bb4b2f6825a5d37356ae2d"
+    }
+   },
+   "cache reads case 6, op 140 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "feeecb5cfd49c70ad358baddf396acc61ede03262f0a6f608348cd16e2b0e2dc"
+    },
+    "rust": {
+     "$sha256": "5594d4dce8861f653873b15de7386f381b7cdd5bc8bb4b2f6825a5d37356ae2d"
+    }
+   },
+   "cache reads case 6, op 192 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "76c6d7a70613433711784ba53e09ade3575df9ba0b70518b9995e93fa72b769e"
+    },
+    "rust": {
+     "$sha256": "c234d59e80d2dd7287104114c54f9efa0e3a5c10d970db3ef9cff8222ce7bf32"
+    }
+   },
+   "cache reads case 6, op 204 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "76c6d7a70613433711784ba53e09ade3575df9ba0b70518b9995e93fa72b769e"
+    },
+    "rust": {
+     "$sha256": "c234d59e80d2dd7287104114c54f9efa0e3a5c10d970db3ef9cff8222ce7bf32"
+    }
+   }
+  },
+  "summary": "G6 permits a document published later today to be imported for restrictions. It cannot lend trust until its publication time."
+ },
+ {
+  "id": "G12-unsupported-tier",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "The words of v0.6.29: every translation reviewed, every sentence held against the code (main session, 2026-12-23)"
+  },
+  "family": "diffs_codex_compat_registry",
+  "test": "RegistryDiff.test_reports",
+  "cases": {
+   "reports and views case 0, op 1311 (registry.build_report)": {
+    "reference": {
+     "$sha256": "f7460412fa02003f025d87775b20d0403c3b17d4dee158c43685cb60be69c013"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   }
+  },
+  "summary": "G12 fixes the tiers of unsupported capabilities. A report giving one a conservative tier fails its own validation."
+ },
+ {
+  "id": "G7-required-checks",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "The words of v0.6.29: every translation reviewed, every sentence held against the code (main session, 2026-12-23)"
+  },
+  "family": "diffs_codex_compat_registry",
+  "test": "RegistryDiff.test_reports",
+  "cases": {
+   "reports and views case 0, op 159 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "ee9237e2d6654affd07ecc9deadab9fe0142b17b96ed1f149bae3cae78c87d47"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 555 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "ce23d65ad506b546b7bf9a33235082e3ee197b1490bc6890a6eb26292b15616d"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 579 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "3613295ef0ad3c4ae45e14d9679564dab4e68238383559405c17a8f12d57abce"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 603 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "c7151e2c5e43796662ba5c211cd35231837b5215bfd7e293ca8763685c59a43f"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 627 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "521977809db50e53a5ad333295f611f5a52f93910cc6115040dc1bc1275f9145"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 651 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "87e307e709b38bf7fe335faf28b9ef9d5a7cf2ab8de1de926926926138f869b7"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 675 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "e784edb177f6b610643e284ea7e60699f34b75878b7d4a1e83b31b2722ec9347"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 699 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "b1d7227555f51bf0f1bde2ef5b728256d74f324d2cc216383d0fde4701641bab"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 723 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "66435867633a97bfcb0375048bfff53374b2cc76506e551d16733dc1dc4656e0"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 747 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "a55936598f000a991583f1ddb8048b1ed7201414b2a94b91b34349e6bedfa3bc"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 771 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "ff479158e96a3dd0a4f9e68dfd5358f831cc8414d6778ead667010efce779616"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 795 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "f0c57c134dc30b89e930c925e5157ba479af1a42d71039b1f860224bd057b123"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 819 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "cad3f5c5e86898920297f344420c0137265188e9f4498b017ddee6140ba77846"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 843 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "67109c2171dbc73a86e1c92d3d10664be7f6ed246d5007ec57515155432dcc57"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 1118 (registry.build_report)": {
+    "reference": {
+     "$sha256": "0656b3d0df6ea60c2046258f337ffe4be9826f4a3fa181d29b57b68fab3e45a5"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1121 (registry.build_report)": {
+    "reference": {
+     "$sha256": "ced1ac5202f45192126aecaae951909645eb02919c15d46bc1a3451fcd9b8e64"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1123 (registry.build_report)": {
+    "reference": {
+     "$sha256": "c83ad8880b6aa59e98938bae26b950423f332b00ae077cd807327dd0b0013846"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1166 (registry.build_report)": {
+    "reference": {
+     "$sha256": "94932fceb08f8312eb851ba232468814c3726cade05da3fc8846565c3b8f5bfb"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1185 (registry.build_report)": {
+    "reference": {
+     "$sha256": "bf41be562a48347aec6d6354a62e5928a8d50ddbc480f7e4f188c653b4ccd16b"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1214 (registry.build_report)": {
+    "reference": {
+     "$sha256": "73fd3d661efbb3019dc0a8a7e704f72937bdaed574bb6bac405300b226fd3d60"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1219 (registry.build_report)": {
+    "reference": {
+     "$sha256": "c385674765b67bb1e0d9f87c99397fdda94321293b30f98c8d8d2abaf1459a7b"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1222 (registry.build_report)": {
+    "reference": {
+     "$sha256": "a72091ab956ee025d963c433e469595929fd538e552c8594874eeca2c7c3e1b0"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1266 (registry.build_report)": {
+    "reference": {
+     "$sha256": "03531c550dff20b91290600cb750c4a752ed2b11b5532aad272f6e990ea9978c"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1268 (registry.build_report)": {
+    "reference": {
+     "$sha256": "018ad90c943bc1da6fe147d54d7b63e45c7a560a419fe62c8007afb8a1825a12"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1281 (registry.build_report)": {
+    "reference": {
+     "$sha256": "0362f43d56b4b0c96231be8f365bbd877795fcdac8951991a2b2f684539a470e"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1285 (registry.build_report)": {
+    "reference": {
+     "$sha256": "22fb07813e2fcba38c1faf1506f1da905fdac17a48e321dfaf308cfc2c5a1a07"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1291 (registry.build_report)": {
+    "reference": {
+     "$sha256": "f38b7b35e1e95244c05b30d5bfb8578754cc420545405832dcac81aa79b951bd"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1298 (registry.build_report)": {
+    "reference": {
+     "$sha256": "4e619a36490db8d6b01702a6e4f935800f55de61d7deaba245301b310e1b94ba"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1312 (registry.build_report)": {
+    "reference": {
+     "$sha256": "8c6ad7d042aee9d4234cbd506b1ef4d53623194c2dfa4f1fa9ea329eb1f88deb"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1318 (registry.build_report)": {
+    "reference": {
+     "$sha256": "c6ab051ff90abeccb15f789490dfb687e4ec97f679b10d891902107ac844cf88"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1329 (registry.build_report)": {
+    "reference": {
+     "$sha256": "66bcdc0dd1671decc3995b2fcd861682c11d616cda00e95cf9741fe36088a3bd"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1331 (registry.build_report)": {
+    "reference": {
+     "$sha256": "d75079c2f265e93fddbaea54107d5515dbf5b444638eae5e22bc0aecd0721093"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1344 (registry.build_report)": {
+    "reference": {
+     "$sha256": "f22a4c48eca851329e773cb79368b3402b80fc8bb1f1f8f0dcad40e740055998"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1381 (registry.build_report)": {
+    "reference": {
+     "$sha256": "66b73301b196906a8af140b1d803278efbd8b3feeb293df18302d4d11b73aac0"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1399 (registry.build_report)": {
+    "reference": {
+     "$sha256": "c7346794b68f666b79886eb459a55d5cf5de1a722461893c8a19d08c6a045693"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1433 (registry.build_report)": {
+    "reference": {
+     "$sha256": "66306dc6b2cfa13f272bd4ccaf5b80e126f92cffcee6e87628bdbf65b8b2001f"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1456 (registry.build_report)": {
+    "reference": {
+     "$sha256": "7de7417a539e503c1611aed3a18c97cc39257c458bfc790f3210a1d8293e68a7"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   }
+  },
+  "summary": "G7 rejects a positive capability whose required checks were omitted. An inconsistent supplied report is invalid and a writer cannot publish it."
+ },
+ {
+  "id": "G7-inconsistent-report-views",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "The words of v0.6.29: every translation reviewed, every sentence held against the code (main session, 2026-12-23)"
+  },
+  "family": "diffs_codex_compat_io",
+  "test": "ViewsDiff.test_views",
+  "cases": {
+   "views case 0, op 0 (registry.read_report)": {
+    "reference": {
+     "$sha256": "a59902dfdf255861ed29f3ea3e88d103b8eff40fcd89a781c5bc9d5010a1afe2"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 1, op 0 (registry.read_report)": {
+    "reference": {
+     "$sha256": "a59902dfdf255861ed29f3ea3e88d103b8eff40fcd89a781c5bc9d5010a1afe2"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 7 (registry.read_report)": {
+    "reference": {
+     "$sha256": "a59902dfdf255861ed29f3ea3e88d103b8eff40fcd89a781c5bc9d5010a1afe2"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 1, op 7 (registry.read_report)": {
+    "reference": {
+     "$sha256": "a59902dfdf255861ed29f3ea3e88d103b8eff40fcd89a781c5bc9d5010a1afe2"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 15 (registry.read_report)": {
+    "reference": {
+     "$sha256": "25f2e4c094c237981a7c66f64c2295ddd96ea6a313e0fd5c391010c4ec1c5bb0"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 1, op 15 (registry.read_report)": {
+    "reference": {
+     "$sha256": "25f2e4c094c237981a7c66f64c2295ddd96ea6a313e0fd5c391010c4ec1c5bb0"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 22 (registry.read_report)": {
+    "reference": {
+     "$sha256": "25f2e4c094c237981a7c66f64c2295ddd96ea6a313e0fd5c391010c4ec1c5bb0"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 1, op 22 (registry.read_report)": {
+    "reference": {
+     "$sha256": "25f2e4c094c237981a7c66f64c2295ddd96ea6a313e0fd5c391010c4ec1c5bb0"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 30 (registry.read_report)": {
+    "reference": {
+     "$sha256": "668bd1dfe838626e70bc2424e603ee7e2efccce08cd89ad1914e265e514845e6"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 1, op 30 (registry.read_report)": {
+    "reference": {
+     "$sha256": "668bd1dfe838626e70bc2424e603ee7e2efccce08cd89ad1914e265e514845e6"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 37 (registry.read_report)": {
+    "reference": {
+     "$sha256": "668bd1dfe838626e70bc2424e603ee7e2efccce08cd89ad1914e265e514845e6"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 1, op 37 (registry.read_report)": {
+    "reference": {
+     "$sha256": "668bd1dfe838626e70bc2424e603ee7e2efccce08cd89ad1914e265e514845e6"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 45 (registry.read_report)": {
+    "reference": {
+     "$sha256": "aa960f75f917d80c3f9f6dd5dd7c5f98ff4d4466f35b86c08729745815f3dcf2"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 52 (registry.read_report)": {
+    "reference": {
+     "$sha256": "aa960f75f917d80c3f9f6dd5dd7c5f98ff4d4466f35b86c08729745815f3dcf2"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 60 (registry.read_report)": {
+    "reference": {
+     "$sha256": "1aa5a3e9635ff86d1504061488d023dc59ca0febeecae40eda59bbb2e93686c0"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 67 (registry.read_report)": {
+    "reference": {
+     "$sha256": "1aa5a3e9635ff86d1504061488d023dc59ca0febeecae40eda59bbb2e93686c0"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 75 (registry.read_report)": {
+    "reference": {
+     "$sha256": "fe8dee165f108dfe559b65794e0ee0102714abdb2db2a4fe94ae9b428002b916"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 82 (registry.read_report)": {
+    "reference": {
+     "$sha256": "fe8dee165f108dfe559b65794e0ee0102714abdb2db2a4fe94ae9b428002b916"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 97 (registry.read_report)": {
+    "reference": {
+     "$sha256": "a816e5f9ceb3d97e315ca29cf8b8a7259a8daea82978486f05c91eebec52870f"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 105 (registry.read_report)": {
+    "reference": {
+     "$sha256": "279e713597ca7d88ca5d479801dfc1db69b26e677d2eda71c9b516e6c1db3cc7"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 112 (registry.read_report)": {
+    "reference": {
+     "$sha256": "279e713597ca7d88ca5d479801dfc1db69b26e677d2eda71c9b516e6c1db3cc7"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 179 (registry.read_report)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 186 (registry.read_report)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 1 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 1, op 1 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 16 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 1, op 16 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 31 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 1, op 31 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 46 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 61 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 98 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 106 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 180 (registry.watchers_server_check)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 187 (registry.watchers_server_check)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 2 (registry.read_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 2 (registry.read_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 3 (registry.read_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 3 (registry.read_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 4 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 4 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 5 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 5 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 6 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 6 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 9 (registry.read_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 9 (registry.read_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 10 (registry.read_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 10 (registry.read_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 11 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 11 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 12 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 12 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 13 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 13 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 17 (registry.read_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 17 (registry.read_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 18 (registry.read_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 18 (registry.read_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 19 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 19 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 20 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 20 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 21 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 21 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 24 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 24 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 25 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 25 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 26 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 26 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 27 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 27 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 28 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 28 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 32 (registry.read_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 32 (registry.read_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 33 (registry.read_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 33 (registry.read_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 34 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 34 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 35 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 35 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 36 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 36 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 39 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 39 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 40 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 41 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 42 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 43 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 47 (registry.read_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 48 (registry.read_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 49 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 50 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 51 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 54 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 55 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 56 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 57 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 58 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 62 (registry.read_view)": {
+    "reference": {
+     "$sha256": "9f18b254b19ea533e05c2d76d46fe48ca9444f97862484d11a1acb1e64fd5d4d"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 63 (registry.read_view)": {
+    "reference": {
+     "$sha256": "cc87fc9178a26ae31c337dac6a0c0255230ccdd4ef38df90d34b906af90ba52a"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 64 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "cc87fc9178a26ae31c337dac6a0c0255230ccdd4ef38df90d34b906af90ba52a"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 65 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "cc87fc9178a26ae31c337dac6a0c0255230ccdd4ef38df90d34b906af90ba52a"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 66 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9f18b254b19ea533e05c2d76d46fe48ca9444f97862484d11a1acb1e64fd5d4d"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 69 (registry.read_view)": {
+    "reference": {
+     "$sha256": "2f3ec3731de6033667ca75b22198cd65f41b2078b574ef2e761bf9cbd7a5d2e8"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 70 (registry.read_view)": {
+    "reference": {
+     "$sha256": "2f3ec3731de6033667ca75b22198cd65f41b2078b574ef2e761bf9cbd7a5d2e8"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 71 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "2f3ec3731de6033667ca75b22198cd65f41b2078b574ef2e761bf9cbd7a5d2e8"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 72 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "2f3ec3731de6033667ca75b22198cd65f41b2078b574ef2e761bf9cbd7a5d2e8"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 73 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "2f3ec3731de6033667ca75b22198cd65f41b2078b574ef2e761bf9cbd7a5d2e8"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 77 (registry.read_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 78 (registry.read_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 79 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 80 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 81 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 84 (registry.read_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 85 (registry.read_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 86 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 87 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 88 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 99 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d9bfbf1dd14d14f2eade0fc0975a6e534a632fd10238fa91ef1a5a0b34dfa676"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 100 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d9bfbf1dd14d14f2eade0fc0975a6e534a632fd10238fa91ef1a5a0b34dfa676"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 101 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d9bfbf1dd14d14f2eade0fc0975a6e534a632fd10238fa91ef1a5a0b34dfa676"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 102 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d9bfbf1dd14d14f2eade0fc0975a6e534a632fd10238fa91ef1a5a0b34dfa676"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 103 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d9bfbf1dd14d14f2eade0fc0975a6e534a632fd10238fa91ef1a5a0b34dfa676"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 107 (registry.read_view)": {
+    "reference": {
+     "$sha256": "4b04ae840a8d708b6b80994afdd2f863d613776e9db0aed41aff5856cd2b0735"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 108 (registry.read_view)": {
+    "reference": {
+     "$sha256": "4b04ae840a8d708b6b80994afdd2f863d613776e9db0aed41aff5856cd2b0735"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 109 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "4b04ae840a8d708b6b80994afdd2f863d613776e9db0aed41aff5856cd2b0735"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 110 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "4b04ae840a8d708b6b80994afdd2f863d613776e9db0aed41aff5856cd2b0735"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 111 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "4b04ae840a8d708b6b80994afdd2f863d613776e9db0aed41aff5856cd2b0735"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 114 (registry.read_view)": {
+    "reference": {
+     "$sha256": "faf9e2f06fd0a58e7c209cbd49194f2483d150907538009ddfc188b9b6c6ca07"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 115 (registry.read_view)": {
+    "reference": {
+     "$sha256": "faf9e2f06fd0a58e7c209cbd49194f2483d150907538009ddfc188b9b6c6ca07"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 116 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "faf9e2f06fd0a58e7c209cbd49194f2483d150907538009ddfc188b9b6c6ca07"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 117 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "faf9e2f06fd0a58e7c209cbd49194f2483d150907538009ddfc188b9b6c6ca07"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 118 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "faf9e2f06fd0a58e7c209cbd49194f2483d150907538009ddfc188b9b6c6ca07"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 181 (registry.read_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 182 (registry.read_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 183 (registry.reader_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 184 (registry.reader_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 185 (registry.reader_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 188 (registry.read_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 189 (registry.read_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 190 (registry.reader_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 191 (registry.reader_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 192 (registry.reader_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 213 (registry.assemble)": {
+    "reference": {
+     "$sha256": "a9e109c67f166f094660d8c87898647da9eedb891cbecc6bd064c2295bd3176a"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "views case 0, op 214 (registry.assemble)": {
+    "reference": {
+     "$sha256": "1f2d8b7164252ca58043078e1e0624ebe5ee37567717b6c7f168a9f199fdfa90"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "views case 0, op 219 (registry.assemble)": {
+    "reference": {
+     "$sha256": "d3cecfaa288c0de9df290de3388ddada246a3ddc828539e990cc11ff6c7105e8"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "views case 0, op 220 (registry.assemble)": {
+    "reference": {
+     "$sha256": "7b5e2dbad46273a2ae80668daa16530acb50cf8fb23310c0c8ada6814dbb3132"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   }
+  },
+  "summary": "G7 and J13 require local evidence for a positive report. A report containing only an app-server check cannot establish recovery or usage support. Readers return invalid or unavailable. A positive gate with neither candidate evidence nor a binding cannot be assembled."
  }
 ]

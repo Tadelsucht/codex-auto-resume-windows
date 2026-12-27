@@ -71,6 +71,7 @@ mod receipts;
 
 #[derive(Default)]
 struct World {
+    unreadable: Cell<bool>,
     later: RefCell<Vec<Map>>,
     rows: RefCell<HashMap<String, Row>>,
     enabled: Cell<bool>,
@@ -203,6 +204,9 @@ impl Source for World {
         ]))
     }
     fn later_turns(&self, _: &str, _: &Value, _: &str) -> Py<Vec<Map>> {
+        if self.unreadable.get() {
+            return Err("OSError");
+        }
         Ok(if !self.later.borrow().is_empty() {
             self.later.borrow().clone()
         } else if self.undetermined.get() {
@@ -747,4 +751,39 @@ fn core_reasons_win_and_an_undetermined_turn_holds_the_take_back() {
     core.world.undetermined.set(false);
     core.at(201.0);
     taken_back(&core);
+}
+
+#[test]
+fn a_resume_preserves_the_take_back_but_only_a_certain_send_can_wait_again() {
+    for (state, reason) in [
+        ("queued", "paused"),
+        ("submission_unknown", "paused_unknown"),
+    ] {
+        let mut core = Core::new(Guarded::null());
+        core.queued(&[
+            ("state", Value::from(state)),
+            ("withdraw_reason", Value::from("paused")),
+        ]);
+        core.at(10.);
+        assert_eq!(core.world.deleted.get(), 1);
+        assert_eq!(text_of(&core.row(), "withdraw_reason"), Some(reason));
+        assert_eq!(core.state(), "withdrawn_unconfirmed");
+    }
+}
+
+#[test]
+fn unreadable_history_cannot_delay_a_pause() {
+    let mut core = Core::new(Guarded::null());
+    core.queued(&[]);
+    let row = core.row();
+    core.world.unreadable.set(true);
+    assert!(watch::withdraw_reason(&mut core, &row).is_err());
+    core.world.enabled.set(false);
+    assert_eq!(
+        watch::withdraw_reason(&mut core, &row)
+            .unwrap()
+            .unwrap()
+            .as_deref(),
+        Some("paused")
+    );
 }

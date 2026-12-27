@@ -355,12 +355,20 @@ impl Control {
         } else {
             0
         };
-        let (process, left) = match self.launch_watcher(extra, true).map_err(class)? {
+        let attempt = |flags| {
+            self.start_enabled(|| self.launch_watcher(flags, true))
+                .and_then(|start| start.transpose().map_err(class))
+        };
+        let Some(first) = attempt(extra)? else {
+            return Ok("not started: recovery is paused".to_owned());
+        };
+        let (process, left) = match first {
             Ok(process) => (process, breakaway),
             Err(raised) if !breakaway => return Err(raised.class),
-            Err(_) => match self.launch_watcher(0, true).map_err(class)? {
-                Ok(process) => (process, false),
-                Err(raised) => return Err(raised.class),
+            Err(_) => match attempt(0)? {
+                None => return Ok("not started: recovery is paused".to_owned()),
+                Some(Ok(process)) => (process, false),
+                Some(Err(raised)) => return Err(raised.class),
             },
         };
         let tail = if left {
@@ -379,13 +387,29 @@ impl Control {
         car_platform::startup::host_program(&home).is_file() && home.join(RUNTIME_RECORD).is_file()
     }
 
-    /// `_paused()`: the global switch turned off in a state that already exists. Never raises a refusal.
+    /// A missing state has no switch yet. Losing access to an existing switch must not permit a start.
+    fn start_enabled<T>(&self, start: impl FnOnce() -> T) -> Result<Option<T>, String> {
+        if !self
+            .state_dir()
+            .join("state.sqlite")
+            .try_exists()
+            .map_err(|_| "OSError")?
+        {
+            return Ok(Some(start()));
+        }
+        match self.open(true).map_err(|_| "ControlError")? {
+            State::Current(store) => store.start_if_enabled(start),
+            State::Legacy(store) => store.start_if_enabled(start),
+        }
+        .map_err(|_| "StoreError".to_owned())
+    }
+
     fn paused_for_codex(&self) -> Result<bool, Failure> {
         if !self
-            .paths
-            .path(Which::StateDir)
+            .state_dir()
             .join("state.sqlite")
-            .is_file()
+            .try_exists()
+            .map_err(|_| Failure::Other("OSError".to_owned()))?
         {
             return Ok(false);
         }
@@ -394,7 +418,6 @@ impl Control {
             Ok(State::Legacy(store)) => store
                 .settings()
                 .map(|row| row.get("enabled").is_some_and(pyval::truthy)),
-            Err(Failure::Control(_)) => return Ok(false),
             Err(other) => return Err(other),
         };
         match enabled {
@@ -424,7 +447,10 @@ impl Control {
                 &car_platform::startup::NO_REMOTE_DEBUG,
             )
         };
-        let outcome = route.start(&[command]);
+        // Choosing the route may have taken long enough for Pause to commit.
+        let Some(outcome) = self.start_enabled(|| route.start(&[command]))? else {
+            return Ok("not started: recovery is paused".to_owned());
+        };
         let outcome = match outcome {
             Value::Object(map) => map,
             _ => Map::new(),

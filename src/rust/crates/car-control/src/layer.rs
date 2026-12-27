@@ -198,11 +198,31 @@ impl Control {
         } else {
             None
         };
-        let saved = settings::update(&*os, &path, &changes).map_err(refused)?;
+        // A watcher can be between reloads. Close its final send gate before publishing Observe only.
+        // When lifting the block the order stays reversed: first save the file, then open the gate.
+        let blocking = held.force_observe_only
+            || matches!(&changes, Value::Object(map) if map.get("observe_only") == Some(&Value::Bool(true)));
+        let first = if blocking {
+            settings::validate_update(&*os, &changes).map_err(refused)?;
+            settings::kept(&*os, &path).map_err(refused)?;
+            let store = self.open_current()?;
+            store
+                .set_observe_only(true)
+                .map_err(from_store)?
+                .then_some(store)
+        } else {
+            None
+        };
+        let saved = settings::update(&*os, &path, &changes).map_err(|error| {
+            if let Some(store) = first {
+                let _ = store.set_observe_only(false);
+            }
+            refused(error)
+        })?;
         let stays = said.is_some_and(|(said, missing)| !said.over(missing));
         let saved = managed::clamp(&saved, &held);
         let named = matches!(&changes, Value::Object(map) if map.contains_key("observe_only"));
-        if named || held.force_observe_only {
+        if named && !blocking {
             self.observe_only(&saved)?;
         }
         if stays {
@@ -343,6 +363,13 @@ impl Control {
     /// generic refusal, after the settings were written.
     fn observe_only(&self, values: &Map) -> Res<()> {
         let on = values.get("observe_only").is_some_and(pyval::truthy);
+        if on {
+            return self
+                .open_current()?
+                .set_observe_only(true)
+                .map(|_| ())
+                .map_err(from_store);
+        }
         match self.open(false) {
             Ok(State::Current(store)) => match store.set_observe_only(on) {
                 Ok(_) | Err(StoreError::Store(..)) => Ok(()),

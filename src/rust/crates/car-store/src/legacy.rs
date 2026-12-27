@@ -115,6 +115,14 @@ impl LegacyStore {
         self.transaction(read_settings)
     }
 
+    /// Serialize the last check before a watcher start with Pause. Observe only still needs its watcher.
+    pub fn start_if_enabled<T>(&self, start: impl FnOnce() -> T) -> Result<Option<T>> {
+        self.transaction(|connection| {
+            let settings = read_settings(connection)?;
+            Ok(matches!(settings.get("enabled"), Some(Value::Bool(true))).then(start))
+        })
+    }
+
     /// `set_enabled(enabled, now)`.
     pub fn set_enabled(&self, enabled: bool, now: f64) -> Result<()> {
         check_now(now)?;

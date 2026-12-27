@@ -1201,8 +1201,8 @@ watcher's own Medium label, so it is not refused, and status reports a running w
 v0.5.7. In v0.5.7 a planted mutex makes status report a running watcher and the real one exit
 as a duplicate, and a planted, signalled stop event makes a real watcher quit on start, logging
 only an ordinary stop request - nothing that points to the planted event.
-- Content in a
-conversation can pause recovery without a prompt, in v0.5.7 (through `set_auto_recovery`) and
+- If the client allows it without confirmation, content in a
+conversation can pause recovery in v0.5.7 (through `set_auto_recovery`) and
 in v0.6.0 (through `pause_auto_recovery`) alike. Pausing withdraws a continuation already
 waiting in Codex's queue. From v0.6.0 a withdrawal that can be confirmed returns that recovery
 to waiting with its attempt returned, so resuming picks it up; only a withdrawal that cannot be
@@ -1210,7 +1210,7 @@ confirmed (`submission_unknown`), or a pause over an already uncertain submissio
 is final. In v0.5.7 the recovery is cancelled for good and resuming does not bring it back.
 Either way the message is never sent twice.
 - From v0.6.0, content in a conversation can also
-switch recovery off for one conversation without a prompt, through
+switch recovery off for one conversation through
 `disable_conversation_recovery` - and that one is not reversible. It cancels every recovery
 that conversation has waiting, switching the conversation back on does not revive them, and
 giving attempts back refuses a cancelled recovery. What it costs is unfinished work left

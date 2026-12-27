@@ -188,9 +188,12 @@ impl BridgeForm {
 }
 
 /// Whether `argument` is one JSON object as a window put it on the command line: `{` to `}`, within a command line's
-/// length. Not parsed here: the core's bridge reads it as the data it is, and refuses one that is not JSON.
+/// length. Reject malformed objects before starting the core.
 pub fn json_word(argument: &str) -> bool {
-    argument.len() <= 32_768 && argument.starts_with('{') && argument.ends_with('}')
+    argument.len() <= 32_768
+        && argument.starts_with('{')
+        && argument.ends_with('}')
+        && car_platform::cmdline::json_object_argument(argument)
 }
 
 /// Where the command is in `args` when `args` is a window's bridge line at `home`, or None.
@@ -217,4 +220,12 @@ pub fn bridge_for(program: Program, home: &Path, args: &[String]) -> Option<usiz
         };
         fits.then_some(start + 3)
     })
+}
+
+#[test]
+fn braces_alone_are_not_a_bridge_payload() {
+    for malformed in ["{not JSON}", "{}{}", r#"{"enabled":}"#, r#"{"a": 1,}"#] {
+        assert!(!json_word(malformed), "{malformed}");
+    }
+    assert!(json_word(r#"{"enabled":false,"list":[1,2]}"#));
 }

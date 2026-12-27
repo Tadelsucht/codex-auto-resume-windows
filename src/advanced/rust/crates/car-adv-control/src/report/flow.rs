@@ -1,16 +1,6 @@
 //! The compatibility report as the Dashboard drives it: write, save, check, send - each the person's (`report/flow.py`).
 //!
-//! The capability's code (an action: core never asks it anything). The bridge's report commands (`surfaces.py`, S7.3a's)
-//! are its only way in, and only the Dashboard's long-lived bridge reaches them. Writing, checking and sending are jobs -
-//! each on a thread of this process, its status read with `advanced-report-job` - because the Dashboard ends a call after
-//! thirty seconds and asks the one-shot bridge instead, which never reaches the plug; saving is a call of its own.
-//!
-//! Every command is answered in one order (design C.5): a job's status first, whatever stands - it reads no file, asks
-//! nothing and starts nothing, so a send stopped by a turn-off, a policy or a pause still shows what it wrote; then an
-//! administrator's policy; then where the capability stands - off refuses everything, watched allows writing and saving
-//! and refuses checking and sending; then, for checking and sending, the pause (K5); then the arguments; then one job at
-//! a time; then, for sending, the typed word and the writes the person read.
-//!
+//! Recheck the pause before each external call, including read-only requests and retries.
 //! One check or send runs at a time for each home, across every Dashboard window and process: its thread holds the home's
 //! report mutex ([`HomeMutex`]) from its first question to GitHub to its last write. A send that ended part way is told by
 //! the next check (`interrupted`), from what is on GitHub and from the mutex, abandoned.
@@ -316,14 +306,8 @@ impl Flow {
         Ok(None)
     }
 
-    /// `pause()`: why nothing may be checked or sent, or None: recovery paused, or a switch that cannot be read - a pull
-    /// request cannot be taken back, so not knowing is no.
     pub fn pause(&self) -> Option<String> {
-        match reading::paused(&self.paths) {
-            None => Some(ReportRefusal::StateUnreadable.as_str().to_owned()),
-            Some(true) => Some(ReportRefusal::Paused.as_str().to_owned()),
-            Some(false) => None,
-        }
+        reading::pause_reason(reading::paused(&self.paths)).map(|reason| reason.as_str().to_owned())
     }
 
     // ------------------------------------------------------------------ writing and saving
@@ -516,14 +500,17 @@ impl Flow {
     }
 
     fn inspect(&self, build: &Build) -> Result<Inspected, GhError> {
-        github::inspect(
-            build.raw.as_bytes(),
-            &build.document,
-            &build.login,
-            self.gh().as_deref(),
-            &self.paths.advanced_dir,
-            &*self.config.runner,
-        )
+        let gh = self.gh();
+        reading::inspect_after_lock(reading::paused(&self.paths), || {
+            github::inspect(
+                build.raw.as_bytes(),
+                &build.document,
+                &build.login,
+                gh.as_deref(),
+                &self.paths.advanced_dir,
+                &reading::guard(&*self.config.runner, &|| reading::paused(&self.paths)),
+            )
+        })
     }
 
     fn check(
@@ -651,7 +638,7 @@ impl Flow {
                 build.raw.as_bytes(),
                 &build.document,
                 &mut before,
-                &*self.config.runner,
+                &reading::guard(&*self.config.runner, &|| reading::paused(&self.paths)),
                 &sleep,
             )
         }));

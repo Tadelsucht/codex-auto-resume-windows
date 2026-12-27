@@ -56,6 +56,14 @@ impl Store {
         self.read(read_settings)
     }
 
+    /// Serialize the last check before a watcher start with Pause. Observe only still needs its watcher.
+    pub fn start_if_enabled<T>(&self, start: impl FnOnce() -> T) -> Result<Option<T>> {
+        self.transaction(|connection| {
+            let settings = read_settings(connection)?;
+            Ok(matches!(settings.get("enabled"), Some(Value::Bool(true))).then(start))
+        })
+    }
+
     /// `set_enabled(enabled, now)`: a new enable period starts at `now`.
     pub fn set_enabled(&self, enabled: bool, now: f64) -> Result<()> {
         check_now(now)?;
@@ -66,6 +74,7 @@ impl Store {
             let settings = read_settings(connection)?;
             let was = matches!(get(&settings, "enabled"), Value::Bool(true));
             let armed_at = if enabled && !was {
+                remember_stop(connection, "paused")?;
                 Value::Float(now)
             } else {
                 get(&settings, "armed_at").clone()
@@ -87,6 +96,9 @@ impl Store {
                 Value::Bool(true)
             );
             if before != observe_only {
+                if !observe_only {
+                    remember_stop(connection, "observe_only")?;
+                }
                 execute(
                     connection,
                     "UPDATE settings SET observe_only=? WHERE singleton=1",
@@ -414,4 +426,15 @@ fn sort_key(value: &Value) -> (u8, Vec<u8>) {
         Value::Null => (0, Vec::new()),
         other => (2, format!("{other:?}").into_bytes()),
     }
+}
+
+// The live switch protects this interval. On release retain it against late receipts,
+// including a prior failed withdrawal. Never rewrite a withdrawal being settled.
+fn remember_stop(connection: &Connection, reason: &str) -> Result<()> {
+    execute(
+        connection,
+        "UPDATE interruptions SET withdraw_reason=? WHERE state IN ('queued','submitting','submission_unknown') AND submitted_at IS NOT NULL AND (withdraw_reason IS NULL OR state='submission_unknown')",
+        &[string(reason)],
+    )?;
+    Ok(())
 }

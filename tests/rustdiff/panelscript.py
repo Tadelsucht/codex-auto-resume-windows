@@ -31,6 +31,7 @@ CHANGED = {
     "function hostChanged": NO_STATE,
     "function readAgain": ROWS, "function readRowsAgain": ROWS, "function stateAgain": ROWS, "function busy": ROWS,
     "function handsOn": ROWS,
+    "function renderCompatibility": "J13 shows the grade the watcher acts on beside the overall grade",
     "function render": "; ".join((SAVE, KEYBOARD, UNREAD, NO_STATE, ROWS)),
 }
 PIECE = re.compile(r"^(function|var) (\w+)", re.M)

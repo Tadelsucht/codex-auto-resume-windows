@@ -295,7 +295,7 @@ fn a_budget_reset_explains_when_the_conversation_is_still_off() {
         data: &d,
     };
     let row = record(r#""code":"exhausted","budget_resets_left":2"#);
-    let given = w.s("history.reset_done");
+    let given = format!("{} {}", w.s("history.reset_done"), w.s("retry.next_poll"));
     let off = format!("{given}\r\n\r\n{}", w.s("history.reset_thread_off"));
     for (result, body) in [
         (r#"{"ok":true,"result":{}}"#, Some(given.as_str())),
@@ -332,5 +332,23 @@ fn a_budget_reset_explains_when_the_conversation_is_still_off() {
             });
         }
     }
-    assert_eq!(given, "Attempts given back. Nothing was sent.");
+    assert_eq!(
+        given,
+        "Attempts given back. Nothing was sent. The watcher looks at its next check. Every safety check still applies."
+    );
+}
+
+#[test]
+fn restored_attempts_still_need_every_check() {
+    let d = data("history");
+    let w = Words {
+        locale: "en",
+        data: &d,
+    };
+    let message = reset_reply(&w, &Map::new());
+    assert_eq!(
+        message,
+        format!("{} {}", w.s("history.reset_done"), w.s("retry.next_poll"))
+    );
+    assert!(message.contains("Every safety check still applies"));
 }
