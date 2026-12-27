@@ -152,13 +152,23 @@ fn still_and_edge_apply_the_dashboard_mask_at_both_dpis() {
         assert!(chrome::cut(&mut expected, &theme, Corner::Own, dpi));
         let still = drawing.read_png(&dir.path.join("still-00000.png")).unwrap();
         assert!(still.bytes == expected.bytes);
+        let stills = job.clone();
+        let mut stills = std::iter::once(expected.bytes).chain(std::iter::from_fn(|| {
+            let mut writer = Writer::default();
+            writer.draw(&stills, &dir.path).unwrap();
+            let mut again = writer.before.unwrap();
+            chrome::cut(&mut again, &theme, Corner::Own, dpi).then_some(again.bytes)
+        }));
         job["still"] = Json::Null;
         job["edge_dpi"] = dpi.into();
         // Drawn anew, so not always to the byte while another program draws the same face (the last test here tells why).
+        let (mut edges, mut expected) = (vec![], vec![]);
         let same = (0..12).any(|_| {
+            expected.push(stills.next().unwrap());
             let mut edge = Writer::default();
             edge.draw(&job, &dir.path).unwrap();
-            edge.before.unwrap().bytes == expected.bytes
+            edges.push(edge.before.unwrap().bytes);
+            edges.iter().any(|edge| expected.contains(edge))
         });
         assert!(same, "no edge of twelve is the still's, at {dpi} dpi");
     }
@@ -184,21 +194,33 @@ fn a_pinned_job_sets_the_script_face_and_default_text_at_the_given_scale() {
             .parse()
             .unwrap();
     // While another program draws the same face, DirectWrite answers the edge of one letter (the A of "Auto") in one of two
-    // ways, whatever process asks: a quarter to a half of the runs here, never on a quiet PC. So the picture with a text
-    // size must be, to the byte, one that is drawn without.
+    // ways, whatever process asks: a quarter to a half of the runs here, never on a quiet PC. So a picture with a text
+    // size must be, to the byte, one that is drawn without; both are drawn again, for either may be the odd one.
     let drawn = |job: &Json| {
         render(&dir.path, job.clone(), 0);
         fs::read(dir.path.join("00000.rgb")).unwrap()
     };
     let plain = job.clone();
     job["text"] = 2.25.into();
-    let sized = drawn(&job);
-    let odd = |other: &[u8]| sized.iter().zip(other).filter(|(a, b)| a != b).count();
+    let odd = |one: &[u8], other: &[u8]| {
+        assert_eq!(one.len(), other.len());
+        one.iter().zip(other).filter(|(a, b)| a != b).count()
+    };
+    let (mut sized, mut without): (Vec<Vec<u8>>, Vec<Vec<u8>>) = Default::default();
     let mut least = usize::MAX;
     for _ in 0..24 {
-        let other = drawn(&plain);
-        assert_eq!(other.len(), sized.len());
-        least = least.min(odd(&other));
+        let one = drawn(&job);
+        least = without
+            .iter()
+            .map(|other| odd(&one, other))
+            .fold(least, usize::min);
+        sized.push(one);
+        let one = drawn(&plain);
+        least = sized
+            .iter()
+            .map(|other| odd(&one, other))
+            .fold(least, usize::min);
+        without.push(one);
         if least == 0 {
             break;
         }
