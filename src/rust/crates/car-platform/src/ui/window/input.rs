@@ -20,6 +20,29 @@ use crate::ui::frame::Hit;
 /// `HTERROR`: the pointer over a window that takes no input.
 const NO_INPUT: i32 = -2;
 
+impl super::Window {
+    /// Relay hover over draggable labels without taking caption clicks away from Windows.
+    pub fn track_caption_hover(&self) {
+        let inner = std::rc::Rc::downgrade(&self.inner);
+        let over = std::cell::Cell::new(false);
+        self.answer_with(Box::new(move |message, w, l| {
+            let inner = inner.upgrade()?;
+            match message {
+                WM_NCMOUSEMOVE if w.0 as i32 == Hit::Caption.code() => {
+                    over.set(true);
+                    let at = inner.point(to_client(inner.window.get(), l));
+                    inner.tell(Event::Pointer(Pointer::Moved(at)));
+                }
+                WM_NCMOUSEMOVE | WM_NCMOUSELEAVE | WM_NCLBUTTONDOWN if over.replace(false) => {
+                    inner.tell(Event::Pointer(Pointer::Left));
+                }
+                _ => {}
+            }
+            None
+        }));
+    }
+}
+
 impl Inner {
     /// The pointer, the keyboard and the focus.
     pub(super) fn input(

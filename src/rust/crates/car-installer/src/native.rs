@@ -136,17 +136,7 @@ impl Native {
             commands: Default::default(),
         }
         .build(&window);
-        let plan = view.plan(&theme, work);
-        let handle = Handle::new(
-            car_platform::ui::window::Plan {
-                kind: car_platform::ui::window::Kind::Installer { owner },
-                title: plan.title,
-                at: plan.at,
-                sizes: plan.sizes,
-                framed: plan.framed,
-            },
-            receiver,
-        )?;
+        let handle = Handle::new(view.plan_for(&theme, work, owner), receiver)?;
         handle.set_dark(theme.appearance() == Appearance::Dark);
         handle.set_caption(view.caption.clone());
         for id in view.commands {

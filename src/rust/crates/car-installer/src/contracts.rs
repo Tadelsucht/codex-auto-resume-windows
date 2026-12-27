@@ -1,5 +1,7 @@
 //! Non-window twins of the released page, shortcut and watcher examples.
+mod finish;
 mod measured;
+mod sizing;
 use crate::{
     pages::Item,
     window::{Action, Effect, Window},

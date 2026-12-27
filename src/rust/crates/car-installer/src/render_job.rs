@@ -120,7 +120,13 @@ impl<'a> Driver<'a> {
         } else {
             frame["progress"].as_u64().ok_or("invalid event count")? as usize
         };
-        if to < at || count < self.delivered || count > self.events.len() {
+        if to < at {
+            return Err(format!(
+                "the window is on {} and cannot go back to {want}",
+                name(w.page)
+            ));
+        }
+        if count < self.delivered || count > self.events.len() {
             return Err("invalid installer sequence".into());
         }
         if !was_moving {

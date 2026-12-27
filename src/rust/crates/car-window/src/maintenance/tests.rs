@@ -191,6 +191,28 @@ fn stop_and_repair_cancel_accept_reread_and_refuse_inside() {
     assert!(!p.work.busy())
 }
 #[test]
+fn hosted_repair_and_accepted_update_name_the_host_and_start_nothing() {
+    for update in [true, false] {
+        let mut p = Page::new();
+        if update {
+            p.send(Message::Press("action.check_updates"));
+            p.send(Message::Tick);
+            p.send(Message::Reply("live", golden("compatibility")));
+            assert!(p.work.offer.is_some());
+        }
+        p.d.stuck = Some("ExampleApp_publisher".into());
+        let mut out = p.send(if update {
+            answer("update", true)
+        } else {
+            Message::Press("action.repair")
+        });
+        assert!(matches!(&out[..], [Effect::Ask("maintenance-notice", _)]));
+        let body = crate::prompts::body(out.pop().unwrap());
+        assert!(body.contains("ExampleApp") && !body.contains("_publisher"));
+        assert!(!p.work.busy() && p.work.installing.is_none() && p.work.offer.is_none());
+    }
+}
+#[test]
 fn live_once_four_reads_then_offer_install_status_and_dashboard() {
     let mut p = Page::new();
     for _ in 0..2 {

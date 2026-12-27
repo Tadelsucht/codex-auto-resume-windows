@@ -260,6 +260,29 @@ pub fn run(args: &[String], plug: &dyn WindowPlug) -> i32 {
     faults::guard(|| begin(args, plug)).unwrap_or(1)
 }
 
+fn route(
+    exe: &Path,
+    args: &[String],
+    request: &Request,
+    send: impl FnOnce(&Path, &peer::Request) -> bool,
+    host: impl FnOnce() -> Option<String>,
+    launch: impl FnOnce(&str) -> bool,
+) -> Result<(View, Option<Mutex>), i32> {
+    let first = first_window(exe, start::hand_over(args, request, false), send)?;
+    let view = start::outside(args, false, host, launch);
+    if view == View::Relaunched {
+        return Err(0);
+    }
+    Ok((view, first))
+}
+
+pub(super) fn position(request: &Request, probe: bool, stand: impl FnOnce()) -> bool {
+    let behind = !probe && request.behind(false);
+    if behind {
+        stand()
+    }
+    behind
+}
 fn begin(args: &[String], plug: &dyn WindowPlug) -> i32 {
     let exe = std::env::current_exe();
     let root = exe.as_deref().ok().and_then(Path::parent);
@@ -284,15 +307,17 @@ fn begin(args: &[String], plug: &dyn WindowPlug) -> i32 {
         return 1;
     };
     let _aware = PerMonitor::enter();
-    let ask = start::hand_over(args, &request, false);
-    let first = match first_window(exe, ask, start::ask_peer) {
-        Ok(first) => first,
+    let (view, first) = match route(
+        exe,
+        args,
+        &request,
+        start::ask_peer,
+        start::host,
+        desktop::outside,
+    ) {
+        Ok(here) => here,
         Err(code) => return code,
     };
-    let view = start::outside(args, false, start::host, desktop::outside);
-    if view == View::Relaunched {
-        return 0;
-    }
     if !start::core(root).is_file() {
         desktop::error(
             TITLE,
@@ -393,6 +418,71 @@ mod tests {
         assert_eq!(presentation(false, false, true), Show::Normal);
     }
 
+    #[test]
+    fn peer_acceptance_and_host_relaunch_both_precede_the_bridge() {
+        let path = std::path::PathBuf::from(format!(
+            r"D:\Example\{}\host\Dashboard.exe",
+            std::process::id()
+        ));
+        let r = Request::default();
+        assert!(matches!(
+            route(&path, &[], &r, |_, _| true, || panic!(), |_| panic!()),
+            Err(0)
+        ));
+        for (marked, succeeds) in [(false, true), (true, true), (false, false)] {
+            let args = if marked {
+                vec!["--outside".into()]
+            } else {
+                vec![]
+            };
+            let result = route(
+                &path,
+                &args,
+                &r,
+                |_, _| false,
+                || Some("ExampleApp_publisher".into()),
+                |line| {
+                    assert!(!marked);
+                    assert_eq!(line, "--outside");
+                    succeeds
+                },
+            );
+            if !marked && succeeds {
+                assert!(matches!(result, Err(0)))
+            } else {
+                assert_eq!(
+                    result.unwrap().0,
+                    View::Stuck("ExampleApp_publisher".into())
+                );
+            }
+        }
+    }
+    #[test]
+    fn parsed_reopen_stands_behind_before_the_first_show() {
+        for after in [false, true] {
+            let args = if after {
+                vec!["--after-update".into()]
+            } else {
+                vec![]
+            };
+            let r = start::first(&args, |_, _| false, |_| panic!(), |_| panic!()).unwrap();
+            let mut trace = vec![];
+            let behind = position(&r, false, || trace.push("behind"));
+            trace.push(match presentation(behind, r.maximized, true) {
+                Show::Beside => "beside",
+                Show::Normal => "normal",
+                _ => panic!(),
+            });
+            assert_eq!(
+                trace,
+                if after {
+                    vec!["behind", "beside"]
+                } else {
+                    vec!["normal"]
+                }
+            );
+        }
+    }
     #[test]
     fn lifecycle_launch_holds_the_installation_until_a_peer_can_take_the_page() {
         let path =

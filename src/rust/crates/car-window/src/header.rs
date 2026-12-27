@@ -394,7 +394,126 @@ impl Layout<'_> {
             }
         }
         shell.place_day(self.theme, *m);
+        for id in labels {
+            let label = shell.tree.get::<Label>(id).unwrap();
+            if m.up(label.widths(m).ideal) > shell.tree.pixels(id).w {
+                shell.nodes.tips.insert(
+                    id,
+                    car_ui::tip::Tip::new(label.name(), std::time::Duration::from_secs(5)),
+                );
+            }
+        }
         shell
+    }
+}
+
+#[test]
+fn mounted_caption_reserves_the_tabs_pill_page_and_footer_in_both_directions() {
+    use car_platform::ui::frame::{Grip, Hit, hit};
+
+    use crate::{data::Data, header::Layout, hero::Hero, plug::NoPlug};
+    use car_platform::ui::{
+        Drawing,
+        text::{Reading, Typesetter},
+    };
+    use car_ui::{
+        clock::Clock,
+        light::State,
+        theme::{Appearance, Design, TextSize},
+        tree::Room,
+    };
+    use std::time::Duration;
+    let drawing = Drawing::new().unwrap();
+
+    let mut data = Data::new();
+    data.page = "settings".into();
+    let normal = Theme::new(Appearance::Light, Design::Soft, None);
+
+    for (locale, flow, direction) in [
+        ("en", Flow::LeftToRight, Reading::LeftToRight),
+        ("ar", Flow::RightToLeft, Reading::RightToLeft),
+    ] {
+        let setter = Typesetter::new(&drawing, locale, direction);
+        let room = Room {
+            width: 1500,
+            height: 927,
+            scale: 1.5,
+            flow,
+        };
+        let m = Measuring {
+            measure: &setter,
+            scale: room.scale,
+            text: TextSize::default(),
+        };
+        let hero = Hero {
+            headline: crate::hero::word(locale, "status.watching"),
+            detail: crate::hero::word(locale, "status.pending_none").repeat(40),
+            light: State::Idle,
+            version: "0.6.29".into(),
+            edition: None,
+        };
+        let mut shell = Layout {
+            locale,
+            room,
+            measure: m,
+            theme: &normal,
+            clock: &Clock::at_moment(Duration::ZERO),
+            commands: Default::default(),
+            dirty: false,
+            note: false,
+        }
+        .build(&data, &hero, &NoPlug);
+
+        let caption = &shell.header.caption;
+        let probe = |id| {
+            let r = shell.tree.pixels(id);
+            hit(
+                (r.x + r.w / 2, r.y + r.h / 2),
+                (room.width, room.height),
+                Grip::Fixed,
+                caption,
+            )
+        };
+        assert_eq!(caption.mirrored, flow == Flow::RightToLeft);
+        for id in [shell.light, shell.labels[0], shell.labels[1]] {
+            assert_eq!(probe(id), Hit::Caption)
+        }
+        for id in shell
+            .tabs
+            .iter()
+            .copied()
+            .chain([shell.pill.unwrap(), shell.page])
+            .chain(shell.footer.unwrap())
+        {
+            assert_eq!(probe(id), Hit::Client)
+        }
+        for id in [shell.captions[0], shell.captions[2]] {
+            assert_eq!(probe(id), Hit::Client)
+        }
+        assert_eq!(probe(shell.captions[1]), Hit::Button(Command::Maximise));
+        for y in [
+            shell.tree.pixels(shell.tabs[0]).y + 5,
+            shell.tree.pixels(shell.footer.unwrap()[0]).y + 5,
+        ] {
+            assert_eq!(
+                hit((2, y), (room.width, room.height), Grip::Fixed, caption),
+                Hit::Caption
+            );
+        }
+        use car_platform::ui::window::{Event, Pointer};
+        let clock = Clock::at_moment(Duration::ZERO);
+        let id = shell.labels[1];
+        assert_eq!(shell.nodes.tips[&id].name(), hero.detail);
+        shell.nodes.point(
+            &Event::Pointer(Pointer::Moved(shell.tree.rect(id).centre())),
+            &shell.tree,
+            &clock,
+        );
+        assert_eq!(shell.nodes.hover.map(|x| x.0), Some(id));
+        shell
+            .nodes
+            .point(&Event::Pointer(Pointer::Left), &shell.tree, &clock);
+        assert!(shell.nodes.hover.is_none());
     }
 }
 

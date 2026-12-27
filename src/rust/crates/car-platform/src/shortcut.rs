@@ -480,12 +480,16 @@ pub fn uninstall() -> bool {
 /// The person's Desktop, where Windows says it is (a Desktop redirected to OneDrive is there, never under the
 /// profile). None where Windows cannot say.
 pub fn desktop_dir() -> Option<PathBuf> {
-    if let Some(given) = std::env::var(DESKTOP_ENV)
-        .ok()
-        .filter(|given| !given.is_empty())
-    {
+    desktop_from(std::env::var(DESKTOP_ENV).ok(), known_desktop)
+}
+fn desktop_from(given: Option<String>, known: impl FnOnce() -> Option<String>) -> Option<PathBuf> {
+    if let Some(given) = given.filter(|given| !given.is_empty()) {
         return Some(PathBuf::from(pathlib_text(&given)));
     }
+    let text = known()?;
+    (!text.is_empty()).then(|| PathBuf::from(pathlib_text(&text)))
+}
+fn known_desktop() -> Option<String> {
     // SAFETY: the folder id is a constant; the call answers a NUL-terminated string that is ours, read up to its NUL and
     // then freed once with CoTaskMemFree.
     let text = unsafe {
@@ -495,7 +499,23 @@ pub fn desktop_dir() -> Option<PathBuf> {
         CoTaskMemFree(Some(path.0 as *const _));
         text
     };
-    (!text.is_empty()).then(|| PathBuf::from(pathlib_text(&text)))
+    Some(text)
+}
+
+#[test]
+fn redirected_desktop_follows_the_known_folder() {
+    let redirected = r"D:\ExampleUser\Cloud\Desktop";
+    for given in [None, Some(String::new())] {
+        assert_eq!(
+            desktop_from(given, || Some(redirected.into())),
+            Some(PathBuf::from(redirected))
+        );
+    }
+    assert_eq!(desktop_from(None, || None), None);
+    assert_eq!(
+        desktop_from(Some(redirected.into()), || panic!()),
+        Some(PathBuf::from(redirected))
+    );
 }
 
 pub fn desktop_path() -> Option<PathBuf> {

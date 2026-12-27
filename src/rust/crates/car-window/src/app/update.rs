@@ -122,7 +122,14 @@ impl Watch {
         record: impl FnOnce() -> String,
     ) -> bool {
         let raised = self.event.as_ref().is_some_and(UpdateNotice::raised);
-        self.answer(raised, root, book, reopening, record)
+        self.answer(
+            raised,
+            root,
+            book,
+            reopening,
+            record,
+            UpdateNotice::install_running,
+        )
     }
     fn answer(
         &mut self,
@@ -131,6 +138,7 @@ impl Watch {
         book: &mut Book,
         reopening: bool,
         record: impl FnOnce() -> String,
+        other_install: impl FnOnce() -> bool,
     ) -> bool {
         if self.leaving() {
             return self.leave(raised, root, book, reopening, record);
@@ -142,7 +150,7 @@ impl Watch {
         match self.signal.decide(
             raised,
             book.installation(),
-            UpdateNotice::install_running,
+            other_install,
             reopening,
             // The submitted draft is still dirty until its last answer.
             // leave checks again for failures and edits made meanwhile.
@@ -295,8 +303,14 @@ mod tests {
         fn turn(&mut self, raised: bool, page: &str) -> bool {
             self.book.flush(&mut self.data, 0);
             let record = || format!("--page={page}");
-            self.watch
-                .answer(raised, &self.root, &mut self.book, false, record)
+            self.watch.answer(
+                raised,
+                &self.root,
+                &mut self.book,
+                false,
+                record,
+                || panic!(),
+            )
         }
         fn done(&mut self, good: bool) {
             let Read::Page(id) = self.data.drain().pop().unwrap().0 else {
@@ -425,6 +439,22 @@ mod tests {
         assert_eq!(ask(true, Idle, false, false), Wait);
         assert_eq!(ask(false, Idle, false, false), Wait);
         assert_eq!(ask(true, Idle, false, false), Reopen);
+    }
+
+    #[test]
+    fn watch_dismisses_finish_only_while_another_installer_owns_the_lock() {
+        let mut b = Bench::new("finish");
+        b.book.shown = Finished;
+        for running in [false, true] {
+            assert!(
+                !b.watch
+                    .answer(true, &b.root, &mut b.book, false, || panic!(), || running)
+            );
+            assert_eq!(b.book.dismissed, running);
+            assert!(!b.watch.leaving());
+            assert!(!b.turn(false, "test"));
+            assert!(b.there(false).is_none());
+        }
     }
 
     #[test]

@@ -118,6 +118,19 @@ pub fn facts(root: &Path, edition: Edition, to: String) -> Facts {
     facts
 }
 
+pub(crate) fn interactive(
+    root: &Path,
+    edition: Edition,
+    version: String,
+    inside: Option<String>,
+    args: &[&str],
+    observe: impl FnOnce(&Path) -> bool,
+) -> crate::Flow {
+    let mut observed = facts(root, edition, version);
+    observed.shortcut = observe(root);
+    observed.inside = inside;
+    crate::Flow::setup(observed, args)
+}
 pub(crate) fn shortcut(root: &Path) -> bool {
     let Some(path) = car_platform::shortcut::desktop_path() else {
         return false;
@@ -139,7 +152,7 @@ fn a_hydrated_desktop_file_can_be_checked_by_the_shell() {
     assert!(!desktop_file(REPARSE | DIRECTORY));
 }
 
-fn ours(root: &Path, path: &Path, shell: &dyn car_platform::shortcut::Shell) -> bool {
+pub(crate) fn ours(root: &Path, path: &Path, shell: &dyn car_platform::shortcut::Shell) -> bool {
     !root.as_os_str().is_empty()
         && fs::symlink_metadata(path).is_ok_and(|m| desktop_file(m.file_attributes()))
         && car_platform::shortcut::inside(shell, path, root).unwrap_or(false)

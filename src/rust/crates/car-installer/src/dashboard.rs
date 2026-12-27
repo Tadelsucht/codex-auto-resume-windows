@@ -24,23 +24,73 @@ fn start(home: &Path, page: Option<&str>) -> Option<Spawn> {
 /// HandOver.OpenOnce: the window that is open comes forward, one still starting is left to show itself, and only where
 /// there is neither is the installation's Dashboard started, on `page` where one is named. False where none will be there.
 pub fn open(home: &Path, page: Option<&str>) -> bool {
+    open_with(
+        home,
+        page,
+        |name| peer::to_an_open_one(name, None, None),
+        peer::runs_already,
+        |start| SystemStarter.launch(start).ok().map(|child| child.id()),
+        installer::allow_foreground,
+    )
+}
+fn open_with(
+    home: &Path,
+    page: Option<&str>,
+    hand: impl FnOnce(&str) -> bool,
+    running: impl FnOnce(&str) -> bool,
+    launch: impl FnOnce(&Spawn) -> Option<u32>,
+    grant: impl FnOnce(u32),
+) -> bool {
     let Some(start) = start(home, page) else {
         return false;
     };
     let name = &start.argv()[0];
     once(
         Path::new(name).is_file(),
-        || peer::to_an_open_one(name, None, None),
-        || peer::runs_already(name),
-        || {
-            SystemStarter
-                .launch(&start)
-                .inspect(|child| installer::allow_foreground(child.id()))
-                .is_ok()
-        },
+        || hand(name),
+        || running(name),
+        || launch(&start).inspect(|pid| grant(*pid)).is_some(),
     )
 }
 
+#[test]
+fn finish_and_update_grant_foreground_to_the_child_once() {
+    let folder = crate::folder::Folder::fresh(
+        &std::env::temp_dir(),
+        &format!(
+            "car-v0629-g8b-{}",
+            car_platform::random::token_hex(8).unwrap()
+        ),
+    )
+    .unwrap();
+    std::fs::write(folder.path.join(PROGRAM), b"").unwrap();
+    for page in [None, Some("settings")] {
+        for child in [None, Some(77)] {
+            let mut given = vec![];
+            let mut started = 0;
+            assert_eq!(
+                open_with(
+                    &folder.path,
+                    page,
+                    |_| false,
+                    |_| false,
+                    |spawn| {
+                        started += 1;
+                        assert_eq!(
+                            spawn.argv().get(1),
+                            page.map(|_| "--page=settings".to_owned()).as_ref()
+                        );
+                        child
+                    },
+                    |pid| given.push(pid)
+                ),
+                child.is_some()
+            );
+            assert_eq!(started, 1);
+            assert_eq!(given, child.into_iter().collect::<Vec<_>>());
+        }
+    }
+}
 #[test]
 fn dashboard_is_started_only_when_neither_open_nor_starting() {
     assert!(!once(false, || panic!(), || panic!(), || panic!()));

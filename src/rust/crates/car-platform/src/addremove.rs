@@ -469,6 +469,37 @@ pub fn unregister(
 mod tests {
     use super::*;
 
+    #[test]
+    fn registered_removal_opens_setup_only_for_interactive_requests() {
+        let home = std::env::temp_dir().join(format!(
+            "car-v0629-g8b-{} space",
+            crate::random::token_hex(8).unwrap()
+        ));
+        let script = kept_script(&home);
+        let exe = home.join(WINDOW);
+        std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+        std::fs::write(&script, b"# test").unwrap();
+        std::fs::write(&exe, b"").unwrap();
+        let registry = crate::registry::FakeRegistry::default();
+        register(&registry, &home, "standard", &["standard"], "1", None).unwrap();
+        let values = read(&registry, "standard").unwrap().unwrap();
+        std::fs::remove_dir_all(&home).unwrap();
+        let args = |key| match get(&values, key).unwrap() {
+            Value::Str(command) => parse_command(command),
+            _ => panic!(),
+        };
+        assert_eq!(
+            args("UninstallString"),
+            [text(&exe), "--uninstall".into(), text(&script)]
+        );
+        let quiet = args("QuietUninstallString");
+        assert_eq!(quiet[0], text(&powershell()));
+        assert_eq!(
+            quiet[quiet.len() - 4..],
+            ["-File", &text(&script), "-Uninstall", "-Silent"]
+        );
+    }
+
     /// Seat covinst (diffs_covinst KeptUninstallerDiff, the read-only home): the tag's unlink fails on a read-only
     /// script, so the script and its folder stay and the answer is false; a writable one beside another file goes,
     /// its folder staying.

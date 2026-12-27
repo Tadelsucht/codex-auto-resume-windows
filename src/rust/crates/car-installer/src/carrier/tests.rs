@@ -23,6 +23,54 @@ fn unique() -> String {
 }
 
 #[test]
+fn unpacking_is_the_plans_first_and_only_announcement() {
+    let data = zip();
+    let name = unique();
+    let temp = std::env::temp_dir();
+    let archive = "CodexAutoResume-v0.6.29-win-x64.zip";
+    let mut events = vec![];
+    let mut hear = |d| events.push(d);
+    let mut out = Output {
+        send: &|_, _| panic!(),
+        hear: Some(&mut hear),
+        log: None,
+    };
+    let c = Carried {
+        name: archive,
+        bytes: verified(&data),
+    };
+    assert_eq!(
+        c.extract(&temp, &name, &Route::Window, &mut out, |_, _| 0),
+        0
+    );
+    let scenes = include_str!("../../../../../../scripts/build/motion/install-scenes.json")
+        .parse::<car_ui::render_job::Json>()
+        .unwrap();
+    let lines = scenes["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["line"].as_str())
+        .filter(|s| s.contains("unpacking "))
+        .collect::<Vec<_>>();
+    assert_eq!(lines, [scenes["events"][0]["line"].as_str().unwrap()]);
+    let prefix = lines[0]
+        .split_once(" into ")
+        .unwrap()
+        .0
+        .replace("${archive}", archive);
+    let expected = format!("{prefix} into {}", temp.join(name).display());
+    assert!(matches!(events.first(),Some(Delivery::Line(line)) if *line==expected));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e,Delivery::Line(line) if line.contains("unpacking ")))
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn digest_precedes_the_zip_and_the_checked_bytes_are_unpacked() {
     let mut data = zip();
     let verified = Verified::check(&data, data.len(), fixture::SHA).unwrap();
@@ -213,6 +261,14 @@ fn only_an_interactive_stop_can_wait_or_show_a_message() {
     }
 }
 
+#[test]
+fn marked_silent_is_still_silent_and_never_a_hook() {
+    let mut args = vec!["--outside".to_owned(), "-Silent".into(), "--outside".into()];
+    assert!(take_marker(&mut args));
+    assert_eq!(args, ["-Silent"]);
+    assert_eq!(route(&args), Some(Route::Silent));
+    assert!(!take_marker(&mut args));
+}
 #[test]
 fn switches_hooks_and_exit_codes_are_disjoint() {
     let parse = |args: &[&str]| route(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
