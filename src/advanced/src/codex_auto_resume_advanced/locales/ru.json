@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "Сначала спросить меня",
   "page.resets.cancel": "Отменить",
   "page.resets.count": "{n} из {most} символов",
+  "page.resets.longer": "Включите «{name}» в разделе «{page}», чтобы писать до {most} символов.",
   "page.resets.credit.add": "Добавить правило",
   "page.resets.credit.button": "Добавить правило...",
   "page.resets.credit.none": "Правил пока нет.",

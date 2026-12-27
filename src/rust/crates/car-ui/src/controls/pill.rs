@@ -24,6 +24,9 @@ use crate::tree::{Change, Paint, Widget};
 
 /// What is free beside the number, and above and under it.
 const PAD: (f32, f32) = (11.0, 4.0);
+/// Its face: the cards' own colour. In a control's, a step lighter, it was the brightest thing in the window and drew the
+/// eye to what is only read (the maintainer, 2026-12-27).
+const FACE: Token = Token::Card;
 /// The hint: how high it nudges, how often, and its ring.
 const NUDGE: f64 = 3.0;
 const NUDGE_EVERY: Duration = Duration::from_millis(7000);
@@ -213,7 +216,7 @@ impl Widget for Pill {
         let up = hint.map_or(0.0, |_| self.nudge(with.clock) as f32) * scale;
         let rise = (up - 1e-3).ceil().max(0.0);
         let rest = Point::new(0.0, (rise - up).max(0.0) / scale);
-        let clear = with.skin.colour(Token::Raised).at(0.0);
+        let clear = with.skin.colour(FACE).at(0.0);
         let body = |fill, edge, depth| Body {
             corner: Corner::Round,
             fill,
@@ -225,8 +228,8 @@ impl Widget for Pill {
                 .body(painter, rect, body(clear, clear, Some(Recipe::Control)));
             painter.shifted(rest, |painter| {
                 let colour = |token| with.skin.colour(token);
-                let (raised, line) = (colour(Token::Raised), colour(Token::Line));
-                with.skin.body(painter, rect, body(raised, line, None));
+                let (face, line) = (colour(FACE), colour(Token::Line));
+                with.skin.body(painter, rect, body(face, line, None));
                 if let Some(hint) = hint {
                     self.paint_ring(with, rect, hint);
                 }

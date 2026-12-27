@@ -219,6 +219,7 @@
   "page.resets.ask.yes": "Ask me first",
   "page.resets.cancel": "Cancel",
   "page.resets.count": "{n} of {most} characters",
+  "page.resets.longer": "Turn on \"{name}\" under {page} to write up to {most} characters.",
   "page.resets.credit.add": "Add a rule",
   "page.resets.credit.button": "Add rule...",
   "page.resets.credit.none": "No rule yet.",

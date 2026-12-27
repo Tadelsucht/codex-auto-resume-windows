@@ -501,3 +501,28 @@ fn each_save_words_says_its_window() {
         }
     });
 }
+
+#[test]
+fn a_message_for_a_reset_says_where_a_longer_one_is_turned_on() {
+    for (most, told) in [(2000, true), (29962, false)] {
+        let mut f = feature(
+            "reset_message",
+            "advanced-resets",
+            &format!(
+                r#"{{"limits":{{"words":{most}}},"families":[{{"bucket":"codex","minutes":300}}]}}"#
+            ),
+        );
+        f.c.words = crate::tests::english();
+        let mut found = false;
+        view(&Data::default(), &Advanced::default(), |v| {
+            f.build(v);
+            assert!(v.nodes.id("reset.count").is_some(), "the form is open");
+            v.tree.walk(|n| {
+                found |= n.widget.is_some_and(|w| {
+                    w.name().contains("Longer messages") && w.name().contains("29962")
+                });
+            });
+        });
+        assert_eq!(found, told, "{most}");
+    }
+}

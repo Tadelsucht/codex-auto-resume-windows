@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "Mich zuerst fragen",
   "page.resets.cancel": "Abbrechen",
   "page.resets.count": "{n} von {most} Zeichen",
+  "page.resets.longer": "Schalten Sie unter „{page}“ „{name}“ ein, um bis zu {most} Zeichen zu schreiben.",
   "page.resets.credit.add": "Regel hinzufügen",
   "page.resets.credit.button": "Regel hinzufügen...",
   "page.resets.credit.none": "Noch keine Regel.",

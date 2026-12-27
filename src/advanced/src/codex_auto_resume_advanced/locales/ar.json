@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "اسألني أولًا",
   "page.resets.cancel": "إلغاء",
   "page.resets.count": "{n} من {most} حرفًا",
+  "page.resets.longer": "فعّل «{name}» في «{page}» لكتابة ما يصل إلى {most} حرفًا.",
   "page.resets.credit.add": "إضافة قاعدة",
   "page.resets.credit.button": "إضافة قاعدة...",
   "page.resets.credit.none": "لا توجد قواعد بعد.",

@@ -634,6 +634,7 @@
   "page.resets.ask.yes": "먼저 묻기",
   "page.resets.cancel": "취소",
   "page.resets.count": "{most}자 중 {n}자",
+  "page.resets.longer": "{page}에서 '{name}' 기능을 켜면 {most}자까지 쓸 수 있습니다.",
   "page.resets.credit.add": "규칙 추가",
   "page.resets.credit.button": "규칙 추가...",
   "page.resets.credit.none": "아직 규칙이 없습니다.",

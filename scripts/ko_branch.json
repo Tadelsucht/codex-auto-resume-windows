@@ -60,9 +60,9 @@
     "CI does not translate anything. A person decides what the Korean should say."
   ],
   "reviewed": {
-    "docs/CHANGELOG.md": "cc6683fc8efc6e8bd165e9487e5b01acea252b677e72abd453f41c8df371722c",
+    "docs/CHANGELOG.md": "104ae0bc86ab14fcbf4f8fad56666bc6b2bc4ae8a353305797acb8670e9b88ee",
     "docs/CONTRIBUTING.md": "a84aa6dbb9d330b58e9fa23575b745eef8b12450683b326a0b6fbfbf0424cfbc",
-    "docs/CONTRIBUTORS.md": "a00bbeaeab448530ff69019c118543a487bda1bf00802614288e57b97c82cec0",
+    "docs/CONTRIBUTORS.md": "25a6f1fd511dba9dbb41818c6e59ff4f3f27a69770e5c7862b373f43b85bca50",
     "docs/PRIVACY.md": "b053209e666a20a90bc45c3831fa593deb28b4b574804c75652abf8a5d57f49f",
     "README.md": "1734b943b40b7b5c83cf49284a3d59e9b5902907f3e344295c19abd4be736297",
     "docs/SECURITY.md": "f51c766e5bc6a6478e710b927f5822ca861cf7d4ec6db40e88a0050df741b79e",
