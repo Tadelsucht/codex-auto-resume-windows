@@ -51348,11 +51348,11 @@
      "$sha256": "1031288b4af4f9f18d11c86308ab00c2c9990e45ab518a24100c374498c28055"
     },
     "rust": {
-     "$sha256": "9cd885342b4b16b7e47e5204f81b1f05aadfa321af4a2e0cc9ec5806fb2ea3f0"
+     "$sha256": "0e8fdb59296b64dce056e16d73b8ad7b93354730f2aa558f00b740401363cc8a"
     }
    }
   },
-  "summary": "A settings file nested past the JSON depth is unreadable (the defaults stand), not an exception."
+  "summary": "A settings file nested past the JSON depth is unreadable. Restoring defaults leaves config/homes-lost.txt to protect pending work in unlisted homes (H14.2)."
  },
  {
   "id": "F6-protocol-reader-ended",
@@ -905043,41 +905043,24 @@
   "family": "diffs_advsurface",
   "test": "AdvSurfaceDiff.test_every_answer_is_the_tags",
   "cases": {
-   "line 204": {
+   "6.arm legacy": {
     "reference": "6.arm legacy {\"done\": false, \"refusal\": \"not_on\", \"generation\": 0}",
     "rust": "6.arm legacy {\"done\": false, \"refusal\": \"invalid_request\", \"generation\": 0}"
    },
-   "line 207": {
-    "reference": "6.view codex {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 1}",
-    "rust": "6.view codex {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 1}"
-   },
-   "line 212": {
-    "reference": "6.view sleep {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 1}",
-    "rust": "6.view sleep {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 1}"
-   },
-   "line 213": {
-    "reference": "6.arm hibernate {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"hibernate\", \"grace_seconds\": 1800, \"failed\": true, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 1}",
-    "rust": "6.arm hibernate {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"hibernate\", \"grace_seconds\": 1800, \"failed\": true, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 1}"
-   },
-   "line 214": {
-    "reference": "6.view hibernate {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"hibernate\", \"grace_seconds\": 1800, \"failed\": true, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 1}",
-    "rust": "6.view hibernate {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"hibernate\", \"grace_seconds\": 1800, \"failed\": true, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 1}"
-   },
-   "line 218": {
-    "reference": "6.view off {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 2}",
-    "rust": "6.view off {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 2}"
-   },
-   "line 220": {
-    "reference": "6.arm shut_down {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"shut_down\", \"grace_seconds\": 900, \"failed\": false, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 3}",
-    "rust": "6.arm shut_down {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"shut_down\", \"grace_seconds\": 900, \"failed\": false, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 3}"
-   },
-   "line 221": {
-    "reference": "6.view shut_down {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"shut_down\", \"grace_seconds\": 900, \"failed\": false, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 3}",
-    "rust": "6.view shut_down {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": {\"action\": \"shut_down\", \"grace_seconds\": 900, \"failed\": false, \"interrupted\": false, \"tasks\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"end\": \"running\"}]}, \"generation\": 3}"
-   },
-   "line 226": {
-    "reference": "6.view shut_down off {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 4}",
-    "rust": "6.view shut_down off {\"done\": true, \"refusal\": null, \"running\": [{\"thread_id\": \"0a1b2c3d-0001-7000-8000-000000000001\", \"turn_id\": \"0a1b2c3d-0001-7000-8000-0000000000a1\", \"name\": \"example-project é\"}], \"armed\": null, \"generation\": 4}"
+   "6.running": {
+    "reference": [
+     {
+      "thread_id": "0a1b2c3d-0001-7000-8000-000000000001",
+      "name": "example-project é"
+     }
+    ],
+    "rust": [
+     {
+      "thread_id": "0a1b2c3d-0001-7000-8000-000000000001",
+      "turn_id": "0a1b2c3d-0001-7000-8000-0000000000a1",
+      "name": "example-project é"
+     }
+    ]
    }
   },
   "summary": "The tasks that may wait for a power action are named by the turn that runs, and a choice of conversations alone is refused before anything else is asked: the turn a person confirmed is the one the action waits for."
@@ -905368,5 +905351,93 @@
    }
   },
   "summary": "A recovery after a turn that made progress starts the no-progress count at 0, so it is not stopped by turns that came before the progress; v0.6.26 kept the count and stopped it."
+ },
+ {
+  "id": "H14-2-unreadable-settings-homes",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_bridge_commands",
+  "test": "DamagedDiff.test_settings_files",
+  "cases": {
+   "garbage: homes lost": {
+    "reference": null,
+    "rust": {
+     "$bytes": ""
+    }
+   },
+   "empty: homes lost": {
+    "reference": null,
+    "rust": {
+     "$bytes": ""
+    }
+   },
+   "huge: homes lost": {
+    "reference": null,
+    "rust": {
+     "$bytes": ""
+    }
+   },
+   "not UTF-8: homes lost": {
+    "reference": null,
+    "rust": {
+     "$bytes": ""
+    }
+   },
+   "a byte order mark: homes lost": {
+    "reference": null,
+    "rust": {
+     "$bytes": ""
+    }
+   }
+  },
+  "summary": "Restoring unreadable settings leaves an empty config/homes-lost.txt so the watcher does not cancel pending work for homes whose list was lost."
+ },
+ {
+  "id": "H14-2-unreadable-settings-junction",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_review_bridge",
+  "test": "ReplaceDiff.test_a_dangling_junction_at_the_first_set_aside_name",
+  "cases": {
+   "defaults beside a dangling junction: homes lost": {
+    "reference": null,
+    "rust": {
+     "$bytes": ""
+    }
+   }
+  },
+  "summary": "Restoring unreadable settings keeps the same empty config/homes-lost.txt marker even when the first name for the damaged copy is taken."
+ },
+ {
+  "id": "hunt-security-1-other-account",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "platform_live_diffs",
+  "test": "LiveQuestions.test_another_accounts_named_process",
+  "cases": {
+   "other account": {
+    "reference": {
+     "pid": 42,
+     "parent": 41,
+     "path": "C:\\Other\\example.exe",
+     "created": 222,
+     "family": "Other"
+    },
+    "rust": {
+     "pid": 42,
+     "parent": 41,
+     "path": null,
+     "created": null,
+     "family": null
+    }
+   }
+  },
+  "summary": "A process running under another account keeps its process and parent IDs but discloses no image, start time or package family, so the watcher cannot select that account's engine."
  }
 ]
