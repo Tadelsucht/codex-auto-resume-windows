@@ -103,6 +103,8 @@ pub fn drawn(field: Field) -> Box<dyn TextField> {
 pub struct Editor {
     double: Option<(car_platform::ui::Point, std::time::Duration)>,
     focused: bool,
+    /// Enter went down in this box and is still down.
+    entering: bool,
     caret_on: bool,
     ring: Glide<f32>,
     scale: Cell<f32>,
@@ -131,6 +133,7 @@ impl Editor {
         Self {
             double: None,
             focused: false,
+            entering: false,
             caret_on: true,
             ring: Glide::at(0.),
             scale: 1f32.into(),

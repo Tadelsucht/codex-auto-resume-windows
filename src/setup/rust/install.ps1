@@ -1790,6 +1790,15 @@ function Complete-InstallRecord {
     if (-not (Remove-OwnedItem $installTag)) { Warn 'A temporary installation tag could not be removed.' }
 }
 
+function Test-OwedStart {
+    # The last run set this version up and could not see the watcher it had to start. Everything was in place, so its
+    # tag went and nothing is unfinished; the record stayed, for "run this again" to start the watcher.
+    param([string]$Version)
+    if (-not $Version -or -not (Test-OrdinaryFile $pendingPath)) { return $false }
+    return [IO.File]::ReadAllText($pendingPath) -cmatch
+        ('\A(standard|advanced) running (on|off) ' + [regex]::Escape($Version) + '\z')
+}
+
 function Write-CopyJournal {
     <#
         Write down what is about to be moved aside, before any of it moves.
@@ -3236,7 +3245,8 @@ try {
     }
 
     $runningNow = (Get-OwnedWatcherProcess).Count -gt 0
-    $watcherWasRunning = $runningNow -or ($pending -and $pending.Running)
+    $watcherWasRunning = $runningNow -or ($pending -and $pending.Running) -or
+                         ($upgrade -and -not $pending -and (Test-OwedStart $installedVersion))
     if ($upgrade -and -not $pending -and (Restore-PickedState -Root $OwnedHome -Installed $installedVersion -WasRunning)) {
         $watcherWasRunning = $true
     }
@@ -3835,6 +3845,7 @@ try {
     Write-Host 'To change anything: open Codex and ask "open auto resume settings",'
     Write-Host 'or use Start Menu > Codex Auto Resume.'
     if (-not ($needStart -and $watcherUnconfirmed)) { Complete-InstallRecord }
+    elseif (-not (Remove-OwnedItem $installTag)) { Warn 'A temporary installation tag could not be removed.' }
     exit 0
 } finally {
     # Every way out before the setup step - a put-back installation, a stop, an error - starts the stopped watcher again.
