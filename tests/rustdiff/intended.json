@@ -905696,5 +905696,21 @@
    }
   },
   "summary": "Stopping the same batch twice succeeds both times. Only the first stop writes a confirmation to the log and shows a toast."
+ },
+ {
+  "id": "panel-light-scroll-thumb",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_mcp",
+  "test": "PanelDiff.test_assets",
+  "cases": {
+   "scroll thumb": {
+    "reference": null,
+    "rust": "background-color: light-dark(var(--card-ground), var(--raised));"
+   }
+  },
+  "summary": "The light panel scroll handle matches the cards as in the Dashboard, while the dark handle stays raised."
  }
 ]

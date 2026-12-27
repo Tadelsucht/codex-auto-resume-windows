@@ -42,7 +42,7 @@ The two pictures of v0.6.16-beta.4's usage numbers, settled at the final's merge
 
 Into docs/images, the run first holds the window drawn offscreen to today's captured stills (motion_fidelity) and
 records the result, each picture's digest and what it was made from in assets/advanced-shots.json; a page that fails
-stops it. It needs Windows and the in-box C# compiler; the window is drawn at the stills' pinned scale (150 %) whatever
+stops it. It needs Windows and Cargo; the window is drawn at the stills' pinned scale (150 %) whatever
 the display is. Run it from the main session
 after the stills are made, detached, under plans/proof/gui_lock.sh.
 """

@@ -31,7 +31,7 @@ import tempfile
 
 from rustdiff import actworld as aw
 from rustdiff import bridgeworld as bw
-from rustdiff import core, maintainerword, nopy, nu13, panelscript, reference, retry_stamp
+from rustdiff import core, intended, maintainerword, nopy, nu13, panelscript, reference, retry_stamp
 from rustdiff.diffs import RECORD
 from rustdiff.diffs_bridge import TEMPLATES
 from rustdiff.diffs_bridge_acting import ActingBase, first_difference, now, write_file
@@ -550,16 +550,21 @@ class PanelDiff(McpBase):
                 # panelscript (v0.6.29): the shipped script moved in the pieces it names, and in no other.
                 self.assertEqual(panelscript.check(), [])
                 mine = panelscript.read(panelscript.REFERENCE).encode("utf-8")
-            self.assertEqual(mine, (shipped / name).read_text(encoding="utf-8").encode("utf-8"),
-                             "%s: car-control's copy is not the shipped file read with universal newlines" % name)
-            # maintainerword (2026-12-08): the tag's text with exactly rustdiff/maintainerword.py's replacements.
+            template = (shipped / name).read_text(encoding="utf-8")
             reworded = maintainerword.reworded("src/codex_auto_resume/mcp/assets/" + name,
                                                (tag / name).read_text(encoding="utf-8"))
-            self.assertEqual(mine, reworded.encode("utf-8"),
-                             "%s: car-control's copy is not the reference tag's, maintainerword's words aside" % name)
-        RECORD.append("panel assets: car-control/assets/panel.css and panel.js are the shipped and the tag's files, "
-                      "read with universal newlines (the tag's with maintainerword's comment words; panel.js with "
-                      "panelscript's pieces)")
+            self.assertEqual(template, reworded, "%s: the reference diverged from the tag" % name)
+            if name == "panel.css":
+                def thumb_colour(css):
+                    rule = css.split("::-webkit-scrollbar-thumb {", 1)[1].split("}", 1)[0]
+                    return next((line.strip() for line in rule.splitlines()
+                                 if line.strip().startswith("background-color:")), None)
+
+                intended.held(self, "scroll thumb", thumb_colour(template), thumb_colour(mine.decode("utf-8")))
+                self.assertEqual(template.count(panelscript.THUMB), 1)
+                template = panelscript.approve_thumb(template)
+            self.assertEqual(mine, template.encode("utf-8"), name)
+        RECORD.append("panel assets: the tag with maintainerword comments, the light scrollbar and panelscript pieces")
 
     def pages(self):
         pages = [{}, {"theme": "light"}, {"theme": "dark"}, {"theme": "Dark"}, {"design": "soft"},

@@ -40,8 +40,8 @@ Then identical frames are merged and the frames written as a lossless APNG withi
 every page the window draws at rest is held to today's committed still (scripts/build/motion_fidelity.py) and the result is
 recorded, with the picture's inputs, in assets/motion.json; a page that fails stops the run.
 
-It captures nothing and moves no pointer: nothing is shown on the screen. It needs Windows (the window and the card
-are drawn with its GDI and GDI+) and the in-box C# compiler; the window is drawn at the stills' pinned scale
+It captures nothing and moves no pointer: nothing is shown on the screen. It needs Windows and Cargo.
+The Rust window is drawn at the stills' pinned scale
 (assets/screenshots.json's window_dpi, 150 %) whatever the display is. Run it from the main session after the stills are made, detached, under
 plans/proof/quiet.sh like every picture; it takes minutes, most of them the window settling on each page.
 """

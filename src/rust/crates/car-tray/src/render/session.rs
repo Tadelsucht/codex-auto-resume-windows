@@ -300,6 +300,7 @@ struct Notice {
     ui: Interaction,
     layers: Layers,
     halo: Halo,
+    idle: Option<(Picture, Halo)>,
     motion: model::CardMotion,
     born: f64,
     breathed: f64,
@@ -359,6 +360,7 @@ impl Notice {
             ui,
             layers,
             halo,
+            idle: None,
             motion,
             born,
             breathed: born,
@@ -407,9 +409,22 @@ impl Notice {
                 }
             }
             "card_redraw" => {
-                let mut body = paint(&self.canvas, &self.layout, &self.ui, &Value::Null, true)?;
-                self.halo = Halo::keep(&self.layout.plan, &mut body);
-                self.layers.body = body;
+                // Keep the first idle face on this card. Repainting the text when
+                // the pointer leaves can change glyph edges far from the button.
+                if self.ui.hover.is_none() && self.ui.down.is_none() {
+                    if let Some((body, halo)) = self.idle.take() {
+                        self.layers.body = body;
+                        self.halo = halo;
+                    }
+                } else {
+                    let mut body = paint(&self.canvas, &self.layout, &self.ui, &Value::Null, true)?;
+                    let halo = Halo::keep(&self.layout.plan, &mut body);
+                    let previous = (
+                        std::mem::replace(&mut self.layers.body, body),
+                        std::mem::replace(&mut self.halo, halo),
+                    );
+                    let _ = self.idle.get_or_insert(previous);
+                }
                 self.light(self.breathed);
             }
             "card_light" => {

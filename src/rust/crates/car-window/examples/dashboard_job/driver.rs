@@ -229,7 +229,7 @@ impl Window for Dashboard {
         // The page is where the frame scrolled it to, and the list opens there.
         stage.tree.settle(clock);
         stage.boxes = car_window::pages::settings::row_boxes(&stage.tree, form.shell.room, clock);
-        stage.veil = car_window::timeline::veil(&stage.tree, &look.theme);
+        stage.veil = car_window::timeline::separate_veil(&mut stage.tree, &look.theme);
         // Geometry probes ask the same placement function as the row menu.
         if let Some(cases) = f.map("menu_places").as_array() {
             use car_platform::ui::Pixels;

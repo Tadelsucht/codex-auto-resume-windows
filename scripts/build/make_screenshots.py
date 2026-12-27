@@ -1,17 +1,7 @@
 """Render the screenshots the README and the plugin card show.
 
-Both images had drifted three releases behind the product: they showed v0.5.2 while the
-manifest said 0.5.4. That was not carelessness, it was the absence of this file. Every
-screenshot in the repository was made by hand - build the window, arrange it, run
-`capture_window.ps1`, copy the PNG into place - and a step nobody has written down is a
-step that gets skipped, especially the fourth time.
-
-So the version in a screenshot now comes from the same place as the version everywhere
-else. There is no number in this file and no mock JSON on disk to forget: the window -
-its Overview, Pending and Settings pages - is rendered from a scratch installation
-assembled out of the working tree, and the panel is rendered from `mcpui` with sample
-data whose version field is `config.version()`. Change `.codex-plugin/plugin.json` and
-re-run this, and every image says the new version without another edit anywhere.
+The Rust windows draw offscreen from a scratch installation. The panel uses the same
+fixture and the shipped scrollbar rule. All surfaces take their version from config.version().
 
 `assets/screenshots.json` records what the images were rendered from. It is not a
 signature and it is not checked at runtime - `tests/test_screenshots.py` compares the
@@ -800,6 +790,14 @@ def panel_html(theme=None, design=None) -> str:
     # and a Korean Windows's Malgun Gothic made a rule the English CI runner's Segoe UI does not.
     page = mcpui.settings_page(sample_panel_data(design), theme=theme, text=1.0, face=typeface.SEGOE,
                                design=design or brand.DEFAULT_DESIGN)
+    # The Python template is the frozen reference. Include the shipped thumb in
+    # both the rendered page and its input digest, even when Edge hides scrollbars.
+    thumb = re.compile(r"::-webkit-scrollbar-thumb \{[^}]*\}")
+    css = (ROOT / "src/rust/crates/car-control/assets/panel.css").read_text(encoding="utf-8")
+    rule, = thumb.findall(css)
+    page, count = thumb.subn(lambda _: rule, page)
+    if count != 1:
+        raise ValueError("expected one panel scrollbar thumb")
     # Before the panel's own script, which reads the host and the clock as it starts.
     head, _, tail = page.rpartition("<script>")
     return head + held_lights() + pinned_clock() + preview_host() + "<script>" + tail
@@ -3292,10 +3290,10 @@ def pinned_installation(workspace: Path, *, watching: bool = True, engine: bool 
             stack.enter_context(_watcher_mutex_held(paths))
         write_heartbeat(paths, ENVELOPE_NOW, word)
         surface = control.Control(paths)
-        if watching:
-            # The holder has acquired this scratch mutex. Give only this fixture the
-            # known answer, as for the panel. A second probe can return unknown on a
-            # restricted desktop where it cannot read the object's integrity label.
+        if watching and surface.watcher_running() is None:
+            # The scratch holder acquired the mutex, but a restricted desktop may
+            # not let the probe read its integrity label. Keep a definite answer
+            # from the probe, including False when the mutex is actually free.
             stack.enter_context(patch.object(surface, "watcher_running", return_value=True))
         # Switch on through the bridge before reading any page.
         switched = ask(surface, "enabled", {"enabled": True})
@@ -3535,7 +3533,7 @@ def system_dpi() -> int:
     """
     try:
         import ctypes
-        # PER_MONITOR_AWARE_V2, as src/gui/app.manifest asks for. Ignored where unsupported.
+        # PER_MONITOR_AWARE_V2, as the Windows manifest asks for. Ignored where unsupported.
         ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
         return int(ctypes.windll.user32.GetDpiForSystem())
     except Exception:                                   # noqa: BLE001 - reporting only

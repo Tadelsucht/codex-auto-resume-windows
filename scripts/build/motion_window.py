@@ -179,7 +179,7 @@ def chrome(plan: dict) -> dict:
 
 
 def frame_edge() -> dict:
-    """What a render job adds so its frames carry the window's own outer edge (src/gui/WindowRender.cs CornerStill): while
+    """What a render job adds so its frames carry the window's own outer edge: while
     the Dashboard cuts its own squircle corner (brand.WINDOW_SQUIRCLE, v0.6.24), the stills are cut with its corner and
     hairline (make_screenshots.still_job), so every frame drawn to be held to them, or laid in their chrome, is cut the
     same way at the stills' pinned resolution. Otherwise nothing: the frames are the bare client area, as before."""

@@ -32,9 +32,6 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "scripts" / "build"))
-
-import guiscan  # noqa: E402
-
 CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
 CREATE_NO_WINDOW = 0x08000000
 SCALES = (1.0, 1.25, 1.5, 2.0)
@@ -991,6 +988,7 @@ class SurfaceParityTests(unittest.TestCase):
         folder = Path(cls.folder.name)
         driver = folder / "SurfaceParityDriver.cs"
         driver.write_text(DRIVER, encoding="utf-8")
+        import guiscan
         sources = [ROOT / name for name in guiscan.host_group("contract") + guiscan.host_group("surface")
                                                  + guiscan.host_group("generated")]
         exe = folder / "surface-parity.exe"
@@ -1131,6 +1129,7 @@ class SurfaceSourceTests(unittest.TestCase):
         self.assertEqual(body("src/gui/SurfaceJson.cs"), body("src/gui/WindowJson.cs"))
 
     def test_the_surfaces_are_on_the_hosts_list_and_not_the_windows(self):
+        import guiscan
         surface = set(guiscan.host_group("surface"))
         self.assertIn("src/gui/SurfaceRender.cs", surface)
         self.assertEqual(surface & set(guiscan.manifest()), set())

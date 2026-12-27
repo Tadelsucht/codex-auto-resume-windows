@@ -33,7 +33,7 @@ struct Line {
     time: f64,
 }
 
-use car_platform::ui::{Drawing, Pixels, Point, Rect, text::Reading};
+use car_platform::ui::{Colour, Drawing, Pixels, Point, Rect, text::Reading};
 use car_ui::layout::Flow;
 
 /// A picture job looks targets up in the laid-out tree. These placements have
@@ -75,6 +75,7 @@ struct Still {
     dialog: RefCell<Option<Dialog>>,
     room: Room,
     alpha: u8,
+    separate_veil: bool,
     by: Point,
 }
 impl Widget for Still {
@@ -91,7 +92,18 @@ impl Widget for Still {
     fn paint(&self, p: &Paint<'_, '_>, _: Rect) {
         let mut dialog = self.dialog.borrow_mut();
         let Some(d) = dialog.as_mut() else { return };
-        // The picture job blends the veil into the owner once, before painting this dialog.
+        if !self.separate_veil
+            && let Some([a, r, g, b]) = car_ui::dialog::veil(p.skin.theme(), self.alpha)
+        {
+            let room = self.room;
+            let all = Rect::new(
+                0.,
+                0.,
+                room.width as f32 / room.scale,
+                room.height as f32 / room.scale,
+            );
+            p.painter.fill(all, Colour { r, g, b, a })
+        }
         let rect = d.tree.rect(d.tree.root());
         p.painter.faded(self.alpha as f32 / 255., |painter| {
             painter.shifted(self.by, |painter| {
@@ -105,18 +117,41 @@ impl Widget for Still {
         })
     }
 }
-/// The veil a frame lays over the window under its dialog; None where it lays none.
-#[doc(hidden)]
-pub fn veil(tree: &car_ui::tree::Tree, theme: &car_ui::theme::Theme) -> Option<[u8; 4]> {
-    let mut alpha = None;
+fn active_veil(
+    tree: &car_ui::tree::Tree,
+    theme: &car_ui::theme::Theme,
+) -> Option<(NodeId, [u8; 4])> {
+    let mut layer = None;
     tree.walk(|node| {
         if let Some(still) = tree.get::<Still>(node.id)
             && still.dialog.borrow().is_some()
         {
-            alpha = Some(still.alpha)
+            layer = Some((node.id, still.alpha));
         }
     });
-    car_ui::dialog::veil(theme, alpha?).filter(|veil| veil[0] > 0)
+    let (id, alpha) = layer?;
+    let colour = car_ui::dialog::veil(theme, alpha)?;
+    (colour[0] > 0).then_some((id, colour))
+}
+
+/// The file renderer blends the veil into the cut owner before painting the dialog.
+#[doc(hidden)]
+pub fn separate_veil(
+    tree: &mut car_ui::tree::Tree,
+    theme: &car_ui::theme::Theme,
+) -> Option<[u8; 4]> {
+    let (id, colour) = active_veil(tree, theme)?;
+    tree.change::<Still>(id, |s| {
+        s.separate_veil = true;
+        Some(Change::Look)
+    });
+    Some(colour)
+}
+
+/// The veil a frame lays over the window under its dialog; None where it lays none.
+#[doc(hidden)]
+pub fn veil(tree: &car_ui::tree::Tree, theme: &car_ui::theme::Theme) -> Option<[u8; 4]> {
+    active_veil(tree, theme).map(|(_, colour)| colour)
 }
 pub(crate) fn mount(v: &mut View<'_>) {
     let id = v
@@ -129,6 +164,7 @@ pub(crate) fn mount(v: &mut View<'_>) {
                 dialog: Default::default(),
                 room: v.room,
                 alpha: 255,
+                separate_veil: false,
                 by: Point::new(0., 0.),
             })),
         )
@@ -266,6 +302,7 @@ pub fn tool_frame(shell: &mut crate::header::Shell, f: Frame<'_>, next: Option<D
                         dialog: Default::default(),
                         room,
                         alpha: 255,
+                        separate_veil: false,
                         by: Point::new(0., 0.),
                     })),
                 )
@@ -316,6 +353,7 @@ fn overlay(
     tree.change::<Still>(id, |s| {
         s.close.apply(frame, next.as_mut());
         s.dialog.replace(next);
+        s.separate_veil = false;
         s.by = by;
         s.alpha = frame.map("dialog")["appear_ms"]
             .as_f64()
