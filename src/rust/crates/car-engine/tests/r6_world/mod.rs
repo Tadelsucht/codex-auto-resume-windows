@@ -90,6 +90,7 @@ pub struct World {
     pub parent: Option<Row>,
     pub progress: Option<bool>,
     pub marker_error: bool,
+    pub fail_claim_read: Rc<std::cell::Cell<bool>>,
     pub once: Rc<RefCell<Option<Value>>>,
     pub sent: Rc<RefCell<Option<Str>>>,
     pub missing: bool,
@@ -166,6 +167,16 @@ impl car_scheduler::Store for World {
             return Ok(None);
         }
         self.note("get");
+        if self.fail_claim_read.get()
+            && self
+                .current
+                .borrow()
+                .as_ref()
+                .is_some_and(|row| row.get("state") == Some(&Value::from("submitting")))
+        {
+            self.fail_claim_read.set(false);
+            return Err("StoreError");
+        }
         Ok(self.current.borrow().clone())
     }
     fn update(&self, _: &str, changes: &Row, _: Option<f64>, _: Option<&str>, _: i64) -> Py<()> {

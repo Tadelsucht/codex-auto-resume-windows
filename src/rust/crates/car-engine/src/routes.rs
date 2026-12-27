@@ -213,9 +213,9 @@ impl Engine {
             return self.refused(current, refusing.as_deref(), reason.as_deref());
         }
         self.moved(current, "submitting");
-        let claim = self.store.get(&key)?;
-        if let Some((target, why, delay)) = self.presend_look(claim.as_ref(), forced)? {
-            self.release(&key, claim.as_ref(), &target, &why, delay)?;
+        let (claim, problem) = self.presend_look(current, forced)?;
+        if let Some((target, why, delay)) = problem {
+            self.release(&key, Some(&claim), &target, &why, delay)?;
             self.log(
                 Some(&s(current, "thread_id")),
                 &target,
@@ -223,7 +223,6 @@ impl Engine {
             );
             return Ok(());
         }
-        let claim = claim.ok_or("TypeError")?;
         if given && self.once_words_moved(&claim)? {
             return Ok(()); // given back (engine/delivery.rs)
         }

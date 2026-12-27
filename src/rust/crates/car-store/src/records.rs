@@ -277,6 +277,9 @@ impl Store {
                     ..Event::default()
                 },
             )?;
+            if options.home_key == string("") {
+                self.note_record_home(&record_key, &options.folder)?;
+            }
             Ok(true)
         })
     }

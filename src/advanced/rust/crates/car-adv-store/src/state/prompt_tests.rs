@@ -596,3 +596,50 @@ fn a_failed_recovery_edit_leaves_the_message_held() {
     edit();
     assert!(s.placed_prompt(&id).unwrap());
 }
+
+#[test]
+fn an_older_editor_can_remove_or_replace_the_picture() {
+    struct Other;
+    impl Tokens for Other {
+        fn hex(&self, count: usize) -> String {
+            "b".repeat(2 * count)
+        }
+    }
+    for replace in [false, true] {
+        let home = scratch("legacy-edit");
+        let s = &home.0;
+        generation(s);
+        let image = images::stage(s.folder(), &Fixed, PHOTO, "gif").unwrap();
+        let when = When {
+            held: Value::Bool(true),
+            pictures: Value::Array(vec![string(&image)]),
+            at: Value::Float(NOW),
+            ..When::default()
+        };
+        let id = int(s
+            .add_prompt(&string(THREAD), &string("old"), &string("at_time"), &when)
+            .unwrap());
+        images::place(s.folder(), "1", &[image]).unwrap();
+        assert!(s.placed_prompt(&id).unwrap());
+        // The old writer commits the edit and the copies without touching options.
+        s.writing(|db| {
+            super::sql::exec(db, "UPDATE prompts SET words='revised',state='held'", &[])
+        })
+        .unwrap();
+        let next = if replace {
+            vec![images::stage(s.folder(), &Other, PHOTO, "gif").unwrap()]
+        } else {
+            vec![]
+        };
+        images::place(s.folder(), "1", &next).unwrap();
+        s.writing(|db| super::sql::exec(db, "UPDATE prompts SET state='waiting'", &[]))
+            .unwrap();
+        s.close();
+        assert!(!s.pictures_missing("1"));
+        assert!(occur(s, &id));
+        if replace {
+            std::fs::remove_file(&images::of(s.folder(), "1")[0].1).unwrap();
+            assert!(s.pictures_missing("1"));
+        }
+    }
+}

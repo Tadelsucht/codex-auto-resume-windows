@@ -1,10 +1,7 @@
-//! Claiming the right to send, and letting it go again (store/claims.py, and the claim's own checks of
-//! store/ledger.py).
+//! Claiming the right to send, and letting it go again (store/claims.py, store/ledger.py).
 //!
-//! A claim is the only way into `submitting`, and it re-checks every store-side gate inside the
-//! `BEGIN IMMEDIATE` transaction that grants it, so two processes claiming one record at once give one
-//! claim: the second waits on the write lock (busy timeout 10 s), then reads the record already
-//! `submitting` and is refused `submission_safe`/`possibly_sent`.
+//! A claim rechecks every store gate under BEGIN IMMEDIATE. A second writer waits on that
+//! lock, reads the record already submitting and is refused submission_safe/possibly_sent.
 //!
 //! The edition's plug reaches the claim twice: `Claim::plugged` (`ledger.null` False) decides every branch the
 //! reference's `ledger.null` decides (an early look, a Send now past a gate, a relaxation paid for, a resend granted,
@@ -435,10 +432,12 @@ impl Store {
             execute(
                 connection,
                 &format!(
-                    "UPDATE interruptions SET state='submitting', attempt_count=attempt_count+1, {}, submitted_at=?, last_claim_at=?, last_error=NULL, gate_eval=coalesce(?, gate_eval), gate_eval_at=coalesce(?, gate_eval_at), chain_first_detected_at=? WHERE interruption_id=?",
+                    "UPDATE interruptions SET state='submitting', attempt_count=attempt_count+1, {}, recovery_client_id=CASE WHEN recovery_client_id=? THEN recovery_client_id END, submitted_at=?, last_claim_at=?, last_error=NULL, gate_eval=coalesce(?, gate_eval), gate_eval_at=coalesce(?, gate_eval_at), chain_first_detected_at=? WHERE interruption_id=?",
                     priced(self, connection, &row, false)?
                 ),
                 &[
+                    // Only the proof chosen before this claim survives, never a previous queue's client.
+                    string(&ids::continuation_client_id(interruption_id)),
                     Value::Float(now),
                     Value::Float(now),
                     crate::value::optional(encoded.as_deref()),

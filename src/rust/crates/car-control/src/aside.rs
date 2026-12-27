@@ -102,6 +102,8 @@ impl HomesLost {
                 if error.kind() == std::io::ErrorKind::AlreadyExists
                     && path.parent().is_some_and(lost) =>
             {
+                // Another unreadable restore can lose homes recovered since the first.
+                replace_loss(&said, "").map_err(|_| refused())?;
                 Ok(HomesLost(None))
             }
             Err(_) => Err(refused()),
@@ -121,8 +123,38 @@ impl Drop for HomesLost {
     }
 }
 
-/// That word on its way out with a list a person saves. Held from before the save, so that it can go after it: were it to
-/// stay, the homes the list lacks would never count as removed.
+// Replace the note atomically under the settings hold. An interrupted save leaves the wider protection.
+fn replace_loss(path: &Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut file = std::fs::File::create_new(&temp)?;
+    let written = file
+        .write_all(contents.as_bytes())
+        .and_then(|_| file.sync_all());
+    drop(file);
+    written
+        .and_then(|_| car_machine::pyfile::replace(&temp, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&temp);
+        })
+}
+
+/// None means the original blanket protection (also when a note cannot be read).
+pub fn unresolved_homes(folder: &Path) -> Option<std::collections::BTreeSet<String>> {
+    if !lost(folder) {
+        return Some(Default::default());
+    }
+    let text = std::fs::read_to_string(folder.join(LOST)).ok()?;
+    text.strip_prefix("pending\n")?
+        .lines()
+        .map(|line| {
+            (line.len() == 64 && line.bytes().all(|b| b.is_ascii_hexdigit()))
+                .then(|| line.to_owned())
+        })
+        .collect()
+}
+
+/// Held from before the list save so that a busy note refuses the edit before anything changes.
 pub(crate) struct HomesListed(PathBuf, std::fs::File);
 
 impl HomesListed {
@@ -148,12 +180,15 @@ impl HomesListed {
         Ok(Some(HomesListed(said, held)))
     }
 
-    /// A person saved a list of homes: what it lacks is out of Settings again. Whether the word is gone.
-    pub(crate) fn over(self) -> bool {
+    /// Each Add saves the whole list. Keep the keys still missing across restarts.
+    pub(crate) fn over(self, missing: Vec<String>) -> bool {
         let HomesListed(said, held) = self;
-        let gone = std::fs::remove_file(said).is_ok();
-        drop(held);
-        gone
+        if missing.is_empty() {
+            std::fs::remove_file(said).is_ok()
+        } else {
+            drop(held);
+            replace_loss(&said, &format!("pending\n{}\n", missing.join("\n"))).is_ok()
+        }
     }
 }
 

@@ -62,6 +62,28 @@ class Scratch(unittest.TestCase):
 
 
 @unittest.skipUnless(ON_WINDOWS, "the bootstrap is PowerShell on Windows")
+class LostHomes(Scratch):
+    def test_a_release_that_cannot_read_the_loss_marker_cannot_take_over(self):
+        config = self.root / "config"
+        config.mkdir()
+        marker = config / "homes-lost.txt"
+        marker.write_text("lost", encoding="utf-8")
+        start = BOOTSTRAP_PS1.index("    # What is new, from the archive just verified")
+        region = BOOTSTRAP_PS1[start:BOOTSTRAP_PS1.index("    # The handover: the setup program", start)]
+        script = (pick_restore.VOICE + pick_restore.function_text("Get-VersionParts") + "\n"
+                  + pick_restore.function_text("Compare-ProductVersion") + "\n"
+                  + "$installHome = %s\n$Pick = $true\n$ExitPickRefused = 42\n" % ps(self.root))
+        for target, code in [("0.6.28", 42), ("0.6.29-beta.3", 42), ("0.6.29-beta.4", 0)]:
+            done = run_file(script + "$target = '%s'\n" % target + region + "exit 0\n", self.root)
+            self.assertEqual(done.returncode, code, done.stdout)
+            if code:
+                self.assertIn("pick: refused state", done.stdout)
+        marker.unlink()
+        done = run_file(script + "$target = '0.6.28'\n" + region + "exit 0\n", self.root)
+        self.assertEqual(done.returncode, 0, done.stdout)
+
+
+@unittest.skipUnless(ON_WINDOWS, "the bootstrap is PowerShell on Windows")
 class LockBeforeTheStop(Scratch):
     """Fix 1: the region from the end of the handover to the stop, run with a lock name of the test's own."""
 

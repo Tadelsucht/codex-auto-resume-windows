@@ -189,3 +189,19 @@ fn already_removed_words_cannot_be_spent_again() {
     assert!(!called(&w, "log.once_words_sent"));
     assert!(!called(&w, "restore"));
 }
+
+#[test]
+fn a_failed_claim_reread_releases_only_the_claim_we_just_made() {
+    let w = World::default();
+    w.current.replace(Some(record()));
+    w.fail_claim_read.set(true);
+    w.engine().tick().unwrap();
+    assert!(!w.fail_claim_read.get());
+    assert!(!called(&w, "send"));
+    assert!(called(&w, "release_claim"));
+    // A fresh engine observing an existing claim cannot know that the launch never started.
+    w.calls.borrow_mut().clear();
+    w.engine().watch().unwrap();
+    assert!(!called(&w, "release_claim"));
+    assert!(!called(&w, "send"));
+}

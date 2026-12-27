@@ -465,3 +465,82 @@ fn a_later_versions_note_of_the_default_home_is_not_written_over() {
     drop(store);
     std::fs::remove_dir_all(home).unwrap();
 }
+
+#[test]
+fn a_new_tier_follows_a_withdrawal_or_an_exhausted_budget_back_to_waiting() {
+    use car_store::claims::Withdrawn;
+    let home = scratch("reversible");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    store.set_enabled(true, NOW).unwrap();
+    for i in 0..3 {
+        store
+            .register(&record(i, "server_5xx"), NOW, &Register::default())
+            .unwrap();
+    }
+    let db = car_store::session::connect(&store.path).unwrap();
+    db.execute(
+        "UPDATE interruptions SET state='retry_budget_exhausted' WHERE interruption_id=?1",
+        [key(0)],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE interruptions SET state='withdrawn_unconfirmed', submitted_at=?1, withdrawn_at=?1,
+        withdraw_reason='paused', withdraw_deleted=1 WHERE interruption_id<>?2",
+        rusqlite::params![NOW, key(0)],
+    )
+    .unwrap();
+    let tier = Value::from("ask_first");
+    store
+        .set_thread_tier(THREAD, &tier, NOW + 1., "gui")
+        .unwrap();
+    assert!(store.restore_budget(&key(0), NOW + 2., "gui", 3).unwrap());
+    for i in [1, 2] {
+        assert!(
+            store
+                .release_withdrawn(
+                    &key(i),
+                    NOW + 301.,
+                    &Withdrawn {
+                        window: 300.,
+                        later_turn: false,
+                        marker_rows: 0,
+                        row_present: false,
+                        fresh: true,
+                        target: "waiting_retry".into(),
+                        next_retry_at: None,
+                    }
+                )
+                .unwrap()
+        );
+    }
+    for i in 0..3 {
+        assert_eq!(
+            store.get(&key(i)).unwrap().unwrap()["hold"],
+            Value::from("ask")
+        );
+        assert!(
+            !store
+                .reserve(&key(i), NOW + 400., &Claim::default())
+                .unwrap()
+        );
+    }
+    // An approval survives a new attempt under the same tier.
+    assert!(
+        store
+            .release_hold(&key(1), THREAD, NOW + 401., "gui")
+            .unwrap()
+            .0
+    );
+    assert!(
+        store
+            .reserve(&key(1), NOW + 402., &Claim::default())
+            .unwrap()
+    );
+    store
+        .set_thread_tier(THREAD, &tier, NOW + 403., "gui")
+        .unwrap();
+    assert_eq!(store.get(&key(1)).unwrap().unwrap()["hold"], Value::Null);
+    drop(db);
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}

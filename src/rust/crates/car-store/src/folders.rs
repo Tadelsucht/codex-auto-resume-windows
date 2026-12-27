@@ -2,7 +2,9 @@
 //!
 //! The default home's records have no folder in them - an empty `home_key`, and the ids v0.6.26 and v0.6.28 make, which
 //! wait on people's PCs and which those versions must find again. So the store keeps, beside the state, which folder the
-//! default home was and since when: `default-home.txt`, a line for each change, `<since> <key>`. No path is in it.
+//! default home was and since when. In default-home.txt a `record:<id> <key>` line binds a detection
+//! independently of clock changes. The older `<since> <key>` lines still cover older records. No paths.
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use car_machine::domain::states::RecordState;
@@ -20,8 +22,14 @@ use crate::value::{Row, execute, first, get, marks, string, text, text_of, words
 const FILE: &str = "default-home.txt";
 const KEPT: usize = 50;
 
+#[derive(Default)]
+struct Defaults {
+    changes: Vec<(f64, String)>,
+    owners: BTreeMap<String, String>,
+}
+
 impl Store {
-    fn default_homes(&self) -> Result<(PathBuf, Vec<(f64, String)>)> {
+    fn default_homes(&self) -> Result<(PathBuf, Defaults)> {
         let path = self.state_dir.join(FILE);
         if self.links.is_name_surrogate(&path) {
             return Err(Error::store("State paths must not be symbolic links"));
@@ -31,22 +39,45 @@ impl Store {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(_) => return Err(Error::store("Cannot read which home was the default")),
         };
-        let known = |line: &str| {
-            let (since, key) = line.split_once(' ')?;
-            let since = since.parse::<f64>().ok().filter(|at| at.is_finite())?;
-            ids::is_digest_text(key).then(|| (since, key.to_owned()))
-        };
-        // A line of another shape is a later version's: the whole file is that version's then, neither read nor written.
-        let lines = said.lines().filter(|line| !line.trim().is_empty());
-        let lines: Option<Vec<_>> = lines.map(known).collect();
-        let lines = lines.ok_or_else(|| Error::store("A later version noted the default home"))?;
-        Ok((path, lines))
+        let mut homes = Defaults::default();
+        // Unknown formats belong to a later version. Leave the entire file alone.
+        let unknown = || Error::store("A later version noted the default home");
+        for line in said.lines().filter(|line| !line.trim().is_empty()) {
+            let (tag, key) = line
+                .split_once(' ')
+                .filter(|(_, key)| ids::is_digest_text(key))
+                .ok_or_else(unknown)?;
+            if let Some(id) = tag
+                .strip_prefix("record:")
+                .filter(|id| ids::is_digest_text(id))
+            {
+                homes.owners.insert(id.to_owned(), key.to_owned());
+            } else {
+                let since = tag
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|at| at.is_finite())
+                    .ok_or_else(unknown)?;
+                homes.changes.push((since, key.to_owned()));
+            }
+        }
+        Ok((path, homes))
+    }
+
+    pub(crate) fn note_record_home(&self, id: &str, key: &str) -> Result<()> {
+        if !ids::is_digest_text(key) {
+            return Ok(());
+        }
+        let (path, mut homes) = self.default_homes()?;
+        homes.owners.insert(id.to_owned(), key.to_owned());
+        Self::write_homes(path, homes)
     }
 
     /// The default home is the folder of `key` from now on. Written only where that is news; the first line stands for
     /// every record from before there was one.
     pub fn note_default_home(&self, key: &str) -> Result<()> {
-        let (path, mut lines) = self.default_homes()?;
+        let (path, mut homes) = self.default_homes()?;
+        let lines = &mut homes.changes;
         if !ids::is_digest_text(key) || lines.last().is_some_and(|(_, last)| last == key) {
             return Ok(());
         }
@@ -54,10 +85,21 @@ impl Store {
             .last()
             .map_or(0.0, |(last, _)| last.max((self.clock)()));
         lines.push((since, key.to_owned()));
+        Self::write_homes(path, homes)
+    }
+
+    fn write_homes(path: PathBuf, homes: Defaults) -> Result<()> {
+        let lines = homes.changes;
         let from = lines.len().saturating_sub(KEPT);
         let said: String = lines[from..]
             .iter()
             .map(|(since, key)| format!("{since} {key}\n"))
+            .chain(
+                homes
+                    .owners
+                    .into_iter()
+                    .map(|(id, key)| format!("record:{id} {key}\n")),
+            )
             .collect();
         let failed = |_| Error::store("Cannot keep which home is the default");
         let temp = path.with_extension(format!("{}.tmp", std::process::id()));
@@ -136,7 +178,7 @@ impl Store {
             let same = if *home == string("") {
                 text_of(other, "home_key") == Some(options.folder.as_str())
             } else {
-                self.default_home_at(get(other, "detected_at"))
+                self.default_owner(other)
                     .is_some_and(|key| *home == string(&key))
             };
             if same {
@@ -146,11 +188,13 @@ impl Store {
         Ok(false)
     }
 
-    /// The folder that was the default home at `at`, or None where that cannot be read: then another folder's record is
-    /// never taken for this one's, as in v0.6.28.
-    fn default_home_at(&self, at: &Value) -> Option<String> {
-        let at = car_machine::pyval::Num::of(at)?.as_f64();
-        let (_, lines) = self.default_homes().ok()?;
+    fn default_owner(&self, row: &Row) -> Option<String> {
+        let (_, homes) = self.default_homes().ok()?;
+        if let Some(key) = homes.owners.get(text_of(row, "interruption_id")?) {
+            return Some(key.clone());
+        }
+        let at = car_machine::pyval::Num::of(get(row, "detected_at"))?.as_f64();
+        let lines = homes.changes;
         let then = lines.iter().rev().find(|(since, _)| *since <= at);
         then.or(lines.first()).map(|(_, key)| key.clone())
     }

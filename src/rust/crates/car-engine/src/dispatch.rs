@@ -592,11 +592,10 @@ impl Engine {
             return Ok(());
         }
         self.moved(current, "submitting");
-        let claim = self.store.get(&key)?;
-        let mut problem = self.presend_look(claim.as_ref(), forced)?;
+        let (claim, mut problem) = self.presend_look(current, forced)?;
         if problem.is_none()
-            && let (Some(client), Some(claim)) = (&client, &claim)
-            && self.proof(claim) != *client
+            && let Some(client) = &client
+            && self.proof(&claim) != *client
         {
             // Never sent under an id the watch would not look for (engine/delivery.rs).
             problem = Some((
@@ -610,15 +609,13 @@ impl Engine {
                 // never given back to a wait: its first send is still uncertain
                 target = "submission_unknown".into();
                 why = "released_before_send".into();
-                let claim = claim.as_ref().ok_or("TypeError")?;
-                self.transition(claim, &target, Some(&why), Some(1.0), None, Row::new())?;
+                self.transition(&claim, &target, Some(&why), Some(1.0), None, Row::new())?;
             } else {
-                self.release(&key, claim.as_ref(), &target, &why, delay)?;
+                self.release(&key, Some(&claim), &target, &why, delay)?;
             }
             self.log(Some(&thread), &target, Value::from(why.as_str()));
             return Ok(());
         }
-        let claim = claim.ok_or("TypeError")?;
         if !resend && self.once_words_moved(&claim)? {
             return Ok(()); // given back (engine/delivery.rs)
         }

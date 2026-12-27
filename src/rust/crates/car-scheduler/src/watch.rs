@@ -162,7 +162,14 @@ pub fn watch_needed<H: Host>(host: &H) -> Py<bool> {
             // Hashability and an unknown state must keep the value seam's existing answer.
             Lax::Odd(state) => may_be_queued(&state, record.field("queue_id"))?,
         };
-        if queued {
+        if queued
+            || (record.state().typed() == Some(&RecordState::SubmissionUnknown)
+                && stops::following(host, record.to_row(), host.clock())
+                    .map_err(|fault| fault.class())?
+                && stops::requested(host, record.to_row())
+                    .map_err(|fault| fault.class())?
+                    .is_some())
+        {
             return Ok(true);
         }
     }
@@ -196,14 +203,13 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
         let row = record.to_row();
         if record.state().typed() == Some(&RecordState::SubmissionUnknown)
             && matches!(get(row, "queue_id"), Value::Null)
+            && (!stops::following(host, row, now).map_err(|fault| fault.class())?
+                || (or_zero(get(row, "next_retry_at")) > now
+                    && stops::requested(host, row)
+                        .map_err(|fault| fault.class())?
+                        .is_none()))
         {
-            if or_zero(get(row, "next_retry_at")) > now {
-                continue;
-            }
-            let window = Value::Float(host.option("unknown_reconcile_window_seconds"));
-            if !still_followed(&Value::Object(row.clone()), &Value::Float(now), &window)? {
-                continue;
-            }
+            continue;
         }
         if host.for_open_rests(row)? {
             continue;
@@ -222,7 +228,17 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
                     .typed()
                     .is_some_and(|state| state.is_watched())
             {
-                watch_record(host, current.to_row())?;
+                let row = current.to_row();
+                if current.state().typed() == Some(&RecordState::SubmissionUnknown)
+                    && matches!(get(row, "queue_id"), Value::Null)
+                    && or_zero(get(row, "next_retry_at")) > now
+                {
+                    // Between polls only look for the stopped item. In particular an
+                    // empty queue must not move the next history check forward.
+                    stops::without_history(host, row, None).map_err(|fault| fault.class())?;
+                } else {
+                    watch_record(host, row)?;
+                }
             }
             Ok(())
         });
@@ -244,12 +260,19 @@ pub fn watch_record<H: Host>(host: &mut H, row: &Row) -> Py<()> {
     let (thread, marker) = (thread_of(row), host.proof(row));
     let key = key_of(row);
     host.untraced(&key);
-    let found = host.watch_source().marker_rows(&thread, &marker)?;
+    let found = match host.watch_source().marker_rows(&thread, &marker) {
+        Ok(found) => found,
+        Err(error) => {
+            return stops::without_history(host, row, Some(error)).map_err(|fault| fault.class());
+        }
+    };
     if found.len() > 1 {
         // Our unique marker in two places cannot be explained by one send, so no turn is picked. Anything still queued
         // is still taken back.
         correlate::uncertain(host, row, "duplicate_marker", 60.0)?;
-        for item in host.watch_source().queued_rows(&thread, &marker)? {
+        let queued = host.watch_source().queued_rows(&thread, &marker)?;
+        stops::remember(host, row, &queued).map_err(|fault| fault.class())?;
+        for item in queued {
             delete(host, row, &thread, get(&item, "id"));
         }
         return Ok(());
@@ -353,65 +376,12 @@ fn submitted_or(row: &Row, now: f64) -> Py<f64> {
 
 /// `guard_queued(row, queued)`: our item is in Codex's queue. Leave it there only while it is still right.
 pub fn guard_queued<H: Host>(host: &mut H, row: &Row, queued: &[Map]) -> Py<()> {
-    if host.watch_source().queue_fingerprints() && ownership::edited(host, row, queued)? {
-        return Ok(());
-    }
-    let reason = if queued.len() > 1 {
-        Ok(Some("duplicate_owner".to_owned()))
-    } else {
-        withdraw_reason(host, row)?
-    };
-    let reason = match reason {
-        Err(Undetermined) => return Ok(()),
-        Ok(reason) => reason,
-    };
-    let Some(reason) = reason else {
-        let item = &queued[0];
-        let mut changes = Row::new();
-        if !pyval::eq(get(row, "queue_id"), get(item, "id")) {
-            changes.insert(Str::lit("queue_id"), get(item, "id").clone());
-        }
-        if matches!(get(row, "recovery_client_id"), Value::Null) && truthy(get(item, "client_id")) {
-            changes.insert(
-                Str::lit("recovery_client_id"),
-                get(item, "client_id").clone(),
-            );
-        }
-        if state_of(row) == Some(RecordState::Submitting) {
-            let first = get(row, "first_queued_at");
-            let first = if truthy(first) {
-                first.clone()
-            } else {
-                Value::Float(host.clock())
-            };
-            changes.insert(Str::lit("first_queued_at"), first);
-            return host.transition(
-                row,
-                RecordState::Queued.as_str(),
-                None,
-                Some(1.0),
-                Some("submitted"),
-                changes,
-            );
-        }
-        if !changes.is_empty() {
-            let at = host.clock();
-            host.watch_store()
-                .update(&key_of(row), &changes, Some(at), None, 0)?;
-        }
-        return Ok(());
-    };
-    if truthy(get(row, "withdraw_failures")) && or_zero(get(row, "next_retry_at")) > host.clock() {
-        return Ok(()); // the last delete failed; the next one is paced
-    }
-    let ids: Vec<Value> = queued.iter().map(|item| get(item, "id").clone()).collect();
-    withdraw(host, row, &ids, &reason)
+    stops::guard(host, row, queued, None).map_err(|fault| fault.class())
 }
 
 /// `withdraw_reason(row)`: why our queued item must be taken back now, or None to leave it queued.
 ///
-/// Cancel and a disabled thread withdraw it at once; so does any sign that the failure it answers is no longer the
-/// thread's latest state, and then Pause. A turn that is running but has not yet recorded who started it holds back
+/// Explicit stops come before any fallible history lookup. A turn that is running but has not yet recorded who started it holds back
 /// only the decisions that depend on that - the supersede and expiry withdrawals - never a cancel or a Pause. A
 /// submission already known to be uncertain is still withdrawn by a Pause, under its own reason; Observe only takes it
 /// back as a Pause does, under reasons of its own.
@@ -419,11 +389,8 @@ pub fn withdraw_reason<H: Host>(host: &mut H, row: &Row) -> Py<Reason> {
     let now = host.clock();
     let (thread, marker) = (thread_of(row), host.proof(row));
     let take = |reason: &str| Ok(Ok(Some(reason.to_owned())));
-    if truthy(get(row, "cancel_requested")) {
-        return take("cancel");
-    }
-    if !host.watch_store().thread_enabled(&thread)? {
-        return take("thread_disabled");
+    if let Some(reason) = stops::requested(host, row).map_err(|fault| fault.class())? {
+        return take(&reason);
     }
     // v0.6.16-beta.3: a turn a wrap-up of this product's started is not someone else's (persons_turns).
     let later = host
@@ -441,18 +408,6 @@ pub fn withdraw_reason<H: Host>(host: &mut H, row: &Row) -> Py<Reason> {
     }
     if turns.is_empty() && !host.valid_interruption(row)? {
         return take("superseded");
-    }
-    let settings = host.watch_store().settings()?;
-    let enabled = truthy(get(&settings, "enabled"));
-    if !enabled || host.observing(&settings) {
-        let reason = if !enabled { "paused" } else { "observe_only" };
-        // v0.6.14: or one resent.
-        let uncertain = state_of(row) == Some(RecordState::SubmissionUnknown) || was_resent(row);
-        return if uncertain {
-            take(&format!("{reason}_unknown"))
-        } else {
-            take(reason)
-        };
     }
     let loaded = host.loaded(&thread)?;
     // v0.6.16-beta.4: or sent to another session.
@@ -563,6 +518,7 @@ pub fn withdraw<H: Host>(host: &mut H, row: &Row, queue_ids: &[Value], reason: &
     let remaining = host.watch_source().queued_rows(&thread, &marker)?;
     if !remaining.is_empty() {
         host.sighted(&key);
+        stops::remember(host, row, &remaining).map_err(|fault| fault.class())?;
         let attempts = plus_one(get(row, "withdraw_failures")).map_err(|fault| fault.class())?;
         let pace = host.option("delete_retry_seconds");
         let over = number(&attempts).is_some_and(|n| n >= host.option("max_withdraw_attempts"));
@@ -626,6 +582,7 @@ pub fn settle<H: Host>(host: &mut H, row: &Row) -> Py<()> {
     let queued = host.watch_source().queued_rows(&thread, &marker)?;
     if !queued.is_empty() {
         host.sighted(&key);
+        stops::remember(host, row, &queued).map_err(|fault| fault.class())?;
         // Back in the queue, or never really gone: take it back again.
         for item in &queued {
             delete(host, row, &thread, get(item, "id"));
@@ -648,7 +605,8 @@ pub fn settle<H: Host>(host: &mut H, row: &Row) -> Py<()> {
     }
     // Looked at on every pass of the window, so a lag anywhere in it is known - to a watcher started after it too: the
     // row keeps that its history was behind, which is never released below.
-    if host.projection_now(&thread) == Some(false)
+    let current = host.projection_now(&thread) == Some(true);
+    if !current
         && truthy(get(row, "withdraw_deleted"))
         && has_value(RELEASABLE_WITHDRAWALS, get(row, "withdraw_reason"))
     {
@@ -661,7 +619,7 @@ pub fn settle<H: Host>(host: &mut H, row: &Row) -> Py<()> {
     if now - withdrawn_at < host.option("delivery_timeout_seconds") {
         return Ok(());
     }
-    let fresh = host.fresh_throughout(&thread, withdrawn_at);
+    let fresh = current && host.fresh_throughout(&thread, withdrawn_at);
     let reason = get(row, "withdraw_reason").clone();
     let poll = host.option("conservative_poll_seconds");
     if !fresh || !truthy(get(row, "withdraw_deleted")) || pyval::is(&reason, "projection_stale") {
@@ -722,6 +680,7 @@ pub fn settle<H: Host>(host: &mut H, row: &Row) -> Py<()> {
 
 mod correlate;
 mod ownership;
+mod stops;
 pub use correlate::correlate;
 
 /// Private evidence attached to the gate vector of an Agents submission.

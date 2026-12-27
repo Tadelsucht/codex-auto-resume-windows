@@ -185,14 +185,15 @@ impl Control {
         let changes = self.keep_unlisted_kinds(changes).map_err(refused)?;
         let said = if matches!(&changes, Value::Object(map) if map.contains_key(homes::FIELD)) {
             match crate::aside::HomesListed::before(&path) {
-                Ok(said) => said,
+                Ok(Some(said)) => Some((said, self.still_lost(&changes)?)),
+                Ok(None) => None,
                 Err(_) => return refuse("the state is busy", "state_busy"),
             }
         } else {
             None
         };
         let saved = settings::update(&*os, &path, &changes).map_err(refused)?;
-        let stays = said.is_some_and(|said| !said.over());
+        let stays = said.is_some_and(|(said, missing)| !said.over(missing));
         let saved = managed::clamp(&saved, &held);
         let named = matches!(&changes, Value::Object(map) if map.contains_key("observe_only"));
         if named || held.force_observe_only {
@@ -202,6 +203,40 @@ impl Control {
             return refuse("the state is busy", "state_busy");
         }
         Ok(saved)
+    }
+
+    // Only the first list after a loss needs to discover the missing homes. A recovered
+    // home deliberately taken out later must never rejoin the missing set.
+    fn still_lost(&self, changes: &Value) -> Res<Vec<String>> {
+        let Some(Value::Array(entries)) = (match changes {
+            Value::Object(map) => map.get(homes::FIELD),
+            _ => None,
+        }) else {
+            return refuse("the state is busy", "state_busy");
+        };
+        // Explicitly cancelling the last recovery for a missing home resolves it too.
+        let prior = crate::aside::unresolved_homes(&self.state_dir());
+        let mut missing: std::collections::BTreeSet<_> = self
+            .open_current()?
+            .pending()
+            .map_err(from_store)?
+            .iter()
+            .filter_map(|row| car_store::value::text_of(row, "home_key"))
+            .filter(|key| {
+                !key.is_empty() && prior.as_ref().is_none_or(|known| known.contains(*key))
+            })
+            .map(str::to_owned)
+            .collect();
+        let os = self.host.os();
+        for entry in entries {
+            if let Value::Object(map) = entry
+                && let Some(Value::Str(path)) = map.get("path")
+                && let Ok(key) = homes::key(&*os, path)
+            {
+                missing.remove(&key);
+            }
+        }
+        Ok(missing.into_iter().collect())
     }
 
     /// `check_setting(name, value)`: whether one setting would take `value`, and as what.

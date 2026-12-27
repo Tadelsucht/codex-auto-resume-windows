@@ -110,9 +110,30 @@ impl When {
                 sql::exec(
                     db,
                     "INSERT INTO options(capability,choice,value) VALUES ('prompt_queue','pictures:'||?||':'||?,?)",
-                    &[id.clone(), sql::string(&ids), id.clone()],
+                    &[
+                        id.clone(),
+                        sql::string(&format!("{ids}:{}", revision(db, "main", id)?)),
+                        id.clone(),
+                    ],
                 )?;
             }
+        } else if let Some(old) = sql::first(
+            db,
+            "SELECT choice FROM options WHERE capability='prompt_queue' AND choice GLOB 'pictures:'||?||':*'",
+            std::slice::from_ref(id),
+        )? {
+            // An edit here that leaves pictures alone must keep requiring the same copies,
+            // even if all have disappeared. Only an older editor leaves a stale revision.
+            let saved = super::py::text(&old[0]).ok_or_else(super::Error::stale)?;
+            let list = saved.splitn(4, ':').take(3).collect::<Vec<_>>().join(":");
+            sql::exec(
+                db,
+                "UPDATE options SET choice=? WHERE capability='prompt_queue' AND choice=?",
+                &[
+                    sql::string(&format!("{list}:{}", revision(db, "main", id)?)),
+                    old[0].clone(),
+                ],
+            )?;
         }
         if sql::truthy(&self.held) {
             sql::exec(
@@ -236,6 +257,25 @@ impl super::AdvancedState {
     }
 }
 
+// Only fields the editor writes, never the moving due time, progress or dependency state.
+// Keep no second copy of the words. Earlier picture lists have no revision and remain binding.
+fn revision(db: &Connection, schema: &str, id: &Value) -> Result<String> {
+    let fields = sql::first(
+        db,
+        &format!(
+            "SELECT words,trigger,at,every,occurrences,until,while_running
+        FROM {schema}.prompts WHERE prompt_id=?"
+        ),
+        std::slice::from_ref(id),
+    )?
+    .ok_or_else(super::Error::stale)?;
+    Ok(crate::profiles::digest(
+        car_machine::json::to_string(&Value::Array(fields), &Default::default())
+            .map_err(|_| super::Error::stale())?
+            .as_bytes(),
+    ))
+}
+
 // The copy names can tell us one of several is gone. Only the saved list can tell us all are gone.
 pub(crate) fn pictures_missing(
     db: &Connection,
@@ -255,8 +295,43 @@ pub(crate) fn pictures_missing(
     let actual = crate::images::of(folder, id);
     if let Some(expected) = expected {
         let ids: Vec<_> = actual.iter().map(|(id, _)| id.as_str()).collect();
-        if expected[0] != sql::string(&format!("pictures:{id}:{}", ids.join(","))) {
-            return Ok(true);
+        let current = format!("pictures:{id}:{}", ids.join(","));
+        let saved = super::py::text(&expected[0]).ok_or_else(super::Error::stale)?;
+        if saved != current {
+            let Some((_, stamp)) = saved
+                .strip_prefix(&format!("pictures:{id}:"))
+                .and_then(|s| s.split_once(':'))
+            else {
+                return Ok(true);
+            };
+            let prompt = Value::from(id);
+            let latest = revision(db, schema, &prompt)?;
+            let choice = format!("{current}:{latest}");
+            if saved != choice {
+                // A completed older edit changed the row and the copies but left our list.
+                // Adopt that edit once, before dispatch. A torn placement or a loss within
+                // the same revision needs repair, never a text-only send.
+                if stamp == latest
+                    || stamp.len() != 64
+                    || !stamp.bytes().all(|c| c.is_ascii_hexdigit())
+                    || channel.is_some()
+                    || crate::images::problem(folder, id)
+                    || !sql::exists(
+                        db,
+                        "SELECT 1 FROM prompts WHERE prompt_id=?1 AND state='waiting'
+                        AND record_id IS NULL AND NOT EXISTS (SELECT 1 FROM options
+                        WHERE capability='prompt_queue' AND choice='placing:'||?1)",
+                        &[prompt],
+                    )?
+                {
+                    return Ok(true);
+                }
+                sql::exec(
+                    db,
+                    "UPDATE options SET choice=? WHERE capability='prompt_queue' AND choice=?",
+                    &[sql::string(&choice), expected[0].clone()],
+                )?;
+            }
         }
     }
     Ok(!actual.is_empty() && (channel == Some(false) || crate::images::problem(folder, id)))

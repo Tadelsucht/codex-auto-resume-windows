@@ -3433,8 +3433,7 @@ try {
 
 try {
     New-Item -ItemType Directory -Force -Path $work | Out-Null
-    # The edition's own template, so an advanced installation updates to the advanced archive
-    # and a standard one to the name every published bootstrap has always built.
+    # Each edition uses its own archive name.
     $name = (Get-EditionRelease -Release $release -Edition $targetEdition).archive.Replace('{version}', $target)
     $zip = Join-Path $work $name
 
@@ -3455,10 +3454,7 @@ try {
         if ($actual -ne $pinned) { throw 'The download does not match the digest pinned in this plugin.' }
         Ok 'SHA-256 matches the digest pinned in this plugin'
     } elseif ($ArchivePath) {
-        # Nothing to check a local file against. Say so; the layout and version checks
-        # below still run, and they are the reason this is not simply unchecked.
-        # Deliberately not an [ok]: nothing was compared. Printing a hash-shaped string
-        # beside a tick is how an unverified file comes to look like a verified one.
+        # No [ok] for an unpinned local hash. Only the layout and version can be checked.
         Step ('SHA-256 ' + $actual.Substring(0, 16) + '... - NOT checked against anything.')
         Step ('This version has no pinned digest, and a local file has no published')
         Step ('checksum to fetch. Only the contents checks below apply.')
@@ -3471,8 +3467,7 @@ try {
         Ok 'SHA-256 matches the checksum published beside it (no pinned digest for this version)'
     }
 
-    # An archive that names its own setup program (Read-SetupHandover) is held to Test-Archive as well where it carries
-    # today's installer; one with no such word is held to it as it always was.
+    # Check the Python installer layout even when the archive names its own setup program.
     $handover = Read-SetupHandover -Zip $zip -Version $target -Edition $targetEdition
     if ($null -eq $handover -or $handover.Python) {
         Test-Archive -Zip $zip -Version $target -Edition $targetEdition
@@ -3483,8 +3478,7 @@ try {
     $unpacked = Join-Path $work 'unpacked'
     [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $zip), $unpacked)
 
-    # What is new, from the archive just verified, and the person's word before anything is installed. The folder is
-    # this run's own and goes with it; the caller reads the changelog there while this waits.
+    # What is new, from the archive just verified. The caller reads the notes here before deciding.
     if ($AskFirst -and -not $Pick) {
         Write-Host ('notes: ' + (Join-Path $unpacked 'payload\app\docs'))
         Write-Host ('ask: install v' + $target)
@@ -3496,11 +3490,16 @@ try {
         }
     }
 
-    # The handover: the setup program in the archive just verified, started in this run's place with install.ps1's own
-    # switches, as a setup program passes them on - and waited for, since it runs from this run's folder, removed at the
-    # end. It is a Windows program, started by the Dashboard that started this run where that window can, and through the
-    # shell here otherwise, so it opens no console and holds none of this run's handles. A pick needs no lock or state
-    # conversion here: a release that hands over is on this version's schema.
+    # The earlier watcher would cancel every waiting recovery whose home has yet to be put back.
+    if ((Test-Path -LiteralPath (Join-Path $installHome 'config\homes-lost.txt') -PathType Leaf) -and
+        (Compare-ProductVersion -Left $target -Right '0.6.29-beta.4') -lt 0) {
+        Fail 'The state could not be converted for that version, so it is as it was.'
+        Step 'Nothing was installed, and nothing was changed.'
+        if ($Pick) { Write-Host 'pick: refused state'; exit $ExitPickRefused }
+        exit 1
+    }
+    # The handover: the setup program uses this schema and takes the install lock itself.
+    # Start via Dashboard or the shell without inheriting handles. Wait before removing the extraction.
     if ($handover) {
         $meanwhile = $null
         if ($Pick -or -not $Force) {

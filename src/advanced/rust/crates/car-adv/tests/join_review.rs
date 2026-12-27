@@ -371,3 +371,65 @@ fn a_scheduled_message_left_at_its_launch_can_be_cancelled_after_the_restart() {
         assert_eq!(field(&found[0], "withdraw"), Value::Bool(true));
     });
 }
+
+#[test]
+fn a_picture_mismatch_survives_a_day_and_a_words_only_edit() {
+    struct On;
+    impl car_policy::plug::View for On {
+        fn thread_enabled(&self, _: &str) -> Result<bool, car_policy::plug::ReadFailed> {
+            Ok(true)
+        }
+    }
+    scratch("lost-copy", &["prompt_queue"], |runtime| {
+        let home = PathBuf::from(runtime.paths.home.as_str());
+        let made = ask(
+            runtime,
+            "advanced-prompt-add",
+            fields([
+                ("thread_id", text(THREAD)),
+                ("words", text("old")),
+                ("trigger", text("after_turn")),
+                ("images", Value::Array(vec![photo(&home, "a.gif")])),
+                ("generation", generation(runtime)),
+            ]),
+        );
+        done(&made);
+        let id = field(&made, "prompt");
+        let state = &runtime.state;
+        std::fs::remove_file(&images::of(state.folder(), "1")[0].1).unwrap();
+        state
+            .change_prompt(
+                &id,
+                &[("due_at".into(), Value::Float(runtime.now() - 86401.))],
+            )
+            .unwrap();
+        assert!(runtime.records(&On).unwrap().is_empty());
+        assert_eq!(state.prompt(&id).unwrap().unwrap()["words"], text("old"));
+        // A current editor leaving pictures unspecified must keep the original list.
+        done(&ask(
+            runtime,
+            "advanced-prompt-edit",
+            fields([
+                ("prompt", id.clone()),
+                ("words", text("revised")),
+                ("trigger", text("after_turn")),
+                ("generation", generation(runtime)),
+            ]),
+        ));
+        assert!(runtime.records(&On).unwrap().is_empty());
+        assert!(state.pictures_missing("1"));
+        // Explicit confirmation that the picture should go makes the words sendable.
+        done(&ask(
+            runtime,
+            "advanced-prompt-edit",
+            fields([
+                ("prompt", id),
+                ("words", text("revised")),
+                ("trigger", text("after_turn")),
+                ("images", Value::Array(vec![])),
+                ("generation", generation(runtime)),
+            ]),
+        ));
+        assert_eq!(runtime.records(&On).unwrap().len(), 1);
+    });
+}
