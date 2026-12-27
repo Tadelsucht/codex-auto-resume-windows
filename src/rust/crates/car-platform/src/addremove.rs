@@ -487,6 +487,10 @@ pub fn register(
             && let Some(old) = read(registry, other)?
         {
             if !owned(Some(&old), home) && !interrupted(registry, other, home, &old, false)? {
+                // Updating our existing listing creates no duplicate. Leave its neighbour alone.
+                if owned(existing.as_deref(), home) {
+                    continue;
+                }
                 return Err(StartupError("Cannot write the current user's registry key"));
             }
             previous = Some((other, old));

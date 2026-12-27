@@ -90,12 +90,24 @@ fn cloud_entry(path: &Path, directory: bool, tag: impl FnOnce(&Path) -> Option<u
 }
 
 impl Held {
-    fn take(path: &Path) -> Result<Held, AdapterError> {
+    fn take(path: &Path, startup: bool) -> Result<Held, AdapterError> {
         if let Some(parent) = path.parent() {
             let safe = || {
-                use car_machine::pyfile::ordinary;
                 let check = |p: &Path, directory| {
-                    ordinary(p, directory) || cloud_entry(p, directory, crate::links::reparse_tag)
+                    use std::os::windows::fs::MetadataExt;
+                    match std::fs::symlink_metadata(p) {
+                        Ok(m) if m.file_attributes() & 0x400 != 0 => {
+                            cloud_entry(p, directory, crate::links::reparse_tag)
+                        }
+                        Ok(m) => {
+                            if directory {
+                                m.is_dir()
+                            } else {
+                                m.is_file()
+                            }
+                        }
+                        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+                    }
                 };
                 parent.parent().is_some_and(|top| check(top, true))
                     && check(parent, true)
@@ -110,16 +122,27 @@ impl Held {
             }
         }
         // Shared for reading and writing only, as os.open shares: a held lock cannot be deleted (Remove-HomeLocks).
-        let file = car_machine::pyfile::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)
-            .map_err(|_| AdapterError("home_lock_unavailable"))?;
-        if !file.metadata().is_ok_and(|meta| meta.len() == 0) {
-            return Err(AdapterError("home_lock_unavailable"));
+        // Never truncate a previous writer's bytes. Retry sharing violations
+        // only at startup, not a held byte-range lock or a periodic probe.
+        let open = || {
+            car_machine::pyfile::options()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(path)
+        };
+        let mut file = open();
+        if startup {
+            for millis in [50, 150, 350, 550] {
+                if file.as_ref().err().and_then(std::io::Error::raw_os_error) != Some(32) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(millis));
+                file = open();
+            }
         }
+        let file = file.map_err(|_| AdapterError("home_lock_unavailable"))?;
         let mut range = locked_range();
         // SAFETY: the handle belongs to `file`, which outlives the lock.
         let locked = unsafe {
@@ -196,7 +219,7 @@ impl HomeLock {
             let Some(id) = folder_identity(&self.home) else {
                 return false;
             };
-            let Ok(lock) = Held::take(&identity_lock_path(&self.root, &id)) else {
+            let Ok(lock) = Held::take(&identity_lock_path(&self.root, &id), false) else {
                 return false;
             };
             self.id_lock = Some(lock);
@@ -237,9 +260,12 @@ impl HomeLock {
         {
             return Err(AdapterError("home_unavailable"));
         }
-        let first = Held::take(&self.path)?;
+        let first = Held::take(&self.path, !self.require_identity)?;
         let second = match &identity {
-            Some(identity) => Some(Held::take(&identity_lock_path(&self.root, identity))?),
+            Some(identity) => Some(Held::take(
+                &identity_lock_path(&self.root, identity),
+                !self.require_identity,
+            )?),
             None => None,
         };
         self.path_lock = Some(first);
@@ -263,6 +289,52 @@ mod tests {
     use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
     use windows::Win32::System::Threading::CreateMutexW;
     use windows::core::PCWSTR;
+
+    #[test]
+    fn an_older_nonempty_lock_is_taken_without_truncating_it() {
+        existing_lock("bytes", false);
+    }
+
+    #[test]
+    fn an_exclusive_open_for_a_second_does_not_stop_startup() {
+        existing_lock("held", true);
+    }
+
+    fn existing_lock(name: &str, held: bool) {
+        use std::os::windows::fs::OpenOptionsExt;
+        let base = std::env::temp_dir().join(format!("car-setup-{name}-{}", std::process::id()));
+        let root = base.join("locks");
+        let home = base.join("codex");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let make = || HomeLock::new(home.to_str().unwrap(), root.to_str(), false).unwrap();
+        let mut lock = make();
+        let bytes: &[u8] = if held { b"" } else { b"older" };
+        std::fs::write(&lock.path, bytes).unwrap();
+        let release = held.then(|| {
+            let file = std::fs::File::options()
+                .read(true)
+                .share_mode(0)
+                .open(&lock.path)
+                .unwrap();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                drop(file);
+            })
+        });
+        let result = lock.enter();
+        if let Some(release) = release {
+            release.join().unwrap();
+        }
+        if result.is_ok() {
+            assert_eq!(make().enter().unwrap_err().0, "home_lock_busy");
+        }
+        lock.exit();
+        let after = std::fs::read(&lock.path).unwrap();
+        std::fs::remove_dir_all(base).unwrap();
+        assert_eq!(after, bytes);
+        result.unwrap();
+    }
 
     #[test]
     fn a_briefly_unreadable_identity_is_checked_again_before_starting() {

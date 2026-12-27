@@ -128,6 +128,46 @@ foreach ($fresh in $true,$false) {
 """)
         self.assertEqual(len(got.splitlines()), 16, got)
 
+    def test_the_published_choice_survives_a_held_side_file_and_a_silent_retry(self):
+        name = "v0.6.29-beta.4:src/setup/rust/install.ps1"
+        result = subprocess.run(["git", "--no-lazy-fetch", "show", name], cwd=h.BOOT.parents[1],
+                                capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+        if result.returncode:
+            self.skipTest(f"{name} is not in this checkout")
+        old = result.stdout.decode("utf-8")
+        reader = re.search(r"(?ms)^function Get-PendingInstall .*?^}", old).group()
+        # Stop just before the first payload file can arrive. A partial database may
+        # be there when setup returns. The earlier installer must know or refuse.
+        copying = h.region(h.script, "    # Sweep up copies", "    # Hand over from a running watcher")
+        (self.home / "app").rename(self.root / "gone")
+        for case, expected in (("keep", "setup --keep-state --watcher-was-stopped"),
+                               ("on", "setup"), ("off", "setup --no-startup"), ("fresh", "setup")):
+            with self.subTest(case=case):
+                if case != "fresh":
+                    self.db.touch()
+                got = self.run_body(h.INSTALL, h.Install.prelude + r"""
+$script:SignInAnswered = $env:CASE -in 'on','off'
+$SkipStartup = $env:CASE -eq 'off'
+$held = [IO.File]::Open(($pendingPath + '.choice'), 'Create', 'ReadWrite', 'None')
+function Resolve-MigratingCopies {}
+try {
+""" + h.Install.decision + copying + r"""
+    [IO.File]::WriteAllText((Join-Path $OwnedHome 'config\state.sqlite'), 'partial')
+    & {
+""" + reader + r"""
+        try { $old = Get-PendingInstall $OwnedHome } catch { return }
+        if ($env:CASE -ne 'fresh' -or -not $old.Fresh) { throw 'earlier setup can lose the choice' }
+    }
+    $script:SignInAnswered = $SkipStartup = $false
+""" + h.Install.decision + h.Install.args + r"""
+    $setupArgs -join ' '
+    if ($env:CASE -eq 'fresh' -and -not (Get-PendingInstall $OwnedHome).Fresh) { throw 'lost fresh' }
+} finally { $held.Dispose() }
+""", CASE=case)
+                self.assertEqual(got.strip(), expected)
+            for path in (self.home / RECORD, self.db):
+                path.unlink(missing_ok=True)
+
     def test_legacy_suffixes_are_still_read(self):
         got = self.run_body(h.INSTALL, h.Install.prelude + """
 Set-InstallTag
@@ -191,3 +231,30 @@ foreach ($pass in 1,2) {
 }
 """)
         self.assertEqual(got.splitlines(), ["setup --no-startup"] * 2)
+
+
+class ExistingLocation(h.Scratch):
+    def test_appdata_is_only_a_barrier_to_a_new_home(self):
+        self.run_body(h.INSTALL, r"""
+foreach ($folder in @($env:LOCALAPPDATA, $env:APPDATA, (Join-Path $OwnedHome 'AppData'))) {
+    $copy = Join-Path $folder 'copy'
+    [void][IO.Directory]::CreateDirectory($copy)
+    if (Test-InstallationLocation $copy) { throw 'empty new destination' }
+    [IO.File]::WriteAllText((Join-Path $copy $OwnerMarker), 'ours')
+    if (-not (Test-InstallationLocation $copy)) { throw 'existing installation' }
+}
+""", APPDATA=str(self.root / "roaming"))
+
+    def test_a_placeholder_is_its_own_file_but_a_link_is_not(self):
+        self.run_body(h.INSTALL, r"""
+$marker = Join-Path $OwnedHome $OwnerMarker
+[IO.File]::WriteAllText($marker, 'existing')
+function Get-Item {
+    param($LiteralPath, [switch]$Force, $ErrorAction)
+    [pscustomobject]@{ FullName = $LiteralPath; PSIsContainer = $false
+        Attributes = [IO.FileAttributes]::ReparsePoint; LinkType = $script:kind }
+}
+foreach ($kind in 'SymbolicLink','Junction',$null) {
+    if ((Test-OrdinaryFile $marker) -ne (-not $kind)) { throw "wrong answer for '$kind'" }
+}
+""")

@@ -84,7 +84,7 @@ pub fn downgrade_after(
     installed: bool,
     prepare: impl FnOnce() -> bool,
 ) -> Result<Row> {
-    if !TARGETS.contains(&target) {
+    if !TARGETS.contains(&target) && !(installed && target == 5) {
         return Err(Error::store(
             "A state can be downgraded to schema 4, 3 or 2 only",
         ));
@@ -137,7 +137,10 @@ fn downgrade_open(
             "Only a schema-5, schema-4 or schema-3 state can be downgraded",
         ));
     }
-    if version == 5 && !prepare() {
+    if folders {
+        crate::schema::validate_schema(connection, true)?;
+    }
+    if (version == 5 || folders) && !prepare() {
         return Err(Error::store("The state could not be downgraded"));
     }
     let backup = state_dir.join(format!(
@@ -161,7 +164,13 @@ fn downgrade_open(
         if folders {
             execute(connection, "DROP TABLE record_folders", &[])?;
         }
-        if version >= 5 {
+        if target == 5 {
+            // The old reader needs the original six tables, not just a different number.
+            if tables(connection)? != table_set(TABLES_V5) {
+                return Err(Error::store("Unsupported or malformed state schema"));
+            }
+            crate::schema::validate_schema(connection, false)?;
+        } else if version >= 5 {
             for (name, value) in to_v4(connection, now)? {
                 report.insert(name, value);
             }
@@ -181,7 +190,9 @@ fn downgrade_open(
         };
         report.insert(Str::lit("rows"), int(kept));
         execute(connection, &format!("PRAGMA user_version={target}"), &[])?;
-        if integer(connection, "PRAGMA application_id", &[])? & 0xFFFF_0000 == MARK {
+        if target == 5 {
+            crate::schema::write_mark(connection)?;
+        } else if integer(connection, "PRAGMA application_id", &[])? & 0xFFFF_0000 == MARK {
             execute(connection, "PRAGMA application_id=0", &[])?;
         }
         Ok(report)
@@ -221,15 +232,27 @@ fn to_v4(connection: &Connection, now: f64) -> Result<Row> {
         return Err(Error::store("Unsupported or malformed state schema"));
     }
     let watched = words(WATCHED);
-    if integer(
+    let mut outstanding = false;
+    // The watcher's default reconciliation window. The engine boundary
+    // is exercised against Options::default in setup_forms.
+    let window = Value::Float(24. * 3600.);
+    crate::value::each_row(
         connection,
         &format!(
-            "SELECT count(*) FROM interruptions WHERE home_key<>'' AND state IN ({})",
+            "SELECT state, queue_id, submitted_at, detected_at FROM interruptions WHERE home_key<>'' AND state IN ({})",
             marks(watched.len())
         ),
         &watched,
-    )? != 0
-    {
+        |row| {
+            outstanding |= text_of(&row, "state") != Some("submission_unknown")
+                || car_machine::domain::states::still_followed(
+                    &Value::Object(row),
+                    &Value::Float(now),
+                    &window,
+                ) != Ok(false);
+        },
+    )?;
+    if outstanding {
         return Err(Error::store(
             "A continuation sent to another Codex home may still be in its queue; let it settle first",
         ));
@@ -244,7 +267,9 @@ fn to_v4(connection: &Connection, now: f64) -> Result<Row> {
     if extra != 0 {
         report.insert(Str::lit("extra_home_rows"), int(extra));
     }
-    let (waiting, observing) = (words(WAITING), words(OBSERVING));
+    let (waiting, mut observing) = (words(WAITING), words(OBSERVING));
+    // A live one would have refused the transaction above.
+    observing.push(string("submission_unknown"));
     let mut made = 0;
     let mut parameters = vec![Value::Float(now)];
     parameters.extend(waiting.iter().cloned());

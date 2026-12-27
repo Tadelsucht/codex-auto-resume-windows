@@ -115,3 +115,37 @@ fn ownership_before_an_edition_switch() {
     assert!(read(&registry, editions[1]).unwrap().is_none());
     std::fs::remove_dir_all(home).unwrap();
 }
+
+#[test]
+fn an_existing_entry_can_be_updated_beside_somebody_elses() {
+    use crate::registry::{FakeRegistry, Root};
+    let home = std::env::temp_dir().join(format!("car-setup-stale-{}", std::process::id()));
+    let script = kept_script(&home);
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, b"# test").unwrap();
+    let editions = ["standard", "second"];
+    for (edition, other) in [("standard", "second"), ("second", "standard")] {
+        let registry = FakeRegistry::new();
+        let ours = key_path(edition);
+        let theirs = key_path(other);
+        startup::write_key(&registry, &ours, &entry_values(&home, "Old", "1")).unwrap();
+        startup::write_key(
+            &registry,
+            &theirs,
+            &entry_values(&home.join("elsewhere"), "Other", "1"),
+        )
+        .unwrap();
+        let before = read(&registry, other).unwrap();
+        let update = |version| register(&registry, &home, edition, &editions, version, Some("New"));
+        let result = update("2");
+        assert_eq!(read(&registry, other).unwrap(), before);
+        assert!(result.is_ok(), "{result:?}");
+        let written = read(&registry, edition).unwrap().unwrap();
+        assert!(same_values(&written, &entry_values(&home, "New", "2")));
+        let saved = registry.dump();
+        registry.deny_key(Root::CurrentUser, &ours);
+        assert!(update("3").is_err());
+        assert_eq!(registry.dump(), saved);
+    }
+    std::fs::remove_dir_all(home).unwrap();
+}

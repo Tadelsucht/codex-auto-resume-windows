@@ -560,6 +560,10 @@ function Test-PathInside {
 function Test-InstallationLocation {
     param([string]$HomePath)
     if (-not (Resolve-Canonical $HomePath)) { return $false }
+    # Existing proof is checked by the core, including the home named by runtime.json.
+    foreach ($proof in '.owned-by-codex-auto-resume','config\.owned-by-codex-auto-resume','runtime.json') {
+        if (Test-OrdinaryFile (Join-Path $HomePath $proof)) { return $true }
+    }
     foreach ($folder in @((Join-Path $env:USERPROFILE 'AppData'), $env:LOCALAPPDATA, $env:APPDATA)) {
         if ($folder -and (-not (Resolve-Canonical $folder) -or (Test-PathInside $HomePath $folder))) { return $false }
     }
@@ -1682,7 +1686,12 @@ function Remove-PurgeRemainder {
         -not (Test-OrdinaryFile $marker)) { return $true }
     foreach ($child in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction Stop)) {
         $known = ($Item.Name -eq 'config' -and $child.Name -cmatch '^(settings\.json|state\.sqlite(-journal|-wal|-shm)?)\z') -or
-                 ($Item.Name -eq 'logs' -and $child.Name -cmatch '^(auto-resume|errors|numbers)\.log(\.\d+)?\z')
+                 ($Item.Name -eq 'logs' -and $child.Name -cmatch '^((auto-resume|errors|numbers)\.log(\.\d+)?|launcher\.log|codex-start\.log|unsupervised\.txt)\z')
+        if ($Item.Name -eq 'config' -and $child.Name -cmatch '^state\.v[1-6]-backup-([0-9]{8}T[0-9]{6}Z)\.sqlite\z') {
+            $stamp = [datetime]::MinValue
+            $known = [datetime]::TryParseExact($Matches[1], 'yyyyMMddTHHmmssZ', [Globalization.CultureInfo]::InvariantCulture,
+                                               [Globalization.DateTimeStyles]::None, [ref]$stamp)
+        }
         if (-not $known -or $child.LinkType -or -not (Test-OrdinaryFile $child.FullName)) { continue }
         try { [IO.File]::Delete($child.FullName) } catch { return $false }
     }
@@ -1750,13 +1759,13 @@ function Get-PendingInstall {
     if ((Test-Path -LiteralPath (Join-Path $app '.codex-plugin\plugin.json') -PathType Leaf) -and
         -not (Test-Path -LiteralPath (Join-Path $app $name) -PathType Leaf)) { return }
     $line = [IO.File]::ReadAllText($path)
-    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) ((?:running|stopped)(?:-new|-keep)?) (on|off) ([0-9A-Za-z.+-]*)\z') {
+    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) ((?:running|stopped)(?:-new|-keep|-set|-set-new)?) (on|off) ([0-9A-Za-z.+-]*)\z') {
         throw 'The unfinished installation record cannot be read. No program files were replaced. Uninstall, which keeps your settings, and install again.'
     }
     $fresh = $Matches[2].EndsWith('-new')
     $keep = $Matches[2].EndsWith('-keep')
-    $answered = $false
-    if (-not ($fresh -or $keep) -and $Matches[1].StartsWith('first')) {
+    $answered = $Matches[2].EndsWith('-set')
+    if (-not ($fresh -or $keep -or $answered) -and $Matches[1].StartsWith('first')) {
         try {
             $side = [IO.FileInfo]::new($path + '.choice')
             if ($side.Exists -and $side.Length -le 32 -and -not ($side.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -1777,11 +1786,19 @@ function Get-PendingInstall {
 function Save-PendingInstall {
     # The install mutex is held. Publish atomically before stopping a watcher or moving
     # anything. The copy journal cannot do this job: it ends before setup even starts.
-    param([string]$From, [bool]$Running, [string]$Version, [switch]$Fresh, [switch]$Keep)
+    param([string]$From, [bool]$Running, [string]$Version, [switch]$Fresh, [switch]$Keep, [switch]$CommitChoice)
     if (-not $From) { $From = 'first' }
     if ($Version -cnotmatch '\A[0-9A-Za-z.+-]*\z') { $Version = '' }
     $watch = if ($Running) { 'running' } else { 'stopped' }
     $signin = if ($SkipStartup) { 'off' } else { 'on' }
+    # A database may already exist on retry. Publish the decision in the
+    # same atomic write. A reader that cannot honour it must not finish it.
+    if ($CommitChoice -and $From.StartsWith('first')) {
+        if ($Keep) { $watch += '-keep' }
+        elseif ($Fresh -and -not $SkipStartup) { $watch += '-new' }
+        elseif ($Fresh) { $watch += '-set-new' }
+        else { $watch += '-set' }
+    }
     $line = "$From $watch $signin $Version"
     # Do not separate a saved choice from its publication on a repeated retry.
     if ($Fresh -or $Keep) {
@@ -1803,11 +1820,12 @@ function Save-PendingInstall {
     # the two leaves a finished installation. The other way round the tag made a stale record true again (REV-INST-11).
     if (Test-Path -LiteralPath $pendingPath) { [IO.File]::Replace($temp, $pendingPath, [System.Management.Automation.Language.NullString]::Value) }
     else { [IO.File]::Move($temp, $pendingPath) }
-    # Keep the four fields readable by every beta. A stale choice cannot describe a later record.
+    # A provisional record is readable by every beta while no state can
+    # have been created. Its optional note never overrides a committed choice.
     try {
         $side = $pendingPath + '.choice'
         [IO.File]::Delete($side)
-        if ($From.StartsWith('first')) {
+        if (-not $CommitChoice -and $From.StartsWith('first')) {
             $kind = if ($Fresh) { 'new' } elseif ($Keep) { 'keep' } else { 'set' }
             $stamp = [IO.File]::GetLastWriteTimeUtc($pendingPath).ToFileTimeUtc()
             $bytes = [Text.Encoding]::ASCII.GetBytes("$kind $stamp")
@@ -2036,9 +2054,17 @@ function Convert-StateForPutBack {
     try { $schema = Get-SinceValue -Version ([string]$Version) -Table $StateSchemaSince }
     catch { return 'unread' }
     if ($null -eq $schema) { $schema = $StateSchemaBefore }
-    if ($schema -ge $StateSchemaSince[0][1]) { return 'kept' }
+    if ($schema -ge $StateSchemaSince[0][1]) {
+        if ((Get-Item -LiteralPath $state -Force).Length -eq 0) { return 'kept' }
+        $form = Get-StateForm $state
+        if ($null -eq $form) { return 'failed' }
+        if ($form -lt 6) { return 'kept' }
+        $arguments = @('prepare-change', 'schema5')
+    } else {
+        $arguments = @('downgrade-state', '--to', [string]$schema, '--stop-watcher')
+    }
     if (-not (Test-Path -LiteralPath $Core -PathType Leaf)) { return 'failed' }
-    $code = Invoke-Setup @('downgrade-state', '--to', [string]$schema, '--stop-watcher')
+    $code = Invoke-Setup $arguments
     $lines = @($script:SetupLines | Where-Object { $_.StartsWith('downgrade: ', [StringComparison]::Ordinal) })
     if ($lines.Count -ne 1) { return 'failed' }
     $line = $lines[0]
@@ -2380,10 +2406,10 @@ $OwnerMarker = '.owned-by-codex-auto-resume'
 $RemovalNote = '.codex-auto-resume-removing'
 
 function Test-OrdinaryFile {
-    # A plain file, not a folder and not a link.
+    # Synced files can have a reparse attribute without being links.
     param([string]$Path)
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
-    return [bool]($item -and -not $item.PSIsContainer -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))
+    return [bool]($item -and -not $item.PSIsContainer -and -not $item.LinkType)
 }
 
 function Write-RemovalFile {
@@ -2416,8 +2442,17 @@ function Get-StateForm {
     try {
         $stream = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
         try {
-            $head = New-Object byte[] 64
-            if ($stream.Read($head, 0, 64) -ne 64) { return $null }
+            $head = New-Object byte[] 72
+            $read = $stream.Read($head, 0, 72)
+            if ($read -lt 64) { return $null }
+            if ([IO.Path]::GetFileName($Path) -clike 'state.v6-backup-*') {
+                # Only the folder writer's 6, readable from 5. Reject a partial VACUUM INTO.
+                $size = 256 * $head[16] + $head[17]
+                if ($size -eq 1) { $size = 65536 }
+                $pages = 16777216 * [int64]$head[28] + 65536 * $head[29] + 256 * $head[30] + $head[31]
+                if ($read -ne 72 -or ($head[60..63] -join '.') -cne '0.0.0.6' -or
+                    ($head[68..71] -join '.') -cne '67.65.6.5' -or $pages * $size -ne $stream.Length) { return $null }
+            }
         } finally { $stream.Dispose() }
         if ([Text.Encoding]::ASCII.GetString($head, 0, 15) -cne 'SQLite format 3') { return $null }
         if ($Change) {
@@ -2434,19 +2469,22 @@ function Restore-PickedState {
     $path = Join-Path $Root $PickRecord
     if (-not $Installed -or -not (Test-OrdinaryFile $path)) { return }
     $text = [IO.File]::ReadAllText($path)
-    try { $record = $text | ConvertFrom-Json | Select-Object -Property installed, before, change, stopped } catch { return }
+    try { $record = $text | ConvertFrom-Json | Select-Object -Property installed, before, change, stopped, form } catch { return }
     if (-not $record -or [string]$record.installed -cne $Installed) { return }
     if ($WasRunning) { return ($record.stopped -is [bool] -and -not $record.stopped -and $record.before -is [array]) }
     $config = Join-Path $Root 'config'
     $state = Join-Path $config 'state.sqlite'
     $known = @($record.before | Where-Object { $_ })
     $copy = @(Get-ChildItem -LiteralPath $config -File -Filter 'state.v*-backup-*.sqlite' -ErrorAction SilentlyContinue |
-              Where-Object { $_.Name -cmatch '^state\.v[345]-backup-[0-9]{8}T[0-9]{6}Z\.sqlite\z' -and
-                             -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+              Where-Object { $_.Name -cmatch '^state\.v[3456]-backup-[0-9]{8}T[0-9]{6}Z\.sqlite\z' -and
+                             -not $_.LinkType -and
                              $known -cnotcontains ($_.Name + '|' + $_.LastWriteTimeUtc.Ticks + '|' + $_.Length) } |
               Sort-Object -Property Name -Descending) | Select-Object -First 1
-    if (-not $copy) { return }
     $form = Get-StateForm $state
+    if ($record.form -eq 6 -and $form -ne 6 -and (-not $copy -or $copy.Name -cnotlike 'state.v6-*')) {
+        throw 'the state changed or could not be checked'
+    }
+    if (-not $copy) { return }
     $original = Get-StateForm $copy.FullName
     $warning = 'The recovery history stays as "Install another version..." left it; its copy is ' + $copy.FullName
     if ($null -eq $form -or $null -eq $original) { throw $warning }
@@ -2492,7 +2530,7 @@ function Save-SignInLeft {
     $removed = @($lines | Where-Object { $_.StartsWith('removed: ') })
     if ($removed.Count -eq 0) { return }
     $folder = Get-Item -LiteralPath $Config -Force -ErrorAction SilentlyContinue
-    if (-not $folder -or -not $folder.PSIsContainer -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+    if (-not $folder -or -not $folder.PSIsContainer -or $folder.LinkType) { return }
     if ($OwnedHome -and -not (Test-PathInside $folder.FullName $OwnedHome)) { return }
     # Nothing is known where the Run key could not be read, or where the value there starts another installation - this
     # one's own choice went with it. An `off` that nobody chose would keep a later installation from starting.
@@ -2512,7 +2550,7 @@ function Get-SignInLeft {
     # gui/InstallerFlow.cs SignInLeftAt reads it.
     $path = Join-Path (Join-Path $OwnedHome 'config') $SignInLeftName
     $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
-    if (-not $item -or $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -gt 64) { return $null }
+    if (-not $item -or $item.PSIsContainer -or $item.LinkType -or $item.Length -gt 64) { return $null }
     try { $word = ([IO.File]::ReadAllText($item.FullName)).Trim() } catch { return $null }
     if ($word -ceq 'on' -or $word -ceq 'off') { return $word }
     return $null
@@ -2657,6 +2695,16 @@ if ($Uninstall) {
         $setupArgs = @('uninstall')
         if ($Purge) {
             $setupArgs += '--purge'
+            # Older engines remove the marker even if the folder survives.
+            # Remember only ordinary, marked directories under this home.
+            $marked = @{}
+            foreach ($name in 'config','logs') {
+                $dir = Get-Item -LiteralPath (Join-Path $OwnedHome $name) -Force -ErrorAction SilentlyContinue
+                if ($dir -and $dir.PSIsContainer -and -not $dir.LinkType -and
+                    (Test-PathInside $dir.FullName $OwnedHome) -and (Test-OrdinaryFile (Join-Path $dir.FullName $OwnerMarker))) {
+                    $marked[$name] = $dir.CreationTimeUtc
+                }
+            }
             # An earlier removal that kept the data did not finish: what is asked for now is what an installation after
             # this one goes by, however far this one gets.
             if (Test-OrdinaryFile (Join-Path $OwnedHome $RemovalNote)) { $null = Write-RemovalFile $RemovalNote 'purge' -Replace }
@@ -2685,6 +2733,19 @@ if ($Uninstall) {
             Fail 'The watcher could not be stopped, so nothing was removed.'
             Write-Host '       Close the ChatGPT/Codex app, wait a moment, and run this again.'
             exit 1
+        }
+        if ($Purge) {
+            foreach ($name in $marked.Keys) {
+                $dir = Get-Item -LiteralPath (Join-Path $OwnedHome $name) -Force -ErrorAction SilentlyContinue
+                if (-not $dir) { continue }
+                if (-not $dir.PSIsContainer -or $dir.LinkType -or $dir.CreationTimeUtc -ne $marked[$name] -or
+                    -not (Test-PathInside $dir.FullName $OwnedHome) -or
+                    -not (Write-RemovalFile (Join-Path $name $OwnerMarker) 'Created by codex-auto-resume. Deleting this file makes `uninstall` skip this directory.')) {
+                    Fail 'Some settings or recovery history could not be removed:'
+                    Write-Host ('       ' + $dir.FullName)
+                    exit 1
+                }
+            }
         }
         # The data stays: so does the sign-in choice, for the reinstall's window (decision 7, Save-SignInLeft).
         if (-not $Purge) { Save-SignInLeft -Said @($script:SetupLines) -Config (Join-Path $OwnedHome 'config') }
@@ -2790,7 +2851,7 @@ if ($Uninstall) {
             if (-not $item) { continue }
             # A folder that is a link or a junction is never followed, and is not removed: said as kept, not skipped in
             # silence under "Removed, including settings" (v0.6.23 audit, N3 - b13c22d99 had made the skip silent).
-            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { $kept += $dir; $linkedKept = $true; continue }
+            if ($item.LinkType) { $kept += $dir; $linkedKept = $true; continue }
             if (-not (Remove-PurgeRemainder $item)) { $kept += $dir }
         }
         if ($kept.Count -gt 0) {
@@ -3267,7 +3328,7 @@ try {
     $leftFile = Join-Path (Join-Path $InstallHome 'config') 'edition-left.txt'
     $leftBy = $null
     $leftItem = Get-Item -LiteralPath $leftFile -Force -ErrorAction SilentlyContinue
-    if ($leftItem -and -not $leftItem.PSIsContainer -and -not ($leftItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    if ($leftItem -and -not $leftItem.PSIsContainer -and -not $leftItem.LinkType) {
         try { $leftBy = ([IO.File]::ReadAllText($leftItem.FullName)).Trim() } catch { $leftBy = $null }
     }
     if ($pending -and $pending.Returning) { $leftBy = 'advanced' }
@@ -3282,7 +3343,8 @@ try {
         (($pending -and $pending.Keep) -or ((-not $pending -or -not $pending.Answered) -and -not (Get-SignInLeft)))
     # Without a usable choice, preserve existing startup unless the uninstall or this run supplied an answer.
     if ($pending) { $pending.Keep = $retainStartup }
-    Save-PendingInstall -Keep:$retainStartup -From $origin -Running $watcherWasRunning -Version $installedVersion -Fresh:$fresh
+    $provisional = $fresh -and -not $SkipStartup -and (-not $pending -or $pending.Record -cnotlike '*-new *')
+    Save-PendingInstall -From $origin -Running $watcherWasRunning -Version $installedVersion -Fresh:$fresh -Keep:$retainStartup -CommitChoice:(-not $provisional)
     # An uninstall that stopped half way is over: what is here is being installed again.
     $removing = Join-Path $OwnedHome $RemovalNote
     if ((Test-Path -LiteralPath $removing) -and -not (Remove-OwnedItem $removing)) {
@@ -3291,6 +3353,10 @@ try {
 
     if ($upgrade) { Step 'Updating program files' } else { Step 'Installing program files' }
 
+    # Sweep up copies only after committing to create a fresh database.
+    if ($provisional) {
+        Save-PendingInstall -From $origin -Running $watcherWasRunning -Version $installedVersion -Fresh -CommitChoice
+    }
     # Sweep up copies moved aside by an earlier upgrade. They are only removable once
     # whatever was using them has exited, which is normally by now - except the ones the
     # journal still accounts for, which are either the tree just put back or the one an

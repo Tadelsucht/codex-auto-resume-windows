@@ -551,7 +551,7 @@ fn cmd_uninstall(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32
     for name in [LAUNCHER_NAME, RUNTIME_CONFIG] {
         let path = Path::new(&home).join(name);
         let text = path.to_string_lossy().into_owned();
-        if path.is_file() && !car_config::paths::is_link(&text) && paths.confined(&text) {
+        if paths.plain(&text) {
             let _ = std::fs::remove_file(&path);
         }
     }
