@@ -56,3 +56,51 @@ fn real_popup_readiness_matches_the_event_even_after_a_failed_refresh() {
     shared.model.status = None;
     check(&mut shared, Readiness::NoStatus);
 }
+
+#[test]
+fn popup_clock_carries_the_deadlines_of_the_drawn_rows() {
+    let mut shared = Shared::default();
+    shared.adopt(&catalog());
+    let row = car_machine::compat::loads(
+        r#"{"interruption_id":"example","thread_id":"thread","state":"waiting_retry","eligible_at":110}"#,
+    ).unwrap();
+    shared.model.rows = Some(vec![row]);
+    shared.model.notice_key = Some("action.failed".into());
+    shared.model.notice_until = 105.;
+    let field = shared.field(100.).map;
+    let Some(Value::Object(view)) = field.get("view") else {
+        panic!()
+    };
+    assert_eq!(view.get("notice_until"), Some(&Value::Float(105.)));
+    assert_eq!(view.get("next_at"), Some(&Value::Float(110.)));
+    let Some(Value::Array(tasks)) = view.get("tasks") else {
+        panic!()
+    };
+    let Value::Object(task) = &tasks[0] else {
+        panic!()
+    };
+    assert!(car_machine::pytext::py_str(&task["pattern"]).contains("{time}"));
+}
+
+#[test]
+fn tooltip_distinguishes_started_turns_from_every_other_pending_state() {
+    use car_machine::vocab_gen::domain_states::{STATES, TERMINAL, WAITING};
+    let mut shared = Shared::default();
+    let mut snapshot = Map::new();
+    for &state in STATES.iter().filter(|s| !TERMINAL.contains(s)) {
+        shared.model.rows = Some(vec![Value::Object(Map::from([(
+            "state".into(),
+            state.into(),
+        )]))]);
+        shared.sync_counts(&mut snapshot);
+        assert_eq!(
+            snapshot["waiting"],
+            Value::from(i64::from(WAITING.contains(&state)))
+        );
+        assert_eq!(
+            snapshot.get("recovering") == Some(&true.into()),
+            !WAITING.contains(&state) && state != "turn_started",
+            "{state}"
+        );
+    }
+}

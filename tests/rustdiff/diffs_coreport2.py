@@ -550,7 +550,14 @@ class ActivateDiff(OutsideBase):
                             (home / "config").mkdir(parents=True)
                             (home / "config" / "power-action.json").write_text("{not json", encoding="utf-8")
                 theirs, mine = self.both("activate", uri, named=False)
-                self.same(theirs, mine)
+                if case == "pressed_again":
+                    def receipt(answer):
+                        return {key: answer[key] for key in ("log", "toasts")}
+                    intended.held(self, case, receipt(theirs), receipt(mine), "only the first stop is announced")
+                    for key in ("code", "out", "starts"):
+                        self.assertEqual(mine[key], theirs[key], key)
+                else:
+                    self.same(theirs, mine)
                 self.assertEqual(self.power(self.homes()[1]), self.power(self.homes()[0]))
                 if case == "armed":
                     self.assertEqual(theirs["code"], 0, theirs["err"])

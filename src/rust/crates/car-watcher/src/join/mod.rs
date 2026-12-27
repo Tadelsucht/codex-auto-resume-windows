@@ -91,6 +91,7 @@ pub struct Bound {
     /// `self._home_lock is not None and self._home_lock.held`.
     pub home_lock: std::rc::Rc<dyn Fn() -> bool>,
     pub announce: Announce,
+    pub pending: car_surface::notice_inbox::Pending,
     /// The process's one plug: told the Codex found here (`plug.codex(exe, home)`).
     pub plug: Arc<car_policy::plug::Guarded>,
 }

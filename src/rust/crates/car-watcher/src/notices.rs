@@ -238,6 +238,7 @@ impl WatcherNotices {
                 }),
                 Arc::clone(&self.log),
             )
+            .tracked(&self.route.events.pending)
         });
         Ok(toasts.call(event, &detail))
     }

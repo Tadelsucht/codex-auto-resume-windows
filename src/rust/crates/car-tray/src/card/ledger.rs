@@ -243,3 +243,14 @@ fn a_worker_that_never_started_leaves_the_cancel_button_on_screen() {
     slot.clicked(&actions, 11., Some(cancel.clone()));
     assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), cancel);
 }
+
+#[test]
+fn presence_changes_after_a_partial_frame() {
+    let mut slot = standing_card();
+    let clock = Clock::new(Motion::All);
+    slot.present(&clock, 60.).unwrap();
+    assert!(slot.body.last.is_some_and(|k| k.2 > 0) && !slot.seen);
+    stage::presence::ALLOWED.set(false);
+    assert!(slot.present(&clock, 500.).is_err());
+    assert!(!slot.seen);
+}

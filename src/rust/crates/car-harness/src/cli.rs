@@ -281,6 +281,13 @@ impl Outside for WorldOutside {
         );
         0
     }
+    fn activation_failed(&self, _app: &App, uri: &str) {
+        self.acts.call("activation_failed", vec![Value::from(uri)]);
+    }
+    fn announce_request(&self, _app: &App, thread_id: &str) {
+        self.acts
+            .call("announce_request", vec![Value::from(thread_id)]);
+    }
     fn announce_cancelled(&self, _app: &App, thread_id: &str, open_codex: bool) {
         self.acts.call(
             "announce_cancelled",

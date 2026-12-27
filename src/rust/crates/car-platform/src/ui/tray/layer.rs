@@ -383,6 +383,16 @@ impl Layer {
         }
         Ok(())
     }
+    pub fn hide_card(&self) {
+        let s = &self.state;
+        if s.kind == Kind::Card && s.shown.replace(false) {
+            self.tell(false);
+            // SAFETY: the layer owns this window on the calling thread.
+            unsafe {
+                let _ = ShowWindow(s.hwnd, SW_HIDE);
+            }
+        }
+    }
     pub fn closing(&self, restore: bool) {
         let s = &self.state;
         if s.shown.get() && !s.closing.replace(true) {

@@ -213,6 +213,22 @@ fn revision(v: &Value) -> Option<u64> {
     }
 }
 impl Model {
+    pub fn loading(&mut self, catalog: &Value) {
+        let word = |k| Value::from(text(catalog, k));
+        let view = object([
+            ("title", word("tray.title")),
+            ("state_text", word("status.loading")),
+            ("toggle_busy", true.into()),
+            ("toggle_text", word("status.loading")),
+            ("dashboard_text", word("popup.open_dashboard")),
+        ]);
+        self.field = PopupField::read(object([
+            ("read", false.into()),
+            ("view", view),
+            ("menus", Value::Array(vec![])),
+            ("attention", false.into()),
+        ]));
+    }
     pub fn display_snapshot(&mut self, v: &Value) -> bool {
         if !self.snapshot(v) {
             return false;
@@ -274,9 +290,18 @@ impl Model {
         }
     }
     pub fn overlay(&self, day: Option<&str>, aside: Option<&str>) -> Option<PopupView> {
+        self.overlay_at(day, aside, crate::icon::now())
+    }
+    pub fn overlay_at(
+        &self,
+        day: Option<&str>,
+        aside: Option<&str>,
+        now: f64,
+    ) -> Option<PopupView> {
         let field = self.field.as_ref()?;
         let source = field.view.as_ref()?;
         let mut vm = Value::Object(source.as_map().clone());
+        advance(&mut vm, now);
         if let Some(day) = day {
             set(&mut vm, "scene", day)
         }
@@ -323,5 +348,40 @@ impl Aside {
     pub fn sweep(&self, ms: u64) -> Option<u64> {
         let start = self.start?;
         (self.animated && ms < start + 1050).then(|| ms + 850 - start)
+    }
+}
+
+fn advance(vm: &mut Value, now: f64) {
+    let left = |due: f64| car_words::words::countdown(&Value::Float((due - now).max(0.))).ok();
+    let Value::Object(view) = vm else { return };
+    if view
+        .get("notice_until")
+        .and_then(number)
+        .is_some_and(|until| now >= until)
+    {
+        view.insert("notice".into(), Value::Null);
+    }
+    if let Some(time) = view.get("next_at").and_then(number).and_then(left)
+        && let Some(Value::Array(counts)) = view.get_mut("counts")
+        && let Some(Value::Array(pair)) = counts.get_mut(2)
+        && let Some(value) = pair.get_mut(1)
+    {
+        *value = time.into();
+    }
+    let mut zero = false;
+    if let Some(Value::Array(tasks)) = view.get_mut("tasks") {
+        for task in tasks {
+            if let Some(due) = number(get(task, "due"))
+                && let Some(time) = left(due)
+            {
+                let status = text(task, "pattern").replace("{time}", &time);
+                set(task, "status", status);
+                set(task, "at_zero", now >= due);
+                zero |= now >= due;
+            }
+        }
+    }
+    if let Some(note) = view.get("zero_text").cloned() {
+        view.insert("zero_note".into(), if zero { note } else { Value::Null });
     }
 }

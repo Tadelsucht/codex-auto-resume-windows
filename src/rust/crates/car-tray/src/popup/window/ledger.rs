@@ -367,3 +367,38 @@ fn growing_rows_keep_all_buttons_inside_the_work_area() {
         );
     }
 }
+
+#[test]
+fn slow_sign_in_can_be_dismissed_before_the_first_read() {
+    for event in [Input::Key(27), Input::Lost { to_owner: false }] {
+        let icon = stage::icon();
+        let (actions, _) = stage::actions();
+        let mut win = Window::new(&icon.content, actions);
+        let clock = Clock::new(Motion::Nothing);
+        win.open(Open::Show, icon.rect()).unwrap();
+        win.tick(&clock, &icon).unwrap();
+        assert!(win.visible());
+        win.snapshot(&decode(
+            r#"{"read":false,"view":null,"menus":[],"attention":false}"#,
+        ));
+        win.tick(&clock, &icon).unwrap();
+        let view = win.model.overlay(None, None).unwrap();
+        assert!(action_for(&view, &decode(r#"["toggle"]"#)).is_none());
+        win.input(event, &icon, &clock);
+        win.snapshot(&field());
+        win.tick(&clock, &icon).unwrap();
+        assert!(!win.visible() && !win.pending());
+    }
+}
+#[test]
+fn slow_sign_in_has_no_assumed_pause_command() {
+    let content = Content::new(&Value::Null);
+    let rows = menu::items(
+        &content.shown(false, false),
+        &content.catalog,
+        0.,
+        true,
+        true,
+    );
+    assert!(!rows.iter().any(|v| get(v, "id") == &Value::from(2)));
+}

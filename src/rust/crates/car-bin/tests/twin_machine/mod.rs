@@ -544,6 +544,12 @@ impl Outside for Recording {
         self.note("run_watcher".into());
         self.inner.run_watcher(app, once, poll)
     }
+    fn announce_request(&self, app: &App, thread_id: &str) {
+        self.inner.announce_request(app, thread_id)
+    }
+    fn activation_failed(&self, app: &App, uri: &str) {
+        self.inner.activation_failed(app, uri)
+    }
     fn announce_cancelled(&self, app: &App, thread_id: &str, open_codex: bool) {
         self.note(format!("announce_cancelled\t{thread_id}"));
         self.inner.announce_cancelled(app, thread_id, open_codex)

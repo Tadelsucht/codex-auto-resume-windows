@@ -59,3 +59,80 @@ pub fn parse(uri: &str) -> Activation {
         None => Activation::Malformed,
     }
 }
+
+use car_surface::seam::{CardControl, Raised};
+
+/// Windows starts a separate, windowless process. Keep the store's busy grace,
+/// with an attempt limit too in case the clock does not advance.
+pub(crate) fn retry<T, E>(
+    host: &dyn car_control::host::Host,
+    mut attempt: impl FnMut() -> Result<T, E>,
+    busy: impl Fn(&E) -> bool,
+) -> Result<T, E> {
+    let deadline = host.monotonic() + crate::cli::CANCEL_RETRY_SECONDS;
+    for _ in 0..20 {
+        match attempt() {
+            Err(e) if busy(&e) && host.monotonic() < deadline => host.sleep(0.5),
+            result => return result,
+        }
+    }
+    attempt()
+}
+
+pub(crate) struct StopButton<'a>(pub &'a crate::cli::App);
+impl CardControl for StopButton<'_> {
+    fn cancel_interruption(&self, id: &str, actor: &str) -> Result<Value, Raised> {
+        car_watcher::surface::CardButtons(&self.0.control).cancel_interruption(id, actor)
+    }
+    fn stop_power_countdown(&self, nonce: &str, actor: &str) -> Result<Value, Raised> {
+        let buttons = car_watcher::surface::CardButtons(&self.0.control);
+        retry(
+            self.0.host(),
+            || buttons.stop_power_countdown(nonce, actor),
+            |e| e.code == Value::from("state_busy"),
+        )
+    }
+}
+
+pub(crate) fn failure(
+    speech: &car_surface::speech::Speech,
+    uri: &str,
+) -> Option<car_machine::json::Map> {
+    // Rebuild from the validated identity, never echo unrelated query fields.
+    let (title, target) = match parse(uri) {
+        Activation::Cancel { id, .. } => (
+            speech.message("toast_button_cancel").ok()?,
+            notice_uris::cancel_uri(&id.into()),
+        ),
+        Activation::PowerStop => (
+            speech.text("power.title", &[]).ok()?,
+            notice_uris::power_stop_uri(&parse_power_stop_uri(uri)?.into()),
+        ),
+        _ => return None,
+    };
+    Some(car_surface::notify::content(
+        title,
+        speech.text("action.failed", &[]).ok()?,
+        Some(speech.text("action.retry_now", &[]).ok()?),
+        Some(target),
+        vec![],
+        vec![],
+        None,
+    ))
+}
+
+#[test]
+fn failure_buttons_retry_the_same_action() {
+    let speech = car_surface::speech::Speech::new("en", &car_platform::localclock::Crt);
+    for uri in [
+        notice_uris::cancel_uri(&Value::from("a".repeat(64))),
+        notice_uris::power_stop_uri(&Value::from("0123456789abcdef")),
+    ] {
+        let content = failure(&speech, &uri).unwrap();
+        assert_eq!(content["body"], Value::from("That could not be done."));
+        assert_eq!(
+            car_surface::notifier::toast_actions(&content).unwrap(),
+            [(Value::from("Retry now"), Value::from(uri))]
+        );
+    }
+}

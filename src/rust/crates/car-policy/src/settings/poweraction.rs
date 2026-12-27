@@ -222,7 +222,10 @@ fn shown_ok(shown: &Value, armed: &Value) -> bool {
 
 fn last_ok(last: &Value) -> bool {
     exact(last, LAST).is_some_and(|map| {
-        word(&map["action"], ACTIONS) && word(&map["result"], ENDS) && time(&map["at"])
+        word(&map["action"], ACTIONS)
+            && (word(&map["result"], ENDS)
+                || word(&map["result"], &["person_active", "interrupted"]))
+            && time(&map["at"])
     })
 }
 

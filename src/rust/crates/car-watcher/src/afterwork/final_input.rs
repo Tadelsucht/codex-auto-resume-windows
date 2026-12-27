@@ -2,6 +2,7 @@ use super::*;
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 struct Control(bool);
+thread_local! {static WITHHELD:Cell<Option<bool>>=const{Cell::new(None)};}
 impl PowerControl for Control {
     fn power_batch_finish(&self, _: &Value, _: f64) -> Res<Option<String>> {
         Ok(Some("done".into()))
@@ -12,8 +13,12 @@ impl PowerControl for Control {
     fn power_batch_end(&self, _: &Value, _: &str, _: f64) -> Res<bool> {
         unreachable!()
     }
-    fn power_refused(&self, _: f64) -> Res<bool> {
+    fn power_withheld(&self, _: f64, active: bool, _: f64) -> Res<bool> {
+        WITHHELD.set(Some(active));
         Ok(true)
+    }
+    fn power_refused(&self, _: f64) -> Res<bool> {
+        panic!("no request reached Windows")
     }
     fn power_show(&self, _: &Value, _: &Value) -> Res<bool> {
         Ok(self.0)
@@ -124,6 +129,7 @@ fn input_during_the_final_notice_prevents_power() {
             clock: &crate::clock::LogClock::here(),
         };
         work.finish(&armed, 500., &mut look).unwrap();
+        assert_eq!(WITHHELD.take(), (active || stopped).then_some(active));
         if pc.acted.get() != (!active && !stopped) {
             drop(store);
             let _ = std::fs::remove_dir_all(&path);

@@ -38,6 +38,7 @@ struct Queue {
 /// host ends it (`notice_complete`).
 #[derive(Default)]
 pub struct Events {
+    pub(crate) pending: car_surface::notice_inbox::Pending,
     pub(crate) hosted: bool,
     queue: Mutex<Queue>,
     ready: Condvar,
@@ -294,6 +295,8 @@ impl Events {
 
     /// `ended {exit_code}`: always the last event.
     pub fn end(&self, code: i32) {
+        self.pending
+            .wait(Duration::from_secs_f64(SURFACE_WAIT_SECONDS));
         let mut queue = self.lock();
         if queue.ended {
             return;

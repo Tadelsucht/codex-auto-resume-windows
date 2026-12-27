@@ -294,7 +294,9 @@ class CommandsDiff(CliBase):
         for uri in uris:
             for world in ({}, {"open_dashboard": True, "open_chat": True, "power_stop": "stopped"}):
                 with self.subTest(uri=uri, world=world):
-                    self.run_cli(["--home", H, "--quiet", "activate", uri], world=world)
+                    refused = uri == "codex-auto-resume:power-stop?n=%s" % nonce and not world
+                    self.run_cli(["--home", H, "--quiet", "activate", uri], world=world,
+                                 meant="refused power stop offers the same button again" if refused else "")
         for argv in (["diagnostics", "--out", lambda ws: str(ws / "bundle.json")],
                      ["diagnostics", "--out", lambda ws: str(ws / "home")]):
             with self.subTest(argv=argv[:1]):
