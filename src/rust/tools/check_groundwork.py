@@ -50,6 +50,14 @@ STANDARD = {
     # v0.6.29 (seat winbase, step W0b): the parts the Rust windows are drawn with. Colours, corners and shadows are car-brand's,
     # drawing and measuring car-platform's `ui`, the languages and which of them are read from the right car-words'
     "car-ui": {"car-brand", "car-platform", "car-words"},
+    # W4a uses machine JSON, catalog words and the shared Windows drawing stack, below car-window.
+    "car-installer": {"car-brand", "car-machine", "car-platform", "car-ui", "car-words"},
+    # W2a draws with car-ui and brand, reads wire with machine JSON, and uses platform peers and catalog words. The setup
+    # window it shows over itself for an update or another version, and answers a handover and an uninstall with, is
+    # car-installer's.
+    "car-window": {"car-brand", "car-installer", "car-machine", "car-platform", "car-surface", "car-ui", "car-words"},
+    # W3a draws the tray from surface and brand data. The core stays across the six-export DLL boundary.
+    "car-tray": {"car-brand", "car-machine", "car-platform", "car-surface", "car-ui", "car-words"},
     # C5 cut control -> watcher, C6 cut control -> tray; control -> notifications is control -> car-surface
     "car-control": {"car-brand", "car-codex", "car-config", "car-machine", "car-platform", "car-policy",
                     "car-store", "car-surface", "car-words"},
@@ -80,12 +88,34 @@ STANDARD = {
                     "car-machine", "car-platform", "car-policy", "car-scheduler", "car-store", "car-surface", "car-watcher",
                     "car-words"},
 }
-# The advanced workspace: its three crates, and for car-adv every library of the standard one, the superset the
-# alpha's single advanced crate may reach through the plug; the S7 seats trim it to what is used.
-# car-ui is no library of theirs: the advanced programs open no window of their own yet, and it would link Direct2D.
-LIBS = {name for name, deps in STANDARD.items()} - {"car-bin", "car-host", "car-legacy", "car-harness", "car-ui"}
+# Exact direct edges. Only the composition crate takes the full set of standard libraries.
+# Only the edition window needs car-ui and Direct2D.
+LIBS = {name for name, deps in STANDARD.items()} - {"car-bin", "car-host", "car-legacy", "car-harness", "car-ui", "car-installer", "car-window", "car-tray"}
+ADVANCED_RANK = {
+    "car-adv-machine": 1, "car-adv-platform": 2, "car-adv-policy": 4, "car-adv-hook": 4, "car-adv-store": 5, "car-adv-codex": 6, "car-adv-courier": 6,
+    "car-adv-control": 7, "car-adv": 8,
+    "car-adv-bin": 9, "car-adv-host": 9, "car-adv-window": 9,
+}
 ADVANCED = {
-    "car-adv": set(LIBS),
+    "car-adv": set(LIBS) | {"car-adv-machine", "car-adv-platform", "car-adv-policy", "car-adv-store",
+                             "car-adv-codex", "car-adv-control", "car-adv-courier", "car-adv-hook"},
+    "car-adv-machine": {"car-machine"},
+    "car-adv-hook": {"car-adv-machine", "car-codex", "car-machine", "car-platform", "car-policy"},
+    "car-adv-codex": {"car-adv-machine", "car-adv-platform", "car-adv-policy", "car-adv-store", "car-codex",
+                     "car-config", "car-control", "car-machine", "car-platform", "car-policy", "car-store",
+                     "car-surface"},
+    "car-adv-control": {"car-adv-codex", "car-adv-courier", "car-adv-hook", "car-adv-machine", "car-adv-platform",
+                        "car-adv-policy", "car-adv-store", "car-codex", "car-config", "car-control", "car-machine",
+                        "car-platform", "car-policy", "car-store", "car-words"},
+    "car-adv-courier": {"car-adv-machine", "car-adv-platform", "car-adv-policy", "car-adv-store", "car-codex",
+                        "car-config", "car-machine", "car-platform", "car-words"},
+    "car-adv-store": {"car-adv-machine", "car-adv-platform", "car-adv-policy", "car-config", "car-machine",
+                     "car-platform", "car-policy", "car-store"},
+    "car-adv-platform": {"car-adv-machine", "car-machine", "car-platform"},
+    "car-adv-policy": {"car-adv-machine", "car-codex", "car-config", "car-machine",
+                       "car-platform", "car-policy", "car-words"},
+    # The edition window reads the bridge. No edge into the edition engine.
+    "car-adv-window": {"car-window", "car-ui", "car-surface", "car-brand", "car-machine", "car-platform", "car-words"},
     # S6.2a: the Stop hook launcher (codex-auto-resume-hook) starts the core through car-platform's one starter.
     "car-adv-bin": {"car-adv", "car-bin", "car-platform"},
     # S6.2b: the advanced factory's plug is a `car_policy::plug::Plug` (plug.py's AdvancedPlug), handed car-host as a Guarded
@@ -95,8 +125,6 @@ ADVANCED = {
 
 SHARED_FILES = ["rust-toolchain.toml", ".cargo/config.toml", "deny.toml", "tools/rustflags.sh"]
 PROFILE = re.compile(r"(?ms)^\[profile\..*\Z")
-# The one table the workspaces may differ by: a crate only the advanced one has, built for size, and nothing else in it.
-OWN_SIZE = re.compile(r'(?m)^\[profile\.release\.package\.(car-adv(?:-[a-z]+)*)\]\n(?:#[^\n]*\n)*opt-level = "[sz]"\n?')
 
 findings: list[str] = []
 
@@ -114,8 +142,7 @@ def check_shared_files() -> None:
         if read(STD / name) != read(ADV / name):
             fail("src/rust/%s and src/advanced/rust/%s differ" % (name, name))
     profiles = [PROFILE.search(read(root / "Cargo.toml")) for root in (STD, ADV)]
-    # Only the advanced manifest's own size tables are left out: one in src/rust/Cargo.toml is a difference as before.
-    if not all(profiles) or profiles[0].group(0).rstrip() != OWN_SIZE.sub("", profiles[1].group(0)).rstrip():
+    if not all(profiles) or profiles[0].group(0).rstrip() != profiles[1].group(0).rstrip():
         fail("the [profile.*] tables of the two workspace manifests differ")
     for root in (STD, ADV):
         text = read(root / "Cargo.toml")
@@ -174,13 +201,15 @@ def names_advanced(line: str, strong: tuple[str, ...], rust: "re.Pattern[str]") 
 def allowed_names() -> dict:
     """The lines of the standard workspace that have to spell an advanced name, keyed by the file and the name, as
     `scripts/build/edition_audit.py` ALLOWED keys its own: an allowance for one is no allowance for another, and one nothing uses
-    fails. The one entry is car-policy's edition look (S2.2), which tells an installation's edition by whether the
+    fails. The core entry is car-policy's edition look (S2.2), which tells an installation's edition by whether the
     package's folder is there, as `edition.py` does - the line edition_audit allows `edition.py` itself. A standard
     binary that links it holds the package's name, so the audit's (d) will need the same allowance for the Rust core's
     executables (S8.1)."""
     strong, _rust = advanced_names()
     return {("src/rust/crates/car-policy/src/plug/edition.rs", strong[0]):
-            "the one module of core that looks for the package, by its name (edition.py's allowance)"}
+            "the one module of core that looks for the package, by its name (edition.py's allowance)",
+            ("src/rust/crates/car-installer/src/archive.rs", strong[0]):
+            "SetupWindow checks the package marker in the carried archive and installed source (InstallerFlow.cs)"}
 
 
 def check_standard_never_names_advanced(root: Path = STD) -> None:
@@ -245,9 +274,28 @@ def check_graph(root: Path, members: set[str], expected: dict[str, set[str]]) ->
                 root.relative_to(ROOT), name, sorted(got[name]), sorted(deps),
                 sorted(got[name] - deps), sorted(deps - got[name])))
     if root == ADV:
+        if set(ADVANCED_RANK) != members:
+            fail("advanced ranks and workspace members differ")
+        for name in members:
+            for dep in got.get(name, set()) & members:
+                if ADVANCED_RANK.get(dep, 0) >= ADVANCED_RANK.get(name, 0):
+                    fail(f"{name} depends upward or sideways on {dep}")
+        # Cargo's product graph omits dev edges. An extracted library must not gain
+        # an upward dependency even through tests, optional features or target tables.
+        for package in meta["packages"]:
+            name = package["name"]
+            if name in expected and name not in {"car-adv", "car-adv-host", "car-adv-bin"}:
+                deps = {dep["name"] for dep in package["dependencies"]
+                        if not (name == "car-adv-window" and dep["kind"] == "build" and dep["name"] == "serde_json")}
+                # The graph above records workspace edges. The store, Codex, the courier and the report also open SQLite directly.
+                declared = expected[name] | ({"rusqlite"} if name in {"car-adv-store", "car-adv-codex", "car-adv-courier", "car-adv-control"} else set())
+                if deps != declared:
+                    fail(f"{name}: declared dependencies {sorted(deps)}, expected {sorted(declared)}")
         # the standard crates reached by path must have exactly the standard edges
         for name in named - set(expected):
-            if got[name] != STANDARD[name]:
+            if name not in STANDARD:
+                fail("advanced graph: unexpected dependency %s" % name)
+            elif got[name] != STANDARD[name]:
                 fail("advanced graph: %s has edges %s, the standard workspace says %s" % (
                     name, sorted(got[name]), sorted(STANDARD[name])))
 

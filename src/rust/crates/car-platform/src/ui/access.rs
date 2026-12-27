@@ -53,7 +53,7 @@ use provider::Provider;
 pub struct Key(pub u64);
 
 /// What kind of thing it is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Role {
     /// It holds others and is nothing itself: a card, a row of a page.
     #[default]
@@ -179,7 +179,11 @@ pub struct Said<'a> {
     pub ready: Ready,
     pub focus: Focus,
     pub live: Live,
+    /// Retain the current value for queries without announcing each clock tick.
+    pub quiet_value: bool,
     pub text: Option<Rc<document::Document>>,
+    /// Which it is of how many, from 0, where those beside it that nobody sees are not told of.
+    pub place: Option<(usize, usize)>,
 }
 
 /// It does something when it is pressed.
@@ -220,7 +224,8 @@ impl<'a> Said<'a> {
             )
     }
 
-    fn into_owned(self) -> Said<'static> {
+    /// Virtual entries can originate in a briefly borrowed control.
+    pub fn into_owned(self) -> Said<'static> {
         let owned = |text: Cow<'_, str>| Cow::Owned(text.into_owned());
         Said {
             role: self.role,
@@ -251,7 +256,9 @@ impl<'a> Said<'a> {
             ready: self.ready,
             focus: self.focus,
             live: self.live,
+            quiet_value: self.quiet_value,
             text: self.text,
+            place: self.place,
         }
     }
 }
@@ -385,7 +392,8 @@ impl Shared {
         }
         let new: IRawElementProviderSimple = Provider::new(self, key).into();
         let mut made = self.made.borrow_mut();
-        // What clients have let go of leaves the list as it grows, so it is never much longer than what lives.
+        // What a client let go of on another thread is still listed: it goes as the list grows, so that it is never much
+        // longer than what lives.
         if made.len() >= 64 && made.len() >= 2 * self.living.count() {
             made.retain(|_, each| each.upgrade().is_some());
         }
@@ -393,6 +401,15 @@ impl Shared {
             made.insert(key, weak);
         }
         new
+    }
+
+    /// What was made for `key` has gone. Left for the next sweep where the list is being read.
+    fn forget(&self, key: Key) {
+        if let Ok(mut made) = self.made.try_borrow_mut()
+            && made.get(&key).is_some_and(|each| each.upgrade().is_none())
+        {
+            made.remove(&key);
+        }
     }
 
     fn ask(&self, request: Request) -> bool {
@@ -407,7 +424,12 @@ impl Shared {
         drop(waiting);
         // SAFETY: a message with no pointer in it, to a window of this thread; one that was destroyed meanwhile is
         // refused by Windows.
-        unsafe { PostMessageW(Some(window), self.wake, WPARAM(0), LPARAM(0)) }.is_ok()
+        let told = unsafe { PostMessageW(Some(window), self.wake, WPARAM(0), LPARAM(0)) }.is_ok();
+        if !told {
+            // The client hears that it cannot be done, so nobody does it later.
+            self.waiting.borrow_mut().pop();
+        }
+        told
     }
 }
 
@@ -426,6 +448,8 @@ pub struct Access {
     shared: Rc<Shared>,
     /// Whether anybody ever asked: from then on the tree is kept.
     asked: Cell<bool>,
+    /// Whether Windows was ever handed a provider of this window, hidden since or not: it is told when the window goes.
+    handed: Cell<bool>,
 }
 
 impl Access {
@@ -448,6 +472,7 @@ impl Access {
                 living: Living::default(),
             }),
             asked: Cell::new(false),
+            handed: Cell::new(false),
         })
     }
 
@@ -473,6 +498,7 @@ impl Access {
         }
         let window = self.shared.window.get()?;
         self.asked.set(true);
+        self.handed.set(true);
         if self.shared.model.borrow().kept.is_empty() {
             let (nodes, focus) = read();
             self.keep(nodes, focus);
@@ -550,7 +576,7 @@ impl Access {
         let Some(window) = self.shared.window.get() else {
             return;
         };
-        if self.asked.get() {
+        if self.asked.get() || self.handed.get() {
             // SAFETY: the documented way to say that this window has no provider any more: no message's numbers, no
             // object.
             unsafe {

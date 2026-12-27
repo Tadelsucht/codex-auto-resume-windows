@@ -8,12 +8,12 @@ use car_machine::json::{Map, Value};
 use car_machine::pyval::Py;
 use car_policy::settings::managed::Managed;
 
-use crate::fail::{Failed, Res};
+use crate::fail::{Fault, Res};
 use crate::watchloop::TickEngine;
 
 /// An exception the engine let out, by its class.
-pub fn raised(class: &'static str) -> Failed {
-    Failed::new(class, "")
+pub fn raised(class: &'static str) -> Fault {
+    Fault::named(class, "")
 }
 
 fn py<T>(found: Py<T>) -> Res<T> {
@@ -39,6 +39,9 @@ impl Driven {
 }
 
 impl crate::waking::Sleeper for Driven {
+    fn watch_wake(&mut self, pending: crate::waking::WakeCheck) {
+        self.0.wake_pending = Box::new(move || pending());
+    }
     fn after_sleep(&mut self, since: f64, slept: f64, woke: f64) -> Res<()> {
         py(self.0.after_sleep(since, slept, woke)).map(|_| ())
     }
@@ -119,11 +122,20 @@ impl TickEngine for Driven {
 
 /// `oncewords.OnceWords.of(paths)`: car-control's file of words for this time, as the engine asks it.
 pub struct Words {
-    pub file: String,
-    pub host: Arc<dyn car_control::host::Host>,
+    file: String,
+    host: Arc<dyn car_control::host::Host>,
+    /// When the tickets a watcher left behind were last looked for: the folder is read once a day, not at every look.
+    swept: std::cell::Cell<Option<std::time::Instant>>,
 }
 
 impl Words {
+    pub fn of(file: String, host: Arc<dyn car_control::host::Host>) -> Words {
+        Words {
+            file,
+            host,
+            swept: Default::default(),
+        }
+    }
     fn held(&self) -> car_control::oncewords::OnceWords<'_> {
         car_control::oncewords::OnceWords::of(&self.file, &*self.host)
     }
@@ -146,14 +158,27 @@ impl car_engine::OnceWords for Words {
             .unchanged(interruption_id, seen)?
             .map_or(Value::Null, Value::Bool))
     }
-    fn remove(&self, interruption_id: &str) -> Py<Value> {
-        Ok(Value::Bool(self.held().remove(interruption_id)?))
+    fn remove(&self, interruption_id: &str, words: &Value) -> Py<Value> {
+        let Value::Str(seen) = words else {
+            return Ok(Value::Bool(false));
+        };
+        Ok(Value::Bool(self.held().spend(interruption_id, seen)?))
     }
-    fn restore(&self, interruption_id: &str, words: &Value) -> Py<()> {
-        self.held().restore(interruption_id, words, None)?;
+    fn forget(&self, interruption_id: &str) -> Py<()> {
+        self.held().forget(interruption_id);
         Ok(())
     }
+    fn restore(&self, interruption_id: &str, words: &Value) -> Py<()> {
+        // Not written is an error: the engine keeps the words and asks again.
+        let done = self.held().restore_spent(interruption_id, words)?;
+        done.then_some(()).ok_or("OSError")
+    }
     fn prune(&self, keep: &mut dyn FnMut(&str) -> Py<bool>) -> Py<()> {
+        const DAY: std::time::Duration = std::time::Duration::from_secs(86400);
+        if self.swept.get().is_none_or(|at| at.elapsed() > DAY) {
+            self.swept.set(Some(std::time::Instant::now()));
+            self.held().sweep_tickets();
+        }
         // `keep` raising ends the prune with its exception; the entries it already answered for stay as they were
         // only where the file is not written (car-control's prune takes an infallible `keep`: after the first
         // exception every entry is kept, and the exception is raised once the prune is done).

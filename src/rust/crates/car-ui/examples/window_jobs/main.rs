@@ -1,7 +1,8 @@
 //! A program that answers the picture generators' two jobs with this crate's own pages (`car_ui::render_job`), and lays two
 //! pictures over each other (`car_ui::audit::compare`). It opens no window, and it is no part of the product.
 //!
-//! * no argument, with a job in the environment: answers it, as the C# programs do.
+//! * no argument, or `--probe` and the job's name as the host is given it, with the job in the environment: answers it, as
+//!   the C# programs do.
 //! * `compare <picture> <picture> [--pass <0 to 255>]`: two PNG files, or the folders of two window jobs, frame by
 //!   frame. Ends with 0 when they are the same, 1 when they differ and 2 when one cannot be read.
 //!
@@ -20,7 +21,7 @@ fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let code = match arguments[..] {
-        [] => job(),
+        [] | ["--probe", _] => job(),
         ["compare", one, other] => compared(one, other, 0),
         ["compare", one, other, "--pass", pass] => pass
             .parse()

@@ -8,26 +8,28 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use car_adv::arming::{
-    self, ArmRequest, Arming, CoreView, KeepRequest, Setup, States, engine_version,
-};
-use car_adv::autocheck::Results;
-use car_adv::jsonx::{int, text, texts};
-use car_adv::measured::Table;
-use car_adv::policy::Policy;
-use car_adv::registry::{self, CapabilityDef, Registry};
-use car_adv::seam::{
-    ArmRow, ContinuationRow, Edges, Meta, Move, OverrideRow, ResetRule, StateFault, StatePort,
-    StateResult, Unavailable,
-};
-use car_adv::state::seam::Tokens;
-use car_adv::state::session::AdvancedState;
-use car_adv::statement::Catalogs;
-use car_adv::vocabulary::{
+use car_adv_codex::autocheck::Results;
+use car_adv_machine::jsonx::{int, text, texts};
+use car_adv_machine::vocabulary::{
     Actor, ArmingState, ArmingWarning, AutoResult, ContinuationReason, Measurement, OffReason,
     OptionKey, OverrideKind, PromptReason, Refusal, RuleReason, RuleState, SteerReason, Verdict,
     WordingKey, parse,
 };
+use car_adv_policy::arming;
+use car_adv_policy::arming::{
+    ArmRequest, Arming, CoreView, KeepRequest, Lent, Memo, States, engine_version,
+};
+use car_adv_policy::measured::Table;
+use car_adv_policy::policy::Policy;
+use car_adv_policy::registry;
+use car_adv_policy::registry::{CapabilityDef, Registry};
+use car_adv_policy::seam::{
+    ArmRow, ContinuationRow, Edges, Meta, Move, OverrideRow, ResetRule, StateFault, StatePort,
+    StateResult, Unavailable,
+};
+use car_adv_policy::statement::Catalogs;
+use car_adv_store::state::seam::Tokens;
+use car_adv_store::state::session::AdvancedState;
 use car_machine::json::{Map, Str, Value};
 use car_policy::plug::Point;
 
@@ -580,19 +582,19 @@ impl Probe for Real {
 
     fn dump(&self) -> Value {
         let state = &self.state;
-        let one = |name: &str, found: Result<Map, car_adv::state::errors::Error>| {
+        let one = |name: &str, found: Result<Map, car_adv_store::state::errors::Error>| {
             (
                 name.to_owned(),
                 found.map_or_else(|error| text(error.class()), Value::Object),
             )
         };
-        let many = |found: Result<Vec<Map>, car_adv::state::errors::Error>| {
+        let many = |found: Result<Vec<Map>, car_adv_store::state::errors::Error>| {
             found.map_or_else(
                 |error| text(error.class()),
                 |rows| Value::Array(rows.into_iter().map(Value::Object).collect()),
             )
         };
-        let keyed = |each: &dyn Fn(&Value) -> Result<Map, car_adv::state::errors::Error>| {
+        let keyed = |each: &dyn Fn(&Value) -> Result<Map, car_adv_store::state::errors::Error>| {
             Value::Object(
                 self.ids
                     .iter()
@@ -1316,7 +1318,7 @@ impl StatePort for FakeState {
         Ok(self.inner.borrow().samples.clone())
     }
 
-    fn aggregated(&self, samples: &[Value]) -> Value {
+    fn aggregated(&self, samples: &[Value]) -> StateResult<Value> {
         push(
             &self.log,
             vec![text("aggregated"), Value::Array(samples.to_vec())],
@@ -1331,10 +1333,10 @@ impl StatePort for FakeState {
                 _ => None,
             })
             .collect();
-        obj(vec![
+        Ok(obj(vec![
             ("count", int(samples.len() as i64)),
             ("tags", texts(&tags.into_iter().collect::<Vec<_>>())),
-        ])
+        ]))
     }
 
     fn tag_is_valid(&self, tag: &str) -> bool {
@@ -1468,8 +1470,8 @@ impl Run<'_> {
 }
 
 /// The class the reference raises for a catalog that is not UTF-8.
-fn error_class(_: car_adv::statement::Undecodable) -> &'static str {
-    car_adv::statement::Undecodable::CLASS
+fn error_class(_: car_adv_policy::statement::Undecodable) -> &'static str {
+    car_adv_policy::statement::Undecodable::CLASS
 }
 
 fn fault_class(fault: &StateFault) -> &'static str {
@@ -1477,6 +1479,7 @@ fn fault_class(fault: &StateFault) -> &'static str {
         StateFault::State => "StateError",
         StateFault::Stale => "StaleGeneration",
         StateFault::Refused(_) => "Refused",
+        StateFault::Other { class, .. } => class,
     }
 }
 
@@ -1700,9 +1703,9 @@ fn scenario(sc: &Map) -> Out {
 
     let setting =
         |env: &Shared, name: &'static str| -> Value { get(&env.borrow().value, name).clone() };
-    let view_closure = |name: &'static str, log_name: &'static str| -> arming::ViewFn {
+    let view_closure = |name: &'static str, log_name: &'static str| {
         let (env, log) = (Rc::clone(&env), Rc::clone(&log));
-        Box::new(move || {
+        move || {
             push(&log, vec![text(log_name)]);
             let found = setting(&env, name);
             match &found {
@@ -1712,18 +1715,18 @@ fn scenario(sc: &Map) -> Out {
                 }
                 _ => Ok(found),
             }
-        })
+        }
     };
-    let policy_closure: arming::PolicyFn = {
+    let policy_closure = {
         let (env, log) = (Rc::clone(&env), Rc::clone(&log));
-        Box::new(move || {
+        move || {
             push(&log, vec![text("policy")]);
             policy_of(&setting(&env, "policy"))
-        })
+        }
     };
-    let measured_closure: arming::MeasuredFn = {
+    let measured_closure = {
         let (env, log) = (Rc::clone(&env), Rc::clone(&log));
-        Box::new(move || {
+        move || {
             push(&log, vec![text("measured")]);
             let found = setting(&env, "measured");
             if raises(&found) {
@@ -1731,28 +1734,32 @@ fn scenario(sc: &Map) -> Out {
             } else {
                 Ok(table_of(&found))
             }
-        })
+        }
     };
-    let tick: arming::ClockFn = {
+    let tick = {
         let env = Rc::clone(&env);
-        Box::new(move || {
+        move || {
             let mut env = env.borrow_mut();
             env.clock += 1.0;
             env.clock
-        })
+        }
     };
-    let engine = Arming::new(
+    let view = view_closure("view", "view");
+    let live = view_closure("live", "live");
+    let memo = Memo::default();
+    let engine = Arming::over(
         state.port(),
         &edges,
         &registry,
         &catalogs,
-        Setup {
-            view: view_given.then(|| view_closure("view", "view")),
-            policy: policy_closure,
-            measured: measured_given.then_some(measured_closure),
-            clock: tick,
-            live: live_given.then(|| view_closure("live", "live")),
+        Lent {
+            view: view_given.then_some(&view),
+            policy: &policy_closure,
+            measured: measured_given.then_some(&measured_closure),
+            clock: &tick,
+            live: live_given.then_some(&live),
         },
+        &memo,
     );
     let run = Run {
         env: Rc::clone(&env),
@@ -1780,7 +1787,8 @@ fn scenario(sc: &Map) -> Out {
             Err(payload) => obj(vec![(
                 "error",
                 text(
-                    car_adv::state::port::raised(&*payload).map_or("Panic", |raised| raised.class),
+                    car_adv_store::state::port::raised(&*payload)
+                        .map_or("Panic", |raised| raised.class),
                 ),
             )]),
         });
@@ -2019,7 +2027,7 @@ fn step(
 }
 
 fn constants() -> Value {
-    use car_adv::seam;
+    use car_adv_policy::seam;
     let surfaces: Vec<&str> = {
         let mut each: Vec<&str> = arming::SURFACES
             .iter()

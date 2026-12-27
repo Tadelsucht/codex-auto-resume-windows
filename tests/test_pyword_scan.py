@@ -62,11 +62,16 @@ SENTENCES = {
         "A: comments of the C# source car-brand generates (src/gui/Brand.cs), read by no person using the product",
     ("src/rust/crates/car-brand/src/make_brand.rs", "brand/shape.py"):
         "A: a comment of the C# source car-brand generates (src/gui/Brand.cs), read by no person using the product",
-    ("src/advanced/rust/crates/car-adv/src/state/sql.rs", "Python int too large to convert to SQLite INTEGER"):
+    ("src/advanced/rust/crates/car-adv-store/src/state/sql.rs", "Python int too large to convert to SQLite INTEGER"):
         "B: the reference's OverflowError for an integer past 64 bits, which the advanced state never holds",
     ("src/gui/InstallerFlow.cs", "[ok] Bundled Python"):
         "A: the setup window's milestone for the line an earlier version's own installer prints (Install another "
         "version...); matched, never shown",
+    ("src/rust/crates/car-installer/src/progress.rs", "[ok] Bundled Python"):
+        "A: the same milestone in the Rust setup window, which the Dashboard shows for its own runs too; matched, "
+        "never shown",
+    ("src/rust/crates/car-installer/src/contracts/work.rs", "[ok] Bundled Python"):
+        "A: the setup window's tests, which let it hear the same line; in no program",
 }
 RUST_ROOTS = ("src/rust/crates", "src/advanced/rust/crates")
 NOT_SHIPPED = ("car-harness",)

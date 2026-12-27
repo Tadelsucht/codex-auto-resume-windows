@@ -4,7 +4,7 @@
 //! the only thing that does. A look-now is asked of a running watcher through [`Host::signal`](crate::host::Host),
 //! and Rescan's judge is the watcher's own rules, handed in through [`Host::rescan_judge`](crate::host::Host).
 
-use std::path::Path;
+use car_config::Which;
 
 use car_machine::domain::public;
 use car_machine::json::{Map, Str, Value};
@@ -146,10 +146,10 @@ impl Control {
             );
         }
         let now = self.host.now();
-        let on = match self.open(true)? {
+        let on = match self.open_switch(enabled)? {
             State::Current(store) => {
                 store.set_enabled(enabled, now).map_err(from_store)?;
-                pyval::truthy(get(&store.settings().map_err(from_store)?, "enabled"))
+                store.settings_facts().map_err(from_store)?.enabled
             }
             State::Legacy(store) => {
                 store.set_enabled(enabled, now).map_err(from_store)?;
@@ -162,7 +162,7 @@ impl Control {
     /// `set_thread_enabled(thread_id, enabled, actor="gui")`: one conversation's recovery on or off.
     pub fn set_thread_enabled(&self, thread: &Value, enabled: bool, actor: &str) -> Res<Value> {
         let thread = thread_id(thread)?;
-        let on = match self.open(true)? {
+        let on = match self.open_switch(enabled)? {
             State::Current(store) => {
                 store
                     .set_thread_enabled(&thread, enabled, actor, None)
@@ -198,7 +198,7 @@ impl Control {
                 .and_then(|result| match result {
                     Some(result) => {
                         self.host
-                            .after_cancel(Path::new(&self.paths.state_dir), &key);
+                            .after_cancel(self.paths.path(Which::StateDir), &key);
                         store.get(&key).map(|row| Some((result, row)))
                     }
                     None => Ok(None),
@@ -385,18 +385,18 @@ impl Control {
 
     /// `_not_checked(store, record, now)`: what would stop the watcher reading usage for `record` now, or None.
     fn not_checked(&self, store: &Store, row: &Row, now: f64) -> Res<Option<&'static str>> {
-        let stored = store.settings().map_err(from_store)?;
+        let stored = store.settings_facts().map_err(from_store)?;
         let held = self.managed();
         let os = self.host.os();
         let Ok(own) = car_policy::settings::read(&*os, &self.settings_path()) else {
             return Ok(Some("settings_unreadable"));
         };
         let values = Value::Object(car_policy::settings::managed::clamp(&own, &held));
-        let enabled = pyval::truthy(get(&stored, "enabled")) && !held.disable_auto_resume;
+        let enabled = stored.enabled && !held.disable_auto_resume;
         let thread = text_of(row, "thread_id").unwrap_or_default();
         let conversation_on = store.thread_enabled(thread).map_err(from_store)?;
-        let observing = stored.get("observe_only").is_some_and(pyval::truthy)
-            || pyval::get(&values, "observe_only").is_ok_and(pyval::truthy);
+        let observing =
+            stored.observe_only || pyval::get(&values, "observe_only").is_ok_and(pyval::truthy);
         let clock = self.host.local_clock();
         let mut quiet = false;
         for source in car_policy::settings::managed::quiet_sources(&Value::Object(own), &held) {
@@ -431,17 +431,17 @@ impl Control {
         let key = interruption_id(id)?;
         let thread = thread_id(thread)?;
         let store = self.open_current()?;
-        let row = bound_record(&store, &key, &thread)?;
-        store
-            .set_thread_enabled(&thread, enabled, actor, None)
-            .map_err(from_store)?;
+        let Some(row) = store
+            .set_bound_enabled(&key, &thread, enabled, actor)
+            .map_err(from_store)?
+        else {
+            bound_record(&store, &key, &thread)?;
+            return refuse("that recovery was cancelled", "cancel_requested");
+        };
         let found = object(vec![
             ("interruption_id", Value::from(key.as_str())),
             ("thread_id", Value::from(thread.as_str())),
-            (
-                "enabled",
-                Value::Bool(store.thread_enabled(&thread).map_err(from_store)?),
-            ),
+            ("enabled", Value::Bool(enabled)),
             ("state", get(&row, "state").clone()),
         ]);
         drop(store);
@@ -628,21 +628,8 @@ impl Control {
                 ("set", Value::Bool(set)),
             ])
         };
-        if blank {
-            if !held
-                .remove(&key)
-                .map_err(|class| Failure::Other(class.to_owned()))?
-            {
-                return refuse("the state is busy", "state_busy");
-            }
-            return Ok(reply(false));
-        }
-        self.validated_text(text)?;
         let still_waiting = || -> Res<()> {
-            let row = {
-                let store = self.open_current()?;
-                bound_record(&store, &key, &thread)?
-            };
+            let row = bound_record(&self.open_current()?, &key, &thread)?;
             if pyval::truthy(get(&row, "cancel_requested")) {
                 return refuse("that recovery was cancelled", "cancel_requested");
             }
@@ -657,9 +644,21 @@ impl Control {
             }
             Ok(())
         };
-        still_waiting()?;
-        match held.put(&key, text, None, still_waiting) {
-            Ok(_) => Ok(reply(true)),
+        let result = if blank {
+            held.clear(&key, || {
+                if record(&self.open_current()?, &key)?.is_some_and(|row| among(&row, CLAIMED)) {
+                    return refuse("that recovery is being sent now", "being_sent");
+                }
+                Ok(())
+            })
+        } else {
+            self.validated_text(text)?;
+            still_waiting()?;
+            held.put(&key, text, None, still_waiting)
+        };
+        match result {
+            Ok(true) => Ok(reply(!blank)),
+            Ok(false) => refuse("the state is busy", "state_busy"),
             Err(Put::Guard(failure)) => Err(failure),
             Err(Put::Raised(class)) => Err(Failure::Other(class.to_owned())),
             Err(Put::Words(error)) => match error.code.as_str() {

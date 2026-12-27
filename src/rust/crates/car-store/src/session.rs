@@ -17,8 +17,8 @@ use crate::columns::{notice_select, record_select};
 use crate::errors::{Error, Kind, Result};
 use crate::migrations::migrate;
 use crate::schema::{
-    SCHEMA_VERSION, TABLES_V4, create_schema, marked, readable_from, table_set, tables,
-    validate_schema, write_mark,
+    SCHEMA_VERSION, TABLES_V4, marked, readable_from, table_set, tables, validate_schema,
+    write_mark,
 };
 use crate::tx::{Begin, Tx};
 use crate::validate::{flag, timestamp, uuid, validated_notice, validated_record, validated_tier};
@@ -57,11 +57,29 @@ pub fn wall_clock() -> f64 {
         .map_or(0.0, |elapsed| elapsed.as_secs_f64())
 }
 
+/// Only held while publishing or consuming a fully written file.
+pub(crate) fn publication_lock(path: &Path) -> std::io::Result<std::fs::File> {
+    use car_machine::pyfile;
+    for _ in 0..100 {
+        match pyfile::sole(path) {
+            Err(e) if e.raw_os_error() == Some(pyfile::IN_USE) => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            result => return result,
+        }
+    }
+    pyfile::sole(path)
+}
+
 /// The one question the store asks of Windows about a path (cut C3, as [`crate::open::Windows`]): whether it is a
 /// symbolic link as Python's `Path.is_symlink()` says. A junction is not one, so a junction redirecting the state
 /// folder is not refused, as the reference does not refuse it. car-platform has the one probe
 /// (`car_platform::links::is_symlink`); the harness and the entry points wire it in.
 pub trait Links: Send + Sync {
+    /// Publish a new state without replacing an existing one.
+    fn publish(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        car_machine::pyfile::rename(from, to)
+    }
     /// `Path(path).is_symlink()`.
     fn is_symlink(&self, path: &Path) -> bool;
     /// Whether `path` is a symbolic link or a junction (any name-surrogate reparse point), which the store refuses for
@@ -133,6 +151,7 @@ pub struct Store {
     pub(crate) clock: Clock,
     pub(crate) links: Arc<dyn Links>,
     connection: Option<Connection>,
+    pub(crate) usage_request_seen: std::cell::RefCell<Option<crate::schedule::Request>>,
     /// The schema the open upgraded from, or None.
     pub migrated_from: Option<i64>,
     /// How a record is read: `SELECT *`, or this version's own columns in a later version's readable state.
@@ -153,6 +172,7 @@ impl Store {
             clock: options.clock,
             links: options.links,
             connection: None,
+            usage_request_seen: Default::default(),
             migrated_from: None,
             record_sql: "SELECT * FROM interruptions".into(),
         };
@@ -177,7 +197,9 @@ impl Store {
         if std::fs::create_dir_all(&self.state_dir).is_err() || !self.state_dir.is_dir() {
             return Err(Error::store("Cannot open valid auto-resume state"));
         }
-        let was_present = self.path.exists();
+        if !self.path.exists() {
+            crate::schema::create_state(self)?;
+        }
         let connection = connect(&self.path)?;
         execute(&connection, "PRAGMA trusted_schema=OFF", &[])?;
         execute(&connection, "PRAGMA foreign_keys=ON", &[])?;
@@ -208,12 +230,9 @@ impl Store {
             let version = integer(connection, "PRAGMA user_version", &[])?;
             let found = tables(connection)?;
             if found.is_empty() && version == 0 {
-                if was_present {
-                    return Err(Error::store(
-                        "Existing state is empty or uninitialized; refusing to reset",
-                    ));
-                }
-                create_schema(connection)?;
+                return Err(Error::store(
+                    "Existing state is empty or uninitialized; refusing to reset",
+                ));
             } else if version > SCHEMA_VERSION {
                 if readable_from(connection, version)? > SCHEMA_VERSION {
                     return Err(newer());
@@ -293,7 +312,7 @@ impl Store {
         self.connection.as_ref()
     }
 
-    fn open_connection(&self) -> Result<&Connection> {
+    pub(crate) fn open_connection(&self) -> Result<&Connection> {
         self.connection
             .as_ref()
             .ok_or_else(|| Error::store("Store is closed"))

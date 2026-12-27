@@ -151,8 +151,7 @@ fn questions_and_notices() {
     assert_eq!(log.selection().range(), 0..0);
 }
 #[test]
-fn queue_and_completion() {
-    let c = Clock::new(Motion::All);
+fn a_queue_keeps_its_order_and_gives_the_focus_back() {
     let mut owner = Tree::new(Style::default(), None);
     let saved = owner.add(
         owner.root(),
@@ -162,17 +161,11 @@ fn queue_and_completion() {
         ))),
     );
     let mut queue = Queue::default();
-    let a = queue.ask(prompt("One", Answer::Wait), saved).unwrap();
+    let a = queue.ask(prompt("One", Answer::Notice), saved).unwrap();
     let b = queue.ask(prompt("Two", Answer::Notice), None).unwrap();
     assert_eq!(queue.front().unwrap().0, a);
-    assert_eq!(queue.front().unwrap().1.advance(&c, 0.4), None);
     queue.minimise(true);
     assert!(!queue.visible());
-    assert_eq!(
-        queue.front().unwrap().1.advance(&c, 1.),
-        Some(Outcome::Done)
-    );
-    assert_eq!(queue.front().unwrap().1.advance(&c, 1.), None);
     assert!(queue.finish(a));
     assert_eq!(queue.front().unwrap().0, b);
     assert!(!queue.finish(a));
@@ -182,11 +175,11 @@ fn queue_and_completion() {
     assert!(queue.finish(b));
     assert_eq!(queue.restore(&owner), saved);
     assert_eq!(queue.restore(&owner), None);
-    let t = queue.ask(prompt("Three", Answer::Wait), saved).unwrap();
+    let t = queue.ask(prompt("Three", Answer::Notice), saved).unwrap();
     owner.remove(saved.unwrap());
     queue.finish(t);
     assert_eq!(queue.restore(&owner), None);
-    let t = queue.ask(prompt("Four", Answer::Wait), saved).unwrap();
+    let t = queue.ask(prompt("Four", Answer::Notice), saved).unwrap();
     queue.owner_closed();
     assert!(!queue.finish(t));
     assert!(queue.front().is_none());
@@ -335,9 +328,6 @@ fn winforms_keys() {
     assert_eq!(d.key(&c, key(27)), None);
     d.tree.remove(b);
     assert_eq!(d.key(&c, key(27)), Some(Outcome::Cancel));
-    let mut wait = prompt("Wait", Answer::Wait);
-    assert_eq!(wait.key(&c, key(27)), None);
-    assert_eq!(wait.press(wait.close), None);
     let long = prompt(
         "Choose",
         Answer::Question {
@@ -452,6 +442,74 @@ fn optional_check() {
     assert_eq!(d.tree.pixels(d.body), at);
 }
 
+/// test_gui_v0626_window_fixes: minimising the window under a dialog and bringing it back leaves the dialog open, with what
+/// was typed in it.
+#[test]
+#[ignore = "under gui_lock, both windows stay hidden"]
+fn what_was_typed_outlives_a_minimised_owner() {
+    use car_platform::ui::{
+        Pixels,
+        frame::Sizes,
+        window::{
+            Event, Id, Kind, Plan, Receiver, Window,
+            modal::{Observer, Signal},
+        },
+    };
+    use std::{cell::RefCell, rc::Rc};
+    struct Sink;
+    impl Receiver for Sink {
+        fn event(&mut self, _: Id, _: Event) {}
+    }
+    let sink = Rc::new(RefCell::new(Sink));
+    let work = Pixels::new(-12000, -12000, 800, 600);
+    let plan = Plan {
+        kind: Kind::Main,
+        title: "Example",
+        at: work,
+        sizes: Sizes::new((800., 600.), (0., 0.)),
+        framed: None,
+    };
+    let owner = Rc::new(Window::new(plan, &sink).unwrap());
+    let mut d = prompt(
+        "",
+        Answer::Page {
+            width: 400.,
+            height: 200.,
+            sizing: Sizing::Fixed,
+            maximise: None,
+        },
+    );
+    let field = Editor::new(crate::edit::Field::new(crate::edit::Kind::Multi, "Words"));
+    let id = d.tree.add(d.body, Style::default(), Some(Box::new(field)));
+    let id = id.unwrap();
+    let clock = Rc::new(Clock::new(Motion::Nothing));
+    let theme = Theme::new(Appearance::Light, Design::Soft, None);
+    let s = Session::ask(&owner, &sink, d, work, &theme, clock, None).unwrap();
+    s.with_dialog(|d| {
+        d.tree.change::<Editor>(id, |e| {
+            e.load("typed");
+            None
+        })
+    });
+    let number = s.with_window(Window::number);
+    for signal in [
+        Signal::Minimise,
+        Signal::Restore,
+        Signal::Minimise,
+        Signal::Restore,
+    ] {
+        s.notify(true, signal);
+        assert_eq!(s.take(s.ticket), None);
+        assert_eq!(s.with_window(Window::number), number);
+        assert!(!owner.enabled());
+        let words = s.with_dialog(|d| d.tree.get::<Editor>(id).unwrap().value().to_owned());
+        assert_eq!(words.as_deref(), Some("typed"));
+    }
+    s.notify(false, Signal::Close);
+    assert_eq!(s.take(s.ticket), Some(Outcome::Cancel));
+    assert!(owner.enabled() && !owner.visible());
+}
+
 #[test]
 #[ignore = "under gui_lock, all three windows stay hidden"]
 fn hidden_sessions() {
@@ -461,7 +519,10 @@ fn hidden_sessions() {
         frame::Sizes,
         window::{Event, Id, Kind, Plan, Receiver, Window},
     };
-    use std::{cell::RefCell, rc::Rc};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
     struct Sink;
     impl Receiver for Sink {
         fn event(&mut self, _: Id, _: Event) {}
@@ -481,15 +542,17 @@ fn hidden_sessions() {
         )
         .unwrap(),
     );
-    let theme = Theme::new(Appearance::Light, Design::Soft, None);
+    let light = Theme::new(Appearance::Light, Design::Soft, None);
+    let dark = Theme::new(Appearance::Dark, Design::Soft, None);
     let c = Rc::new(Clock::new(Motion::Nothing));
+    let drawn = Cell::new(&light);
     let ask = |answer| {
         Session::ask(
             &owner,
             &sink,
             prompt("Example", answer),
             work,
-            &theme,
+            drawn.get(),
             c.clone(),
             None,
         )
@@ -497,17 +560,18 @@ fn hidden_sessions() {
     };
     let parent = ask(question(Weight::Primary));
     let child = parent
-        .nested(&sink, prompt("Wait", Answer::Wait), work, &theme)
+        .nested(&sink, prompt("Note", Answer::Notice), work, &dark)
         .unwrap()
         .unwrap();
     assert_eq!(parent.with_window(Window::enabled), Some(false));
-    child.advance(parent.ticket, 1.);
-    child.key(key(27));
+    // SoftTheme.cs DialogBar: Windows' frame round each is as dark as what is in it.
+    assert_eq!(parent.with_window(Window::is_dark), Some(false));
+    assert_eq!(child.with_window(Window::is_dark), Some(true));
     assert_eq!(child.take(child.ticket), None);
-    child.advance(child.ticket, 1.);
-    child.advance(child.ticket, 1.);
+    child.key(key(27));
+    child.key(key(27));
     assert_eq!(child.take(parent.ticket), None);
-    assert_eq!(child.take(child.ticket), Some(Outcome::Done));
+    assert_eq!(child.take(child.ticket), Some(Outcome::Cancel));
     assert_eq!(child.take(child.ticket), None);
     assert_eq!(parent.with_window(Window::enabled), Some(true));
     parent.key(key(13));
@@ -515,7 +579,9 @@ fn hidden_sessions() {
     assert_eq!(parent.take(parent.ticket), Some(Outcome::Accept));
     assert_eq!(parent.take(parent.ticket), None);
     assert!(owner.enabled());
+    drawn.set(&dark);
     let lost = ask(Answer::Notice);
+    assert_eq!(lost.with_window(Window::is_dark), Some(true));
     drop(sink);
     lost.with_window(|w| w.set_title("Closed"));
     assert_eq!(lost.take(lost.ticket), Some(Outcome::Cancel));

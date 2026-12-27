@@ -13,33 +13,32 @@ is made of, and each difference is the same allowance the Python audit already m
         ALLOWED gives edition.py itself (src/rust/tools/check_groundwork.py allows the same line in the source);
       - codex-auto-resume-setup.exe refuses an edition change without -AllowEditionChange (BRIDGE.md section 4) and
         so tells which edition is installed by the package's folder, as install.ps1 and the installer window do: the
-        allowance EXECUTABLE_ALLOWED gives the window and SETUP_ALLOWED the C# setup program.
+        allowance EXECUTABLE_ALLOWED gives the window and SETUP_ALLOWED the setup program.
     car-legacy (runtime/) has none: it names no edition. In a Rust binary - app/bin, car-legacy and, since D18, the
     MCP launcher (rust_release.RUST_BUILT) - (d) leaves out the window's literals that are one plain lowercase word,
     which the standard library's own messages carry (`plain_word`), by the rule edition_audit.one_word gives (c).
+  * (b), (c), (d) and (h) know the advanced Rust workspace too (`inventory`): the bytes of its every file, the names its
+    crates declare and their strings. The C# windows' trees are read as long as they are in the repository.
   * (d) reads a literal of the advanced window as a sign of the advanced edition only where the core does not declare
     it - edition_audit.Inventory's rule ("a literal the core's own contains" is the core's), with the core read where
     each executable is made from (`Core`):
-      - a Rust binary: every string literal of the standard workspace's shipped crates (car-bin, car-host, car-legacy
+      - a Rust binary: every string literal of the standard workspace's shipped crates (car-bin, car-host, car-legacy, car-window, car-tray
         and the crates their [dependencies] reach; car-harness and every #[cfg(test)] item left out), every file those
         crates embed (include_str!/include_bytes!: the catalogs, the panel's assets) and the
         string literals of the locked third-party crates the standard build compiles (Cargo.lock; libsqlite3-sys says
         "Error code" as the advanced window does). The Rust core declares the protocol's fields, the vocabulary and the
         catalogs' words (client_id, inProgress, five_hour, Sent to Codex, ...) as core's Python and C# always did;
-      - a C# executable (the window, the watcher host): the identifiers of its own compile list, which its metadata
-        holds - the host's `car_next_event(uint timeoutMs, ...)` puts "timeoutMs" there, which spells the window's
-        "timeout".
     A literal only the advanced tree declares is still found in any of them, as a planted one is (tests/test_rust_release.py).
   * (f) lets the editions differ where each builds its own: the window and the manifest's display name as before, and
     (D2) the three binaries of app/bin, and the handover marker's `edition` (BRIDGE.md: the edition the archive is).
     The advanced archive adds only in its own places, and has the package's __init__.py, which is all an old
     Test-Archive and edition reader look for (the Rust core has no plug.py to require).
   * (g) and (c) read every other entry as they always do. The stubs of D9 are text and spell no advanced name.
-  * (e) builds the standard archive again from `git archive HEAD` with src/advanced/ deleted - the Rust workspace, the C#
-    window and this archive - in another folder, and needs the same bytes (`--rebuild`; slow). That is also the
+  * (e) builds the standard archive again from `git archive HEAD` with src/advanced/ deleted - the Rust workspace
+    and this archive - in another folder, and needs the same bytes (`--rebuild`; slow). That is also the
     reproducibility proof: two builds, two folders, one archive.
   * (h) reads the one-file Setup exes around the two archives where they are in the dist folder (S8.2's choice:
-    scripts/build/make_setup.py's C# program, unchanged, which `rust_release.py --setup` builds): each carries its own
+    scripts/build/make_setup.py's Rust carrier, which `rust_release.py --setup` builds): each carries its own
     edition's archive byte for byte with its SHA-256, and the standard one holds nothing of the advanced edition
     outside it - edition_audit.check_setups, as the Python audit reads them; with --rebuild, the standard one is built
     again around (e)'s rebuilt archive and must be the same file. `--setups` makes them required.
@@ -49,6 +48,8 @@ is made of, and each difference is the same allowance the Python audit already m
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import hashlib
 import io
 import json
 import os
@@ -100,13 +101,9 @@ plain_word = audit.plain_word
 
 
 # ------------------------------------------------------------------------------------- what the core declares
-# The crates whose binaries the archive carries (rust_release.EDITION_BINARIES, LEGACY_BINARIES, LINK_BINARIES,
-# MCP_LAUNCHER): car-bin builds codex-auto-resume.exe, its setup program, the link handler's program and the MCP launcher,
-# car-host car_core.dll, car-legacy the runtime's two.
-SHIPPED_CRATES = ("car-bin", "car-host", "car-legacy")
+# The standard workspace targets in the archive and the separately published setup carrier.
+SHIPPED_CRATES = ("car-bin", "car-host", "car-legacy", "car-window", "car-tray", "car-installer")
 STANDARD_WORKSPACE = "src/rust"
-# The C# executables of ours and the compile list each is made from (scripts/build/make_gui.ps1).
-CSHARP_SOURCES = {audit.WINDOW: "src/gui/window.sources", rust_release.HOST: "src/gui/host.sources"}
 _RAW = re.compile(r'[bc]?r(#*)"')
 _CHAR = re.compile(r"b?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]{1,8}\}|.)|[^'\\\n])'")
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -281,8 +278,7 @@ def _normal_dependencies(manifest: dict) -> dict:
 
 class Core:
     """What the standard product declares, read from its own sources, for (d): `rust_all(literals)` - which of them the
-    crates of a Rust binary declare; `csharp(entry, literal)` - whether the C# executable `entry`'s own sources name an
-    identifier that spells it. Derived from the sources every time, never from a list of allowed words."""
+    crates of a Rust binary declare. Derived from the sources every time, never from a list of allowed words."""
 
     def __init__(self, root: Path = ROOT, cargo_home: Path | None = None):
         self.root = root
@@ -320,7 +316,6 @@ class Core:
         self.sources = [folder for index in sorted((home / "registry" / "src").glob("*"))
                         for folder in (index / ("%s-%s" % package) for package in self.packages) if folder.is_dir()]
         self._decided = {}
-        self._identifiers = {}
 
     @staticmethod
     def _locked(lock: Path, names: set) -> list:
@@ -372,16 +367,6 @@ class Core:
             self._decided[literal] = False
         return {literal for literal in literals if self._decided.get(literal)}
 
-    def csharp(self, entry: str, literal: str) -> bool:
-        if entry not in self._identifiers:
-            words = set()
-            for line in (self.root / CSHARP_SOURCES[entry]).read_text(encoding="utf-8").splitlines():
-                name = line.split("#", 1)[0].strip()
-                if name and not name.startswith("["):
-                    words |= audit.csharp((self.root / name).read_text(encoding="utf-8-sig"))[0]
-            self._identifiers[entry] = words
-        return any(literal in word for word in self._identifiers[entry])
-
 
 _CORES = {}
 
@@ -391,6 +376,72 @@ def core(root: Path = ROOT) -> Core:
     if root not in _CORES:
         _CORES[root] = Core(root)
     return _CORES[root]
+
+
+# ---------------------------------------------------------------------------------- what the advanced Rust declares
+ADVANCED_RUST = "src/advanced/rust"
+# The C# windows' trees: read while they are in the repository, and nothing the audit stops without.
+CSHARP_TREES = ("src/advanced/gui", "src/gui", "src/setup/window")
+# A Rust literal shorter than this is the standard library's or SQLite's own as often as it is ours ("cannot convert
+# float", "INSERT OR REPLACE INTO "), and neither one's source is among what `Core` reads.
+RUST_LITERAL = 24
+_DECLARES = ("fn", "struct", "enum", "trait", "type", "const", "static", "mod", "union")
+_PLACEHOLDER = re.compile(r"\{[^{}]*\}")
+
+
+def rust_declared(text: str) -> tuple[set, set]:
+    """(names, literals) of an advanced Rust file, its #[cfg(test)] items left out: what it declares, and its strings as a
+    binary holds them - a format's, the pieces between its placeholders."""
+    tokens = _without_tests(rust_tokens(text))
+    names = {value for (_, before), (kind, value) in zip(tokens, tokens[1:]) if kind == "word" and before in _DECLARES}
+    literals = {piece for kind, value in tokens if kind == "string" for piece in {value, *_PLACEHOLDER.split(value)}}
+    return names, literals
+
+
+def inventory(root: Path = ROOT) -> audit.Inventory:
+    """edition_audit.inventory, and the advanced workspace beside it: the bytes of its every file, for (b), the joined
+    names its crates declare and the standard product's sources never spell, for (c), and its crates' strings, for (d) and
+    (h), which leave out what the standard Rust declares. The C# trees are read as long as there are any."""
+    there = audit._git(root, "ls-files", "-z").decode("utf-8").split("\0")
+    gone = tuple(tree for tree in CSHARP_TREES if not any(name.startswith(tree + "/") for name in there))
+    tree = audit.inventory(root, without=gone)
+    core_files = [name for name in there if name and not name.startswith("src/advanced/")]
+    # A file both workspaces have (the toolchain pin, a licence) is no sign of either.
+    shared = {hashlib.sha256((root / name).read_bytes()).hexdigest() for name in core_files
+              if name.startswith(STANDARD_WORKSPACE + "/")}
+    spelled = set()
+    for name in core_files:
+        if name.endswith((".rs", ".py", ".ps1", ".cs", ".js", ".json")) and not name.startswith(("tests/", "scripts/build/")):
+            spelled |= set(_WORD.findall((root / name).read_text(encoding="utf-8-sig")))
+    digests, names, literals = set(), set(), set()
+    for name in audit.tracked(root, ADVANCED_RUST + "/crates", ADVANCED_RUST):
+        data = (root / name).read_bytes().replace(b"\r\n", b"\n")
+        forms = {hashlib.sha256(form).hexdigest() for form in (data, data.replace(b"\n", b"\r\n"))}
+        if data.strip() and not forms & shared:
+            digests |= forms
+        parts = name[len(ADVANCED_RUST) + 1:].split("/")
+        if parts[0] != "crates" or parts[2] in _SKIPPED or not name.endswith(".rs"):
+            continue
+        declared, held = rust_declared(data.decode("utf-8"))
+        names |= declared | {parts[1].replace("-", "_")}
+        literals |= held
+    return dataclasses.replace(
+        tree, digests=tree.digests | digests,
+        names=tree.names | {name for name in names - spelled if audit.distinctive(name)},
+        literals=tree.literals | {literal for literal in literals if len(literal.strip()) >= RUST_LITERAL})
+
+
+_EIGHT = re.compile(rb"[\t\n\r\x20-\x7e]{%d,}" % audit.MIN_LENGTH)
+_SIXTEEN = re.compile(rb"(?:[\t\n\r\x20-\x7e]\x00){%d,}" % audit.MIN_LENGTH)
+
+
+def held_literals(data: bytes, literals) -> list:
+    """Which of `literals` an executable holds, in UTF-8 or UTF-16, sorted: `audit._holds` for each, read from the
+    program's own runs of text, since thousands of searches through a whole program take minutes."""
+    eight, sixteen = b"\0".join(_EIGHT.findall(data)), b"\0\0".join(_SIXTEEN.findall(data))
+    return [literal for literal in sorted(literals)
+            if (literal.encode("ascii") in eight or literal.encode("utf-16-le") in sixteen
+                if re.fullmatch(r"[\t\n\r\x20-\x7e]{%d,}" % audit.MIN_LENGTH, literal) else audit._holds(data, literal, word=False))]
 
 
 def check_executables(standard: dict, tree: audit.Inventory, declared: Core | None = None) -> tuple[list, set]:
@@ -411,13 +462,11 @@ def check_executables(standard: dict, tree: audit.Inventory, declared: Core | No
                 used.add((entry, name))
             else:
                 found.append("(d) %s holds %s" % (entry, name))
-        held = [literal for literal in sorted(tree.literals) if audit._holds(data, literal, word=False)]
+        held = held_literals(data, tree.literals)
         if entry in rust_release.RUST_BUILT:
             held = [literal for literal in held if not plain_word(literal)]
             ours = declared.rust_all(held)
             held = [literal for literal in held if literal not in ours]
-        elif entry in CSHARP_SOURCES:
-            held = [literal for literal in held if not declared.csharp(entry, literal)]
         found += ["(d) %s holds the literal %r" % (entry, literal) for literal in held]
     return found, used
 
@@ -455,6 +504,8 @@ def check_superset(standard: dict, advanced: dict) -> list:
     for name in REQUIRED_ADVANCED:
         if name not in advanced:
             found.append("(f) the advanced archive has no %s" % name)
+    if audit.WINDOW in standard and advanced.get(audit.WINDOW) == standard[audit.WINDOW]:
+        found.append("(f) the advanced archive carries the standard window")
     for name in ADVANCED_CORES:
         if name in standard and advanced.get(name) == standard[name]:
             found.append("(f) the advanced archive's %s is the standard edition's: it carries no car-adv" % name)
@@ -494,8 +545,6 @@ def rebuild_standard(root: Path, work: Path, release: str, setup: bool = False) 
     environment = dict(os.environ, CARGO_BUILD_JOBS=os.environ.get("CARGO_BUILD_JOBS", "2"))
     steps = (("cargo build", [bash, "-c", ". tools/rustflags.sh release && cargo build --release --locked"],
               tree / "src" / "rust"),
-             ("make_gui.ps1", [audit._powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                               "-File", str(tree / "scripts" / "build" / "make_gui.ps1"), "-Root", str(tree)], tree),
              ("rust_release.py", [sys.executable, str(tree / "scripts" / "build" / "rust_release.py"), "--edition", "standard",
                                   "--version", release, "--output", str(work / "dist")] + (["--setup"] if setup else []),
               tree))
@@ -507,11 +556,27 @@ def rebuild_standard(root: Path, work: Path, release: str, setup: bool = False) 
     return work / "dist" / rust_release.archive_name("standard", release)
 
 
+def check_setups(standard: Path, advanced: Path, setups: tuple, root: Path, tree: audit.Inventory) -> list:
+    """(h), but for the rebuild. The setup program links the same Rust libraries and catalogs as the other programs, so
+    (d)'s literal test is applied to it; every name and the digest checks are the audit's own."""
+    image = setups[0].read_bytes()
+    try:
+        start, end = make_setup.carried_span(image)
+    except ValueError:
+        outside = b""  # check_setups reports the invalid resource
+    else:
+        outside = image[:start] + image[end:]
+    literals = {word for word in held_literals(outside, tree.literals) if not plain_word(word)}
+    exclusive = literals - core(root).rust_all(literals)
+    return audit.check_setups(standard.read_bytes(), advanced.read_bytes(), image, setups[1].read_bytes(),
+                              dataclasses.replace(tree, literals=frozenset(exclusive)))
+
+
 def run(standard: Path, advanced: Path, release: str, rebuild: bool, root: Path = ROOT,
         tree: audit.Inventory | None = None, setups: tuple | None = None) -> tuple[list, set]:
     """Every finding, and the allowances that were needed. `tree` is the repository's advanced inventory, when the
     caller has it already; `setups`, the standard and the advanced one-file Setup exe for (h)."""
-    tree = tree or audit.inventory(root)
+    tree = tree or inventory(root)
     ours, theirs = audit.entries(standard), audit.entries(advanced)
     opened = audit.expand(ours)
     found = audit.check_paths(opened) + audit.check_digests(opened, tree)
@@ -523,8 +588,7 @@ def run(standard: Path, advanced: Path, release: str, rebuild: bool, root: Path 
     found += check_superset(ours, theirs)
     found += check_advanced_only(ours, theirs)
     if setups:
-        found += audit.check_setups(standard.read_bytes(), advanced.read_bytes(), setups[0].read_bytes(),
-                                    setups[1].read_bytes(), tree)
+        found += check_setups(standard, advanced, setups, root, tree)
     if rebuild:
         with tempfile.TemporaryDirectory(prefix="rust-edition-audit-") as work:
             rebuilt = rebuild_standard(root, Path(work), release, setup=bool(setups))

@@ -200,7 +200,8 @@ impl Modal {
     }
     pub fn fade(&self, alpha: u8) -> Drawn<()> {
         self.dialog.fade(alpha)?;
-        if let Some(v) = self.veil.borrow().clone() {
+        let veil = self.veil.borrow().clone();
+        if let Some(v) = veil {
             let _ = v.draw(alpha);
         }
         Ok(())
@@ -213,7 +214,9 @@ impl Modal {
         } else {
             Show::Normal
         });
-        if let Some(v) = self.veil.borrow().clone() {
+        // Moving a window tells it at once, and what is told may hide the dialog: nothing stays borrowed meanwhile.
+        let veil = self.veil.borrow().clone();
+        if let Some(v) = veil {
             let _ = v.behind(&self.dialog);
         }
         self.dialog.flush_frame(true, false);
@@ -260,6 +263,108 @@ mod checks {
             centred(owner, Pixels::new(-100, 0, 800, 200), (300, 100)),
             Pixels::new(-100, 100, 300, 100)
         );
+    }
+    /// How strong Windows has a window: 255 where it is not layered.
+    fn strength(window: HWND) -> u8 {
+        use windows::Win32::UI::WindowsAndMessaging::GetLayeredWindowAttributes;
+        let mut alpha = 255;
+        // SAFETY: a question into a value of this frame.
+        let _ = unsafe { GetLayeredWindowAttributes(window, None, Some(&mut alpha), None) };
+        alpha
+    }
+    /// test_gui_v0626_window_fixes: the dialog and the veil over its window come on in the same step, never one before the
+    /// other; and Windows, minimising the window under it, does not close it.
+    #[test]
+    #[ignore = "under gui_lock, never shown"]
+    fn the_veil_keeps_step_and_a_minimised_owner_closes_nothing() {
+        use super::super::tests::{Book, FAR, HANDED, alone, plan, send};
+        use windows::Win32::UI::WindowsAndMessaging::{SW_PARENTCLOSING, WM_SHOWWINDOW};
+        struct Heard(RefCell<Vec<Signal>>);
+        impl Observer for Heard {
+            fn notify(&self, _: bool, signal: Signal) {
+                self.0.borrow_mut().push(signal)
+            }
+            fn input(&self, _: &Event) -> bool {
+                false
+            }
+            fn fading(&self) -> bool {
+                false
+            }
+        }
+        let _guard = alone();
+        let book = Rc::new(RefCell::new(Book::default()));
+        let owner = Window::new(plan(Kind::Main, false), &book).unwrap();
+        let kind = Kind::Dialog {
+            owner: &owner,
+            holds: true,
+            sizable: false,
+        };
+        let full = 51;
+        let veil = Veil::flat(&owner, &book, FAR, [full, 0, 0, 0], false).unwrap();
+        let modal = Modal::new(plan(kind, false), &book, FAR, veil).unwrap();
+        let veil = modal.veil.borrow().clone().unwrap();
+        for alpha in [0u8, 1, 40, 128, 254, 255] {
+            modal.fade(alpha).unwrap();
+            let over = (f64::from(full) * f64::from(alpha) / 255.).round_ties_even() as u8;
+            let now = [modal.dialog.handle(), veil.window.handle()].map(strength);
+            assert_eq!(now, [alpha, over]);
+        }
+        let heard = Rc::new(Heard(RefCell::default()));
+        let observer: Rc<dyn Observer> = heard.clone();
+        modal.dialog.observe(&observer, false);
+        HANDED.with_borrow_mut(Vec::clear);
+        send(&modal.dialog, WM_SHOWWINDOW, 0, SW_PARENTCLOSING.0 as isize);
+        assert!(HANDED.with_borrow(|v| v.iter().all(|(m, _)| *m != WM_SHOWWINDOW)));
+        assert!(heard.0.borrow().is_empty() && !shown(modal.dialog.handle()));
+        assert!(!owner.enabled(), "it still holds its window");
+    }
+    /// Its 15 ms wake the whole window's loop: there are none once nothing fades, and it can fade later all the same.
+    #[test]
+    #[ignore = "under gui_lock, never shown"]
+    fn the_pulse_stops_with_the_fade_and_starts_again() {
+        use super::super::tests::{Book, FAR, alone, plan, send};
+        use windows::Win32::UI::WindowsAndMessaging::{KillTimer, WM_TIMER};
+        struct Fades(Cell<u8>);
+        impl Observer for Fades {
+            fn notify(&self, _: bool, signal: Signal) {
+                if signal == Signal::Tick {
+                    self.0.set(self.0.get().saturating_sub(1))
+                }
+            }
+            fn input(&self, _: &Event) -> bool {
+                false
+            }
+            fn fading(&self) -> bool {
+                self.0.get() > 0
+            }
+        }
+        let _guard = alone();
+        let book = Rc::new(RefCell::new(Book::default()));
+        let owner = Window::new(plan(Kind::Main, false), &book).unwrap();
+        let kind = Kind::Dialog {
+            owner: &owner,
+            holds: true,
+            sizable: false,
+        };
+        let modal = Modal::new(plan(kind, false), &book, FAR, None).unwrap();
+        let fades = Rc::new(Fades(Cell::new(0)));
+        let observer: Rc<dyn Observer> = fades.clone();
+        let dialog = &modal.dialog;
+        // SAFETY: a timer of this test's window; that it could be stopped says that it was there.
+        let ticks = || unsafe { KillTimer(Some(dialog.handle()), PULSE) }.is_ok() && dialog.pulse();
+        assert!(dialog.observe(&observer, false) && ticks());
+        for left in [2, 1] {
+            fades.0.set(left);
+            assert!(dialog.pulse());
+            for now in (0..left).rev() {
+                send(dialog, WM_TIMER, PULSE, 0);
+                assert_eq!(ticks(), now > 0, "{left} {now}");
+            }
+        }
+        // Nothing to fade at all: hidden, or motion reduced.
+        assert!(dialog.pulse());
+        send(dialog, WM_TIMER, PULSE, 0);
+        assert!(!ticks());
     }
     #[test]
     #[ignore = "under gui_lock, never shown"]
@@ -332,15 +437,21 @@ impl Observers {
 }
 const PULSE: usize = 3;
 impl Window {
-    pub fn observe(&self, observer: &Rc<dyn Observer>, owner: bool) {
+    pub fn observe(&self, observer: &Rc<dyn Observer>, owner: bool) -> bool {
         let mut list = self.inner.sessions.0.borrow_mut();
         list.retain(|(_, w)| w.strong_count() > 0);
         list.push((owner, Rc::downgrade(observer)));
         drop(list);
-        if !owner {
-            // SAFETY: the live dialog owns this timer until destruction.
-            unsafe { SetTimer(Some(self.handle()), PULSE, 15, None) };
-        }
+        owner || self.pulse()
+    }
+    /// Ticks for as long as an observer of its own fades it in; whether it can.
+    pub fn pulse(&self) -> bool {
+        // SAFETY: the live dialog owns this timer until destruction.
+        unsafe { SetTimer(Some(self.handle()), PULSE, 15, None) != 0 }
+    }
+    /// Unlike visible(), a minimised window still has WS_VISIBLE.
+    pub fn is_shown(&self) -> bool {
+        shown(self.handle())
     }
     pub fn visible(&self) -> bool {
         shown(self.handle()) && self.stance() != Stance::Minimised
@@ -362,6 +473,17 @@ impl Window {
     }
     pub fn held(&self) -> bool {
         self.inner.held.get() != 0
+    }
+    /// Whether a person's input is for it: neither switched off nor lent to a prompt of Windows' own.
+    pub fn free(&self) -> bool {
+        self.enabled() && !self.held()
+    }
+    /// Held as [`Window::hold_input`] holds it, but not switched off: for a prompt of Windows' own over it. That prompt
+    /// switches its owner off itself and on again before it goes, which is what brings the owner back in front; Windows
+    /// would pass over one that was off already. Until then whoever owns this window answers no input for it.
+    pub fn lend_input(&self) -> impl Drop + use<> {
+        self.inner.held.set(self.inner.held.get() + 1);
+        Hold(self.inner.clone())
     }
 }
 impl Inner {
@@ -434,17 +556,20 @@ impl Inner {
                 notify(Signal::Focus(msg == WM_SETFOCUS));
             }
             WM_TIMER if w.0 == PULSE => {
-                let fading = self
-                    .sessions
-                    .0
-                    .borrow()
-                    .iter()
-                    .any(|(owner, s)| !*owner && s.upgrade().is_some_and(|s| s.fading()));
-                if fading {
+                let fading = || {
+                    let sessions = self.sessions.0.borrow();
+                    let mut own = sessions.iter().filter(|(owner, _)| !owner);
+                    own.any(|(_, s)| s.upgrade().is_some_and(|s| s.fading()))
+                };
+                if fading() {
                     self.tell(Event::Beat);
                     self.deliver();
                 }
                 notify(Signal::Tick);
+                if !fading() {
+                    // SAFETY: this window's own timer.
+                    let _ = unsafe { KillTimer(Some(self.window.get()), PULSE) };
+                }
                 return answer::DONE;
             }
             _ => {}

@@ -28,15 +28,17 @@ impl Runtime {
         let after = Value::Float(UNLAUNCHED_AFTER);
         // A claim whose launch never began is handed back first (state/resets.release_unlaunched); tried again at the
         // next P2 where the state refuses.
-        let released = (|| -> Result<(), crate::state::Error> {
-            self.state.release_unlaunched(&now(self))?;
-            self.state
-                .release_unlaunched_continuations(&after, &now(self))?;
-            self.state.release_unlaunched_prompts(&after, &now(self))?;
-            self.state.release_unlaunched_chats(&after, &now(self))?;
-            Ok(())
-        })();
-        caught(released)?;
+        if !view.watch_only() {
+            let released = (|| -> Result<(), crate::state::Error> {
+                self.state.release_unlaunched(&now(self))?;
+                self.state
+                    .release_unlaunched_continuations(&after, &now(self))?;
+                self.state.release_unlaunched_prompts(&after, &now(self))?;
+                self.state.release_unlaunched_chats(&after, &now(self))?;
+                Ok(())
+            })();
+            caught(released)?;
+        }
         // A read a test replaced on the runtime's state (`runtime.state.messages_in_flight = lambda: []`) is the test's
         // (runtime/faults.rs `Faults::replaced`, a test seam); the state's own otherwise.
         let read = |method: &str,
@@ -56,7 +58,15 @@ impl Runtime {
             })? {
                 flying.push(crate::engine::continued::handed(&Value::Object(row)));
             }
-            for row in read("prompts_in_flight", &|| self.state.prompts_in_flight())? {
+            let prompts = read("prompts_in_flight", &|| self.state.prompts_in_flight())?;
+            if prompts.iter().any(|row| {
+                let none = |name: &str| matches!(crate::state::sql::get(row, name), Value::Null);
+                none("sent_at") && !none("launching_at")
+            }) {
+                // Where the state refuses, the next look asks again.
+                let _ = self.state.settle_launched_prompts();
+            }
+            for row in prompts {
                 flying.push(crate::engine::promptqueue::handed(&Value::Object(row)));
             }
             // v0.6.19: the chat's messages in flight - none taken back in a queue the forced stop paused (v0.6.26, M1).
@@ -94,6 +104,10 @@ impl Runtime {
             flying.rotate_left(start);
         }
         self.records_turn.set(self.records_turn.get() + 1);
+        if view.watch_only() {
+            flying.truncate(RECORDS_LIMIT);
+            return Ok(flying);
+        }
         let states = self.states(false, &[]);
         let mut due: Vec<Vec<Value>> = Vec::new();
         for definition in self.registry.at(Point::Records) {

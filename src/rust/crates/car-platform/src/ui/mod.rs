@@ -11,6 +11,7 @@
 //! | [`painter`] | the calls that draw, over any `ID2D1RenderTarget`, and [`painter::Bitmap`], the target in memory |
 //! | [`access`] | what a screen reader is told: UI Automation providers over plain data the window hands in |
 //! | [`png`] | picture files, for the render jobs and what compares them |
+//! | [`thumb`] | a small picture of somebody else's picture file |
 //! | [`device`] | the D3D11 device and its flip-model swap chain, in one struct that is dropped and rebuilt when lost |
 //! | [`window`] [`loop`](r#loop) [`frame`] [`edge`] [`screen`] [`peer`] [`dpi`] | the frame every window stands in (W0a): start at [`window`] |
 //! | [`taskbar`] | the icons a window gives the taskbar, and who owns which |
@@ -23,13 +24,19 @@
 pub mod access;
 mod chords;
 pub mod clipboard;
+pub mod core_dll;
+pub mod desktop;
 pub mod device;
 pub mod dpi;
 pub mod edge;
 pub mod edit_words;
+#[cfg(feature = "repeat-probe")]
+pub mod elsewhere;
 pub mod frame;
 mod graphics;
+pub mod host_window;
 pub mod ime;
+pub mod installer;
 mod letters;
 pub mod r#loop;
 pub mod painter;
@@ -41,6 +48,8 @@ mod shown;
 mod stamp;
 pub mod taskbar;
 pub mod text;
+pub mod thumb;
+pub mod tray;
 pub mod window;
 
 use std::fmt;
@@ -341,6 +350,16 @@ pub struct Drawing(Rc<Factories>);
 
 impl Drawing {
     pub fn new() -> Drawn<Drawing> {
+        Self::make(DWRITE_FACTORY_TYPE_SHARED)
+    }
+
+    /// Window picture jobs have no live display and must not share glyphs or
+    /// rendering state with a previous job or another client of DirectWrite.
+    pub fn for_job() -> Drawn<Drawing> {
+        Self::make(windows::Win32::Graphics::DirectWrite::DWRITE_FACTORY_TYPE_ISOLATED)
+    }
+
+    fn make(kind: windows::Win32::Graphics::DirectWrite::DWRITE_FACTORY_TYPE) -> Drawn<Drawing> {
         let apartment = Apartment::enter()?;
         // SAFETY: a single-threaded factory asked for on the thread that will use it; no option block is passed.
         let d2d =
@@ -363,9 +382,9 @@ impl Drawing {
             )
         }
         .step("CreateStrokeStyle")?;
-        // SAFETY: a plain request for the shared factory.
-        let dwrite = unsafe { DWriteCreateFactory::<IDWriteFactory1>(DWRITE_FACTORY_TYPE_SHARED) }
-            .step("DWriteCreateFactory")?;
+        // SAFETY: a plain request for the selected DirectWrite factory.
+        let dwrite =
+            unsafe { DWriteCreateFactory::<IDWriteFactory1>(kind) }.step("DWriteCreateFactory")?;
         // SAFETY: COM is initialised on this thread (`apartment`); a class of Windows' own, in process.
         let wic = unsafe {
             CoCreateInstance::<_, IWICImagingFactory>(

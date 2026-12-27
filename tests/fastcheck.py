@@ -10,15 +10,18 @@ The parts, each with what it stands for in the 24-hour run:
     past      each growth a 24-hour run or the app in use ever found, put back one at a time, must be found (repeatcheck/repeatrust.py,
               and the plants of test_repeat_check and test_repeat_window)
     actions   everything the app does again and again, done N, 2N and 4N times: the engine's events, the whole watcher's ticks and
-              commands, the tray, the Dashboard, what shows itself (on a desktop of its own), and the list of all that repeats
-    days      sixteen simulated days of the watcher on its own heap: every event answered, no second send, no file left or
-              unbounded, what stays held from day 8 to day 16, committed pages at rest every six hours, two days of planted faults
+              commands, the tray, the Dashboard and the setup window in Rust (the real ones, each on a desktop of its own; and
+              leaks planted in them, which must be found), the C# Dashboard, what shows itself (on a desktop of its own), and
+              the list of all that repeats
+    days      twenty-four simulated days of the watcher on its own heap: every event answered, no second send, no file left or
+              unbounded, what stays held from day 8 to day 24, committed pages at rest every six hours, two days of planted faults
     real      the real host and core together for nineteen minutes, the light drawn: a day's events (rustdiff/soak.py --short)
 
 Nothing is shown, nothing of this PC's installation, Codex or registry is read or written: each part says how in its own file.
-One thing runs at a time, below normal priority. A part builds what it needs. The reports and logs go to --keep (default: a temporary folder, kept where something failed).
+One thing runs at a time, below normal priority. A part builds what it needs. The reports and logs go to --keep, or to a new folder inside it
+where it holds anything already (default: a temporary folder, kept where something failed).
 Not a test module: `python -m unittest` does not run it. CI runs `actions` inside its suites, but for the advanced
-engine's events, and those and the rest in rust.yml's `fast-check`, in three jobs beside each other (tests/test_fastcheck_parts.py
+engine's events and the Rust surfaces', and those and the rest in rust.yml's `fast-check`, in three jobs beside each other (tests/test_fastcheck_parts.py
 holds that they are the whole of it).
 """
 from __future__ import annotations
@@ -47,9 +50,9 @@ class Step:
     """One program of a part: what it is, how it is run, and what it must end with (`fails`: a planted fault, which must fail)."""
 
     def __init__(self, part: str, edition: str, name: str, command: list, folder: Path = ROOT, told: dict | None = None,
-                 fails: str | None = None, build: list | None = None):
+                 fails: str | None = None, build: list | None = None, host: list | None = None):
         self.part, self.edition, self.name, self.command = part, edition, name, [str(one) for one in command]
-        self.folder, self.told, self.fails, self.build = folder, told or {}, fails, build
+        self.folder, self.told, self.fails, self.build, self.host = folder, told or {}, fails, build, host
         self.seconds, self.passed, self.said = 0.0, False, ""
 
 
@@ -60,9 +63,9 @@ def modules(part: str, edition: str, name: str, *names: str) -> Step:
                 {"PYTHONPATH": os.pathsep.join(map(str, paths))})
 
 
-def cargo(part: str, edition: str, test: str, told: dict | None = None) -> Step:
+def cargo(part: str, edition: str, test: str, told: dict | None = None, crate: str | None = None) -> Step:
     # Optimized, or a simulated day takes ten times as long: the code judged is the same.
-    line = ["cargo", "test", "--locked", "-p", CRATE[edition], "--test", test]
+    line = ["cargo", "test", "--locked", "-p", crate or CRATE[edition], "--test", test]
     if test == "repeat_engine":
         # It knows a list with a limit by the function that fills it (repeat/events.rs BOUNDED), and an optimized build may
         # fold that function into its caller: GitHub's did, `corroborated` into `collect` (run 51716818461), this PC's not.
@@ -74,13 +77,16 @@ def cargo(part: str, edition: str, test: str, told: dict | None = None) -> Step:
 
 def soak(edition: str, keep: Path, fault: str | None = None) -> Step:
     where = WORKSPACE[edition] / "target" / "soakprobe"
+    # The host is the standard workspace's in both editions, as the archives carry it (car-tray), built for the soak.
+    host = WORKSPACE["standard"] / "target" / "soakprobe"
     crates = ["-p", "car-host"] if edition == "standard" else ["-p", "car-adv-host", "-p", "car-adv-bin"]
     feature = "car-host/soak-probe" if edition == "standard" else "car-adv-host/soak-probe"
     name = "real-%s%s" % (edition, "-" + fault if fault else "")
     line = [sys.executable, "-X", "utf8", ROOT / "tests" / "rustdiff" / "soak.py", "--short", "--edition", edition,
-            "--core-dir", where / "release", "--report-dir", keep, "--report-name", name] + (["--fault", fault] if fault else [])
+            "--core-dir", where / "release", "--host-exe", host / "release" / "CodexAutoResume.exe", "--report-dir", keep, "--report-name", name] + (["--fault", fault] if fault else [])
     return Step("real", edition, "soak --short" + (" with " + fault if fault else ""), line, ROOT, fails=fault,
-                build=["cargo", "build", "--release", "--locked", *crates, "--features", feature, "--target-dir", str(where)])
+                build=["cargo", "build", "--release", "--locked", *crates, "--features", feature, "--target-dir", str(where)],
+                host=["cargo", "build", "--release", "--locked", "-p", "car-tray", "--features", "soak", "--target-dir", str(host)])
 
 
 def steps(parts, editions, keep: Path, prove: bool, named=()) -> list:
@@ -94,15 +100,24 @@ def steps(parts, editions, keep: Path, prove: bool, named=()) -> list:
             found.append(Step("past", edition, "repeatrust", [sys.executable, "-X", "utf8", ROOT / "tests/repeatcheck/repeatrust.py",
                                                               "--edition", edition]))
             if standard:
-                found.append(modules("past", edition, "the host's and the window's", "test_repeat_check.PlantTests",
-                                     "test_repeat_window.PlantTests"))
+                found.append(modules("past", edition, "the window's", "test_repeat_window.PlantTests"))
         if "actions" in parts:
             found += [cargo("actions", edition, "repeat_engine"), cargo("actions", edition, "repeat_host")]
             if standard:
-                found.append(modules("actions", edition, "the tray and the Dashboard", "test_repeat_check.ActionTests",
-                                     "test_repeat_check.EditionTests", "test_repeat_window.WindowTests", "test_repeat_coverage"))
+                # The C# host's own (test_repeat_check) stay in the suites until C# is gone; the release has this one.
+                found += [cargo("actions", edition, "repeat_tray", crate="car-tray"),
+                          Step("actions", edition, "repeatrust-tray", [sys.executable, "-X", "utf8", ROOT / "tests/repeatcheck/repeatrust.py", "--tray"]),
+                          cargo("actions", edition, "repeat_dashboard", crate="car-window"),
+                          cargo("actions", edition, "repeat_setup", crate="car-installer"),
+                          Step("actions", edition, "repeatrust-windows", [sys.executable, "-X", "utf8", ROOT / "tests/repeatcheck/repeatrust.py",
+                                                                          "--windows", "--edition", edition]),
+                          modules("actions", edition, "the Dashboard", "test_repeat_window.WindowTests", "test_repeat_coverage")]
             else:
-                found += [cargo("actions", edition, "repeat_threads"), modules("actions", edition, "the Dashboard", "test_repeat_advanced")]
+                found += [cargo("actions", edition, "repeat_threads"),
+                          cargo("actions", edition, "repeat_advanced", crate="car-adv-window"),
+                          Step("actions", edition, "repeatrust-windows", [sys.executable, "-X", "utf8", ROOT / "tests/repeatcheck/repeatrust.py",
+                                                                          "--windows", "--edition", edition]),
+                          modules("actions", edition, "the Dashboard", "test_repeat_advanced")]
         if "days" in parts:
             found.append(cargo("days", edition, "repeat_days"))
         if "real" in parts:
@@ -131,6 +146,9 @@ def run(step: Step, keep: Path) -> None:
         with open(str(log) + ".build", "w", encoding="utf-8") as out:
             code = subprocess.run(step.build, cwd=step.folder if step.part != "real" else WORKSPACE[step.edition], env=environ, stdout=out,
                                   stderr=subprocess.STDOUT, creationflags=FLAGS).returncode
+            if step.host and not code:
+                code = subprocess.run(step.host, cwd=WORKSPACE["standard"], env=environ, stdout=out, stderr=subprocess.STDOUT,
+                                      creationflags=FLAGS).returncode
         if code:
             step.said = "did not build: " + str(log) + ".build"
             return
@@ -142,6 +160,9 @@ def run(step: Step, keep: Path) -> None:
     step.passed = code == 0
     if step.part == "real":
         step.passed, step.said = real(keep / (step.command[step.command.index("--report-name") + 1] + ".json"), step.fails)
+        # The report is written before the run's last lines: soak.py's own word is its code, 1 where a planted fault was found.
+        if step.passed and code != (1 if step.fails else 0):
+            step.passed, step.said = False, "ended with %d, whatever its report says" % code
     if not step.passed:
         step.said = step.said or next((line.strip() for line in text.splitlines() if "WRONG" in line or "not found" in line
                                        or "kept: " in line or line.startswith("FAIL")), "ended with %d" % code)
@@ -191,6 +212,9 @@ def main(argv=None) -> int:
         parser.error("--keep is a folder outside the repository")
     parts, editions = options.part or (() if options.step else PARTS), options.edition or EDITIONS
     keep = (options.keep or Path(tempfile.mkdtemp(prefix="car-fastcheck-"))).resolve()
+    if not options.list and keep.is_dir() and any(keep.iterdir()):
+        # An earlier run's reports are here: read as this one's they would pass a run that never began.
+        keep = Path(tempfile.mkdtemp(prefix="run-", dir=keep))
     every = steps(parts, editions, keep, options.prove, options.step)
     unknown = set(options.step) - {step.name for step in every}
     if unknown:

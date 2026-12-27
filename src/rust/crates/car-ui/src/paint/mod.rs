@@ -48,15 +48,50 @@ struct OutlineKey {
 
 /// The look a window is drawn in, and what is kept of having drawn it.
 pub struct Skin {
+    surface: bool,
     drawing: Drawing,
     theme: Theme,
     depth: Depth,
     outlines: RefCell<HashMap<OutlineKey, Geometry>>,
 }
 
+fn surface_cover(mut r: Rect, flow: Flow) -> Rect {
+    if flow == Flow::LeftToRight {
+        r.x += ACCENT_BAR
+    }
+    r.w -= ACCENT_BAR;
+    r
+}
+#[test]
+fn classic_cover_keeps_the_half_pixel_on_both_sides() {
+    let r = Rect::new(12., 14., 336., 200.);
+    let left = surface_cover(r, Flow::LeftToRight);
+    let right = surface_cover(r, Flow::RightToLeft);
+    assert_eq!((left.x - r.x) * 1.5, 4.5);
+    assert_eq!((r.end_x() - right.end_x()) * 1.5, 4.5);
+}
+pub fn surface_line(scale: f32) -> f32 {
+    scale.round_ties_even().max(1.) / scale
+}
+#[test]
+fn inside_pen_in_device_pixels() {
+    for (s, px) in [
+        (1., 1.),
+        (1.25, 1.),
+        (1.5, 2.),
+        (1.75, 2.),
+        (2., 2.),
+        (2.5, 2.),
+        (3.5, 4.),
+    ] {
+        assert_eq!(surface_line(s) * s, px);
+    }
+    assert_eq!(hairline(1.5) * 1.5, 1.);
+}
 impl Skin {
     pub fn new(drawing: &Drawing, theme: Theme) -> Skin {
         Skin {
+            surface: false,
             drawing: drawing.clone(),
             theme,
             depth: Depth::default(),
@@ -64,6 +99,20 @@ impl Skin {
         }
     }
 
+    /// Layered surfaces use SurfaceRenderer.GroundItem's rounded pen for
+    /// both the outline and the inside edge of the shadow. Settings uses
+    /// a floored hairline instead.
+    pub fn with_surface_edges(mut self) -> Self {
+        self.surface = true;
+        self
+    }
+    fn line(&self, scale: f32) -> f32 {
+        if self.surface {
+            surface_line(scale)
+        } else {
+            hairline(scale)
+        }
+    }
     pub fn theme(&self) -> &Theme {
         &self.theme
     }
@@ -165,7 +214,7 @@ impl Skin {
         let (bounds, radius) = match cast.side {
             Side::Out => (bounds, radius),
             Side::In => {
-                let line = hairline(painter.scale());
+                let line = self.line(painter.scale());
                 let pixels = to_pixels(line, painter.scale());
                 (
                     Pixels::new(
@@ -184,30 +233,62 @@ impl Skin {
 
     /// A box: what it casts, its fill, what falls in it, its edge.
     pub fn body(&self, painter: &Painter<'_>, rect: Rect, body: Body) {
-        let cast = |recipe, side| Cast {
-            recipe,
-            side,
-            lights: true,
-        };
         if let Some(recipe) = body.depth {
-            self.shadows(painter, rect, body.corner, cast(recipe, Side::Out));
+            self.lift(painter, rect, body.corner, recipe);
         }
+        self.face(painter, rect, body);
+    }
+
+    fn lift(&self, painter: &Painter<'_>, rect: Rect, corner: Corner, recipe: Recipe) {
+        self.shadows(
+            painter,
+            rect,
+            corner,
+            Cast {
+                recipe,
+                side: Side::Out,
+                lights: true,
+            },
+        );
+    }
+
+    fn face(&self, painter: &Painter<'_>, rect: Rect, body: Body) {
         self.fill(painter, rect, body.corner, body.fill);
         if let Some(recipe) = body.depth {
-            self.shadows(painter, rect, body.corner, cast(recipe, Side::In));
+            self.shadows(
+                painter,
+                rect,
+                body.corner,
+                Cast {
+                    recipe,
+                    side: Side::In,
+                    lights: true,
+                },
+            );
         }
         self.edge(
             painter,
             rect,
             body.corner,
             body.edge,
-            hairline(painter.scale()),
+            self.line(painter.scale()),
         );
     }
 
     /// A card on the page.
     pub fn card(&self, painter: &Painter<'_>, rect: Rect) {
-        self.body(
+        self.card_lift(painter, rect);
+        self.card_face(painter, rect);
+    }
+
+    /// The card's contribution to the ground beneath all its neighbours.
+    pub fn card_lift(&self, painter: &Painter<'_>, rect: Rect) {
+        self.lift(painter, rect, Corner::Card, Recipe::Card);
+    }
+
+    /// The opaque part of a card, once the ground holds all the lifts.
+    pub fn card_face(&self, painter: &Painter<'_>, rect: Rect) {
+        self.face(
             painter,
             rect,
             Body {
@@ -238,6 +319,20 @@ impl Skin {
         if focused {
             self.edge(painter, rect, corner, self.colour(Token::Focus), RING_WIDTH);
         }
+    }
+
+    /// What `paint` draws inside the line round a well at `rect`, whose corner is where it starts from.
+    pub fn in_well(
+        &self,
+        painter: &Painter<'_>,
+        rect: Rect,
+        corner: Corner,
+        paint: impl FnOnce(&Painter<'_>),
+    ) {
+        let line = self.line(painter.scale());
+        self.with_outline(painter, rect, corner, line, |painter, shape| {
+            painter.within(shape, paint);
+        });
     }
 
     pub fn fill(&self, painter: &Painter<'_>, rect: Rect, corner: Corner, fill: Colour) {
@@ -292,7 +387,17 @@ impl Skin {
             return;
         }
         let scale = painter.scale();
-        let line = hairline(scale);
+        let line = self.line(scale);
+        if self.surface {
+            // SurfaceRenderer.AccentBar follows the corner all the way up
+            // to the top edge. The cover is a second rounded rectangle.
+            let cover = surface_cover(rect, flow);
+            self.with_outline(painter, rect, corner, line, |p, g| p.fill_shape(g, colour));
+            self.with_outline(painter, cover, corner, line, |p, g| {
+                p.fill_shape(g, self.colour(Token::Card))
+            });
+            return;
+        }
         let rect = painter.pixels(rect);
         // Whole pixels before it is turned round, so that it is as wide on either side.
         let start = to_pixels(line, scale);
@@ -319,7 +424,7 @@ impl Skin {
     /// it has no light edge.
     pub(crate) fn pill(&self, painter: &Painter<'_>, groove: Rect, pill: Rect, body: Body) {
         if self.theme.depth() {
-            let line = hairline(painter.scale());
+            let line = self.line(painter.scale());
             let inner = groove.grown(-line);
             let origin = groove.at();
             self.with_outline(painter, groove, Corner::Round, line, |painter, outline| {

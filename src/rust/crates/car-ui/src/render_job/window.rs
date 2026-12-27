@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use car_platform::ui::painter::{Bitmap, Ground};
+use car_platform::ui::painter::{Bitmap, Ground, Stamp};
 use car_platform::ui::png::Picture;
 use car_platform::ui::text::{Reading, Typesetter};
 use car_platform::ui::{Drawing, Pixels};
@@ -39,6 +39,8 @@ pub struct Stage {
     pub size: (u32, u32),
     /// What a job calls by name (its `targets`, a frame's `hover`).
     pub named: Vec<(String, NodeId)>,
+    /// The same for what is no thing of the tree: the rows of an open list.
+    pub boxes: Vec<(String, Pixels)>,
     /// What a dialog lays over the window: alpha, red, green, blue.
     pub veil: Option<[u8; 4]>,
 }
@@ -48,6 +50,19 @@ pub struct Stage {
 pub struct Frame<'a>(pub &'a Json);
 
 impl<'a> Frame<'a> {
+    /// Only an explicitly named day changes a picture. Never read the calendar.
+    pub fn day(self) -> Result<Option<crate::theme::Day>, String> {
+        use crate::theme::Day;
+        if self.map("day").is_null() {
+            return Ok(None);
+        }
+        Day::ALL
+            .into_iter()
+            .find(|d| Some(d.name()) == self.text("day"))
+            .map(Some)
+            .ok_or_else(|| "unknown day in frame".into())
+    }
+
     pub fn index(self) -> u64 {
         self.0["index"].as_u64().unwrap_or(0)
     }
@@ -287,9 +302,20 @@ impl Open {
     }
 }
 
+/// What of a tree a picture is of.
+#[derive(Clone, Copy)]
+pub(super) enum Part<'a> {
+    Whole,
+    /// The window, without what lies over it.
+    Bare,
+    /// What lies over the window, on this picture of it.
+    Over(&'a Stamp),
+}
+
 /// `tree` as it stands, drawn whole.
 #[allow(clippy::too_many_arguments)] // a picture is made of all of these and nothing keeps them together
 pub(super) fn picture(
+    part: Part<'_>,
     drawing: &Drawing,
     tree: &mut Tree,
     size: (u32, u32),
@@ -320,7 +346,15 @@ pub(super) fn picture(
                 text: TextSize::default(),
                 ground: skin.colour(Token::Canvas),
             };
-            tree.paint(&with, whole);
+            match part {
+                Part::Whole => tree.paint(&with, whole),
+                Part::Bare => tree.paint_bare(&with, whole),
+                Part::Over(under) => {
+                    let (width, height) = under.size();
+                    painter.stamp(under, Pixels::new(0, 0, width as i32, height as i32));
+                    tree.paint_over(&with, whole)
+                }
+            }
         })
         .map_err(failed)?;
     bitmap.pixels().map_err(failed)
@@ -332,23 +366,32 @@ fn draw(
     writer: &mut Writer,
     misses: &Misses,
 ) -> Result<(), String> {
-    let settings = Job::read(job)?;
+    let mut settings = Job::read(job)?;
     writer.scale = settings.scale;
-    let drawing = Drawing::new().map_err(|error| because("Windows cannot draw", error))?;
-    let skin = Skin::new(&drawing, settings.theme.clone());
+    let drawing = Drawing::for_job().map_err(|error| because("Windows cannot draw", error))?;
+    let mut skin = Skin::new(&drawing, settings.theme.clone());
     let mut open: Option<Open> = None;
     let mut before: Option<Frame<'_>> = None;
     // The job's own time, on which glides are, and a clock on which every glide is over.
     let (running, arrived) = (Clock::new(Motion::All), Clock::at_moment(Duration::ZERO));
     for frame in frames(job).filter(|frame| frame.is_object()).map(Frame) {
+        let day = frame.day()?;
+        if settings.theme.day() != day {
+            settings.theme = Theme::new(settings.theme.appearance(), settings.theme.design(), day);
+            skin.set_theme(settings.theme.clone());
+        }
         let moment = frame.moment("moment");
         let mut clock = if moment.is_some() { &running } else { &arrived };
-        let same = |open: &Open| open.of == frame.answers_of();
+        let same = |open: &Open| open.of == frame.answers_of() && open.look.theme.day() == day;
         if !open.as_ref().is_some_and(same) {
             // The same window with other news goes on from where it was; a new one stands as it opens.
             let carried = open
                 .take()
-                .filter(|open| open.look.locale == frame.locale() && moment.is_some())
+                .filter(|open| {
+                    open.look.locale == frame.locale()
+                        && moment.is_some()
+                        && open.look.theme.day() == day
+                })
                 .and(before);
             let mut new = Open::new(&drawing, &settings, &job["forms"], frame, window, misses)?;
             match carried {
@@ -368,21 +411,30 @@ fn draw(
         open.put(window, frame, clock, &mut writer.notes)?;
         before = Some(frame);
         let (width, height) = open.stage.size;
-        let bytes = picture(
-            &drawing,
-            &mut open.stage.tree,
-            open.stage.size,
-            &skin,
-            &open.setter,
-            clock,
-            &open.look,
-            Ground::Opaque,
-        )?;
-        let uncut = Picture {
-            width,
-            height,
-            bytes,
+        let (stage, setter, look) = (&mut open.stage, &open.setter, &open.look);
+        let size = stage.size;
+        // The window's edge first, and then what lies over the window - but a still is cut from the whole picture.
+        let first = settings.edge_dpi > 0 && settings.still.is_none() && stage.tree.covered();
+        let mut drawn = |part: Part<'_>| {
+            let tree = &mut stage.tree;
+            let bytes = picture(
+                part,
+                &drawing,
+                tree,
+                size,
+                &skin,
+                setter,
+                clock,
+                look,
+                Ground::Opaque,
+            )?;
+            Ok::<_, String>(Picture {
+                width,
+                height,
+                bytes,
+            })
         };
+        let uncut = drawn(if first { Part::Bare } else { Part::Whole })?;
         let notes = &mut writer.notes;
         let mut cut = |corner, dpi| {
             let mut picture = uncut.clone();
@@ -395,7 +447,14 @@ fn draw(
             picture
         };
         let still = settings.still.map(|(corner, dpi)| (cut(corner, dpi), dpi));
-        let shown = if settings.edge_dpi > 0 {
+        let shown = if first {
+            let mut edged = cut(Corner::Own, settings.edge_dpi);
+            for pixel in edged.bytes.as_chunks_mut::<4>().0 {
+                pixel[3] = 255
+            }
+            let under = Stamp::new(width, height, edged.bytes, (0, 0), (0, 0));
+            drawn(Part::Over(&under.ok_or("the window has no picture")?))?
+        } else if settings.edge_dpi > 0 {
             cut(Corner::Own, settings.edge_dpi)
         } else {
             uncut
@@ -420,6 +479,9 @@ fn bounds(stage: &Stage, targets: &[String]) -> Json {
     let mut shown = Vec::new();
     stage.tree.walk(|seen| shown.push(seen.id));
     let found = targets.iter().filter_map(|target| {
+        if let Some((_, at)) = stage.boxes.iter().find(|(name, _)| name == target) {
+            return Some((target.clone(), json!([at.x, at.y, at.w, at.h])));
+        }
         let (_, id) = stage.named.iter().find(|(name, _)| name == target)?;
         let Pixels { x, y, w, h } = stage.tree.pixels(*id);
         shown

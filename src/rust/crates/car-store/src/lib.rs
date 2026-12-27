@@ -32,6 +32,7 @@ pub mod claims;
 pub mod columns;
 pub mod downgrade;
 pub mod errors;
+mod folders;
 // SQLite memory counters are FFI, as is the claim ledger's scoped SQLite callback.
 #[allow(unsafe_code)]
 pub mod heldmemory;

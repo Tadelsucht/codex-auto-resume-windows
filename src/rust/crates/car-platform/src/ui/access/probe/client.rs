@@ -61,19 +61,29 @@ impl Client {
         found
     }
 
-    /// The first element with this name.
-    pub(super) fn named(&self, window: isize, name: &str) -> Option<Found> {
+    /// Uses the first element with this name that can be used so - a label is called what its field is called - and what
+    /// came of it; none where nothing is called so.
+    pub(super) fn used(&self, window: isize, name: &str, act: &Act) -> Option<Result<(), i32>> {
         let from = self.window(window).ok()?;
-        self.walk(&from)
-            .into_iter()
-            .map(|(_, each)| each)
-            .find(|each| each.name() == name)
+        let mut last = None;
+        for (_, each) in self.walk(&from) {
+            if each.name() == name {
+                last = Some(each.act(act));
+                if last != Some(Err(0)) {
+                    break;
+                }
+            }
+        }
+        last
     }
 
-    /// The tree as text: one line an element, two spaces for each that holds it.
+    /// The tree as text: one line an element, two spaces for each that holds it. Nothing of a window that is gone by the
+    /// time it is asked for, as a card can be.
     pub(super) fn tree(&self, window: isize) -> String {
         let mut text = String::new();
-        let from = self.window(window).expect("a window with a tree");
+        let Ok(from) = self.window(window) else {
+            return text;
+        };
         for (depth, each) in self.walk(&from).into_iter().skip(1) {
             let _ = writeln!(text, "{:1$}{2}", "", 2 * (depth - 1), each.said());
         }

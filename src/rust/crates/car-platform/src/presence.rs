@@ -248,6 +248,15 @@ pub fn battery_saver() -> bool {
     crate::win::power_status().is_some_and(|status| status.SystemStatusFlag & 1 != 0)
 }
 
+/// Motion.Ambient's question: battery saver, or a session that is locked or away. Where Windows cannot say, no.
+pub fn still() -> bool {
+    #[cfg(feature = "repeat-probe")]
+    if crate::ui::elsewhere::look().is_some() {
+        return false;
+    }
+    battery_saver() || session_locked() == Some(true)
+}
+
 /// `message_duration_ms()`: Windows' "Dismiss notifications after this amount of time", in ms, or None.
 pub fn message_duration_ms() -> Option<i64> {
     parameter_u32(SPI_GETMESSAGEDURATION)
@@ -269,14 +278,27 @@ pub struct Snapshot {
 /// `snapshot(aumid)`: the probes `card_allowed` reads, read now. Without an identity Windows cannot be asked about
 /// this app, and that answer is "cannot tell".
 pub fn snapshot(aumid: Option<&str>) -> Snapshot {
-    Snapshot {
+    let found = Snapshot {
         notification_state: notification_state(),
         notification_mode: notification_mode(),
         app_notifications: app_notifications(aumid),
         screen_reader: screen_reader(),
         remote_session: remote_session(),
         session_locked: session_locked(),
+    };
+    // A desktop of a test's own is never the one Windows shows: read as ever, and answered as for a person at the PC.
+    #[cfg(feature = "repeat-probe")]
+    if crate::ui::elsewhere::look().is_some() {
+        return Snapshot {
+            notification_state: Some(5),
+            notification_mode: Some(0),
+            app_notifications: Some(0),
+            screen_reader: Some(false),
+            remote_session: Some(false),
+            session_locked: Some(false),
+        };
     }
+    found
 }
 
 #[cfg(test)]

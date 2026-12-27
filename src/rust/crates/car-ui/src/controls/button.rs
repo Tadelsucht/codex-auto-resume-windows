@@ -39,6 +39,8 @@ pub struct Pressed;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Button {
     words: Words,
+    /// What a screen reader says after them (AccessibleDescription).
+    help: String,
     weight: Weight,
     touch: Touch,
 }
@@ -52,11 +54,23 @@ impl Button {
     pub fn new(text: impl Into<String>, weight: Weight) -> Button {
         Button {
             words: Words::new(text, Role::Button, Align::Centre, Margin::Kept),
+            help: String::new(),
             weight,
             touch: Touch::new(Keys::Button),
         }
     }
 
+    /// Whose it is, where its words are the same as another's: `View logs...`.
+    pub fn describe(&mut self, help: impl Into<String>) {
+        self.help = help.into()
+    }
+
+    pub fn set_weight(&mut self, weight: Weight) -> Option<Change> {
+        (self.weight != weight).then(|| {
+            self.weight = weight;
+            Change::Look
+        })
+    }
     pub fn set_text(&mut self, text: &str) -> Option<Change> {
         self.words.set(text)
     }
@@ -110,7 +124,9 @@ impl Widget for Button {
         let across = 2.0 * exact(pad().1, with.scale) + OWN / with.scale;
         let least = exact(LEAST_WIDTH, with.scale);
         let words = self.words.widths(with);
-        let ideal = (words.ideal + across).max(least);
+        // GetPreferredSize measures a single line. The wrapping allowance in
+        // Words::widths must not add another device pixel to that line.
+        let ideal = (self.words.line(with, Role::Button).width + across).max(least);
         Widths {
             least: (words.least + across).max(least).min(ideal),
             ideal,
@@ -160,7 +176,10 @@ impl Control for Button {
     }
 
     fn access(&self) -> Access<'_> {
-        Access::pressed(Kind::Button, self.words.text(), Action::Press, &self.touch)
+        Access {
+            help: &self.help,
+            ..Access::pressed(Kind::Button, self.words.text(), Action::Press, &self.touch)
+        }
     }
 
     fn touch(&self) -> &Touch {

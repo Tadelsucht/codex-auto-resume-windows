@@ -639,10 +639,6 @@ fn store_failed(error: car_store::errors::Error) -> Raised {
     Raised::new(error.class(), error.message())
 }
 
-fn reader_failed(failed: crate::fail::Failed) -> Raised {
-    Raised::new(&failed.class, failed.message)
-}
-
 /// `except HistoryNotYet:` (v0.6.26 final): a fresh home whose history Codex has not made yet - read, and holding
 /// nothing - is passed by, not unreadable. car-codex's `Error::is_history_not_yet()` (the final port's HistoryNotYet,
 /// a SourceError that says so; joined by Integration 11).
@@ -657,7 +653,7 @@ pub fn sources_for(control: &Control) -> Result<Vec<(Value, LocalSource)>, Raise
     let host = &control.host;
     let mut found = vec![(
         Value::Null,
-        crate::reading::source(host, &chains, &host.codex_home()).map_err(reader_failed)?,
+        crate::reading::source(host, &chains, &host.codex_home())?,
     )];
     let named = control
         .get_settings()
@@ -755,7 +751,9 @@ fn conversations(
     let (mut found, mut homes, mut left) = (Vec::new(), Vec::new(), (0i64, 0i64));
     let deadline = car_codex::rollout::monotonic() + SECONDS;
     let store = Rc::new(control.open_current().map_err(failure)?);
-    let stored = store.settings().map_err(store_failed)?;
+    let facts = store.settings_facts().map_err(store_failed)?;
+    let enabled = facts.enabled;
+    let stored = facts.into_row(); // Engine::detection_since still takes the ordered store row.
     let records = store.all_records().map_err(store_failed)?;
     for (label, source) in sources {
         let mut home = obj(vec![
@@ -787,8 +785,7 @@ fn conversations(
             &control.host,
             &control.paths.split_chains_file,
             &source.home,
-        )
-        .map_err(reader_failed)?;
+        )?;
         let mut engine =
             crate::reading::engine(&control.host, Some(Rc::clone(&store)), reader, now, "");
         engine.apply_policy(values, Some(held.clone()));
@@ -831,9 +828,7 @@ fn conversations(
             let mut remaining = Vec::new();
             let mut taken = Vec::new();
             if brought {
-                if !pyval::truthy(stored.get("enabled").unwrap_or(&Value::Null))
-                    || engine.managed.disable_auto_resume
-                {
+                if !enabled || engine.managed.disable_auto_resume {
                     remaining.push(Value::from(
                         car_machine::vocab_gen::domain_skips::RECOVERY_OFF,
                     ));

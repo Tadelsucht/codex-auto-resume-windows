@@ -26,7 +26,7 @@ properties intact.
   state, stop agreeing with that file.
 - For the Rust core: rustup, the Microsoft C++ build tools (MSVC, whose `link.exe` Rust's Windows
   target links with) and Git Bash. There are two Cargo workspaces: `src/rust/`, the standard edition's
-  (the core's crates, car-legacy and the MCP launcher), and `src/advanced/rust/`, the advanced edition's,
+  (the core's crates, the windows, car-legacy and the MCP launcher), and `src/advanced/rust/`, the advanced edition's,
   which reaches the standard crates by path and is never named by `src/rust/`. Each pins Rust 1.100.0
   in `rust-toolchain.toml` (`rustup toolchain install` in the folder installs it) and locks its
   dependencies in `Cargo.lock`; every checked build sources `tools/rustflags.sh` first and runs
@@ -34,11 +34,14 @@ properties intact.
   describes the workspaces, the crate graph and their checks; cargo-deny 0.22.0
   (`cargo deny --locked check`) holds the licences, bans, sources and advisories.
 - The ChatGPT/Codex desktop app, if you want to run anything beyond the unit tests.
-- .NET Framework 4.8 (already on every supported Windows) to build the three C#
-  programs — the window, the watcher host (`CodexAutoResume.exe`, compiled from `src/gui/host.sources`,
-  which loads the core's `car_core.dll`) and the setup program (`src/setup/window/`, built by
-  `scripts/build/make_setup.py`). From v0.6.27 the MCP launcher is a Rust program (car-bin's
-  `codex-auto-resume-mcp.exe`). The window is
+- Nothing more for the windows a release carries. From v0.6.29-beta.4 they are crates: `car-window` (the
+  Dashboard with Settings), `car-adv-window` in `src/advanced/rust/` (the advanced edition's Dashboard), `car-tray` (the watcher
+  host `CodexAutoResume.exe`, which loads the core's `car_core.dll`) and `car-installer` (the setup window and the setup
+  program). They draw with `car-ui`, and every Windows call they make is in `car-platform`.
+- .NET Framework 4.8 (part of Windows 11 and of Windows 10 from version 1903) for the tests and the pictures that still
+  compile the C# windows of earlier releases: the window, the watcher host (`src/gui/host.sources`) and the setup
+  window (`src/setup/window/`, which `tests/csharp_setup.py` builds). No release carries them; the Rust windows are held to them.
+  From v0.6.27 the MCP launcher is a Rust program (car-bin's `codex-auto-resume-mcp.exe`). The C# window is
   `src/gui/SettingsApp.cs` for the form and the Settings page and `src/gui/Dashboard.cs` for the
   navigation and the Overview, Pending, History, Statistics and Diagnostics pages; the soft
   controls both are drawn with are `src/gui/SoftTheme.cs` (the colours, sizes and motion),
@@ -227,23 +230,20 @@ cannot be reproduced.
 ```bash
 (cd src/rust && . tools/rustflags.sh release && cargo build --release --locked)
 (cd src/advanced/rust && . tools/rustflags.sh release && cargo build --release --locked)
-powershell -ExecutionPolicy Bypass -File scripts/build/make_gui.ps1
-powershell -ExecutionPolicy Bypass -File scripts/build/make_gui.ps1 -Edition advanced
 python scripts/build/make_release.py --edition standard --rust --version <version> --output build/dist --setup
 python scripts/build/make_release.py --edition advanced --rust --version <version> --output build/dist --setup
 python scripts/build/smoke_archive.py build/dist/CodexAutoResume-v<version>-win-x64.zip <version>
 ```
 
-This is the release workflow's order from v0.6.27. The first two build the Rust core of each
-edition: `codex-auto-resume.exe`, `codex-auto-resume-setup.exe` and `car_core.dll` from each
-workspace, and from the standard one car-legacy (`python.exe` and `pythonw.exe`, the stand-ins
+This is the release workflow's order from v0.6.29-beta.4. The first two build every program of each
+edition: `codex-auto-resume.exe`, `codex-auto-resume-setup.exe`, `car_core.dll` and the Dashboard
+from each workspace, and from the standard one the watcher host `CodexAutoResume.exe`, car-legacy (`python.exe` and `pythonw.exe`, the stand-ins
 earlier versions' updaters and registrations start), `codex-auto-resume-link.exe` and the MCP
-launcher `codex-auto-resume-mcp.exe`. `make_gui.ps1` builds `CodexAutoResumeSettings.exe` and the
-watcher host `CodexAutoResume.exe`, places the MCP launcher from the standard workspace's build,
-makes the C# programs reproducible (below), and prints the compiler it used and each executable's
-SHA-256; it needs `python` on `PATH` for that step. `make_release.py --rust` hands the rest of its
+launcher `codex-auto-resume-mcp.exe`. Up to v0.6.29-beta.3 the Dashboard and the watcher host were C#
+programs, which `scripts/build/make_gui.ps1` built between the two steps; it is still what draws the
+pictures' window. `make_release.py --rust` hands the rest of its
 line to `scripts/build/rust_release.py`, which assembles the payload and writes the ZIP and its SHA-256
-into `build/dist/`; with `--setup` comes each edition's setup program,
+into `build/dist/`; with `--setup` comes each edition's setup program, linked by cargo around that ZIP,
 `CodexAutoResume-Setup-v<version>.exe` and `CodexAutoResume-Advanced-Setup-v<version>.exe`, with
 their `.sha256` files. `make_release.py` without `--rust` still builds v0.6.26's Python archive,
 downloading the pinned embeddable Python, but the release workflow no longer runs it.
@@ -256,9 +256,8 @@ is. In the Python archive, the bundled runtime is trimmed to `scripts/build/runt
 `scripts/build/runtime_check.py` under what is left, which imports every staged module and reads every import
 statement of the staged code and of the kept standard library. After moving to a new Python the build
 stops until `python` and `sha256` in that list are changed, and then that check names each import the
-list cuts that nobody has read. The app's packed size is held to `tests/data/release_budget.json`,
-and the Rust archives' app and binaries to `tests/data/rust_release_budget.json`
-(`scripts/build/rust_release.py --check-budget`): raise a number there when a feature earns it.
+list cuts that nobody has read. The archives have no size limit. Each release run says what their app
+and binaries weigh (`scripts/build/rust_release.py --weigh`), so growth is seen.
 
 The last drives the archive's own bytes: it extracts the ZIP and runs what is inside it against
 a state directory that exists only for that run. From v0.6.27 it hands a Rust-shaped archive to
@@ -316,15 +315,15 @@ bootstrap cannot read says so in its changelog entry, naming those copies
 
 ### Making the build reproducible
 
-The build is designed so that, from a fresh clone, with the same build of the in-box
-compiler, the same Python build and, from v0.6.27, the same Rust toolchain and MSVC linker,
+The build is designed so that, from a fresh clone, with the same Python build, from v0.6.27 the
+same Rust toolchain and MSVC linker, and up to v0.6.29-beta.3 the same build of the in-box compiler,
 the same source produces the same archive, byte for
 byte, and a rebuild of a tag can be compared with the published digest. How far that has
 been verified is set out below. It applies only to a tag whose source contains
 `normalize_pe.py`, and no release from v0.5.0 through v0.5.7 has one. What it
 relies on:
 
-- **The executables.** The in-box C# compiler has no `/deterministic` switch, and two builds
+- **The C# executables.** Up to v0.6.29-beta.3. The in-box C# compiler has no `/deterministic` switch, and two builds
   of the same source differ, as measured, in exactly two fields: the COFF header's timestamp and the
   module's random MVID. `scripts/build/normalize_pe.py` sets the first to a constant and the second
   to a GUID derived from the module's own content, as Roslyn's `/deterministic` does for the
@@ -365,7 +364,7 @@ How far that has been verified: two local builds, and a build from a separate cl
 produced identical executables; the archive writer reproduced a published archive byte
 for byte from its entries with the same zlib (1.3.1). Whether GitHub's runner produces the
 same bytes as a local build has not been verified. It depends on the build of the in-box
-compiler, which is why `make_gui.ps1` prints it, and on the Python that writes the archive.
+compiler up to v0.6.29-beta.3, which is why `make_gui.ps1` prints it, and on the Python that writes the archive.
 
 ### Rebuilding a tag and comparing digests
 
@@ -947,7 +946,7 @@ are not all one item, single modules doing two items' work, and the graph of whi
 which. A module can sit in the right layer and still belong to two items, so a new one needs a
 line there as well as in `test_layers.py`.
 
-The window's C# is held the same way. `src/gui/window.sources` is the compile list and the only
+The C# window, which the tests and the pictures still use, is held the same way. `src/gui/window.sources` is the compile list and the only
 place it is written, divided into `[settings]`, `[dashboard]`, `[controls]` and `[generated]`;
 `tests/guiscan.py` reads it, and a rule about the window's code asks for a group rather than
 naming a file, so a file added to a group joins every rule about it. `guiscan.type_body` and `guiscan.member_body`

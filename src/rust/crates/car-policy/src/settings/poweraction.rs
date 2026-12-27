@@ -347,13 +347,18 @@ fn item<'a>(map: &'a Value, key: &str) -> Py<&'a Value> {
     }
 }
 
-/// `is_member(row, armed)`: carried by the arming, or a usage limit detected since.
-pub fn is_member(row: &Value, armed: &Value) -> Py<bool> {
+/// Whether the arming names the record as one that was open then.
+fn carried(row: &Value, armed: &Value) -> Py<bool> {
     let id = pyval::get(row, "interruption_id")?;
     let Value::Array(carried) = item(armed, "carried")? else {
         return Err("TypeError");
     };
-    if carried.iter().any(|each| pyval::eq(each, id)) {
+    Ok(carried.iter().any(|each| pyval::eq(each, id)))
+}
+
+/// `is_member(row, armed)`: carried by the arming, or a usage limit detected since.
+pub fn is_member(row: &Value, armed: &Value) -> Py<bool> {
+    if carried(row, armed)? {
         return Ok(true);
     }
     let detected = pyval::get(row, "detected_at")?;
@@ -527,16 +532,26 @@ pub fn decide(facts: &Facts) -> Py<Decision> {
         return decide_tasks(facts);
     }
     let batch = members(&facts.rows, &armed)?;
-    if batch.is_empty() {
-        let lapsed = pyval::is(item(&armed, "repeat")?, "once")
-            && cmp(
-                number(&facts.now)?,
-                plus(item(&armed, "armed_at")?, LAPSE_SECONDS)?,
-            )
-            .is_some_and(|order| order.is_gt());
-        if lapsed {
-            return decision(END, Some("lapsed"), false);
+    if pyval::is(item(&armed, "repeat")?, "once") {
+        let deadline = plus(item(&armed, "armed_at")?, LAPSE_SECONDS)?;
+        if cmp(number(&facts.now)?, deadline).is_some_and(|order| order.is_gt()) {
+            let mut timely = false;
+            for row in &batch {
+                // What was open when it was armed was there within its day, whatever the clock says since.
+                if carried(row, &armed)?
+                    || cmp(number(pyval::get(row, "detected_at")?)?, deadline)
+                        .is_some_and(|order| order.is_le())
+                {
+                    timely = true;
+                    break;
+                }
+            }
+            if !timely {
+                return decision(END, Some("lapsed"), false);
+            }
         }
+    }
+    if batch.is_empty() {
         return decision(WAIT, Some("no_batch"), saw);
     }
     let followed = |row: &Value| states::still_followed(row, &facts.now, &facts.follow_window);

@@ -17,7 +17,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use car_config::Paths;
+use car_config::{Paths, Which};
 use car_machine::json::{Map, Value};
 use car_policy::settings::managed::{self, Managed};
 use car_policy::settings::os::Os;
@@ -25,7 +25,7 @@ use car_store::Store;
 
 use crate::afterwork::AfterWork;
 use crate::events::Events;
-use crate::fail::{Failed, Res};
+use crate::fail::{Fault, Res};
 use crate::health::Health;
 use crate::homes::{HeldLock, HomeBackend, HomesApp};
 use crate::waking::Waking;
@@ -58,7 +58,7 @@ pub trait EngineMaker {
         None
     }
     fn app_identity(&mut self) -> Res<Value> {
-        Err(Failed::new("EngineNotJoined", ""))
+        Err(Fault::named("EngineNotJoined", ""))
     }
     /// `_recovery_facts(store, engine)`.
     fn recovery_facts(
@@ -69,7 +69,7 @@ pub trait EngineMaker {
         Ok((None, BTreeMap::new()))
     }
     fn home_backend(&mut self, _path: &str, _exe: &str) -> Res<Box<dyn HomeBackend>> {
-        Err(Failed::new("EngineNotJoined", ""))
+        Err(Fault::named("EngineNotJoined", ""))
     }
     #[allow(clippy::too_many_arguments)]
     fn home_engine(
@@ -82,7 +82,7 @@ pub trait EngineMaker {
         _values: &Map,
         _managed: &Managed,
     ) -> Res<Box<dyn TickEngine>> {
-        Err(Failed::new("EngineNotJoined", ""))
+        Err(Fault::named("EngineNotJoined", ""))
     }
 }
 
@@ -97,7 +97,7 @@ impl EngineMaker for NotJoined {
         _managed: &Managed,
         _plug: Arc<car_policy::plug::Guarded>,
     ) -> Res<Box<dyn TickEngine>> {
-        Err(Failed::new(
+        Err(Fault::named(
             "EngineNotJoined",
             "car-engine is joined to the watcher by the integration",
         ))
@@ -109,6 +109,9 @@ impl EngineMaker for NotJoined {
 pub struct Probe;
 
 impl car_store::session::Links for Probe {
+    fn publish(&self, from: &Path, to: &Path) -> std::io::Result<()> {
+        car_platform::files::rename(from, to)
+    }
     fn is_symlink(&self, path: &Path) -> bool {
         car_platform::links::is_symlink(path)
     }
@@ -192,16 +195,19 @@ pub struct App {
     /// read was good yet - the reference's False, which no stamp equals, so even a missing file is read then.
     settings_stamp: Option<car_policy::settings::Stamp>,
     mutex: Option<car_platform::sync::Mutex>,
-    stop: Option<car_platform::sync::StopEvent>,
+    stop: Option<Rc<car_platform::sync::StopEvent>>,
     wake: Option<car_platform::sync::WakeEvent>,
     /// The Codex home's lock, shared with the engines' `home_lock` question.
     home_lock: Rc<RefCell<Option<car_platform::homelock::HomeLock>>>,
     lock_dir: String,
     tray: bool,
+    pending_words: Option<crate::surface::Catalog>,
     /// `self.settings`, as the notifier reads it on its own thread at every event.
     shared_settings: Arc<std::sync::Mutex<Map>>,
     notices: crate::plugnotices::PlugNotices,
     popup: crate::surface::Popup,
+    acted: crate::surface::Acted,
+    tray_control: car_control::Control,
     /// `_watcher_toasts`, made at the first watcher notice that is not the last one.
     watcher_notices: std::sync::OnceLock<Arc<crate::notices::WatcherNotices>>,
     /// The icon's look at the demo event (`on_demo=self._demo`), while the surfaces are up.
@@ -260,7 +266,14 @@ impl App {
             .filter(|found| !found.is_empty())
             // `Path(os.environ.get("LOCALAPPDATA") or Path.home())`: raises RuntimeError where no home can be told.
             .unwrap_or_else(car_platform::paths::path_home);
+        let acted = crate::surface::held(&start.popup).acted.clone();
         let mut app = App {
+            tray_control: car_control::Control::new(
+                start.paths.clone(),
+                start.host.clone(),
+                start.plug.clone(),
+            ),
+            acted,
             paths: start.paths,
             project_root: start.project_root,
             codex_home: start.codex_home,
@@ -287,6 +300,7 @@ impl App {
                 .to_string_lossy()
                 .into_owned(),
             tray: false,
+            pending_words: None,
             demo: None,
             shared_settings: Arc::new(std::sync::Mutex::new(Map::new())),
             popup: start.popup,
@@ -324,7 +338,7 @@ impl App {
 
     /// `_read_settings()`: the stored settings, or None while the file is there and cannot be read (said once).
     fn read_settings(&mut self) -> Option<Map> {
-        match car_policy::settings::read_stamped(&*self.os, Path::new(&self.paths.settings_file)) {
+        match car_policy::settings::read_stamped(&*self.os, self.paths.path(Which::SettingsFile)) {
             Err(car_policy::settings::SettingsError::Unreadable { reason, .. }) => {
                 if !self.settings_unread {
                     self.settings_unread = true;
@@ -400,7 +414,7 @@ impl HomesApp for App {
     fn info(&self, line: &str) {
         self.log.info(line);
     }
-    fn record_failure(&self, label: &str, failed: &Failed) {
+    fn record_failure(&self, label: &str, failed: &Fault) {
         crate::join::record_failure(&self.log, &self.paths.error_log, label, failed);
     }
     fn now(&mut self) -> f64 {
@@ -499,18 +513,15 @@ impl World for App {
         let mut stop =
             car_platform::sync::StopEvent::new(&self.paths.state_dir).map_err(adapter)?;
         stop.enter().map_err(adapter)?;
-        // REVRACE F1: a stop the host asked before this event was made, or between its making and the reset in
-        // `enter`, is signalled now - checked after the reset, so the host's own signal reaches any it did not see.
+        // REVRACE F1: replay a host request made before the event existed or while clearing an old event.
         if self.events.stop_asked() {
             let _ = stop.signal();
         }
-        self.stop = Some(stop);
+        self.stop = Some(Rc::new(stop));
         Ok(())
     }
     fn exit_stop(&mut self) {
-        if let Some(mut stop) = self.stop.take() {
-            stop.exit();
-        }
+        self.stop = None;
     }
     fn enter_wake(&mut self) -> Result<(), Adapter> {
         let mut wake =
@@ -533,10 +544,7 @@ impl World for App {
         Ok(())
     }
     fn exit_home_lock(&mut self) {
-        let held = self.home_lock.borrow_mut().take();
-        if let Some(mut lock) = held {
-            lock.exit();
-        }
+        self.home_lock.borrow_mut().take();
     }
     fn wait_for(&mut self, wake: bool, seconds: f64) -> Fired {
         let Some(stop) = self.stop.as_ref() else {
@@ -596,7 +604,7 @@ impl World for App {
         let mut options = car_store::Options::new(Arc::new(Probe));
         options.migrate = true;
         options.check = true;
-        let store = Store::open_with(Path::new(&self.paths.state_dir), options)?;
+        let store = Store::open_with(self.paths.path(Which::StateDir), options)?;
         let from = store.migrated_from;
         Ok((Rc::new(store), from))
     }
@@ -604,25 +612,23 @@ impl World for App {
         self.maker.engine_moved()
     }
     fn engine(&mut self, store: &Rc<Store>) -> Res<Box<dyn TickEngine>> {
-        if !self.settings_good {
-            self.refresh_settings(None);
-            if !self.settings_good {
-                return Err(Failed::new("Unreadable", "not read yet"));
-            }
-            let named = self
-                .codex_exe_arg
-                .clone()
-                .or_else(|| codex_exe_setting(&self.settings));
-            self.maker.refresh_codex_exe(named);
-        }
-        let (values, managed) = (self.stored.clone(), self.managed.clone());
-        let engine = self
-            .maker
-            .engine(store, &values, &managed, Arc::clone(&self.plug))?;
-        // `_observe_only` and `_managed_pause`, as App.engine makes them good before the first tick.
-        self.observe_only(store);
+        self.refresh_settings(None);
         self.managed_pause(store);
-        Ok(engine)
+        if !self.settings_good {
+            return Err(Fault::named("Unreadable", "not read yet"));
+        }
+        let named = self
+            .codex_exe_arg
+            .clone()
+            .or_else(|| codex_exe_setting(&self.settings));
+        self.maker.refresh_codex_exe(named);
+        let held = &self.home_lock;
+        if !held.borrow_mut().as_mut().is_some_and(|lock| lock.ready()) {
+            return Err(Fault::named("AdapterError", "home_unavailable"));
+        }
+        self.observe_only(store);
+        self.maker
+            .engine(store, &self.stored, &self.managed, Arc::clone(&self.plug))
     }
     fn compatibility_tick(&mut self) {
         self.maker.compatibility_tick();
@@ -631,7 +637,7 @@ impl World for App {
         // v0.6.11: the policy keys are asked every tick, the way the file's stamp is, and a Pause one holds is made
         // good before the tick whatever else changed.
         let held = self.host.managed();
-        let now = car_policy::settings::stamp(Path::new(&self.paths.settings_file)).ok();
+        let now = car_policy::settings::stamp(self.paths.path(Which::SettingsFile)).ok();
         let reread = now.is_none() || self.settings_unread || now != self.settings_stamp;
         if !reread && held == self.managed {
             if let Some(store) = engine.and_then(|reload| reload.store) {
@@ -687,21 +693,16 @@ impl World for App {
         let settings = Value::Object(self.settings.clone());
         self.events.queue_settings(&settings);
         if self.settings.get("interface_language") != previous.as_ref() && self.tray {
-            // `refresh_settings` on a language change, and the snapshot right after it, in those words (DECISIONS.md:
-            // the core sends a snapshot right after each `strings` event).
-            let catalog = crate::surface::catalog();
-            self.events.queue_strings(&catalog);
-            let mut popup = crate::surface::held(&self.popup);
-            popup.adopt(&catalog);
-            if let Some(last) = popup.snapshot.clone() {
-                let field = popup.field(crate::clock::wall());
-                self.events.queue_snapshot(Value::Object(last), field);
-            }
+            self.pending_words = Some(crate::surface::catalog());
+            crate::surface::refresh_words(&self.popup, &mut self.pending_words, &self.events);
         }
         self.info("settings reloaded");
     }
     fn engine_state(&self) -> String {
         self.maker.engine_state()
+    }
+    fn refresh_homes(&self, homes: &mut crate::homes::Homes) {
+        homes.apply_policy(&Value::Object(self.stored.clone()), &self.managed);
     }
     fn managed(&self) -> Managed {
         self.managed.clone()
@@ -710,9 +711,12 @@ impl World for App {
         self.settings_good
     }
     fn failure_baseline(&mut self) {
-        if let Err(failure) = self.control().acknowledge_failure(None, true) {
-            let failed = Failed::from(failure);
-            self.info(&format!("failure baseline not written ({})", failed.class));
+        if let Err(failure) = self.tray_control.acknowledge_failure(None, true) {
+            let failed = Fault::from(failure);
+            self.info(&format!(
+                "failure baseline not written ({})",
+                failed.class()
+            ));
         }
     }
     fn sweep_set_aside(&mut self) -> Res<()> {
@@ -724,11 +728,8 @@ impl World for App {
         }
         swept
     }
-    fn uncaught(&mut self, failed: &Failed) {
-        eprintln!(
-            "Traceback (most recent call last):\n{}: {}",
-            failed.class, failed.message
-        );
+    fn uncaught(&mut self, failed: &Fault) {
+        eprintln!("Traceback (most recent call last):\n{failed}");
     }
     fn new_health(&mut self) -> Res<Health> {
         Ok(Health::new(
@@ -752,9 +753,13 @@ impl World for App {
         ))
     }
     fn new_afterwork(&mut self) -> Res<AfterWork> {
+        let stop = self.stop.clone();
+        let events = self.events.clone();
+        let stopped = move || events.stop_asked() || stop.as_ref().is_none_or(|s| s.wait(0.));
+        let port = crate::afterwork::AtRequest(crate::afterwork::ThisPowerdown, stopped);
         Ok(AfterWork::new(
             Box::new(self.control()),
-            Box::new(crate::afterwork::ThisPowerdown),
+            Box::new(port),
             Box::new(crate::clock::wall),
         ))
     }
@@ -780,14 +785,10 @@ impl World for App {
             .map(|numbers| numbers.look(now, crate::clock::wall()))
     }
     fn start_tray(&mut self) -> bool {
-        if !self
-            .settings
-            .get("show_tray")
-            .is_none_or(car_machine::pyval::truthy)
-        {
-            return false;
+        if self.settings.get("show_tray") == Some(&Value::Bool(false)) {
+            return self.events.hosted;
         }
-        let icon = if Path::new(&self.paths.icon_file).is_file() {
+        let icon = if self.paths.path(Which::IconFile).is_file() {
             self.paths.icon_file.clone()
         } else {
             Path::new(&self.project_root)
@@ -814,58 +815,21 @@ impl World for App {
                 Arc::clone(&self.shared_settings),
                 Arc::new(move |line: &str| log.info(line)),
                 Arc::new(|| {
-                    crate::notices::presence().map_err(|raised| Failed::new(&raised.class, ""))
+                    crate::notices::presence().map_err(|raised| Fault::named(&raised.class, ""))
                 }),
             ));
         }
         self.tray
     }
     fn update_tray(&mut self, store: &Store, blocked: bool) {
-        let _ = crate::fail::guarded(|| {
-            let snapshot = car_surface::tray::model::snapshot_from(&StoreTray(store))
-                .map_err(|class| Failed::new(class, ""))?;
-            let mut snapshot = match snapshot {
-                Value::Object(map) => map,
-                _ => Map::new(),
-            };
-            // P10: what the edition's plug adds to what the icon draws from, under its one key.
-            let added = self.plug.surface(
-                car_policy::plug::Surface::Tray,
-                &Value::Object(snapshot.clone()),
-            );
-            if let car_policy::plug::Answer::Is(found) = &added {
-                snapshot.insert(car_policy::plug::EXTRA.into(), found.clone());
-            }
-            self.edition_notices(&added)?;
-            snapshot.insert("blocked".into(), Value::Bool(blocked));
-            // What the icon asked its control layer, and the popup's read and view (the host computes neither).
-            let control = self.control();
-            crate::surface::icon_answers(&control, &mut snapshot);
-            let now = crate::clock::wall();
-            let source = crate::surface::names(&*self.host, &self.paths.split_chains_file);
-            // REVRACE F3: not behind a click's store writes - that click sends the snapshot this tick skips.
-            let Some(field) = crate::surface::tray_view(
-                &self.popup,
-                &crate::surface::ControlPopup {
-                    control: &control,
-                    source,
-                },
-                &snapshot,
-                now,
-            ) else {
-                return Ok(());
-            };
-            self.events.queue_snapshot(Value::Object(snapshot), field);
-            Ok(())
-        });
+        self.update_surfaces(store, blocked);
     }
     fn edition_surface(&mut self, store: &Store) {
         let _ = crate::fail::guarded(|| {
             if self.plug.is_null() {
                 return Ok(());
             }
-            let snapshot = car_surface::tray::model::snapshot_from(&StoreTray(store))
-                .map_err(|class| Failed::new(class, ""))?;
+            let snapshot = StoreTray(store).snapshot()?;
             let added = self
                 .plug
                 .surface(car_policy::plug::Surface::Tray, &snapshot);
@@ -906,7 +870,7 @@ impl World for App {
             written,
             "selfcheck.",
         )
-        .map_err(|_| Failed::new("OSError", ""))
+        .map_err(|_| Fault::named("OSError", ""))
     }
 }
 
@@ -924,7 +888,7 @@ impl App {
     /// fails is recorded and changes nothing that is sent.
     fn observe_only(&self, store: &Store) {
         let result = crate::fail::guarded(|| {
-            let (file, known) = (Path::new(&self.paths.settings_file), &self.settings);
+            let (file, known) = (self.paths.path(Which::SettingsFile), &self.settings);
             car_policy::settings::observed(&*self.os, file, &self.managed, known, |on| {
                 store.set_observe_only(on)
             })?;
@@ -941,12 +905,7 @@ impl App {
             return;
         }
         let result = crate::fail::guarded(|| {
-            let enabled = store
-                .settings()?
-                .get("enabled")
-                .cloned()
-                .unwrap_or(Value::Null);
-            if car_machine::pyval::truthy(&enabled) {
+            if store.settings_facts()?.enabled {
                 store.set_enabled(false, crate::clock::wall())?;
                 self.info(
                     "auto-resume paused: an administrator's policy key says so (DisableAutoResume)",

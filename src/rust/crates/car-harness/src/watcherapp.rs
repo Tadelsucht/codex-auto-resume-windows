@@ -40,7 +40,7 @@ use car_surface::seam::{NotRun, PowerShell};
 use car_watcher::app::{App, EngineMaker, Start};
 use car_watcher::dashboard::{OpenError, ValueError};
 use car_watcher::events::Events;
-use car_watcher::fail::{Failed, Res};
+use car_watcher::fail::{Fault, Res};
 use car_watcher::homes::{HeldLock, HomeBackend, HomeRun, Homes};
 use car_watcher::join::{Announce, Bound};
 use car_watcher::surface::Press;
@@ -488,7 +488,7 @@ fn open(request: &Map) -> Result<Held, String> {
     let store = if matches!(request.get("store"), Some(Value::Bool(true))) {
         let options = car_store::Options::new(Arc::new(car_watcher::app::Probe));
         let opened = Store::open_with(Path::new(&app.paths.state_dir), options);
-        Some(opened.map_err(|error| Failed::from(error).class)?)
+        Some(opened.map_err(|error| Fault::from(error).class().to_owned())?)
     } else {
         None
     };
@@ -506,8 +506,8 @@ fn open(request: &Map) -> Result<Held, String> {
     })
 }
 
-fn failed(failure: &Failed) -> Value {
-    raised(&failure.class)
+fn failed(failure: &Fault) -> Value {
+    raised(failure.class())
 }
 
 /// One call on an App already made.
@@ -587,22 +587,21 @@ fn step(call: &str, held: &mut Held, request: &Map) -> Value {
             match Store::open_with(Path::new(&state_dir), options) {
                 Ok(store) => {
                     let store = Rc::new(store);
+                    // The watcher holds its home's lock from its start, and its engine asks for it (v0.6.29).
+                    let _ = World::enter_home_lock(&mut held.app);
                     match World::engine(&mut held.app, &store) {
                         Ok(_engine) => {
                             answer.insert("built".into(), Value::Bool(true));
                         }
                         Err(failure) => {
                             answer.insert("built".into(), Value::Bool(false));
-                            answer.insert("raised".into(), Value::from(failure.class.as_str()));
+                            answer.insert("raised".into(), Value::from(failure.class()));
                         }
                     }
                 }
                 Err(error) => {
                     answer.insert("built".into(), Value::Bool(false));
-                    answer.insert(
-                        "raised".into(),
-                        Value::from(Failed::from(error).class.as_str()),
-                    );
+                    answer.insert("raised".into(), Value::from(Fault::from(error).class()));
                 }
             }
         }
@@ -754,7 +753,7 @@ fn step(call: &str, held: &mut Held, request: &Map) -> Value {
                     answer.insert("shown".into(), shown);
                 }
                 Ok(Err(failure)) => {
-                    answer.insert("failed".into(), Value::from(failure.class.as_str()));
+                    answer.insert("failed".into(), Value::from(failure.class()));
                 }
                 Err(_) => return raised("panic"),
             }

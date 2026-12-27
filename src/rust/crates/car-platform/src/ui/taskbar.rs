@@ -33,12 +33,39 @@ pub struct Icon(HICON);
 
 impl Drop for Icon {
     fn drop(&mut self) {
+        #[cfg(feature = "soak-tray")]
+        if std::env::var_os("CAR_SOAK_KEEP_ICONS").is_some() {
+            return;
+        }
         // SAFETY: an icon this type made, destroyed once; whoever showed it has let go of it before.
         let _ = unsafe { DestroyIcon(self.0) };
     }
 }
 
 impl Icon {
+    pub(super) fn handle(&self) -> HICON {
+        self.0
+    }
+
+    /// Read both sizes of the multi-size installation icon before showing the window.
+    pub fn installed(path: &std::path::Path) -> Option<(Icon, Icon)> {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetSystemMetrics, IMAGE_ICON, LR_LOADFROMFILE, LoadImageW, SM_CXICON, SM_CXSMICON,
+        };
+        let path = windows::core::HSTRING::from(path.as_os_str());
+        let load = |metric| {
+            // SAFETY: the path is held across LoadImageW. LR_SHARED is absent,
+            // so each IMAGE_ICON result is one HICON for Icon to destroy.
+            unsafe {
+                let size = GetSystemMetrics(metric);
+                let loaded =
+                    LoadImageW(None, &path, IMAGE_ICON, size, size, LR_LOADFROMFILE).ok()?;
+                Some(Icon(HICON(loaded.0)))
+            }
+        };
+        Some((load(SM_CXICON)?, load(SM_CXSMICON)?))
+    }
+
     /// `pixels` are `size` by `size`, from the top, blue first, not premultiplied.
     pub fn new(size: u32, pixels: &[u8]) -> Option<Icon> {
         let side = i32::try_from(size)
@@ -146,6 +173,13 @@ pub struct Button {
 }
 
 impl Button {
+    /// Set the original icons before the first animation. Their owner keeps
+    /// them alive until after the window has gone.
+    pub fn originals(&self, icons: &(Icon, Icon)) {
+        self.send(WM_SETICON, Which::Big, icons.0.0);
+        self.send(WM_SETICON, Which::Small, icons.1.0);
+    }
+
     /// For the window whose handle `window` is. Nothing is asked of it yet.
     pub fn new(window: isize) -> Button {
         Button {
@@ -200,6 +234,12 @@ impl Button {
     pub fn size(&mut self) -> Option<u32> {
         self.own()?;
         width(self.plain?.0)
+    }
+
+    /// Keep the title bar at the size of its installed icon on a change of day.
+    pub fn small_size(&mut self) -> Option<u32> {
+        self.own()?;
+        width(self.plain?.1)
     }
 
     /// The window's icons are `icons`, big and small, from now on (a special day's), or its plain ones again.

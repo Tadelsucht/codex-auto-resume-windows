@@ -24,13 +24,13 @@ use crate::state::scoped::Scoped;
 use crate::state::sql::{self, Row};
 use crate::vocabulary::{SteerReason, SteerState};
 
-pub const CAPABILITY: &str = "steer_send";
+pub const CAPABILITY: &str = crate::control::steer::CAPABILITY;
 /// How long a steer may wait for the watcher, in seconds, before it is refused as expired.
 pub const EXPIRES: f64 = 120.0;
-pub const PER_CONVERSATION: i64 = 60;
-pub const PER_DAY: i64 = 120;
-pub const DAY: f64 = 86400.0;
-pub const RUNNING: &str = "inProgress";
+pub const PER_CONVERSATION: i64 = crate::control::steer::PER_CONVERSATION;
+pub const PER_DAY: i64 = crate::control::steer::PER_DAY;
+pub const DAY: f64 = crate::control::steer::DAY;
+pub const RUNNING: &str = crate::control::steer::RUNNING;
 
 /// `outcome(word)`: (state, reason) for `ipc.steer_turn`'s word; anything else it can say is the app refusing it.
 pub fn outcome(said: &str) -> (SteerState, Option<SteerReason>) {
@@ -166,7 +166,11 @@ impl Look {
             &thread,
             sql::get(row, "words"),
             sql::get(row, "client_id"),
-            guards,
+            // The pipe may take time to connect. Check the conversation inside
+            // core's write transaction, immediately before handing over the line.
+            &mut |write| {
+                guards(&mut |permitted| write(permitted && enabled(view, &thread) == Some(true)))
+            },
         )
         .unwrap_or_else(|()| Stop::Unconfirmed.as_str().to_owned());
         let (state, why) = outcome(&said);
@@ -216,7 +220,7 @@ impl Look {
         if !(self.world.app_holds)(&thread) {
             return Ok(Some(SteerReason::NotHeld));
         }
-        // Again after those reads: this is the last look before core's guard, which does not ask it.
+        // Refuse before claiming where the change is already visible.
         Ok(off()?.then_some(SteerReason::ConversationOff))
     }
 }

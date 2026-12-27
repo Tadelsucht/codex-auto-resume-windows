@@ -18,6 +18,7 @@ use car_codex::source::LocalSource;
 use car_control::{Control, Failure};
 use car_machine::json::{Map, Value};
 use car_surface::popup::model::{self, Ctx, PopupModel};
+use car_surface::popup::view::Readiness;
 use car_surface::seam::{PopupControl, Raised};
 
 /// ui/tray/menu.py `POWER_OFF_WORDS`' keys: the armed actions the icon's menu offers to take back.
@@ -77,108 +78,12 @@ fn raised(failure: Failure) -> Raised {
     }
 }
 
-/// car-control's `Control` as the popup calls it: every write with the reference's default actor, `gui`, and the
-/// popup's own pending source for `list_pending` and `set_project_rule`.
-pub struct ControlPopup<'a> {
-    pub control: &'a Control,
-    pub source: Option<LocalSource>,
-}
+mod read;
+pub use read::ControlPopup;
+pub(crate) use read::{Acted, tick_view, unavailable};
 
-impl PopupControl for ControlPopup<'_> {
-    fn list_pending(&self, _source: Option<&Value>) -> Result<Value, Raised> {
-        self.control
-            .list_pending(false, self.source.as_ref())
-            .map(Value::Array)
-            .map_err(raised)
-    }
-    fn get_status(&self) -> Result<Value, Raised> {
-        self.control.get_status().map_err(raised)
-    }
-    fn set_enabled(&self, enabled: bool) -> Result<Value, Raised> {
-        self.control.set_enabled(enabled).map_err(raised)
-    }
-    fn set_interruption_recovery(
-        &self,
-        interruption_id: &Value,
-        thread_id: &Value,
-        enabled: bool,
-    ) -> Result<Value, Raised> {
-        self.control
-            .set_interruption_recovery(interruption_id, thread_id, enabled, "gui")
-            .map_err(raised)
-    }
-    fn postpone(
-        &self,
-        interruption_id: &Value,
-        thread_id: &Value,
-        preset: &Value,
-    ) -> Result<Value, Raised> {
-        self.control
-            .postpone(
-                interruption_id,
-                thread_id,
-                &Value::Null,
-                preset,
-                &Value::Null,
-                "gui",
-            )
-            .map_err(raised)
-    }
-    fn unpostpone(&self, interruption_id: &Value, thread_id: &Value) -> Result<Value, Raised> {
-        self.control
-            .unpostpone(interruption_id, thread_id, "gui")
-            .map_err(raised)
-    }
-    fn release_hold(&self, interruption_id: &Value, thread_id: &Value) -> Result<Value, Raised> {
-        self.control
-            .release_hold(interruption_id, thread_id, "gui")
-            .map_err(raised)
-    }
-    fn set_thread_tier(
-        &self,
-        thread_id: &Value,
-        tier: &Value,
-        interruption_id: &Value,
-    ) -> Result<Value, Raised> {
-        self.control
-            .set_thread_tier(thread_id, tier, interruption_id, "gui")
-            .map_err(raised)
-    }
-    fn set_project_rule(
-        &self,
-        interruption_id: &Value,
-        thread_id: &Value,
-        always: bool,
-        _source: Option<&Value>,
-    ) -> Result<Value, Raised> {
-        self.control
-            .set_project_rule(
-                interruption_id,
-                thread_id,
-                always,
-                self.source.as_ref(),
-                "gui",
-            )
-            .map_err(raised)
-    }
-    fn set_once_words(
-        &self,
-        interruption_id: &Value,
-        thread_id: &Value,
-        words: &Value,
-    ) -> Result<Value, Raised> {
-        self.control
-            .set_once_words(interruption_id, thread_id, words)
-            .map_err(raised)
-    }
-}
-
-/// The three answers the icon asked its control layer, written into the snapshot it is sent.
-///
-/// * `failure_unseen` / `unconfirmed_unseen`: `control.failure_unseen(snapshot["failures"]) is True` where the
-///   snapshot has failures, false without them or when the control layer cannot say (`_failure_unseen`);
-/// * `power_armed`: the armed power action's word (`power_view()["armed"]["action"]`) where it is one of
-///   [`POWER_OFF_WORDS`], else null (`_power_armed`).
+/// Read the failure flags and the power action, its batch nonce and countdown together.
+/// An unreadable power document cannot confirm the countdown has ended.
 pub fn icon_answers(control: &Control, snapshot: &mut Map) {
     let marks = snapshot
         .get("failures")
@@ -193,11 +98,33 @@ pub fn icon_answers(control: &Control, snapshot: &mut Map) {
     };
     snapshot.insert("failure_unseen".into(), Value::Bool(failed));
     snapshot.insert("unconfirmed_unseen".into(), Value::Bool(unconfirmed));
-    snapshot.insert("power_armed".into(), power_armed(control));
+    use car_policy::settings::poweraction::{READ_OK, READ_UNREADABLE};
+    let power = match control.read_power_action() {
+        Ok((why, doc)) if why == READ_OK => Some(doc),
+        Ok((why, _)) if why != READ_UNREADABLE => None,
+        _ => {
+            for k in ["power_countdown", "power_nonce", "power_armed"] {
+                snapshot.shift_remove(k);
+            }
+            return;
+        }
+    };
+    let nonce = power.as_ref().and_then(|doc| {
+        let Value::Object(doc) = doc else { return None };
+        let Value::Object(armed) = doc.get("armed")? else {
+            return None;
+        };
+        armed.get("nonce").cloned()
+    });
+    snapshot.insert("power_nonce".into(), nonce.unwrap_or(Value::Null));
+    let counting = matches!(&power,Some(Value::Object(view)) if matches!(view.get("shown"),
+        Some(Value::Object(shown)) if shown.get("phase")==Some(&Value::from("grace"))));
+    snapshot.insert("power_countdown".into(), counting.into());
+    snapshot.insert("power_armed".into(), power_armed(power));
 }
 
-fn power_armed(control: &Control) -> Value {
-    let Ok(Some(Value::Object(view))) = control.power_view() else {
+fn power_armed(power: Option<Value>) -> Value {
+    let Some(Value::Object(view)) = power else {
         return Value::Null;
     };
     let Some(Value::Object(armed)) = view.get("armed") else {
@@ -232,6 +159,7 @@ pub fn kind_of(call: &str) -> Option<&'static str> {
 /// last tray snapshot sent (so a snapshot can follow a `strings` event or a click at once).
 #[derive(Debug, Default)]
 pub struct Shared {
+    pub(crate) acted: Acted,
     pub model: PopupModel,
     pub read: bool,
     pub language: String,
@@ -259,22 +187,58 @@ pub fn tray_view(
     snapshot: &Map,
     now: f64,
 ) -> Option<Value> {
-    let mut shared = match popup.try_lock() {
-        Ok(shared) => shared,
-        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-        Err(TryLockError::WouldBlock) => return None,
-    };
+    let mut shared = turn(popup)?;
     shared.read(control, now);
-    let field = shared.field(now);
-    shared.snapshot = Some(snapshot.clone());
-    Some(field)
+    Some(shared.draw(snapshot, now))
+}
+
+fn turn(popup: &Popup) -> Option<MutexGuard<'_, Shared>> {
+    match popup.try_lock() {
+        Ok(shared) => Some(shared),
+        Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
+}
+
+pub(crate) fn refresh_words(
+    popup: &Popup,
+    pending: &mut Option<Catalog>,
+    events: &crate::events::Events,
+) {
+    if pending.is_none() {
+        return;
+    }
+    let Some(mut popup) = turn(popup) else {
+        return;
+    };
+    let Some(catalog) = pending.take() else {
+        return;
+    };
+    popup.adopt(&catalog);
+    events.queue_strings(&catalog);
+    if let Some(last) = popup.snapshot.clone() {
+        let field = Value::Object(popup.field(crate::clock::wall()).map);
+        events.queue_snapshot(Value::Object(last), field);
+    }
 }
 
 fn outcome(verdict: &str, payload: Value) -> [Value; 2] {
     [Value::from(verdict), payload]
 }
 
+/// Readiness stays beside the ordered event payload while the C# host reads it.
+pub struct Field {
+    pub map: Map,
+    pub readiness: Readiness,
+}
+
 impl Shared {
+    fn draw(&mut self, snapshot: &Map, now: f64) -> Value {
+        let field = self.field(now);
+        self.snapshot = Some(snapshot.clone());
+        Value::Object(field.map)
+    }
+
     /// A new catalog: the model's words and the language it speaks.
     pub fn adopt(&mut self, catalog: &Catalog) {
         self.model.strings = catalog.strings.clone();
@@ -282,29 +246,59 @@ impl Shared {
     }
 
     /// The popup's read: `perform(("read",), control, source=names)`, its outcome applied.
-    pub fn read(&mut self, control: &dyn PopupControl, now: f64) {
+    pub fn read(&mut self, control: &dyn PopupControl, _now: f64) {
         let action = [Value::from("read")];
         let (verdict, payload) = model::perform(&action, control, None, None);
-        let _ = self
-            .model
-            .apply_outcome(&action, &outcome(&verdict, payload), now);
+        // perform has already checked each row and the status, including mapping-like inputs.
+        if verdict == "ok"
+            && let Value::Object(mut payload) = payload
+            && let Some(Value::Array(rows)) = payload.shift_remove("rows")
+            && let Some(Value::Object(status)) = payload.shift_remove("status")
+        {
+            if self.model.apply_read(rows, status).is_err() {
+                self.model.read_failed = true;
+            }
+        } else {
+            self.model.read_failed = true;
+        }
         self.model.wants_read = false;
         self.read = true;
     }
 
     /// The snapshot's `popup` field: `{view, menus: [[id, row_menu]], read, attention}`.
-    pub fn field(&mut self, now: f64) -> Value {
+    pub fn field(&mut self, now: f64) -> Field {
         let clock = car_platform::localclock::Crt;
         let ctx = Ctx {
             current: &self.language.clone(),
             clock: &clock,
         };
-        let view = match self.model.view(&ctx, &Value::Float(now)) {
+        let mut view = match self.model.view(&ctx, &Value::Float(now)) {
             Ok(view) => Value::Object(view),
             Err(_) => Value::Null,
         };
         let mut menus = Vec::new();
-        if let Value::Object(found) = &view
+        if self.model.read_failed
+            && let Value::Object(found) = &mut view
+        {
+            found.insert(
+                "error".into(),
+                self.model
+                    .strings
+                    .get("pending.unavailable")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            );
+            found.insert("toggle_busy".into(), true.into());
+            if let Some(Value::Array(tasks)) = found.get_mut("tasks") {
+                for task in tasks {
+                    if let Value::Object(row) = task {
+                        row.insert("busy".into(), true.into());
+                    }
+                }
+            }
+        }
+        if !self.model.read_failed
+            && let Value::Object(found) = &view
             && let Some(Value::Array(tasks)) = found.get("tasks")
         {
             for task in tasks {
@@ -329,13 +323,32 @@ impl Shared {
             "attention".into(),
             Value::Bool(self.model.attention().unwrap_or(false)),
         );
-        Value::Object(field)
+        Field {
+            map: field,
+            readiness: if self.model.read_failed {
+                Readiness::ReadFailed
+            } else {
+                self.model.readiness()
+            },
+        }
     }
 
     /// A click: `popup {call, args}` -> `(kind, *args)`, begun (a second of the same is refused, as `begin` refuses
     /// it), done as `perform` does it, its outcome applied and the rows read again where the model wants them.
     /// The answer is `{"ok": <verdict is ok>, "outcome": [verdict, payload]}` (`outcome` null where it was not begun).
     pub fn act(&mut self, control: &dyn PopupControl, call: &str, args: &Value, now: f64) -> Value {
+        let result = self.perform_click(control, call, args, now);
+        self.acted.finished();
+        result
+    }
+
+    fn perform_click(
+        &mut self,
+        control: &dyn PopupControl,
+        call: &str,
+        args: &Value,
+        now: f64,
+    ) -> Value {
         let mut answer = Map::new();
         let Some(kind) = kind_of(call) else {
             answer.insert("ok".into(), Value::Bool(false));
@@ -352,7 +365,7 @@ impl Shared {
         if let Value::Array(items) = args {
             action.extend(items.iter().cloned());
         }
-        if !self.model.begin(&action).unwrap_or(false) {
+        if self.model.read_failed || !self.model.begin(&action).unwrap_or(false) {
             answer.insert("ok".into(), Value::Bool(false));
             answer.insert("outcome".into(), Value::Null);
             return Value::Object(answer);
@@ -471,7 +484,7 @@ pub fn activate_with(
         let notice = car_surface::notifier::with_open_codex(&notice, on).map_err(Raised::new)?;
         crate::notices::deliver(&notice, Some(press.events.inbox()), &setting)
             .map(|_| ())
-            .map_err(|failed| Raised::new(&failed.class))
+            .map_err(|failed| Raised::new(failed.class()))
     };
     let buttons = CardButtons(control);
     let with = car_surface::notifier::Activation {
@@ -538,9 +551,7 @@ mod tests {
             locale: "en".into(),
             letters: String::new(),
         });
-        let Value::Object(field) = shared.field(1_700_000_000.0) else {
-            panic!("an object");
-        };
+        let field = shared.field(1_700_000_000.0).map;
         let keys: Vec<&str> = field.keys().filter_map(|key| key.as_str()).collect();
         assert_eq!(keys, ["view", "menus", "read", "attention"]);
         assert_eq!(field.get("read"), Some(&Value::Bool(false)));
@@ -552,12 +563,16 @@ mod tests {
         entered: std::sync::mpsc::Sender<()>,
         release: Mutex<std::sync::mpsc::Receiver<()>>,
         reads: std::sync::atomic::AtomicUsize,
+        rows: Option<Vec<Value>>,
     }
 
     impl PopupControl for SlowWrite {
         fn list_pending(&self, _source: Option<&Value>) -> Result<Value, Raised> {
             self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(Value::Array(Vec::new()))
+            self.rows
+                .clone()
+                .map(Value::Array)
+                .ok_or_else(|| raised(Failure::Other("StoreError".into())))
         }
         fn get_status(&self) -> Result<Value, Raised> {
             self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -606,6 +621,8 @@ mod tests {
         }
     }
 
+    mod readiness;
+
     /// REVRACE F3: while a click's action waits on a store write holding the popup, the watch loop's turn at it
     /// (`update_tray`) gives up at once and reads nothing; once the click is done, the turn reads, draws and keeps the
     /// tick's snapshot.
@@ -618,12 +635,14 @@ mod tests {
             entered,
             release: Mutex::new(held_until),
             reads: std::sync::atomic::AtomicUsize::new(0),
+            rows: Some(Vec::new()),
         };
         let (unused, _) = std::sync::mpsc::channel();
         let tick = SlowWrite {
             entered: unused,
             release: Mutex::new(std::sync::mpsc::channel().1),
             reads: std::sync::atomic::AtomicUsize::new(0),
+            rows: Some(Vec::new()),
         };
         let mut snapshot = Map::new();
         snapshot.insert("tick".into(), Value::from(1));
@@ -639,7 +658,11 @@ mod tests {
             inside
                 .recv_timeout(std::time::Duration::from_secs(10))
                 .expect("the click reached its store write");
+            let mut pending = Some(catalog());
+            let events = crate::events::Events::new();
             let asked = std::time::Instant::now();
+            refresh_words(&popup, &mut pending, &events);
+            assert!(pending.is_some());
             let turn = tray_view(&popup, &tick, &snapshot, 1_700_000_000.0);
             assert!(
                 asked.elapsed() < std::time::Duration::from_secs(1),
@@ -649,6 +672,8 @@ mod tests {
             assert_eq!(tick.reads.load(std::sync::atomic::Ordering::SeqCst), 0);
             let _ = release.send(());
             let said = acting.join().expect("the click");
+            refresh_words(&popup, &mut pending, &events);
+            assert!(pending.is_none());
             assert!(matches!(&said, Value::Object(map) if map.contains_key("ok")));
         });
         assert!(tray_view(&popup, &tick, &snapshot, 1_700_000_000.0).is_some());

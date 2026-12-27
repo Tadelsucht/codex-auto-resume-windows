@@ -67,6 +67,7 @@ impl std::error::Error for SpawnError {}
 /// A process to start: the whole of the request, and nothing started yet.
 #[derive(Debug, Clone)]
 pub struct Spawn {
+    batch_line: Option<String>,
     argv: Vec<String>,
     env: Option<Vec<(OsString, OsString)>>,
     extra_flags: u32,
@@ -78,10 +79,14 @@ pub struct Spawn {
     every_handle: bool,
 }
 
+mod install;
+pub mod place;
+
 impl Spawn {
     /// A program and its arguments (`argv[0]` is the program), standard streams to NUL, this process's environment.
     pub fn new<S: Into<String>>(argv: impl IntoIterator<Item = S>) -> Self {
         Spawn {
+            batch_line: None,
             argv: argv.into_iter().map(Into::into).collect(),
             env: None,
             extra_flags: 0,
@@ -151,29 +156,6 @@ impl Spawn {
     /// The creation flags the process is started with: always including `CREATE_NO_WINDOW`.
     pub fn flags(&self) -> u32 {
         self.extra_flags | CREATE_NO_WINDOW
-    }
-
-    /// The command line the child is started with: `subprocess.list2cmdline(argv)`, or, where the request asks for
-    /// .NET's form ([`Spawn::with_program_quoted`]), `"<program>"` and the `list2cmdline` of the rest.
-    pub fn command_line(&self) -> String {
-        if !self.program_quoted {
-            return list2cmdline(&self.argv);
-        }
-        let Some((program, rest)) = self.argv.split_first() else {
-            return String::new();
-        };
-        // `BuildCommandLine`: `fileName.Trim()`, quoted unless it starts and ends with a quote already.
-        let program = program.trim();
-        let mut line = if program.starts_with('"') && program.ends_with('"') {
-            program.to_owned()
-        } else {
-            format!("\"{program}\"")
-        };
-        if !rest.is_empty() {
-            line.push(' ');
-            line.push_str(&list2cmdline(rest));
-        }
-        line
     }
 }
 
@@ -594,29 +576,27 @@ impl std::os::windows::io::AsRawHandle for Detached {
 
 impl Starter for SystemStarter {
     fn run(&self, spawn: &Spawn, timeout: Duration) -> Result<i32, SpawnError> {
-        let mut child = self.start_listed(spawn)?;
-        // Seat R2: the child's own handle is waited on until it ends or the time is up - no 10 ms polling - and the
-        // answers are the loop's: its code once it ended (a code that cannot be read is -1, as `status.code()`'s
-        // None was), an error where the handle cannot be waited on, and past the timeout a kill, a wait for the end
-        // and a timeout.
-        // A Windows wait may end up to one timer tick early; the loop's timeout came only once `Instant` said the time
-        // was up, so whatever is left is waited for again.
+        self.start_listed(spawn)?.ended_within(timeout)
+    }
+}
+
+impl Child {
+    /// Seat R2: the child's own handle is waited on until it ends or the time is up - no 10 ms polling: its code once it
+    /// ended (a code that cannot be read is -1, as `status.code()`'s None was), an error where the handle cannot be
+    /// waited on, and past the timeout a kill, a wait for the end and a timeout.
+    pub fn ended_within(mut self, timeout: Duration) -> Result<i32, SpawnError> {
+        // A Windows wait may end up to one timer tick early: whatever is left is waited for again.
         let started = std::time::Instant::now();
-        let ended = loop {
-            let left = timeout.saturating_sub(started.elapsed());
-            if wait_child(&child, left).map_err(SpawnError::Os)? {
-                break true;
-            }
+        while !wait_child(&self, timeout.saturating_sub(started.elapsed()))
+            .map_err(SpawnError::Os)?
+        {
             if started.elapsed() >= timeout {
-                break false;
+                let _ = self.kill();
+                let _ = self.wait();
+                return Err(SpawnError::Timeout);
             }
-        };
-        if !ended {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(SpawnError::Timeout);
         }
-        match child.try_wait() {
+        match self.try_wait() {
             Ok(Some(status)) => Ok(status.code().unwrap_or(-1)),
             Ok(None) => Err(SpawnError::Os(std::io::Error::other(
                 "the child had not ended",
@@ -1211,7 +1191,7 @@ fn create_listed(
         CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
         InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
         PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION,
-        STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW, UpdateProcThreadAttribute,
+        STARTF_USESTDHANDLES, STARTUPINFOEXW, UpdateProcThreadAttribute,
     };
     use windows::core::{PCWSTR, PWSTR};
     let Creation {
@@ -1224,10 +1204,7 @@ fn create_listed(
         every_handle,
     } = creation;
     let mut startup = STARTUPINFOEXW {
-        StartupInfo: STARTUPINFOW {
-            cb: std::mem::size_of::<STARTUPINFOW>() as u32,
-            ..Default::default()
-        },
+        StartupInfo: place::startup(),
         ..Default::default()
     };
     if streams.iter().any(|each| !each.0.is_null()) {

@@ -90,6 +90,131 @@ fn a_fresh_state_is_schema_5_and_marked_by_the_watcher() {
 }
 
 #[test]
+fn hunt_restoring_starts_a_visible_wait_without_the_old_outcome() {
+    use car_store::records::Update;
+    let home = scratch("restore");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    let id = key(0);
+    store
+        .register(&record(0, "server_5xx"), NOW, &Register::default())
+        .unwrap();
+    let fail = |at| {
+        let changes = Map::from([
+            ("state".into(), Value::from("retry_budget_exhausted")),
+            ("outcome_at".into(), Value::Float(at)),
+        ]);
+        store.update(&id, &changes, &Update::default()).unwrap();
+    };
+    fail(NOW);
+    store.hide_history(NOW + 1., "gui").unwrap();
+    assert!(store.history(false, 10).unwrap().is_empty());
+    assert!(store.restore_budget(&id, NOW + 2., "gui", 3).unwrap());
+    let row = store.pending().unwrap().pop().unwrap();
+    assert_eq!(
+        (&row["history_hidden_at"], &row["outcome_at"]),
+        (&Value::Null, &Value::Null)
+    );
+    fail(NOW + 3.);
+    assert_eq!(
+        store.history(false, 10).unwrap()[0]["outcome_at"],
+        Value::Float(NOW + 3.)
+    );
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn hunt_a_switch_cannot_undo_another_connections_cancellation() {
+    let home = scratch("bound");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    let other = Store::open_with(&home, pinned(false)).unwrap();
+    store
+        .register(&record(0, "server_5xx"), NOW, &Register::default())
+        .unwrap();
+    let id = key(0);
+    assert!(
+        store
+            .set_bound_enabled(&id, THREAD, true, "gui")
+            .unwrap()
+            .is_some()
+    );
+    other.cancel_thread(THREAD, NOW + 1., "gui").unwrap();
+    let stale = store.set_bound_enabled(&id, THREAD, true, "gui").unwrap();
+    assert!(!other.thread_enabled(THREAD).unwrap());
+    assert!(stale.is_none());
+    drop(other);
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn hunt_latest_outcome_can_be_older_than_two_hundred_detections() {
+    let home = scratch("recent");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    for i in 0..=200 {
+        store
+            .register(
+                &record(i, "server_5xx"),
+                NOW + f64::from(i),
+                &Register::default(),
+            )
+            .unwrap();
+    }
+    for i in [197, 198, 199, 200, 0] {
+        let changes = Map::from([
+            ("state".into(), Value::from("retry_budget_exhausted")),
+            (
+                "outcome_at".into(),
+                Value::Float(NOW + if i == 0 { 400. } else { f64::from(i) }),
+            ),
+        ]);
+        store
+            .update(&key(i), &changes, &Default::default())
+            .unwrap();
+    }
+    let recent = store.recent_outcomes().unwrap();
+    assert_eq!(recent.len(), 4);
+    assert_eq!(recent[0]["interruption_id"], Value::from(key(0)));
+    assert_eq!(recent[1]["interruption_id"], Value::from(key(200)));
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn registration_rechecks_the_tier_changed_after_detection() {
+    let home = scratch("tier");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    store.set_enabled(true, NOW).unwrap();
+    for (index, tier, hold) in [(0, "ask_first", "ask"), (1, "notify_only", "notify_only")] {
+        store
+            .set_thread_tier(THREAD, &Value::from("automatic"), NOW, "gui")
+            .unwrap();
+        let detected = Register::default();
+        assert_eq!(store.thread_tier(THREAD).unwrap(), Value::from("automatic"));
+        store
+            .set_thread_tier(THREAD, &Value::from(tier), NOW, "gui")
+            .unwrap();
+        assert!(
+            store
+                .register(&record(index, "server_5xx"), NOW, &detected)
+                .unwrap()
+        );
+        assert_eq!(
+            store.get(&key(index)).unwrap().unwrap().get("hold"),
+            Some(&Value::from(hold))
+        );
+        assert!(
+            !store
+                .reserve_detailed(&key(index), NOW + 10.0, &Claim::default())
+                .unwrap()
+                .0
+        );
+    }
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
 fn one_claim_then_possibly_sent() {
     let home = scratch("claim");
     let store = Store::open_with(&home, pinned(false)).unwrap();
@@ -149,6 +274,20 @@ fn an_older_schema_waits_for_the_watcher_and_a_newer_one_is_refused() {
         Store::open_with(&home, pinned(true)).is_ok(),
         "a current state opens and is marked again"
     );
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn interrupted_first_creation_leaves_a_state_that_can_still_open() {
+    let home = scratch("interrupt");
+    std::fs::create_dir_all(&home).unwrap();
+    // Simulate a journal the first creator cannot write.
+    let obstacle = car_machine::pyfile::sole(&home.join("state.sqlite-journal")).unwrap();
+    drop(Store::open_with(&home, pinned(false)));
+    drop(obstacle);
+    let again = Store::open_with(&home, pinned(false)).expect("opens after the interruption");
+    assert_eq!(again.schema_version().unwrap(), SCHEMA_VERSION);
+    drop(again);
     std::fs::remove_dir_all(home).unwrap();
 }
 
@@ -238,5 +377,170 @@ fn a_state_folder_that_is_a_junction_is_refused() {
         "{refused}"
     );
     assert!(!home.join("state.sqlite").exists(), "nothing was written");
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// The receipts' file as a first answer that could not be written left it, one that is no database any more, and many
+/// answers: the next request is answered each time, and the file holds the newest alone.
+#[test]
+fn answered_requests_survive_a_broken_or_an_empty_receipts_file() {
+    let home = scratch("receipts");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    store.set_enabled(true, NOW).unwrap();
+    assert!(
+        store
+            .register(&record(0, "server_5xx"), NOW, &Register::default())
+            .unwrap()
+    );
+    let receipts = home.join("usage-answers.sqlite");
+    let id = key(0);
+    for (round, before) in [
+        &b""[..],
+        b"not a database, and long enough to be read as one",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        std::fs::write(&receipts, before).unwrap();
+        let at = NOW + round as f64;
+        assert!(store.ask_usage_check(&id, at, "retry").unwrap());
+        assert!(!store.usage_check_done(&id, at, at).unwrap_or(false));
+        store.usage_not_checked(&id, at, "busy").unwrap();
+        assert_eq!(store.usage_check_asked(&id), None, "round {round}");
+    }
+    let db = rusqlite::Connection::open(&receipts).unwrap();
+    db.execute_batch(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<3000)
+         INSERT INTO answers SELECT 'old-'||i, 'x' FROM n",
+    )
+    .unwrap();
+    assert!(store.ask_usage_check(&id, NOW + 9.0, "retry").unwrap());
+    store.usage_not_checked(&id, NOW + 9.0, "busy").unwrap();
+    let held: i64 = db
+        .query_row("SELECT count(*) FROM answers", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(held, 1000);
+    // A request's lock is there only while it is used: none is left, however many were asked.
+    let left: Vec<_> = std::fs::read_dir(home.join("usage-checks"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name())
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    drop((db, store));
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// Which folder the default home was is written when it changes, and never at another start.
+#[test]
+fn the_default_homes_folder_is_noted_once() {
+    let home = scratch("default-home");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    let file = home.join("default-home.txt");
+    let (first, second) = ("a".repeat(64), "b".repeat(64));
+    store.note_default_home(&first).unwrap();
+    let said = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(said, format!("0 {first}\n"));
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file, &said).unwrap();
+    let made = std::fs::metadata(&file).unwrap().modified().unwrap();
+    store.note_default_home(&first).unwrap();
+    assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), made);
+    store.note_default_home(&second).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap().lines().count(), 2);
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// A line of another shape is a later version's: its file is left as it is, and nothing is noted.
+#[test]
+fn a_later_versions_note_of_the_default_home_is_not_written_over() {
+    let home = scratch("default-later");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    let file = home.join("default-home.txt");
+    let said = format!("0 {} v2\n\n5 {}\n", "a".repeat(64), "b".repeat(64));
+    std::fs::write(&file, &said).unwrap();
+    let _ = store.note_default_home(&"c".repeat(64));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), said);
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_new_tier_follows_a_withdrawal_or_an_exhausted_budget_back_to_waiting() {
+    use car_store::claims::Withdrawn;
+    let home = scratch("reversible");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    store.set_enabled(true, NOW).unwrap();
+    for i in 0..3 {
+        store
+            .register(&record(i, "server_5xx"), NOW, &Register::default())
+            .unwrap();
+    }
+    let db = car_store::session::connect(&store.path).unwrap();
+    db.execute(
+        "UPDATE interruptions SET state='retry_budget_exhausted' WHERE interruption_id=?1",
+        [key(0)],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE interruptions SET state='withdrawn_unconfirmed', submitted_at=?1, withdrawn_at=?1,
+        withdraw_reason='paused', withdraw_deleted=1 WHERE interruption_id<>?2",
+        rusqlite::params![NOW, key(0)],
+    )
+    .unwrap();
+    let tier = Value::from("ask_first");
+    store
+        .set_thread_tier(THREAD, &tier, NOW + 1., "gui")
+        .unwrap();
+    assert!(store.restore_budget(&key(0), NOW + 2., "gui", 3).unwrap());
+    for i in [1, 2] {
+        assert!(
+            store
+                .release_withdrawn(
+                    &key(i),
+                    NOW + 301.,
+                    &Withdrawn {
+                        window: 300.,
+                        later_turn: false,
+                        marker_rows: 0,
+                        row_present: false,
+                        fresh: true,
+                        target: "waiting_retry".into(),
+                        next_retry_at: None,
+                    }
+                )
+                .unwrap()
+        );
+    }
+    for i in 0..3 {
+        assert_eq!(
+            store.get(&key(i)).unwrap().unwrap()["hold"],
+            Value::from("ask")
+        );
+        assert!(
+            !store
+                .reserve(&key(i), NOW + 400., &Claim::default())
+                .unwrap()
+        );
+    }
+    // An approval survives a new attempt under the same tier.
+    assert!(
+        store
+            .release_hold(&key(1), THREAD, NOW + 401., "gui")
+            .unwrap()
+            .0
+    );
+    assert!(
+        store
+            .reserve(&key(1), NOW + 402., &Claim::default())
+            .unwrap()
+    );
+    store
+        .set_thread_tier(THREAD, &tier, NOW + 403., "gui")
+        .unwrap();
+    assert_eq!(store.get(&key(1)).unwrap().unwrap()["hold"], Value::Null);
+    drop(db);
+    drop(store);
     std::fs::remove_dir_all(home).unwrap();
 }

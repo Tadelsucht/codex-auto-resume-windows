@@ -16,14 +16,12 @@ pub(super) enum Action {
     OwnerClosed,
     Lost,
     ReceiverGone,
-    Complete,
     Accept,
     Child,
     Return,
 }
 #[derive(Clone, Copy, Default, Debug)]
 pub(super) struct State {
-    pub wait: bool,
     pub hidden: bool,
     pub visible: bool,
     pub ended: bool,
@@ -47,13 +45,11 @@ impl State {
             VeilFailed => self.bare = true,
             Child => self.child = true,
             Return => self.child = false,
-            Close | Accept if self.wait || self.child => return None,
-            Complete if !self.wait => return None,
+            Close | Accept if self.child => return None,
             _ => {
                 self.ended = true;
                 self.visible = false;
                 return Some(match e {
-                    Complete => Outcome::Done,
                     Accept => Outcome::Accept,
                     _ => Outcome::Cancel,
                 });
@@ -92,12 +88,28 @@ pub struct Session {
     answer: Cell<Option<Outcome>>,
     saved: Cell<Option<NodeId>>,
     clock: Rc<Clock>,
+    queued: Cell<bool>,
+    handled_return: Cell<bool>,
+    review: Cell<Review>,
+    called: Cell<bool>,
     fade: RefCell<Fade>,
     fading: Cell<bool>,
     first: Cell<bool>,
     came_on: Cell<bool>,
     notified: Cell<bool>,
 }
+fn can_fade(motion: Motion, cloaked: bool, pulse: bool) -> bool {
+    pulse && motion != Motion::Nothing && cloaked
+}
+
+#[test]
+fn a_dialog_without_a_pulse_opens_opaque_even_with_motion() {
+    assert!(!can_fade(Motion::All, true, false));
+    assert!(can_fade(Motion::All, true, true));
+    assert!(!can_fade(Motion::Nothing, true, true));
+    assert!(!can_fade(Motion::All, false, true));
+}
+
 impl Session {
     pub fn ask<R: Receiver + 'static>(
         owner: &Rc<Window>,
@@ -109,15 +121,11 @@ impl Session {
         saved: Option<NodeId>,
     ) -> Drawn<Rc<Self>> {
         let pair = Rc::new(question.windows(owner, receiver, work, theme)?);
+        let answers = question.manner.answers;
         let state = State {
-            wait: question.progress.is_some(),
             hidden: owner.stance() == Stance::Minimised,
             ..Default::default()
         };
-        let fading = clock.motion() != Motion::Nothing && pair.dialog.cloaked();
-        if fading {
-            pair.dialog.fade(0)?;
-        }
         let weak = Rc::downgrade(receiver);
         let theme = theme.clone();
         let s = Rc::new(Self {
@@ -130,8 +138,16 @@ impl Session {
             answer: Cell::new(None),
             saved: Cell::new(saved),
             clock,
+            queued: Cell::default(),
+            handled_return: Cell::default(),
+            review: Cell::new(if answers == Answers::Taken {
+                Review::Direct
+            } else {
+                Review::Ready
+            }),
+            called: Cell::default(),
             fade: RefCell::default(),
-            fading: Cell::new(fading),
+            fading: Cell::new(false),
             first: Cell::new(true),
             came_on: Cell::default(),
             notified: Cell::default(),
@@ -140,7 +156,11 @@ impl Session {
         s.with_dialog(|d| d.cues(show));
         let observer: Rc<dyn Observer> = s.clone();
         owner.observe(&observer, true);
-        pair.dialog.observe(&observer, false);
+        let pulse = pair.dialog.observe(&observer, false);
+        if can_fade(s.clock.motion(), pair.dialog.cloaked(), pulse) {
+            pair.dialog.fade(0)?;
+            s.fading.set(true);
+        }
         Ok(s)
     }
     pub fn nested<R: Receiver + 'static>(
@@ -162,8 +182,26 @@ impl Session {
             focus,
         ))
     }
+    /// A dialog over another goes and comes back with it: only the lowest one is told that the window was minimised.
+    pub fn stand_on(&self, lower: &Session) {
+        let hidden = lower.state.get().hidden;
+        if hidden != self.state.get().hidden {
+            self.notify(
+                true,
+                if hidden {
+                    Signal::Minimise
+                } else {
+                    Signal::Restore
+                },
+            );
+        }
+    }
     fn pair(&self) -> Option<Rc<Modal>> {
         self.windows.borrow().clone()
+    }
+    pub fn input_method(&self) -> Option<car_platform::ui::ime::Session> {
+        self.pair()
+            .map(|p| car_platform::ui::ime::attach_dialog(p.dialog.clone()))
     }
     pub fn with_window<T>(&self, f: impl FnOnce(&Window) -> T) -> Option<T> {
         self.pair().map(|p| f(&p.dialog))
@@ -222,6 +260,10 @@ impl Session {
             self.send(Action::VeilFailed)
         }
         pair.prepare(&parent, veil);
+        // The pulse stands still while nothing of the dialog shows.
+        if self.fading.get() && !pair.dialog.pulse() {
+            self.fading.set(false);
+        }
         let alpha = if self.fading.get() { 0 } else { 255 };
         if let Err(e) = pair.reveal(alpha) {
             self.send(Action::Lost);
@@ -265,21 +307,13 @@ impl Session {
         }
         self.send(Action::Return);
         if let Some(Some(out)) = self.with_dialog(f) {
+            if out == Outcome::Accept && Review::intercept(&self.review) {
+                return;
+            }
             self.send(match out {
                 Outcome::Accept => Action::Accept,
                 Outcome::Cancel => Action::Close,
-                Outcome::Done => Action::Complete,
             })
-        }
-    }
-    pub fn advance(&self, ticket: Ticket, fraction: f64) {
-        if ticket == self.ticket
-            && self
-                .with_dialog(|d| d.advance(&self.clock, fraction))
-                .flatten()
-                == Some(Outcome::Done)
-        {
-            self.send(Action::Complete)
         }
     }
     pub fn checked(&self) -> Option<bool> {
@@ -304,38 +338,7 @@ impl Observer for Session {
         self.fading.get() && self.state.get().visible && !self.state.get().hidden
     }
     fn input(&self, event: &car_platform::ui::window::Event) -> bool {
-        use car_platform::ui::window::Event;
-        match event {
-            Event::Key(k)
-                if !k.held.alt && !k.held.control && matches!(k.code, 9 | 13 | 27 | 32) =>
-            {
-                if k.code == 13
-                    && self.question.try_borrow().is_ok_and(|d| {
-                        d.focus
-                            .and_then(|id| d.tree.get::<Editor>(id))
-                            .is_some_and(|e| e.field().multiline() && e.field().writable())
-                    })
-                {
-                    return false;
-                }
-                if k.code == 32
-                    && self.question.try_borrow().is_ok_and(|d| {
-                        d.focus.is_none_or(|id| {
-                            Some(id) != d.choice && d.tree.get::<AnswerButton>(id).is_none()
-                        })
-                    })
-                {
-                    return false;
-                }
-                self.key(*k);
-                true
-            }
-            Event::SystemChar(c) | Event::Text(c) if !c.is_control() => {
-                self.route(|d| d.character(*c, matches!(event, Event::SystemChar(_))));
-                self.state.get().ended
-            }
-            _ => false,
-        }
+        !self.queued.get() && self.dispatch(event)
     }
     fn notify(&self, owner: bool, event: Signal) {
         use Action::*;
@@ -391,6 +394,111 @@ impl Observer for Session {
             } else if let Some(pair) = self.pair() {
                 pair.hide();
             }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Review {
+    Direct,
+    Ready,
+    Asked,
+    Checking,
+}
+impl Review {
+    fn intercept(state: &Cell<Self>) -> bool {
+        if state.get() == Self::Ready {
+            state.set(Self::Asked)
+        }
+        state.get() != Self::Direct
+    }
+    fn request(state: &Cell<Self>) -> bool {
+        if state.get() != Self::Asked {
+            return false;
+        }
+        state.set(Self::Checking);
+        true
+    }
+    fn complete(state: &Cell<Self>, accepted: bool) -> bool {
+        if state.get() != Self::Checking {
+            return false;
+        }
+        state.set(Self::Ready);
+        accepted
+    }
+}
+#[test]
+fn refusal_leaves_the_review_live_and_each_attempt_asks_once() {
+    let r = Cell::new(Review::Direct);
+    assert!(!Review::intercept(&r));
+    r.set(Review::Ready);
+    for accept in [false, true] {
+        assert!(Review::intercept(&r));
+        assert!(Review::request(&r));
+        assert!(Review::intercept(&r));
+        assert!(!Review::request(&r));
+        assert_eq!(Review::complete(&r, accept), accept);
+        assert!(!Review::complete(&r, true));
+    }
+}
+impl Session {
+    /// Ordered owners let page input precede default keys on the same loop.
+    pub fn queue_input(&self) {
+        self.queued.set(true)
+    }
+    pub fn clock(&self) -> Rc<Clock> {
+        self.clock.clone()
+    }
+    /// Its page looks at the answer ([`Answers::Open`]). Another yes waits for that; no, Escape and the close button never.
+    pub fn checking(&self) -> bool {
+        matches!(self.review.get(), Review::Asked | Review::Checking)
+    }
+    /// The page has something to do for the dialog that is more than a change in it. The window tells it so once this
+    /// pass is over, as it tells it an answer, and the dialog stays.
+    pub fn call(&self) {
+        self.called.set(true)
+    }
+    pub fn take_call(&self) -> bool {
+        self.called.take() && !self.state.get().ended
+    }
+    pub fn requested(&self) -> bool {
+        Review::request(&self.review)
+    }
+    pub fn reviewed(&self, accepted: bool) {
+        if Review::complete(&self.review, accepted) {
+            self.send(Action::Return);
+            self.send(Action::Accept)
+        }
+    }
+    pub fn dispatch(&self, event: &car_platform::ui::window::Event) -> bool {
+        use car_platform::ui::window::Event;
+        // A hosted button handles the key itself. Its translated character
+        // must not activate it a second time (including after focus moves).
+        if let Event::Key(k) = event {
+            self.handled_return.set(
+                k.down
+                    && k.code == 13
+                    && !k.held.alt
+                    && !k.held.control
+                    && self.question.try_borrow().is_ok_and(|d| d.own_button()),
+            );
+        }
+        match event {
+            Event::Text('\r') if self.handled_return.replace(false) => true,
+            Event::Key(k)
+                if !k.held.alt && !k.held.control && matches!(k.code, 9 | 13 | 27 | 32) =>
+            {
+                if self.question.try_borrow().is_ok_and(|d| d.page_key(*k)) {
+                    return false;
+                }
+                self.key(*k);
+                true
+            }
+            Event::SystemChar(c) | Event::Text(c) if !c.is_control() => {
+                self.route(|d| d.character(*c, matches!(event, Event::SystemChar(_))));
+                self.state.get().ended
+            }
+            _ => false,
         }
     }
 }

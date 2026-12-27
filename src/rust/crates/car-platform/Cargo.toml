@@ -17,11 +17,16 @@ proof-registry = []
 # Seat soakmem: the soak's memory probe (`memprobe`: this process's address space, beside `ownnumbers`' heaps), only for the probe core the soak builds in a
 # target folder of its own; a shipped build never has it (car-host's `abi_exports` reads the release DLL).
 soak-probe = []
+# v0.6.29: the soak's watcher host (tests/rustdiff/soak.py --host-exe): its icon is given to the shell hidden, so
+# nothing shows on the PC the soak runs on, the frames drawn are counted into CAR_SOAK_PROBE, and CAR_SOAK_KEEP_ICONS plants
+# the leak the soak must find. Turned on by car-tray's feature `soak` alone; a shipped build never has it (rust_release.py refuses the variable).
+soak-tray = ["ui"]
 # v0.6.29 window step W0b: the drawing layer (`ui`: Direct2D, DirectWrite, WIC and the D3D11 swap chain) the Rust windows
 # stand on. Off by default: only car-ui turns it on, so hook, bridge, watcher core and setup core name none of it
 # (car-bin's tests/headless_imports.rs reads their import tables).
 # W0e: `ui::access`, the UI Automation providers, is part of it.
 ui = [
+    "windows/Win32_UI_Shell_Common",
     "dep:windows-core",
     "dep:windows-numerics",
     "windows/Win32_Graphics_Direct2D",
@@ -35,6 +40,8 @@ ui = [
     "windows/Win32_Graphics_Dxgi_Common",
     "windows/Win32_Graphics_Imaging",
     "windows/Win32_System_Ole",
+    "windows/Win32_System_SystemServices",
+    "windows/Win32_System_Wmi",
     "windows/Win32_UI_Accessibility",
     "windows/Win32_UI_Controls",
     "windows/Win32_UI_HiDpi",
@@ -42,6 +49,10 @@ ui = [
 # Step W0e: windows that are never shown and a UI Automation client, for the tests that read a tree from a second process
 # (`ui::access::probe`). Only a crate's dev-dependencies turn it on; a shipped build never has it.
 access-probe = ["ui"]
+# Seat repwin: the repeat checks' desktop of their own, where the product's windows are really shown and nobody sees them, what
+# they read of the PC set by the test, and what the process holds (`ui::elsewhere`). Only a crate's dev-dependencies turn it
+# on; a shipped build never has it.
+repeat-probe = ["access-probe", "soak-probe"]
 
 [dependencies]
 car-machine = { path = "../car-machine" }

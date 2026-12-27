@@ -146,7 +146,9 @@ fn map_tag_and_status(map: &Map) -> (Option<Str>, Option<i128>) {
         }
         tag = Some(key.clone());
         if let Some(status) = int_status(payload) {
-            return (tag, Some(status));
+            // A new counter or duration is not an HTTP response.
+            let known = is_code(key) || key.as_str().is_some_and(|key| STATUS_KEYS.contains(&key));
+            return (tag, known.then_some(status));
         }
         info = match payload {
             Value::Object(inner) => inner,
@@ -229,11 +231,13 @@ fn classify_parts(
             .and_then(code_category)
             .and_then(FailureCategory::parse)
         {
-            // A refused sign-in is never retried (standard A14), whatever connection word carries it.
+            // A retryable tag cannot override a refusal (standard A14: 401, 403 and a bad request) or bypass the 429
+            // switch and delay. A usage limit is no retry: it waits for its reset, whatever number came with it.
             if TRANSIENT.contains(&category.as_str())
-                && let Some(refused @ FailureCategory::TerminalAuth) = status.map(status_category)
+                && matches!(status, Some(400 | 401 | 403 | 422 | 429))
+                && let Some(decision) = status.map(status_category)
             {
-                return refused;
+                return decision;
             }
             return category;
         }
@@ -550,7 +554,15 @@ pub const PRIMARY_HINT: &str = "codex:primary_hint";
 /// outside CODES, `unknown_code`), the one kind of failure usage may corroborate - or None.
 pub fn corroborable(entry: &Value) -> Option<Str> {
     match unknown_code(entry) {
-        Ok(Value::Str(code)) => Some(code),
+        Ok(Value::Str(code)) => {
+            // A new name for a limit or quota may be corroborated. A person's
+            // decision or a policy refusal never is, even at 100% usage.
+            let lowered = text::lower(&code);
+            (!DECISION_FRAGMENTS.iter().any(|part| {
+                !matches!(*part, "quota" | "limit" | "budget") && text::contains(&lowered, part)
+            }))
+            .then_some(code)
+        }
         _ => None,
     }
 }

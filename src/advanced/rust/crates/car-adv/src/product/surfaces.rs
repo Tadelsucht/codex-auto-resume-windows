@@ -170,26 +170,11 @@ pub fn world(paths: &Paths, project_root: &Path) -> World {
         other_engine: Arc::new(other_engine),
         measuring: Some({
             let root = project_root.to_path_buf();
-            Arc::new(move || super::measuring::measuring(&root))
+            Arc::new(move || {
+                Box::new(super::measuring::measuring(&root)) as crate::control::context::Made
+            })
         }),
         ..bare
-    }
-}
-
-/// `swap.default_backend_for(paths)`: core's Backend on a Codex home with the engine the installation drives, checked.
-impl crate::codex::swap::BackendFor for crate::codex::account::Live {
-    fn backend(
-        &self,
-        home: &Path,
-    ) -> Result<Box<dyn crate::codex::account::Backend + '_>, crate::codex::authfile::Fault> {
-        crate::codex::account::Live::backend(self, Some(home))
-            .map(|made| Box::new(made) as Box<dyn crate::codex::account::Backend>)
-    }
-}
-
-fn runner() -> crate::report::github::ProcessRunner {
-    crate::report::github::ProcessRunner {
-        jobs: Arc::new(crate::report::github::SystemJobs),
     }
 }
 
@@ -199,14 +184,13 @@ pub fn account_switch(paths: &Paths) -> &'static str {
     use crate::codex::account;
     let live = account::Live::new(paths);
     let backend = live.backend(None);
-    let process = runner();
     let reader = || account::read(&live);
     account::switch(
         backend
             .as_ref()
             .map(|made| made as &dyn account::Backend)
             .map_err(Clone::clone),
-        &account::ProcessRunner(&process),
+        &super::account_runner::ProcessRunner,
         &reader,
         account::LOGIN_SECONDS,
     )
@@ -231,13 +215,12 @@ pub fn accounts_add(
 ) -> Result<Option<String>, crate::codex::authfile::Fault> {
     let sessions = saved_sessions(paths);
     let live = crate::codex::swap::Live::new();
-    let process = runner();
     crate::codex::swap::add_by_login(
         &live.world(),
         store,
         &sessions,
         &sessions,
-        &crate::codex::account::ProcessRunner(&process),
+        &super::account_runner::ProcessRunner,
         None,
     )
 }

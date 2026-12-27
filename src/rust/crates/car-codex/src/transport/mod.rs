@@ -107,8 +107,7 @@ pub trait LaunchGuard {
     fn exit(&mut self) -> std::result::Result<(), Raised>;
 }
 
-/// A launch guard of the engine's shape (`send_within`): it enters the guard, runs the body with whether it permits,
-/// and leaves it; an `Err` is an exception it raised entering or leaving.
+/// A launch guard of the engine's shape (`send_within`): `Err` is an exception it raised entering or leaving.
 pub type LaunchScope<'a> = dyn FnMut(&mut dyn FnMut(bool)) -> std::result::Result<(), Raised> + 'a;
 
 /// An exception a launch guard raised.
@@ -242,7 +241,7 @@ impl Backend {
 
     /// `_queue_interface_ok()`: prove `codex queue` still takes the exact flags we drive it with.
     fn queue_interface_ok(&mut self) -> std::result::Result<bool, RunError> {
-        let result = run(self.command(&["queue", "--help"]), HELP_SECONDS)?;
+        let result = self.run(&["queue", "--help"], HELP_SECONDS)?;
         if result.code != 0 {
             return Ok(false);
         }
@@ -349,7 +348,7 @@ impl Backend {
             );
             return self.keep(&checks);
         }
-        let Ok(result) = run(self.command(&["--version"]), VERSION_SECONDS) else {
+        let Ok(result) = self.run(&["--version"], VERSION_SECONDS) else {
             return self.keep(&checks);
         };
         if result.code != 0 {
@@ -641,8 +640,8 @@ impl Backend {
         prompt: &Value,
         launch_guard: Option<&mut dyn LaunchGuard>,
     ) -> Map {
-        let prepared = match self.send_preflight(thread_id, prompt) {
-            Ok(found) => found,
+        let start = match self.send_preflight(thread_id, prompt) {
+            Ok(prepared) => self.ready_start(thread_id, prepared),
             Err(refused) => return refused,
         };
         let mut guard = launch_guard;
@@ -658,7 +657,7 @@ impl Backend {
                 };
             }
         }
-        let started = self.start_prepared(thread_id, prepared);
+        let started = start();
         if let Some(guard) = guard.as_mut() {
             // A guard exit can fail after Popen; the process then already exists, and its receipt is read below.
             let _ = guard.exit();
@@ -679,15 +678,14 @@ impl Backend {
         prompt: &Value,
         scope: &mut LaunchScope<'_>,
     ) -> Map {
-        let prepared = match self.send_preflight(thread_id, prompt) {
-            Ok(found) => found,
+        let mut start = match self.send_preflight(thread_id, prompt) {
+            Ok(prepared) => Some(self.ready_start(thread_id, prepared)),
             Err(refused) => return refused,
         };
-        let mut prepared = Some(prepared);
         let mut started: Option<Started> = None;
         let entered = scope(&mut |permitted: bool| {
-            if permitted && let Some(prepared) = prepared.take() {
-                started = Some(self.start_prepared(thread_id, prepared));
+            if permitted && let Some(start) = start.take() {
+                started = Some(start());
             }
         });
         sent(thread_id, entered, started)
@@ -772,15 +770,17 @@ impl Backend {
     }
 
     /// The one place that starts a send: `codex queue --thread <id> --message=<text>` (`--remote unix://` for the
-    /// managed daemon), console-less, its output piped. Its command line, environment and folder are made ready here;
-    /// the process starts when the answer is called, which needs no backend - so `send_shared` lets the shared backend
-    /// go between the two (REVRACE F2).
+    /// managed daemon), console-less, its output piped. All but the start is made ready here, the engine read and held: that
+    /// is never done inside the guard, and calling the answer needs no backend (REVRACE F2).
     fn send_start(&self, thread_id: &str, text: &str, remote: bool) -> SendStart {
         let spawn = Spawn::new(self.send_argv(thread_id, text, remote))
             .with_env(self.environment())
             .with_cwd(&self.codex_home)
             .with_streams(Stream::Null, Stream::Piped, Stream::Null);
-        Box::new(move || SystemStarter.start_listed_guarded(&spawn, cfg!(test)))
+        let held = pairing::held::hold_engine(self.system.as_ref(), &self.codex_exe, cfg!(test));
+        Box::new(move || {
+            held.and_then(|_held| SystemStarter.start_listed_guarded(&spawn, cfg!(test)))
+        })
     }
 
     /// `delete_queue(thread_id, queue_id)`: whether the App Server says it deleted our queued message.
@@ -836,7 +836,6 @@ fn answer(pairs: Vec<(&str, Value)>) -> Map {
     }
 }
 
-/// What a started send answers: its receipt, read within `SEND_SECONDS`, or why it is unknown.
 /// What a send answers once the guard was left: the receipt of a process that exists (or the add's answer), else
 /// why none was started.
 fn sent(

@@ -96,10 +96,14 @@ pub fn to_an_open_one(exe: &str, page: Option<&str>, row: Option<&str>) -> bool 
         return false;
     }
     let text = handover::request_text(page, row);
-    handover::windows_of(exe)
+    taken(exe, &text, &crate::kernel::process_image)
+}
+
+fn taken(exe: &str, text: &str, image: &dyn Fn(u32) -> Option<String>) -> bool {
+    handover::windows_by(exe, image)
         .into_iter()
         .filter(|(_, process)| *process != std::process::id())
-        .any(|(window, process)| handover::ask(window, process, &text))
+        .any(|(window, process)| handover::ask(window, process, text))
 }
 
 /// Whether another process runs `exe`, that very file, with a window on the screen yet or none: what a Dashboard from
@@ -107,11 +111,16 @@ pub fn to_an_open_one(exe: &str, page: Option<&str>, row: Option<&str>) -> bool 
 pub fn runs_already(exe: &str) -> bool {
     let wanted = handover::spelled(exe);
     let name = car_machine::winpath::split(&wanted).1;
-    crate::kernel::processes_named(&[&name], &[])
-        .unwrap_or_default()
+    let named = crate::kernel::processes_named(&[&name], &[]).unwrap_or_default();
+    let named = named.into_iter().map(|process| (process.pid, process.path));
+    another_runs(&wanted, named)
+}
+
+fn another_runs(wanted: &str, named: impl IntoIterator<Item = (u32, Option<String>)>) -> bool {
+    named
         .into_iter()
-        .filter(|process| process.pid != std::process::id())
-        .filter_map(|process| process.path)
+        .filter(|(process, _)| *process != std::process::id())
+        .filter_map(|(_, path)| path)
         .any(|path| handover::spelled(&path) == wanted)
 }
 
@@ -198,11 +207,52 @@ fn judge(window: HWND, search: &mut Search) -> bool {
 pub(super) fn come_forward(window: HWND) {
     // SAFETY: calls on a window of this thread's.
     unsafe {
-        if IsIconic(window).as_bool() {
-            let _ = ShowWindow(window, SW_RESTORE);
-        }
-        if !SetForegroundWindow(window).as_bool() {
-            raise(window);
+        forward(
+            IsIconic(window).as_bool(),
+            || {
+                let _ = ShowWindow(window, SW_RESTORE);
+            },
+            || SetForegroundWindow(window).as_bool(),
+            || raise(window),
+        );
+    }
+}
+fn forward(
+    iconic: bool,
+    restore: impl FnOnce(),
+    activate: impl FnOnce() -> bool,
+    above: impl FnOnce(),
+) {
+    if iconic {
+        restore()
+    }
+    if !activate() {
+        above()
+    }
+}
+#[test]
+fn restore_before_activation_and_raise_only_on_denial() {
+    for iconic in [false, true] {
+        for allowed in [false, true] {
+            let trace = std::cell::RefCell::new(String::new());
+            let record = |s| trace.borrow_mut().push(s);
+            forward(
+                iconic,
+                || record('R'),
+                || {
+                    record('F');
+                    allowed
+                },
+                || record('A'),
+            );
+            assert_eq!(
+                trace.into_inner(),
+                format!(
+                    "{}F{}",
+                    if iconic { "R" } else { "" },
+                    if allowed { "" } else { "A" }
+                )
+            );
         }
     }
 }
@@ -265,10 +315,14 @@ fn stands_before(front: Front<'_>) -> bool {
 /// Puts `window` directly behind the one a person is working in, without making it active: true once it stands there.
 /// The order is left as it is where that is a window of our own, the desktop, or one always on top.
 pub(super) fn stand_behind_front(window: HWND) -> bool {
+    // SAFETY: a question without a parameter.
+    stand_behind(window, unsafe { GetForegroundWindow() })
+}
+
+fn stand_behind(window: HWND, front: HWND) -> bool {
     let (mut process, mut class) = (0, [0u16; 64]);
-    // SAFETY: questions about whichever window is in front, into values of this frame; then the order of our own.
+    // SAFETY: questions about a window, into values of this frame; then the order of our own.
     unsafe {
-        let front = GetForegroundWindow();
         if front.is_invalid() || front == window {
             return false;
         }
@@ -294,5 +348,7 @@ pub(super) fn stand_behind_front(window: HWND) -> bool {
     }
 }
 
+#[cfg(test)]
+mod elsewhere;
 #[cfg(test)]
 mod tests;

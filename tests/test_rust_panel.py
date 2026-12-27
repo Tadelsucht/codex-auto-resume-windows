@@ -336,6 +336,37 @@ class KeyboardTests(unittest.TestCase):
                                 + say("at()"), data=stopped)
                 self.assertEqual(seen, on)
 
+    def test_a_start_a_pause_and_a_resume_read_the_rows_again(self):
+        """Each waiting row says itself that no watcher runs, or that recovery is paused: confirming the one or the other
+        reads the state again, once, so no row goes on saying what has just been undone. A state that could not be read
+        leaves the answer that was confirmed."""
+        def page(running, enabled, overlays):
+            data = snapshot()
+            data["status"].update(watcher_running=running, enabled=enabled)
+            data["pending"][0]["overlays"] = overlays
+            return data
+        on = page(True, True, [])
+        for tool, button, answer, before, after in (
+                ("start_watcher", "car-start", {"state": "running"}, page(False, True, ["engine_unavailable"]), on),
+                ("start_watcher", "car-start", {"state": "already-running"}, page(False, True, ["engine_unavailable"]), on),
+                ("resume_auto_recovery", "car-pause", {"enabled": True}, page(True, False, ["paused"]), on),
+                ("pause_auto_recovery", "car-pause", {"enabled": False}, on, page(True, False, ["paused"]))):
+            script = (KEYBOARD + "ANSWERS.%s = function () { return {structuredContent: %s}; };" % (tool, json.dumps(answer))
+                      + "ANSWERS.open_settings = %s; press('%s'); await settle();"
+                      + say("{overlays: DATA.pending[0].overlays, state: HERO.state, light: HERO.light,"
+                            " running: DATA.status.watcher_running, enabled: DATA.status.enabled,"
+                            " reads: CALLS.filter(function (c) { return c[0] === 'open_settings'; }).length}"))
+            with self.subTest(tool=tool, answer=answer):
+                seen = run_page(script % ("function () { return {structuredContent: %s}; }" % json.dumps(after), button),
+                                data=before)
+                paused = not after["status"]["enabled"]
+                self.assertEqual(seen["overlays"], after["pending"][0]["overlays"])
+                self.assertEqual((seen["running"], seen["enabled"], seen["reads"]), (True, not paused, 1))
+                self.assertEqual(seen["state"] == "attention", False)
+                self.assertNotEqual(seen["light"], "attention" if paused else "idle")
+                seen = run_page(script % (REFUSED, button), data=before)
+                self.assertEqual((seen["running"], seen["enabled"], seen["reads"]), (True, not paused, 1))
+
     def test_a_save_leaves_it_on_save_drawn_anew_or_not(self):
         for stored in ("{}", "{observe_only: true}"):
             with self.subTest(stored=stored):

@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use car_config::Paths;
+use car_config::{Paths, Which};
 use car_control::host::{Event, Host};
 use car_control::{Control, Failure};
 use car_machine::json::{Map, Options, Str, Value, to_string};
@@ -19,10 +19,12 @@ use car_policy::plug::Guarded;
 use car_store::open::{OpenState, Opened};
 
 use crate::argparse::Namespace;
-use crate::seam::{Backend, History, Outside, Raised, ShortcutFailure};
+use crate::seam::{Backend, History, Outside, ShortcutFailure};
 
 mod compat;
+mod switching;
 use compat::*;
+use switching::not_stopped;
 
 /// `EXIT_OK`, `EXIT_ERROR`.
 pub const EXIT_OK: i32 = 0;
@@ -237,7 +239,7 @@ impl App {
         // Keep display, stop and uninstall available (E5). A command that would act on
         // these settings must first have a good read.
         let (stored, settings_error) =
-            match car_policy::settings::read(&*os, Path::new(&paths.settings_file)) {
+            match car_policy::settings::read(&*os, paths.path(Which::SettingsFile)) {
                 Ok(values) => (values, None),
                 Err(error) => (
                     car_policy::settings::defaults(),
@@ -316,7 +318,7 @@ impl App {
     }
 
     pub fn state_dir(&self) -> PathBuf {
-        PathBuf::from(&self.paths.state_dir)
+        self.paths.path(Which::StateDir).to_path_buf()
     }
 
     /// `app.watcher_running()`.
@@ -509,32 +511,18 @@ pub fn run(machine: &Machine, args: &Namespace, io: &mut Io) -> i32 {
 fn cmd_enable(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io) -> Done {
     let mut app = app_of(machine, global)?;
     app.require_settings()?;
-    let thread = args.get("thread_id").text().map(str::to_owned);
+    let named = args.get("thread_id").text();
+    let thread = named.map(canonical_thread_id).transpose()?;
     if thread.is_none() && app.host().managed().disable_auto_resume {
         return Err(CliError(
             "recovery is paused by your administrator (DisableAutoResume)".to_owned(),
         ));
     }
-    if let crate::argparse::Got::Float(hours) = args.get("lookback_hours") {
-        let mut changes = Map::new();
-        changes.insert(Str::from("detection_lookback_hours"), Value::Float(*hours));
-        let os = app.host().os();
-        app.paths
-            .ensure()
-            .map_err(|raised| CliError(raised.message()))?;
-        app.settings = car_policy::settings::update(
-            &*os,
-            Path::new(&app.paths.settings_file),
-            &Value::Object(changes),
-        )
-        .map_err(|error| {
-            CliError(String::from_utf8_lossy(error.message().as_bytes()).into_owned())
-        })?;
-    }
+    let lookback = app.lookback_asked(args)?;
     let now = app.host().now();
-    let opened = app.open_state()?;
+    let opened = app.open_to_enable()?;
+    app.store_lookback(lookback)?;
     if let Some(thread) = thread {
-        let thread = canonical_thread_id(&thread)?;
         match &opened {
             Opened::Store(store) => store
                 .set_thread_enabled(&thread, true, "cli", None)
@@ -804,7 +792,7 @@ fn cmd_logs(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io) -
     let paths = machine.paths(global.home).map_err(CliError)?;
     let count = args.get("lines").int().unwrap_or(0);
     let count = i64::try_from(count).unwrap_or(if count < 0 { i64::MIN } else { i64::MAX });
-    for line in car_config::logbook::tail(Path::new(&paths.log_file), count) {
+    for line in car_config::logbook::tail(paths.path(Which::LogFile), count) {
         io.say(&line);
     }
     Ok(EXIT_OK)
@@ -835,6 +823,12 @@ fn cmd_stop(machine: &Machine, global: &Global, io: &mut Io) -> Done {
             }
         ));
         return Ok(EXIT_OK);
+    }
+    // No signal landed: "none" only where the mutex was free when last asked, as an uninstall reads it.
+    let running = running.unwrap_or_else(|| app.watcher_running());
+    if running != Some(false) {
+        io.say(not_stopped(running));
+        return Ok(EXIT_ERROR);
     }
     io.say("no running watcher found");
     Ok(EXIT_OK)
@@ -927,46 +921,38 @@ fn cmd_activate(machine: &Machine, global: &Global, args: &Namespace, io: &mut I
 fn cancel_once(app: &App, id: &str, io: &mut Io) -> Result<Result<String, i32>, ()> {
     let now = app.host().now();
     let opened = app.open_state().map_err(|_| ())?;
-    match &opened {
-        Opened::Legacy(store) => {
-            let thread = store.thread_of(id).map_err(|_| ())?;
-            let Value::Str(thread) = thread else {
-                drop(opened);
-                app.info(io, "activation ignored: no record for that interruption");
-                return Ok(Err(EXIT_ERROR));
-            };
-            let thread = String::from_utf8_lossy(thread.as_bytes()).into_owned();
-            store.cancel_thread(&thread, now).map_err(|_| ())?;
-            Ok(Ok(thread))
-        }
-        Opened::Store(store) => {
-            let Some(record) = store.get(id).map_err(|_| ())? else {
-                drop(opened);
-                app.info(io, "activation ignored: no record for that interruption");
-                return Ok(Err(EXIT_ERROR));
-            };
-            let thread = text_of(Some(get(&record, "thread_id")));
-            let result = store
-                .cancel_interruption(id, now, "toast")
-                .map_err(|_| ())?;
-            if let Some(map) = &result
-                && map.get("changed") == Some(&Value::Bool(false))
-            {
-                drop(opened);
-                app.info(
-                    io,
-                    &format!(
-                        "thread {thread}: the notification's cancel changed nothing; it had already finished"
-                    ),
-                );
-                io.say(&format!(
-                    "thread {thread} had already finished; nothing changed"
-                ));
-                return Ok(Err(EXIT_OK));
+    let found = match &opened {
+        Opened::Legacy(store) => store.cancel_interruption(id, now).map_err(|_| ())?,
+        Opened::Store(store) => match store.get(id).map_err(|_| ())? {
+            Some(record) => {
+                let result = store
+                    .cancel_interruption(id, now, "toast")
+                    .map_err(|_| ())?;
+                let kept =
+                    result.is_some_and(|map| map.get("changed") == Some(&Value::Bool(false)));
+                Some((text_of(Some(get(&record, "thread_id"))), !kept))
             }
-            Ok(Ok(thread))
-        }
+            None => None,
+        },
+    };
+    drop(opened);
+    let Some((thread, changed)) = found else {
+        app.info(io, "activation ignored: no record for that interruption");
+        return Ok(Err(EXIT_ERROR));
+    };
+    if !changed {
+        app.info(
+            io,
+            &format!(
+                "thread {thread}: the notification's cancel changed nothing; it had already finished"
+            ),
+        );
+        io.say(&format!(
+            "thread {thread} had already finished; nothing changed"
+        ));
+        return Ok(Err(EXIT_OK));
     }
+    Ok(Ok(thread))
 }
 
 // ------------------------------------------------------------------------------------------------ status.py
@@ -1166,12 +1152,12 @@ fn view_field(view: &Value, name: &str) -> Value {
 fn cmd_status(machine: &Machine, global: &Global, io: &mut Io) -> Done {
     let app = app_of(machine, global)?;
     let store = app.open_store()?;
-    let settings = store.settings().map_err(store_error)?;
+    let settings = store.settings_facts().map_err(store_error)?;
     let counts = store.status_counts().map_err(store_error)?;
     let pending = store.pending().map_err(store_error)?;
     drop(store);
     let running = app.watcher_running();
-    let enabled = pyval::truthy(get(&settings, "enabled"));
+    let enabled = app.recovery_on(settings.enabled);
     io.say(&format!(
         "auto-resume      : {}",
         if enabled { "ENABLED" } else { "disabled" }
@@ -1179,7 +1165,7 @@ fn cmd_status(machine: &Machine, global: &Global, io: &mut Io) -> Done {
     if enabled {
         io.say(&format!(
             "enabled since    : {}",
-            app.format_local(get(&settings, "armed_at"))
+            app.format_local(&settings.armed_at)
         ));
     }
     io.say(&format!(
@@ -1262,7 +1248,8 @@ fn cmd_status(machine: &Machine, global: &Global, io: &mut Io) -> Done {
     ));
     io.say(&format!(
         "state file       : {}",
-        Path::new(&app.paths.state_dir)
+        app.paths
+            .path(Which::StateDir)
             .join("state.sqlite")
             .display()
     ));
@@ -1539,10 +1526,11 @@ fn quote_all(argv: &[String]) -> String {
 
 /// `_what_the_entry_opens(paths)`.
 pub fn what_the_entry_opens(paths: &Paths) -> crate::seam::Opens {
-    let icon = Path::new(&paths.icon_file)
+    let icon = paths
+        .path(Which::IconFile)
         .is_file()
         .then(|| paths.icon_file.clone());
-    let window = Path::new(&paths.home).join("CodexAutoResumeSettings.exe");
+    let window = paths.path(Which::Home).join("CodexAutoResumeSettings.exe");
     if window.is_file() {
         return crate::seam::Opens {
             target: window.to_string_lossy().into_owned(),
@@ -1552,7 +1540,8 @@ pub fn what_the_entry_opens(paths: &Paths) -> crate::seam::Opens {
         };
     }
     // No settings window: the Start-menu entry runs `status`, as the reference's does, through the Rust core.
-    let core = Path::new(&paths.home)
+    let core = paths
+        .path(Which::Home)
         .join("app")
         .join("bin")
         .join("codex-auto-resume.exe");
@@ -1594,9 +1583,7 @@ fn cmd_install(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io
     let app = app_of(machine, global)?;
     let opened = app.open_state()?;
     let enabled = match &opened {
-        Opened::Store(store) => {
-            pyval::truthy(get(&store.settings().map_err(store_error)?, "enabled"))
-        }
+        Opened::Store(store) => store.settings_facts().map_err(store_error)?.enabled,
         Opened::Legacy(store) => {
             pyval::truthy(get(&store.settings().map_err(store_error)?, "enabled"))
         }
@@ -1639,7 +1626,9 @@ fn cmd_install(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io
     }
     let notifications = app.settings.get("notifications").is_none_or(pyval::truthy);
     if notifications {
-        let icon = Path::new(&app.paths.icon_file)
+        let icon = app
+            .paths
+            .path(Which::IconFile)
             .is_file()
             .then(|| app.paths.icon_file.clone());
         let registered = machine
@@ -1689,7 +1678,11 @@ fn cmd_install(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io
     }
     io.say(&format!(
         "auto-resume is {}; use `enable` then `run`.",
-        if enabled { "enabled" } else { "disabled" }
+        if app.recovery_on(enabled) {
+            "enabled"
+        } else {
+            "disabled"
+        }
     ));
     Ok(EXIT_OK)
 }
@@ -1701,23 +1694,19 @@ pub fn edition_running(machine: &Machine) -> car_policy::plug::Edition {
     car_policy::plug::edition::name(&Path::new(&machine.project_root).join("src"))
 }
 
-/// `_note_edition_left(paths)`: the edition that RUNS (`edition.name().value`, `edition` here: [`edition_running`]) is
-/// written to `config\edition-left.txt` in text mode - the word and the line ending text mode gives on Windows
-/// (`\r\n`) - and the installer reads it: an advanced edition coming back over its own state keeps its capabilities, as
-/// an update does (K2); the standard edition's word, or no note, enters the advanced edition with every capability off.
+/// The installed edition's word and Windows line ending. A retry with only
+/// an archive or a partially removed tree must leave that word alone.
 pub fn note_edition_left(paths: &Paths, io: &mut Io, pid: u32, edition: &str) {
     let target = &paths.edition_left_file;
     if !paths.owns(&paths.state_dir) || car_config::paths::is_link(target) {
         return;
     }
-    let parent = Path::new(target)
-        .parent()
-        .map(|each| each.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    if !paths.confined(&parent) {
+    if !paths.confined(&paths.state_dir) {
         return;
     }
-    let temporary = Path::new(&paths.state_dir).join(format!("edition-left.{pid}.tmp"));
+    let temporary = paths
+        .path(Which::StateDir)
+        .join(format!("edition-left.{pid}.tmp"));
     let written = std::fs::write(&temporary, format!("{edition}\r\n"))
         .and_then(|_| std::fs::rename(&temporary, Path::new(target)));
     if written.is_err() {
@@ -1740,37 +1729,19 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
     let app = App::new(machine, paths.clone(), None, None, false, false, "")?;
     let host = app.host();
     let mut removed: Vec<String> = Vec::new();
-    let mut foreign = None;
     let (_, looked) = car_control::lifecycle::stop_and_wait(host, app.state_dir(), 60, 0.25);
     let running = looked.unwrap_or_else(|| app.watcher_running());
     if running != Some(false) {
-        io.say(if running == Some(true) {
-            "a watcher is still running"
-        } else {
-            "watcher state could not be verified"
-        });
+        io.say(not_stopped(running));
         io.say("uninstall aborted before removing anything; stop the watcher and retry");
         return Ok(EXIT_ERROR);
     }
-    match host.startup_read() {
-        Ok(None) => {}
-        Ok(Some(value)) => {
-            if car_platform::startup::belongs_to(&value, &paths.home) {
-                if args.get("keep_state").on() {
-                    crate::left::note_starts_at_sign_in(&paths);
-                }
-                if host
-                    .startup_uninstall()
-                    .map_err(|raised| CliError(raised.message))?
-                {
-                    removed.push("login autostart value".to_owned());
-                }
-            } else {
-                foreign = Some(value);
-            }
-        }
-        Err(raised) => io.say(&format!("warning: {}", raised.message)),
-    }
+    let keep_state = !args.get("purge").on(); // the default, and what `--keep-state` says (STANDARDS D10)
+    let keep_entry = machine
+        .env(car_platform::addremove::KEEP_ENTRY_ENV)
+        .is_some_and(|each| !each.is_empty());
+    let foreign =
+        crate::left::remove_startup(host, &paths, keep_state, keep_entry, io, &mut removed)?;
     let owner = match host.notification_identity_owner(&paths.home) {
         Ok(owner) => owner,
         Err(raised) => {
@@ -1814,29 +1785,22 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
         Ok(_) => {}
         Err(raised) => io.say(&format!("warning: {}", raised.message)),
     }
-    if machine
-        .env(car_platform::addremove::KEEP_ENTRY_ENV)
-        .is_none_or(|each| each.is_empty())
-    {
+    if !keep_entry {
         match machine.outside.addremove_unregister(&paths.home) {
             Ok(true) => removed.push("entry in Add or remove programs".to_owned()),
             Ok(false) => {}
             Err(raised) => io.say(&format!("warning: {}", raised.message)),
         }
     }
-    let keep_state = args.get("keep_state").on();
-    let keep_logs = args.get("keep_logs").on();
-    let edition_state: Vec<String> = if car_config::paths::is_link(&paths.advanced_dir) {
-        Vec::new()
-    } else {
-        vec![paths.advanced_dir.clone()]
-    };
+    let keep_logs = keep_state || args.get("keep_logs").on();
     let mut considered: Vec<String> = Vec::new();
     if !keep_logs {
         considered.push(paths.logs_dir.clone());
     }
     if !keep_state {
-        considered.extend(edition_state);
+        if !car_config::paths::is_link(&paths.advanced_dir) {
+            considered.push(paths.advanced_dir.clone());
+        }
         considered.push(paths.state_dir.clone());
     }
     let mut owned_dirs: Vec<String> = considered
@@ -1858,18 +1822,23 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
         all
     };
     if !keep_state {
-        let mut first = paths.owned_account_dirs();
+        let mut first = crate::left::purged_dirs(&paths);
         first.extend(owned_dirs);
         owned_dirs = first;
     }
     if !keep_logs {
         targets.extend(paths.owned_log_files());
     }
+    let mut held = false;
     for path in &targets {
+        if held && Path::new(path).ends_with(car_config::paths::OWNER_MARKER) {
+            continue;
+        }
         if Path::new(path).is_file() && !car_config::paths::is_link(path) && paths.confined(path) {
             if std::fs::remove_file(path).is_ok() {
                 removed.push(path.clone());
             } else {
+                held = true;
                 io.say(&format!("warning: could not delete {path}"));
             }
         }
@@ -1889,7 +1858,9 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
         }
     ));
     if keep_state {
-        note_edition_left(&paths, io, host.pid(), edition_running(machine).as_str());
+        if let Some(edition) = crate::left::removed_edition(machine, &paths, keep_entry) {
+            note_edition_left(&paths, io, host.pid(), edition.as_str());
+        }
         io.say(&format!(
             "kept your settings and pending recoveries in {}",
             paths.state_dir
@@ -2030,11 +2001,6 @@ fn cmd_downgrade_state(machine: &Machine, global: &Global, args: &Namespace, io:
     }
     io.say("install the older release now; starting this version's watcher again upgrades the state again");
     Ok(EXIT_OK)
-}
-
-/// What the integration must hand in for `run`: the reference's `App.run` is the watcher host's (P6).
-pub fn not_ported(what: &str) -> Raised {
-    Raised::new("NotImplementedError", format!("{what} is not ported"))
 }
 
 /// `Backend` for a test of the table.

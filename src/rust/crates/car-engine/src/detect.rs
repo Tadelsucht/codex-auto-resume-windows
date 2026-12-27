@@ -6,12 +6,12 @@
 
 use std::collections::BTreeSet;
 
+use crate::RecordState;
 use car_machine::domain::{ids, skips, states};
 use car_machine::json::{Map, Str, Value};
 use car_machine::pytext::py_str;
 use car_machine::pyval::{self, Py};
 use car_machine::vocab_gen::domain_skips::{CATEGORY_OFF, CONVERSATION_OFF, NOT_RECOVERED};
-use car_machine::vocab_gen::domain_states::TERMINAL;
 use car_policy::classify::failures::{self, ADMISSIBLE, UNKNOWN, USAGE_LIMIT};
 use car_policy::classify::{guards, ladder, needsyou};
 use car_policy::plug::{Alternative, Answer, Point, paced_as};
@@ -64,36 +64,6 @@ impl Engine {
         Ok(Some(found))
     }
 
-    /// `valid_interruption(row)`: whether the record is still its conversation's latest failure.
-    pub fn valid_interruption(&mut self, row: &Row) -> Py<bool> {
-        let Some(latest) = self.source.latest(&s(row, "thread_id"))? else {
-            return Ok(false);
-        };
-        if latest.is_empty() {
-            return Ok(false);
-        }
-        if self.compacted_since(row, &latest)? {
-            // v0.6.16-beta.4: still the one (engine/compaction.rs).
-            return Ok(true);
-        }
-        let whole = Value::Object(latest);
-        let found = if text_of(row, "category").is_some_and(|c| ADMISSIBLE.contains(&c)) {
-            self.source.admissible(&whole)?
-        } else if failures::is_corroborated(row) {
-            // NU6: a usage limit corroborated from an unknown tag, whose turn Codex's history still calls unknown.
-            match self.source.detect(&whole)? {
-                Some(found) => Some(found),
-                None => self.source.needing(&whole, &[UNKNOWN])?,
-            }
-        } else {
-            self.source.detect(&whole)?
-        };
-        let found = self.keyed(found)?;
-        Ok(found.is_some_and(|found| {
-            py::eq(get(&found, "interruption_id"), get(row, "interruption_id"))
-        }))
-    }
-
     /// `supersede_reason(row)`: why this interruption is no longer the one to recover.
     pub fn supersede_reason(&mut self, row: &Row) -> (String, String) {
         let progress = self
@@ -112,7 +82,7 @@ impl Engine {
         if self
             .wrap_up_markers()
             .get(&thread)
-            .is_none_or(BTreeSet::is_empty)
+            .is_none_or(Vec::is_empty)
         {
             return false;
         }
@@ -128,23 +98,29 @@ impl Engine {
 
     /// `detection_since(settings)`: where the look-back window opens (A16).
     pub fn detection_since(&self, settings: &Row) -> Py<f64> {
-        let armed = py::num(get(settings, "armed_at"))?;
+        self.since_armed(get(settings, "armed_at"))
+    }
+
+    fn since_armed(&self, at: &Value) -> Py<f64> {
+        let armed = py::num(at)?;
         Ok(0.0_f64.max(armed - self.options.detection_lookback_seconds))
     }
 
     /// `not_taken_up(record)`: why a failure the history brought is still not taken up, or None.
     pub fn not_taken_up(&self, record: &Map) -> Py<Option<Why>> {
-        if !self.store.thread_enabled(&s(record, "thread_id"))? {
-            return Ok(Some((CONVERSATION_OFF.into(), Value::Null)));
+        let enabled = self.store.thread_enabled(&s(record, "thread_id"))?;
+        Ok(self.refusal(record, enabled))
+    }
+
+    fn refusal(&self, record: &Map, enabled: bool) -> Option<Why> {
+        if !enabled {
+            return Some((CONVERSATION_OFF.into(), Value::Null));
         }
         let category = get(record, "category");
         if !self.recovers(text(category).unwrap_or_default()) {
-            return Ok(Some((
-                CATEGORY_OFF.into(),
-                Value::from(skips::kind(category)),
-            )));
+            return Some((CATEGORY_OFF.into(), Value::from(skips::kind(category))));
         }
-        Ok(None)
+        None
     }
 
     /// `_skip(thread_id, turn_id, reason, kind)`: one line for a failed turn not taken up, once per turn and reason.
@@ -242,9 +218,7 @@ impl Engine {
             return Ok(None);
         }
         let proofs: Vec<String> = candidates.iter().map(|row| self.proof(row)).collect();
-        let Ok(present) = self.source.turn_markers(thread_id, turn_id, &proofs) else {
-            return Ok(None);
-        };
+        let present = self.source.turn_markers(thread_id, turn_id, &proofs)?;
         let present: BTreeSet<String> = present.into_iter().collect();
         Ok(candidates
             .iter()
@@ -259,7 +233,7 @@ impl Engine {
             .claimed(&thread)?
             .into_iter()
             .filter(|row| {
-                text_of(row, "state") == Some("resumed")
+                crate::rec::state_of(row) == Some(RecordState::Resumed)
                     && !py::eq(
                         get(row, "interruption_id"),
                         get(detection, "interruption_id"),
@@ -285,12 +259,12 @@ impl Engine {
 
     /// `collect()`: register every failure Codex's history brings that this product recovers.
     pub fn collect(&mut self) -> Py<()> {
-        let settings = self.store.settings()?;
-        if !truthy(get(&settings, "enabled")) {
+        let settings = self.store.session()?;
+        if !settings.enabled {
             return Ok(());
         }
-        let since = self.detection_since(&settings)?;
-        let values = self.values();
+        let since = self.since_armed(&settings.armed_at)?;
+        let values = self.policy();
         // v0.6.11: the same read also brings the failures a needs-you notice is raised for, only while one is on.
         let kinds = needsyou::kinds(&values);
         // v0.6.27 beta (NU6): and every failure classified unknown with its error's shape, for the ones whose tag this
@@ -301,11 +275,11 @@ impl Engine {
         let wanted = wanted_kinds(&kinds, corroborates);
         // v0.6.14: and, while the edition's plug wants P17, the failures it may take up and every error's shape.
         let asking = self.plug.wants(Point::Admission)
-            && !self.observing(&settings)
+            && !self.observing_of(&settings)
             && !self.managed.disable_auto_resume;
         // Seat nufix (REVIEW-nu NUR-2): no live usage reading - in the product an app-server start - where v0.6.26 reads
         // none: Observe only, the usage-limit category switched off, the administrator's disable.
-        let quiet = self.observing(&settings)
+        let quiet = self.observing_of(&settings)
             || !self.recovers(USAGE_LIMIT)
             || self.managed.disable_auto_resume;
         // Shapes as v0.6.26 asks them (while the plug wants P17), and for NU6's corroboration where it can be made.
@@ -320,11 +294,12 @@ impl Engine {
         for raw in found.iter_mut() {
             let shape = raw.shift_remove("shape").unwrap_or(Value::Null);
             let admissible = raw.shift_remove("admissible").unwrap_or(Value::Bool(false));
-            let whole = Value::Object(raw.clone());
-            let mut record = self.keyed(self.source.detect(&whole)?)?;
+            let failure = crate::Rec::from_row(std::mem::take(raw));
+            let mut record = self.keyed(self.source.detect(failure.whole())?)?;
             let mut hint = None;
             if record.is_none()
-                && let Some((found, corroborated)) = self.corroborated(raw, &shape, quiet)?
+                && let Some((found, corroborated)) =
+                    self.corroborated(failure.row(), &shape, quiet)?
             {
                 // Seat nufix (REVIEW-nu NUR-6): a failure registered here is never also told as passed over - the
                 // history still calls its turn unknown (`say_passed_over`), as a usage limit Codex named is not.
@@ -334,8 +309,9 @@ impl Engine {
             }
             let admissible = record.is_none() && truthy(&admissible);
             if admissible {
-                record = self.keyed(self.source.admissible(&whole)?)?;
+                record = self.keyed(self.source.admissible(failure.whole())?)?;
             }
+            *raw = failure.into_row(); // tell_needs_you still reads the stripped rows
             let Some(record) = record else { continue };
             // Seat nufix (REVIEW-nu NUR-3): a corroborated failure the store will not register is left as v0.6.26
             // leaves it (looked at, not recovered) and never stops the read for the other conversations.
@@ -385,6 +361,7 @@ impl Engine {
         let key = s(&record, "interruption_id");
         let thread = s(&record, "thread_id");
         if self.uncorroborated.contains(&key)
+            || self.known_otherwise.contains(&key)
             || !self.store.thread_enabled(&thread)?
             || self.store.get(&key)?.is_some()
         {
@@ -445,14 +422,15 @@ impl Engine {
     ) -> Py<()> {
         let thread = s(record, "thread_id");
         let key = s(record, "interruption_id");
-        let why = self.not_taken_up(record)?;
+        let facts = crate::storeview::admission(self.store.as_ref(), &key, &thread)?;
+        let why = self.refusal(record, facts.thread_enabled);
         if let Some((reason, kind)) = &why
             && reason == CONVERSATION_OFF
         {
             self.skip(&thread, get(record, "turn_id"), reason, kind);
             return Ok(());
         }
-        if self.store.get(&key)?.is_some() {
+        if facts.record.is_some() || self.known_otherwise.contains(&key) {
             return Ok(());
         }
         let category = s(record, "category");
@@ -511,6 +489,9 @@ impl Engine {
         let reset = get(&detection, "reset_at").clone();
         let owner = self.owner(&thread, &turn)?;
         let progress = self.source.turn_progress(&thread, &turn)?;
+        if !self.child_ready(&thread, &turn, owner.as_deref(), progress)? {
+            return Ok(());
+        }
         let carry = if owner.is_some() {
             Value::Null
         } else {
@@ -537,15 +518,15 @@ impl Engine {
             if truthy(&reset) {
                 let reset_at = py::num(&reset)?;
                 (
-                    "waiting_reset",
+                    RecordState::WaitingReset,
                     (now + 30.0).max(reset_at + self.options.reset_grace_seconds),
                 )
             } else {
-                ("waiting_poll", now + poll)
+                (RecordState::WaitingPoll, now + poll)
             }
         } else if answer == Answer::Is(Alternative::Capacity) {
             (
-                "waiting_backoff",
+                RecordState::WaitingBackoff,
                 now + self.capacity_wait(parent.as_ref())?,
             )
         } else if let Some(paced) = match &answer {
@@ -555,10 +536,10 @@ impl Engine {
             // Taken up as a temporary kind (P17): waited, counted and switched off as that kind.
             let wait =
                 self.detection_wait(paced, &thread, &turn, owner.as_deref(), &Value::Null)?;
-            ("waiting_backoff", now + wait)
+            (RecordState::WaitingBackoff, now + wait)
         } else if admissible {
             let wait = self.admitted_wait(parent.as_ref(), &detection, owner.as_deref())?;
-            ("waiting_backoff", now + wait)
+            (RecordState::WaitingBackoff, now + wait)
         } else {
             // The preset's first wait, as in v0.6.10; from v0.6.11 the Custom ladder's step for this attempt at the
             // task, a Retry-After Codex named, and jitter, each only if set.
@@ -569,14 +550,14 @@ impl Engine {
                 owner.as_deref(),
                 get(record, "retry_after"),
             )?;
-            ("waiting_backoff", now + wait)
+            (RecordState::WaitingBackoff, now + wait)
         };
         // v0.6.11: a conversation that asks first, or only notifies, has what it detects held for a person.
         let mut hold = self.admission(&thread, now)?;
         // And what the two guards keep of it, each only while it is on (engine/guard.rs).
         let facts = self.detected_facts(&thread);
         if matches!(hold, Value::Null)
-            && guards::over(&self.values(), get(&facts, "context_tokens"))
+            && guards::over(&self.policy(), get(&facts, "context_tokens"))
         {
             hold = Value::from(guards::CONTEXT_HOLD);
         }
@@ -587,7 +568,7 @@ impl Engine {
             self.limits()
         };
         let options = Register {
-            state: state.into(),
+            state,
             next_retry_at: when,
             owner_id: owner.clone(),
             failed_turn_progress: progress.map_or(Value::Null, Value::Bool),
@@ -595,10 +576,19 @@ impl Engine {
             limits: limits_of(&limits),
             hold,
             home_key: self.home_key.clone(),
+            folder: if self.home_key.is_empty() {
+                self.default_home_key.clone()
+            } else {
+                String::new()
+            },
             task_print: get(&facts, "task_print").clone(),
             context_tokens: get(&facts, "context_tokens").clone(),
         };
         if !self.store.register(&detection, now, &options)? {
+            if self.known_otherwise.len() > 512 {
+                self.known_otherwise.clear();
+            }
+            self.known_otherwise.insert(key);
             return Ok(());
         }
         let registered = self.store.get(&key)?.ok_or("TypeError")?;
@@ -618,13 +608,13 @@ impl Engine {
                 Value::from(category.as_str()),
             );
         }
-        let registered_state = s(&registered, "state");
-        if TERMINAL.contains(&registered_state.as_str()) {
+        if let Some(state) = crate::rec::state_of(&registered).filter(|s| s.is_terminal()) {
+            let registered_state = state.as_str();
             // Created already stopped: said once, and never as "will resume".
             let last = get(&registered, "last_error").clone();
-            self.log(Some(&thread), &registered_state, last.clone());
+            self.log(Some(&thread), registered_state, last.clone());
             let detail = row(vec![
-                ("state", Value::from(registered_state.as_str())),
+                ("state", Value::from(registered_state)),
                 ("reason", last),
             ]);
             self.announce("stopped", &registered, detail);

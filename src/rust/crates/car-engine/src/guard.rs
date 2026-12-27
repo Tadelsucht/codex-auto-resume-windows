@@ -11,7 +11,7 @@ use car_machine::pyval::Py;
 use car_policy::classify::gates::{HELD, Vector, WAIT, gate};
 use car_policy::classify::{guards, ladder};
 
-use crate::py::{self, get, row, s, text_of, with};
+use crate::py::{self, get, row, s, text_of};
 use crate::{Engine, Row};
 
 impl Engine {
@@ -41,7 +41,7 @@ impl Engine {
         owner: Option<&str>,
         retry_after: &Value,
     ) -> Py<f64> {
-        let values = self.values();
+        let values = self.policy();
         let mut delay = if ladder::walks(&values) {
             let attempt = self.next_attempt(thread_id, turn_id, owner)?;
             Value::from(ladder::wait_before(
@@ -57,16 +57,16 @@ impl Engine {
         {
             delay = Value::Int(after.clone());
         }
-        if matches!(get(&self.policy_values, "retry_jitter"), Value::Bool(true)) {
+        if matches!(get(self.policy_map(), "retry_jitter"), Value::Bool(true)) {
             let draw = self.draw();
-            delay = ladder::jittered(&delay, &values, &Value::Float(draw))?;
+            delay = ladder::jittered(&delay, &self.policy(), &Value::Float(draw))?;
         }
         py::num(&delay)
     }
 
     /// `detected_facts(thread_id)`: what the guards keep on a new record - each None while its guard is off.
     pub fn detected_facts(&self, thread_id: &str) -> Map {
-        let values = self.values();
+        let values = self.policy();
         let (watch, count) = (
             guards::watches_task(&values),
             guards::counts_tokens(&values),
@@ -111,7 +111,7 @@ impl Engine {
 
     /// `_guarded(row, vector, now)`: at the moment of sending, True if the task-changed guard held this record.
     pub(crate) fn guarded(&mut self, row: &Row, vector: &mut Vector, now: f64) -> Py<bool> {
-        let values = self.values();
+        let values = self.policy();
         if !guards::watches_task(&values) || matches!(get(row, "task_print"), Value::Null) {
             return Ok(false);
         }
@@ -148,12 +148,11 @@ impl Engine {
                 &format!("held_by_guard_{}", guards::TASK_HOLD),
                 Value::Null,
             );
-            let held = with(row, vec![("hold", Value::from(guards::TASK_HOLD))]);
             let detail = py::row(vec![
                 ("hold", Value::from(guards::TASK_HOLD)),
                 ("state", Value::from("held")),
             ]);
-            self.announce("interruption", &held, detail);
+            self.announce("interruption", row, detail);
         }
         // A record that could not be held has moved, and sends nothing on this tick either.
         Ok(true)

@@ -14,6 +14,7 @@
 //! | [`step`] | the mark before a step | InstallerWindow.cs (`StepMark`) |
 //! | [`progress`] | how far, and how much is left | InstallerWindow.cs (`InstallerBar`), AdvancedMeter.cs |
 //! | [`mark`] | the light in the taskbar's button | Marks.cs (`TaskbarMark`) |
+//! | [`thumb`] | a small picture in a well | AdvancedEditor.cs (`SoftThumb`) |
 //!
 //! A control is a [`Widget`] that also takes [`Input`]s and says what came of them ([`Control::handle`]) as an event of
 //! its own type. It gets its words and its values from the caller, and a value moves only when the caller says so: a
@@ -36,6 +37,7 @@ pub mod progress;
 pub mod step;
 pub mod switch;
 pub mod tab;
+pub mod thumb;
 mod toggle;
 pub mod touch;
 pub mod words;
@@ -289,8 +291,9 @@ pub(crate) fn middle(outer: f32, inner: f32, scale: f32) -> f32 {
     ((outer - inner) * scale / 2.0 + 1e-3).floor() / scale
 }
 
-/// What Windows' own button adds to the size it asks for, in device pixels at every scale.
-pub(crate) const OWN: f32 = 8.0;
+/// WinForms flat button's preferred size adds ten device pixels in both
+/// axes, independent of TextRenderer overhang and the control's Padding.
+pub(crate) const OWN: f32 = 10.0;
 
 /// How far a ring reaches past what it stands round.
 pub(crate) const RING: f32 = crate::paint::RING_GAP + crate::paint::RING_WIDTH;
@@ -323,7 +326,7 @@ pub(crate) fn ring(
     rect: car_platform::ui::Rect,
     corner: Corner,
 ) {
-    if touch.ringed() {
+    if touch.shows_ring(with.clock) {
         with.skin.ring(with.painter, rect, corner);
     }
 }

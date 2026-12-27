@@ -23,12 +23,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use car_config::Paths;
 use car_machine::json::Value;
 
+use crate::assessment::{M2bWord, m2b_word};
 use crate::codex::headless::{AppLook, Opener};
 use crate::codex::session::Channel;
 use crate::codex::turns::{Turn, Turns};
 use crate::engine::emptyreply::{LookWorld, Looks, Unreadable as LookUnreadable, Words};
-use crate::engine::goal::{GoalSeen, GoalWorld, M2bWord, m2b_word};
-use crate::engine::goaltry::GoalTries;
+use crate::engine::goal::{GoalSeen, GoalWorld};
 use crate::engine::headless::{RunWorld, TurnsReader, Unreadable};
 use crate::engine::markerfree::Open;
 use crate::engine::opentarget::OpenWorld;
@@ -377,17 +377,17 @@ pub fn m2b_word_from(
 }
 
 /// v0.6.27 beta.2 (seat nt-c): how `measurement` stands for the Codex the view names, over this build's table with the
-/// advanced data laid over it (`localproof::standing`, Q-B's one helper), and that Codex. A view that cannot be read
+/// advanced data laid over it (`crate::proof::standing`, Q-B's one helper), and that Codex. A view that cannot be read
 /// names no Codex (a FAIL is then FailHere: narrow, as v0.6.26); a table that cannot be read is Unsettled (as
 /// v0.6.26's `failed`, which reads an unavailable verdict as not failed).
 pub fn standing_of(
     edges: &dyn Edges,
     measurement: crate::vocabulary::Measurement,
-) -> (Option<String>, crate::engine::localproof::Standing) {
+) -> (Option<String>, crate::proof::Standing) {
     let engine = edges.default_view().ok().as_ref().and_then(engine_of);
     let standing = match edges.table_for(engine.as_deref()) {
-        Ok(table) => crate::engine::localproof::standing(measurement, engine.as_deref(), &table),
-        Err(_) => crate::engine::localproof::Standing::Unsettled,
+        Ok(table) => crate::proof::standing(measurement, engine.as_deref(), &table),
+        Err(_) => crate::proof::Standing::Unsettled,
     };
     (engine, standing)
 }
@@ -419,7 +419,7 @@ pub fn goal_world(paths: &Paths, edges: Arc<dyn Edges + Send + Sync>) -> GoalWor
         clock: Arc::new(crate::state::session::wall_clock),
         held: Arc::new(move |thread: &Value| app_holds(&holding, thread)),
         engine: Arc::new(move || viewing.default_view().ok().as_ref().and_then(engine_of)),
-        tries: Some(Arc::new(GoalTries::real(paths))),
+        tries: Some(Arc::new(crate::engine::goaltry::GoalTries::real(paths))),
     }
 }
 
@@ -479,12 +479,11 @@ fn holders(home: &str, thread: &Value) -> Option<i64> {
         .map(|users| users.len() as i64)
 }
 
-/// A gate whose answer core's guard already gave (the steer is written inside the guard's body).
-struct Given(bool);
+struct Given<'a>(&'a dyn Fn() -> bool);
 
-impl crate::codex::ipc::Gate for Given {
+impl crate::codex::ipc::Gate for Given<'_> {
     fn enter(&mut self) -> Result<Value, crate::codex::ipc::GateRaised> {
-        Ok(Value::Bool(self.0))
+        Ok(Value::Bool((self.0)()))
     }
     fn exit(&mut self) -> Result<(), crate::codex::ipc::GateRaised> {
         Ok(())
@@ -493,41 +492,40 @@ impl crate::codex::ipc::Gate for Given {
 
 /// steer_send's world.
 pub fn steer_world(paths: &Paths) -> SteerWorld {
-    let (homing, statusing, starting, holding, app) = (
-        paths.clone(),
-        paths.clone(),
-        paths.clone(),
-        paths.clone(),
-        paths.clone(),
-    );
+    let [homing, statusing, starting, holding, app, checking] =
+        std::array::from_fn(|_| paths.clone());
     let latest = |paths: &Paths, thread: &Value| -> Option<Turn> {
         let home = codex_home(paths).ok()?;
         Turns::new(&home, os()).latest(thread).ok()?
     };
     SteerWorld {
-        steer: Arc::new(
-            |thread: &Value,
-             words: &Value,
-             message: &Value,
-             guards: &mut car_policy::plug::Guards<'_>| {
-                let mut said = None;
-                guards(&mut |permitted| {
-                    let mut gate = Given(permitted);
-                    let mut ids = car_platform::ipc_pipe::uuid4;
-                    said = Some(crate::codex::ipc::steer_turn(
-                        thread,
-                        words,
-                        message,
-                        None,
-                        Some(&mut gate),
-                        &mut ids,
-                    ));
-                    Value::Null
-                })
-                .map_err(|_| ())?;
-                said.map(str::to_owned).ok_or(())
-            },
-        ),
+        steer: Arc::new(move |thread, words, target, guards| {
+            let mut said = None;
+            guards(&mut |permitted| {
+                let check = || {
+                    permitted
+                        && latest(&checking, thread).is_some_and(|turn| {
+                            crate::control::steer::same_turn(
+                                target,
+                                Some((&turn.turn_id, &turn.status)),
+                            )
+                        })
+                };
+                let mut gate = Given(&check);
+                let mut ids = car_platform::ipc_pipe::uuid4;
+                said = Some(crate::codex::ipc::steer_turn(
+                    thread,
+                    words,
+                    &Value::Null,
+                    None,
+                    Some(&mut gate),
+                    &mut ids,
+                ));
+                Value::Null
+            })
+            .map_err(|_| ())?;
+            said.map(str::to_owned).ok_or(())
+        }),
         home: Arc::new(move || codex_home(&homing).map(|_| ()).map_err(|_| ())),
         status: Arc::new(move |thread: &Value| latest(&statusing, thread).map(|turn| turn.status)),
         started: Arc::new(move |thread: &Value| {

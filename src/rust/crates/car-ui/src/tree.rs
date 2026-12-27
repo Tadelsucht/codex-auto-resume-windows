@@ -1,8 +1,8 @@
 //! The retained tree of a window (WINDOW-DESIGN.md 3.4): what is in what, where each thing stands, and which parts of
 //! the surface have to be drawn again.
 //!
-//! A change says what it is: [`Change::Look`] marks the thing's own rectangle, [`Change::Size`] asks for a layout, and
-//! after that only what moved or changed its size is marked. A page that scrolls moves what it holds and marks itself;
+//! A change says what it is: [`Change::Look`] marks the thing's own rectangle, [`Change::Size`] asks for a layout if
+//! the thing measures otherwise than it did, and after that only what moved or changed its size is marked. A page that scrolls moves what it holds and marks itself;
 //! nothing is measured again. A new theme, design or day is a look of everything; a new language, text size or screen
 //! scale is a size of everything. What asked the clock for another frame while it was drawn is marked for that frame
 //! by the tree itself: a widget that moves has nothing to do for it.
@@ -15,19 +15,30 @@ use car_platform::ui::text::Typesetter;
 use car_platform::ui::{Colour, DrawError, Pixels, Point, Rect, to_dips, to_pixels};
 
 use crate::clock::Clock;
-use crate::layout::{Flow, Kind, Measuring, Pass, Placed, Style, Widths, track};
+use crate::layout::{Asked, Flow, Kind, Measuring, Pass, Placed, Style, Widths, track};
 use crate::paint::Skin;
 use crate::scroll::{Extents, Scroller};
 use crate::theme::TextSize;
 
+mod apart;
+mod arrange;
+mod arrive;
 mod label;
+mod move_child;
+mod whose;
 pub use label::Label;
 
-/// A node of one tree. One that was taken out stays unknown for ever, whatever stands in its place.
+/// A node of one tree. One that was taken out stays unknown for ever, whatever stands in its place, in this tree or in
+/// the one built after it: no two nodes of the program ever have the same age.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NodeId {
     index: u32,
     age: u32,
+}
+
+fn age() -> u32 {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl NodeId {
@@ -54,21 +65,16 @@ pub enum Change {
     Size,
 }
 
-/// All a widget draws with.
-#[derive(Clone, Copy)]
-pub struct Paint<'a, 'p> {
-    pub painter: &'a Painter<'p>,
-    pub skin: &'a Skin,
-    pub setter: &'a Typesetter,
-    pub clock: &'a Clock,
-    pub flow: Flow,
-    pub text: TextSize,
-    /// What the thing stands on: the [`Widget::ground`] of the nearest thing that holds it and has one.
-    pub ground: Colour,
-}
+mod backdrop;
+pub use backdrop::{Backdrop, Paint};
 
 /// Something that is seen: a label, a card, a button. What holds others draws under them.
 pub trait Widget: Any {
+    /// A wrapped combo shares its highlight with the owner and its providers.
+    fn menus(&self, _visit: &mut dyn FnMut(&crate::menu::Menu, Rect)) {}
+    fn combo(&self) -> Option<crate::combo::Shared> {
+        None
+    }
     /// The words a screen reader says for it, as they were given.
     fn name(&self) -> &str {
         ""
@@ -103,6 +109,20 @@ pub trait Widget: Any {
         0.0
     }
 
+    /// A card or a note: shown in a page already on the screen it fades in (`arrive`).
+    fn arrives(&self) -> bool {
+        false
+    }
+
+    /// On the screen it is a window of its own over this one: an open list, a menu, a dialog and its veil. In a picture it
+    /// lies over the window's own edge too.
+    fn apart(&self) -> bool {
+        false
+    }
+
+    /// Paints a static lift into the nearest ground before any sibling faces.
+    fn paint_lift(&self, _with: &Paint<'_, '_>, _rect: Rect) {}
+
     /// Draws it in `rect`.
     fn paint(&self, _with: &Paint<'_, '_>, _rect: Rect) {}
 }
@@ -112,21 +132,33 @@ struct Node {
     children: Vec<NodeId>,
     style: Style,
     widget: Option<Box<dyn Widget>>,
+    whose: Option<String>,
     hidden: bool,
+    /// How many frames there were before it.
+    born: usize,
+    reveal: Option<arrive::Reveal>,
     placed: Placed,
     page: Option<Scroller>,
 }
 
 impl Node {
+    fn clips_children(&self) -> bool {
+        self.page
+            .as_ref()
+            .is_some_and(|page| page.extents().overflows())
+    }
     fn new(parent: Option<NodeId>, style: Style, widget: Option<Box<dyn Widget>>) -> Node {
         Node {
             parent,
             children: Vec::new(),
             style,
             widget,
+            whose: None,
             hidden: false,
+            born: 0,
+            reveal: None,
             placed: Placed::default(),
-            page: (style.kind == Kind::Page).then(Scroller::default),
+            page: style.is_page().then(Scroller::default),
         }
     }
 }
@@ -158,10 +190,18 @@ pub struct Seen<'a> {
 }
 
 pub struct Tree {
+    pub backdrop: Option<std::rc::Rc<dyn Backdrop>>,
     slots: Vec<Slot>,
     root: NodeId,
     room: Room,
     stale: bool,
+    /// What may measure otherwise since the last layout, and what that one was told.
+    resized: Vec<NodeId>,
+    asked: Asked,
+    laid: usize,
+    frames: usize,
+    /// What lies over the window is left out of what is painted now.
+    bare: bool,
     dirty: Vec<Rect>,
     /// Why some of it could not be measured: the next [`Tree::paint`] says so.
     failed: Option<DrawError>,
@@ -170,12 +210,14 @@ pub struct Tree {
 impl Tree {
     /// A tree of one box, which is the whole surface.
     pub fn new(style: Style, widget: Option<Box<dyn Widget>>) -> Tree {
+        let age = age();
         Tree {
+            backdrop: None,
             slots: vec![Slot {
-                age: 0,
+                age,
                 node: Some(Node::new(None, style, widget)),
             }],
-            root: NodeId { index: 0, age: 0 },
+            root: NodeId { index: 0, age },
             room: Room {
                 width: 0,
                 height: 0,
@@ -183,6 +225,11 @@ impl Tree {
                 flow: Flow::default(),
             },
             stale: true,
+            resized: Vec::new(),
+            asked: Asked::default(),
+            laid: 0,
+            frames: 0,
+            bare: false,
             dirty: Vec::new(),
             failed: None,
         }
@@ -225,12 +272,14 @@ impl Tree {
         widget: Option<Box<dyn Widget>>,
     ) -> Option<NodeId> {
         self.node(parent)?;
-        let node = Node::new(Some(parent), style, widget);
+        let mut node = Node::new(Some(parent), style, widget);
+        node.born = self.frames;
         let free = self.slots.iter().position(|slot| slot.node.is_none());
         let index = free.unwrap_or(self.slots.len());
         if free.is_none() {
             self.slots.push(Slot { age: 0, node: None });
         }
+        self.slots[index].age = age();
         let id = NodeId {
             index: u32::try_from(index).ok()?,
             age: self.slots[index].age,
@@ -254,7 +303,6 @@ impl Tree {
         while let Some(next) = going.pop() {
             let slot = &mut self.slots[next.index as usize];
             if let Some(node) = slot.node.take() {
-                slot.age += 1;
                 going.extend(node.children);
             }
         }
@@ -268,6 +316,7 @@ impl Tree {
             if let Some(node) = self.node_mut(id) {
                 node.hidden = !shown;
             }
+            self.shown(id);
             self.stale = true;
         }
     }
@@ -276,7 +325,7 @@ impl Tree {
         if let Some(node) = self.node_mut(id)
             && node.style != style
         {
-            if style.kind == Kind::Page {
+            if style.is_page() {
                 node.page.get_or_insert_default();
             } else {
                 node.page = None;
@@ -311,7 +360,9 @@ impl Tree {
         } else {
             self.mark(id);
         }
-        self.stale |= change == Change::Size;
+        if change == Change::Size && !self.resized.contains(&id) {
+            self.resized.push(id);
+        }
     }
 
     /// Everything changed: the theme, or the language and with it every size.
@@ -320,7 +371,8 @@ impl Tree {
         self.stale |= change == Change::Size;
     }
 
-    pub(crate) fn style(&self, id: NodeId) -> &Style {
+    /// Current layout settings, including a page's scrollable margins.
+    pub fn style(&self, id: NodeId) -> &Style {
         const NONE: &Style = &Style {
             kind: Kind::Leaf,
             pad: crate::layout::Edges::all(0.0),
@@ -332,7 +384,7 @@ impl Tree {
         self.node(id).map_or(NONE, |node| &node.style)
     }
 
-    pub(crate) fn widget(&self, id: NodeId) -> Option<&dyn Widget> {
+    pub fn widget(&self, id: NodeId) -> Option<&dyn Widget> {
         self.node(id)?.widget.as_deref()
     }
 
@@ -396,55 +448,6 @@ impl Tree {
         self.dirty.push(area);
     }
 
-    /// Whether [`Tree::arrange`] has something to do for `room`.
-    pub fn is_stale(&self, room: Room) -> bool {
-        self.stale || self.room != room
-    }
-
-    /// Lays everything out for `room`, if anything asks for it, and marks what is not where it was. Where something
-    /// could not be measured it is laid out without it, is stale still, and the frame drawn of it answers the error.
-    pub fn arrange(&mut self, room: Room, measuring: Measuring<'_>) {
-        if !self.is_stale(room) {
-            return;
-        }
-        let another = self.room != room;
-        self.room = room;
-        let mut pass = Pass::new(
-            self,
-            Measuring {
-                scale: room.scale,
-                ..measuring
-            },
-        );
-        pass.place(self.root, Pixels::new(0, 0, room.width, room.height));
-        for (id, placed) in pass.finish(room.flow, room.width) {
-            let Some(node) = self.node_mut(id) else {
-                continue;
-            };
-            let moved = node.placed != placed;
-            if let (Some(page), Some(extents)) = (&mut node.page, placed.page) {
-                page.set_extents(extents, room.scale);
-            }
-            if moved {
-                self.mark(id);
-                if let Some(node) = self.node_mut(id) {
-                    node.placed = placed;
-                }
-                self.mark(id);
-            }
-        }
-        if another {
-            self.dirty = vec![self.whole()];
-        }
-        self.failed = measuring.measure.take_failed();
-        self.stale = self.failed.is_some();
-    }
-
-    /// How tall all of it is `width` pixels wide: how large a surface that fits what it holds is made.
-    pub fn tall(&self, width: i32, measuring: Measuring<'_>) -> i32 {
-        Pass::new(self, measuring).height(self.root, width)
-    }
-
     pub fn page(&self, id: NodeId) -> Option<&Scroller> {
         self.node(id)?.page.as_ref()
     }
@@ -458,13 +461,19 @@ impl Tree {
 
     /// Puts what every page holds where the page is by now. Called before a frame is drawn.
     pub fn settle(&mut self, clock: &Clock) {
+        if let Some(backdrop) = self.backdrop.clone() {
+            backdrop.prepare(self, clock);
+        }
         // A page before what it holds, for one in it moves with it; none that is hidden, for nobody sees it move.
         let mut waiting = vec![self.root];
         while let Some(id) = waiting.pop() {
             let children = self.shown_children(id);
             waiting.extend(&children);
+            self.reveal(id, clock);
             let Some(node) = self.node(id) else { continue };
-            let Some(page) = &node.page else { continue };
+            let Some(page) = node.page.as_ref().filter(|_| node.placed.page.is_some()) else {
+                continue;
+            };
             let top = node.placed.at.y + to_pixels(node.style.pad.top, self.room.scale);
             let wanted = top - page.offset(clock);
             let Some(first) = children.first() else {
@@ -491,6 +500,11 @@ impl Tree {
         page.extents()
             .overflows()
             .then(|| self.dips(track(node.placed.at, self.room.scale, self.room.flow)))
+    }
+
+    /// Has an input, read or animation invalidated any part of the surface?
+    pub fn dirty(&self) -> bool {
+        !self.dirty.is_empty()
     }
 
     /// What has to be drawn again since this was last called.
@@ -539,7 +553,11 @@ impl Tree {
         if let Some(error) = self.failed.take() {
             with.painter.fail(error);
         }
+        self.frames += 1;
         with.setter.set_scale(with.painter.scale());
+        if let Some(backdrop) = self.backdrop.clone() {
+            backdrop.paint(self, with, area);
+        }
         let mut found = Found::default();
         self.paint_node(self.root, with, area, &mut found);
         let Found { pages, mut moving } = found;
@@ -565,8 +583,42 @@ impl Tree {
         }
     }
 
+    // Ground.Stamps traverses transparent containers. A filled widget or
+    // scrolling viewport starts its own ground when its face is drawn.
+    fn lifts(&self, children: &[NodeId], with: &Paint<'_, '_>, area: Rect) {
+        for &id in children {
+            let Some(node) = self.node(id) else { continue };
+            if let Some(widget) = &node.widget {
+                let rect = self.rect(id);
+                if widget.overhang() > 0. && !rect.grown(widget.overhang()).meet(&area).is_empty() {
+                    widget.paint_lift(with, rect);
+                }
+                if widget.ground(with.skin).is_some() {
+                    continue;
+                }
+            }
+            if !node.clips_children() && !node.children.is_empty() {
+                self.lifts(&self.shown_children(id), with, area);
+            }
+        }
+    }
+
     fn paint_node(&self, id: NodeId, with: &Paint<'_, '_>, area: Rect, found: &mut Found) {
+        let (opacity, moves) = with.clock.asks(|| self.opacity(id, with.clock));
+        if !moves {
+            return self.paint_whole(id, with, area, found);
+        }
+        found.moving.push(id);
+        with.painter.faded(opacity, |painter| {
+            self.paint_whole(id, &Paint { painter, ..*with }, area, found)
+        });
+    }
+
+    fn paint_whole(&self, id: NodeId, with: &Paint<'_, '_>, area: Rect, found: &mut Found) {
         let Some(node) = self.node(id) else { return };
+        if self.bare && node.widget.as_ref().is_some_and(|w| w.apart()) {
+            return;
+        }
         let rect = self.rect(id);
         if let Some(widget) = &node.widget
             && !rect.grown(widget.overhang()).meet(&area).is_empty()
@@ -580,7 +632,12 @@ impl Tree {
             ..*with
         };
         let children = self.shown_children(id);
-        if node.page.is_none() {
+        // Ground.SeeThrough lets the card lift reach the canvas through a page
+        // that fits. A scrolling viewport still clips both content and shadow.
+        if !node.clips_children() {
+            if id == self.root || ground.is_some() {
+                self.lifts(&children, with, area);
+            }
             for child in children {
                 self.paint_node(child, with, area, found);
             }
@@ -591,7 +648,18 @@ impl Tree {
             return;
         }
         found.pages.push((id, shown, with.ground));
-        with.painter.clipped(shown, |_| {
+        with.painter.clipped(shown, |painter| {
+            self.lifts(&children, with, shown);
+            if node.style.pad.top > 0. {
+                with.skin.fade_top(
+                    painter,
+                    Rect {
+                        h: node.style.pad.top,
+                        ..rect
+                    },
+                    with.ground,
+                );
+            }
             for child in children {
                 self.paint_node(child, with, shown, found);
             }
@@ -607,3 +675,6 @@ struct Found {
     /// What asked for another frame.
     moving: Vec<NodeId>,
 }
+
+#[cfg(test)]
+mod viewport;

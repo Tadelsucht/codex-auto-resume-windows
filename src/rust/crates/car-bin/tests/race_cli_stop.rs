@@ -114,3 +114,23 @@ fn stop_without_a_watcher_answers_at_once() {
     assert_eq!((code, out.as_str()), (0, "no running watcher found\n"));
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+/// A watcher that keeps its mutex and makes no stop event for as long as `stop` asks runs on: that is a failure, and so is
+/// a mutex that could not be looked at. Neither is "no running watcher found".
+#[test]
+fn stop_does_not_say_there_is_no_watcher_while_one_runs() {
+    let _one = twin_machine::ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let home = home("runs-on");
+    for (running, said) in [
+        (Some(true), "a watcher is still running\n"),
+        (None, "watcher state could not be verified\n"),
+    ] {
+        let host = Knobs::new();
+        *host.watcher_running.lock().unwrap() = Some(running);
+        let asked = machine(host, Recording::new(), car_watcher::api::null, &[]);
+        let (code, out, _) = cli(&asked, &["--home", &home, "stop"]);
+        assert_eq!((code, out.as_str()), (1, said));
+    }
+}

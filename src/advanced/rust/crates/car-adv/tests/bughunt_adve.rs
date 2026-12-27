@@ -325,7 +325,7 @@ fn nothing_is_switched_when_the_wait_or_the_yes_went_during_the_search() {
     let off = format!(r#"{{"records_in":[{wait}]}}"#);
     let mut turned = |_: usize, made: &Case| {
         for state in ["armed", "off"] {
-            let dashboard = car_adv::state::arming::Move {
+            let dashboard = car_adv_store::state::arming::Move {
                 actor: Value::from("dashboard"),
                 ..Default::default()
             };
@@ -404,7 +404,7 @@ fn a_changed_clock_neither_adds_switches_nor_stops_them_for_days() {
 mod world;
 
 use car_adv::engine::{supervise::Direct, usage::Bound, usagestop::UsageStop};
-use car_adv::statement::Catalogs;
+use car_adv_policy::statement::Catalogs;
 use std::sync::Arc;
 use world::{ScriptView, Shared};
 
@@ -695,7 +695,7 @@ fn each_conversation_is_asked_again_right_before_its_own_stop() {
     assert_eq!(unread, (1, true));
     let turned = stopped_after("turned", |made, _| {
         for state in ["armed", "off"] {
-            let dashboard = car_adv::state::arming::Move {
+            let dashboard = car_adv_store::state::arming::Move {
                 actor: Value::from("dashboard"),
                 ..Default::default()
             };
@@ -848,7 +848,7 @@ fn a_held_window_is_a_reason_to_wake_only_while_the_stop_is_on() {
 #[cfg(windows)]
 #[test]
 fn a_frame_in_slow_parts_is_given_up_at_its_one_deadline() {
-    use car_adv::codex::ipc::{Channel, Fail, Stop};
+    use car_adv_codex::codex::ipc::{Channel, Fail, Stop};
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let name = format!("car-v0629-hunt-adve-{}", std::process::id());
@@ -857,20 +857,31 @@ fn a_frame_in_slow_parts_is_given_up_at_its_one_deadline() {
          $p.WaitForConnection(); $p.Write([byte[]](20,0,0,0), 0, 4); \
          try {{ foreach ($n in 1..20) {{ Start-Sleep -Milliseconds 300; $p.WriteByte(32); $p.Flush() }} }} catch {{}}"
     );
-    let mut server = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .unwrap();
+    let serve = || {
+        std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .unwrap()
+    };
+    let mut server = serve();
     let pipe = format!(r"\\.\pipe\{name}");
     let began = std::time::Instant::now();
     let mut channel = loop {
         match Channel::open_trusting(Some(&pipe), &mut |_| true) {
             Ok(channel) => break channel,
-            Err(_) if began.elapsed().as_secs() < 60 => {
+            // The script serves one caller and ends: one that ended before we got through is started again. A runner
+            // busy with the other tests has taken a minute to start PowerShell.
+            Err(_) if began.elapsed().as_secs() < 180 => {
+                if server.try_wait().unwrap().is_some() {
+                    server = serve();
+                }
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            Err(error) => panic!("no scripted pipe: {error:?}"),
+            Err(error) => {
+                let _ = server.kill();
+                panic!("no scripted pipe: {error:?}")
+            }
         }
     };
     let asked = std::time::Instant::now();
@@ -917,7 +928,7 @@ fn errand_after(
 
 fn turned_off(made: &Case) {
     for state in ["armed", "off"] {
-        let dashboard = car_adv::state::arming::Move {
+        let dashboard = car_adv_store::state::arming::Move {
             actor: Value::from("dashboard"),
             ..Default::default()
         };
@@ -951,6 +962,8 @@ fn a_steer_and_an_open_are_asked_again_right_before_they_act() {
                     Value::Object(Map::new()),
                     Arc::new(Catalogs::new(String::new(), Box::new(|| "en".to_owned()))),
                 );
+                let writing = shared.clone();
+                let at_write = name == "steer-at-write";
                 let reading = shared.clone();
                 let (thread, client) = (Value::from(THREAD), Value::from(OTHER));
                 made.held
@@ -964,8 +977,18 @@ fn a_steer_and_an_open_are_asked_again_right_before_they_act() {
                     )
                     .unwrap();
                 let world = steer::SteerWorld {
-                    steer: Arc::new(move |_, _, _, _| {
-                        count.fetch_add(1, Ordering::SeqCst);
+                    steer: Arc::new(move |_, _, _, guard| {
+                        if at_write {
+                            let off = format!(r#"{{"enabled":{{"{THREAD}":false}}}}"#);
+                            merged(&writing, "view", &off);
+                        }
+                        guard(&mut |permitted| {
+                            if permitted {
+                                count.fetch_add(1, Ordering::SeqCst);
+                            }
+                            Value::Null
+                        })
+                        .unwrap();
                         Ok("steered".to_owned())
                     }),
                     status: Arc::new(|_| Some("inProgress".to_owned())),
@@ -999,6 +1022,7 @@ fn a_steer_and_an_open_are_asked_again_right_before_they_act() {
     );
     // The conversation turned off while Codex's own state was read.
     assert_eq!(steers("steer-during", &|_, _| {}), 0);
+    assert_eq!(steers("steer-at-write", &|_, _| {}), 0);
 
     let opens = |name: &str, between: &dyn Fn(&Case, &Shared)| {
         let opened = Arc::new(AtomicUsize::new(0));
@@ -1040,4 +1064,87 @@ fn a_steer_and_an_open_are_asked_again_right_before_they_act() {
     };
     assert_eq!(opens("open-on", &|_, _| {}), 1);
     assert_eq!(opens("open-off", &|made, _| turned_off(made)), 0);
+}
+
+#[test]
+fn a_stop_completed_before_restart_does_not_stop_the_next_turn() {
+    let log = usage_case("case-owed", |made, shared| {
+        let view = ScriptView(shared);
+        merged(shared, "ipc", r#"{"stop":["stopped","stopped"]}"#);
+        for n in 0..2 {
+            if n == 1 {
+                *common::lock(&made.clock) += 10.0;
+                merged(
+                    shared,
+                    "turns",
+                    &format!(
+                        r#"{{"running":["{THREAD}"],"latest":{{"{THREAD}":{{
+                    "status":"inProgress","ordinal":43,"turn_id":"33333333-3333-4333-8333-333333333333"
+                }}}}}}"#
+                    ),
+                );
+            }
+            stop(made, shared).with(|inner| {
+                if let Some((targets, window)) = inner.tick_errand(&view) {
+                    inner
+                        .run(&view, &mut shared.guards(), targets, window)
+                        .unwrap();
+                }
+            });
+        }
+    });
+    assert_eq!(calls(&log, "ipc.stop"), 1);
+}
+
+#[test]
+fn a_stale_stop_does_not_end_the_other_windows_turn() {
+    usage_case("case-newer", |made, shared| {
+        let state = &made.held.state;
+        for (letter, ordinal, minutes) in [("a", 41, 300), ("b", 42, 10080)] {
+            assert!(
+                state
+                    .add_continuation(
+                        &letter.repeat(64).into(),
+                        &"usage_pause".into(),
+                        &"after_reset".into(),
+                        &THREAD.into(),
+                        &"Continue.".into(),
+                        &Value::from(ordinal),
+                        &Value::from(minutes),
+                        &Value::Null
+                    )
+                    .unwrap()
+            );
+        }
+        stop(made, shared).with(|inner| {
+            inner
+                .after_reset(&ScriptView(shared), &mut shared.guards())
+                .unwrap();
+        });
+        let rows = state
+            .continuations(&"usage_pause".into(), &THREAD.into(), &Value::Bool(true))
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["ordinal"], Value::from(42));
+    });
+}
+
+#[test]
+fn a_message_one_reset_away_is_reason_enough_to_wake() {
+    let result = scratch(
+        "case-wake",
+        r#"{
+        "capability":"wake_for_reset","now":1800000000.0,
+        "armed":["wake_for_reset","reset_message"],
+        "setup":[["add_reset_rule",["reset_message","codex",300,2],{
+            "thread_id":"11111111-1111-4111-8111-111111111111","words":"Continue.",
+            "record_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],
+            ["change_rule",[1],{"base":3,"adopted_at":1799999900}],
+            ["save_windows",[[{"bucket":"codex","minutes":300,"open_reset_at":1800003600,
+                "open_full":0,"last_closed_at":1799999000,"resets":4,"hits":1,"seen_at":1800000000,"misses":0}]],{}]],
+        "steps":[["tick"],["run"],["due"]]
+    }"#,
+        |case| wake_ops::answer("wk", case).unwrap().unwrap(),
+    );
+    assert_eq!(list(get(&result, "answers"))[2], Value::Float(1800003480.0));
 }

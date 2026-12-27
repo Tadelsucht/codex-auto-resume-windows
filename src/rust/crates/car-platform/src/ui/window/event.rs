@@ -88,6 +88,9 @@ pub enum Fault {
 pub enum Event {
     Pointer(Pointer),
     Key(Key),
+    /// Enter is still held down, and Windows repeats it. Only the text box that took the first press hears it: a button
+    /// or a new window never does.
+    Again,
     /// One character typed: what the keyboard made of the keys, never a control character.
     Text(char),
     SystemChar(char),
@@ -108,6 +111,8 @@ pub enum Event {
     /// While a person moves or sizes the window, or a menu of Windows' is open, Windows runs a loop of its own: a turn of
     /// ours is due.
     Beat,
+    /// Files were dropped on it ([`super::Window::take_files`]): their names, as the program they came from gave them.
+    Files(Vec<std::path::PathBuf>),
     /// Whether anybody can see it, for the animation clock.
     Seen(bool),
     /// The outer corner is another one now.

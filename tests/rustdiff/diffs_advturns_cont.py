@@ -151,7 +151,8 @@ def keep_corpus() -> list:
                  seams={"turns": {THREAD: turn(kinds=PROGRESS)}}),
         scenario("keep_sent_counts_through_the_runtime", [KEEP],
                  [arm(KEEP), ["keep", THREAD, 1]] + looks(1)
-                 + [["moved", {"record_id": key(KEEP, THREAD, "t1")}, "sent"],
+                 # As the engine tells it, its conversation with it: the tag counts the send by that, Rust by the record's row.
+                 + [["moved", {"record_id": key(KEEP, THREAD, "t1"), "thread_id": THREAD}, "sent"],
                     ["seam", "turns", {THREAD: turn("t2", 7, kinds=PROGRESS)}]]
                  + looks(1, NOW + 61) + [["records"]],
                  seams={"turns": {THREAD: turn(kinds=PROGRESS)}}),

@@ -86,6 +86,7 @@ impl Engine {
     ) -> Option<Route> {
         let held = self.backend.session_holder();
         if !pyval::is(loaded, "elsewhere")
+            || self.plug.is_null()
             || vector.or_unknown("consent").0 != PASS
             || matches!(held, Value::Null)
         {
@@ -138,6 +139,13 @@ impl Engine {
             let held = self.backend.session_holder();
             if matches!(held, Value::Null) {
                 None
+            } else if stamped.is_none()
+                && kept.is_none()
+                && matches!(&held, Value::Array(identity) if matches!(identity.get(2), Some(Value::Str(_))))
+            {
+                // A pre-binding Agents item cannot prove a match after upgrade.
+                // At its deadline take it back as a changed holder, without a miss.
+                due.then_some(false)
             } else if let Some((expected, _)) = &stamped {
                 Some(*expected == owner(&held))
             } else {
@@ -155,7 +163,7 @@ impl Engine {
         } else {
             None
         };
-        let uncertain = py::text_of(row, "state") == Some("submission_unknown");
+        let uncertain = crate::rec::state_of(row) == Some(crate::RecordState::SubmissionUnknown);
         if present == Some(false) && !uncertain {
             return Some("session_ended".into());
         }

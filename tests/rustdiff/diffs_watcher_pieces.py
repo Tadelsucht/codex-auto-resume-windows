@@ -21,7 +21,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from rustdiff import core, diffs, reference
+from rustdiff import core, diffs, intended, reference
 
 PRELUDE = r'''
 import json, sys
@@ -264,10 +264,13 @@ class SweepDiff(Pieces):
             cases_py.append(sides[0])
             cases_rs.append(["sweep"] + sides[1])
         expected, actual = self.both(SWEEP, cases_py, cases_rs, "sweep")
-        self.same(expected, actual, cases_py, "sweep")
+        self.assertEqual(len(expected), len(SHAPES))
+        self.assertEqual(len(actual), len(SHAPES))
         for number in range(len(SHAPES)):
-            self.assertEqual(listing(base / ("py-%d" % number)), listing(base / ("rs-%d" % number)),
-                             "sweep %d: what is left" % number)
+            label = "sweep %d" % number
+            intended.held(self, label, expected[number], actual[number])
+            intended.held(self, label + ": what is left", listing(base / ("py-%d" % number)),
+                          listing(base / ("rs-%d" % number)))
         unlock(base)
         shutil.rmtree(base, ignore_errors=True)
 

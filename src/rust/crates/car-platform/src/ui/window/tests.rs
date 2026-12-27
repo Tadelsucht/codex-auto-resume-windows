@@ -6,7 +6,7 @@ mod acts;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{POINT, RECT, SIZE};
+use windows::Win32::Foundation::{LRESULT, POINT, RECT, SIZE};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Threading::{
     GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetGuiResources, GetProcessHandleCount,
@@ -448,6 +448,46 @@ fn a_surface_takes_no_keyboard_and_a_new_window_is_not_painted_by_windows() {
     assert_eq!(peer::cloaked(main.handle()), 0);
 }
 
+/// Fails at whatever it is told.
+struct Angry;
+impl modal::Observer for Angry {
+    fn notify(&self, _: bool, _: modal::Signal) {
+        panic!("a test's panic")
+    }
+    fn input(&self, _: &Event) -> bool {
+        false
+    }
+    fn fading(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+#[ignore = "opens a window that is never shown: run it through gui_lock.sh"]
+fn a_window_whose_last_messages_fail_is_gone_all_the_same() {
+    let _alone = alone();
+    let (window, book) = made(Kind::Main, true);
+    let (waker, inner) = (window.waker(), Rc::downgrade(&window.inner));
+    let angry: Rc<dyn modal::Observer> = Rc::new(Angry);
+    window.observe(&angry, true);
+    drop(book);
+    // It is told once by the drop itself, whose panic is its caller's; what is held to here is what the messages leave.
+    assert!(catch_unwind(AssertUnwindSafe(|| drop(window))).is_err());
+    assert!(!waker.wake(), "nobody is woken any more");
+    assert_eq!(inner.strong_count(), 0, "nothing of it is kept");
+}
+
+#[test]
+fn a_handle_nobody_can_wait_for_does_not_turn_the_loop_without_rest() {
+    // SAFETY: a number that is no handle is only refused.
+    let none = unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(0xDEAD0 as *mut _) };
+    let start = std::time::Instant::now();
+    for _ in 0..10 {
+        rest(Until::Frame(&[none]));
+    }
+    assert!(start.elapsed() > Duration::from_millis(50));
+}
+
 #[test]
 #[ignore = "opens a window that is never shown: run it through gui_lock.sh"]
 fn a_command_is_named_without_its_letter_and_its_keys() {
@@ -473,4 +513,101 @@ fn a_command_is_named_without_its_letter_and_its_keys() {
     let (window, _book) = made(Kind::Main, true);
     let word = window.word(Button::Close).unwrap();
     assert!(!word.is_empty() && !word.contains(['&', '\t']), "{word:?}");
+}
+
+#[test]
+fn ledger_owned_dialog_has_no_taskbar_button() {
+    let _alone = alone();
+    let (parent, _) = made(Kind::Main, false);
+    for sizable in [true, false] {
+        let dialog = Kind::Dialog {
+            owner: &parent,
+            sizable,
+            holds: true,
+        };
+        assert_eq!(dialog.owner(), Some(parent.handle()));
+        let (_, ex) = dialog.styles();
+        assert!(!ex.contains(WS_EX_APPWINDOW));
+        assert!(ex.contains(WS_EX_CONTROLPARENT));
+        assert_eq!(ex.contains(WS_EX_DLGMODALFRAME), !sizable);
+    }
+}
+#[test]
+fn ledger_busy_cursor_hands_disabled_hit_to_windows() {
+    let _alone = alone();
+    let (w, _) = made(Kind::Main, false);
+    for cursor in [Cursor::Wait, Cursor::Starting] {
+        w.inner.cursor.set(cursor);
+        let l = at(-2, WM_MOUSEMOVE as i32);
+        HANDED.with_borrow_mut(Vec::clear);
+        assert_eq!(send(&w, WM_SETCURSOR, w.number() as usize, l), 1);
+        assert!(HANDED.with_borrow(|v| v.contains(&(WM_SETCURSOR, l))));
+    }
+}
+/// test_gui_v0626_window_fixes: over the edges Windows shows how the window is resized, busy or not; everywhere else a busy
+/// window's pointer waits.
+#[test]
+fn a_busy_pointer_leaves_the_edges_to_windows() {
+    let _alone = alone();
+    let (w, _) = made(Kind::Main, false);
+    let ask = |hit: u32| {
+        let (to, l) = (
+            WPARAM(w.number() as usize),
+            LPARAM(at(hit as i32, WM_MOUSEMOVE as i32)),
+        );
+        w.inner.cursor(w.handle(), WM_SETCURSOR, to, l)
+    };
+    for (cursor, busy) in [(Cursor::Wait, true), (Cursor::Arrow, false)] {
+        w.inner.cursor.set(cursor);
+        for edge in [
+            HTLEFT,
+            HTRIGHT,
+            HTTOP,
+            HTBOTTOM,
+            HTTOPLEFT,
+            HTTOPRIGHT,
+            HTBOTTOMLEFT,
+            HTBOTTOMRIGHT,
+        ] {
+            assert!(ask(edge).is_none(), "{edge}");
+        }
+        assert_eq!(ask(HTCLIENT), Some(LRESULT(1)));
+        assert_eq!(
+            shown_now(),
+            standard(if busy { IDC_WAIT } else { IDC_ARROW })
+        );
+        assert_eq!(
+            ask(HTCAPTION),
+            busy.then_some(LRESULT(1)),
+            "the caption is Windows' at rest"
+        );
+    }
+}
+fn shown_now() -> HCURSOR {
+    // SAFETY: a question.
+    unsafe { GetCursor() }
+}
+fn standard(name: windows::core::PCWSTR) -> HCURSOR {
+    // SAFETY: one of Windows' own, shared and never freed.
+    unsafe { LoadCursorW(None, name) }.unwrap()
+}
+/// A wait that ends changes the pointer that rests on the window at once: no move is waited for.
+#[test]
+fn a_resting_pointer_is_asked_again() {
+    let _alone = alone();
+    let (w, _) = made(Kind::Main, false);
+    let at = client_of(&w);
+    let at = POINT {
+        x: at.x + at.w / 2,
+        y: at.y + at.h / 2,
+    };
+    for (cursor, name) in [
+        (Cursor::Wait, IDC_WAIT),
+        (Cursor::Arrow, IDC_ARROW),
+        (Cursor::Starting, IDC_APPSTARTING),
+    ] {
+        w.set_cursor(cursor);
+        input::ask_again(w.handle(), at);
+        assert_eq!(shown_now(), standard(name), "{cursor:?}");
+    }
 }

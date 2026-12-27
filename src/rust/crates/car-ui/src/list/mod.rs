@@ -1,5 +1,6 @@
 //! SoftList and SoftListHost. The page supplies the pinned native header height in
 //! DIPs (SoftList.cs:1276) and the measured column samples once per data change.
+mod chips;
 mod columns;
 mod pending;
 mod walk;
@@ -10,10 +11,14 @@ mod empty;
 pub use empty::Empty;
 #[cfg(test)]
 mod gallery;
+#[cfg(test)]
+mod held_tests;
 pub(crate) mod layer;
 pub mod providers;
 #[cfg(test)]
 mod review;
+#[cfg(test)]
+mod stale_tests;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -67,6 +72,8 @@ pub enum Event {
 pub struct List {
     name: String,
     pub locale: String,
+    /// Place chips from the physical left of their subitem, even in a mirrored list.
+    pub left_chips: bool,
     /// Windows average character width (DIPs), and native incremental search timeout.
     pub char_width: f32,
     pub search_timeout: std::time::Duration,
@@ -77,6 +84,8 @@ pub struct List {
     fitted: RefCell<Vec<i32>>,
     client: std::cell::Cell<Option<(i32, i32, Flow)>>,
     pub columns: Vec<Column>,
+    /// Its columns are never wider than it is, however narrow: Install another version's.
+    pub within: bool,
     pub header: f32,
     pub font_height: f32,
     pub wait: crate::skeleton::Wait,
@@ -110,6 +119,8 @@ impl List {
         Self {
             name: name.into(),
             locale: String::new(),
+            left_chips: false,
+            within: false,
             char_width: 1.,
             search_timeout: std::time::Duration::from_secs(1),
             search: String::new(),
@@ -142,6 +153,11 @@ impl List {
             mouse_held: false,
             bars: RefCell::default(),
         }
+    }
+    /// None of its rows is chosen until a person chooses one. The window's own lists choose their first.
+    pub fn unchosen(mut self) -> Self {
+        self.filled = true;
+        self
     }
     pub fn rows(&self) -> &[Row] {
         &self.rows

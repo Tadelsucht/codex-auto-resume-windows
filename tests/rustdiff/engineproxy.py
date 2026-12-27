@@ -575,6 +575,12 @@ class Engine(metaclass=_ReferenceNames):
             return permitted
         if method == "guard_exit":
             return self._guards.pop().__exit__(None, None, None)
+        if method == "thread_enabled" and self._guards and getattr(store, "_connection", None) is not None \
+                and store._connection.in_transaction:
+            # A steer's last look is inside core's errand guard (v0.6.29, engine/steer.rs): car-store reads it in the
+            # guard's own transaction (policy.rs `thread_enabled`). The reference's Store, which never asked there, opens
+            # one for each read, and that second BEGIN rolls the guard back.
+            return store._thread_enabled(store._connection, args[0])
         if method == "reserve_detailed":
             from codex_auto_resume.domain.plug import Point
             key, now, keywords = args

@@ -123,11 +123,28 @@ pub fn cut(picture: &mut Picture, theme: &Theme, corner: Cut, dpi: u32) -> bool 
     true
 }
 
-/// Run on the returned deadline even during Seen(false). The caller dresses
-/// the button on day changes, invalidating its saved key.
+/// Run on the returned deadline even during Seen(false). A date change
+/// replaces both icons and invalidates the saved frame key.
+#[cfg(test)]
+#[test]
+fn mend_ordinary_day_saver_holds_both_light_and_mark() {
+    use crate::clock::Motion;
+    let mut mark = TaskbarMark::default();
+    let clock = Clock::new(Motion::All);
+    let q = mark.ambient(&clock, Quiet::default(), || true);
+    assert_eq!(clock.motion(), Motion::OnceOnly);
+    assert!(!mark::may_move(q, false, Some(32)));
+    clock.tick(Duration::from_secs(1));
+    mark.ambient(&clock, Quiet::default(), || false);
+    assert_eq!(clock.motion(), Motion::All);
+}
 #[derive(Default)]
-pub struct TaskbarMark(mark::Mark);
+pub struct TaskbarMark(mark::Mark, crate::days::Icons, crate::still::Ambient);
 impl TaskbarMark {
+    fn ambient(&mut self, clock: &Clock, quiet: Quiet, read: impl FnOnce() -> bool) -> Quiet {
+        // The live status light and taskbar mark can move on every date.
+        self.2.follow(clock, quiet, read)
+    }
     pub fn follow(&mut self, state: crate::light::State) {
         self.0.follow(state);
     }
@@ -139,7 +156,18 @@ impl TaskbarMark {
         gone: bool,
         day: Option<&str>,
     ) -> Option<Duration> {
+        // The live shell reaches this even when a hold leaves nothing
+        // to paint. Pictures and audits never ask the desktop.
+        let quiet = self.ambient(clock, quiet, car_platform::presence::still);
         let size = button.size()?;
+        self.1.follow(day, |look| {
+            let make = |side, look| taskbar::Icon::new(side, &mark::day_icon(side, look)?);
+            let icons = match look {
+                Some(name) => Some((make(size, name)?, make(button.small_size()?, name)?)),
+                None => None,
+            };
+            button.dress(icons).then_some(())
+        })?;
         let (frame, next) = self
             .0
             .show(clock, mark::may_move(quiet, gone, Some(size)))?;
@@ -519,62 +547,10 @@ impl<T: Widget> Widget for Spoken<T> {
         self.0.name()
     }
     fn said(&self) -> Said<'_> {
-        use crate::controls::{self, Kind::*, Value};
-        use access::{Edit, Role};
-        let Some(a) = controls::access(&self.0) else {
-            return self.0.said();
-        };
-        let role = match a.kind {
-            Button => Role::Button,
-            Tab => Role::Tab,
-            Link => Role::Link,
-            Switch => Role::Switch,
-            CheckBox => Role::Check,
-            Radio => Role::Radio,
-            Spinner => return self.0.said(),
-            Progress | Meter => Role::Progress,
-            Status => Role::Image,
-            Text => Role::Text,
-        };
-        let mut s = Said::new(role, a.name);
-        s.help = a.help.into();
-        if a.action == Action::Press {
-            s.press = Some(access::Press);
+        match crate::controls::access(&self.0) {
+            Some(a) if a.kind != Kind::Spinner => said(a),
+            _ => self.0.said(),
         }
-        if a.tab_stop {
-            s.focus = access::Focus::Can;
-        }
-        if a.ability != Ability::Ready {
-            s.ready = access::Ready::No;
-        }
-        match a.value {
-            Value::On(on) => {
-                s.checked = Some(if on {
-                    access::Checked::On
-                } else {
-                    access::Checked::Off
-                })
-            }
-            Value::Chosen(on) => {
-                s.chosen = Some(if on {
-                    access::Chosen::Yes
-                } else {
-                    access::Chosen::No
-                })
-            }
-            Value::Percent(n) => {
-                s.value = access::Value::Range {
-                    at: n.into(),
-                    least: 0.,
-                    most: 100.,
-                    step: 1.,
-                    edit: Edit::ReadOnly,
-                }
-            }
-            Value::Text(t) => s.value = access::Value::Text(t.into(), Edit::ReadOnly),
-            _ => {}
-        }
-        s
     }
     fn ink(&self, s: &crate::paint::Skin) -> Option<Colour> {
         self.0.ink(s)
@@ -591,9 +567,68 @@ impl<T: Widget> Widget for Spoken<T> {
     fn overhang(&self) -> f32 {
         self.0.overhang()
     }
+    fn paint_lift(&self, p: &Paint<'_, '_>, r: Rect) {
+        self.0.paint_lift(p, r)
+    }
     fn paint(&self, p: &Paint<'_, '_>, r: Rect) {
         self.0.paint(p, r)
     }
+}
+/// What a control is to a screen reader.
+pub(crate) fn said(a: Access<'_>) -> Said<'_> {
+    use crate::controls::{Kind::*, Value};
+    use access::{Edit, Role};
+    let role = match a.kind {
+        Button => Role::Button,
+        Tab => Role::Tab,
+        Link => Role::Link,
+        Switch => Role::Switch,
+        CheckBox => Role::Check,
+        Radio => Role::Radio,
+        Spinner => Role::Number,
+        Progress | Meter => Role::Progress,
+        Status => Role::Image,
+        Text => Role::Text,
+    };
+    let mut s = Said::new(role, a.name);
+    s.help = a.help.into();
+    if a.action == Action::Press {
+        s.press = Some(access::Press);
+    }
+    if a.tab_stop {
+        s.focus = access::Focus::Can;
+    }
+    if a.ability != Ability::Ready {
+        s.ready = access::Ready::No;
+    }
+    match a.value {
+        Value::On(on) => {
+            s.checked = Some(if on {
+                access::Checked::On
+            } else {
+                access::Checked::Off
+            })
+        }
+        Value::Chosen(on) => {
+            s.chosen = Some(if on {
+                access::Chosen::Yes
+            } else {
+                access::Chosen::No
+            })
+        }
+        Value::Percent(n) => {
+            s.value = access::Value::Range {
+                at: n.into(),
+                least: 0.,
+                most: 100.,
+                step: 1.,
+                edit: Edit::ReadOnly,
+            }
+        }
+        Value::Text(t) => s.value = access::Value::Text(t.into(), Edit::ReadOnly),
+        _ => {}
+    }
+    s
 }
 impl<T: Control> Control for Spoken<T> {
     type Event = T::Event;

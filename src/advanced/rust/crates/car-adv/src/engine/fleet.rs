@@ -21,44 +21,31 @@ use car_policy::settings::statusfile;
 
 use super::supervise::{Bound, field, lock, word};
 use crate::capabilities::{Binding, Code, Raised, Said, Spoke};
+use crate::control::fleet::peers::{
+    EVERY, HELD, INSIDE, INVALID, LATE, LINK, MISSING, NOT_OURS, OK, UNSET, WAITING_WORDS,
+    alias_valid, casefold,
+};
 use crate::vocabulary::{OptionKey, WordingKey};
 
-pub const CAPABILITY: &str = "fleet_view";
+mod own;
+pub use own::{ours, remove_if_owned, remove_old_name};
+
+pub const CAPABILITY: &str = crate::control::fleet::CAPABILITY;
 pub const FORMAT: &str = "codex-auto-resume/fleet/1";
 pub const EDITION: &str = "advanced";
-pub const EVERY: f64 = 300.0;
 pub const MOST: usize = 16;
 pub const LIMIT: u64 = 16 * 1024;
 pub const SCAN_MOST: usize = 1024;
-pub const ALIAS_MOST: usize = 32;
 pub const FOLDER_MOST: usize = 248;
-pub const STALE: f64 = 7.0 * 24.0 * 3600.0;
-pub const QUIET: f64 = 3.0 * EVERY;
-pub const CLOCK_SLACK: f64 = 600.0;
-pub const NEXT_MOST: f64 = 8.0 * 24.0 * 3600.0;
 pub const PENDING_MOST: i64 = 100_000;
 pub const IGNORED_EVERY: f64 = 3600.0;
 pub const VERSION_MOST: usize = 32;
 pub const BOUND: f64 = 5.0;
-pub const OK: &str = "ok";
-pub const UNSET: &str = "unset";
-pub const MISSING: &str = "missing";
-pub const HELD: &str = "held";
-pub const NOT_OURS: &str = "not_ours";
-pub const INSIDE: &str = "inside";
-pub const LINK: &str = "link";
-pub const INVALID: &str = "invalid";
-pub const LATE: &str = "late";
-pub const WAITING_WORDS: [&str; 7] = [MISSING, HELD, NOT_OURS, INSIDE, LINK, INVALID, LATE];
 pub const REFUSALS: [&str; 3] = [INSIDE, LINK, INVALID];
 pub const WROTE: &str = "wrote";
 pub const WAITING: &str = "waiting";
 pub const REFUSED: &str = "refused";
 pub const IGNORED: &str = "ignored";
-pub const FRESH: &str = "fresh";
-pub const OLD: &str = "old";
-pub const CLOCK: &str = "clock";
-pub const QUIET_WORD: &str = "quiet";
 const CLOUD_MASK: u32 = 0xFFFF_0FFF;
 const CLOUD: u32 = 0x9000_001A;
 const ONEDRIVE: u32 = 0x8000_0021;
@@ -76,45 +63,6 @@ pub fn keys() -> Vec<&'static str> {
 }
 
 // ---------------------------------------------------------------------------------------------- text helpers
-/// `str.casefold()`.
-pub fn casefold(text: &str) -> String {
-    let points: Vec<u32> = text.chars().map(u32::from).collect();
-    car_codex::refold::casefold_points(&points)
-        .into_iter()
-        .filter_map(char::from_u32)
-        .collect()
-}
-
-/// `str.isalnum()` of one character: Python's `isalpha` (the reference interpreter's table) or a numeric character.
-fn is_alnum(c: char) -> bool {
-    let mut buffer = [0u8; 4];
-    crate::codex::turns::is_alpha(c.encode_utf8(&mut buffer)) || c.is_numeric()
-}
-
-fn reserved(upper: &str) -> bool {
-    matches!(upper, "CON" | "PRN" | "AUX" | "NUL")
-        || ["COM", "LPT"].iter().any(|stem| {
-            upper
-                .strip_prefix(stem)
-                .is_some_and(|rest| rest.len() == 1 && (b'1'..=b'9').contains(&rest.as_bytes()[0]))
-        })
-}
-
-/// `alias_valid(value)`: 1 to 32 letters, digits, spaces and hyphens, no space at either end, a name a file may have.
-pub fn alias_valid(value: &Value) -> bool {
-    let Value::Str(text) = value else {
-        return false;
-    };
-    let Some(text) = text.as_str() else {
-        return false;
-    };
-    let count = text.chars().count();
-    (1..=ALIAS_MOST).contains(&count)
-        && text == car_machine::pytext::strip(text)
-        && text.chars().all(|c| is_alnum(c) || c == ' ' || c == '-')
-        && !reserved(&text.to_uppercase())
-}
-
 fn version_valid(value: &Value) -> bool {
     let Value::Str(text) = value else {
         return false;
@@ -223,49 +171,6 @@ pub fn document(status: &Value, alias: &Value) -> Result<Value, &'static str> {
     clean(&Value::Object(made), None)
 }
 
-fn as_number(value: &Value) -> f64 {
-    super::supervise::number(value).unwrap_or(f64::NAN)
-}
-
-/// `shown(found, now)`: one peer as the window shows it.
-pub fn shown(found: &Value, now: f64) -> Value {
-    let written = as_number(field(found, "written_at"));
-    let age = now - written;
-    let seen = if age < -CLOCK_SLACK {
-        CLOCK
-    } else if age > STALE {
-        OLD
-    } else if age > QUIET {
-        QUIET_WORD
-    } else {
-        FRESH
-    };
-    let due = field(found, "next_check_at");
-    let next = if seen == FRESH && !matches!(due, Value::Null) && {
-        let due = as_number(due);
-        now <= due && due <= now + NEXT_MOST
-    } {
-        due.clone()
-    } else {
-        Value::Null
-    };
-    let mut row = Map::new();
-    for key in ["alias", "watcher", "recovery", "pending"] {
-        row.insert(key.into(), field(found, key).clone());
-    }
-    row.insert("seen".into(), word(seen));
-    row.insert(
-        "written_at".into(),
-        if seen == CLOCK {
-            Value::Null
-        } else {
-            field(found, "written_at").clone()
-        },
-    );
-    row.insert("next_check_at".into(), next);
-    Value::Object(row)
-}
-
 // ---------------------------------------------------------------------------------------------- the file calls
 // Seat proxy5k (a test seam; the product installs none): every call this module makes on a file or a folder goes
 // through a [`Folder`] - the product's [`System`] (std::fs and car-platform, the calls as before) unless a harness
@@ -347,6 +252,9 @@ pub trait Folder: Send + Sync {
         bytes: &[u8],
         sync: bool,
     ) -> Result<Temporary, Access>;
+    fn publish_new(&self, from: &str, to: &str) -> Result<(), Access> {
+        self.replace(from, to)
+    }
     /// `os.replace(from, to)`.
     fn replace(&self, from: &str, to: &str) -> Result<(), Access>;
     /// `os.unlink(path)`.
@@ -451,7 +359,7 @@ impl Folder for System {
         sync: bool,
     ) -> Result<Temporary, Access> {
         let Some((temporary, mut stream)) =
-            super::powertasks::temporary_in(Path::new(folder), prefix, suffix)
+            crate::control::powertasks::list::temporary_in(Path::new(folder), prefix, suffix)
         else {
             return Err(if Path::new(folder).is_dir() {
                 Access::Os
@@ -471,6 +379,9 @@ impl Folder for System {
             path_text(&temporary),
             written.map_err(|error| access(&error)),
         ))
+    }
+    fn publish_new(&self, from: &str, to: &str) -> Result<(), Access> {
+        car_platform::files::rename(Path::new(from), Path::new(to)).map_err(|e| access(&e))
     }
     fn replace(&self, from: &str, to: &str) -> Result<(), Access> {
         car_platform::files::replace(Path::new(from), Path::new(to)).map_err(|error| access(&error))
@@ -623,11 +534,11 @@ pub type Guarded = Box<dyn Fn(&Paths) -> Vec<String> + Send + Sync>;
 /// The product's guarded folders: the home, `inuse.home(paths)` and `config.codex_home()`.
 pub fn guarded_homes(paths: &Paths) -> Vec<String> {
     let mut homes = vec![paths.home.clone()];
-    if let Ok(home) = super::supervise::codex_home(paths) {
+    if let Ok(home) = crate::codex::home::codex_home(paths) {
         homes.push(home);
     }
     let env = |name: &str| std::env::var(name).ok();
-    let os = car_config::Os::here(false, Arc::new(super::supervise::PlatformLinks));
+    let os = car_config::Os::here(false, Arc::new(crate::codex::home::PlatformLinks));
     if let Ok(home) = car_config::codex::codex_home(&env, &os) {
         homes.push(home);
     }
@@ -837,56 +748,7 @@ fn read_limited(path: &Path, limit: u64) -> Result<(std::fs::File, Vec<u8>), Acc
     Ok((file, raw))
 }
 
-/// `_ours(target, alias, wrote_before)`: whether the file at `target` may be replaced.
-pub fn ours(target: &Path, alias: &str, wrote_before: &Value) -> Result<bool, Access> {
-    if linked(target) {
-        return Ok(false);
-    }
-    let calls = installed();
-    let text = path_text(target);
-    let found = calls.lstat(&text)?;
-    // a stat with no st_size (a test's stand-in) raises AttributeError there, as no OSError
-    let Some(size) = found.size else {
-        return Err(Access::Other);
-    };
-    if !found.is_reg() || size > LIMIT {
-        return Ok(false);
-    }
-    let raw = calls.read(&text, LIMIT)?;
-    let Some(held) = loads_strict(&raw, false) else {
-        return Ok(false);
-    };
-    if !matches!(held, Value::Object(_))
-        || *field(&held, "format") != word(FORMAT)
-        || *field(&held, "alias") != word(alias)
-    {
-        return Ok(false);
-    }
-    let at = field(&held, "written_at");
-    let before = match wrote_before {
-        Value::Int(number) => number.as_i64().unwrap_or(0),
-        _ => 0,
-    };
-    if before == 0 {
-        return Ok(true);
-    }
-    let at = match at {
-        Value::Int(number) => number.as_i64().map(|n| n as f64),
-        Value::Float(number) => Some(*number),
-        _ => None,
-    };
-    match at {
-        Some(at) if !at.is_nan() => {
-            if at.is_infinite() {
-                return Err(Access::Other);
-            }
-            Ok(!((at.trunc() as i64) > before))
-        }
-        _ => Ok(true),
-    }
-}
-
-/// The text `json.dumps(clean(value), indent=2, allow_nan=False) + "\n"` written in text mode (CRLF line ends).
+/// The text written in text mode (CRLF line ends).
 fn fleet_text(value: &Value) -> Result<String, &'static str> {
     let cleaned = clean(value, None)?;
     let text = car_machine::json::to_string(&cleaned, &Options::new().indent(2))
@@ -906,12 +768,12 @@ pub enum Wrote {
 /// replacement of `write` answers.
 pub fn write(folder: &str, alias: &str, value: &Value, wrote_before: &Value) -> Wrote {
     let calls = installed();
-    let args = [
-        said(folder),
-        said(alias),
-        value.clone(),
-        wrote_before.clone(),
-    ];
+    // A test's replacement is asked with what the last pass wrote, as the reference asks it.
+    let kept = match wrote_before {
+        Value::Array(kept) => kept.first().cloned().unwrap_or(Value::Null),
+        kept => kept.clone(),
+    };
+    let args = [said(folder), said(alias), value.clone(), kept];
     if let Some(found) = calls.replaced("write", &args) {
         return match found {
             Ok(Value::Str(found)) => Wrote::Word(word_said(&found)),
@@ -940,15 +802,11 @@ fn write_in(
         Ok(text) => text,
         Err(class) => return Wrote::Refused(class),
     };
-    match calls.lstat(&target_text) {
-        Err(Access::NotFound) => {}
+    let new = match calls.lstat(&target_text) {
+        Err(Access::NotFound) => true,
         Err(found) => return Wrote::Access(found),
-        Ok(_) => match ours(&target, alias, wrote_before) {
-            Ok(true) => {}
-            Ok(false) => return Wrote::Word(NOT_OURS),
-            Err(found) => return Wrote::Access(found),
-        },
-    }
+        Ok(_) => false,
+    };
     let (temporary, written) =
         match calls.temporary(folder, "fleet-", ".tmp", text.as_bytes(), true) {
             Ok(made) => made,
@@ -958,24 +816,20 @@ fn write_in(
         let _ = calls.unlink(&temporary);
         return Wrote::Access(found);
     }
-    if linked(&target) {
+    if linked(&target) || (!new && ours(&target, alias, wrote_before) != Ok(true)) {
         let _ = calls.unlink(&temporary);
         return Wrote::Word(NOT_OURS);
     }
-    if let Err(found) = calls.replace(&temporary, &target_text) {
+    let put = if new {
+        calls.publish_new(&temporary, &target_text)
+    } else {
+        calls.replace(&temporary, &target_text)
+    };
+    if let Err(found) = put {
         let _ = calls.unlink(&temporary);
         return Wrote::Access(found);
     }
     Wrote::Word(OK)
-}
-
-/// `remove_old_name(folder, alias)`: this PC's file under the name it had - only one that says it is that alias's.
-pub fn remove_old_name(folder: &str, alias: &str) -> bool {
-    let target = PathBuf::from(car_machine::winpath::join(folder, &format!("{alias}.json")));
-    match ours(&target, alias, &Value::Null) {
-        Ok(true) => installed().unlink(&path_text(&target)).is_ok(),
-        _ => false,
-    }
 }
 
 /// `_read_one(path, stem)`: the file as `clean` keeps it, or None where it is to be ignored - or what a test's
@@ -1217,17 +1071,6 @@ pub fn forget_seen(paths: &Paths) {
     }
 }
 
-/// `waiting_word(stamp)`: the word a FLEET_WAITING stamp stands for, or None.
-pub fn waiting_word(stamp: &Value) -> Option<&'static str> {
-    match stamp {
-        Value::Int(number) => number
-            .as_i64()
-            .filter(|n| (1..=WAITING_WORDS.len() as i64).contains(n))
-            .map(|n| WAITING_WORDS[n as usize - 1]),
-        _ => None,
-    }
-}
-
 // ---------------------------------------------------------------------------------------------- the code
 /// `status(now)`: statusfile's document as the watcher's status file would say it now (`_status_now`).
 pub type Status = Box<dyn Fn(f64) -> Result<Value, Raised> + Send + Sync>;
@@ -1249,7 +1092,11 @@ pub fn thread_spawn(run: Box<dyn FnOnce() + Send>) -> Result<Worker, Raised> {
 
 #[derive(Default)]
 struct Pass {
-    came_to: Option<(&'static str, usize, Option<i64>)>,
+    came_to: Option<(&'static str, usize)>,
+    /// When a write that went through was made, late or not, until it is kept (`own::keep_written`).
+    wrote: Option<i64>,
+    /// When the watcher before this one began its last pass, until this one has written.
+    left: Option<Value>,
     touched: Option<f64>,
     late: bool,
 }
@@ -1324,7 +1171,7 @@ impl FleetView {
             let now = bound.now()?;
             let last =
                 bound.read(|scoped| scoped.stamped(&word(OptionKey::LastFleetWrite.as_str())))?;
-            if let Some(last) = super::supervise::number(&last)
+            if let Some(last) = crate::control::meter::number(&last)
                 && 0.0 <= now - last
                 && now - last < EVERY
             {
@@ -1362,6 +1209,9 @@ impl FleetView {
             .clone()
             .ok_or_else(|| Raised::new("AttributeError"))?;
         let whole = super::anchor::whole(now).map_err(Raised::new)?;
+        self.keep_written(&bound)?;
+        let last =
+            bound.read(|scoped| scoped.stamped(&word(OptionKey::LastFleetWrite.as_str())))?;
         bound.read(|scoped| {
             scoped.stamp(
                 &word(OptionKey::LastFleetWrite.as_str()),
@@ -1370,11 +1220,13 @@ impl FleetView {
         })?;
         let wrote_before =
             bound.read(|scoped| scoped.stamped(&word(OptionKey::FleetWroteAt.as_str())))?;
-        {
+        let wrote_before = {
             let mut pass = lock(&self.inner.pass);
             pass.late = false;
             pass.touched = Some((self.inner.clock)());
-        }
+            let left = pass.left.get_or_insert(last).clone();
+            Value::Array(vec![wrote_before, left])
+        };
         let passing = self.clone();
         let worker = (self.inner.spawn)(Box::new(move || {
             passing.run_pass(now, &alias, &folder, &wrote_before)
@@ -1389,7 +1241,7 @@ impl FleetView {
 
     /// `_pass(now, alias, folder, wrote_before)`: one pass, off the watcher's tick; never raises.
     pub fn run_pass(&self, now: f64, alias: &Value, folder: &Value, wrote_before: &Value) {
-        let (mut word_found, mut ignored, mut wrote) = (HELD, 0usize, None);
+        let (mut word_found, mut ignored) = (HELD, 0usize);
         let outcome = (|| -> Result<(), Access> {
             self.step();
             word_found =
@@ -1406,8 +1258,8 @@ impl FleetView {
                     Wrote::Refused(_) => return Err(Access::Other),
                 }
                 if word_found == OK {
-                    let at = super::supervise::number(field(&value, "written_at")).unwrap_or(1.0);
-                    wrote = Some((at.trunc() as i64).max(1));
+                    let at = crate::control::meter::number(field(&value, "written_at"));
+                    lock(&self.inner.pass).wrote = Some((at.unwrap_or(1.0).trunc() as i64).max(1));
                 }
                 let mut step = || self.step();
                 let (kept, found_ignored, held) = read_peers(&folder, alias, &mut step)?;
@@ -1429,7 +1281,7 @@ impl FleetView {
         }
         let mut pass = lock(&self.inner.pass);
         if !pass.late {
-            pass.came_to = Some((word_found, ignored, wrote));
+            pass.came_to = Some((word_found, ignored));
         }
     }
 
@@ -1454,14 +1306,15 @@ impl FleetView {
             }
             pass.late = true;
             let ignored = lock(&self.inner.memory).ignored;
-            pass.came_to = Some((LATE, ignored, None));
+            pass.came_to = Some((LATE, ignored));
         }
         self.take_up(bound)
     }
 
     /// `_take_up()`: what the last pass came to, into the stamps and the journal.
     fn take_up(&self, bound: &Bound) -> Result<(), Raised> {
-        let Some((found, ignored, wrote)) = lock(&self.inner.pass).came_to else {
+        self.keep_written(bound)?;
+        let Some((found, ignored)) = lock(&self.inner.pass).came_to else {
             return Ok(());
         };
         if found == OK {
@@ -1476,14 +1329,6 @@ impl FleetView {
                 scoped.stamp(
                     &word(OptionKey::FleetWaiting.as_str()),
                     &Value::Int(index.into()),
-                )
-            })?;
-        }
-        if let Some(wrote) = wrote {
-            bound.read(|scoped| {
-                scoped.stamp(
-                    &word(OptionKey::FleetWroteAt.as_str()),
-                    &Value::Int(wrote.into()),
                 )
             })?;
         }

@@ -169,6 +169,69 @@ impl LegacyStore {
         })
     }
 
+    /// One recovery stopped, the conversation's switch and its other recoveries left as they are (A28): from schema 3 the
+    /// record's whole chain, a finished one marked so that nothing starts from it again, as those releases' own
+    /// `cancel_interruption` does. The conversation, and whether anything was stopped; None for no such record.
+    pub fn cancel_interruption(
+        &self,
+        interruption_id: &str,
+        now: f64,
+    ) -> Result<Option<(String, bool)>> {
+        check_now(now)?;
+        let finished = words(&self.terminal);
+        let (these, reason) = if self.version >= 3 {
+            (
+                "chain_origin_id=(SELECT chain_origin_id FROM interruptions WHERE interruption_id=?)",
+                ", last_error='user_cancelled'",
+            )
+        } else {
+            ("interruption_id=?", "")
+        };
+        self.transaction(|connection| {
+            let key = string(interruption_id);
+            let row = first(
+                connection,
+                "SELECT thread_id FROM interruptions WHERE interruption_id=?",
+                std::slice::from_ref(&key),
+            )?;
+            let Some(Value::Str(thread)) = row.map(|mut row| row.remove(0)) else {
+                return Ok(None);
+            };
+            let mut waiting = vec![Value::Float(now), key.clone()];
+            waiting.extend(finished.iter().cloned());
+            let cancelled = execute(
+                connection,
+                &format!(
+                    "UPDATE interruptions SET state='cancelled', cancel_requested=1{reason}, next_retry_at=? WHERE {these} AND submitted_at IS NULL AND state NOT IN ({})",
+                    marks(finished.len())
+                ),
+                &waiting,
+            )?;
+            // From schema 3 an uncertain submission, which may still be in Codex's queue, is taken back on this mark.
+            let mut sent = vec![key.clone()];
+            sent.extend(finished.iter().filter(|state| {
+                self.version < 3 || **state != string("submission_unknown")
+            }).cloned());
+            let asked = execute(
+                connection,
+                &format!(
+                    "UPDATE interruptions SET cancel_requested=1 WHERE {these} AND cancel_requested=0 AND state NOT IN ({})",
+                    marks(sent.len() - 1)
+                ),
+                &sent,
+            )?;
+            if self.version >= 3 {
+                execute(
+                    connection,
+                    &format!("UPDATE interruptions SET cancel_requested=1 WHERE {these}"),
+                    &[key],
+                )?;
+            }
+            let thread = String::from_utf8_lossy(thread.as_bytes()).into_owned();
+            Ok(Some((thread, cancelled + asked > 0)))
+        })
+    }
+
     /// `cancel_thread(thread_id, now)`: v0.5's cancel, exactly.
     pub fn cancel_thread(&self, thread_id: &str, now: f64) -> Result<()> {
         uuid_text(thread_id, "thread_id")?;
@@ -253,5 +316,69 @@ impl LegacyStore {
         Ok(crate::policy::sorted_set(
             found.into_iter().map(|mut row| row.remove(0)).collect(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// v0.5's schema knows no chain: a cancel stops the one record it names, waiting or sent, and a finished one not at all.
+    #[test]
+    fn a_v05_state_has_one_recovery_cancelled_and_the_others_left() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE threads (thread_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
+                 CREATE TABLE interruptions (interruption_id TEXT PRIMARY KEY, thread_id TEXT, state TEXT,
+                     submitted_at REAL, cancel_requested INTEGER NOT NULL DEFAULT 0, next_retry_at REAL);
+                 INSERT INTO interruptions (interruption_id, thread_id, state, submitted_at) VALUES
+                     ('done', 't', 'resumed', 1.0), ('sent', 't', 'queued', 1.0),
+                     ('one', 't', 'waiting_reset', NULL), ('other', 't', 'waiting_reset', NULL);",
+            )
+            .unwrap();
+        let store = LegacyStore {
+            path: PathBuf::new(),
+            version: 2,
+            connection: Some(connection),
+            states: V2_STATES.to_vec(),
+            terminal: V2_STATES
+                .iter()
+                .copied()
+                .filter(|state| TERMINAL.contains(state))
+                .collect(),
+        };
+        let cancel = |key: &str| store.cancel_interruption(key, 5.0).unwrap();
+        let thread = |stopped: bool| Some(("t".to_owned(), stopped));
+        assert_eq!(cancel("done"), thread(false));
+        assert_eq!(cancel("sent"), thread(true));
+        assert_eq!(cancel("one"), thread(true));
+        assert_eq!(cancel("one"), thread(false));
+        assert_eq!(cancel("nobody"), None);
+        let connection = store.connection.as_ref().unwrap();
+        let mut left = connection
+            .prepare(
+                "SELECT interruption_id, state, cancel_requested FROM interruptions ORDER BY 1",
+            )
+            .unwrap();
+        let left: Vec<(String, String, i64)> = left
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .map(|row| row.unwrap())
+            .collect();
+        let row = |key: &str, state: &str, asked| (key.to_owned(), state.to_owned(), asked);
+        assert_eq!(
+            left,
+            [
+                row("done", "resumed", 0),
+                row("one", "cancelled", 1),
+                row("other", "waiting_reset", 0),
+                row("sent", "queued", 1),
+            ]
+        );
+        let switched: i64 = connection
+            .query_row("SELECT count(*) FROM threads", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(switched, 0, "the conversation is not switched off");
     }
 }

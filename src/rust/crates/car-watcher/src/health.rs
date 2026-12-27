@@ -14,7 +14,7 @@ use car_policy::settings::os::Os;
 use car_policy::settings::statusfile;
 use car_store::Store;
 
-use crate::fail::{Failed, Res};
+use crate::fail::{Fault, Res};
 
 /// `win/ownprocess.py`, or a test's stand-in with the same three names.
 pub trait OwnProcess {
@@ -63,8 +63,8 @@ fn int(value: u64) -> Value {
     Value::Int(Int::from(value))
 }
 
-fn failed(class: &'static str) -> Failed {
-    Failed::new(class, "")
+fn failed(class: &'static str) -> Fault {
+    Fault::named(class, "")
 }
 
 impl Health {
@@ -156,9 +156,13 @@ impl Health {
         let target = Path::new(&self.status_file);
         if !statusfile::wanted(values) {
             if self.writing != Some(false) {
-                self.writing = Some(false);
                 if statusfile::remove(os, target).map_err(failed)? {
+                    self.writing = Some(false);
                     log("status file removed: its setting is off");
+                } else if std::fs::symlink_metadata(target)
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                {
+                    self.writing = Some(false);
                 }
             }
             return Ok(());
@@ -167,16 +171,11 @@ impl Health {
             log("writing the status file for other tools after every tick");
         }
         self.writing = Some(true);
-        let settings = store.settings()?;
+        let settings = store.settings_facts()?;
         let heartbeat = store.watcher_status()?.unwrap_or_default();
-        let enabled = match settings.get("enabled") {
-            None => return Err(failed("KeyError")),
-            Some(found) => pyval::truthy(found),
-        };
-        let stored = Value::Object(settings);
-        let observe_only =
-            pyval::truthy(pyval::get(&stored, "observe_only").unwrap_or(&Value::Null))
-                || pyval::truthy(pyval::get(values, "observe_only").unwrap_or(&Value::Null));
+        let enabled = settings.enabled;
+        let observe_only = settings.observe_only
+            || pyval::truthy(pyval::get(values, "observe_only").unwrap_or(&Value::Null));
         let rows = Value::Array(store.pending()?.into_iter().map(Value::Object).collect());
         let reading = heartbeat.get("usage").cloned().unwrap_or(Value::Null);
         let content = statusfile::content(
@@ -236,7 +235,7 @@ mod tests {
         let failing = Cell::new(true);
         let notice = |_event: &str, _detail: Map, _final: bool| -> Res<()> {
             if failing.get() {
-                return Err(Failed::new("OSError", "the notifier failed once"));
+                return Err(Fault::named("OSError", "the notifier failed once"));
             }
             sent.set(sent.get() + 1);
             Ok(())

@@ -236,6 +236,23 @@ fn a_second_process_finds_the_tree_in_both_kinds_of_window() {
 }
 
 #[test]
+fn a_row_of_a_long_list_is_counted_among_all_of_them() {
+    let _alone = alone();
+    let mut reader = Reader::start(CLIENT);
+    let stage = Stage::new(Kind::Plain);
+    // The tabs stand in for rows, of which the last two of ten thousand show.
+    let mut page = stage.page.borrow_mut();
+    let tabs = page.nodes.iter_mut();
+    for (i, each) in tabs.filter(|n| n.said.role == Role::Tab).enumerate() {
+        each.said.place = Some((9998 + i, 10_000));
+    }
+    drop(page);
+    let found = reader.tree(&stage.window);
+    assert!(found.contains("tab \"Overview\" 9999/10000 "), "{found}");
+    assert!(found.contains("tab \"History\" 10000/10000 "), "{found}");
+}
+
+#[test]
 fn an_element_stands_where_it_is_drawn() {
     let _alone = alone();
     let mut reader = Reader::start(CLIENT);
@@ -391,6 +408,10 @@ fn a_window_that_closes_takes_nothing_from_another() {
 }
 
 /// Windows of several threads, one of which ends before the others: the first that had a client, and a later one.
+///
+/// Whether the later one is read at all is not asked. A window of a thread that begins after another thread with a window
+/// has ended was told of as empty in 11 of 144 runs on a busy PC (2026-12-27), by Windows and for as long as its process
+/// lived. No program of ours is so: the windows that can be read are all of one thread, which lives as long as it.
 #[test]
 fn a_thread_that_ends_leaves_the_windows_of_the_others() {
     let _alone = alone();
@@ -412,7 +433,7 @@ fn a_thread_that_ends_leaves_the_windows_of_the_others() {
         let stage = Stage::new(Kind::Layered);
         Reader::start(CLIENT).tree(&stage.window)
     });
-    assert_eq!(goes.join().expect("another ends"), TREE);
+    goes.join().expect("another ends");
     assert_eq!(reader.tree(&stays.window), TREE);
     // And for a client that comes only now.
     assert_eq!(Reader::start(CLIENT).tree(&stays.window), TREE);
@@ -537,6 +558,20 @@ fn a_provider_kept_past_its_window_answers_that_it_is_gone() {
     }
     drop((window, button, root, fragment, press));
     assert_eq!(living.count(), 0);
+}
+
+#[test]
+fn a_provider_let_go_is_not_remembered() {
+    let _alone = alone();
+    let stage = Stage::new(Kind::Plain);
+    let page = page();
+    stage.access.keep(page.nodes, page.focus);
+    let shared = &stage.access.shared;
+    let first = shared.provider(Key(9));
+    assert!(first == shared.provider(Key(9)), "one element, one object");
+    assert_eq!(shared.made.borrow().len(), 1);
+    drop(first);
+    assert!(shared.made.borrow().is_empty());
 }
 
 #[test]

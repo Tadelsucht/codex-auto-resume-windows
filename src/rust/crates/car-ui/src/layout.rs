@@ -16,6 +16,10 @@ use crate::scroll::{Extents, GUTTER, TRACK_MARGIN, TRACK_WIDTH};
 use crate::theme::TextSize;
 use crate::tree::{NodeId, Tree};
 
+mod asked;
+pub(crate) use asked::Asked;
+mod columns;
+mod pairs;
 mod share;
 
 pub use share::shares;
@@ -126,6 +130,9 @@ pub enum Kind {
     /// It holds nothing: its widget says how large it is.
     #[default]
     Leaf,
+    /// Two equal columns. Each neighbour owns half the gap, rounded separately.
+    /// Rows share height up to the tallest need plus comfort.
+    Pairs { gap: f32, comfort: f32 },
     /// Side by side, from the start. What is too much is taken from those that can be narrower.
     Row { gap: f32, place: Place },
     /// One under the other.
@@ -139,6 +146,9 @@ pub enum Kind {
     Shares { gap: f32 },
     /// One thing, which scrolls when it is taller than the room.
     Page,
+    /// A window page whose rail and body scroll independently. The body
+    /// owns PageRoom, so the columns use the entire viewport.
+    PageColumns { start: f32, rail: f32 },
 }
 
 /// How a box takes its place in the box that holds it.
@@ -170,6 +180,10 @@ impl Default for Style {
 }
 
 impl Style {
+    pub(crate) fn is_page(&self) -> bool {
+        matches!(self.kind, Kind::Page | Kind::PageColumns { .. })
+    }
+
     pub fn of(kind: Kind) -> Style {
         Style {
             kind,
@@ -224,6 +238,14 @@ pub struct Measuring<'a> {
 /// Pads in pixels: start, top, end, bottom.
 type PixelPads = [i32; 4];
 
+impl Measuring<'_> {
+    /// Round a measured DIP size up without promoting a device pixel that
+    /// came back from DirectWrite as, for example, 31.000002.
+    pub fn up(&self, dips: f32) -> i32 {
+        (f64::from(dips) * f64::from(self.scale) - 1e-4).ceil() as i32
+    }
+}
+
 /// Where one node ended up, from the start of the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Placed {
@@ -236,8 +258,7 @@ pub(crate) struct Placed {
 pub(crate) struct Pass<'a> {
     tree: &'a Tree,
     measuring: Measuring<'a>,
-    widths: HashMap<NodeId, (i32, i32)>,
-    heights: HashMap<(NodeId, i32), i32>,
+    asked: Asked,
     pub placed: Vec<(NodeId, Placed)>,
 }
 
@@ -248,8 +269,7 @@ impl<'a> Pass<'a> {
         Pass {
             tree,
             measuring,
-            widths: HashMap::new(),
-            heights: HashMap::new(),
+            asked: Asked::default(),
             placed: Vec::new(),
         }
     }
@@ -261,7 +281,7 @@ impl<'a> Pass<'a> {
 
     /// What a content needs: never less than it asked for.
     fn up(&self, dips: f32) -> i32 {
-        (f64::from(dips) * f64::from(self.measuring.scale) - 1e-4).ceil() as i32
+        self.measuring.up(dips)
     }
 
     fn pads(&self, style: &Style) -> PixelPads {
@@ -271,7 +291,7 @@ impl<'a> Pass<'a> {
 
     /// The narrowest and the ideal width of a node, pads and all, in pixels.
     fn widths(&mut self, id: NodeId) -> (i32, i32) {
-        if let Some(known) = self.widths.get(&id) {
+        if let Some(known) = self.asked.widths.get(&id) {
             return *known;
         }
         let style = *self.tree.style(id);
@@ -291,6 +311,10 @@ impl<'a> Pass<'a> {
                 let least = self.up(widths.least);
                 (least, self.up(widths.ideal).max(least))
             }
+            Kind::Pairs { gap, .. } => (
+                2 * widest(|each| each.0) + self.pair_gap(gap),
+                2 * widest(|each| each.1) + self.pair_gap(gap),
+            ),
             Kind::Row { gap, .. } => (
                 whole(|each| each.0) + gaps(gap),
                 whole(|each| each.1) + gaps(gap),
@@ -303,6 +327,7 @@ impl<'a> Pass<'a> {
                 let least = self.near(least).max(widest(|each| each.0));
                 (least, least.max(widest(|each| each.1)) * count + gaps(gap))
             }
+            Kind::PageColumns { .. } => (whole(|w| w.0), whole(|w| w.1)),
             Kind::Page => {
                 let gutter = self.near(GUTTER);
                 (
@@ -316,7 +341,7 @@ impl<'a> Pass<'a> {
         let least = (least + start + end).max(floor);
         let ideal = (ideal + start + end).min(self.ceiling(&style)).max(least);
         let answer = (least, ideal);
-        self.widths.insert(id, answer);
+        self.asked.widths.insert(id, answer);
         answer
     }
 
@@ -406,7 +431,7 @@ impl<'a> Pass<'a> {
 
     /// How tall a node is `width` wide, pads and all.
     pub fn height(&mut self, id: NodeId, width: i32) -> i32 {
-        if let Some(known) = self.heights.get(&(id, width)) {
+        if let Some(known) = self.asked.heights.get(&(id, width)) {
             return *known;
         }
         let style = *self.tree.style(id);
@@ -421,6 +446,10 @@ impl<'a> Pass<'a> {
                     .widget(id)
                     .map_or(0.0, |widget| widget.height(&self.measuring, dips));
                 self.up(tall)
+            }
+            Kind::Pairs { gap, .. } => {
+                self.pair_needs(&children, room, gap).iter().sum::<i32>()
+                    + self.pair_gap(gap) * (children.len().div_ceil(2) as i32 - 1).max(0)
             }
             Kind::Row { gap, .. } => {
                 let widths = self.row(&children, gap, room);
@@ -459,10 +488,10 @@ impl<'a> Pass<'a> {
                     .sum();
                 tall + gaps
             }
-            Kind::Page => self.height_of_all(&children, room),
+            Kind::Page | Kind::PageColumns { .. } => self.height_of_all(&children, room),
         };
         let answer = (content + top + bottom).max(self.near(style.least.1));
-        self.heights.insert((id, width), answer);
+        self.asked.heights.insert((id, width), answer);
         answer
     }
 
@@ -498,6 +527,10 @@ impl<'a> Pass<'a> {
 
     /// Places a node and all it holds at `at`, from the page's start.
     pub fn place(&mut self, id: NodeId, at: Pixels) {
+        self.place_with_gutter(id, at, false);
+    }
+
+    fn place_with_gutter(&mut self, id: NodeId, at: Pixels, reserve: bool) {
         let slot = self.placed.len();
         self.placed.push((id, Placed { at, page: None }));
         let style = *self.tree.style(id);
@@ -511,6 +544,7 @@ impl<'a> Pass<'a> {
         let children = self.tree.shown_children(id);
         match style.kind {
             Kind::Leaf => {}
+            Kind::Pairs { gap, comfort } => self.place_pairs(&children, inner, gap, comfort),
             Kind::Row { gap, place } => {
                 let widths = self.row(&children, gap, inner.w);
                 let line = children.into_iter().zip(widths).collect();
@@ -571,31 +605,29 @@ impl<'a> Pass<'a> {
                     y += tall + self.near(line_gap);
                 }
             }
+            Kind::PageColumns { start, rail } => self.page_columns(&children, at, start, rail),
             Kind::Page => {
-                let whole = self.height_of_all(&children, inner.w);
-                // Laid out without a bar first: only what does not fit gives up room for one.
-                let width = if whole > inner.h {
+                let width = if reserve || self.height_of_all(&children, inner.w) > inner.h {
                     (inner.w - self.near(GUTTER)).max(0)
                 } else {
                     inner.w
                 };
+                // SoftPage scrolls the padding with its contents. The track
+                // and thumb measure the entire client, including both margins.
+                let content = self.height_of_all(&children, width).max(inner.h);
                 let extents = Extents {
-                    viewport: inner.h,
-                    extent: self.height_of_all(&children, width).max(inner.h),
+                    viewport: at.h,
+                    extent: content + top + bottom,
                 };
                 self.placed[slot].1.page = Some(extents);
                 let offset = self.tree.page_offset(id, extents, self.measuring.scale);
                 for child in children {
                     let y = inner.y - offset;
                     let width = self.filled(child, width);
-                    self.place(child, Pixels::new(inner.x, y, width, extents.extent));
+                    self.place(child, Pixels::new(inner.x, y, width, content));
                 }
             }
         }
-    }
-
-    fn height_of_all(&mut self, children: &[NodeId], width: i32) -> i32 {
-        self.tallest_filled(children.iter().map(|child| (*child, width)))
     }
 
     /// Things side by side in `room`, each as wide as it says.
@@ -641,12 +673,12 @@ impl<'a> Pass<'a> {
     }
 
     /// Everything where it stands: the page as laid out, or its mirror image in a room `room` wide.
-    pub fn finish(self, flow: Flow, room: i32) -> Vec<(NodeId, Placed)> {
+    pub fn finish(self, flow: Flow, room: i32) -> (Vec<(NodeId, Placed)>, Asked) {
         let mut placed = self.placed;
         for (_, each) in &mut placed {
             each.at = flow.place_pixels(each.at, room);
         }
-        placed
+        (placed, self.asked)
     }
 }
 

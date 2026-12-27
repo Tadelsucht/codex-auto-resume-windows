@@ -347,7 +347,7 @@ class ReleaseTests(unittest.TestCase):
     def test_the_release_calls_it_read_only_on_its_own_ref(self):
         self.assertIn("    uses: ./.github/workflows/rustdiff.yml\n", self.call)
         self.assertIn("      release: true\n", self.call)
-        self.assertIn("      ref: ${{ github.event.inputs.ref || github.ref }}\n", self.call)
+        self.assertIn("      ref: ${{ github.event.inputs.ref || github.sha }}\n", self.call)
         self.assertRegex(self.call, r"(?m)^    permissions:\n      contents: read\n")
         self.assertNotIn("secrets", self.call)
         self.assertEqual(condition(self.call), "github.event.repository.private != true")

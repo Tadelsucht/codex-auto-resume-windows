@@ -1,10 +1,11 @@
 use super::*;
+mod carets;
 mod review;
 use crate::theme::{Role, TextSize};
 use car_platform::ui::{
     Drawing, Point, Rect,
     clipboard::Clipboard,
-    text::{Reading, Typesetter},
+    text::{Reading, Setting, Typesetter},
     window::{Held, Key},
 };
 
@@ -230,6 +231,33 @@ fn keyboard_and_busy_clipboard() {
     assert_eq!(e.value(), "ab cd\n😀");
     assert!(e.type_char('한'));
 }
+/// As in v0.6.28's boxes; a held Enter that opened a dialog writes nothing in the box it finds there.
+#[test]
+fn enter_held_down_goes_on_making_lines_in_the_box_it_was_pressed_in() {
+    let clock = crate::clock::Clock::new(crate::clock::Motion::Nothing);
+    let clicks = super::Clicks::system(1.);
+    let mut e = setup("");
+    let hear = |e: &mut Editor, event| {
+        e.route(&event, &clock, &clicks, &mut Clip::default())
+            .unwrap()
+    };
+    use car_platform::ui::window::Event;
+    assert_eq!(hear(&mut e, Event::Again), Reply::Pass);
+    hear(&mut e, Event::Key(key(13, false, false)));
+    assert_eq!(hear(&mut e, Event::Again), Reply::Taken);
+    hear(&mut e, Event::Again);
+    assert_eq!(e.value(), "\n\n\n");
+    let up = car_platform::ui::window::Key {
+        down: false,
+        ..key(13, false, false)
+    };
+    hear(&mut e, Event::Key(up));
+    assert_eq!(hear(&mut e, Event::Again), Reply::Pass);
+    hear(&mut e, Event::Key(key(13, false, false)));
+    e.focus(&clock, false);
+    assert_eq!(hear(&mut e, Event::Again), Reply::Pass);
+    assert_eq!(e.value(), "\n\n\n\n");
+}
 #[test]
 fn words_paragraphs_drag_and_edges() {
     let mut e = setup("one two\nthree\nfour\nfive\nsix");
@@ -250,4 +278,125 @@ fn words_paragraphs_drag_and_edges() {
     e.press(a, 1, false).unwrap();
     e.press(b, 1, true).unwrap();
     assert!(!e.sel.range().is_empty());
+}
+
+/// tests/test_gui_one_line.py: a box of one line shows the whole of it, in the middle, and keeps its size.
+#[test]
+fn a_one_line_box_shows_its_whole_line_centred_in_the_same_size() {
+    use crate::{
+        clock::{Clock, Motion},
+        layout::{Flow, Measuring},
+        paint::Skin,
+        theme::{Appearance, Design, Theme, Token},
+        tree::{Paint, Widget},
+    };
+    use car_platform::ui::painter::{Bitmap, Ground};
+    let drawing = Drawing::new().unwrap();
+    let skin = Skin::new(&drawing, Theme::new(Appearance::Light, Design::Soft, None));
+    let clock = Clock::new(Motion::Nothing);
+    for locale in ["en", "ko"] {
+        for scale in [1f32, 1.5] {
+            let setter = Typesetter::new(&drawing, locale, Reading::LeftToRight);
+            setter.set_scale(scale);
+            let m = Measuring {
+                measure: &setter,
+                text: TextSize::default(),
+                scale,
+            };
+            let mut e = Editor::new(Field::new(Kind::Line, ""));
+            e.load("Example");
+            let tall = Widget::height(&e, &m, 300.);
+            assert_eq!((tall * scale).round(), 36. * scale, "{locale} {scale}");
+            let (w, h) = ((300. * scale) as u32, (36. * scale) as u32);
+            let mut to = Bitmap::new(&drawing, w, h, scale, Ground::Opaque).unwrap();
+            to.draw(|painter| {
+                e.paint(
+                    &Paint {
+                        painter,
+                        skin: &skin,
+                        setter: &setter,
+                        clock: &clock,
+                        flow: Flow::LeftToRight,
+                        text: TextSize::default(),
+                        ground: skin.colour(Token::Card),
+                    },
+                    Rect::new(0., 0., 300., tall),
+                )
+            })
+            .unwrap();
+            let caret = e.caret().unwrap().unwrap();
+            let line = setter
+                .paragraph("0", &Setting::line(Role::Body.style(TextSize::default())))
+                .unwrap()
+                .extent()
+                .height;
+            assert!((caret.h - line).abs() < 0.01, "the whole line");
+            assert!(caret.y >= 0. && caret.end_y() <= tall);
+            let off = (caret.y * 2. + caret.h - tall) * scale;
+            assert!(off.abs() <= 1.01, "centred: {off} {locale} {scale}");
+        }
+    }
+}
+/// The words, the caret, the selection and the room a line has are all of the field's own size.
+#[test]
+fn a_field_in_the_reading_size_has_its_caret_and_its_line() {
+    use crate::{
+        clock::{Clock, Motion},
+        layout::{Flow, Measuring},
+        paint::Skin,
+        theme::{Appearance, Design, Theme},
+        tree::{Paint, Widget},
+    };
+    use car_platform::ui::{
+        Colour,
+        painter::{Bitmap, Ground},
+    };
+    let d = Drawing::new().unwrap();
+    let clock = Clock::new(Motion::Nothing);
+    let skin = Skin::new(&d, Theme::new(Appearance::Light, Design::Soft, None));
+    for (lang, flow) in [("en", Reading::LeftToRight), ("ar", Reading::RightToLeft)] {
+        let t = Typesetter::new(&d, lang, flow);
+        for kind in [Kind::Multi, Kind::Line] {
+            let [body, reading] = [Role::Body, Role::Reading].map(|role| {
+                let mut field = Field::new(kind, "Name");
+                field.role = role;
+                let mut e = Editor::new(field);
+                e.load("one two");
+                e.focus(&clock, true);
+                let mut b = Bitmap::new(&d, 240, 84, 1., Ground::Opaque).unwrap();
+                b.draw(|painter| {
+                    let text = TextSize::default();
+                    let with = Paint {
+                        skin: &skin,
+                        painter,
+                        clock: &clock,
+                        flow: Flow::of(lang),
+                        setter: &t,
+                        text,
+                        ground: Colour::rgb(255, 255, 255),
+                    };
+                    e.paint(&with, Rect::new(0., 0., 240., 84.))
+                })
+                .unwrap();
+                let words = e.rectangles(0..7).unwrap();
+                let line = t
+                    .paragraph("one", &Setting::line(role.style(TextSize::default())))
+                    .unwrap()
+                    .extent()
+                    .height;
+                let caret = e.caret().unwrap().unwrap().h;
+                assert!((caret - line).abs() < 1., "{caret} {line}");
+                let m = Measuring {
+                    measure: &t,
+                    text: TextSize::new(2.),
+                    scale: 1.,
+                };
+                (caret, words[0].w, e.height(&m, 200.))
+            });
+            assert!(reading.0 > body.0 * 1.25 && reading.1 > body.1 * 1.25);
+            if kind == Kind::Line {
+                assert!(reading.2 > body.2, "a line of it is never cut");
+            }
+        }
+    }
 }

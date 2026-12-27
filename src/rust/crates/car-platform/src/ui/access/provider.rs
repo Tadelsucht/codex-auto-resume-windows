@@ -170,6 +170,10 @@ impl Drop for Provider {
         self.living
             .0
             .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        // Nor is it remembered: a window that stays open for days tells a client of something every few seconds.
+        if let Some(shared) = self.home.get() {
+            shared.forget(self.key);
+        }
     }
 }
 
@@ -187,6 +191,9 @@ fn numbered(model: &Model, place: usize) -> Option<(i32, i32)> {
     let role = each.node.said.role;
     if !matches!(role, Role::Tab | Role::Radio | Role::Row | Role::MenuItem) {
         return None;
+    }
+    if let Some((at, count)) = each.node.said.place {
+        return Some((i32::try_from(at + 1).ok()?, i32::try_from(count).ok()?));
     }
     let beside = model.kept[each.parent?]
         .children

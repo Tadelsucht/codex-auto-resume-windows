@@ -13,8 +13,12 @@
 //! number), core's own backend handed back at P5, or one of the objects core carries out (a channel, a route, an
 //! errand, a start route; car-policy's traits). The runtime checks every answer as core would before it counts it.
 
+pub mod codexstart;
+mod live;
+pub mod opencodex;
 pub mod replaced;
 pub mod report;
+pub mod sendnow;
 pub mod stophook;
 
 use std::sync::{Arc, Weak};
@@ -26,50 +30,7 @@ use car_policy::plug::{Alternative, Channel, Errand, HookFailed, Point, Route, S
 use crate::registry::CapabilityDef;
 use crate::state::scoped::Scoped;
 
-/// A hook that raised (Python: any exception out of a capability's code). It costs its own answer and trips its
-/// capability (or, kept on, passes it over for that record: K8). `class` is the exception's type, `cause` the type it
-/// was raised from and `at` the edition's frames it passed (`file:line function < ...`), as the watcher's log line
-/// says them (`runtime._said_raised`); a Rust code says what it knows of them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Raised {
-    pub class: String,
-    pub cause: Option<String>,
-    pub at: Option<String>,
-}
-
-impl Raised {
-    /// An exception of `class`, from nothing, passing no frame of the edition's.
-    pub fn new(class: &str) -> Raised {
-        Raised {
-            class: class.to_owned(),
-            cause: None,
-            at: None,
-        }
-    }
-
-    /// What a code that has no hook at a point raises when asked there (Python's AttributeError).
-    pub fn missing() -> Raised {
-        Raised::new("AttributeError")
-    }
-
-    /// An exception of `class` raised at the caller's own place: `at` is Rust's location (`file name:line`) where
-    /// the reference's line names its Python frames (`anchor.py:N look`) - the port has none (maintainer 2026-11-30,
-    /// DECISIONS.md: test_advanced_window_anchor_state's SaidTests on the amendment list). Never a folder.
-    #[track_caller]
-    pub fn here(class: &str) -> Raised {
-        let location = std::panic::Location::caller();
-        let file = location
-            .file()
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or_default();
-        Raised {
-            class: class.to_owned(),
-            cause: None,
-            at: Some(format!("{file}:{}", location.line())),
-        }
-    }
-}
+pub use car_adv_machine::raised::Raised;
 
 thread_local! {
     /// What the last errand that failed on this thread raised ([`errand_failed`]).
@@ -227,7 +188,7 @@ impl Binding {
 /// Every hook at a point defaults to a raise: the runtime asks a code only at the points its definition names, and a
 /// code that has no hook there is one that raises when asked (Python's AttributeError). Every optional hook defaults to
 /// `None`: the class defines none, and the runtime goes on as Python's `_own(code, name) is None` does.
-pub trait Code: std::any::Any {
+pub trait Code: std::any::Any + Send {
     // ------------------------------------------------------------------ the points (HOOKS)
     /// P2: records of the edition's own due now (a list), or DEFER.
     fn records(&mut self, _view: &dyn View) -> Spoke {
@@ -382,10 +343,10 @@ pub type Maker = dyn Fn(&CapabilityDef, &Paths) -> Option<Box<dyn Code>> + Send 
 /// `definition.make(paths)` for every capability the edition ships, by its registry id; `None` for an id this edition
 /// has no code for - `python_choice` (D8, the maintainer's Q1 (a): kept, never offered, no code) and any id not listed.
 pub fn make(definition: &CapabilityDef, paths: &Paths) -> Option<Box<dyn Code>> {
-    use crate::{control, engine};
+    use crate::engine;
     let id = definition.id.as_str();
     match id {
-        "start_with_codex" => control::codexstart::make(paths),
+        "start_with_codex" => codexstart::make(paths),
         "crash_restart" => engine::supervise::make(paths),
         "goal_continuation" => engine::goal::make(paths),
         "queue_for_open" => engine::foropen::make(paths),
@@ -404,7 +365,7 @@ pub fn make(definition: &CapabilityDef, paths: &Paths) -> Option<Box<dyn Code>> 
         "long_reset_message" => engine::resetmessage::make_long(paths),
         "early_reset" => engine::earlyreset::make(paths),
         "once_more_when_unsure" => engine::oncemore::make(paths),
-        "send_now" => control::sendnow::make(paths),
+        "send_now" => sendnow::make(paths),
         "parallel_dispatch" => engine::parallel::make(paths),
         "prompt_queue" => engine::promptqueue::make(paths),
         "empty_response" => engine::emptyreply::make(paths),
@@ -415,7 +376,7 @@ pub fn make(definition: &CapabilityDef, paths: &Paths) -> Option<Box<dyn Code>> 
         "codex_retry_settings" => engine::retries::make(paths),
         "steer_send" => engine::steer::make(paths),
         "open_to_send" => engine::opentarget::make(paths),
-        "open_codex_button" => control::opencodex::make(paths),
+        "open_codex_button" => opencodex::make(paths),
         "codex_chat" => engine::chat::make(paths),
         "usage_meter" => engine::usage::make_meter(paths),
         "usage_wrap_up" => engine::usage::make_wrap_up(paths),
@@ -525,4 +486,60 @@ mod tests {
         made.sort();
         assert_eq!(ids, made);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn shipped_codes_can_move_between_threads() {
+    fn is_send<T: Code + Send>() {}
+    is_send::<crate::capabilities::report::ReportCode>();
+    is_send::<crate::capabilities::stophook::StopHook>();
+    is_send::<crate::capabilities::codexstart::StartWithCodex>();
+    is_send::<crate::control::opencodex::OpenCodexButton>();
+    is_send::<crate::capabilities::sendnow::SendNow>();
+    is_send::<crate::engine::account::AccountWatch>();
+    is_send::<crate::engine::admitted::StructuredRules>();
+    is_send::<crate::engine::admitted::UnknownFailureBudget>();
+    is_send::<crate::engine::admitted::CodexGaveUp>();
+    is_send::<crate::engine::admitted::SignInRetry>();
+    is_send::<crate::engine::analytics::UsageAnalytics>();
+    is_send::<crate::engine::anchor::WindowAnchor>();
+    is_send::<crate::engine::autoswitch::AutoSwitch>();
+    is_send::<crate::engine::capacity::CapacityRetry>();
+    is_send::<crate::engine::chat::CodexChat>();
+    is_send::<crate::engine::compact::CompactContinue>();
+    is_send::<crate::engine::credits::ResetCredit>();
+    is_send::<crate::engine::earlyreset::EarlyReset>();
+    is_send::<crate::engine::emptyreply::EmptyResponse>();
+    is_send::<crate::engine::everyconversation::EveryConversation>();
+    is_send::<crate::engine::fallback::ModelFallback>();
+    is_send::<crate::engine::feed::StatusFeed>();
+    is_send::<crate::engine::fleet::FleetView>();
+    is_send::<crate::engine::foropen::QueueForOpen>();
+    is_send::<crate::engine::goal::GoalContinuation>();
+    is_send::<crate::engine::headless::HeadlessRunCode>();
+    is_send::<crate::engine::keepgoing::KeepGoing>();
+    is_send::<crate::engine::markerfree::MarkerFreeContinuation>();
+    is_send::<crate::engine::oncemore::OnceMore>();
+    is_send::<crate::engine::opentarget::OpenTarget>();
+    is_send::<crate::engine::parallel::ParallelDispatch>();
+    is_send::<crate::engine::powertasks::PowerAfterTasks>();
+    is_send::<crate::engine::promptqueue::PromptQueue>();
+    is_send::<crate::engine::push::PushNotices>();
+    is_send::<crate::engine::remote::Resident>();
+    is_send::<crate::engine::remote::Widening>();
+    is_send::<crate::engine::resetmessage::ResetMessage>();
+    is_send::<crate::engine::resetmessage::LongMessages>();
+    is_send::<crate::engine::retries::RetrySettings>();
+    is_send::<crate::engine::sessions::OtherSessions>();
+    is_send::<crate::engine::silent::SilentContinuation>();
+    is_send::<crate::engine::steer::SteerSend>();
+    is_send::<crate::engine::subagent::SubagentParent>();
+    is_send::<crate::engine::supervise::CrashRestart>();
+    is_send::<crate::engine::updatecheck::IdleUpdateCheck>();
+    is_send::<crate::engine::usage::UsageMeter>();
+    is_send::<crate::engine::usage::UsageWrapUp>();
+    is_send::<crate::engine::usage::UsagePause>();
+    is_send::<crate::engine::usagestop::UsageStop>();
+    is_send::<crate::engine::wake::WakeForReset>();
 }

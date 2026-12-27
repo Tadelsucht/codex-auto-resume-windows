@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use car_config::Paths;
+use car_config::{Paths, Which};
 use car_machine::json::{Map, Str, Value};
 use car_machine::pyval;
 use car_policy::plug::Guarded;
@@ -62,7 +62,7 @@ impl Control {
     }
 
     pub fn state_dir(&self) -> PathBuf {
-        PathBuf::from(&self.paths.state_dir)
+        self.paths.path(Which::StateDir).to_path_buf()
     }
 
     // ------------------------------------------------------------------------------------------ state.py
@@ -89,6 +89,16 @@ impl Control {
         }
     }
 
+    /// The state opened for a switch. While an older watcher owns an older state only turning off is let through (E4): an
+    /// installation's own hold, with no watcher left, still switches both ways, as its setup does.
+    pub fn open_switch(&self, on: bool) -> Res<State> {
+        let state = self.open(true)?;
+        if on && matches!(state, State::Legacy(_)) && self.watcher_running() != Some(false) {
+            return refuse(UPGRADE_PENDING, "upgrade_pending");
+        }
+        Ok(state)
+    }
+
     /// `_open()` for what only a current store answers: an older watcher's store is the pending upgrade.
     pub fn open_current(&self) -> Res<Store> {
         match self.open(false)? {
@@ -99,7 +109,7 @@ impl Control {
 
     // ------------------------------------------------------------------------------------------ policy.py
     pub fn settings_path(&self) -> PathBuf {
-        PathBuf::from(&self.paths.settings_file)
+        self.paths.path(Which::SettingsFile).to_path_buf()
     }
 
     /// `managed()`: the policy keys in force now.
@@ -173,13 +183,60 @@ impl Control {
         }
         self.strict_homes(&changes).map_err(refused)?;
         let changes = self.keep_unlisted_kinds(changes).map_err(refused)?;
+        let said = if matches!(&changes, Value::Object(map) if map.contains_key(homes::FIELD)) {
+            match crate::aside::HomesListed::before(&path) {
+                Ok(Some(said)) => Some((said, self.still_lost(&changes)?)),
+                Ok(None) => None,
+                Err(_) => return refuse("the state is busy", "state_busy"),
+            }
+        } else {
+            None
+        };
         let saved = settings::update(&*os, &path, &changes).map_err(refused)?;
+        let stays = said.is_some_and(|(said, missing)| !said.over(missing));
         let saved = managed::clamp(&saved, &held);
         let named = matches!(&changes, Value::Object(map) if map.contains_key("observe_only"));
         if named || held.force_observe_only {
             self.observe_only(&saved)?;
         }
+        if stays {
+            return refuse("the state is busy", "state_busy");
+        }
         Ok(saved)
+    }
+
+    // Only the first list after a loss needs to discover the missing homes. A recovered
+    // home deliberately taken out later must never rejoin the missing set.
+    fn still_lost(&self, changes: &Value) -> Res<Vec<String>> {
+        let Some(Value::Array(entries)) = (match changes {
+            Value::Object(map) => map.get(homes::FIELD),
+            _ => None,
+        }) else {
+            return refuse("the state is busy", "state_busy");
+        };
+        // Explicitly cancelling the last recovery for a missing home resolves it too.
+        let prior = crate::aside::unresolved_homes(&self.state_dir());
+        let mut missing: std::collections::BTreeSet<_> = self
+            .open_current()?
+            .pending()
+            .map_err(from_store)?
+            .iter()
+            .filter_map(|row| car_store::value::text_of(row, "home_key"))
+            .filter(|key| {
+                !key.is_empty() && prior.as_ref().is_none_or(|known| known.contains(*key))
+            })
+            .map(str::to_owned)
+            .collect();
+        let os = self.host.os();
+        for entry in entries {
+            if let Value::Object(map) = entry
+                && let Some(Value::Str(path)) = map.get("path")
+                && let Ok(key) = homes::key(&*os, path)
+            {
+                missing.remove(&key);
+            }
+        }
+        Ok(missing.into_iter().collect())
     }
 
     /// `check_setting(name, value)`: whether one setting would take `value`, and as what.
@@ -214,6 +271,17 @@ impl Control {
             return Ok(());
         };
         let os = self.host.os();
+        // A pure removal does not require the remaining drives to be connected.
+        if let Value::Array(left) = written
+            && let Some(Value::Array(before)) =
+                settings::kept(&*os, &self.settings_path())?.get(homes::FIELD)
+            && left.len() < before.len()
+        {
+            let mut old = before.iter();
+            if left.iter().all(|entry| old.any(|item| item == entry)) {
+                return Ok(());
+            }
+        }
         let default_home = Str::from(self.host.codex_home());
         let identity = |path: &Str| -> Option<Value> {
             let text = path.as_str()?;
@@ -335,15 +403,15 @@ impl Control {
         };
         let _whole = settings::hold(&path).map_err(refused)?;
         // The Codex homes are where to watch, not a preference: Restore defaults keeps them.
+        let (mut backup, mut lost) = (None, None);
+        let homes = |found: Map| {
+            let field = found.get(homes::FIELD).cloned().unwrap_or(Value::Null);
+            Map::from([(Str::from(homes::FIELD), field)])
+        };
+        let aside =
+            || crate::aside::set_aside(&*self.host, &*os, &path, self.host.now()).map_err(refused);
         let kept = match settings::kept(&*os, &path) {
-            Ok(found) => {
-                let mut keep = Map::new();
-                keep.insert(
-                    Str::from(homes::FIELD),
-                    found.get(homes::FIELD).cloned().unwrap_or(Value::Null),
-                );
-                keep
-            }
+            Ok(found) => homes(found),
             Err(SettingsError::Unreadable {
                 transient: true,
                 reason,
@@ -355,9 +423,15 @@ impl Control {
             }
             Err(SettingsError::Unreadable { .. }) => {
                 // A file it cannot read at all is the one way out of a save it refuses: kept beside it first.
-                crate::aside::set_aside(&*self.host, &*os, &path, self.host.now())
-                    .map_err(refused)?;
+                lost = Some(crate::aside::HomesLost::say(&path).map_err(refused)?);
+                backup = aside()?;
                 Map::new()
+            }
+            Err(SettingsError::Refused(_)) => {
+                // Of a newer version: no save may drop what only that version knows, so all of it is kept beside first.
+                let found = settings::load(&*os, &path).map_err(refused)?;
+                backup = aside()?;
+                homes(found)
             }
             Err(error) => return Err(other(error)),
         };
@@ -366,6 +440,12 @@ impl Control {
             values.insert(name, value);
         }
         let saved = settings::save(&*os, &path, &Value::Object(values)).map_err(refused)?;
+        if let Some(lost) = lost {
+            lost.stands();
+        }
+        if let (Some(folder), Some(made)) = (path.parent(), backup) {
+            crate::aside::prune(folder, &made);
+        }
         let saved = managed::clamp(&saved, &self.managed());
         self.observe_only(&saved)?;
         Ok(saved)

@@ -8,15 +8,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use car_adv::codex::account::{Opener, Session};
-use car_adv::codex::authfile::Fault;
-use car_adv::codex::swap::World;
 use car_adv::engine::autoswitch::{self, AutoSwitch, Hands, Seams, Worldly};
-use car_adv::profiles::Profiles;
-use car_adv::state::AdvancedState;
-use car_adv::state::scoped::Scoped;
-use car_adv::state::seam::Tokens;
-use car_adv::state::seam::accounts::{Failure, Host};
+use car_adv_codex::codex::account::{Opener, Session};
+use car_adv_codex::codex::authfile::Fault;
+use car_adv_codex::codex::swap::World;
+use car_adv_store::profiles::Profiles;
+use car_adv_store::state::AdvancedState;
+use car_adv_store::state::scoped::Scoped;
+use car_adv_store::state::seam::Tokens;
+use car_adv_store::state::seam::accounts::{Failure, Host};
 use car_machine::json::Value;
 use car_policy::plug::{ReadFailed, View};
 
@@ -42,9 +42,23 @@ impl Tokens for Counter {
     }
 }
 
-struct Seal(Counter);
+struct Seal(Counter, String);
 impl Host for Seal {
     fn seal(&self, data: &[u8]) -> Result<Vec<u8>, Failure> {
+        if let Value::Object(row) = json(std::str::from_utf8(data).unwrap()) {
+            if self.1.starts_with("case-failed")
+                && row
+                    .get("failed_at")
+                    .is_some_and(|v| !matches!(v, Value::Null))
+            {
+                return Err(Failure("metadata write failed".into()));
+            }
+            if self.1 == "case-times"
+                && matches!(row.get("times"), Some(Value::Array(times)) if times.len() == 10)
+            {
+                return Err(Failure("times write failed".into()));
+            }
+        }
         Ok([b"SEALED:", data].concat())
     }
     fn open(&self, blob: &[u8]) -> Result<Vec<u8>, Failure> {
@@ -161,17 +175,23 @@ fn look(name: &str, answers: &'static str, goes: bool, closes: bool) -> Left {
     .unwrap();
     let state = AdvancedState::new(
         paths.clone(),
-        Arc::new(car_adv::registry::shipped(false).unwrap()),
+        Arc::new(car_adv_policy::registry::shipped(false).unwrap()),
         Box::new(|| NOW),
         Arc::new(Counter(AtomicUsize::new(0))),
     );
-    let host = Arc::new(Seal(Counter(AtomicUsize::new(0))));
+    let host = Arc::new(Seal(Counter(AtomicUsize::new(0)), name.to_owned()));
     let store = Profiles::new(&home, host, Box::new(|| NOW));
     let folder = store.directory.clone();
+    if name == "case-times" {
+        store.note_attempts(&[NOW as i64 - 10; 9]).unwrap();
+    }
     let plan = Value::from("plus");
     *TARGET.lock().unwrap() = store
         .save(&sign_in("new@x.com"), &Value::from("new@x.com"), &plan)
         .unwrap();
+    // Whose sign-in it is cannot be read while the switch itself is settled: the next look does it.
+    static UNKNOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    UNKNOWN.store(name == "case-failed-later", Ordering::SeqCst);
     let gone = Arc::new(AtomicUsize::new(0));
     let counts = Arc::new(Mutex::new(Vec::new()));
     let (leaves, seen, times) = (gone.clone(), counts.clone(), folder.clone());
@@ -185,6 +205,8 @@ fn look(name: &str, answers: &'static str, goes: bool, closes: bool) -> Left {
         read_real: Box::new(move || {
             let email = if std::fs::read(&read).unwrap() == sign_in("cur@x.com") {
                 "cur@x.com"
+            } else if UNKNOWN.load(Ordering::SeqCst) {
+                return json(r#"{"present":null}"#);
             } else {
                 answers
             };
@@ -220,6 +242,10 @@ fn look(name: &str, answers: &'static str, goes: bool, closes: bool) -> Left {
         armed: None,
     };
     code.look(&scoped, &Waits(gone), NOW).unwrap();
+    UNKNOWN.store(false, Ordering::SeqCst);
+    if name.starts_with("case-failed") {
+        code.settle(&scoped).unwrap();
+    }
     let left = Left {
         counted_at: counts.lock().unwrap().clone(),
         in_place: std::fs::read(&file).unwrap(),
@@ -253,4 +279,20 @@ fn a_switch_is_counted_before_it_is_made() {
     let not = look("not-closed", "new@x.com", false, false);
     assert_eq!((not.counted_at, not.counted), (vec![1], None));
     assert!(not.in_place == sign_in("cur@x.com"));
+}
+
+#[test]
+fn a_failed_profile_write_does_not_forget_the_put_back() {
+    for name in ["case-failed", "case-failed-later"] {
+        let left = look(name, "somebody@x.com", true, true);
+        assert!(left.in_place == sign_in("cur@x.com"), "{name}");
+    }
+}
+
+#[test]
+fn no_tenth_switch_without_a_durable_reservation() {
+    let left = look("case-times", "new@x.com", false, true);
+    assert!(left.counted_at.is_empty());
+    assert!(left.in_place == sign_in("cur@x.com"));
+    assert_eq!(left.counted, Some(9));
 }

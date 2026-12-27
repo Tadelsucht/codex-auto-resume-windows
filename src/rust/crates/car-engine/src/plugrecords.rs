@@ -8,23 +8,47 @@
 //! edited it, taken back where a person cancelled it or recovery is paused, unproven a day after it was last seen.
 //! Every move is told at P14. The standard edition's plug hands over none, so none of this runs there.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use car_machine::json::{Map, Str, Value};
 use car_machine::pyval::{self, Py};
 use car_policy::classify::continuation;
 use car_policy::classify::gates::{HELD, OBSERVE_ONLY, QUIET_HOURS};
 use car_policy::classify::power;
-use car_policy::plug::{RecordMove, RecordPurpose, Sender};
+use car_policy::plug::{Edition, RecordMove, RecordPurpose, Sender};
 
-use crate::Engine;
 use crate::py::{get, text_of, with};
 use crate::recordchannel::Carrier;
 use crate::seam::LaunchGuard;
+use crate::{Engine, Rec};
+
+mod handover;
+pub(crate) use handover::{guarded_send, refused_launch};
 
 /// How many records a would-send line, a refusal or a wrap-up is remembered for, in a process, before all are
 /// forgotten (`NOTED_LIMIT`).
 pub const NOTED_LIMIT: usize = 512;
+/// How many wrap-ups of one conversation are remembered, the newest: only a turn after a failure that still waits is asked
+/// whether one of them started it.
+const WRAP_UPS_KEPT: usize = 16;
+
+fn keep_newest(kept: &mut Vec<String>, marker: String) {
+    kept.retain(|each| *each != marker);
+    kept.push(marker);
+    let over = kept.len().saturating_sub(WRAP_UPS_KEPT);
+    kept.drain(..over);
+}
+
+#[test]
+fn only_the_newest_wrap_ups_of_a_conversation_are_kept() {
+    let mut kept = Vec::new();
+    for number in 0..100 {
+        keep_newest(&mut kept, number.to_string());
+        keep_newest(&mut kept, number.to_string());
+    }
+    let newest: Vec<String> = (84..100).map(|number| number.to_string()).collect();
+    assert_eq!(kept, newest);
+}
 /// The state of a record the plug hands over in flight.
 pub const IN_FLIGHT_RECORD: &str = "in_flight";
 /// A turn whose ending is known, which a continuation may follow.
@@ -76,42 +100,34 @@ struct RecordGuard<'a> {
     engine: &'a Engine,
     record: &'a Map,
     now: f64,
+    opening: std::cell::Cell<bool>,
 }
 
 impl LaunchGuard for RecordGuard<'_> {
     fn enter(&self, body: &mut dyn FnMut(bool) -> Value) -> Py<Value> {
+        let mut record = self.record.clone();
+        if self.opening.replace(false) {
+            record.insert("opening".into(), Value::Bool(true));
+        }
+        if self.engine.plug.edition() == Edition::Advanced
+            && purpose_is(&record, RecordPurpose::Message)?
+        {
+            let thread = text_field(&record, "thread_id")?;
+            let idle = self
+                .engine
+                .source
+                .latest(thread)
+                .ok()
+                .flatten()
+                .is_some_and(|row| text_of(&row, "status").is_some_and(|s| FINAL.contains(&s)));
+            record.insert("turn_idle".into(), Value::Bool(idle));
+        }
         self.engine
             .store
-            .record_guard(self.record, &self.engine.plug, self.now, &mut |permitted| {
+            .record_guard(&record, &self.engine.plug, self.now, &mut |permitted| {
                 body(self.engine.launch_now(permitted))
             })
     }
-}
-
-/// `plughands.Channel.send(thread, prompt, launch_guard=guard, client_id=client)`: the guard entered first, and the
-/// plug's channel called only where it permitted the launch. A channel that first starts a session of its own asks the
-/// guard again once that is open: consent and quiet hours as they are then, and nothing of Codex's a second time.
-pub(crate) fn guarded_send(
-    channel: &dyn car_policy::plug::Channel,
-    thread_id: &str,
-    words: &Str,
-    client_id: Option<&str>,
-    guard: &dyn LaunchGuard,
-) -> Py<Value> {
-    let permitted = guard.enter(&mut Value::Bool)?;
-    if !matches!(permitted, Value::Bool(true)) {
-        return Ok(refused_launch());
-    }
-    let still = || matches!(guard.enter(&mut Value::Bool), Ok(Value::Bool(true)));
-    Ok(channel.send(thread_id, words, client_id, &still))
-}
-
-/// What a channel or a route answers when its launch guard refused it.
-pub(crate) fn refused_launch() -> Value {
-    Value::Object(crate::py::row(vec![
-        ("outcome", Value::from("not_started")),
-        ("error_code", Value::from("queue_consent_refused")),
-    ]))
 }
 
 impl Engine {
@@ -143,7 +159,9 @@ impl Engine {
     fn plug_record(&mut self, record: Map) -> Py<()> {
         if pyval::text(field(&record, "state")?) == Some(IN_FLIGHT_RECORD) {
             let record = self.record_queued(record)?;
-            let record = self.record_carried(record, Carrier::InFlight)?;
+            let record = self
+                .record_carried(Rec::from_row(record), Carrier::InFlight)?
+                .into_row();
             let id = text_field(&record, "record_id")?.to_owned();
             self.flying()
                 .insert(Str::from(id.as_str()), Value::Object(record.clone()));
@@ -223,16 +241,21 @@ impl Engine {
                 vec![("gate", Value::from(gate)), ("reason", Value::from(reason))],
             ),
         };
+        self.tell_move(&Rec::from_row(told), movement)
+    }
+
+    fn tell_move(&mut self, record: &Rec, movement: RecordMove) -> Py<()> {
         if ended(movement) {
-            let id = text_field(record, "record_id")?.to_owned();
-            self.flying().shift_remove(id.as_str());
+            let id = text_field(record.row(), "record_id")?;
+            self.flying().shift_remove(id);
+            self.words_sent.remove(id);
         }
-        self.plug.moved(&Value::Object(told), movement.as_str());
+        self.plug.moved(record.whole(), movement.as_str());
         Ok(())
     }
 
     /// `_wrap_up_markers()`: the markers of the wrap-ups delivered in each conversation in this process, by thread.
-    pub(crate) fn wrap_up_markers(&mut self) -> &mut HashMap<String, BTreeSet<String>> {
+    pub(crate) fn wrap_up_markers(&mut self) -> &mut HashMap<String, Vec<String>> {
         if self.wrap_ups.len() > NOTED_LIMIT {
             self.wrap_ups.clear();
         }
@@ -241,11 +264,12 @@ impl Engine {
 
     /// `persons_turns(thread, turns)`: `turns` less those a wrap-up of this product's started (v0.6.16-beta.3).
     pub fn persons_turns(&mut self, thread: &str, turns: Vec<Map>) -> Vec<Map> {
-        let markers: Vec<String> = self
+        let mut markers = self
             .wrap_up_markers()
             .get(thread)
-            .map(|found| found.iter().cloned().collect())
+            .cloned()
             .unwrap_or_default();
+        markers.sort();
         if markers.is_empty() {
             return turns;
         }
@@ -273,8 +297,9 @@ impl Engine {
     }
 
     /// `paused_records()`: while recovery is paused, the plug's records core watched in flight, each looked at as its
-    /// watch looks, with the plug asked nothing; one that raises costs only itself.
+    /// watch looks. A restarted watcher first recovers the records it has not seen yet.
     pub fn paused_records(&mut self) {
+        self.restore_flying();
         let records: Vec<Value> = self.flying().values().cloned().collect();
         for record in records {
             let thread = match &record {
@@ -400,21 +425,24 @@ impl Engine {
     fn dispatch_record(&mut self, record: Map, app: &Value) -> Py<()> {
         let lock = self.dispatch_lock.clone();
         let _held = lock.as_ref().map(|lock| lock.lock());
-        let sender = self.plug.sender(&Value::Object(record.clone()));
+        let record = Rec::from_row(record);
+        let sender = self.plug.sender(record.whole());
         let carrier = match sender {
             Sender::Backend => Carrier::Backend,
             Sender::Channel { .. } => Carrier::Channel,
         };
-        let current = self.record_carried(record, carrier)?;
-        let Some((thread, words, now)) = self.record_claim(&current, carrier, app)? else {
+        let carried = self.record_carried(record, carrier)?;
+        let current = carried.row();
+        let Some((thread, words, now)) = self.record_claim(current, carrier, app)? else {
             return Ok(());
         };
-        let client = Engine::record_client(&current)?;
+        let client = Engine::record_client(current)?;
         let response = {
             let guard = RecordGuard {
                 engine: self,
-                record: &current,
+                record: current,
                 now,
+                opening: std::cell::Cell::new(carrier == Carrier::Channel),
             };
             let words = Str::from(words.as_str());
             let sent = car_scheduler::caught(|| match &sender {
@@ -428,7 +456,7 @@ impl Engine {
                 _ => crate::py::row(vec![("outcome", Value::from("unknown"))]),
             }
         };
-        if self.record_sent(&current, &response).is_err() {
+        if self.record_sent(carried, &response, &thread).is_err() {
             self.log(Some(&thread), "post_send_bookkeeping_failed", Value::Null);
         }
         Ok(())
@@ -564,7 +592,7 @@ impl Engine {
 
     /// `_record_sent(record, response)`: a launch the guard refused hands it back (RELEASED), a process that never
     /// started waits again (NOT_STARTED), anything else is sent (SENT), never sent again.
-    fn record_sent(&mut self, record: &Map, response: &Map) -> Py<()> {
+    fn record_sent(&mut self, mut record: Rec, response: &Map, thread: &str) -> Py<()> {
         let movement = if pyval::text(get(response, "outcome")) == Some("not_started") {
             if pyval::text(get(response, "error_code")) == Some("queue_consent_refused") {
                 RecordMove::Released
@@ -578,31 +606,25 @@ impl Engine {
             (RecordMove::Sent, Value::Str(queue)) => Value::Str(queue.clone()),
             _ => Value::Null,
         };
-        let sent = with(record, vec![("queue_id", queue_id)]);
-        self.record_told(&sent, movement, None)?;
+        record.set("queue_id", queue_id);
+        self.tell_move(&record, movement)?;
         if movement == RecordMove::Sent {
             // Remembered from its send, so a Pause before the next tick that watches it takes it back too (H4).
             let at = self.now();
-            let flying = with(
-                &sent,
-                vec![
-                    ("state", Value::from(IN_FLIGHT_RECORD)),
-                    ("words", Value::Null),
-                    ("sent_at", Value::Float(at)),
-                    ("withdraw", Value::Bool(false)),
-                ],
-            );
-            let id = text_field(record, "record_id")?.to_owned();
-            self.flying()
-                .insert(Str::from(id.as_str()), Value::Object(flying));
+            record.set("state", Value::from(IN_FLIGHT_RECORD));
+            self.keep_words_sent(record.row());
+            record.set("words", Value::Null);
+            record.set("sent_at", Value::Float(at));
+            record.set("withdraw", Value::Bool(false));
+            let id = Str::from(text_field(record.row(), "record_id")?);
+            self.flying().insert(id, Value::Object(record.into_row()));
         }
         let line = match movement {
             RecordMove::Released => "plug_record_released",
             RecordMove::NotStarted => "plug_record_not_started",
             _ => "plug_record_sent",
         };
-        let thread = text_field(record, "thread_id")?.to_owned();
-        self.log(Some(&thread), line, Value::Null);
+        self.log(Some(thread), line, Value::Null);
         Ok(())
     }
 
@@ -614,10 +636,8 @@ impl Engine {
         if !self.source.marker_rows(&thread, &proof)?.is_empty() {
             if record.get("purpose").and_then(pyval::text) == Some(RecordPurpose::WrapUp.as_str()) {
                 let marker = text_field(record, "marker")?.to_owned();
-                self.wrap_up_markers()
-                    .entry(thread.clone())
-                    .or_default()
-                    .insert(marker);
+                let kept = self.wrap_up_markers().entry(thread.clone()).or_default();
+                keep_newest(kept, marker);
             }
             return self.record_told(record, RecordMove::Delivered, None);
         }
@@ -637,7 +657,8 @@ impl Engine {
             // Somebody edited it in Codex's queue: it is theirs now.
             return self.record_told(record, RecordMove::HandedOver, None);
         }
-        if exists && self.take_back(record)? {
+        // One whose queue id is not known - lost at a restart, or never told by the send - is asked for as well.
+        if (exists || matches!(queue_id, Value::Null)) && self.take_back(record)? {
             return Ok(());
         }
         if exists

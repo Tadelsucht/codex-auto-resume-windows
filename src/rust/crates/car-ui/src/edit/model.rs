@@ -85,7 +85,9 @@ impl Editor {
         }
         let tail = {
             let l = self.layout.borrow();
-            l.dy + l.room.h + 0.5 >= l.height
+            // The setup's well stands on whole rows: at its end a part of one is left under it, and that is still the end.
+            let row = l.blocks.last().map_or(0., |b| b.text.extent().height);
+            l.height - (l.dy + l.room.h) < row.max(0.5)
         };
         let joined = self.value.ends_with('\r') && text.starts_with('\n');
         if joined {
@@ -177,6 +179,14 @@ impl Editor {
             return false;
         }
         let mut s = self.field.clean(input);
+        if let Some(digit) = self.decimal
+            && !s.is_ascii()
+        {
+            s = s
+                .chars()
+                .map(|c| digit(c).and_then(|n| char::from_digit(n, 10)).unwrap_or(c))
+                .collect();
+        }
         let start = self.offset(range.start);
         let end = self.offset(range.end);
         let room = self

@@ -2,6 +2,8 @@
 //! of it as the breath rises; while Codex is asked, an arc goes round it. What it says is said in words beside it, so
 //! the light may stand still, and does wherever nothing may go on by itself.
 
+mod installer;
+
 use std::time::Duration;
 
 use car_brand::light::{
@@ -173,6 +175,7 @@ pub struct Light {
 /// Something that goes from its start to its end once.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Once {
+    pinned: Option<Duration>,
     began: Duration,
     /// On its way as long as that is, so that the clock hears of it.
     way: Glide<f32>,
@@ -181,6 +184,7 @@ struct Once {
 impl Once {
     fn over() -> Once {
         Once {
+            pinned: None,
             began: Duration::ZERO,
             way: Glide::at(1.0),
         }
@@ -198,6 +202,9 @@ impl Once {
 
     /// How many milliseconds in it is, while it is on its way.
     fn at(&self, clock: &Clock) -> Option<f64> {
+        if let Some(at) = self.pinned {
+            return Some(millis(at));
+        }
         self.way.moves(clock).then(|| {
             self.way.value(clock);
             millis(clock.now().saturating_sub(self.began))
@@ -261,6 +268,16 @@ impl Light {
         self.sweep.start(clock, SWEEP)
     }
 
+    /// WindowRender.RenderSweep supplies elapsed time even on an arrived frame.
+    pub fn pin_sweep(&mut self, elapsed: Option<Duration>) -> Option<Change> {
+        let at = elapsed.filter(|v| *v < SWEEP);
+        if self.sweep.pinned == at {
+            return None;
+        }
+        self.sweep.pinned = at;
+        Some(Change::Look)
+    }
+
     pub fn sweeps(&self, clock: &Clock) -> bool {
         self.sweep.way.moves(clock)
     }
@@ -294,7 +311,7 @@ impl Light {
         let state = self.state.name();
         let still = clock.motion() != Motion::All;
         let (shared, asked) = clock.asks(|| clock.glow(state, design));
-        if !asked && glow_moves(Some(state), still) {
+        if clock.light_pinned() || (!asked && glow_moves(Some(state), still)) {
             // A picture's clock: the breath is where the picture says.
             return shared;
         }

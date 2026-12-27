@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       ref:
-        description: "What every job checks out: the release's own `github.event.inputs.ref || github.ref`, the commit its build builds."
+        description: "What every job checks out: the release's own `github.event.inputs.ref || github.sha`, the commit its build builds."
         type: string
         default: ""
       gate:
@@ -91,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
@@ -155,8 +155,12 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           if [ "${{ matrix.workspace }}" = src/rust ]; then
             cargo clippy --locked -p car-harness --test repeat_days -- -D warnings
+            cargo clippy --locked -p car-installer --test repeat_setup -- -D warnings
+            cargo clippy --locked -p car-tray --test repeat_tray -- -D warnings
+            cargo clippy --locked -p car-window --test repeat_dashboard -- -D warnings
           else
             cargo clippy --locked -p car-adv --test repeat_days --test repeat_engine -- -D warnings
+            cargo clippy --locked -p car-adv-window --test repeat_advanced -- -D warnings
           fi
 
       - name: cargo test
@@ -214,7 +218,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Install the pinned toolchain
@@ -240,7 +244,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           persist-credentials: false
           fetch-depth: 0
@@ -258,11 +262,6 @@ jobs:
           (cd src/rust && . tools/rustflags.sh release && cargo build --release --locked)
           (cd src/rust && . tools/rustflags.sh release && cargo build --release --locked -p car-platform --example probe)
           (cd src/advanced/rust && . tools/rustflags.sh release && cargo build --release --locked)
-      - name: Build each edition's settings window and the MCP launcher
-        shell: pwsh
-        run: |
-          ./scripts/build/make_gui.ps1
-          ./scripts/build/make_gui.ps1 -Edition advanced
       # No --version: scripts/build/rust_release.py, rust_edition_audit.py and rust_legacy_bootstraps.py each take the manifest's
       # (.codex-plugin/plugin.json), so every pre-release and the final pack under their own version, a release's call too.
       - name: Build both Rust archives and their Setup exes
@@ -305,7 +304,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Install the pinned toolchain
@@ -355,7 +354,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           # The suite reads tagged releases' sources (git show), as test.yml's lanes do.
           persist-credentials: false
@@ -446,7 +445,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           persist-credentials: false
           fetch-depth: 0
@@ -617,29 +616,33 @@ jobs:
 
   fast-check:
     if: github.repository == 'songyb111-gachon/codex-auto-resume-windows'
-    # What stands in for the 24-hour run (v0.6.28, tests/fastcheck.py): each edition's sixteen simulated days on the watcher's
-    # own heap, the growths of the past put back and found again, and nineteen minutes of the real host and core with a day's
+    # What stands in for the 24-hour run (v0.6.28, tests/fastcheck.py): each edition's twenty-four simulated days on the
+    # watcher's own heap, the growths of the past put back and found again, and nineteen minutes of the real host and core with a day's
     # events, the light drawn. The fourth part, everything done again and again, runs where it always did: its Rust half in
     # the `rust` job's cargo test, its window half in rust-core's suite. But for the advanced engine's events (repeat_engine):
     # they took 48 minutes of that job's 60 (runs 51671199256, 51673363186), files opened and closed more than anything
     # computed, so they run here since v0.6.29.
     # In three jobs since v0.6.29-beta.3: in one, sixteen days of each edition took 114 and 115 minutes, and twice more than
-    # the 120 it may take (runs 51513953526, 51513944808, 51495487750). Each part names what it runs; together they run all of
-    # it but the rest of `actions`, once (tests/test_fastcheck_parts.py).
+    # 120 (runs 51513953526, 51513944808, 51495487750). Each part names what it runs; together they run all of
+    # it but the rest of `actions`, once (tests/test_fastcheck_parts.py). Twenty-four days take the advanced edition about 48
+    # minutes, 22 more than sixteen (reckoned from run 51910954288): a day grows with the recoveries kept. The tray's real
+    # windows on a desktop of their own, and the leaks planted in them, go with the shortest of the three: about eight minutes,
+    # and an account runs forty jobs at once (tests/test_split_runs.py). The Dashboard's and the setup window's go with them,
+    # and those of the advanced edition's pages with that edition's rest.
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
         part: [standard, advanced-days, advanced-rest]
         include:
-          - {part: standard, runs: --edition standard --part past --part days --part real}
+          - {part: standard, runs: --edition standard --part past --part days --part real --step repeat_tray --step repeatrust-tray --step repeat_dashboard --step repeat_setup --step repeatrust-windows}
           - {part: advanced-days, runs: --edition advanced --part days}
-          - {part: advanced-rest, runs: --edition advanced --part past --part real --step repeat_engine}
+          - {part: advanced-rest, runs: --edition advanced --part past --part real --step repeat_engine --step repeat_advanced --step repeatrust-windows}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's tag or ref.
+          # Empty but in a release's call (the push's or dispatch's own commit); there, the release's commit or ref.
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Set up Python

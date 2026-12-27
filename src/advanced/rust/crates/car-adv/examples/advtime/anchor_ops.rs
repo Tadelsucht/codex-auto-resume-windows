@@ -49,8 +49,8 @@ fn pure(name: &str, arguments: &[Value]) -> Result<Value, String> {
         "after_reset_on" => Value::Bool(anchor::after_reset_on(&at(0))),
         "midnight" => Value::Int(anchor::midnight(now(0)?, &Crt).map_err(fail)?.into()),
         "occurrence" => {
-            let days = car_adv::state::py::small(&at(1)).unwrap_or(0);
-            let minute = car_adv::state::py::small(&at(2)).unwrap_or(0);
+            let days = car_adv_store::state::py::small(&at(1)).unwrap_or(0);
+            let minute = car_adv_store::state::py::small(&at(2)).unwrap_or(0);
             Value::Int(
                 anchor::occurrence(now(0)?, days, minute, &Crt)
                     .map_err(fail)?
@@ -162,6 +162,57 @@ impl RequestBackend for StandBackend {
         found.push(("ADVTIME_ERR".into(), path("err.txt")));
         found.push(("ADVTIME_CODE".into(), self.code.clone().into()));
         found
+    }
+}
+
+/// The diff starts its own Python, not a signed Codex engine. Keep the real file hold and the real-engine
+/// guard, checking the interpreter against the driver's digest where the ACL calls for another look.
+fn python_start(digest: String) -> anchor::Start {
+    use car_platform::spawn::{Spawn, Stream, SystemStarter};
+    Box::new(move |backend, folder, plain| {
+        let spawn = Spawn::new(anchor::argv_for(backend, plain))
+            .with_env(backend.environment())
+            .with_cwd(folder)
+            .with_streams(Stream::Null, Stream::Piped, Stream::Piped);
+        let program = spawn.argv().first().ok_or(Raised::new("OSError"))?;
+        let _held = car_platform::engine::held(program, true, &|path| {
+            std::fs::read(path).is_ok_and(|bytes| car_platform::paths::sha256_hex(&bytes) == digest)
+        })
+        .map_err(|_| Raised::new("OSError"))?;
+        let child = SystemStarter
+            .start_listed_guarded(&spawn, true)
+            .map_err(|_| Raised::new("OSError"))?;
+        Ok(Box::new(Python(Some(child))))
+    })
+}
+
+struct Python(Option<car_platform::spawn::Child>);
+
+impl Communicate for Python {
+    fn communicate(&mut self, timeout: f64) -> Result<(i64, Vec<u8>, Vec<u8>), bool> {
+        // The scripted child prints just the fixture's short reply on each pipe.
+        let limit = std::time::Duration::from_secs_f64(timeout);
+        self.0
+            .as_mut()
+            .ok_or(false)?
+            .wait_timeout(limit)
+            .map_err(|_| false)?
+            .ok_or(true)?;
+        let output = self
+            .0
+            .take()
+            .ok_or(false)?
+            .wait_with_output()
+            .map_err(|_| false)?;
+        Ok((
+            i64::from(output.status.code().ok_or(false)?),
+            output.stdout,
+            output.stderr,
+        ))
+    }
+
+    fn kill(&mut self) -> bool {
+        self.0.as_mut().is_some_and(|child| child.kill().is_ok())
     }
 }
 
@@ -280,6 +331,9 @@ fn capability(case: &Map) -> Value {
                 Ok(Box::new(Asked(code, out.clone(), err.clone())) as Box<dyn Communicate>)
             }))
         }
+        _ if case.contains_key("python_digest") => {
+            anchor_code.starting_with(python_start(text(get(case, "python_digest"))))
+        }
         _ => anchor_code,
     };
     if !matches!(get(case, "bind"), Value::Bool(false)) {
@@ -381,7 +435,7 @@ fn view(case: &Map) -> Value {
     let armed = text(get(case, "state")) == "armed";
     let now = *lock(&made.clock);
     let state = &made.held.state;
-    let stamped = |option: car_adv::vocabulary::OptionKey| {
+    let stamped = |option: car_adv_machine::vocabulary::OptionKey| {
         state
             .stamped(
                 &Value::Str(anchor::CAPABILITY.into()),
@@ -389,7 +443,7 @@ fn view(case: &Map) -> Value {
             )
             .ok()
     };
-    let found = anchor::view(armed, &stamped, now);
+    let found = car_adv_control::surfaces::anchor_view::view(armed, &stamped, now);
     made.close();
     found
 }

@@ -133,14 +133,15 @@ def bridge(items: Items) -> None:
     folder = ROOT / "src" / "rust" / "crates" / "car-control" / "src"
     text = (folder / "commands.rs").read_text(encoding="utf-8")
     code = bare(text, rust=True)
-    found = []
-    for name in ("pub fn run(", "fn acting("):
-        start = code.index(name)
-        end = block_end(code, start)
-        # The arms of the one `match command`: at its own depth, which rustfmt writes eight spaces in.
-        found += re.findall(r'(?m)^ {8}((?:"[a-z-]+"(?:\s*\|\s*)?)+)\s*(?:if [^=]+)?=>', text[start:end])
-    core = [name for arm in found for name in re.findall(r'"([a-z-]+)"', arm)]
-    words = (ROOT / "src/advanced/rust/crates/car-adv/src/vocabulary_gen.rs").read_text(encoding="utf-8")
+    start = code.index("pub fn run(")
+    # The arms of the one `match command`: at its own depth, which rustfmt writes eight spaces in.
+    found = re.findall(r'(?m)^ {8}((?:Command::\w+(?:\s*\|\s*)?)+)\s*(?:if [^=]+)?=>', text[start:block_end(code, start)])
+    # What each is called on the wire: its one declaration.
+    declared = (folder / "bridge" / "command.rs").read_text(encoding="utf-8")
+    listed = re.search(r'(?ms)^commands! \{\s*(.*?)^\}', declared)
+    names = dict(re.findall(r'\b(\w+) => "([a-z-]+)"', listed.group(1) if listed else ""))
+    core = [names[each] for arm in found for each in re.findall(r'Command::(\w+)', arm)]
+    words = (ROOT / "src/advanced/rust/crates/car-adv-machine/src/vocabulary_gen.rs").read_text(encoding="utf-8")
     added = re.findall(r'\bBridgeCommand::\w+ => "([a-z-]+)"', words)
     if len(core) < 40 or len(added) < 30:
         raise ScanError("%d core and %d advanced bridge commands read: the sources changed shape" % (len(core), len(added)))
@@ -230,6 +231,13 @@ def listed() -> dict:
     return json.loads(LIST.read_text(encoding="utf-8"))["items"]
 
 
+# The checks of the windows in Rust: what their actions are called here, how many each has at least, and where they are declared.
+SURFACES = (("tray-", 10, "src/rust/crates/car-tray/tests/repeat/actions.rs"),
+            ("dash-", 12, "src/rust/crates/car-window/tests/repeat/actions.rs"),
+            ("adv-", 10, "src/advanced/rust/crates/car-adv-window/tests/repeat_advanced.rs"),
+            ("setup-", 5, "src/rust/crates/car-installer/tests/repeat_setup.rs"))
+
+
 def rust_actions() -> set:
     """The Rust side's actions, read where each is declared: the engine's events, the watcher's posts and bridge commands."""
     shared = ROOT / "src" / "rust" / "crates" / "car-harness" / "tests" / "repeat"
@@ -245,7 +253,16 @@ def rust_actions() -> set:
     days = {"days"} if "toasts.call(" in (shared / "days.rs").read_text(encoding="utf-8") else set()
     # The advanced edition's own threads, each started and ended (advanced/.../tests/repeat_threads.rs).
     threads = set(re.findall(r'"(thread-[a-z-]+)"', (ROOT / "src/advanced/rust/crates/car-adv/tests/repeat_threads.rs").read_text(encoding="utf-8")))
-    return set(events) | {"bridge-" + name for name in commands} | (set(watcher) - set(commands)) | days | threads
+    # The surfaces in Rust, each on a desktop of its own (repeat_tray.rs, repeat_dashboard.rs, repeat_advanced.rs, repeat_setup.rs).
+    surfaces = set()
+    for prefix, fewest, where in SURFACES:
+        text = (ROOT / where).read_text(encoding="utf-8")
+        text = re.search(r"(?sm)^(?:pub )?const ACTIONS: .*?^\];", text).group()
+        found = {prefix + name for name in re.findall(r'\(\s*"([a-z]+)",\s*\d+,\s*(?:\w+::)?\w+,', text)}
+        if len(found) < fewest:
+            raise ScanError("only %d actions of %s read" % (len(found), where))
+        surfaces |= found
+    return set(events) | {"bridge-" + name for name in commands} | (set(watcher) - set(commands)) | days | threads | surfaces
 
 
 def actions() -> set:
@@ -305,6 +322,8 @@ class CoverageTests(unittest.TestCase):
         # A mixture is the others again, in another order, and these events end in no record: they cover nothing the list has.
         spare = {"mixed", "host-mixed", "event-tick", "event-watch", "event-new-conversation", "event-history-unreadable",
                  "event-turned-off-and-on"}
+        # The Rust tray and windows have one loop with one clock each, and no timer of their own that the list could name for these.
+        spare |= {"tray-mixed", "tray-frames", "tray-tip", "dash-mixed", "adv-mixed", "adv-days", "setup-looks"}
         self.assertEqual(sorted(actions() - named - spare), [], "an action that covers nothing the code has")
 
 

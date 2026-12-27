@@ -318,7 +318,7 @@ fn run_engine(
     stdin_null: bool,
     seconds: f64,
 ) -> Option<(i64, Vec<u8>)> {
-    use car_platform::spawn::{Spawn, Stream, SystemStarter};
+    use car_platform::spawn::{Spawn, Stream};
     let mut spawn = Spawn::new(argv).with_streams(
         if stdin_null {
             Stream::Null
@@ -331,7 +331,7 @@ fn run_engine(
     if let Some(env) = env {
         spawn = spawn.with_env(env);
     }
-    let child = SystemStarter.start_listed(&spawn).ok()?;
+    let child = car_codex::pairing::start_engine_here(&spawn, cfg!(test)).ok()?;
     match crate::engine::updatecheck::communicate(child, seconds) {
         Ok((code, printed, _)) => Some((code, printed)),
         Err(late) => {
@@ -946,12 +946,6 @@ fn app_main_pid(system: &dyn car_codex::system::System) -> Option<Value> {
     get(car_codex::pairing::app_main(system, &rows).ok()?, "pid").cloned()
 }
 
-fn runner() -> crate::report::github::ProcessRunner {
-    crate::report::github::ProcessRunner {
-        jobs: Arc::new(crate::report::github::SystemJobs),
-    }
-}
-
 /// `_profile_read(backend, paths, home)`: MPROFILE's hand.
 fn profile_read(used: &Used, paths: &Paths, home: &Path) -> Res<Value> {
     use crate::codex::{authfile, swap};
@@ -971,7 +965,7 @@ fn profile_read(used: &Used, paths: &Paths, home: &Path) -> Res<Value> {
         let reply = read_on(&sessions, home, swap::ACCOUNT_READ)?;
         crate::codex::account::identity(&crate::codex::account::parse(&reply)).map_err(fault_raised)
     };
-    let store = crate::state::seam::accounts::live_profiles(Path::new(&paths.home));
+    let store = crate::codex::live_profiles::live_profiles(Path::new(&paths.home));
     let Some(current) = signed_in()? else {
         return Ok(Value::Object(found));
     };
@@ -990,13 +984,12 @@ fn profile_read(used: &Used, paths: &Paths, home: &Path) -> Res<Value> {
     let live = swap::Live::new();
     let world = live.world();
     if others()?.is_empty() {
-        let process = runner();
         let added = swap::add_by_login(
             &world,
             &store,
             &sessions,
             &sessions,
-            &crate::codex::account::ProcessRunner(&process),
+            &super::account_runner::ProcessRunner,
             None,
         )
         .map_err(fault_raised)?;

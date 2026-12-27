@@ -14,17 +14,19 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use car_adv::arming::ArmRequest;
-use car_adv::codex::session::{Channel as Session, SessionError};
-use car_adv::engine::goal::{self, GoalSeen, GoalWorld, M2bWord};
+use car_adv::engine::goal;
+use car_adv::engine::goal::{GoalSeen, GoalWorld};
 use car_adv::engine::goaltry::{self, GoalTries, MemoryFile, Tries, TriesFile};
-use car_adv::measured::Table;
 use car_adv::plug::AdvancedPlug;
-use car_adv::registry::{CapabilityDef, Registry};
 use car_adv::runtime::Options;
-use car_adv::seam::{Edges, Unavailable};
-use car_adv::statement::Catalogs;
-use car_adv::vocabulary::{AutoResult, Measurement, OptionKey};
+use car_adv_codex::codex::session::{Channel as Session, SessionError};
+use car_adv_machine::vocabulary::{AutoResult, Measurement, OptionKey};
+use car_adv_policy::arming::ArmRequest;
+use car_adv_policy::assessment::M2bWord;
+use car_adv_policy::measured::Table;
+use car_adv_policy::registry::{CapabilityDef, Registry};
+use car_adv_policy::seam::{Edges, Unavailable};
+use car_adv_policy::statement::Catalogs;
 use car_machine::json::{Map, Str, Value};
 use car_machine::pyval::Py;
 use car_machine::vocab_gen::domain_public::RELEASABLE_WITHDRAWALS;
@@ -96,6 +98,7 @@ struct Codex {
     /// Turns Codex's own goal runtime started after the failed one (no user message; seat goalback, L2's finding A):
     /// core's history shows each as someone else's later turn, and the interruption is no longer the latest failure.
     goal_turns: AtomicUsize,
+    pause_on_set: Mutex<Option<Arc<Mutex<bool>>>>,
 }
 
 impl Codex {
@@ -184,6 +187,9 @@ impl Session for FakeSession {
         })
         .unwrap_or_default();
         if method == goal::SET {
+            if let Some(enabled) = lock(&self.codex.pause_on_set).take() {
+                *lock(&enabled) = false;
+            }
             if let Some(held) = lock(&self.codex.goals).get_mut(&thread) {
                 held.1 = "active".into();
             }
@@ -303,7 +309,7 @@ impl car_config::Links for NoLinks {
 
 struct Counter(Mutex<u64>);
 
-impl car_adv::state::seam::Tokens for Counter {
+impl car_adv_store::state::seam::Tokens for Counter {
     fn hex(&self, count: usize) -> String {
         let mut held = lock(&self.0);
         *held += 1;
@@ -371,7 +377,7 @@ fn plug(
     clock: &Arc<Mutex<f64>>,
 ) -> AdvancedPlug {
     // goal_continuation, and other_sessions for its tripwire (off unless a case turns it on; never asked here).
-    let definitions: Vec<CapabilityDef> = car_adv::registry::definitions()
+    let definitions: Vec<CapabilityDef> = car_adv_policy::registry::definitions()
         .into_iter()
         .filter(|each| {
             matches!(
@@ -422,7 +428,7 @@ fn plug(
             let clock = Arc::clone(&clock);
             Arc::new(move || *lock(&clock))
         },
-        policy: Arc::new(|| Ok(car_adv::policy::none())),
+        policy: Arc::new(|| Ok(car_adv_policy::policy::none())),
         view: Some(Arc::new(|| Ok(view()))),
         measured: Some(Arc::new(|| Ok(Table::new()))),
         live: None,
@@ -519,7 +525,7 @@ enum Sent {
 struct Core {
     codex: Arc<Codex>,
     rows: Mutex<HashMap<String, Row>>,
-    enabled: Mutex<bool>,
+    enabled: Arc<Mutex<bool>>,
     observe: Mutex<bool>,
     released: AtomicUsize,
     plug: Guarded,
@@ -643,12 +649,21 @@ impl Source for Core {
             ("has_marker", Value::Bool(found == Some(true))),
         ]))
     }
-    fn later_turns(&self, _: &str, _: &Value, _: &str) -> Py<Vec<Map>> {
-        let mut turns = if *lock(&self.codex.undetermined) {
-            vec![row_of(&[("kind", Value::from("undetermined"))])]
-        } else {
-            Vec::new()
-        };
+    fn later_turns(&self, _: &str, _: &Value, proof: &str) -> Py<Vec<Map>> {
+        // The turn a marker is found in is one of these, as car-codex's `later_turns` lists it: the watch places it by
+        // this list (bug hunt H9-17). A turn another record's marker started belongs to an earlier interruption here.
+        let mut turns: Vec<Map> = lock(&self.codex.history)
+            .iter()
+            .filter(|(each, _)| each == proof)
+            .map(|(_, row)| {
+                let mut turn = row.clone();
+                turn.insert("kind".into(), Value::from("ours"));
+                turn
+            })
+            .collect();
+        if *lock(&self.codex.undetermined) {
+            turns.push(row_of(&[("kind", Value::from("undetermined"))]));
+        }
         // The goal's own turns, as car-codex's `later_turn` reads a finished turn without a user item: foreign.
         for index in 0..self.codex.goal_turns.load(Ordering::SeqCst) {
             turns.push(row_of(&[
@@ -844,7 +859,7 @@ impl Case {
         let core = Core {
             codex: Arc::clone(&codex),
             rows: Mutex::new(HashMap::new()),
-            enabled: Mutex::new(true),
+            enabled: Arc::new(Mutex::new(true)),
             observe: Mutex::new(false),
             released: AtomicUsize::new(0),
             plug: Guarded::new(Box::new(made)),
@@ -961,7 +976,9 @@ impl Case {
         *lock(&self.codex.proof) = marker.clone();
         let (queue_id, sent) = match sender {
             Sender::Channel { channel, .. } => {
-                let told = channel.send(THREAD, &Str::from(WORDS), None, &|| true);
+                let told = channel.send(THREAD, &Str::from(WORDS), None, &|| {
+                    *lock(&self.core.enabled)
+                });
                 if text(get_of(&told, "outcome")).as_deref() != Some("accepted") {
                     let before = self.row(id);
                     self.core
@@ -1837,10 +1854,10 @@ fn a_host_miss_survives_restart_but_only_blocks_that_sdk_until_reset() {
             ("submitted_at", Value::Float(T0)),
             ("withdraw_deleted", Value::Bool(true)),
             ("withdraw_reason", Value::from("not_delivered_on_open")),
+            ("last_error", Value::from("session_expired")),
             ("gate_eval", agent_gates(sdk)),
         ]);
-        core.plug
-            .moved(&Value::Object(row), "withdrawn_unconfirmed");
+        core.plug.moved(&Value::Object(row), "session_withdrawn");
     };
     assert!(ask(&case.core, "first", Some("1.2.3")));
     case.restart();
@@ -1911,13 +1928,45 @@ fn offered(core: &Core, session: bool) -> bool {
 }
 
 #[test]
+fn a_session_turn_found_after_delete_leaves_no_sdk_miss() {
+    for (cut, marker) in [("late-marker", true), ("uncertain-window", false)] {
+        let mut case = Case::with(cut, "off", &["other_sessions", "queue_for_open"]);
+        case.interrupted(SESSION_ID);
+        assert!(offered(&case.core, true));
+        assert_eq!(case.tick(SESSION_ID, 1.0), Sent::Ordinary);
+        let mut row = case.row(SESSION_ID);
+        row.insert("to_session".into(), Value::Bool(true));
+        row.insert("gate_eval".into(), agent_gates("1.2.3"));
+        case.core.update(SESSION_ID, &row, None, None, 0).unwrap();
+        case.set(302.0);
+        let id = get(&row, "queue_id").clone();
+        watch::withdraw(&mut case.core, &row, &[id], "session_expired").unwrap();
+        assert_eq!(case.state(SESSION_ID), "withdrawn_unconfirmed");
+        if marker {
+            case.codex.take(text_of(&row, "marker").unwrap(), true);
+            case.at(303.0);
+            assert_eq!(case.state(SESSION_ID), "turn_started");
+        } else {
+            case.restart();
+            case.at(303.0);
+            *lock(&case.codex.fresh) = false;
+            case.at(603.0);
+            assert_eq!(case.state(SESSION_ID), "submission_unknown");
+        }
+        case.restart();
+        assert!(offered(&case.core, true), "{cut} blocked the SDK");
+        assert!(offered(&case.core, false), "{cut} blocked the conversation");
+    }
+}
+
+#[test]
 fn agent_host_moved_across_each_restart_boundary() {
-    car_adv::engine::supervise::install_codex_home(Box::new(|paths| Ok(paths.home.clone())));
+    car_adv_codex::codex::home::install_codex_home(Box::new(|paths| Ok(paths.home.clone())));
     for cut in [
         "before-send",
         "after-send",
-        "before-stamp",
-        "after-stamp",
+        "before-notice",
+        "after-notice",
         "before-settle",
         "after-settle",
     ] {
@@ -1952,7 +2001,7 @@ fn agent_host_moved_across_each_restart_boundary() {
         case.set(302.0);
         let row = case.row(SESSION_ID);
         let id = get(&row, "queue_id").clone();
-        if cut == "before-stamp" {
+        if cut == "before-notice" {
             // Core's delete and UPDATE committed, P14 never ran.
             assert_eq!(
                 case.core
@@ -1978,8 +2027,11 @@ fn agent_host_moved_across_each_restart_boundary() {
             case.restart();
         } else {
             watch::withdraw(&mut case.core, &row, &[id], "session_expired").unwrap();
-            assert!(!offered(&case.core, true), "{cut}");
-            if cut == "after-stamp" {
+            assert!(
+                offered(&case.core, true),
+                "delete alone blocked the SDK: {cut}"
+            );
+            if cut == "after-notice" {
                 case.restart();
             }
             case.at(303.0);
@@ -1987,6 +2039,14 @@ fn agent_host_moved_across_each_restart_boundary() {
                 case.restart();
             }
         }
+        assert!(
+            offered(&case.core, true),
+            "blocked before settlement: {cut}"
+        );
+        assert!(
+            offered(&case.core, false),
+            "blocked before settlement: {cut}"
+        );
         case.at(603.0);
         if cut == "after-settle" {
             case.restart();
@@ -2038,4 +2098,14 @@ fn agent_host_unconfirmed_delete_neither_releases_nor_pauses() {
     assert_eq!(case.state(SESSION_ID), "submission_unknown");
     assert_eq!(case.ordinary(), 1);
     assert!(offered(&case.core, true));
+}
+
+#[test]
+fn pause_during_goal_activation_stops_the_queue_add() {
+    let mut case = Case::new("case-pause");
+    case.interrupted("i");
+    *lock(&case.codex.pause_on_set) = Some(case.core.enabled.clone());
+    case.tick("i", 0.0);
+    assert_eq!(case.codex.methods(), [goal::SET]);
+    assert_eq!(case.ordinary(), 0);
 }

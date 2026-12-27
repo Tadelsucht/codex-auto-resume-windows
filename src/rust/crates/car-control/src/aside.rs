@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use car_policy::settings::SettingsError;
+use car_policy::settings::homes::{LOST, lost};
 use car_policy::settings::os::Os;
 
 use crate::host::Host;
@@ -41,32 +42,14 @@ pub fn stamp(seconds: f64) -> String {
     )
 }
 
-/// `_SET_ASIDE_NAME.fullmatch(name)`: `settings.unreadable-<8 digits>T<6 digits>Z[-<digits>].json`.
+/// Restore and uninstall recognize exactly the same timestamps and collision suffixes.
 fn parsed(name: &str) -> Option<(String, u64)> {
     let rest = name.strip_prefix(SET_ASIDE_PREFIX)?.strip_suffix(".json")?;
-    let (when, number) = match rest.split_once('-') {
-        Some((when, number)) => (when, Some(number)),
-        None => (rest, None),
-    };
-    let bytes = when.as_bytes();
-    let shaped = bytes.len() == 16
-        && bytes[8] == b'T'
-        && bytes[15] == b'Z'
-        && bytes[..8].iter().all(|b| b.is_ascii_digit())
-        && bytes[9..15].iter().all(|b| b.is_ascii_digit());
-    if !shaped {
+    if !car_config::paths::settings_backup(rest) {
         return None;
     }
-    let number = match number {
-        None => 0,
-        Some(digits) => {
-            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            digits.parse().unwrap_or(u64::MAX)
-        }
-    };
-    Some((when.to_owned(), number))
+    let (stamp, n) = rest.split_once('-').unwrap_or((rest, "0"));
+    Some((stamp.to_owned(), n.parse().ok()?))
 }
 
 fn is_link(path: &Path) -> bool {
@@ -75,7 +58,7 @@ fn is_link(path: &Path) -> bool {
 
 /// `_prune_set_aside(folder, made)`: delete all but the newest `SET_ASIDE_KEEP` copies, oldest first; the copy
 /// just made is always one of those kept.
-fn prune(folder: &Path, made: &Path) {
+pub(crate) fn prune(folder: &Path, made: &Path) {
     let mut found: Vec<(String, u64, PathBuf)> = Vec::new();
     let Ok(listing) = std::fs::read_dir(folder) else {
         return;
@@ -105,7 +88,111 @@ fn refused() -> SettingsError {
     SettingsError::Refused("the settings file could not be set aside; nothing was written".into())
 }
 
-/// `set_aside(path)`: the settings file renamed to `settings.unreadable-<UTC time>.json` beside it: its new path,
+/// The word that the list of Codex homes is lost, taken back where the restore it was said for does not come about.
+pub(crate) struct HomesLost(Option<PathBuf>);
+
+impl HomesLost {
+    /// Said before the list goes with a settings file that cannot be read: the watcher then takes no home for one a
+    /// person removed, whenever it looks and whatever ends in between. One said before stands whatever comes of this.
+    pub(crate) fn say(path: &Path) -> Result<HomesLost, SettingsError> {
+        let said = path.with_file_name(LOST);
+        match std::fs::File::create_new(&said) {
+            Ok(_) => Ok(HomesLost(Some(said))),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::AlreadyExists
+                    && path.parent().is_some_and(lost) =>
+            {
+                // Another unreadable restore can lose homes recovered since the first.
+                replace_loss(&said, "").map_err(|_| refused())?;
+                Ok(HomesLost(None))
+            }
+            Err(_) => Err(refused()),
+        }
+    }
+
+    pub(crate) fn stands(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for HomesLost {
+    fn drop(&mut self) {
+        if let Some(said) = self.0.take() {
+            let _ = std::fs::remove_file(said);
+        }
+    }
+}
+
+// Replace the note atomically under the settings hold. An interrupted save leaves the wider protection.
+fn replace_loss(path: &Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut file = std::fs::File::create_new(&temp)?;
+    let written = file
+        .write_all(contents.as_bytes())
+        .and_then(|_| file.sync_all());
+    drop(file);
+    written
+        .and_then(|_| car_machine::pyfile::replace(&temp, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&temp);
+        })
+}
+
+/// None means the original blanket protection (also when a note cannot be read).
+pub fn unresolved_homes(folder: &Path) -> Option<std::collections::BTreeSet<String>> {
+    if !lost(folder) {
+        return Some(Default::default());
+    }
+    let text = std::fs::read_to_string(folder.join(LOST)).ok()?;
+    text.strip_prefix("pending\n")?
+        .lines()
+        .map(|line| {
+            (line.len() == 64 && line.bytes().all(|b| b.is_ascii_hexdigit()))
+                .then(|| line.to_owned())
+        })
+        .collect()
+}
+
+/// Held from before the list save so that a busy note refuses the edit before anything changes.
+pub(crate) struct HomesListed(PathBuf, std::fs::File);
+
+impl HomesListed {
+    /// None where nothing is said; an error where it cannot be taken away now, before anything is saved.
+    pub(crate) fn before(path: &Path) -> std::io::Result<Option<HomesListed>> {
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        const READ_ONLY: u32 = 0x1;
+        const DELETE: u32 = 0x0001_0000;
+        if !path.parent().is_some_and(lost) {
+            return Ok(None);
+        }
+        let said = path.with_file_name(LOST);
+        let found = std::fs::symlink_metadata(&said)?;
+        if found.file_attributes() & READ_ONLY != 0 {
+            let mut allowed = found.permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            // Windows' attribute alone: no rights change
+            allowed.set_readonly(false);
+            std::fs::set_permissions(&said, allowed)?;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        let held = options.access_mode(DELETE).share_mode(7).open(&said)?;
+        Ok(Some(HomesListed(said, held)))
+    }
+
+    /// Each Add saves the whole list. Keep the keys still missing across restarts.
+    pub(crate) fn over(self, missing: Vec<String>) -> bool {
+        let HomesListed(said, held) = self;
+        if missing.is_empty() {
+            std::fs::remove_file(said).is_ok()
+        } else {
+            drop(held);
+            replace_loss(&said, &format!("pending\n{}\n", missing.join("\n"))).is_ok()
+        }
+    }
+}
+
+/// `set_aside(path)`: the settings file copied to `settings.unreadable-<UTC time>.json` beside it: its new path,
 /// or None when there is no file (a link is never followed).
 pub fn set_aside(
     host: &dyn Host,
@@ -116,6 +203,7 @@ pub fn set_aside(
     if !path.is_file() || os.is_symlink(path) {
         return Ok(None);
     }
+    let mut source = host.open_file(path).map_err(|_| refused())?;
     let when = stamp(now);
     for number in 0..100 {
         let suffix = if number > 0 {
@@ -124,12 +212,20 @@ pub fn set_aside(
             String::new()
         };
         let aside = path.with_file_name(format!("{SET_ASIDE_PREFIX}{when}{suffix}.json"));
-        if aside.exists() {
+        // A name that is taken by anything is passed over, a link to nowhere too: nothing is written through it.
+        if std::fs::symlink_metadata(&aside).is_ok() {
             continue;
         }
-        match host.rename(path, &aside) {
-            Ok(()) => {
-                prune(path.parent().unwrap_or(Path::new(".")), &aside);
+        match host.create_file(&aside) {
+            Ok(mut file) => {
+                if std::io::copy(&mut source, &mut file)
+                    .and_then(|_| file.sync_all())
+                    .is_err()
+                {
+                    drop(file);
+                    let _ = std::fs::remove_file(&aside);
+                    return Err(refused());
+                }
                 return Ok(Some(aside));
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,

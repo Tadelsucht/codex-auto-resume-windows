@@ -16,9 +16,11 @@ use crate::refold::{self, points};
 use crate::system::{PolicyOs, System, object};
 
 mod desktop;
+pub(crate) mod held;
 mod reported;
 pub(crate) use desktop::paths_for_home;
 pub use desktop::{bind_desktop, desktop_pair};
+pub use held::{start_engine, start_engine_here};
 pub use reported::{agent_host_version, reported_apps};
 
 /// The two program files the inventory lists: the Codex app's (ChatGPT.exe) and every Codex engine's (codex.exe).
@@ -88,7 +90,7 @@ fn state() -> std::sync::MutexGuard<'static, State> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// A fresh process's module state (for the harness and tests: `_LISTED`, `_FORGOTTEN`, `_OFFICIAL`, `_OWN`).
+/// A fresh process's module state (for the harness and tests).
 pub fn reset() {
     *state() = State::default();
     reported::forget();
@@ -181,8 +183,7 @@ fn fresh(system: &dyn System, until: Option<f64>) -> bool {
 /// root this PC trusts whose signer is exactly [`OPENAI_SIGNER`] (`openai_signature`) - and, v0.6.27 beta (seat nu-c,
 /// NU8), one more answer where the signer is someone else: official all the same when that signer is the signer of the
 /// installed Codex app package's main ([`PACKAGE_SIGNER`], [`app_signed_by`]); `wrong_signer` otherwise, as the
-/// reference says. The engine's file is read once per (path, size, time), as before; the package side is looked at
-/// again on every ask, so an app installed, updated or removed since is followed at once. Never raises.
+/// reference says. The file is read once per (path, size, time); the package on every ask. Never raises.
 pub fn official_engine(system: &dyn System, path: &str) -> Answer {
     if at_official_location(system, path) {
         return (true, "official_location".into());
@@ -366,8 +367,7 @@ fn lower(text: &str) -> Vec<u32> {
     refold::lower_points(&points(text))
 }
 
-/// The newest generation of a database kind; `Err(true)` where the home is not there or is no folder
-/// (FileNotFoundError, NotADirectoryError), `Err(false)` for any other OSError.
+/// The newest generation of a database kind; `Err(true)` where the home is no folder, `Err(false)` for another OSError.
 fn databases(codex_home: &str) -> std::result::Result<Vec<String>, bool> {
     if let Err(error) = std::fs::read_dir(codex_home) {
         return Err(matches!(error.raw_os_error(), Some(2 | 3 | 267)));

@@ -21,9 +21,11 @@ pub const SURFACE_WAIT_SECONDS: f64 = 5.0;
 
 #[derive(Default)]
 struct Queue {
+    hidden: bool,
     events: VecDeque<Value>,
     /// The host said the icon came up (`tray_started`) or went (`closed`).
     started: Option<bool>,
+    closing: bool,
     closed: bool,
     ended: bool,
     /// The host asked this watcher to stop (`car_stop`), whenever it asked: kept, so a stop that comes before the
@@ -36,6 +38,7 @@ struct Queue {
 /// host ends it (`notice_complete`).
 #[derive(Default)]
 pub struct Events {
+    pub(crate) hosted: bool,
     queue: Mutex<Queue>,
     ready: Condvar,
     inbox: Inbox<Notice>,
@@ -56,6 +59,12 @@ fn event<const N: usize>(kind: &str, fields: [(&str, Value); N]) -> Value {
 impl Events {
     pub fn new() -> Events {
         Events::default()
+    }
+    pub(crate) fn for_host() -> Self {
+        Self {
+            hosted: true,
+            ..Self::default()
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Queue> {
@@ -113,8 +122,9 @@ impl Events {
                 ("letters", Value::from(catalog.letters.as_str())),
             ],
         ));
+        // A timeout means the host is still starting. Keep sending snapshots and close.
         self.wait(SURFACE_WAIT_SECONDS, |queue| queue.started.is_some())
-            .is_some_and(|queue_started| queue_started)
+            .unwrap_or(true)
     }
 
     fn wait(&self, seconds: f64, done: impl Fn(&Queue) -> bool) -> Option<bool> {
@@ -138,7 +148,15 @@ impl Events {
 
     /// The `close` event, and the wait for `closed` (`Tray.stop`'s join).
     pub fn close_surfaces(&self) {
-        self.push(event("close", []));
+        {
+            let mut queue = self.lock();
+            if queue.closing || queue.ended {
+                return;
+            }
+            queue.closing = true;
+            queue.events.push_back(event("close", []));
+            self.ready.notify_all();
+        }
         let _ = self.wait(SURFACE_WAIT_SECONDS, |queue| queue.closed);
     }
 
@@ -151,7 +169,14 @@ impl Events {
     }
 
     pub fn queue_settings(&self, settings: &Value) {
-        self.push(event("settings", [("settings", settings.clone())]));
+        let mut queue = self.lock();
+        if !queue.ended {
+            queue.hidden = matches!(settings,Value::Object(m) if m.get("show_tray")==Some(&Value::Bool(false)));
+            queue
+                .events
+                .push_back(event("settings", [("settings", settings.clone())]));
+            self.ready.notify_all();
+        }
     }
 
     /// A new catalog with its locale and letters. The caller sends a snapshot right after it, drawn in those words.
@@ -189,6 +214,17 @@ impl Events {
         self.inbox.detach()
     }
 
+    // Under the queue lock only completions can change this count, and only downwards.
+    fn room(&self) -> usize {
+        Inbox::<Notice>::LIMIT.saturating_sub(
+            self.posted
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .1
+                .len(),
+        )
+    }
+
     /// A new id for a notice handed to the host, kept until the host ends it.
     fn posted_id(&self, notice: &Notice) -> i64 {
         let mut posted = self.posted.lock().unwrap_or_else(PoisonError::into_inner);
@@ -203,10 +239,13 @@ impl Events {
     /// queue's lock (REVRACE F5): an `end` between them dropped a notice its poster was told the host had.
     fn hand_over(&self) -> bool {
         let mut queue = self.lock();
-        if queue.ended {
+        if queue.ended || queue.closing || queue.hidden {
             return false;
         }
-        for notice in self.inbox.take() {
+        let Some(batch) = self.inbox.take_if_fits(self.room()) else {
+            return false;
+        };
+        for notice in batch {
             let id = self.posted_id(&notice);
             queue.events.push_back(event(
                 "notice",
@@ -222,7 +261,12 @@ impl Events {
     /// step under the queue's lock, as `hand_over` (REVRACE F5).
     pub fn post_demo(&self, notice: &Notice) -> bool {
         let mut queue = self.lock();
-        if queue.ended || !self.inbox.attached() {
+        if queue.ended
+            || queue.closing
+            || queue.hidden
+            || self.room() == 0
+            || !self.inbox.attached()
+        {
             return false;
         }
         let id = self.posted_id(notice);
@@ -274,7 +318,7 @@ impl Events {
     }
 
     pub fn cards_attached(&self) -> bool {
-        self.inbox.attached()
+        !self.lock().hidden && self.inbox.attached()
     }
 
     pub fn is_ended(&self) -> bool {
@@ -303,6 +347,76 @@ impl Events {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_reload_off_routes_new_cards_to_toast_until_on() {
+        let events = Arc::new(Events::new());
+        events.attach_cards();
+        for enabled in [true, false, false, true] {
+            events.queue_settings(&Value::Object(Map::from([(
+                "show_tray".into(),
+                enabled.into(),
+            )])));
+            assert_eq!(events.inbox().post(notice(1)), enabled);
+            assert_eq!(events.post_demo(&notice(2)), enabled);
+        }
+    }
+
+    #[test]
+    fn closing_and_full_stacks_leave_the_notice_to_the_toast() {
+        let events = Arc::new(Events::new());
+        events.attach_cards();
+        for n in 0..8 {
+            assert!(events.inbox().post(notice(n)));
+        }
+        assert!(!events.inbox().post(notice(8)));
+        assert!(!events.post_demo(&notice(8)));
+        assert!(events.take_posted(&1.into()).is_some());
+        assert!(events.inbox().post(notice(9)));
+        assert_eq!(events.posted.lock().unwrap().1.len(), 8);
+    }
+    #[test]
+    fn close_refuses_even_before_detach() {
+        let events = Arc::new(Events::new());
+        events.attach_cards();
+        events.closed();
+        events.close_surfaces();
+        assert!(!events.inbox().post(notice(1)));
+        assert!(!events.post_demo(&notice(2)));
+        assert!(events.detach_cards().is_empty());
+        events.end(0);
+        assert!(events.posted.lock().unwrap().1.is_empty());
+    }
+
+    #[test]
+    fn a_late_start_still_gets_a_snapshot_and_close() {
+        let events = Events::new();
+        let requested = events.start_surfaces("", &crate::surface::catalog(), &Value::Null, "", "");
+        events.tray_started(true);
+        assert!(requested);
+        events.queue_snapshot(Value::Null, Value::Null);
+        events.closed();
+        events.close_surfaces();
+        for kind in ["surfaces", "snapshot", "close"] {
+            let Some(Value::Object(event)) = events.next(Duration::ZERO) else {
+                panic!()
+            };
+            assert_eq!(event.get("kind"), Some(&kind.into()));
+        }
+    }
+
+    #[test]
+    fn consecutive_countdowns_share_a_card_key() {
+        for n in [1, 2] {
+            let mut next = notice(n);
+            next.kind = crate::afterwork::GRACE.into();
+            next.key = Value::Null;
+            let Value::Object(card) = crate::notices::card_event(n, &next) else {
+                panic!()
+            };
+            assert_eq!(card.get("key"), Some(&"power_grace".into()));
+        }
+    }
 
     fn notice(n: i64) -> Notice {
         Notice {

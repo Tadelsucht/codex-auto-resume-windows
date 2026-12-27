@@ -9,6 +9,7 @@
 //! watcher `setup` starts is the host. There is no Python launcher to copy: `setup` writes `runtime.json` and the icon
 //! and claims the home, as the reference does around its copy.
 
+use car_config::Which;
 use std::path::{Path, PathBuf};
 
 use car_machine::json::{Map, Options, Str, Value, to_string};
@@ -18,6 +19,8 @@ use crate::argparse::Namespace;
 use crate::cli::{self, App, CliError, Io, Machine, progress};
 
 mod claim;
+mod first;
+mod repair;
 pub use claim::OCCUPIED_NAMES;
 
 pub const PLUGIN_NAME: &str = "codex-auto-resume";
@@ -186,8 +189,7 @@ pub fn start_watcher(machine: &Machine, home: &str) -> Result<String, CliError> 
         return Ok("not-started".to_owned());
     }
     let argv = car_platform::startup::host_argv(home);
-    // Never the setup window's request for progress lines: the watcher lives on long after the window has gone
-    // (`plugin_setup.start_watcher`; review install2 S1).
+    // The watcher outlives the window and its progress pipe (review install2 S1).
     let mut process = match app.host().launch_without(
         &argv,
         Path::new(home),
@@ -220,13 +222,13 @@ fn ended_by_itself(machine: &Machine, home: &str) -> bool {
     let Ok(paths) = machine.paths(Some(home)) else {
         return false;
     };
-    let state = Path::new(&paths.state_dir).join("state.sqlite");
+    let state = paths.path(Which::StateDir).join("state.sqlite");
     if !state.is_file() {
         return false;
     }
     let host = &machine.host;
     let Ok(store) = car_store::Store::open_with(
-        Path::new(&paths.state_dir),
+        paths.path(Which::StateDir),
         car_store::Options {
             migrate: false,
             check: false,
@@ -291,14 +293,8 @@ fn run_cli(machine: &Machine, home: &str, argv: &[&str], io: &mut Io, silent: bo
     code
 }
 
-fn startup_enabled(machine: &Machine, home: &str) -> bool {
-    machine
-        .paths(Some(home))
-        .map(|paths| machine.control(paths).startup_enabled())
-        .unwrap_or(false)
-}
-
 fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, CliError> {
+    let _repair = repair::enter(machine)?;
     let home = runtime_home(machine)?;
     if !installed(&home) {
         say(machine, io, "not_installed");
@@ -325,6 +321,8 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
         },
     )?;
     progress(machine, io, "setup", 1, SETUP_STEPS);
+    let keep_state = args.get("keep_state").on();
+    let first = first::read(&home, keep_state)?;
     let mut prepare = vec!["--quiet", "install"];
     let edition_from = args.get("edition_from").text().map(str::to_owned);
     if let Some(edition) = &edition_from {
@@ -333,20 +331,21 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
     }
     let mut incomplete = run_cli(machine, &home, &prepare, io, true) != cli::EXIT_OK;
     if incomplete && edition_from.as_deref() == Some(FROM_STANDARD) {
-        // The advanced features kept from before may still be armed: nothing is registered, and no watcher started, to
-        // run them. The command has said why (REV-INST-3).
+        // Nothing may run settings left armed by the previous edition (REV-INST-3).
         say(machine, io, "setup_incomplete");
         io.say(&format!("state: {home}"));
         return Ok(EXIT_ERROR);
     }
     progress(machine, io, "setup", 2, SETUP_STEPS);
-    let keep_state = args.get("keep_state").on();
-    if !keep_state {
+    if !keep_state && first.as_ref().is_none_or(|install| install.fresh) {
         incomplete |= run_cli(machine, &home, &["--quiet", "enable"], io, true) != cli::EXIT_OK;
+    }
+    if incomplete && first.is_some() {
+        return Err(CliError(words(machine, "setup_incomplete")));
     }
     progress(machine, io, "setup", 3, SETUP_STEPS);
     let register_startup =
-        !args.get("no_startup").on() && (!keep_state || startup_enabled(machine, &home));
+        !args.get("no_startup").on() && (!keep_state || repair::startup_enabled(machine, &home));
     if register_startup {
         machine
             .host
@@ -361,23 +360,28 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
     let manifest = Path::new(&machine.project_root)
         .join(".codex-plugin")
         .join("plugin.json");
-    // `display_name` answers Python's str (fix4: a lone surrogate kept); the Outside's registry writer takes text, so
-    // a name holding one - never in the product's own manifest - is written with U+FFFD in its place.
+    // The registry writer needs text. Replace lone surrogates in the display name (fix4).
     let name = car_platform::addremove::display_name(&manifest).map_err(recursion)?;
     let name = name
         .as_str()
         .map(str::to_owned)
         .unwrap_or_else(|| String::from_utf8_lossy(name.as_bytes()).into_owned());
-    let _ = machine.outside.addremove_register(
-        &home,
-        &machine.host.edition_name(),
-        &machine.host.version(),
-        &name,
-    );
+    let version = machine.host.version();
+    crate::left::restore_uninstaller(Path::new(&home), &version);
+    let edition = machine.host.edition_name();
+    let _ = machine
+        .outside
+        .addremove_register(&home, &edition, &version, &name);
     progress(machine, io, "setup", 6, SETUP_STEPS);
+    if keep_state && !incomplete {
+        repair::retire_removal(&home)?;
+    }
+    if first.is_some() {
+        first::commit(&home, &edition, &version, register_startup)?;
+    }
     let was_stopped = keep_state && args.get("watcher_was_stopped").on();
     let started_again = was_stopped && ended_by_itself(machine, &home);
-    let left_stopped = was_stopped && !started_again && !startup_enabled(machine, &home);
+    let left_stopped = was_stopped && !started_again && !repair::startup_enabled(machine, &home);
     let started = if left_stopped {
         "left-stopped".to_owned()
     } else {
@@ -536,9 +540,8 @@ fn cmd_verify_home(machine: &Machine, io: &mut Io) -> Result<i32, CliError> {
 fn cmd_uninstall(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, CliError> {
     let home = runtime_home(machine)?;
     let mut argv = vec!["--quiet", "uninstall"];
-    if !args.get("purge").on() {
-        argv.push("--keep-state");
-        argv.push("--keep-logs");
+    if args.get("purge").on() {
+        argv.push("--purge");
     }
     let code = run_cli(machine, &home, &argv, io, false);
     if code != EXIT_OK {

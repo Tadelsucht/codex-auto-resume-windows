@@ -15,7 +15,7 @@ use car_policy::settings::managed::Managed;
 use car_policy::settings::poweraction as decision;
 use car_store::Store;
 
-use crate::fail::{Failed, Res};
+use crate::fail::{Fault, Res};
 use crate::waking::Waking;
 
 /// The notices this raises, by their event names (notifier.POWER_EVENTS).
@@ -81,7 +81,8 @@ pub trait Powerdown {
     fn last_error(&self) -> Res<Value>;
 }
 
-/// This PC.
+mod request;
+pub(crate) use request::AtRequest;
 pub struct ThisPowerdown;
 
 impl Powerdown for ThisPowerdown {
@@ -135,7 +136,7 @@ pub struct AfterWork {
     countdown: Option<Countdown>,
     seen: (Value, bool),
     said: Option<(Value, String)>,
-    shown: Option<(Value, Vec<(String, Value)>)>,
+    shown: Option<(Value, Value)>,
     known: Value,
     invalid: bool,
 }
@@ -153,13 +154,13 @@ fn key(armed: &Value, name: &str) -> Res<Value> {
         Value::Object(map) => map
             .get(name)
             .cloned()
-            .ok_or_else(|| Failed::new("KeyError", name)),
-        _ => Err(Failed::new("TypeError", "")),
+            .ok_or_else(|| Fault::named("KeyError", name)),
+        _ => Err(Fault::named("TypeError", "")),
     }
 }
 
 fn number(value: &Value) -> Res<f64> {
-    car_machine::pytext::to_float(value).map_err(|class| Failed::new(class, ""))
+    car_machine::pytext::to_float(value).map_err(|class| Fault::named(class, ""))
 }
 
 fn map<const N: usize>(pairs: [(&str, Value); N]) -> Map {
@@ -178,8 +179,8 @@ fn shown_map(phase: &str, waiting_for: Option<&str>, grace_until: Option<f64>) -
     ])
 }
 
-fn py(class: &'static str) -> Failed {
-    Failed::new(class, "")
+fn py(class: &'static str) -> Fault {
+    Fault::named(class, "")
 }
 
 /// `_for(armed, detail)`: `tasks` True for an arming for tasks a person picked.
@@ -530,10 +531,8 @@ impl AfterWork {
     /// `_end`: the batch ends without the power action, as `result` says.
     fn end(&mut self, armed: &Value, result: &str, now: f64, look: &Look) -> Res<()> {
         self.stop_countdown(result, look);
-        if !self
-            .control
-            .power_batch_end(&key(armed, "nonce")?, result, now)?
-        {
+        let nonce = key(armed, "nonce")?;
+        if !self.control.power_batch_end(&nonce, result, now)? {
             return Ok(());
         }
         self.forget();
@@ -553,20 +552,19 @@ impl AfterWork {
         let until = now + number(&grace)?;
         let nonce = key(armed, "nonce")?;
         let action = key(armed, "action")?;
+        if !self.show(armed, shown_map("grace", None, Some(until)))? {
+            return Ok(());
+        }
         self.countdown = Some(Countdown {
             nonce: nonce.clone(),
             started: now,
             last_look: now,
             until,
         });
-        self.show(armed, shown_map("grace", None, Some(until)))?;
+
         self.said = None;
-        self.line(
-            "power_countdown",
-            Some(py_str(&action)),
-            Some(py_str(&grace)),
-            look,
-        );
+        let seconds = Some(py_str(&grace));
+        self.line("power_countdown", Some(py_str(&action)), seconds, look);
         raise(
             look,
             GRACE,
@@ -586,10 +584,8 @@ impl AfterWork {
     /// last notice, and Windows asked, once.
     fn finish(&mut self, armed: &Value, now: f64, look: &mut Look) -> Res<()> {
         self.countdown = None;
-        let Some(ended) = self
-            .control
-            .power_batch_finish(&key(armed, "nonce")?, now)?
-        else {
+        let nonce = key(armed, "nonce")?;
+        let Some(ended) = self.control.power_batch_finish(&nonce, now)? else {
             self.line(
                 "power_countdown_ended",
                 Some("unwritten".into()),
@@ -612,11 +608,15 @@ impl AfterWork {
         self.line("power_now", Some(py_str(&action)), None, look);
         let _ =
             crate::fail::guarded(|| (look.notice)(NOW, map([("action", action.clone())]), true));
-        let done = matches!(
-            crate::fail::guarded(|| self.port.act(&action)),
-            Ok(Value::Bool(true))
-        );
-        if !done {
+        let result = if Self::paused(look.store, look.settings, look.managed).unwrap_or(true) {
+            Ok(Value::Null)
+        } else {
+            crate::fail::guarded(|| self.port.act(&action))
+        };
+        if matches!(result, Ok(Value::Null)) {
+            self.control.power_refused((self.clock)())?;
+            self.line("power_countdown_ended", Some(INPUT.into()), None, look);
+        } else if !matches!(result, Ok(Value::Bool(true))) {
             let error = crate::fail::guarded(|| self.port.last_error()).unwrap_or(Value::Null);
             let error = match &error {
                 Value::Int(_) if !pyval::less(&error, &Value::from(0)).unwrap_or(true) => {
@@ -676,26 +676,21 @@ impl AfterWork {
     }
 
     /// `_show(armed, shown)`: what the Dashboard shows, written only when it changed for this nonce.
-    fn show(&mut self, armed: &Value, shown: Map) -> Res<()> {
+    fn show(&mut self, armed: &Value, shown: Map) -> Res<bool> {
         let nonce = key(armed, "nonce")?;
-        let mut sorted: Vec<(String, Value)> = shown
-            .iter()
-            .map(|(name, value)| (crate::fail::lossy(name), value.clone()))
-            .collect();
-        sorted.sort_by(|a, b| a.0.cmp(&b.0));
-        let same = self.shown.as_ref().is_some_and(|(was, items)| {
-            pyval::eq(was, &nonce)
-                && items.len() == sorted.len()
-                && items
-                    .iter()
-                    .zip(&sorted)
-                    .all(|(a, b)| a.0 == b.0 && pyval::eq(&a.1, &b.1))
-        });
-        if !same {
-            self.control.power_show(&nonce, &Value::Object(shown))?;
-            self.shown = Some((nonce, sorted));
+        let value = Value::Object(shown);
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|(was, old)| pyval::eq(was, &nonce) && pyval::eq(old, &value))
+        {
+            return Ok(true);
         }
-        Ok(())
+        if !self.control.power_show(&nonce, &value)? {
+            return Ok(false);
+        }
+        self.shown = Some((nonce, value));
+        Ok(true)
     }
 
     fn line(&self, code: &str, reason: Option<String>, detail: Option<String>, look: &Look) {
@@ -704,13 +699,10 @@ impl AfterWork {
 
     /// `_paused(store, settings, managed)`: step 5 - recovery paused, or Observe only.
     fn paused(store: &Store, settings: &Value, managed: &Managed) -> Res<bool> {
-        let stored = store.settings()?;
-        let enabled = stored
-            .get("enabled")
-            .ok_or_else(|| Failed::new("KeyError", "enabled"))?;
-        Ok(!pyval::truthy(enabled)
+        let stored = store.settings_facts()?;
+        Ok(!stored.enabled
             || managed.disable_auto_resume
-            || pyval::truthy(stored.get("observe_only").unwrap_or(&Value::Null))
+            || stored.observe_only
             || matches!(field(settings, "observe_only"), Value::Bool(true)))
     }
 }
@@ -739,3 +731,6 @@ fn line_to(
         crate::fail::quietly(|| log(&line));
     }
 }
+
+#[cfg(test)]
+mod final_input;

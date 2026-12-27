@@ -19,7 +19,7 @@ use car_platform::ui::text::{Extent, Fit, Setting, Style, Typesetter};
 use car_platform::ui::{Drawing, Pixels, to_pixels};
 use serde_json::json;
 
-use super::window::{Look, picture, setter};
+use super::window::{Look, Part, picture, setter};
 use super::{Json, because, grown};
 use crate::clock::Clock;
 use crate::layout::{Flow, Measuring};
@@ -32,6 +32,12 @@ pub const FORMAT: &str = "car-surface-job/1";
 
 /// The surfaces a program draws.
 pub trait Surfaces {
+    /// Optional UI font supplied by a still-picture job.
+    fn pinned(&mut self, _face: Option<&str>) {}
+    /// Named roles, ink bearings and font metrics for surface plans whose
+    /// measurements cannot be distinguished by style alone.
+    fn recorded(&mut self, _table: &Json) {}
+
     /// The plan of one case, laid out with `measure`.
     fn plan(&mut self, case: &Json, measure: &dyn Measure) -> Result<Json, String>;
 
@@ -200,6 +206,12 @@ fn cases(job: &Json, surfaces: &mut dyn Surfaces) -> (i32, Json) {
         .map(|case| {
             let name = case["table"].as_str().unwrap_or_default();
             let table = Table::read(job["tables"].get(name).unwrap_or(&none));
+            let recorded = if case["surface"] == "paint" {
+                case["of"]["table"].as_str().unwrap_or(name)
+            } else {
+                name
+            };
+            surfaces.recorded(job["tables"].get(recorded).unwrap_or(&none));
             let made = surfaces.plan(case, &table);
             // A plan made with a size nobody measured is no plan.
             match made.and_then(|plan| table.unknown().map_or(Ok(plan), Err)) {
@@ -244,6 +256,7 @@ fn serve(
     input: impl BufRead,
     mut output: impl Write,
 ) -> Result<usize, String> {
+    surfaces.pinned(job["pinned"].as_str());
     let folder = job["frames"]
         .as_str()
         .ok_or("the job names no folder for its pictures")?;
@@ -321,6 +334,9 @@ pub struct Drawn<S> {
 }
 
 /// High contrast's colours in a picture: those of no machine's own theme, black on white.
+pub fn fixed_contrast() -> SystemColours {
+    CONTRAST
+}
 const CONTRAST: SystemColours = {
     use car_platform::ui::Colour;
     const BLACK: Colour = Colour::rgb(0, 0, 0);
@@ -512,6 +528,7 @@ impl<S: Surface> Drawn<S> {
         self.surface.face(&mut plan.laid, hover, pressed, &clock)?;
         plan.laid.tree.settle(&clock);
         let bytes = picture(
+            Part::Whole,
             &self.drawing,
             &mut plan.laid.tree,
             plan.size,

@@ -12,9 +12,9 @@ use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, GCLP_WNDPROC,
-    GWLP_USERDATA, GetClassLongPtrW, GetWindowLongPtrW, HICON, HMENU, IDC_ARROW, LoadCursorW,
-    LoadIconW, RegisterClassExW, SetWindowLongPtrW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_NCCREATE,
-    WM_NCDESTROY, WNDCLASSEXW,
+    GWLP_USERDATA, GetClassLongPtrW, GetWindowLongPtrW, HMENU, IDC_ARROW, LoadCursorW, LoadIconW,
+    RegisterClassExW, SetWindowLongPtrW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_NCCREATE, WM_NCDESTROY,
+    WNDCLASSEXW,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -29,6 +29,31 @@ pub enum Class {
     Main,
     /// Everything beside one: dialogs, the edge, the surfaces of the notification area. Never found by that name.
     Beside,
+    Probe,
+}
+
+#[test]
+fn a_dialog_has_no_icon_of_its_own() {
+    assert!(Class::Main.icon().is_some());
+    assert!(Class::Beside.icon().is_none());
+}
+
+#[test]
+fn only_the_main_class_carries_the_released_prefix() {
+    // SAFETY: both names point into terminated, static string literals.
+    unsafe {
+        assert_eq!(
+            Class::Main.name().to_string().unwrap(),
+            "WindowsForms10.CodexAutoResume.Window"
+        );
+        assert!(
+            !Class::Beside
+                .name()
+                .to_string()
+                .unwrap()
+                .starts_with("WindowsForms10.")
+        );
+    }
 }
 
 impl Class {
@@ -36,12 +61,19 @@ impl Class {
         match self {
             Class::Main => w!("WindowsForms10.CodexAutoResume.Window"),
             Class::Beside => w!("CodexAutoResume.Beside"),
+            Class::Probe => w!("CarOpening.Hidden"),
         }
+    }
+
+    /// The program's icon in the caption and the window switcher: a window a person opens has it, what stands beside
+    /// one does not.
+    fn icon(self) -> Option<PCWSTR> {
+        (self != Class::Beside).then_some(PCWSTR(std::ptr::without_provenance(1)))
     }
 
     /// Registers it, once for the process; it stays for as long as the process does.
     fn register(self) -> Drawn<HINSTANCE> {
-        static MADE: [OnceLock<Result<(), DrawError>>; 2] = [OnceLock::new(), OnceLock::new()];
+        static MADE: [OnceLock<Result<(), DrawError>>; 3] = [const { OnceLock::new() }; 3];
         // SAFETY: the program's own module, which is never unloaded while it runs.
         let module = unsafe { GetModuleHandleW(None) }.step("GetModuleHandleW")?;
         MADE[self as usize]
@@ -50,8 +82,9 @@ impl Class {
                 let (cursor, icon) = unsafe {
                     (
                         LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-                        LoadIconW(Some(module.into()), PCWSTR(std::ptr::without_provenance(1)))
-                            .unwrap_or(HICON::default()),
+                        self.icon()
+                            .and_then(|name| LoadIconW(Some(module.into()), name).ok())
+                            .unwrap_or_default(),
                     )
                 };
                 let class = WNDCLASSEXW {
@@ -175,6 +208,18 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
         }));
         None
     });
+    if message == WM_NCDESTROY {
+        // Whatever became of the answer: this is the last message, and nobody comes back for the box.
+        let _ = catch_unwind(|| {
+            // SAFETY: the box of the first message, taken back once: the word is null afterwards and no message follows.
+            unsafe {
+                let kept = SetWindowLongPtrW(window, GWLP_USERDATA, 0) as *mut Held;
+                if !kept.is_null() {
+                    drop(Box::from_raw(kept));
+                }
+            }
+        });
+    }
     answered.unwrap_or_else(|| default(window, message, w, l))
 }
 
@@ -209,15 +254,5 @@ fn answer(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
     // A share of its own for the time of this message: a window may be dropped inside one.
     // SAFETY: Windows calls a window's procedure on its thread.
     let held = unsafe { held(window) }?;
-    let answered = held.message(window, message, w, l);
-    if message == WM_NCDESTROY {
-        // SAFETY: the box of the first message, taken back once: the word is null afterwards and no message follows.
-        unsafe {
-            let kept = SetWindowLongPtrW(window, GWLP_USERDATA, 0) as *mut Held;
-            if !kept.is_null() {
-                drop(Box::from_raw(kept));
-            }
-        }
-    }
-    answered
+    held.message(window, message, w, l)
 }

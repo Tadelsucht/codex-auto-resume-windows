@@ -14,7 +14,7 @@ use car_machine::vocab_gen::domain_states::WAITING;
 use car_policy::classify::power;
 use car_store::Store;
 
-use crate::fail::{Failed, Res};
+use crate::fail::{Fault, Res};
 
 /// A listener for this PC waking: `start` says whether Windows took it.
 pub trait Listener {
@@ -71,10 +71,14 @@ impl PowerPort for ThisPower {
 
 /// What the engine is told after a sleep: `engine.after_sleep(since, slept)`, and when this PC woke, by its wall clock now.
 pub trait Sleeper {
+    /// Stop a send until the next look has dealt with a sleep in this tick.
+    fn watch_wake(&mut self, _pending: WakeCheck) {}
     fn after_sleep(&mut self, since: f64, slept: f64, woke: f64) -> Res<()>;
     /// This PC woke, and another engine is told of the sleep: only forget what was read before it.
     fn woken(&mut self) {}
 }
+
+pub type WakeCheck = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// `Waking(signal=, log=, port=, clock=)`: one watcher's listener, clock readings and keep-awake request.
 pub struct Waking {
@@ -106,8 +110,8 @@ fn asleep_in_all(counts: (f64, f64)) -> f64 {
     counts.0 - counts.1
 }
 
-fn class(error: &'static str) -> Failed {
-    Failed::new(error, "")
+fn class(error: &'static str) -> Fault {
+    Fault::named(error, "")
 }
 
 impl Waking {
@@ -141,6 +145,9 @@ impl Waking {
     ) -> Res<f64> {
         if !power::listens(values) {
             self.deafen();
+            if let Some(engine) = engine {
+                engine.watch_wake(Arc::new(|| false));
+            }
             return Ok(0.0);
         }
         self.listen();
@@ -181,6 +188,16 @@ impl Waking {
             engine.after_sleep(since, slept, woke)?;
         }
         self.reading = now;
+        let woke = Arc::clone(&self.woke);
+        let counts = Arc::clone(&self.counts);
+        engine.watch_wake(Arc::new(move || {
+            woke.load(Ordering::SeqCst)
+                || now.is_some_and(|(_, before)| {
+                    counts().is_some_and(|after| {
+                        asleep_in_all(after) - asleep_in_all(before) >= power::MIN_SLEEP_SECONDS
+                    })
+                })
+        }));
         Ok(slept)
     }
 

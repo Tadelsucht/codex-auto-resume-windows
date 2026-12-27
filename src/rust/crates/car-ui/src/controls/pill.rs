@@ -8,7 +8,7 @@ use car_brand::days::DAY_RINGS;
 use car_brand::motion;
 use car_brand::tokens::EDITION_INK;
 use car_platform::ui::painter::Stroke;
-use car_platform::ui::text::Align;
+use car_platform::ui::text::{Align, Paragraph, Setting, Typesetter};
 use car_platform::ui::{Colour, Point, Rect, to_dips};
 
 use super::{
@@ -17,13 +17,16 @@ use super::{
     words::{Margin, Words},
 };
 use crate::clock::{Clock, Motion, Pace};
-use crate::layout::{Measuring, Widths};
+use crate::layout::{Flow, Measuring, Widths};
 use crate::paint::Body;
-use crate::theme::{Appearance, Corner, Day, Recipe, Role, Theme, Token};
+use crate::theme::{Appearance, Corner, Day, Recipe, Role, TextSize, Theme, Token};
 use crate::tree::{Change, Paint, Widget};
 
 /// What is free beside the number, and above and under it.
 const PAD: (f32, f32) = (11.0, 4.0);
+/// Its face: the cards' own colour. In a control's, a step lighter, it was the brightest thing in the window and drew the
+/// eye to what is only read (the maintainer, 2026-12-27).
+const FACE: Token = Token::Card;
 /// The hint: how high it nudges, how often, and its ring.
 const NUDGE: f64 = 3.0;
 const NUDGE_EVERY: Duration = Duration::from_millis(7000);
@@ -213,7 +216,7 @@ impl Widget for Pill {
         let up = hint.map_or(0.0, |_| self.nudge(with.clock) as f32) * scale;
         let rise = (up - 1e-3).ceil().max(0.0);
         let rest = Point::new(0.0, (rise - up).max(0.0) / scale);
-        let clear = with.skin.colour(Token::Raised).at(0.0);
+        let clear = with.skin.colour(FACE).at(0.0);
         let body = |fill, edge, depth| Body {
             corner: Corner::Round,
             fill,
@@ -225,8 +228,8 @@ impl Widget for Pill {
                 .body(painter, rect, body(clear, clear, Some(Recipe::Control)));
             painter.shifted(rest, |painter| {
                 let colour = |token| with.skin.colour(token);
-                let (raised, line) = (colour(Token::Raised), colour(Token::Line));
-                with.skin.body(painter, rect, body(raised, line, None));
+                let (face, line) = (colour(FACE), colour(Token::Line));
+                with.skin.body(painter, rect, body(face, line, None));
                 if let Some(hint) = hint {
                     self.paint_ring(with, rect, hint);
                 }
@@ -250,11 +253,28 @@ impl Pill {
         }
     }
 
+    fn number(
+        &self,
+        setter: &Typesetter,
+        text: TextSize,
+        flow: Flow,
+    ) -> car_platform::ui::Drawn<std::rc::Rc<Paragraph>> {
+        let mut setting = Setting::line(Role::Body.style(text));
+        // Leading alignment in an unbounded RTL paragraph puts the digits
+        // at its far edge. Fit the label to its own advances as VersionPill does.
+        if flow == Flow::RightToLeft {
+            setting.room = setter
+                .paragraph(self.version.text(), &setting)?
+                .extent()
+                .width;
+        }
+        setter.paragraph(self.version.text(), &setting)
+    }
+
     /// The number, the tops of its digits as far from the edge as its baseline is.
     fn paint_number(&self, with: &Paint<'_, '_>, rect: Rect) {
         let scale = with.painter.scale();
-        let setting = car_platform::ui::text::Setting::line(Role::Body.style(with.text));
-        let Ok(line) = with.setter.paragraph(self.version.text(), &setting) else {
+        let Ok(line) = self.number(with.setter, with.text, with.flow) else {
             return;
         };
         let Ok(ink) = line.ink() else { return };
@@ -297,4 +317,78 @@ impl Control for Pill {
     fn set_ability(&mut self, _clock: &Clock, _ability: Ability) -> Option<Change> {
         None
     }
+}
+
+#[test]
+fn rtl_version_ink_stays_inside_the_measured_number() {
+    use car_platform::ui::{Drawing, text::Reading};
+    let drawing = Drawing::new().unwrap();
+    let setter = Typesetter::new(&drawing, "ar", Reading::RightToLeft);
+    let pill = Pill::new("0.6.29", None);
+    for scale in [1., 1.25, 1.5, 1.75, 2.] {
+        setter.set_scale(scale);
+        let line = pill
+            .number(&setter, TextSize::default(), Flow::RightToLeft)
+            .unwrap();
+        let ink = line.ink().unwrap();
+        assert!(ink.w > 0. && ink.x >= -1. && ink.x + ink.w <= line.extent().width + 1.);
+    }
+}
+/// test_gui_v0626_window_fixes: on its way up the pill stands where it is, between two pixels too. Drawn on whole ones it
+/// went up in steps.
+#[test]
+fn it_goes_up_by_parts_of_a_pixel() {
+    use crate::{paint::Skin, theme::Design};
+    use car_platform::ui::{
+        Drawing,
+        painter::{Bitmap, Ground},
+        text::Reading,
+    };
+    let drawing = Drawing::new().unwrap();
+    let setter = Typesetter::new(&drawing, "en", Reading::LeftToRight);
+    let skin = Skin::new(&drawing, Theme::new(Appearance::Light, Design::Plain, None));
+    let day = Day::on(2026, 12, 25);
+    assert!(day.is_some());
+    // The middle of the pill's own ink, in rows, as it stands `at` into its hint.
+    let stands = |at: Duration| {
+        let clock = Clock::new(Motion::All);
+        let mut pill = Pill::new("0.6.29", None);
+        pill.follow(&clock, skin.theme(), day);
+        clock.tick(at);
+        let up = pill.nudge(&clock);
+        let mut to = Bitmap::new(&drawing, 100, 60, 1., Ground::Opaque).unwrap();
+        to.draw(|painter| {
+            painter.fill(Rect::new(0., 0., 100., 60.), Colour::rgb(0, 0, 0));
+            let with = Paint {
+                skin: &skin,
+                painter,
+                clock: &clock,
+                flow: Flow::LeftToRight,
+                setter: &setter,
+                text: TextSize::default(),
+                ground: Colour::rgb(0, 0, 0),
+            };
+            pill.paint(&with, Rect::new(20., 20., 60., 24.))
+        })
+        .unwrap();
+        // On black, in the design without a shadow, which goes up by whole ones: the body is what is light.
+        let pixels = to.pixels().unwrap();
+        let column = |y: usize| f64::from(pixels[(y * 100 + 26) * 4 + 1]);
+        let whole: f64 = (0..60).map(column).sum();
+        let middle = (0..60).map(|y| (y as f64 + 0.5) * column(y)).sum::<f64>() / whole;
+        (up, middle)
+    };
+    let (none, rest) = stands(Duration::from_millis(100));
+    assert_eq!(none, 0.);
+    let mut parts = 0;
+    for ms in (6020..6300).step_by(10) {
+        let (up, middle) = stands(Duration::from_millis(ms));
+        assert!(
+            (rest - middle - up).abs() < 0.2,
+            "{ms}: {up} up, drawn {}",
+            rest - middle
+        );
+        parts += usize::from((0.25..0.75).contains(&up.fract()));
+    }
+    assert!(parts > 1, "some of them stand between two pixels");
 }

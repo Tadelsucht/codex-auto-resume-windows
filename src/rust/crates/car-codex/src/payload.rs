@@ -219,6 +219,24 @@ pub fn content_has_marker(content: &Value, marker: &str) -> bool {
     })
 }
 
+/// The digest of a queued item's words: of its one text item, whatever pictures stand beside it (a message of the
+/// edition's may have some) and whatever Codex marks in it. None where there is no one text to compare.
+pub(crate) fn queue_words_hash(payload: &Value) -> Value {
+    let Value::Array(items) = dict_field(dict_field(payload, "UserInput"), "content") else {
+        return Value::Null;
+    };
+    let mut texts = items.iter().filter_map(|item| match item {
+        Value::Object(item) if pyval::is(field(item, "type"), "text") => Some(field(item, "text")),
+        _ => None,
+    });
+    let (Some(Value::Str(words)), None) = (texts.next(), texts.next()) else {
+        return Value::Null;
+    };
+    Value::from(car_machine::hash::hex(&car_machine::hash::sha256(
+        words.as_bytes(),
+    )))
+}
+
 /// `_queue_has_marker(payload, marker)`.
 pub fn queue_has_marker(payload: &Value, marker: &str) -> bool {
     let Value::Object(map) = payload else {

@@ -515,7 +515,7 @@ impl car_engine::Store for AskStore {
                 Value::Object(detection.clone()),
                 f(now),
                 kwargs(vec![
-                    ("state", s(&options.state)),
+                    ("state", s(options.state.as_str())),
                     ("next_retry_at", f(options.next_retry_at)),
                     ("owner_id", opt_s(options.owner_id.as_deref())),
                     ("failed_turn_progress", options.failed_turn_progress.clone()),
@@ -899,7 +899,7 @@ impl OnceWords for AskOnceWords {
     fn unchanged(&self, interruption_id: &str, seen: &Value) -> Py<Value> {
         ask("once.unchanged", vec![s(interruption_id), seen.clone()])
     }
-    fn remove(&self, interruption_id: &str) -> Py<Value> {
+    fn remove(&self, interruption_id: &str, _: &Value) -> Py<Value> {
         ask("once.remove", vec![s(interruption_id)])
     }
     fn restore(&self, interruption_id: &str, words: &Value) -> Py<()> {

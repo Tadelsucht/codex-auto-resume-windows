@@ -18,10 +18,12 @@ use std::os::windows::io::{AsRawHandle, BorrowedHandle};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WAIT_FAILED, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_TAB;
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE,
-    PeekMessageW, PostMessageW, PostQuitMessage, QS_ALLINPUT, TranslateMessage, WM_QUIT,
+    PeekMessageW, PostMessageW, PostQuitMessage, QS_ALLINPUT, TranslateMessage, WM_KEYDOWN,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_QUIT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN,
 };
 
 /// Messages handled before a turn is given back: a flood of them still leaves the window drawn.
@@ -51,10 +53,30 @@ pub enum Until<'a> {
     Frame(&'a [BorrowedHandle<'a>]),
 }
 
-/// Handles what is waiting in this thread's queue.
+/// Whether the keyboard may be somewhere else after it. The turn has to come before the next message then: Windows gives what
+/// an input method writes to the field it was last told of.
+fn moves(message: &MSG) -> bool {
+    match message.message {
+        WM_KEYDOWN => message.wParam.0 == usize::from(VK_TAB.0),
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => true,
+        _ => false,
+    }
+}
+
+/// Handles what is waiting in this thread's queue, to the next that may move the keyboard.
 pub fn pump() -> Going {
+    dispatch_batch(BATCH, true)
+}
+
+/// The tray has no text fields. Before destroying its layers, translate queued releases
+/// too, with a finite limit even if another thread keeps posting messages.
+pub fn pump_tray() -> Going {
+    dispatch_batch(4096, false)
+}
+
+fn dispatch_batch(limit: usize, yield_focus: bool) -> Going {
     let mut message = MSG::default();
-    for _ in 0..BATCH {
+    for _ in 0..limit {
         // SAFETY: a structure of this frame; the message goes to the procedure of a window of this thread's.
         unsafe {
             if !PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
@@ -66,8 +88,29 @@ pub fn pump() -> Going {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
+        if yield_focus && moves(&message) {
+            break;
+        }
     }
     Going::On
+}
+
+#[test]
+fn tray_dispatches_release_before_checking_for_close() {
+    use windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONUP;
+    let mut msg = MSG::default();
+    // SAFETY: only this test thread's queue, without any window or user input.
+    unsafe {
+        let _ = PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE);
+        for message in [WM_LBUTTONDOWN, WM_LBUTTONUP] {
+            PostMessageW(None, message, WPARAM(0), LPARAM(0)).unwrap();
+        }
+    }
+    assert_eq!(pump_tray(), Going::On);
+    // SAFETY: inspect our own queue.
+    assert!(
+        !unsafe { PeekMessageW(&mut msg, None, WM_LBUTTONUP, WM_LBUTTONUP, PM_REMOVE) }.as_bool()
+    );
 }
 
 /// Sleeps. A message that has not been handled yet ends it at once, one seen before too.
@@ -85,7 +128,7 @@ pub fn rest(until: Until<'_>) {
         }
     };
     // SAFETY: the handles are borrowed until the call returns.
-    unsafe {
+    let ended = unsafe {
         MsgWaitForMultipleObjectsEx(
             Some(&handles[..count]),
             time,
@@ -93,6 +136,10 @@ pub fn rest(until: Until<'_>) {
             MWMO_INPUTAVAILABLE,
         )
     };
+    if ended == WAIT_FAILED {
+        // A handle nobody can wait for: a frame's time, or the loop would turn without rest.
+        std::thread::sleep(FRAME);
+    }
 }
 
 /// Never less than asked for, or a loop that waits for a moment turns without end before it.

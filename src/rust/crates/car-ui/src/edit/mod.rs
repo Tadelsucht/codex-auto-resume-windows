@@ -14,6 +14,7 @@ mod view;
 mod visual;
 
 use crate::clock::{Clock, Glide};
+use crate::theme::Role;
 use car_platform::ui::{Drawn, clipboard::Clipboard, window::Event};
 use std::cell::{Cell, RefCell};
 
@@ -40,6 +41,8 @@ pub struct Field {
     /// WinForms MaxLength, in UTF-16 units including both units of CRLF.
     pub limit: usize,
     pub placeholder: String,
+    /// What its words are read at: the window's own size, or [`Role::Reading`].
+    pub role: Role,
 }
 
 impl Field {
@@ -49,6 +52,7 @@ impl Field {
             kind,
             limit: 32767,
             placeholder: String::new(),
+            role: Role::Body,
         }
     }
 
@@ -99,6 +103,8 @@ pub fn drawn(field: Field) -> Box<dyn TextField> {
 pub struct Editor {
     double: Option<(car_platform::ui::Point, std::time::Duration)>,
     focused: bool,
+    /// Enter went down in this box and is still down.
+    entering: bool,
     caret_on: bool,
     ring: Glide<f32>,
     scale: Cell<f32>,
@@ -118,6 +124,7 @@ pub struct Editor {
     setter: RefCell<Option<car_platform::ui::text::Typesetter>>,
     follow: Cell<bool>,
     field: Field,
+    pub(crate) decimal: Option<fn(char) -> Option<u32>>,
     value: String,
 }
 
@@ -126,6 +133,7 @@ impl Editor {
         Self {
             double: None,
             focused: false,
+            entering: false,
             caret_on: true,
             ring: Glide::at(0.),
             scale: 1f32.into(),
@@ -145,6 +153,7 @@ impl Editor {
             setter: Default::default(),
             follow: true.into(),
             field,
+            decimal: None,
             value: String::new(),
         }
     }
@@ -194,6 +203,7 @@ impl PartialEq for Editor {
 impl Clone for Editor {
     fn clone(&self) -> Self {
         let mut e = Self::new(self.field.clone());
+        e.decimal = self.decimal;
         e.load(&self.value);
         e.sel = self.sel;
         e.focused = self.focused;

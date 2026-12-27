@@ -3,7 +3,9 @@
 use std::io::Write;
 use std::path::Path;
 
+use crate::cli::{CliError, Io};
 use car_config::Paths;
+use car_control::host::Host;
 
 /// The state on its way back after another version could not be installed (scripts/bootstrap.ps1
 /// `Restore-AfterFailedPick`): the whole recovery history, and left there where a restart ended that. A purge takes it
@@ -19,18 +21,89 @@ fn in_state_dir(paths: &Paths, name: &str) -> String {
         .into_owned()
 }
 
-/// The files a purge removes besides `owned_state_files()`, under the same proof.
+/// A person's requests to read usage (car-store's `schedule.rs`): one file each, gone once it is answered.
+const USAGE_CHECKS: &str = "usage-checks";
+
+/// `<prefix><letters><suffix>`, some letters and each one that `allowed` takes.
+fn named(name: &str, prefix: &str, suffix: &str, allowed: impl Fn(u8) -> bool) -> bool {
+    name.strip_prefix(prefix)
+        .and_then(|rest| rest.strip_suffix(suffix))
+        .is_some_and(|part| !part.is_empty() && part.bytes().all(allowed))
+}
+
+fn hex(byte: u8) -> bool {
+    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
+}
+
+/// What v0.6.29 writes beside the state, and what a watcher that was ended leaves of it: the receipts of answered
+/// requests, which folder the default home was, a state being made, SQLite's journal over the state and the receipts,
+/// and the ticket of words that were being sent.
+fn beside_the_state(name: &str) -> bool {
+    let counted = |byte: u8| byte.is_ascii_digit() || byte == b'-';
+    matches!(
+        name,
+        "usage-answers.sqlite"
+            | "usage-answers.sqlite-journal"
+            | "usage-answers.sqlite-wal"
+            | "usage-answers.sqlite-shm"
+            | "default-home.txt"
+            | "homes-lost.txt"
+            | ".state-new.lock"
+    ) || named(name, "default-home.", ".tmp", |byte| byte.is_ascii_digit())
+        || named(name, ".state-", ".tmp", counted)
+        || named(name, ".state-", ".tmp-journal", counted)
+        || named(name, "state.sqlite-mj", "", |byte| byte.is_ascii_hexdigit())
+        || named(name, "once-words-", ".spent", hex)
+}
+
+/// A request of a person's, its lock, and one that was being written.
+fn a_request(name: &str) -> bool {
+    let counted = |byte: u8| byte.is_ascii_digit() || byte == b'-';
+    let name = name.strip_suffix(".lock").unwrap_or(name);
+    named(name, "", "", hex) || name == "early" || named(name, "", ".tmp", counted)
+}
+
+/// The folders a purge lets go of once they are empty, before the state's own: the accounts' and the requests'.
+pub fn purged_dirs(paths: &Paths) -> Vec<String> {
+    let mut found = paths.owned_account_dirs();
+    found.extend(usage_checks(paths));
+    found
+}
+
+/// The folder of the usage requests, where a purge may take it.
+fn usage_checks(paths: &Paths) -> Option<String> {
+    let folder = in_state_dir(paths, USAGE_CHECKS);
+    (paths.owns(&paths.state_dir)
+        && !car_config::paths::is_link(&folder)
+        && Path::new(&folder).is_dir())
+    .then_some(folder)
+}
+
+/// The files a purge removes besides `owned_state_files()`, under the same proof: the caller removes plain files alone.
 pub fn also_owned(paths: &Paths) -> Vec<String> {
     if !paths.owns(&paths.state_dir) {
         return Vec::new();
     }
-    vec![in_state_dir(paths, RESTORING)]
+    let mut found = vec![in_state_dir(paths, RESTORING)];
+    let mut take = |folder: &str, ours: &dyn Fn(&str) -> bool| {
+        let listed = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        let mut names: Vec<String> = listed
+            .filter(|entry| entry.file_name().to_str().is_some_and(ours))
+            .map(|entry| entry.path().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        found.extend(names);
+    };
+    take(&paths.state_dir, &beside_the_state);
+    if let Some(folder) = usage_checks(paths) {
+        take(&folder, &a_request);
+    }
+    found
 }
 
-/// Before the Run value goes: that this installation did start at sign-in, on disk. install.ps1 writes the choice down
-/// from what this uninstall says once it has ended, so a restart in between lost it, and the uninstall run again found no
-/// value and wrote `off` (REV-INST-10). Where it cannot be written, that is what happens still.
-pub fn note_starts_at_sign_in(paths: &Paths) {
+/// Save-SignInLeft cannot run if the machine restarts before control returns to setup.
+/// An absent Run value on a retry must never overwrite an earlier `on` (REV-INST-10).
+fn note_sign_in(paths: &Paths, on: bool) {
     let path = in_state_dir(paths, SIGN_IN_LEFT);
     if !paths.owns(&paths.state_dir)
         || car_config::paths::is_link(&path)
@@ -38,8 +111,185 @@ pub fn note_starts_at_sign_in(paths: &Paths) {
     {
         return;
     }
-    let _ = std::fs::File::create(&path).and_then(|mut file| {
-        file.write_all(b"on\r\n")?;
+    let opened = if on {
+        std::fs::File::create(&path)
+    } else {
+        std::fs::File::create_new(&path)
+    };
+    let _ = opened.and_then(|mut file| {
+        file.write_all(if on { b"on\r\n" } else { b"off\r\n" })?;
         file.sync_all()
     });
+}
+
+/// Record the removal before Run or the data goes. Only once this is durable
+/// can it supersede the record of an earlier, interrupted installation.
+fn note_removal(paths: &Paths, keep_state: bool) -> Result<(), CliError> {
+    if paths.owns_home() != Ok(true) {
+        return Ok(());
+    }
+    let root = Path::new(&paths.home);
+    let note = root.join(".codex-auto-resume-removing");
+    let failed = |error: std::io::Error| CliError(error.to_string());
+    let there = note.is_file() && !car_config::paths::is_link(&note.to_string_lossy());
+    // A purge says so over the note of an earlier removal that kept the data and did not finish: a later installation
+    // reads there whether what is left was to go.
+    if !there || !keep_state {
+        let mut file = if there {
+            std::fs::File::options().write(true).open(&note)
+        } else {
+            std::fs::File::create_new(&note)
+        }
+        .map_err(failed)?;
+        let text = if keep_state {
+            "An uninstall of Codex Auto Resume is under way here.\r\n"
+        } else {
+            "purge\r\n"
+        };
+        file.write_all(text.as_bytes()).map_err(failed)?;
+        file.set_len(text.len() as u64).map_err(failed)?;
+        file.sync_all().map_err(failed)?;
+    }
+    let pending = root.join(".codex-auto-resume-installing");
+    if pending.is_file() && !car_config::paths::is_link(&pending.to_string_lossy()) {
+        std::fs::remove_file(pending).map_err(failed)?;
+    }
+    Ok(())
+}
+
+/// The installer keeps the Add or remove programs entry until the last step. Only that
+/// uninstall needs the root note. A plain CLI uninstall does not remove the app tree.
+pub(crate) fn remove_startup(
+    host: &dyn Host,
+    paths: &Paths,
+    keep_state: bool,
+    keep_entry: bool,
+    io: &mut Io,
+    removed: &mut Vec<String>,
+) -> Result<Option<String>, CliError> {
+    if keep_entry {
+        note_removal(paths, keep_state)?;
+    }
+    let value = match host.startup_read() {
+        Ok(value) => value,
+        Err(raised) => {
+            io.say(&format!("warning: {}", raised.message));
+            return Ok(None);
+        }
+    };
+    if value
+        .as_ref()
+        .is_some_and(|value| !car_platform::startup::belongs_to(value, &paths.home))
+    {
+        return Ok(value);
+    }
+    if keep_state && (value.is_some() || keep_entry) {
+        note_sign_in(paths, value.is_some());
+    }
+    if value.is_some()
+        && host
+            .startup_uninstall()
+            .map_err(|raised| CliError(raised.message))?
+    {
+        removed.push("login autostart value".to_owned());
+    }
+    Ok(None)
+}
+
+/// The archive may be the opposite edition. Once app/src is gone there is
+/// no installed edition to report: keep the last uninstall's note.
+pub(crate) fn removed_edition(
+    machine: &crate::cli::Machine,
+    paths: &Paths,
+    keep_entry: bool,
+) -> Option<car_policy::plug::Edition> {
+    if !keep_entry {
+        return Some(crate::cli::edition_running(machine));
+    }
+    let src = Path::new(&paths.home).join("app/src");
+    src.join("codex_auto_resume")
+        .is_dir()
+        .then(|| car_policy::plug::edition::name(&src))
+}
+
+/// A Dashboard repair does not run install.ps1. Put the saved uninstaller back
+/// before register checks for it, and only for the same interrupted pick.
+pub(crate) fn restore_uninstaller(home: &Path, version: &str) {
+    use car_machine::json::{Value, from_str};
+    use car_platform::addremove;
+
+    let kept = addremove::kept_script(home);
+    let record = home.join(".codex-auto-resume-pick.json");
+    let copy = home.join(".codex-auto-resume-pick-uninstaller.ps1");
+    let Some(folder) = kept.parent() else { return };
+    if version.is_empty()
+        || version == "unknown"
+        || kept.exists()
+        || !record.is_file()
+        || !copy.is_file()
+        || [home, folder, &record, &copy]
+            .iter()
+            .any(|path| car_config::paths::is_link(&path.to_string_lossy()))
+    {
+        return;
+    }
+    let Ok(text) = std::fs::read_to_string(record) else {
+        return;
+    };
+    let Ok(Value::Object(pick)) = from_str(&text) else {
+        return;
+    };
+    if pick.get("installed") != Some(&Value::from(version))
+        || !matches!(pick.get("stopped"), Some(Value::Bool(_)))
+        || !matches!(pick.get("before"), Some(Value::Array(_)))
+    {
+        return;
+    }
+    if !folder.exists() && std::fs::create_dir(folder).is_err() {
+        return;
+    }
+    if let Ok(bytes) = std::fs::read(copy)
+        && let Ok(mut file) = std::fs::File::create_new(&kept)
+        && file.write_all(&bytes).is_err()
+    {
+        drop(file);
+        let _ = std::fs::remove_file(kept);
+    }
+}
+
+/// Everything v0.6.29 writes beside the state goes with a purge, and nothing that is not its own.
+#[test]
+fn a_purge_names_the_receipts_the_tickets_and_the_requests() {
+    let id = "a1".repeat(32);
+    for name in [
+        "usage-answers.sqlite",
+        "usage-answers.sqlite-journal",
+        "default-home.txt",
+        "homes-lost.txt",
+        "default-home.4242.tmp",
+        ".state-new.lock",
+        ".state-4242-4745-0.tmp",
+        ".state-4242-4745-0.tmp-journal",
+        "state.sqlite-mj0A1B2C3D9FF",
+        &format!("once-words-{id}.spent"),
+    ] {
+        assert!(beside_the_state(name), "{name}");
+    }
+    for name in [
+        "usage-answers.sqlite.bak",
+        "default-home.md",
+        "default-home.mine.tmp",
+        ".state-mine.tmp",
+        "once-words-mine.spent",
+        "state.sqlite-mine",
+    ] {
+        assert!(!beside_the_state(name), "{name}");
+    }
+    let lock = format!("{id}.lock");
+    for name in [&id, lock.as_str(), "early", "4242-4745-0.tmp"] {
+        assert!(a_request(name), "{name}");
+    }
+    for name in ["notes", "notes.lock", "notes.tmp", ".tmp"] {
+        assert!(!a_request(name), "{name}");
+    }
 }

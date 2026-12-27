@@ -12,7 +12,9 @@ use car_platform::ui::{Colour, Pixels, Point, Rect, to_dips};
 
 use crate::clock::{Clock, Glide, TRANSITION};
 use crate::paint::{Body, Skin};
-use crate::theme::{Corner, Recipe, Theme, Token, mix};
+use crate::theme::{Appearance, Corner, Recipe, Theme, Token, mix};
+
+mod turned;
 
 /// The groove the pill runs in, how far in it lies, and what is free round it.
 pub const TRACK_WIDTH: f32 = 12.0;
@@ -40,6 +42,15 @@ pub enum Wheel {
     Lines(u32),
     /// A screen at a time.
     Page,
+}
+
+impl Wheel {
+    pub fn system() -> Self {
+        match car_platform::ui::popup::wheel_lines() {
+            u32::MAX => Self::Page,
+            n => Self::Lines(n),
+        }
+    }
 }
 
 /// What shows of what there is, in pixels.
@@ -97,11 +108,7 @@ impl Extents {
 
     /// How far one message of the wheel goes; `delta` is Windows' (120 a notch, away from the reader positive).
     pub fn wheel(self, delta: i32, wheel: Wheel, line: i32) -> i32 {
-        let amount = match wheel {
-            Wheel::Lines(lines) => f64::from(lines) * f64::from(line),
-            Wheel::Page => f64::from(self.page(line)),
-        };
-        -(f64::from(delta) * amount / 120.0).round_ties_even() as i32
+        (self.turned(delta, wheel, line) as f64 / 120.0).round_ties_even() as i32
     }
 
     /// The offset that shows `top` to `bottom` with `room` round it, moving as little as it can; its top when it is
@@ -143,9 +150,12 @@ impl Hold {
         }
     }
 
+    /// Its face: in the light the cards' own colour, or it is the brightest thing in the window, as the version's was (the
+    /// maintainer, 2026-12-27); in the dark a step lighter than the cards, so that it is found in its groove.
     fn pill(self, theme: &Theme) -> Colour {
         theme.colour(match self {
-            _ if !theme.is_contrast() => Token::Raised,
+            _ if theme.appearance() == Appearance::Dark => Token::Raised,
+            _ if !theme.is_contrast() => Token::Card,
             Hold::Rest => Token::Muted,
             _ => Token::Accent,
         })
@@ -164,6 +174,8 @@ pub struct Scroller {
     edge: Option<Glide<Colour>>,
     drawn_down: bool,
     scale: f32,
+    /// What the wheel turned that was no whole pixel or row yet.
+    rest: i64,
 }
 
 impl Default for Scroller {
@@ -177,6 +189,7 @@ impl Default for Scroller {
             edge: None,
             drawn_down: false,
             scale: 1.0,
+            rest: 0,
         }
     }
 }
@@ -294,14 +307,6 @@ impl Scroller {
     /// Is at `offset` at once.
     pub fn jump(&mut self, offset: i32) {
         self.offset.jump(self.extents.clamp(offset) as f32);
-    }
-
-    /// One message of the wheel; false where the page goes no further that way, so that the page round it may.
-    pub fn wheel(&mut self, clock: &Clock, delta: i32, wheel: Wheel) -> bool {
-        let line = self.pixels(LINE);
-        let before = self.target();
-        self.go(clock, before + self.extents.wheel(delta, wheel, line));
-        self.target() != before
     }
 
     /// For a picture: as `notches` of the wheel down from the top leave it, three lines each, the last of them `into` its
@@ -507,6 +512,9 @@ impl Scroller {
     }
 }
 
+#[cfg(test)]
+#[path = "scroll_tests.rs"]
+mod looks;
 #[cfg(test)]
 mod tests {
     use super::*;

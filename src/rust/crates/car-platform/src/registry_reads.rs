@@ -152,6 +152,10 @@ pub fn text_factor(percent: Option<i64>) -> f64 {
 
 /// Windows' text size now, as a factor from 1 to 2.25; 1 when Windows cannot be asked.
 pub fn text_size(registry: &dyn Registry) -> f64 {
+    #[cfg(feature = "repeat-probe")]
+    if let Some(look) = crate::ui::elsewhere::look() {
+        return look.text;
+    }
     let Ok(key) = Open::read(registry, Root::CurrentUser, TEXT_SIZE_KEY, KEY_READ) else {
         return 1.0;
     };
@@ -173,4 +177,37 @@ pub fn fitting(text: f64, needs: (f64, f64), room: (f64, f64)) -> f64 {
         }
     }
     size.max(1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::FakeRegistry;
+
+    #[test]
+    fn the_text_size_is_read_where_windows_keeps_it() {
+        let read = |value: Option<(Value, u32)>| {
+            let registry = FakeRegistry::new();
+            if let Some((value, kind)) = value {
+                let named = [("TextScaleFactor", value, kind)];
+                let key = "Software\\Microsoft\\Accessibility";
+                registry.seed(Root::CurrentUser, key, &named);
+            }
+            text_size(&registry)
+        };
+        for (percent, factor) in [
+            (100, 1.0),
+            (125, 1.25),
+            (150, 1.5),
+            (200, 2.0),
+            (225, 2.25),
+            (99, 1.0),
+            (226, 1.0),
+            (0, 1.0),
+        ] {
+            assert_eq!(read(Some((Value::Int(percent), TYPE_DWORD))), factor);
+        }
+        assert_eq!(read(None), 1.0, "nobody has set one");
+        assert_eq!(read(Some((Value::Str("225".into()), TYPE_SZ))), 1.0);
+    }
 }

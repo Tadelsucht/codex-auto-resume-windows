@@ -18,6 +18,8 @@ use crate::ui::frame::Sizes;
 pub enum Kind<'a> {
     /// The program's own, with a button in the taskbar.
     Main,
+    /// Fixed frame, taskbar presence unless modal over the Dashboard.
+    Installer { owner: Option<&'a Window> },
     /// Of `owner`, always above it, its caption ours. `holds`: the owner takes no input while it is there.
     Dialog {
         owner: &'a Window,
@@ -40,7 +42,10 @@ pub enum Kind<'a> {
 
 impl Kind<'_> {
     pub(super) fn framed(self) -> bool {
-        matches!(self, Kind::Main | Kind::Dialog { .. })
+        matches!(
+            self,
+            Kind::Main | Kind::Installer { .. } | Kind::Dialog { .. }
+        )
     }
 
     pub(super) fn sizable(self) -> bool {
@@ -50,7 +55,9 @@ impl Kind<'_> {
     pub(super) fn owner(self) -> Option<HWND> {
         match self {
             Kind::Dialog { owner, .. } => Some(owner.handle()),
-            Kind::Popup { owner } | Kind::Picture { owner, .. } => owner.map(Window::handle),
+            Kind::Installer { owner } | Kind::Popup { owner } | Kind::Picture { owner, .. } => {
+                owner.map(Window::handle)
+            }
             Kind::Veil(owner) => Some(owner.handle()),
             Kind::Main | Kind::Ear => None,
         }
@@ -59,6 +66,7 @@ impl Kind<'_> {
     pub(super) fn styles(self) -> (WINDOW_STYLE, WINDOW_EX_STYLE) {
         let none = WINDOW_EX_STYLE(0);
         match self {
+            Kind::Installer { owner } => crate::ui::installer::style(owner.is_some()),
             Kind::Main => (
                 WS_OVERLAPPED
                     | WS_CAPTION
@@ -110,8 +118,49 @@ pub struct Plan<'a> {
     /// The whole window on the screen ([`screen::placed`], [`screen::centred`]).
     pub at: Pixels,
     pub sizes: Sizes,
-    /// Only for [`Kind::Main`] and [`Kind::Dialog`].
+    /// Only for [`Kind::Main`], [`Kind::Installer`] and [`Kind::Dialog`].
     pub framed: Option<Framed>,
+}
+
+#[test]
+fn setup_is_fixed_with_either_corner_policy() {
+    use crate::ui::frame::{self, Caption, Corner, Grip, Hit, Room, Stance};
+    let setup = Kind::Installer { owner: None };
+    assert!(setup.framed() && !setup.sizable());
+    assert_eq!(setup.framed(), Kind::Main.framed());
+    for contrast in [true, false] {
+        let room = Room {
+            wanted: true,
+            windows11: true,
+            composed: true,
+            remote: false,
+            contrast,
+        };
+        for stance in [Stance::Normal, Stance::Minimised, Stance::Normal] {
+            assert_eq!(
+                Corner::of(room, stance),
+                if contrast || stance != Stance::Normal {
+                    Corner::Round
+                } else {
+                    Corner::Squircle
+                }
+            );
+        }
+        for mirrored in [false, true] {
+            let caption = Caption {
+                mirrored,
+                ..Default::default()
+            };
+            for n in 0..600 {
+                for point in [(n, 0), (0, n), (599, n), (n, 599)] {
+                    assert_eq!(
+                        frame::hit(point, (600, 600), Grip::Fixed, &caption),
+                        Hit::Caption
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// How it is shown.
@@ -140,4 +189,11 @@ pub enum Cursor {
     Wait,
     /// It is busy and hears.
     Starting,
+}
+
+impl super::Window {
+    /// Its client area is never made narrower than `width` DIPs from here on. Its size is left as it is.
+    pub fn hold_width(&self, width: f32) {
+        self.inner.sizes.set(self.sizes().held_to(width))
+    }
 }

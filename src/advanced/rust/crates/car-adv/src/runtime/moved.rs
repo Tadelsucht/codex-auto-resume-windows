@@ -6,8 +6,8 @@ use car_policy::plug::Point;
 
 use super::ask::{StrValue, own_record};
 use super::{
-    KEEP_GOING, NOT_DELIVERED_ON_OPEN, Py, Runtime, SUBMITTING, WITHDRAWN_UNCONFIRMED, caught,
-    field, key_of, object,
+    NOT_DELIVERED_ON_OPEN, Py, Runtime, SUBMITTING, WITHDRAWN_UNCONFIRMED, caught, field, key_of,
+    object,
 };
 use crate::engine::foropen::CAPABILITY as QUEUE_FOR_OPEN;
 use crate::engine::sessions::CAPABILITY as OTHER_SESSIONS;
@@ -38,8 +38,7 @@ impl Runtime {
             return Ok(());
         }
         if state == "session_withdrawn" {
-            // Only repair the private miss. Never repeat a capability trip,
-            // spend or notification on each watch pass.
+            // A private receipt only after release, without repeating the other move handlers.
             if field(record, "withdraw_reason").as_str_value() == Some(NOT_DELIVERED_ON_OPEN)
                 && field(record, "last_error").as_str_value() == Some("session_expired")
                 && car_machine::pyval::truthy(field(record, "withdraw_deleted"))
@@ -72,7 +71,7 @@ impl Runtime {
         {
             self.host_end(record, false);
         }
-        if self.arming.moved(record, state) {
+        if self.arming().moved(record, state) {
             self.states(true, &[]);
         }
         self.verify_moved(record, state);
@@ -131,12 +130,13 @@ impl Runtime {
     /// (`Arming::local_standing`: never a v0.6.26 world) and MT is not settled on that Codex (no PASS, no FAIL made on
     /// it); written after core's move, outside every state transaction. Nothing here changes what is sent.
     fn after_turn_seen(&self, moved: &crate::state::sql::Row, movement: &str) {
-        use crate::engine::localproof::{LocalProof, Route, Standing};
+        use crate::engine::localproof::LocalProof;
+        use crate::proof::{Route, Standing};
         let Some(outcome) = crate::engine::promptqueue::after_turn_outcome(moved, movement) else {
             return;
         };
         let Some(here) = self
-            .arming
+            .arming()
             .local_standing(crate::vocabulary::Measurement::Mt)
         else {
             return;
@@ -218,7 +218,7 @@ impl Runtime {
             return Ok(false);
         }
         Ok(self
-            .arming
+            .arming()
             .trip(QUEUE_FOR_OPEN, OffReason::NotDeliveredOnOpen)
             .unwrap_or(false))
     }
@@ -241,13 +241,13 @@ impl Runtime {
             return false;
         }
         if car_machine::pyval::truthy(field(record, "session_delete_unknown"))
-            || (car_engine::tosession::session_owner(field(record, "gate_eval")).is_some()
-                && !car_machine::pyval::truthy(field(record, "withdraw_deleted")))
+            // A bound Agents submission gets its own receipt at settlement.
+            || car_engine::tosession::session_owner(field(record, "gate_eval")).is_some()
             || self.host_end(record, true)
         {
             return false;
         }
-        self.arming
+        self.arming()
             .trip(OTHER_SESSIONS, OffReason::NotDispatchedBySession)
             .unwrap_or(false)
     }
@@ -261,7 +261,7 @@ impl Runtime {
             return false;
         }
         self.refused_tripped.set(Some(self.now()));
-        self.arming
+        self.arming()
             .trip(SILENT, OffReason::RefusedByCodex)
             .unwrap_or(false)
     }
@@ -326,9 +326,13 @@ impl Runtime {
                 )?;
             }
             if moved.is_none() {
-                moved = self
-                    .state
-                    .chat_moved(id, &word, field(record, "reason"), &at())?;
+                moved = self.state.chat_queue_moved(
+                    id,
+                    &word,
+                    field(record, "reason"),
+                    &at(),
+                    field(record, "queue_id"),
+                )?;
             }
             Ok(moved)
         })();
@@ -337,13 +341,6 @@ impl Runtime {
             return Ok(());
         };
         let capability = moved.get("capability").cloned().unwrap_or(Value::Null);
-        if movement == "sent" && capability.as_str_value() == Some(KEEP_GOING) {
-            // Keep going counts a continuation as used at its send's start (engine/keepgoing.py).
-            caught(
-                self.state
-                    .keep_going_used(field(record, "thread_id"), &at()),
-            )?;
-        }
         if let Some(code) = move_code(movement) {
             caught(
                 self.state
@@ -356,7 +353,7 @@ impl Runtime {
         if car_machine::pyval::truthy(moved.get("trip").unwrap_or(&Value::Null))
             && let Some(capability) = capability.as_str_value()
         {
-            let _ = self.arming.trip(capability, OffReason::SubmissionUnknown);
+            let _ = self.arming().trip(capability, OffReason::SubmissionUnknown);
             self.states(true, &[]);
         }
         Ok(())

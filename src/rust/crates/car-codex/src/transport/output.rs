@@ -138,9 +138,18 @@ pub(crate) fn run_to_end(
     spawn: &Spawn,
     seconds: f64,
 ) -> std::result::Result<(i64, Vec<u8>), RunError> {
-    let mut child = SystemStarter
-        .start_listed_guarded(spawn, cfg!(test))
-        .map_err(|_| RunError::Os)?;
+    ended(
+        SystemStarter.start_listed_guarded(spawn, cfg!(test)),
+        seconds,
+    )
+}
+
+/// [`run_to_end`] from its start on: what was started, or was not, waited for.
+fn ended(
+    started: std::result::Result<Child, car_platform::spawn::SpawnError>,
+    seconds: f64,
+) -> std::result::Result<(i64, Vec<u8>), RunError> {
+    let mut child = started.map_err(|_| RunError::Os)?;
     let Some(stdout) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();
@@ -159,12 +168,17 @@ pub(crate) fn run_to_end(
     Err(error)
 }
 
-/// `subprocess.run(argv, stdout=PIPE, stderr=DEVNULL, text=True, timeout=...)`.
-pub(super) fn run(spawn: Spawn, seconds: f64) -> std::result::Result<Ran, RunError> {
-    let spawn = spawn.with_streams(Stream::Inherit, Stream::Piped, Stream::Null);
-    let (code, bytes) = run_to_end(&spawn, seconds)?;
-    Ok(Ran {
-        code,
-        stdout: decode(&bytes),
-    })
+impl Backend {
+    /// `subprocess.run([codex_exe, *tail], stdout=PIPE, stderr=DEVNULL, text=True, timeout=...)`: the engine asked, held
+    /// only until it is started where another account could change it: Codex updates itself by moving that file.
+    pub(super) fn run(&self, tail: &[&str], seconds: f64) -> std::result::Result<Ran, RunError> {
+        let spawn = self.command(tail);
+        let spawn = spawn.with_streams(Stream::Inherit, Stream::Piped, Stream::Null);
+        let started = pairing::start_engine(self.system.as_ref(), &spawn, cfg!(test));
+        let (code, bytes) = ended(started, seconds)?;
+        Ok(Ran {
+            code,
+            stdout: decode(&bytes),
+        })
+    }
 }

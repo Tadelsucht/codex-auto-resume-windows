@@ -1,18 +1,19 @@
 //! Reproductions for BUGHUNT-ADVSURF.md. No real services or credentials.
 
-use car_adv::arming::States;
-use car_adv::control::courier as card;
-use car_adv::control::remote::{Failed, Layer};
-use car_adv::courier::main::{PUSH, Runtime};
-use car_adv::courier::telegram::{LISTED, Poller, Words};
-use car_adv::courier::{address, channels};
-use car_adv::courier::{http, keep, outbox};
-use car_adv::credentials::Secrets;
-use car_adv::jsonx::object;
-use car_adv::registry::{self, Registry};
-use car_adv::state::AdvancedState;
-use car_adv::statement::Catalogs;
-use car_adv::vocabulary::{ArmingState, OffReason};
+use car_adv_control::control::courier as card;
+use car_adv_courier::courier::main::{PUSH, Runtime};
+use car_adv_courier::courier::remote::{Failed, Layer};
+use car_adv_courier::courier::telegram::{LISTED, Poller, Words};
+use car_adv_courier::courier::{address, channels};
+use car_adv_courier::courier::{http, keep, outbox};
+use car_adv_machine::jsonx::object;
+use car_adv_machine::vocabulary::{ArmingState, OffReason};
+use car_adv_platform::credentials::Secrets;
+use car_adv_policy::arming::States;
+use car_adv_policy::registry;
+use car_adv_policy::registry::Registry;
+use car_adv_policy::statement::Catalogs;
+use car_adv_store::state::AdvancedState;
 use car_config::Paths;
 use car_machine::json::Value;
 use car_machine::localclock::{LocalClock, Tm};
@@ -32,7 +33,7 @@ impl car_config::Links for Scratch {
         car_platform::links::is_symlink(path)
     }
 }
-impl car_adv::state::seam::Tokens for Scratch {
+impl car_adv_store::state::seam::Tokens for Scratch {
     fn hex(&self, count: usize) -> String {
         "ab".repeat(count)
     }
@@ -365,6 +366,7 @@ fn resident(
         ignored_at: None,
         name: None,
         alone: false,
+        cut: 0,
     }
 }
 
@@ -548,6 +550,49 @@ fn forget_during_poll_stops_the_former_chat_from_pausing() {
     assert!(!tasks.paused.load(Ordering::Relaxed));
 }
 
+/// A stranger's long messages, each quoting another, come to more than one reply holds, two by two or alone. Each cut
+/// reply cost ten seconds: forty of them held a /pause sent behind them past the five minutes it is obeyed in.
+#[test]
+fn a_run_of_a_strangers_long_messages_does_not_hold_the_paired_chats_command() {
+    for units in [4096, 6000] {
+        let long = r"\u00e9".repeat(units);
+        let of = move |id: i64| {
+            let (chat, text) = if id == 41 {
+                (42, "/pause")
+            } else {
+                (7, &*long)
+            };
+            format!(
+                r#"{{"update_id":{id},"message":{{"chat":{{"id":{chat}}},"date":{NOW},"text":"{text}","reply_to_message":{{"text":"{text}"}}}}}}"#
+            )
+        };
+        let asked = |url: &str, name: &str| -> i64 {
+            let rest = url.split_once(&format!("{name}=")).unwrap().1;
+            rest.split('&').next().unwrap().parse().unwrap()
+        };
+        let service = Service(move |r: &http::Request| {
+            if !r.url.contains("/getUpdates") {
+                return accepted("");
+            }
+            let first = asked(&r.url, "offset").max(1);
+            let last = (first + asked(&r.url, "limit")).min(42);
+            let found: Vec<String> = (first..last).map(&of).collect();
+            let whole = format!(r#"{{"ok":true,"result":[{}]}}"#, found.join(","));
+            accepted(&whole[..whole.len().min(http::MAX_REPLY)])
+        });
+        let tasks = Arc::new(Tasks::default());
+        let home = Arc::new(Home::new(&format!("strangers-{units}")));
+        let mut poller = resident(home, Arc::default(), tasks.clone(), service);
+        let mut waited = 0.0;
+        while !tasks.paused.load(Ordering::Relaxed) {
+            waited += poller.once(None).unwrap();
+            assert!(waited <= 20.0, "{units}: {waited} seconds and not read yet");
+        }
+        assert_eq!(poller.once(None).unwrap(), 0.0, "nothing is left to read");
+        assert_eq!(poller.cut, 0);
+    }
+}
+
 #[test]
 fn cancel_only_a_task_the_chat_was_shown() {
     let home = Arc::new(Home::new("listed"));
@@ -598,14 +643,14 @@ fn seven_local_days_across_spring_forward() {
     let tm = Spring.localtime(now).unwrap();
     assert_eq!((tm.mday, tm.hour, tm.min), (9, 0, 30));
     assert_eq!(
-        car_adv::control::analytics::first_day(&Spring, now, 7).unwrap(),
+        car_adv_control::control::analytics::first_day(&Spring, now, 7).unwrap(),
         "2026-03-03"
     );
 }
 
 #[test]
 fn damaged_journal_time_rounds_like_python() {
-    let rounded = car_adv::watchlog::minute(&Value::Float(1e20));
+    let rounded = car_adv_store::watchlog::minute(&Value::Float(1e20));
     assert_eq!(
         car_machine::pytext::py_str(&rounded),
         "100000000000000005120"
@@ -815,7 +860,7 @@ fn refusals_crossing_midnight_trip_the_channel_on_the_twentieth() {
 
 #[test]
 fn turning_push_off_stops_subsequent_posts_in_the_same_pass() {
-    use car_adv::state::arming::Move;
+    use car_adv_store::state::arming::Move;
     let home = Home::new("off");
     let secrets = Secrets::new(home.registry(), Arc::new(Vault::default()));
     let change = |state: &str, reason: Value| {
@@ -1379,7 +1424,7 @@ impl LocalClock for Changing {
     fn localtime(&self, seconds: f64) -> car_machine::pyval::Py<Tm> {
         let utc = seconds as i64;
         let local = utc + 3600 * if utc < self.0 { self.1 } else { self.2 };
-        let day = car_adv::state::journal::utc_day(local as f64);
+        let day = car_adv_store::state::journal::utc_day(local as f64);
         let part = |range: std::ops::Range<usize>| day[range].parse().unwrap();
         Ok(Tm {
             year: part(0..4),
@@ -1409,7 +1454,7 @@ impl LocalClock for Changing {
 #[test]
 fn the_first_of_so_many_days_is_a_day_of_the_calendar() {
     let first = |clock: &Changing, now: i64, days| {
-        car_adv::control::analytics::first_day(clock, now as f64, days).unwrap()
+        car_adv_control::control::analytics::first_day(clock, now as f64, days).unwrap()
     };
     let autumn = Changing(1_793_512_800, -4, -5); // 2026-11-01 06:00 UTC
     let late = 1_793_680_200; // 2026-11-02 23:30 there
@@ -1440,7 +1485,7 @@ fn the_first_of_so_many_days_is_a_day_of_the_calendar() {
 /// ADVS-11 for the other damaged times, and the ordinary ones unchanged; a log that holds one is still read.
 #[test]
 fn any_time_is_rounded_down_to_its_minute() {
-    let said = |at: Value| car_machine::pytext::py_str(&car_adv::watchlog::minute(&at));
+    let said = |at: Value| car_machine::pytext::py_str(&car_adv_store::watchlog::minute(&at));
     for (at, expected) in [
         (0.0, "0"),
         (59.9, "0"),
@@ -1465,11 +1510,11 @@ fn any_time_is_rounded_down_to_its_minute() {
         line
     };
     let text = |value: Option<&Value>| car_machine::pytext::py_str(value.unwrap());
-    let shown = car_adv::watchlog::entries(&[line(1e20), line(120.0)]);
+    let shown = car_adv_store::watchlog::entries(&[line(1e20), line(120.0)]);
     assert_eq!(shown[0].get("count"), Some(&2.into()));
     assert_eq!(shown[0].get("first"), Some(&120.into()));
     assert_eq!(text(shown[0].get("last")), "100000000000000005120");
-    let shown = car_adv::watchlog::entries(&[line(-1e20), line(-60.0), line(-1e21)]);
+    let shown = car_adv_store::watchlog::entries(&[line(-1e20), line(-60.0), line(-1e21)]);
     assert_eq!(text(shown[0].get("first")), "-999999999999999959040");
     assert_eq!(shown[0].get("last"), Some(&(-60).into()));
 }
@@ -1793,7 +1838,7 @@ fn a_secret_that_cannot_be_read_costs_no_try() {
 /// Push notices turned off and on again during a send: what waited from before is not sent by this pass either.
 #[test]
 fn off_and_on_again_during_a_pass_ends_it() {
-    use car_adv::state::arming::Move;
+    use car_adv_store::state::arming::Move;
     let mut home = Home::new("again");
     let clock = Arc::new(AtomicU64::new(NOW));
     let read = clock.clone();
@@ -1918,7 +1963,7 @@ fn a_day_after_today_is_not_shown() {
         row
     };
     let rows = vec![row("2026-03-08"), row("2026-03-09"), row("2026-03-10")];
-    let shown = car_adv::control::analytics::up_to(rows, "2026-03-09");
+    let shown = car_adv_control::control::analytics::up_to(rows, "2026-03-09");
     assert_eq!(shown, [row("2026-03-08"), row("2026-03-09")]);
 }
 
@@ -1948,11 +1993,11 @@ impl World {
             .chain(mode)
             .map(|each| each.to_string())
             .collect();
-        car_adv::courier::main::main_with(&argv, self)
+        car_adv_courier::courier::main::main_with(&argv, self)
     }
 }
-impl car_adv::courier::main::World for World {
-    fn runtime(&self, _: &Paths) -> Result<car_adv::courier::main::SharedRuntime, ()> {
+impl car_adv_courier::courier::main::World for World {
+    fn runtime(&self, _: &Paths) -> Result<car_adv_courier::courier::main::SharedRuntime, ()> {
         Ok(self.home.clone())
     }
     fn backend(&self) -> Arc<dyn Backend> {
@@ -1977,10 +2022,10 @@ impl car_adv::courier::main::World for World {
         NOW as f64
     }
     fn sleep(&self, _: f64) {}
-    fn server(&self) -> car_adv::courier::resident::ServerFactory {
+    fn server(&self) -> car_adv_courier::courier::resident::ServerFactory {
         unreachable!()
     }
-    fn poller(&self) -> car_adv::courier::resident::Poller {
+    fn poller(&self) -> car_adv_courier::courier::resident::Poller {
         unreachable!()
     }
     fn lock(&self, _: &Paths, _: bool) -> Result<Box<dyn std::any::Any>, &'static str> {
@@ -2075,14 +2120,22 @@ const OWN: i64 = 700;
 const SIGN_IN: &str = "00000000000abcde";
 impl Watcher {
     fn new(home: &Arc<Home>, store: &Arc<Mutex<car_store::Store>>, paused: bool) -> Watcher {
+        Self::with_pause(home, store, Arc::new(move |_| Some(paused)))
+    }
+
+    fn with_pause(
+        home: &Arc<Home>,
+        store: &Arc<Mutex<car_store::Store>>,
+        paused: car_adv::engine::push::Paused,
+    ) -> Watcher {
         use car_adv::capabilities::{Binding, Code};
         use car_adv::engine::push;
-        use car_adv::state::scoped::Scoped;
+        use car_adv_store::state::scoped::Scoped;
         let started = Arc::new(AtomicU64::new(0));
         let count = started.clone();
         let mut code = push::PushNotices::new(
             home.0.paths.clone(),
-            Arc::new(move |_| Some(paused)),
+            paused,
             Arc::new(move |_, _| {
                 count.fetch_add(1, Ordering::Relaxed);
                 true
@@ -2123,7 +2176,7 @@ impl Watcher {
 /// A home whose person has push notices of `events` on by ntfy, and core's state beside it.
 fn pushed(
     case: &str,
-    events: &[car_adv::vocabulary::CourierEvent],
+    events: &[car_adv_machine::vocabulary::CourierEvent],
 ) -> (Arc<Home>, Arc<Mutex<car_store::Store>>) {
     let home = Arc::new(Home::new(case));
     let bits: i64 = events
@@ -2178,13 +2231,13 @@ fn told(home: &Home) -> Vec<String> {
 /// A watcher that starts tells once how the one before it ended, and starts the courier for it in that same tick.
 #[test]
 fn a_starting_watcher_tells_once_how_the_one_before_it_ended() {
-    use car_adv::vocabulary::CourierEvent::{Recovered, Restarted, StoppedUnexpectedly};
+    use car_adv_machine::vocabulary::CourierEvent::{Recovered, Restarted, StoppedUnexpectedly};
     let last = NOW as f64 - 30.0;
     let (both, stop) = ([StoppedUnexpectedly, Restarted], [StoppedUnexpectedly]);
     // what is picked, how it ended (a mark, or a crash and whether crash_restart started it again), what is told
     type Case<'a> = (
         &'a str,
-        &'a [car_adv::vocabulary::CourierEvent],
+        &'a [car_adv_machine::vocabulary::CourierEvent],
         Option<&'a str>,
         Option<bool>,
         &'a [&'a str],
@@ -2244,7 +2297,7 @@ fn a_starting_watcher_tells_once_how_the_one_before_it_ended() {
 /// Nothing is told while recovery is paused, of a watcher that went with Windows, or of the one that asks itself.
 #[test]
 fn an_end_that_is_no_news_is_not_told() {
-    use car_adv::vocabulary::CourierEvent::{Restarted, StoppedUnexpectedly};
+    use car_adv_machine::vocabulary::CourierEvent::{Restarted, StoppedUnexpectedly};
     let (home, store) = pushed("no-news", &[StoppedUnexpectedly, Restarted]);
     Watcher::new(&home, &store, false).tick();
     beat(&store, 600, NOW as f64 - 30.0);
@@ -2270,7 +2323,7 @@ fn an_end_that_is_no_news_is_not_told() {
 #[test]
 fn the_memory_guards_stop_waits_for_the_next_start() {
     use car_adv::capabilities::{Code, Said};
-    use car_adv::vocabulary::CourierEvent::{Restarted, StoppedUnexpectedly};
+    use car_adv_machine::vocabulary::CourierEvent::{Restarted, StoppedUnexpectedly};
     let (home, store) = pushed("guard-notice", &[StoppedUnexpectedly, Restarted]);
     let mut watcher = Watcher::new(&home, &store, false);
     let facts = object([
@@ -2279,4 +2332,141 @@ fn the_memory_guards_stop_waits_for_the_next_start() {
     ]);
     assert!(matches!(watcher.code.notice(&facts), Ok(Said::Defer)));
     assert_eq!(told(&home), [""; 0]);
+}
+
+#[test]
+fn a_temporarily_unreadable_pause_does_not_lose_the_previous_end() {
+    use car_adv_machine::vocabulary::CourierEvent::StoppedUnexpectedly;
+    let (home, store) = pushed("paused-unreadable", &[StoppedUnexpectedly]);
+    beat(&store, 600, NOW as f64 - 30.0);
+    let first = AtomicBool::new(true);
+    let mut watcher = Watcher::with_pause(
+        &home,
+        &store,
+        Arc::new(move |_| (!first.swap(false, Ordering::Relaxed)).then_some(false)),
+    );
+    watcher.tick();
+    assert!(told(&home).is_empty());
+    beat(&store, OWN, NOW as f64);
+    watcher.tick();
+    watcher.tick();
+    assert_eq!(told(&home), ["stopped_unexpectedly"]);
+}
+
+#[test]
+fn pruning_keeps_the_hour_of_deliveries_even_for_old_notices() {
+    let home = Home::new("sent-lately");
+    let now = home.clock();
+    assert_eq!(enqueue(&home, now - 3601.0), 1);
+    home.0
+        .writing(|db| {
+            db.execute_batch(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<500)
+            INSERT INTO outbox(channel,event,at,tries,state)
+            SELECT channel,event,at,tries,state FROM outbox,n",
+            )
+            .unwrap();
+            db.execute(
+                "UPDATE outbox SET state='sent', finished_at=? WHERE item_id=1",
+                [now],
+            )
+            .unwrap();
+            car_adv_store::state::journal::prune(db, now)
+        })
+        .unwrap();
+    assert_eq!(outbox::sent_lately(&home.0, now).unwrap(), 1);
+    assert_eq!(outbox::due(&home.0, now).unwrap().len(), 499);
+    home.0
+        .writing(|db| car_adv_store::state::journal::prune(db, now + 7.0 * 86400.0))
+        .unwrap();
+    assert!(told(&home).is_empty());
+}
+
+#[test]
+fn a_delayed_title_cannot_rename_the_new_telegram_chat() {
+    let home = Arc::new(Home::new("delayed-name"));
+    let vault = Arc::new(Vault::default());
+    let service = Service(|_: &http::Request| {
+        accepted(&format!(
+            r#"{{"ok":true,"result":[{{"update_id":10,"message":{{"date":{NOW},"chat":{{"id":42,"title":"Old group"}},"text":"/pause"}}}}]}}"#
+        ))
+    });
+    let tasks = Arc::new(Tasks::default());
+    let mut poller = resident(home.clone(), vault.clone(), tasks.clone(), service);
+    let calls = AtomicU64::new(0);
+    let switched = vault.clone();
+    poller.clock = Arc::new(move || {
+        // After the offset and ownership checks, as stands asks about pairing.
+        if calls.fetch_add(1, Ordering::Relaxed) == 2 {
+            Secrets::new(home.registry(), switched.clone())
+                .write(PUSH, &"telegram_chat".into(), &"43".into())
+                .unwrap();
+        }
+        NOW as f64
+    });
+    poller.once(None).unwrap();
+    assert_eq!(vault.get("telegram_chat").as_deref(), Some("43"));
+    assert_eq!(vault.get("telegram_chat_name"), None);
+    assert!(!tasks.paused.load(Ordering::Relaxed));
+}
+
+#[test]
+fn the_advanced_journal_holds_both_bounds_between_prune_passes() {
+    let home = Home::new("journal");
+    let now = home.clock();
+    let null = &Value::Null;
+    home.0
+        .writing(|db| {
+            db.execute("DELETE FROM journal", []).unwrap();
+            db.execute(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<5000)
+            INSERT INTO journal(at,code) SELECT ?, 'armed' FROM n",
+                [now],
+            )
+            .unwrap();
+            Ok(())
+        })
+        .unwrap();
+    for (at, expected) in [(now, 5000), (now + 91.0 * 86400.0, 1)] {
+        home.0
+            .note(
+                &"armed".into(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                &Value::Float(at),
+            )
+            .unwrap();
+        let db = rusqlite::Connection::open(&home.0.path).unwrap();
+        let count: i64 = db
+            .query_row("SELECT count(*) FROM journal", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, expected);
+    }
+}
+
+#[test]
+fn pruning_between_passes_keeps_the_last_hours_successes() {
+    let home = Home::new("case-hour");
+    let secrets = Secrets::new(home.registry(), Arc::new(Vault::default()));
+    hooked(&home, &secrets);
+    for hour in 0..2 {
+        for _ in 0..15 {
+            assert_eq!(enqueue(&home, home.clock() - 7200.0 * (2 - hour) as f64), 1);
+        }
+    }
+    let service = Service(|_: &http::Request| accepted(""));
+    let connection = rusqlite::Connection::open(&home.0.path).unwrap();
+    connection
+        .execute(
+            "UPDATE outbox SET at=?1",
+            [home.clock() - 7.0 * 86400.0 + 1.0],
+        )
+        .unwrap();
+    assert_eq!(drain(&home, &secrets, &service), 30);
+    car_adv_store::state::journal::prune(&connection, home.clock() + 2.0).unwrap();
+    assert_eq!(enqueue(&home, home.clock() + 2.0), 1);
+    assert_eq!(pass_at(&home, &secrets, &service, home.clock() + 3.0), 0);
 }

@@ -306,7 +306,7 @@ impl Theme {
         let known = "a theme and a design car-brand has";
         let (theme, name) = (Some(theme), Some(design.name()));
         let palette = tokens::palette(theme, name).expect(known);
-        Theme {
+        let mut made = Theme {
             appearance,
             design,
             day,
@@ -316,9 +316,10 @@ impl Theme {
             }),
             shadows: Recipe::ALL
                 .map(|recipe| elevation::shadows(recipe.name(), theme, name).expect(known)),
-        }
+        };
+        made.colours[Token::Canvas as usize] = crate::days::tinted(&made);
+        made
     }
-
     pub fn appearance(&self) -> Appearance {
         self.appearance
     }
@@ -469,12 +470,13 @@ pub enum Role {
     Button,
     Chip,
     Body,
+    Reading, // A message a person writes: AdvancedEditor.cs, ReadingLarger.
     Help,
     Count,
 }
 
 impl Role {
-    pub const ALL: [Role; 13] = [
+    pub const ALL: [Role; 14] = [
         Role::Display,
         Role::Title,
         Role::Figure,
@@ -486,6 +488,7 @@ impl Role {
         Role::Button,
         Role::Chip,
         Role::Body,
+        Role::Reading,
         Role::Help,
         Role::Count,
     ];
@@ -494,7 +497,7 @@ impl Role {
         let points = match self {
             Role::Display => 11.5,
             Role::Title => 10.5,
-            Role::Figure => 12.0,
+            Role::Figure | Role::Reading => 12.0,
             _ => 9.0,
         };
         let weight = match self {

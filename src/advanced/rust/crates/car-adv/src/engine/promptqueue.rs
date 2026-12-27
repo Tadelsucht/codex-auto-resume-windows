@@ -28,9 +28,9 @@ use crate::vocabulary::{
     WhileRunning,
 };
 
-pub const CAPABILITY: &str = "prompt_queue";
-pub const LONG: &str = "long_reset_message";
-pub const SHORT_LIMIT: usize = 2000;
+pub const CAPABILITY: &str = crate::control::prompts::CAPABILITY;
+pub const LONG: &str = crate::control::resets::LONG;
+pub const SHORT_LIMIT: usize = crate::control::resets::SHORT_LIMIT;
 pub const DUE_FOR: f64 = 86400.0;
 
 /// v0.6.27 beta.2 (seat nt-c; NARROW-TRY-DESIGN 2.3 "PQ"): what a queued message's end (core's P14 move of its record,
@@ -38,8 +38,8 @@ pub const DUE_FOR: f64 = 86400.0;
 /// message that goes by Codex's own queue behind a running turn (After this turn, or "Add it to Codex's queue now"):
 /// delivered VERIFIED, unknown UNKNOWN, None for every other end (cancelled, taken back, superseded, handed over) and for
 /// a message that waits for the turn to end instead.
-pub fn after_turn_outcome(row: &Row, movement: &str) -> Option<super::localproof::Outcome> {
-    use super::localproof::Outcome;
+pub fn after_turn_outcome(row: &Row, movement: &str) -> Option<crate::proof::Outcome> {
+    use crate::proof::Outcome;
     let outcome = match movement {
         "delivered" => Outcome::Verified,
         "unproven" => Outcome::Unknown,
@@ -272,18 +272,15 @@ impl PromptQueue {
         PathBuf::from(&self.paths.advanced_dir)
     }
 
-    fn change(
-        &self,
-        scoped: &Scoped<'_>,
-        prompt_id: &Value,
-        fields: &[(&str, Value)],
-    ) -> StateResult<()> {
+    fn change(&self, scoped: &Scoped<'_>, row: &Row, fields: &[(&str, Value)]) -> StateResult<()> {
         scoped.handle().prompts_writing()?;
         let changes: Vec<(String, Value)> = fields
             .iter()
             .map(|(name, value)| ((*name).to_owned(), value.clone()))
             .collect();
-        scoped.state.change_prompt(prompt_id, &changes)
+        scoped
+            .state
+            .change_if_current(sql::get(row, "prompt_id"), &changes, Some(row))
     }
 
     /// `holds_for_turn(paths, row)`: a prompt that waits while a turn runs, held now (unknown holds).
@@ -314,31 +311,21 @@ impl PromptQueue {
         {
             self.change(
                 scoped,
-                sql::get(row, "prompt_id"),
+                row,
                 &[("reason", word(PromptReason::TurnRunning.as_str()))],
             )?;
         }
         Ok(running != Some(false))
     }
 
-    /// `_images_held(row)`: a copy no longer sendable, or MIMG failed; False for a message with none.
-    fn images_held(&self, scoped: &Scoped<'_>, row: &Row) -> bool {
-        let prompt = thread_key(sql::get(row, "prompt_id"));
-        if crate::images::of(&self.folder(), &prompt).is_empty() {
-            return false;
-        }
-        scoped.failed(&word(Measurement::Mimg.as_str()))
-            || crate::images::problem(&self.folder(), &prompt)
-    }
-
     /// `_sweep(rows)`: every copy whose prompt is no longer still to go removed.
-    fn sweep(&self, rows: &[Row]) {
+    fn sweep(&self, scoped: &Scoped<'_>, rows: &[Row]) {
         let pending: Vec<String> = rows
             .iter()
             .filter(|row| state_in(row, &STILL_TO_GO))
             .map(|row| thread_key(sql::get(row, "prompt_id")))
             .collect();
-        crate::images::sweep(&self.folder(), &pending);
+        scoped.state.sweep_images(&pending);
     }
 
     /// `_first(handle, view, thread, queue, now, long_on)`: Err is a raise (the conversation is passed over).
@@ -383,7 +370,7 @@ impl PromptQueue {
         if matches!(words, Value::Null) || words_problem(words, long_on) {
             self.change(
                 scoped,
-                &prompt_id,
+                row,
                 &[
                     ("state", word(PromptState::Cancelled.as_str())),
                     ("reason", word(PromptReason::TooLong.as_str())),
@@ -393,13 +380,23 @@ impl PromptQueue {
             .map_err(|_| ())?;
             return Ok(None);
         }
+        let mut used = column_int(row, "sent_count")?;
+        let prompt = thread_key(&prompt_id);
+        // Keep a mismatched save editable even past the ordinary expiry window.
+        if used >= column_int(row, "occurrences")? || scoped.state.pictures_missing(&prompt) {
+            return Ok(None);
+        }
+        let images_held = || {
+            !crate::images::of(&self.folder(), &prompt).is_empty()
+                && scoped.failed(&word(Measurement::Mimg.as_str()))
+        };
         if state_in(row, &[PromptState::Ready]) {
             if !matches!(sql::get(row, "due_at"), Value::Null)
                 && now - could_go(row, queue)? >= DUE_FOR
             {
                 return self.expired(scoped, row, now);
             }
-            if self.held_for_turn(scoped, row).map_err(|_| ())? || self.images_held(scoped, row) {
+            if self.held_for_turn(scoped, row).map_err(|_| ())? || images_held() {
                 return Ok(None);
             }
             return Ok(handed(&Value::Object(row.clone())));
@@ -422,7 +419,7 @@ impl PromptQueue {
                 ) {
                     self.change(
                         scoped,
-                        &prompt_id,
+                        row,
                         &[
                             ("state", word(PromptState::Held.as_str())),
                             ("reason", word(PromptReason::DependencyFailed.as_str())),
@@ -443,7 +440,7 @@ impl PromptQueue {
             return Ok(None);
         }
         let turn = self.held_for_turn(scoped, row).map_err(|_| ())?;
-        if turn || self.images_held(scoped, row) {
+        if turn || images_held() {
             let recurring = sql::py_eq(
                 sql::get(row, "trigger"),
                 &word(PromptTrigger::Recurring.as_str()),
@@ -458,14 +455,17 @@ impl PromptQueue {
             &word(PromptTrigger::Recurring.as_str()),
         ) {
             match self.catch_up(scoped, row, &due, now)? {
-                Some(latest) => due = latest,
+                Some((latest, count)) => {
+                    due = latest;
+                    used = count;
+                }
                 None => return Ok(None),
             }
         }
         let key = word(&scoped.state.tokens.hex(32));
         if !scoped
             .handle()
-            .prompts_occur(&prompt_id, &key, thread, &due)
+            .occur_if_current(row, &key, &due, &Value::from(used))
             .map_err(|_| ())?
         {
             return Ok(None);
@@ -482,11 +482,11 @@ impl PromptQueue {
         row: &Row,
         due: &Value,
         now: f64,
-    ) -> Result<Option<Value>, ()> {
+    ) -> Result<Option<(Value, i64)>, ()> {
         let period = period(sql::get(row, "every")).ok_or(())?;
         let late = ((now - number(due)?) / period as f64).floor() as i64;
         if late <= 0 {
-            return Ok(Some(due.clone()));
+            return Ok(Some((due.clone(), column_int(row, "sent_count")?)));
         }
         let sent = column_int(row, "sent_count")?;
         let occurrences = column_int(row, "occurrences")?;
@@ -494,11 +494,10 @@ impl PromptQueue {
         let latest = plus(due, late * period)?;
         let until = sql::get(row, "until");
         let past = !matches!(until, Value::Null) && number(&latest)? > number(until)?;
-        let prompt_id = sql::get(row, "prompt_id");
         if used >= occurrences || past {
             self.change(
                 scoped,
-                prompt_id,
+                row,
                 &[
                     ("state", word(PromptState::Done.as_str())),
                     ("reason", word(PromptReason::Missed.as_str())),
@@ -510,25 +509,12 @@ impl PromptQueue {
             let _ = scoped.count(&word("missed"));
             return Ok(None);
         }
-        self.change(
-            scoped,
-            prompt_id,
-            &[
-                ("sent_count", Value::from(used)),
-                ("due_at", latest.clone()),
-            ],
-        )
-        .map_err(|_| ())?;
         let _ = scoped.count(&word("missed"));
-        Ok(Some(latest))
+        Ok(Some((latest, used)))
     }
 
     /// `_expired(handle, row, now)`: an occurrence not sent a day after it fell due, used as expired.
     fn expired(&self, scoped: &Scoped<'_>, row: &Row, now: f64) -> Result<Option<Value>, ()> {
-        let record = sql::get(row, "record_id");
-        if !matches!(record, Value::Null) {
-            scoped.handle().prompts_drop(record).map_err(|_| ())?;
-        }
         let recurring = sql::py_eq(
             sql::get(row, "trigger"),
             &word(PromptTrigger::Recurring.as_str()),
@@ -551,11 +537,10 @@ impl PromptQueue {
                     || (!matches!(until, Value::Null) && number(following)? > number(until)?)
             }
         };
-        let prompt_id = sql::get(row, "prompt_id");
         if ended {
             self.change(
                 scoped,
-                prompt_id,
+                row,
                 &[
                     ("state", word(PromptState::Done.as_str())),
                     ("reason", word(PromptReason::Expired.as_str())),
@@ -567,7 +552,7 @@ impl PromptQueue {
         } else {
             self.change(
                 scoped,
-                prompt_id,
+                row,
                 &[
                     ("state", word(PromptState::Waiting.as_str())),
                     ("reason", word(PromptReason::Expired.as_str())),
@@ -651,7 +636,7 @@ impl Code for PromptQueue {
             }
             let rows = scoped.state.prompts(&Value::Null, &Value::Null).ok()?;
             let now = scoped.now();
-            self.sweep(&rows);
+            self.sweep(scoped, &rows);
             let long_on = scoped.armed(&word(LONG));
             let mut found = Vec::new();
             for (thread, queue) in by_thread(rows) {
@@ -784,7 +769,7 @@ pub fn make_with(paths: &Paths, open: Open, running: TurnRunning) -> Option<Box<
 mod ntc_tests {
     //! What a queued message's end tells of After this turn (v0.6.27 beta.2, seat nt-c; PQ's F-cases).
     use super::after_turn_outcome;
-    use crate::engine::localproof::Outcome;
+    use crate::proof::Outcome;
     use crate::state::sql::{Row, key, string};
 
     fn row(trigger: &str, while_running: Option<&str>) -> Row {

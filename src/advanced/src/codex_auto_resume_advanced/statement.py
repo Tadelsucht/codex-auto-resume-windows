@@ -437,6 +437,8 @@ PAGE_KEYS = PAGE_KEYS + tuple(PAGE_PREFIX + name for name in (
 # Issue #83: the Agents window has its own Pending label and reasons to wait.
 PAGE_KEYS = PAGE_KEYS + tuple(PAGE_PREFIX + name for name in (
     "row.kind.agent_host", "row.agent_host_held", "row.agent_host_wait", "row.vscode_required"))
+# Discussion #84: both editors of a message say where more than the ordinary length is turned on.
+PAGE_KEYS = PAGE_KEYS + (RESETS_PREFIX + "longer",)
 # The edition's own continuations' words (v0.6.15-beta): what empty_response, subagent_parent and keep_going send -
 # fixed, each passing core's continuation.validate_continuation in every language (nothing is filled in but, for a
 # subagent's line, its id and a closed kind word).

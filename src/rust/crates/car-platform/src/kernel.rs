@@ -31,6 +31,7 @@ use windows::core::{PCWSTR, PWSTR};
 
 use car_machine::domain::errors::AdapterError;
 
+use crate::account;
 use crate::win::{self, Handle};
 
 pub use crate::spawn::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW as NO_WINDOW};
@@ -175,25 +176,22 @@ pub type HostRow = (u32, u64, Option<String>);
 /// The package family name of `start`, or of its nearest live ancestor that has one, or None
 /// (`src/gui/HostApp.cs` `Decide`, line for line). Pure.
 pub fn decide_host(start: u32, table: &HashMap<u32, HostRow>) -> Option<String> {
-    let mut row = table.get(&start)?;
-    if let Some(family) = &row.2 {
-        return Some(family.clone());
+    nearest(start, |pid| table.get(&pid))
+}
+fn nearest<'a>(start: u32, mut lookup: impl FnMut(u32) -> Option<&'a HostRow>) -> Option<String> {
+    let mut row = lookup(start)?;
+    if row.2.is_some() {
+        return row.2.clone();
     }
     let mut seen = vec![start];
-    for _step in 0..HOST_MAX_STEPS {
-        let parent = table.get(&row.0)?;
-        if parent.1 == 0 {
-            return None;
-        }
-        if seen.contains(&row.0) {
+    for _ in 0..HOST_MAX_STEPS {
+        let parent = lookup(row.0)?;
+        if parent.1 == 0 || seen.contains(&row.0) || parent.1 > row.1 {
             return None;
         }
         seen.push(row.0);
-        if parent.1 > row.1 {
-            return None;
-        }
-        if let Some(family) = &parent.2 {
-            return Some(family.clone());
+        if parent.2.is_some() {
+            return parent.2.clone();
         }
         row = parent;
     }
@@ -440,7 +438,7 @@ pub fn host_verdict(
 
 /// (process id, parent id, program file name) of every process, from one Toolhelp snapshot; empty where none can be
 /// made.
-fn toolhelp() -> Vec<(u32, u32, String)> {
+pub(crate) fn toolhelp() -> Vec<(u32, u32, String)> {
     let mut found = Vec::new();
     let mut entry = PROCESSENTRY32W {
         dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
@@ -518,11 +516,8 @@ pub struct NamedProcess {
     pub family: Option<String>,
 }
 
-/// (image path, creation FILETIME, package family name) of process `pid`, from one handle opened for limited query.
-fn facts(pid: u32) -> (Option<String>, Option<u64>, Option<String>) {
-    let Some(handle) = open_limited(pid) else {
-        return (None, None, None);
-    };
+/// (image path, creation FILETIME, package family name) of the process `handle` opens for limited query.
+fn facts(handle: &Handle) -> (Option<String>, Option<u64>, Option<String>) {
     let path = image_of(handle.raw(), 32768);
     let created = win::process_created(handle.raw()).filter(|created| *created != 0);
     (path, created, package_family(handle.raw(), false))
@@ -545,8 +540,8 @@ fn package_family(handle: HANDLE, own: bool) -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
-/// Every process whose program file is called one of `names` (compared without case), plus every one whose package
-/// family is one of `families`.
+/// Every process whose program file is called one of `names` (compared without case), plus every one of this account's
+/// whose package family is one of `families`.
 pub fn processes_named(
     names: &[&str],
     families: &[&str],
@@ -560,21 +555,17 @@ pub fn processes_named(
     if let Some(list) = crate::realworld::stand_in_processes() {
         return Ok(list
             .into_iter()
-            .filter(|each| {
-                each.pid != 0
-                    && (wanted.contains(&each.name.to_lowercase())
-                        || (each.path.is_some()
-                            && each
-                                .family
-                                .as_ref()
-                                .is_some_and(|f| kinds.contains(&f.to_lowercase()))))
-            })
-            .map(|each| NamedProcess {
-                pid: each.pid,
-                parent: each.parent,
-                path: each.path,
-                created: each.created,
-                family: each.family,
+            .filter(|each| each.pid != 0)
+            .filter_map(|each| {
+                let (named, ours) = (wanted.contains(&each.name.to_lowercase()), each.ours);
+                let each = NamedProcess {
+                    pid: each.pid,
+                    parent: each.parent,
+                    path: each.path,
+                    created: each.created,
+                    family: each.family,
+                };
+                account::listed(each, named, &kinds, || ours)
             })
             .collect());
     }
@@ -588,11 +579,8 @@ pub fn processes_named(
         if pid == 0 || (!named && kinds.is_empty()) {
             continue;
         }
-        let (path, created, family) = facts(pid);
-        let by_family = path.is_some()
-            && family
-                .as_ref()
-                .is_some_and(|f| kinds.contains(&f.to_lowercase()));
+        let handle = open_limited(pid);
+        let (path, created, family) = handle.as_ref().map(facts).unwrap_or_default();
         // The real-engine guard: where it is on, the Codex app's processes and engines are not listed (`realengine`).
         let hidden = (cfg!(test) || crate::realengine::switched())
             && (path
@@ -601,15 +589,16 @@ pub fn processes_named(
                 || family
                     .as_deref()
                     .is_some_and(crate::realengine::is_real_family));
-        if (named || by_family) && !hidden {
-            found.push(NamedProcess {
-                pid,
-                parent,
-                path,
-                created,
-                family,
-            });
-        }
+        let each = NamedProcess {
+            pid,
+            parent,
+            path,
+            created,
+            family,
+        };
+        // Asked of the few that are kept alone, not of every process of the PC.
+        let ours = || handle.is_some_and(|handle| account::runs_as_us(handle.raw()));
+        found.extend(account::listed(each, named, &kinds, ours).filter(|_| !hidden));
     }
     Ok(found)
 }
@@ -797,6 +786,9 @@ pub fn pcwstr(buffer: &[u16]) -> PCWSTR {
     PCWSTR(buffer.as_ptr())
 }
 
+#[cfg(test)]
+#[path = "host_order.rs"]
+mod host_order;
 #[cfg(test)]
 mod nufix_package_record_tests {
     use super::*;

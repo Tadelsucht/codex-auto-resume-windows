@@ -23,11 +23,9 @@ use crate::tree::{Change, NodeId, Paint, Tree, Widget};
 pub const PAD: f32 = 18.0;
 pub const PAD_LEAST: f32 = 9.0;
 const PAD_DOWN: f32 = 8.0;
-/// What Windows' own button adds to the height it asks for, in device pixels.
-const OWN_DOWN: f32 = 10.0;
 /// A section's tab, and where its word begins and ends.
 const SECTION: (f32, f32) = (230.0, 40.0);
-const INDENT: (f32, f32) = (12.0, 4.0);
+const INDENT: f32 = 12.0;
 
 /// How the tabs stand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,7 +191,7 @@ impl Widget for Tab {
                     .map(|role| self.words.line(with, role).height)
                     .into_iter()
                     .fold(0.0, f32::max);
-                line + 2.0 * exact(PAD_DOWN, with.scale) + OWN_DOWN / with.scale
+                line + 2.0 * exact(PAD_DOWN, with.scale) + OWN / with.scale
             }
             Stand::Column => exact(SECTION.1, with.scale),
         }
@@ -229,14 +227,16 @@ impl Widget for Tab {
             with.painter
                 .fill(self.underline(with, face), accent.at(mark));
         }
-        let room = match self.stand {
-            Stand::Strip => face,
+        match self.stand {
+            Stand::Strip => self.words.draw_line(with, face, self.role(), paints.ink),
             Stand::Column => {
-                let inner = Rect::new(INDENT.0, 0.0, face.w - INDENT.0 - INDENT.1, face.h);
-                with.flow.place(inner, face.w).moved(face.x, face.y)
+                let scale = with.painter.scale();
+                let inner = Rect::new(exact(INDENT, scale), 0., face.w - exact(16., scale), face.h);
+                let room = with.flow.place(inner, face.w).moved(face.x, face.y);
+                self.words
+                    .draw_field_line(with, room, self.role(), paints.ink);
             }
-        };
-        self.words.draw_line(with, room, self.role(), paints.ink);
+        }
         ring(with, &self.touch, face, Corner::Control);
     }
 }

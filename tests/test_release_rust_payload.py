@@ -2,8 +2,8 @@
 
 The release run's build job used to pack the Python archive with scripts/build/make_release.py; since v0.6.27 the product is the Rust
 core, so the job builds both Rust workspaces as rust.yml's package job does (the pinned toolchain, tools/rustflags.sh
-release, --locked), packs both editions with scripts/build/rust_release.py and their one-file setup programs with it, holds both to
-tests/data/rust_release_budget.json, and proves them with scripts/build/rust_edition_audit.py ((e)'s rebuild and (h) included) and
+release, --locked), packs both editions with scripts/build/rust_release.py and their one-file setup programs with it, says what both
+weigh, and proves them with scripts/build/rust_edition_audit.py ((e)'s rebuild and (h) included) and
 scripts/build/rust_legacy_bootstraps.py. The archives keep the names, folder and sidecars the publish job reads.
 
 The commands stay v0.6.26's (gate check 2, DECISIONS.md "Gate check 2 and the tag's edited tests"): make_release.py,
@@ -115,7 +115,7 @@ class TheBuildJobBuildsTheRustPayloadTests(unittest.TestCase):
                               '--output build/dist --setup\n' % edition, step)
 
     def test_the_python_archive_is_neither_built_nor_audited_here(self):
-        # Every run of the three v0.6.26 commands is the Rust payload's (--rust); the size budget is rust_release.py's own.
+        # Every run of the three v0.6.26 commands is the Rust payload's (--rust); the sizes are rust_release.py's own to say.
         for script in ("make_release", "edition_audit", "legacy_bootstraps"):
             with self.subTest(script=script):
                 runs = re.findall(r"(?m)^\s+run: python scripts/build/%s\.py(.*)$" % script, self.text)
@@ -123,16 +123,16 @@ class TheBuildJobBuildsTheRustPayloadTests(unittest.TestCase):
                 for rest in runs:
                     self.assertIn(" --rust ", rest + " ")
         self.assertEqual(re.findall(r"(?m)^\s+run: (python scripts/build/rust_[a-z_]+\.py[^\n]*)", self.text),
-                         ['python scripts/build/rust_release.py --check-budget --version "$env:VERSION" --output build/dist'])
+                         ['python scripts/build/rust_release.py --weigh --version "$env:VERSION" --output build/dist'])
 
     def test_the_audit_is_the_rust_payloads_with_its_rebuild_and_the_setup_programs(self):
         step = _step(self.build, "Prove the standard archive holds none of the advanced edition")
         self.assertIn('run: python scripts/build/edition_audit.py --rust --dist build/dist --version "$env:VERSION" '
                       '--rebuild --setups\n', step)
 
-    def test_both_archives_are_held_to_their_budget_in_the_build_job(self):
-        step = _step(self.build, "Hold both archives to their size budget")
-        self.assertIn('run: python scripts/build/rust_release.py --check-budget --version "$env:VERSION" --output build/dist\n',
+    def test_the_build_job_says_what_both_archives_weigh(self):
+        step = _step(self.build, "Say what both archives weigh")
+        self.assertIn('run: python scripts/build/rust_release.py --weigh --version "$env:VERSION" --output build/dist\n',
                       step)
 
     def test_every_published_bootstrap_is_held_to_the_rust_archives(self):
@@ -146,11 +146,11 @@ class TheBuildJobBuildsTheRustPayloadTests(unittest.TestCase):
             "- name: Install the pinned Rust toolchain",
             "- name: Build the standard Rust workspace",
             "- name: Build the advanced Rust workspace",
-            "- name: Build each edition's settings window",
+            "- name: Build each edition's settings window again with the shared host and MCP launcher",
             "- name: Check the executables are reproducible",
             "- name: Build the release archive",
             "- name: Build the advanced edition's release archive",
-            "- name: Hold both archives to their size budget",
+            "- name: Say what both archives weigh",
             "- name: Check the setup program carries the archive and is reproducible",
             "- name: Check the advanced setup program carries its archive and is reproducible",
             "- name: Check each archive is what it claims to be",
@@ -174,11 +174,11 @@ class TheBuildJobBuildsTheRustPayloadTests(unittest.TestCase):
             self.assertRegex(step, r"\$helper = '%s'\s+if \(\$edition -eq 'advanced' -and \$names -notcontains \$helper\)"
                              % re.escape(entry))
 
-    def test_the_reproducibility_step_wants_the_one_list_of_what_make_gui_leaves(self):
+    def test_the_reproducibility_step_wants_the_one_list_of_cargo_programs(self):
         step = _step(self.build, "Check the executables are reproducible")
         self.assertIn("$wanted = @(python scripts/build/rust_release.py --gui-executables | Sort-Object)\n"
                       "          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n", step)
-        self.assertIn("if (($found -join '|') -cne ($wanted -join '|')) {", step)
+        self.assertIn("if (($found -join '|') -cne ($wanted -join '|') -or ($firstBuild -join '|') -cne ($secondBuild -join '|')) {", step)
         self.assertNotRegex(step, r"\$first\.Count -ne \d")
 
     def test_the_builder_writes_what_the_later_steps_and_the_publish_job_read(self):
@@ -210,18 +210,23 @@ class TheBuildJobBuildsTheRustPayloadTests(unittest.TestCase):
 
 
 class GuiExecutablesTests(unittest.TestCase):
-    """The executables make_gui.ps1 leaves for the release, from one place (rust_release.GUI_EXECUTABLES), and the
-    release's reproducibility step holding the build folders to exactly those, run as the runner runs it."""
+    """An independent Cargo build has exactly the shipped targets, byte for byte."""
 
     def test_each_is_one_the_archive_ships(self):
-        self.assertEqual(sorted(rust_release.GUI_EXECUTABLES), sorted([
-            "build/CodexAutoResumeSettings.exe", "build/CodexAutoResume.exe", "build/codex-auto-resume-mcp.exe",
-            "build/advanced/CodexAutoResumeSettings.exe"]))
-        shipped = {"payload/" + make_release.GUI_EXE, rust_release.HOST, rust_release.MCP_LAUNCHER}
-        self.assertEqual(set(rust_release.GUI_EXECUTABLES.values()), shipped)
+        self.assertEqual(rust_release.GUI_EXECUTABLES, {
+            "src/rust/target/release/CodexAutoResumeSettings.exe": "payload/CodexAutoResumeSettings.exe",
+            "src/advanced/rust/target/release/CodexAutoResumeSettingsAdvanced.exe": "payload/CodexAutoResumeSettings.exe",
+            "src/rust/target/release/CodexAutoResume.exe": rust_release.HOST,
+            "src/rust/target/release/codex-auto-resume-mcp.exe": rust_release.MCP_LAUNCHER,
+        })
+        for workflow in (_text(), (WORKFLOW.parent / "rust.yml").read_text(encoding="utf-8")):
+            self.assertNotIn("make_gui.ps1", workflow)
+        repeat = _step(_jobs()["build"], "Build each edition's settings window again with the shared host and MCP launcher")
         for name in rust_release.GUI_EXECUTABLES:
-            with self.subTest(name=name):
-                self.assertEqual(name.split("/")[-1], rust_release.GUI_EXECUTABLES[name].split("/")[-1])
+            workspace = name.split("/target/")[0]
+            self.assertIn('--target-dir "$repeat/%s/target"' % workspace, repeat)
+            self.assertIn("cd %s && . tools/rustflags.sh release && cargo build --release --locked" % workspace, repeat)
+            self.assertNotIn("--bin ", repeat)
 
     def test_the_command_prints_the_list_and_builds_nothing(self):
         import contextlib
@@ -231,7 +236,7 @@ class GuiExecutablesTests(unittest.TestCase):
             self.assertEqual(rust_release.main(["--gui-executables"]), 0)
         self.assertEqual(printed.getvalue().splitlines(), list(rust_release.GUI_EXECUTABLES))
 
-    def _run_step(self, files):
+    def _run_step(self, files, changed=None):
         import shutil
         import subprocess
         shell = shutil.which("pwsh") or shutil.which("powershell")
@@ -242,13 +247,18 @@ class GuiExecutablesTests(unittest.TestCase):
         lines = [line[10:] if line.startswith("          ") else line for line in body.split("\n")]
         with tempfile.TemporaryDirectory() as scratch:
             work = Path(scratch)
-            (work / "build" / "advanced").mkdir(parents=True)
             (work / "scripts" / "build").mkdir(parents=True)
             (work / "scripts" / "build" / "rust_release.py").write_text(
                 "for name in %r:\n    print(name)\n" % (list(rust_release.GUI_EXECUTABLES),), encoding="utf-8")
-            (work / "scripts" / "build" / "make_gui.ps1").write_text("Write-Output 'built'\n", encoding="utf-8")
-            for name in files:
+            for name in rust_release.GUI_EXECUTABLES:
+                (work / name).parent.mkdir(parents=True, exist_ok=True)
                 (work / name).write_bytes(b"MZ " + name.encode("ascii"))
+            for name in files:
+                path = work / "build" / "repeat" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"different" if name == changed else b"MZ " + name.encode("ascii"))
+            for name in rust_release.GUI_EXECUTABLES:
+                (work / "build" / "repeat" / name).parent.mkdir(parents=True, exist_ok=True)
             (work / "step.ps1").write_text("$ErrorActionPreference = 'stop'\n" + "\n".join(lines) + "\n",
                                            encoding="utf-8")
             env = dict(os.environ)
@@ -265,11 +275,51 @@ class GuiExecutablesTests(unittest.TestCase):
 
     def test_the_step_refuses_one_missing_or_one_more(self):
         names = list(rust_release.GUI_EXECUTABLES)
-        for files in (names[:-1], [each for each in names if "mcp" not in each], names + ["build/stray.exe"]):
+        for files in (names[:-1], [each for each in names if "mcp" not in each], names + ["src/rust/target/release/stray.exe"]):
             with self.subTest(files=files):
                 code, output = self._run_step(files)
                 self.assertNotEqual(code, 0, output)
                 self.assertIn("--gui-executables lists", output)
+
+    def test_the_step_refuses_a_changed_window(self):
+        names = list(rust_release.GUI_EXECUTABLES)
+        code, output = self._run_step(names, changed=names[-1])
+        self.assertNotEqual(code, 0, output)
+        self.assertIn("differs", output)
+
+
+class ThePublishedFilesAreProvenTests(unittest.TestCase):
+    """The loader's and the installer's proofs run on the files the publish job takes, not only on the package job's."""
+
+    def test_the_proofs_read_the_folder_the_publish_job_takes_before_it_is_kept(self):
+        build = _jobs()["build"]
+        step = _step(build, "Prove the loader and the installer on the files to publish")
+        self.assertIn("run: python tests/release_proofs.py --dist build/dist\n", step)
+        self.assertNotIn("if:", step)
+        order = [build.index(name) for name in ("- name: Build the advanced edition's release archive", "--example probe",
+                                                "- name: Prove the loader and the installer", "- name: Keep the archives")]
+        self.assertEqual(order, sorted(order))
+
+    def test_they_are_the_package_jobs_proofs_that_read_built_files(self):
+        import release_proofs
+        package = (ROOT / ".github" / "workflows" / "rust.yml").read_text(encoding="utf-8")
+        there = re.search(r"run: python -m unittest (test_rust_release .*)", package).group(1).split()
+        self.assertEqual({name.split(".")[0] for name in release_proofs.PROOFS}, set(there))
+
+    def test_a_proof_that_fails_or_is_skipped_stops_the_release(self):
+        import contextlib
+        import io
+        import types
+        import unittest.mock
+        import release_proofs
+        for proof, ended in ((lambda case: case.assertTrue(os.environ["CAR_RELEASE_DIST"].endswith("dist")), 0),
+                             (lambda case: case.fail(), 1), (lambda case: case.skipTest("not built here"), 1)):
+            module = types.ModuleType("release_proof_stand_in")
+            module.Proof = type("Proof", (unittest.TestCase,), {"test": proof})
+            with unittest.mock.patch.dict(sys.modules, {module.__name__: module}), unittest.mock.patch.dict(os.environ), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(release_proofs.main(["--dist", "dist"], proofs=(module.__name__,)), ended)
+
 
 class ThePrivateRunBuildsAndChecksOnlyTests(unittest.TestCase):
     """Maintainer, 2026-11-28: no suite in the private repository's release run; the suite first in the public one's."""
@@ -331,12 +381,12 @@ class ThePrivateRunBuildsAndChecksOnlyTests(unittest.TestCase):
 
     def test_the_private_run_still_makes_every_check_of_the_build(self):
         # What the maintainer kept for the private run: the Rust build, both archives and setup programs, the edition audit,
-        # the size budget and the digests. None of those steps is gated on the repository.
+        # the sizes and the digests. None of those steps is gated on the repository.
         build = self.jobs["build"]
         for name in ("Install the pinned Rust toolchain", "Build the standard Rust workspace",
-                     "Build the advanced Rust workspace", "Build each edition's settings window",
+                     "Build the advanced Rust workspace", "Build each edition's settings window again with the shared host and MCP launcher",
                      "Check the executables are reproducible", "Build the release archive",
-                     "Build the advanced edition's release archive", "Hold both archives to their size budget",
+                     "Build the advanced edition's release archive", "Say what both archives weigh",
                      "Check the setup program carries the archive and is reproducible",
                      "Check the advanced setup program carries its archive and is reproducible",
                      "Check each archive is what it claims to be",
@@ -406,11 +456,11 @@ class ConditionReaderTests(unittest.TestCase):
                 workflow_conditions.evaluate(condition, {"a": True, "b": True})
 
 
-class BudgetCommandTests(unittest.TestCase):
-    """`rust_release.py --check-budget`: the release run's size check, on two small archives made here."""
+class WeighCommandTests(unittest.TestCase):
+    """`rust_release.py --weigh`: what the release run says of the archives' sizes, on two small archives made here."""
 
-    def archives(self, folder: Path, filler: int, app: int = 64 * 1024) -> tuple:
-        """Both archives: every binary the budget weighs, and an app of `app` bytes that do not pack (the same in
+    def archives(self, folder: Path, filler: int, app: int = 64 * 1024, mcp: int = 1) -> tuple:
+        """Both archives: every binary that is weighed, and an app of `app` bytes that do not pack (the same in
         both editions, so the advanced edition adds nothing to the app)."""
         import random
         made = []
@@ -418,74 +468,57 @@ class BudgetCommandTests(unittest.TestCase):
             path = folder / rust_release.archive_name(edition, "9.9.9")
             with zipfile.ZipFile(path, "w") as bundle:
                 for entry in (tuple(rust_release.edition_binaries(edition).values())
-                              + tuple(rust_release.LEGACY_BINARIES.values()) + tuple(rust_release.LINK_BINARIES.values())):
-                    bundle.writestr(entry, bytes(range(256)) * filler)
+                              + tuple(rust_release.LEGACY_BINARIES.values()) + tuple(rust_release.LINK_BINARIES.values())
+                              + (rust_release.WINDOW, rust_release.HOST, rust_release.MCP_LAUNCHER)):
+                    bundle.writestr(entry, bytes(range(256)) * (mcp if entry == rust_release.MCP_LAUNCHER else filler))
                 bundle.writestr("payload/app/assets/weight.bin", random.Random(7).randbytes(app))
             made.append(path)
         return tuple(made)
 
-    def budget(self, folder: Path, **limits) -> Path:
-        values = dict(json.loads(rust_release.BUDGET.read_text(encoding="utf-8")), **limits)
-        path = folder / "budget.json"
-        path.write_text(json.dumps(values), encoding="utf-8")
-        return path
+    def weigh(self, folder: Path) -> tuple:
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            code = rust_release.main(["--weigh", "--version", "9.9.9", "--output", str(folder)])
+        return code, said.getvalue()
 
-    def test_inside_the_budget_nothing_is_found_and_over_it_the_group_is_named(self):
-        with tempfile.TemporaryDirectory(prefix="car-rust-budget-") as work:
+    def test_every_size_is_said_and_none_stops_the_run(self):
+        """No size limit (STANDARDS I15, the maintainer's 2026-12-26): an app far over the old 1.6 MiB is only said."""
+        with tempfile.TemporaryDirectory(prefix="car-rust-weigh-") as work:
             folder = Path(work)
-            standard, advanced = self.archives(folder, 4)
-            self.assertEqual(rust_release.budget_findings(standard, advanced, "9.9.9", self.budget(folder)), [])
-            over = rust_release.budget_findings(standard, advanced, "9.9.9",
-                                                self.budget(folder, standard_binaries_mib=0.0001))
-            self.assertEqual(len(over), 1, over)
-            self.assertIn("standard_binaries_mib", over[0])
-            over = rust_release.budget_findings(standard, advanced, "9.9.9", self.budget(folder, standard_app_mib=0.01))
-            self.assertTrue(over and "standard_app_mib" in over[0], over)
+            self.archives(folder, 4, app=3 * 1024 * 1024)
+            code, said = self.weigh(folder)
+            self.assertEqual(code, 0, said)
+            self.assertRegex(said, r"(?m)^  the standard app: 3\.00\d MiB \(\d+ bytes\)$")
+            for label in ("what the advanced edition adds to the app", "the standard binaries with car-legacy",
+                          "what the advanced binaries weigh over the standard ones", "the standard archive",
+                          "the advanced archive", "the standard Dashboard", "the advanced Dashboard",
+                          "the shared watcher host"):
+                self.assertRegex(said, r"(?m)^  %s: -?\d+\.\d{3} MiB \(-?\d+ bytes\)$" % label)
 
     def test_the_app_is_weighed_as_the_archives_carry_it_not_as_the_tree_stages_it(self):
-        """Review install2 note 6 (Integration 15): an archive whose app outweighs its budget is over it whatever the
-        tree would stage now; the binaries cargo built (app/bin, the MCP launcher) are not the app's."""
-        with tempfile.TemporaryDirectory(prefix="car-rust-budget-") as work:
-            folder = Path(work)
-            limits = json.loads(rust_release.BUDGET.read_text(encoding="utf-8"))
-            standard, advanced = self.archives(folder, 1, app=int((limits["standard_app_mib"] + 0.2) * 1024 * 1024))
-            over = rust_release.budget_findings(standard, advanced, "9.9.9")
-            self.assertEqual(len(over), 1, over)
-            self.assertIn("standard_app_mib", over[0])
-            standard, advanced = self.archives(folder, 1, app=1024)
-            with zipfile.ZipFile(standard, "a") as bundle:
-                bundle.writestr(rust_release.MCP_LAUNCHER, bytes(range(256)) * 4096)
+        """Review install2 note 6 (Integration 15): the binaries cargo built (app/bin, the MCP launcher) are not the
+        app's."""
+        with tempfile.TemporaryDirectory(prefix="car-rust-weigh-") as work:
+            standard, _advanced = self.archives(Path(work), 1, app=1024, mcp=4096)
             with zipfile.ZipFile(standard) as bundle:
                 self.assertLess(rust_release.archive_app_weight(bundle), 2048)
-            self.assertEqual(rust_release.budget_findings(standard, advanced, "9.9.9"), [])
+                self.assertGreater(rust_release.archive_app_weight(bundle), 1000)
 
     def test_an_archive_that_is_missing_or_lacks_a_binary_is_a_finding(self):
-        with tempfile.TemporaryDirectory(prefix="car-rust-budget-") as work:
+        with tempfile.TemporaryDirectory(prefix="car-rust-weigh-") as work:
             folder = Path(work)
             standard, advanced = self.archives(folder, 1)
             missing = folder / "none.zip"
-            self.assertEqual(rust_release.budget_findings(missing, advanced, "9.9.9"), ["missing %s" % missing])
+            self.assertEqual(rust_release.weigh(missing, advanced), ["missing %s" % missing])
             with zipfile.ZipFile(advanced, "w") as bundle:
                 bundle.writestr("payload/app/bin/codex-auto-resume.exe", b"MZ")
-            found = rust_release.budget_findings(standard, advanced, "9.9.9")
+            found = rust_release.weigh(standard, advanced)
             self.assertEqual(len(found), 1)
             self.assertIn("has no payload/app/bin/", found[0])
-
-    def test_the_command_ends_with_one_when_over(self):
-        with tempfile.TemporaryDirectory(prefix="car-rust-budget-") as work:
-            folder = Path(work)
-            self.archives(folder, 1)
-            original = rust_release.BUDGET
-            try:
-                rust_release.BUDGET = self.budget(folder, advanced_extra_mib=-1)
-                import contextlib
-                import io
-                with contextlib.redirect_stdout(io.StringIO()) as said:
-                    code = rust_release.main(["--check-budget", "--version", "9.9.9", "--output", str(folder)])
-                self.assertEqual(code, 1, said.getvalue())
-                self.assertIn("over the budget", said.getvalue())
-            finally:
-                rust_release.BUDGET = original
+            code, said = self.weigh(folder)
+            self.assertEqual(code, 1, said)
+            self.assertIn("has no payload/app/bin/", said)
 
 
 if __name__ == "__main__":

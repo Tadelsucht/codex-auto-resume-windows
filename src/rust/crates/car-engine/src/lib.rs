@@ -26,6 +26,8 @@
 //! [`Map`]), read and written with Python's operators ([`py`]); an error is the class of the exception the reference
 //! would raise, caught exactly where it catches one.
 
+#![forbid(unsafe_code)]
+
 pub mod announce;
 pub mod caught;
 pub mod compaction;
@@ -38,6 +40,7 @@ pub mod guard;
 pub mod host;
 pub mod impossible;
 pub mod kinds;
+mod lags;
 pub mod launches;
 pub mod measurement;
 pub mod notices;
@@ -45,6 +48,7 @@ pub mod options;
 pub mod outcome;
 pub mod plugrecords;
 pub mod py;
+mod rec;
 pub mod recordchannel;
 pub mod relaxed;
 pub mod resend;
@@ -56,11 +60,12 @@ pub mod tosession;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
+use crate::rec::Rec;
+use car_machine::domain::{newtypes::HomeKey, states::RecordState};
 use car_machine::json::{Map, Value};
 use car_machine::pyval::Py;
 use car_machine::textset::TextSet;
 use car_machine::vocab_gen::domain_skips::RECOVERY_OFF;
-use car_machine::vocab_gen::domain_states::WAITING;
 use car_policy::classify::clock::LocalClock;
 use car_policy::plug::{Alternative, Answer, Guarded, Point};
 use car_policy::settings::managed::Managed;
@@ -69,10 +74,21 @@ use car_policy::settings::os::Os;
 pub use options::{
     BACKOFF_LADDER, DELIVERY_TIMEOUT, Options, TRANSIENT_BACKOFF, backoff_delay, transient_delay,
 };
-pub use seam::{Backend, Claim, LaunchGuard, OnceWords, Register, Row, Source, Store};
+pub use seam::{
+    Backend, Claim, LaunchGuard, OnceWords, Projections, RecordFacts, Register, Row, Session,
+    Source, Store,
+};
 
 /// `UNSENT` (engine/reconcile.py): the states a record may be sent from.
-pub const UNSENT: &[&str] = WAITING;
+pub const UNSENT: &[RecordState] = &[
+    RecordState::WaitingBackoff,
+    RecordState::WaitingForApp,
+    RecordState::WaitingForLoadedThread,
+    RecordState::WaitingForUsage,
+    RecordState::WaitingPoll,
+    RecordState::WaitingReset,
+    RecordState::WaitingRetry,
+];
 
 /// `log(thread_id, event, detail)`.
 pub type Log = Box<dyn FnMut(Option<&str>, &str, &Value)>;
@@ -127,10 +143,16 @@ pub struct Engine {
     /// v0.6.15-beta: the Codex home this engine recovers in - '' for the default - and whether that home was taken out
     /// of Settings, after which it only watches what it sent until that settles.
     pub home_key: String,
+    /// The key of the folder the default home is: what a new record of its is compared by where that folder was one of
+    /// the others before (car-store's `folders.rs`). Never in an id: v0.6.26 and v0.6.28 make the same ones.
+    pub default_home_key: String,
+    pub wake_pending: Box<dyn Fn() -> bool>,
+    home: HomeKey,
     pub retiring: bool,
     pub open_store: bool,
     pub once_words: Option<Box<dyn OnceWords>>,
     pub policy_values: Map,
+    tick_policy: Value,
     pub managed: Managed,
     pub options: Options,
     /// v0.6.26: whether this tick's detection could read Codex's history (None: it did not try).
@@ -148,6 +170,8 @@ pub struct Engine {
     pub(crate) os: Arc<dyn Os + Send + Sync>,
     pub(crate) more_quiet: Vec<Value>,
     pub(crate) usage_cache: Option<(f64, Value)>,
+    pub monotonic: Box<dyn Fn() -> f64>,
+    pub(crate) usage_since: f64,
     pub(crate) told: HashSet<String>,
     pub(crate) declined: HashSet<String>,
     pub(crate) skips_told: py::Kept,
@@ -163,15 +187,14 @@ pub struct Engine {
     /// v0.6.27 beta (seat nu-a, NU6): the failures with an unknown error tag already looked at and not corroborated
     /// as a usage limit - each looked at once, so neither its rollout nor the live usage is read again for it.
     pub(crate) uncorroborated: HashSet<String>,
+    /// Failures the store answered it knows under another identity: asked once a run, never at every tick.
+    pub(crate) known_otherwise: HashSet<String>,
     pub(crate) early_look: Option<String>,
     pub(crate) early_at: Option<f64>,
     pub(crate) schedule_said: Option<Answer<Alternative>>,
     pub(crate) announced: TextSet,
-    pub(crate) stale_since: HashMap<String, f64>,
-    pub(crate) stale_seen: HashMap<String, f64>,
+    pub(crate) lags: lags::Lags,
     pub(crate) watching_since: f64,
-    /// Until when a conversation whose lag is no longer remembered was seen behind.
-    pub(crate) stale_cleared_at: f64,
     pub(crate) no_trace: indexed::Indexed,
     pub(crate) seen_queued: HashSet<String>,
     pub(crate) seen_queued_cleared_at: f64,
@@ -181,6 +204,7 @@ pub struct Engine {
     pub(crate) loaded_cache: HashMap<String, (f64, Value)>,
     pub(crate) watch_offset: u64,
     pub(crate) once_sent: HashMap<String, Value>,
+    pub(crate) once_back: HashMap<String, Value>,
     pub(crate) once_seen: HashMap<String, Value>,
     pub(crate) once_doubted: HashSet<String>,
     pub(crate) session_holders: HashMap<String, Value>,
@@ -188,17 +212,20 @@ pub struct Engine {
     pub(crate) widened: Option<BTreeSet<String>>,
     pub(crate) loaded_since: HashMap<String, f64>,
     pub(crate) for_open_seen: HashMap<String, f64>,
-    pub(crate) wrap_ups: HashMap<String, BTreeSet<String>>,
+    pub(crate) wrap_ups: HashMap<String, Vec<String>>,
     /// `_records_flying`: the plug's records watched in flight, by id, in the order first seen.
     pub(crate) records_flying: Map,
     /// `_back_refused`: the plug's records Codex would not give back out of its queue.
     pub(crate) back_refused: HashSet<String>,
+    /// The digest of each plug record's words as they were sent, until it ends (`recordchannel.rs`, A17). Never in the
+    /// record: the plug is told what v0.6.26 told it.
+    pub(crate) words_sent: HashMap<String, String>,
     /// `_records_noted`: the plug's records whose would-send line was written.
     pub(crate) records_noted: HashSet<String>,
     /// P12: what opens a store for a worker (`open_store`), the pool open for this tick, the worker taken for the send
     /// being dispatched, and whether that send goes to it (`_pool`, `_held_slot`, `_pooling`).
     pub(crate) opener: Option<launches::Opener>,
-    pub(crate) pool: Option<launches::LaunchPool<Row>>,
+    pub(crate) pool: Option<launches::LaunchPool<Rec>>,
     pub(crate) held_slot: Option<launches::Slot>,
     pub(crate) pooling: bool,
 }
@@ -208,31 +235,35 @@ pub struct Engine {
 #[cfg(feature = "soak-probe")]
 impl Engine {
     pub fn probe_sizes(&self) -> Vec<(&'static str, usize)> {
+        let (since, seen) = self.lags.sizes();
         vec![
             ("handed_waits", self.handed_waits.len()),
             ("more_quiet", self.more_quiet.len()),
             ("told", self.told.len()),
             ("declined", self.declined.len()),
+            ("known_otherwise", self.known_otherwise.len()),
             ("skips_told", self.skips_told.len()),
             ("passed_known", self.passed_known.len()),
             ("unadmitted", self.unadmitted.len()),
             ("announced", self.announced.len()),
-            ("stale_since", self.stale_since.len()),
-            ("stale_seen", self.stale_seen.len()),
+            ("stale_since", since),
+            ("stale_seen", seen),
             ("no_trace", self.no_trace.0.len()),
             ("seen_queued", self.seen_queued.len()),
             ("loaded_cache", self.loaded_cache.len()),
             ("once_sent", self.once_sent.len()),
+            ("once_back", self.once_back.len()),
             ("once_seen", self.once_seen.len()),
             ("once_doubted", self.once_doubted.len()),
             ("session_holders", self.session_holders.len()),
             ("loaded_since", self.loaded_since.len()),
             ("for_open_seen", self.for_open_seen.len()),
-            ("wrap_ups", self.wrap_ups.len()),
+            ("wrap_ups", self.wrap_ups.values().map(Vec::len).sum()),
             ("records_flying", self.records_flying.len()),
             ("back_refused", self.back_refused.len()),
+            ("words_sent", self.words_sent.len()),
             ("records_noted", self.records_noted.len()),
-            ("policy_values", self.policy_values.len()),
+            ("policy_values", self.policy_map().len()),
         ]
     }
 }
@@ -285,13 +316,17 @@ impl Engine {
             connectivity: given
                 .connectivity
                 .unwrap_or_else(|| Box::new(|| Ok(Value::Null))),
+            home: HomeKey::new(given.home_key.as_str().into()),
             home_key: given.home_key,
+            default_home_key: String::new(),
+            wake_pending: Box::new(|| false),
             retiring: false,
             open_store: given.open_store,
             once_words: given
                 .once_words
                 .map(|words| Box::new(caught::Caught(words)) as Box<dyn OnceWords>),
             policy_values: car_policy::settings::defaults(),
+            tick_policy: Value::Null,
             managed: Managed::default(),
             options,
             detection_failed: None,
@@ -304,23 +339,27 @@ impl Engine {
             os: given.os,
             more_quiet: Vec::new(),
             usage_cache: None,
+            monotonic: {
+                let start = std::time::Instant::now();
+                Box::new(move || start.elapsed().as_secs_f64())
+            },
+            usage_since: 0.0,
             told: HashSet::new(),
             declined: HashSet::new(),
-            skips_told: py::Kept::new(),
-            passed_known: py::Kept::new(),
+            skips_told: py::Kept::default(),
+            passed_known: py::Kept::default(),
             seen_failed: None,
             off_told: false,
             passed_since: None,
             unadmitted: HashMap::new(),
             uncorroborated: HashSet::new(),
+            known_otherwise: HashSet::new(),
             early_look: None,
             early_at: None,
             schedule_said: None,
             announced: TextSet::new(),
-            stale_since: HashMap::new(),
-            stale_seen: HashMap::new(),
+            lags: lags::Lags::default(),
             watching_since,
-            stale_cleared_at: f64::NEG_INFINITY,
             no_trace: indexed::Indexed::default(),
             seen_queued: HashSet::new(),
             seen_queued_cleared_at: f64::NEG_INFINITY,
@@ -329,6 +368,7 @@ impl Engine {
             loaded_cache: HashMap::new(),
             watch_offset: 0,
             once_sent: HashMap::new(),
+            once_back: HashMap::new(),
             once_seen: HashMap::new(),
             once_doubted: HashSet::new(),
             session_holders: HashMap::new(),
@@ -339,6 +379,7 @@ impl Engine {
             wrap_ups: HashMap::new(),
             records_flying: Map::new(),
             back_refused: HashSet::new(),
+            words_sent: HashMap::new(),
             records_noted: HashSet::new(),
             opener: None,
             pool: None,
@@ -366,7 +407,13 @@ impl Engine {
         let before = self.store.usage_checks_asked(now).unwrap_or_default();
         // `try: self._tick() finally: self._usage_checks_left(before)`: run however the tick ends, a panic included,
         // which then goes on to the caller as the exception would.
+        // Lend one value to all the looks. Restore the public map before
+        // cleanup even when a seam unwinds, so the next tick sees edits.
+        self.tick_policy = Value::Object(std::mem::take(&mut self.policy_values));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.tick_once()));
+        if let Value::Object(map) = std::mem::replace(&mut self.tick_policy, Value::Null) {
+            self.policy_values = map;
+        }
         self.usage_checks_left(&before);
         match result {
             Ok(result) => result,
@@ -391,8 +438,8 @@ impl Engine {
             return Ok(());
         }
         // v0.6.11: an administrator's DisableAutoResume is a Pause here too.
-        let settings = self.store.settings()?;
-        if !py::truthy(py::get(&settings, "enabled")) || self.managed.disable_auto_resume {
+        let settings = self.store.session()?;
+        if !settings.enabled || self.managed.disable_auto_resume {
             if !self.off_told {
                 self.off_told = true;
                 self.log(None, RECOVERY_OFF, Value::Null);
@@ -429,7 +476,7 @@ impl Engine {
             return Ok(());
         }
         self.detection_failed = Some(false);
-        let due = self.records(UNSENT)?;
+        let due = self.records_of(UNSENT)?;
         // P12: how many sends may wait for their receipts at once - 1, one after another in this thread, unless the
         // plug answers 2 to 8. Every claim and look stays here; a worker only waits for a receipt, and every one is
         // joined and settled before the tick goes on (engine/launches.rs).
@@ -445,18 +492,23 @@ impl Engine {
                 Box::new(|seconds| std::thread::sleep(std::time::Duration::from_secs_f64(seconds))),
             ));
         }
-        for row in &due {
-            if car_scheduler::caught(|| self.attempt(row)).is_err() {
-                let thread = py::s(row, "thread_id");
+        for rec in &due {
+            if (self.wake_pending)() {
+                break;
+            }
+            if car_scheduler::caught(|| self.look(rec)).is_err() {
                 self.log(
-                    Some(&thread),
+                    Some(rec.thread()),
                     "eligibility_check_failed_no_submission",
                     Value::Null,
                 );
             }
         }
         if let Some(pool) = self.pool.take() {
-            pool.close(&mut |current, response| self.settle_launch(&current, &response, true));
+            pool.close(&mut |current, response| self.settle_launch(current.row(), &response, true));
+        }
+        if (self.wake_pending)() {
+            return Ok(());
         }
         // v0.6.14: what the watch found no trace of, put to the plug for one more send (P7).
         if !self.plug.is_null() {
@@ -512,9 +564,16 @@ impl Engine {
     }
 
     /// `_records(states)`: this engine's own home's records in `states` (v0.6.15-beta): never another home's.
+    /// The scheduler's word interface also accepts unknown stored states.
     pub fn records(&self, states: &[&str]) -> Py<Vec<Row>> {
         self.store
             .records_where(states, Some(&self.home_key), &mut |_| true)
+    }
+
+    fn records_of(&self, states: &[RecordState]) -> Py<Vec<Rec>> {
+        car_scheduler::Host::records_with(self, states)
+            .map(|records| records.into_iter().map(Rec::of).collect())
+            .map_err(|fault| fault.class())
     }
 
     /// `_claimed(thread_id)`: this home's records that may have put a continuation into `thread_id`.

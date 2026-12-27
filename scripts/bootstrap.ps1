@@ -2109,7 +2109,8 @@ function Get-Edition {
 function Get-InstalledVersion {
     param([string]$Home_)
     $manifest = Join-Path $Home_ 'app\.codex-plugin\plugin.json'
-    if (-not (Test-Path -LiteralPath (Join-Path $Home_ 'runtime\python.exe'))) { return $null }
+    if (-not (Test-Path -LiteralPath (Join-Path $Home_ 'runtime\python.exe') -PathType Leaf) -and
+        -not (Test-Path -LiteralPath (Join-Path $Home_ 'app\bin\codex-auto-resume.exe') -PathType Leaf)) { return $null }
     if (-not (Test-Path -LiteralPath $manifest)) { return $null }
     try { return (Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json).version }
     catch { return $null }
@@ -2132,8 +2133,7 @@ function Get-IncompleteWatcherFile {
 }
 
 function Get-PendingInstall {
-    # A pre-record installer replaces app wholesale. Its complete tree without our tag
-    # supersedes a leftover record, even after a downgrade to the same edition.
+    # A complete tree installed without our tag supersedes a leftover record.
     param([string]$Root)
     $name = '.codex-auto-resume-installing'
     $path = Join-Path $Root $name
@@ -2142,12 +2142,13 @@ function Get-PendingInstall {
     if ((Test-Path -LiteralPath (Join-Path $app '.codex-plugin\plugin.json') -PathType Leaf) -and
         -not (Test-Path -LiteralPath (Join-Path $app $name) -PathType Leaf)) { return }
     $line = [IO.File]::ReadAllText($path)
-    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) (running|stopped) (on|off) ([0-9A-Za-z.+-]*)\z') {
+    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) ((?:running|stopped)(?:-new)?) (on|off) ([0-9A-Za-z.+-]*)\z') {
         throw 'The unfinished installation record cannot be read. No program files were replaced. Uninstall, which keeps your settings, and install again.'
     }
+    $fresh = $Matches[2].EndsWith('-new')
     $returning = $Matches[1] -ceq 'first-advanced'
     $from = if ($returning) { 'first' } else { $Matches[1] }
-    return @{ From = $from; Returning = $returning; Running = $Matches[2] -ceq 'running'
+    return @{ From = $from; Returning = $returning; Fresh = $fresh; Running = $Matches[2].StartsWith('running')
               Skip = $Matches[3] -ceq 'off'; Version = $Matches[4] }
 }
 
@@ -2458,6 +2459,38 @@ function Convert-StateForOlder {
     return 'failed'
 }
 
+function Stop-WatcherBeforeConversion {
+    # Wait for the final state write before Save-PickRecord. Fall back to the stop reply on older engines.
+    # True means stopped, false a timeout, null an unknown result.
+    param([string]$Home_, [int]$WaitSeconds = 60)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $asked = $false
+    while ($true) {
+        $stopped = Test-CurrentWatcherStopped -Home_ $Home_
+        if ($stopped -eq $true) { return $true }
+        if (-not $asked -or $null -eq $stopped) {
+            $first = -not $asked
+            $asked = $true
+            $said = @()
+            # The Rust compatibility launcher does not accept the interpreter's -X options for stop.
+            $core = Join-Path $Home_ 'app\bin\codex-auto-resume.exe'
+            try {
+                if (Test-Path -LiteralPath $core -PathType Leaf) { $said = @(& $core 'stop' 2>$null) }
+                else { $said = @((Invoke-InstalledSetup -Home_ $Home_ -Arguments @('stop')).Printed) }
+            } catch { }
+            if ($null -eq $stopped) {
+                if ($said -contains 'no running watcher found' -or $said -contains 'stop requested; watcher exited') { return $true }
+                if ($said -notcontains 'stop requested; watcher still finishing') { return $null }
+            }
+            # Looked at again after the stop, however long that took.
+            if ($first) { continue }
+        }
+        $left = $WaitSeconds * 1000 - $clock.ElapsedMilliseconds
+        if ($left -le 0) { return $false }
+        Start-Sleep -Milliseconds ([Math]::Min(500L, $left))
+    }
+}
+
 function Remove-EntryBeforeOlder {
     <#
         Before the installer of a version that does not know the entry in Add or remove programs runs over one
@@ -2485,10 +2518,7 @@ function Remove-EntryBeforeOlder {
 }
 
 function Start-CurrentWatcher {
-    # The installed version's watcher started again, after a conversion that failed: `setup
-    # --keep-state`, the repair branch's own run, which changes no decision a person made.
-    # -WasStopped: no watcher ran before (--watcher-was-stopped, v0.6.16 on), so it is started only where it runs at
-    # sign-in anyway. Setup's exit code is left in $script:CurrentWatcherCode; nothing is returned.
+    # Repair after conversion failure, preserving both sign-in and the pre-conversion watcher state.
     param([string]$Home_, [switch]$NoStartup, [switch]$WasStopped)
     $arguments = @('setup', '--keep-state')
     if ($NoStartup) { $arguments += '--no-startup' }
@@ -2595,15 +2625,16 @@ function Stop-WatcherBeforeOlder {
     $global:LASTEXITCODE = 0
     $null = @(& $core 'watcher-running' 2>$null)
     if ($LASTEXITCODE -eq 1) { return 'not-running' }
-    $null = @(& $core 'stop' 2>$null)
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    $null = @(& $core 'stop' 2>$null)
     while ($true) {
         # Running until the core answers 1: one that cannot be started leaves the last native call's code here.
         $global:LASTEXITCODE = 0
         $null = @(& $core 'watcher-running' 2>$null)
         if ($LASTEXITCODE -eq 1) { return 'stopped' }
-        if ($clock.Elapsed.TotalSeconds -ge $WaitSeconds) { return 'watcher-running' }
-        Start-Sleep -Milliseconds 500
+        $left = $WaitSeconds * 1000 - $clock.ElapsedMilliseconds
+        if ($left -le 0) { return 'watcher-running' }
+        Start-Sleep -Milliseconds ([Math]::Min(500L, $left))
     }
 }
 
@@ -2694,15 +2725,27 @@ function Restore-AfterFailedPick {
             Fail 'The state stays converted for the older version: the watcher is running, so it was not replaced under it.'
         } else {
             $writing = $state + '.restoring'
+            $guard = $null
             try {
                 [IO.File]::Copy($copies[0].FullName, $writing, $true)
+                # Hold off writers from the last check through Replace. Older standalone callers
+                # without a pick record supplied only a backup and a time.
+                if (Test-Path variable:PickRecordName) {
+                    $record = [IO.File]::ReadAllText((Join-Path $Home_ $PickRecordName)) | ConvertFrom-Json |
+                              Select-Object -Property change
+                    $guard = [IO.File]::Open($state, 'Open', 'Read', 'Read, Delete')
+                    if ($null -eq $record.change -or (Get-StateForm $state -Change) -ne $record.change -or
+                        [IO.File]::Exists($state + '-journal') -or [IO.File]::Exists($state + '-wal')) {
+                        throw 'the state changed or could not be checked'
+                    }
+                }
                 # [NullString]: a plain $null reaches .NET as an empty path, which Replace refuses.
                 [IO.File]::Replace($writing, $state, [NullString]::Value)
                 Ok 'The state was put back as it was before the conversion'
             } catch {
                 Remove-Item -LiteralPath $writing -Force -ErrorAction SilentlyContinue
                 Fail ('The state stays converted for the older version: ' + $_.Exception.Message)
-            }
+            } finally { if ($guard) { $guard.Dispose() } }
         }
     }
     $folder = Join-Path $Home_ 'uninstall'
@@ -2736,7 +2779,7 @@ $PickRecordName = '.codex-auto-resume-pick.json'
 $PickUninstallerName = '.codex-auto-resume-pick-uninstaller.ps1'
 
 function Save-PickRecord {
-    # Whole or not at all. One that cannot be written stops nothing: the pick goes on as it always did.
+    # Publish before conversion or remove-entry. Neither can be undone after a restart without it.
     param([string]$Home_, [string]$Installed, [bool]$WasStopped, [hashtable]$Before, [string]$KeptCopy)
     try {
         if (Test-Path -LiteralPath $KeptCopy -PathType Leaf) {
@@ -2744,9 +2787,19 @@ function Save-PickRecord {
         }
         $path = Join-Path $Home_ $PickRecordName
         $record = @{ installed = $Installed; stopped = $WasStopped; before = @($Before.Keys | ForEach-Object { [string]$_ }) }
+        # VACUUM INTO leaves the original alone. The conversion commits exactly once. Count from
+        # before it, so even a write between its commit and the command returning rules out restore.
+        $state = Join-Path $Home_ 'config\state.sqlite'
+        if ([IO.File]::Exists($state)) {
+            $change = Get-StateForm $state -Change
+            if ($null -ne $change) { $record.change = $change + 1 }
+        }
         [IO.File]::WriteAllText(($path + '.writing'), (ConvertTo-Json $record))
         Move-Item -LiteralPath ($path + '.writing') -Destination $path -Force -ErrorAction Stop
-    } catch { Remove-PickRecord -Home_ $Home_ }
+    } catch {
+        Remove-PickRecord -Home_ $Home_
+        throw
+    }
 }
 
 function Remove-PickRecord {
@@ -2757,8 +2810,8 @@ function Remove-PickRecord {
 }
 
 function Get-StateForm {
-    # The schema a state file says it is on (SQLite's user_version, four bytes of its header), or $null.
-    param([string]$Path)
+    # SQLite's user_version, or its file change counter in the store's rollback journal mode.
+    param([string]$Path, [switch]$Change)
     try {
         $stream = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
         try {
@@ -2766,6 +2819,10 @@ function Get-StateForm {
             if ($stream.Read($head, 0, 64) -ne 64) { return $null }
         } finally { $stream.Dispose() }
         if ([Text.Encoding]::ASCII.GetString($head, 0, 15) -cne 'SQLite format 3') { return $null }
+        if ($Change) {
+            if ($head[18] -ne 1 -or $head[19] -ne 1) { return $null }
+            return (16777216 * [int64]$head[24] + 65536 * $head[25] + 256 * $head[26] + $head[27])
+        }
         return [int](16777216 * [int64]$head[60] + 65536 * $head[61] + 256 * $head[62] + $head[63])
     } catch { return $null }
 }
@@ -2821,7 +2878,8 @@ function Get-ReplacedMeanwhile {
     param([string]$Home_, [string]$Was, [string]$WasEdition, [string]$Target, [string]$Edition, [switch]$Any)
     $now = [string](Get-InstalledVersion -Home_ $Home_)
     $nowEdition = [string](Get-InstalledEdition -Home_ $Home_)
-    if (-not $now -or ($now -ceq $Was -and $nowEdition -ceq $WasEdition)) { return $null }
+    if ($now -ceq $Was -and $nowEdition -ceq $WasEdition) { return $null }
+    if (-not $now) { return 'missing' }
     if (-not $Any -and $nowEdition -ceq $Edition) {
         try { if ((Compare-ProductVersion -Left $now -Right $Target) -le 0) { return $null } } catch { }
     }
@@ -2830,6 +2888,11 @@ function Get-ReplacedMeanwhile {
 
 function Write-ReplacedMeanwhile {
     param([string]$Now, [string]$Target)
+    if ($Now -ceq 'missing') {
+        Fail 'The installation is no longer here or its version cannot be read.'
+        Step 'Nothing was installed, and nothing was changed.'
+        return
+    }
     Fail ($Now + ' was installed while this run was preparing v' + $Target + ', so v' + $Target + ' was not installed over it.')
     Step 'Nothing was installed, and nothing was changed.'
 }
@@ -3368,8 +3431,7 @@ try {
 
 try {
     New-Item -ItemType Directory -Force -Path $work | Out-Null
-    # The edition's own template, so an advanced installation updates to the advanced archive
-    # and a standard one to the name every published bootstrap has always built.
+    # Each edition uses its own archive name.
     $name = (Get-EditionRelease -Release $release -Edition $targetEdition).archive.Replace('{version}', $target)
     $zip = Join-Path $work $name
 
@@ -3390,10 +3452,7 @@ try {
         if ($actual -ne $pinned) { throw 'The download does not match the digest pinned in this plugin.' }
         Ok 'SHA-256 matches the digest pinned in this plugin'
     } elseif ($ArchivePath) {
-        # Nothing to check a local file against. Say so; the layout and version checks
-        # below still run, and they are the reason this is not simply unchecked.
-        # Deliberately not an [ok]: nothing was compared. Printing a hash-shaped string
-        # beside a tick is how an unverified file comes to look like a verified one.
+        # No [ok] for an unpinned local hash. Only the layout and version can be checked.
         Step ('SHA-256 ' + $actual.Substring(0, 16) + '... - NOT checked against anything.')
         Step ('This version has no pinned digest, and a local file has no published')
         Step ('checksum to fetch. Only the contents checks below apply.')
@@ -3406,8 +3465,7 @@ try {
         Ok 'SHA-256 matches the checksum published beside it (no pinned digest for this version)'
     }
 
-    # An archive that names its own setup program (Read-SetupHandover) is held to Test-Archive as well where it carries
-    # today's installer; one with no such word is held to it as it always was.
+    # Check the Python installer layout even when the archive names its own setup program.
     $handover = Read-SetupHandover -Zip $zip -Version $target -Edition $targetEdition
     if ($null -eq $handover -or $handover.Python) {
         Test-Archive -Zip $zip -Version $target -Edition $targetEdition
@@ -3418,8 +3476,7 @@ try {
     $unpacked = Join-Path $work 'unpacked'
     [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $zip), $unpacked)
 
-    # What is new, from the archive just verified, and the person's word before anything is installed. The folder is
-    # this run's own and goes with it; the caller reads the changelog there while this waits.
+    # What is new, from the archive just verified. The caller reads the notes here before deciding.
     if ($AskFirst -and -not $Pick) {
         Write-Host ('notes: ' + (Join-Path $unpacked 'payload\app\docs'))
         Write-Host ('ask: install v' + $target)
@@ -3431,11 +3488,16 @@ try {
         }
     }
 
-    # The handover: the setup program in the archive just verified, started in this run's place with install.ps1's own
-    # switches, as a setup program passes them on - and waited for, since it runs from this run's folder, removed at the
-    # end. It is a Windows program, started by the Dashboard that started this run where that window can, and through the
-    # shell here otherwise, so it opens no console and holds none of this run's handles. A pick needs no lock or state
-    # conversion here: a release that hands over is on this version's schema.
+    # The earlier watcher would cancel every waiting recovery whose home has yet to be put back.
+    if ((Test-Path -LiteralPath (Join-Path $installHome 'config\homes-lost.txt') -PathType Leaf) -and
+        (Compare-ProductVersion -Left $target -Right '0.6.29-beta.4') -lt 0) {
+        Fail 'The state could not be converted for that version, so it is as it was.'
+        Step 'Nothing was installed, and nothing was changed.'
+        if ($Pick) { Write-Host 'pick: refused state'; exit $ExitPickRefused }
+        exit 1
+    }
+    # The handover: the setup program uses this schema and takes the install lock itself.
+    # Start via Dashboard or the shell without inheriting handles. Wait before removing the extraction.
     if ($handover) {
         $meanwhile = $null
         if ($Pick -or -not $Force) {
@@ -3461,6 +3523,16 @@ try {
             $handed += '-DeleteSavedAccounts'
         } elseif ($DeleteSavedAccounts) {
             Warn '-DeleteSavedAccounts only goes with a pick that changes to the standard edition in a version that has it, so the saved Codex accounts were kept.'
+        }
+        # Both launchers run from this private extraction. No new argument for older setup programs.
+        if ($Pick -or -not $Force) {
+            $expected = @{ version = $foundVersion; edition = $foundEdition }
+            $gate = Join-Path $unpacked '.codex-auto-resume-expected.json'
+            $file = [IO.File]::Open($gate, 'CreateNew', 'Write', 'None')
+            try {
+                $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json $expected))
+                $file.Write($bytes, 0, $bytes.Length)
+            } finally { $file.Dispose() }
         }
         Step ('Handing over to the setup program of v' + $target + '. Its own window installs it.')
         # The Dashboard starts it where it can (Request-DashboardStart): no PowerShell then starts a program out of TEMP.
@@ -3527,7 +3599,7 @@ try {
         # Read through .NET, not Get-Item: a plain file, never a link.
         $pickKeptItem = New-Object IO.FileInfo $pickKept
         if ($pickKeptItem.Exists -and -not ($pickKeptItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            try { [IO.File]::Copy($pickKept, $pickKeptCopy, $true) } catch { }
+            [IO.File]::Copy($pickKept, $pickKeptCopy, $true)
         }
         # And written down where a restart leaves it (Resume-InterruptedPick), until the installer below has ended.
         Save-PickRecord -Home_ $installHome -Installed ([string]$installed) -WasStopped ($pickWatcherStopped -eq $true) `
@@ -3539,7 +3611,21 @@ try {
             Step 'as it is now is kept beside it.'
             # Which copy is this run's, by what the folder held before (Find-NewStateBackup), not by the clock.
             $pickBackupsBefore = Get-StateBackupKeys -Home_ $installHome
-            $converted = Convert-StateForOlder -Home_ $installHome -To $pickSchema
+            # A watcher that ran writes its end into the state, so the record is written again once it has stopped.
+            $pickStopped = $true
+            $pickRecorded = $true
+            if ($pickWatcherStopped -ne $true) {
+                $pickStopped = Stop-WatcherBeforeConversion -Home_ $installHome
+                if ($pickStopped -eq $true) {
+                    try {
+                        Save-PickRecord -Home_ $installHome -Installed ([string]$installed) -WasStopped $false `
+                                        -Before $pickBackupsBefore -KeptCopy $pickKeptCopy
+                    } catch { $pickRecorded = $false }
+                }
+            }
+            if ($pickStopped -eq $false) { $converted = 'watcher-running' }
+            elseif (-not $pickRecorded) { $converted = 'failed' }
+            else { $converted = Convert-StateForOlder -Home_ $installHome -To $pickSchema }
             $pickBackup = Find-NewStateBackup -Home_ $installHome -Before $pickBackupsBefore
             if ($converted -ceq 'watcher-running') {
                 Fail 'The watcher did not stop within a minute; it was asked to, and was not stopped any other way.'
@@ -3550,9 +3636,10 @@ try {
             }
             if ($converted -cnotlike 'converted *' -and $converted -cne 'nothing') {
                 Fail 'The state could not be converted for that version, so it is as it was.'
-                Start-CurrentWatcher -Home_ $installHome -NoStartup:$NoStartup
+                Start-CurrentWatcher -Home_ $installHome -NoStartup:$NoStartup -WasStopped:($pickWatcherStopped -eq $true)
                 Write-Host 'pick: refused state'
-                Step 'Nothing was installed, and the watcher was started again.'
+                if ($pickWatcherStopped -eq $true) { Step 'Nothing was installed, and the state was not converted.' }
+                else { Step 'Nothing was installed, and the watcher was started again.' }
                 Remove-PickRecord -Home_ $installHome
                 exit $ExitPickRefused
             }

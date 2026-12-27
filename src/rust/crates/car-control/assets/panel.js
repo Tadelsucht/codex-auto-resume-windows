@@ -2220,6 +2220,7 @@ function renderRecovery(status, schema, now) {
       pause.disabled = true;
       setRecoveryEnabled(!status.enabled).then(function () {
         redraw(keep);
+        readRowsAgain('');
       }, function (error) {
         note.textContent = refusal(error);
         pause.disabled = false;
@@ -2918,6 +2919,7 @@ function render() {
         // detached before the browser paints it, and the click would look like nothing
         // happened - on exactly the two states that most need explaining.
         redraw(keep);
+        if (status.watcher_running === true) readRowsAgain(lasting);
       }, function (error) {
         message.textContent = fill('panel.start_failed', 'Could not start it: {reason}',
           {reason: refusal(error)});
@@ -2938,15 +2940,27 @@ function readAgain() {
   if (!HOST || READING || displayMode() !== 'fullscreen') return;
   var now = Date.now();
   if (now - ASKED_AT < READ_AGAIN_MS || OWN_CALLS.out > 0) return;
-  ASKED_AT = now;
+  stateAgain(busy, '');
+}
+
+// The same once after a start, a pause or a resume was confirmed and drawn (v0.6.29), wherever the page is: each waiting
+// row says itself that no watcher runs or that recovery is paused, and would go on saying it. What is unsaved, or a row's
+// question, is drawn again with the page (redraw); `notice` is what the answer said, said on.
+function readRowsAgain(notice) {
+  stateAgain(handsOn, notice);
+}
+
+function stateAgain(kept, notice) {
+  ASKED_AT = Date.now();
   READING = true;
   var made = OWN_CALLS.made;
   Promise.resolve().then(function () {
     return HOST.callTool('open_settings', {});
   }).then(toolPayload).then(function (payload) {
     READING = false;
-    if (!panelState(payload) || made !== OWN_CALLS.made || OWN_CALLS.out > 0 || busy()) return;
+    if (!panelState(payload) || made !== OWN_CALLS.made || OWN_CALLS.out > 0 || kept()) return;
     var keep = keyboardAt();
+    NOTICE = notice;
     drawState(payload);
     keyboardBack(keep);
   }, function () {
@@ -2965,7 +2979,10 @@ function panelState(payload) {
 // asking them to confirm, a list open, the keyboard in a field they may be typing in - or the keyboard on a
 // control the page drawn anew could not give it back to, one with no id (keyboardAt).
 function busy() {
-  if (Object.keys(DRAFT).length || CONFIRM_ROW) return true;
+  return Object.keys(DRAFT).length > 0 || !!CONFIRM_ROW || handsOn();
+}
+
+function handsOn() {
   var root = document.getElementById('root');
   var open = false;
   eachNode(root, function (node) {

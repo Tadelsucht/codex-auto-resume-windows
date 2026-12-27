@@ -1,6 +1,7 @@
 //! The edge of real windows that are never shown: what would come on the screen is written down in [`SHOWN`].
 
 mod letters;
+mod setup;
 
 use std::cell::Cell;
 

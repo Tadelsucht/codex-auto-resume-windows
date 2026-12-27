@@ -15,17 +15,19 @@ mod world;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use car_adv::engine::credits::ResetCredit;
-use car_adv::engine::localproof::{LocalProof, Outcome, Route};
+use car_adv::engine::localproof::LocalProof;
 use car_adv::engine::narrowed::Narrowing;
 use car_adv::engine::usage;
-use car_adv::measured::Table;
-use car_adv::registry;
-use car_adv::state::AdvancedState;
-use car_adv::state::calls::{self, Call};
-use car_adv::state::scoped::Scoped;
-use car_adv::state::seam::Tokens;
-use car_adv::statement::Catalogs;
-use car_adv::vocabulary::{Measurement, Verdict};
+use car_adv_machine::vocabulary::{Measurement, Verdict};
+use car_adv_policy::measured::Table;
+use car_adv_policy::proof::{Outcome, Route};
+use car_adv_policy::registry;
+use car_adv_policy::statement::Catalogs;
+use car_adv_store::state::AdvancedState;
+use car_adv_store::state::calls;
+use car_adv_store::state::calls::Call;
+use car_adv_store::state::scoped::Scoped;
+use car_adv_store::state::seam::Tokens;
 use car_config::Paths;
 use car_machine::json::{Map, Value};
 
@@ -789,6 +791,7 @@ fn a_cancelled_rules_unknown_spend_is_not_asked_again() {
             full(),
             full(),
             r#"{"raise": "adapter", "code": "protocol_timeout"}"#.to_owned(),
+            full(), // Fresh credit and limit check before the retry.
             RESET.to_owned(),
         ]);
         let code = code(&home, &shared, None);
@@ -811,4 +814,55 @@ fn a_cancelled_rules_unknown_spend_is_not_asked_again() {
     };
     assert_eq!(run("unknown-cancelled", true), (0, "unknown".to_owned()));
     assert_eq!(run("unknown-stands", false), (1, "reset".to_owned()));
+}
+
+#[test]
+fn a_retry_that_could_be_the_first_spend_checks_what_still_waits() {
+    for (name, gone, used, count) in [
+        ("case-gone", true, 100, 2),
+        ("case-reset", false, 30, 2),
+        ("case-empty", false, 100, 0),
+    ] {
+        let home = home(name);
+        home.verdict("mu", "pass");
+        home.verdict("mr", "pass");
+        home.rule(1, false);
+        let full = || reply(100, RESET5, 2, false);
+        let first = world(&[reply(50, RESET5, 2, false), full(), full()]);
+        let ended = code(&home, &first, None);
+        for at in LOOKS {
+            home.at(at);
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let mut guards = |_: &mut dyn FnMut(bool) -> Value| panic!("watcher ended");
+                ended.look(&world::ScriptView(&first), &mut guards)
+            }));
+        }
+        assert_eq!(submits(&first), 0);
+        let Some(Value::Object(spend)) = home.spends().pop() else {
+            panic!()
+        };
+        // Exactly the state after mark_asked and before submit.
+        let key = format!(
+            "unasked:{}",
+            car_machine::pytext::py_str(&spend["spend_id"])
+        );
+        assert!(home.state.mark("reset_credit", &key).unwrap().is_some());
+        home.state.set_mark("reset_credit", &key, None).unwrap();
+        drop(ended);
+        home.at(LOOKS[2] + 601.0);
+        let second = world(&[
+            reply(used, RESET5, count, false),
+            reply(used, RESET5, count, false),
+            RESET.to_owned(),
+        ]);
+        let view = Going {
+            asked: std::cell::Cell::new(0),
+            gone_at: if gone { 0 } else { usize::MAX },
+            after: &|_| {},
+        };
+        code(&home, &second, None)
+            .look(&view, &mut second.guards())
+            .unwrap();
+        assert_eq!(submits(&second), 0, "{name}");
+    }
 }

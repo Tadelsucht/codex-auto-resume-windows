@@ -20,6 +20,29 @@ use crate::ui::frame::Hit;
 /// `HTERROR`: the pointer over a window that takes no input.
 const NO_INPUT: i32 = -2;
 
+impl super::Window {
+    /// Relay hover over draggable labels without taking caption clicks away from Windows.
+    pub fn track_caption_hover(&self) {
+        let inner = std::rc::Rc::downgrade(&self.inner);
+        let over = std::cell::Cell::new(false);
+        self.answer_with(Box::new(move |message, w, l| {
+            let inner = inner.upgrade()?;
+            match message {
+                WM_NCMOUSEMOVE if w.0 as i32 == Hit::Caption.code() => {
+                    over.set(true);
+                    let at = inner.point(to_client(inner.window.get(), l));
+                    inner.tell(Event::Pointer(Pointer::Moved(at)));
+                }
+                WM_NCMOUSEMOVE | WM_NCMOUSELEAVE | WM_NCLBUTTONDOWN if over.replace(false) => {
+                    inner.tell(Event::Pointer(Pointer::Left));
+                }
+                _ => {}
+            }
+            None
+        }));
+    }
+}
+
 impl Inner {
     /// The pointer, the keyboard and the focus.
     pub(super) fn input(
@@ -88,13 +111,7 @@ impl Inner {
             WM_SETFOCUS => Event::Focus(true),
             WM_KILLFOCUS => Event::Focus(false),
             WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP => {
-                let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
-                let key = Event::Key(Key {
-                    code: w.0 as u16,
-                    down,
-                    again: down && l.0 >> 30 & 1 == 1,
-                    held: held(),
-                });
+                let key = key_event(message, w, l, held())?;
                 if self.sessions.input(&key) {
                     return DONE;
                 }
@@ -229,7 +246,15 @@ pub(super) fn cursor_again(window: HWND) {
                 return;
             }
         }
-        let place = LPARAM(((at.y & 0xFFFF) << 16 | at.x & 0xFFFF) as isize);
+        ask_again(under, at);
+    }
+}
+
+/// Asks `under` for the pointer's look at `at`, as a move there does.
+pub(super) fn ask_again(under: HWND, at: POINT) {
+    let place = LPARAM(((at.y & 0xFFFF) << 16 | at.x & 0xFFFF) as isize);
+    // SAFETY: two messages to a window of this very thread.
+    unsafe {
         let over = SendMessageW(under, WM_NCHITTEST, None, Some(place)).0 & 0xFFFF;
         let told = LPARAM((WM_MOUSEMOVE as isize) << 16 | over);
         SendMessageW(
@@ -249,4 +274,44 @@ fn held() -> Held {
         control: down(VK_CONTROL),
         alt: down(VK_MENU),
     }
+}
+
+fn key_event(message: u32, w: WPARAM, l: LPARAM, held: Held) -> Option<Event> {
+    let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
+    let key = Event::Key(Key {
+        code: w.0 as u16,
+        down,
+        again: down && l.0 >> 30 & 1 == 1,
+        held,
+    });
+    // Bit 30 follows the physical key across focus and window changes.
+    // Keep key-up (Space releases its original button) and translated text.
+    match key {
+        Event::Key(Key {
+            code: 13,
+            again: true,
+            ..
+        }) => Some(Event::Again),
+        Event::Key(Key {
+            code: 32,
+            again: true,
+            ..
+        }) => None,
+        _ => Some(key),
+    }
+}
+
+#[test]
+fn first_hour_held_activation_never_reaches_the_next_window_or_control() {
+    let send = |msg, code, flags| key_event(msg, WPARAM(code), LPARAM(flags), Held::default());
+    for code in [13, 32] {
+        assert!(send(WM_KEYDOWN, code, 1).is_some());
+        assert!(!matches!(
+            send(WM_KEYDOWN, code, 1 << 30),
+            Some(Event::Key(_))
+        ));
+        assert!(send(WM_KEYUP, code, 1 << 30).is_some());
+        assert!(send(WM_KEYDOWN, code, 1).is_some());
+    }
+    assert!(send(WM_KEYDOWN, 0x28, 1 << 30).is_some());
 }

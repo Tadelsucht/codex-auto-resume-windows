@@ -392,7 +392,7 @@ pub const ROUNDS: u64 = 4;
 const PLANTED: usize = 2;
 
 /// The engine's own memories that have a limit.
-pub const BOUNDED: [(&str, &str); 10] = [
+pub const BOUNDED: [(&str, &str); 11] = [
     (
         "Engine::collect_one",
         "the newest 20000 turns taken up (car-engine detect.rs SKIPS_KEPT, `passed_known`)",
@@ -432,6 +432,10 @@ pub const BOUNDED: [(&str, &str); 10] = [
     (
         "Engine::loaded",
         "512 conversations' last look, then it starts again (car-engine freshness.rs `loaded_cache`)",
+    ),
+    (
+        "Lags::fold",
+        "512 conversations seen behind their history, the longest ago forgotten (car-engine lags.rs LAGS_KEPT)",
     ),
 ];
 

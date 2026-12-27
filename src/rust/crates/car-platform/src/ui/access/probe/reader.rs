@@ -64,6 +64,48 @@ impl Reader {
         answer.unwrap_or_default()
     }
 
+    /// The same of windows on another thread than this one's.
+    fn question(&mut self, what: Json) -> Json {
+        let to = self.child.stdin.as_mut().expect("its questions");
+        writeln!(to, "{what}").expect("a reader that lives");
+        let came = self.answers.recv_timeout(Duration::from_secs(180));
+        came.unwrap_or_else(|_| panic!("the reader did not answer {what}"))
+    }
+    /// Everything of ours in `window`: its line in the tree, and where it stands on the screen (left, top, width, height).
+    pub fn all(&mut self, window: isize) -> Vec<(String, [i64; 4])> {
+        let all = self.question(json!({"all": window}));
+        let all = all.as_array().into_iter().flatten();
+        let at = |found: &Json| std::array::from_fn(|n| found[1][n].as_i64().expect("a number"));
+        all.map(|found| (found[0].as_str().unwrap_or_default().to_owned(), at(found)))
+            .collect()
+    }
+    /// Holds on to every element of `window`; how many it holds now.
+    pub fn keep(&mut self, window: isize) -> u64 {
+        self.question(json!({"keep": window}))
+            .as_u64()
+            .expect("a count")
+    }
+    /// Lets go of all of them: how many answered that they are gone, and of how many.
+    pub fn let_go(&mut self) -> (u64, u64) {
+        let answer = self.question(json!({"gone": "drop"}));
+        let count = |name: &str| answer[name].as_u64().expect("a count");
+        (count("gone"), count("all"))
+    }
+    /// [`Reader::act`] in a window of another thread.
+    pub fn uses(&mut self, window: isize, name: &str, verb: &str) -> String {
+        self.used(json!({"act": verb, "with": null, "name": name, "window": window}))
+    }
+    /// `text` written into a field.
+    pub fn writes(&mut self, window: isize, name: &str, text: &str) -> String {
+        self.used(json!({"act": "write", "with": text, "name": name, "window": window}))
+    }
+    fn used(&mut self, what: Json) -> String {
+        self.question(what)
+            .as_str()
+            .unwrap_or("no answer")
+            .to_owned()
+    }
+
     pub fn tree(&mut self, window: &Hidden) -> String {
         let answer = self.ask(window, json!({"tree": window.handle()}));
         answer.as_str().unwrap_or_default().to_owned()
@@ -124,8 +166,9 @@ pub fn serve() -> bool {
         let answer = if let Some(window) = window("tree") {
             json!(client.tree(window))
         } else if let Some(window) = window("keep") {
-            let from = client.window(window).expect("a window with a tree");
-            kept.extend(client.walk(&from).into_iter().map(|(_, each)| each));
+            let from = client.window(window).ok();
+            let all = from.iter().flat_map(|from| client.walk(from));
+            kept.extend(all.map(|(_, each)| each));
             json!(kept.len())
         } else if asked["gone"].is_string() {
             // Those of `name` alone, or all: how many answer that they are gone, and of how many.
@@ -163,18 +206,26 @@ pub fn serve() -> bool {
         } else if let Some(window) = window("window") {
             let name = asked["name"].as_str().unwrap_or_default();
             let act = act_of(asked["act"].as_str().unwrap_or_default(), &asked["with"]);
-            match client.named(window, name).map(|each| each.act(&act)) {
+            match client.used(window, name, &act) {
                 None => json!("not found"),
                 Some(Ok(())) => json!(""),
                 Some(Err(0)) => json!("no such pattern"),
                 Some(Err(code)) => json!(format!("{:08X}", code as u32)),
             }
         } else if let Some(window) = window("at") {
-            let from = client.window(window).expect("a window with a tree");
-            let all: Vec<Json> = client
-                .walk(&from)
-                .into_iter()
+            let from = client.window(window).ok();
+            let all: Vec<Json> = from
+                .iter()
+                .flat_map(|from| client.walk(from))
                 .map(|(_, each)| json!([each.name(), each.at()]))
+                .collect();
+            json!(all)
+        } else if let Some(window) = window("all") {
+            let from = client.window(window).ok();
+            let all: Vec<Json> = from
+                .iter()
+                .flat_map(|from| client.walk(from).into_iter().skip(1))
+                .map(|(_, each)| json!([each.said(), each.at()]))
                 .collect();
             json!(all)
         } else {

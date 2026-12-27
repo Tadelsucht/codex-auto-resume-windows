@@ -87,7 +87,10 @@ impl Engine {
 
     /// `_unloaded(row, loaded, vector)`: P16 - the route the plug names for a conversation the app does not hold.
     fn unloaded(&mut self, row: &Row, loaded: &Value, vector: &mut Vector) -> Option<Route> {
-        if !pyval::is(loaded, "notLoaded") || vector.or_unknown("consent").0 != PASS {
+        if !pyval::is(loaded, "notLoaded")
+            || self.plug.is_null()
+            || vector.or_unknown("consent").0 != PASS
+        {
             return None;
         }
         let told = with(
@@ -210,9 +213,9 @@ impl Engine {
             return self.refused(current, refusing.as_deref(), reason.as_deref());
         }
         self.moved(current, "submitting");
-        let claim = self.store.get(&key)?;
-        if let Some((target, why, delay)) = self.presend_look(claim.as_ref(), forced)? {
-            self.release(&key, claim.as_ref(), &target, &why, delay)?;
+        let (claim, problem) = self.presend_look(current, forced)?;
+        if let Some((target, why, delay)) = problem {
+            self.release(&key, Some(&claim), &target, &why, delay)?;
             self.log(
                 Some(&s(current, "thread_id")),
                 &target,
@@ -220,7 +223,6 @@ impl Engine {
             );
             return Ok(());
         }
-        let claim = claim.ok_or("TypeError")?;
         if given && self.once_words_moved(&claim)? {
             return Ok(()); // given back (engine/delivery.rs)
         }
@@ -310,6 +312,7 @@ impl Engine {
         let key = s(row, "interruption_id");
         let derived = ids::continuation_client_id(&key);
         let silent = !yields
+            && !self.plug.is_null()
             && self.plug.delivery(&Value::Object(with(
                 row,
                 vec![("route", Value::Bool(true))],
@@ -365,13 +368,7 @@ impl Engine {
         let key = s(row, "interruption_id");
         let thread = s(row, "thread_id");
         let outcome = text(get(response, "outcome")).map(str::to_owned);
-        let words = self.once_sent.remove(&key);
-        if let Some(words) = &words
-            && outcome.as_deref() == Some("not_started")
-            && let Some(once) = self.once_words.as_ref()
-        {
-            let _ = once.restore(&key, words); // never handed to Codex: they wait for the next one
-        }
+        self.finish_once_words(&key, outcome.as_deref() == Some("not_started"));
         let reserved = self.store.get(&key)?.ok_or("TypeError")?;
         let poll = self.options.state_poll_seconds;
         match outcome.as_deref() {
@@ -406,11 +403,12 @@ impl Engine {
                 } else {
                     self.waiting_state(&reserved)?
                 };
-                let reason = if target == "cancelled" {
-                    "user_cancelled"
-                } else {
-                    "released_before_send"
-                };
+                let reason =
+                    if crate::RecordState::parse(&target) == Some(crate::RecordState::Cancelled) {
+                        "user_cancelled"
+                    } else {
+                        "released_before_send"
+                    };
                 self.release(&key, Some(&reserved), &target, reason, poll)?;
                 self.log(Some(&thread), &target, Value::from(reason));
                 Ok(())

@@ -66,8 +66,8 @@ starts, for a person who had asked for that - and measured, on a real machine, t
 MCP server in a job object that ends whatever that server starts. So it starts nothing, and writes
 one line to `logs/codex-start.log` saying what the job said. What `start_watcher` starts when asked
 runs in that same job, so from v0.6.10 its reply says the watcher stops when Codex closes, if not
-sooner. Two tools change *when* the watcher next looks at a record: `retry_now` moves
-a waiting record's next check to now, and `reset_recovery_budget` returns an exhausted record to
+sooner. `retry_now` brings a waiting record's next check forward as far as its usage reset,
+postponement and objection window allow. `reset_recovery_budget` returns an exhausted record to
 waiting with its recovery attempts and its no-progress count reset to zero. It does not switch
 recovery for that conversation back on: where that conversation is off, the reply says so and
 nothing will run until it is switched on, and it can be used at most three times for one task.
@@ -107,19 +107,19 @@ the installation directory. The last two are described below the table.
 | `list_pending` | Pending recoveries with their interruption ids, conversation ids, stored state, public code, reason, overlays and attempt counts. With `include_finished: true`, the recoveries that have already finished as well: the latest 200 rows of the recovery history, without the ones cleared from it, and the reply says when there may be older ones. | no |
 | `get_recovery_statistics` | How many interruptions were detected, how many continuations were sent, how they ended, and the median waits, over the last `days` days or all of it. Counts only; no ids. | no |
 | `get_recovery_timeline` | One interruption and everything that continued it, as codes and times. | no |
-| `preview_recovery_message` | The exact text the watcher would send for one recoverable kind of interruption, under the current settings or with an unsaved Interface language, Continuation language, Message style or Custom mode. Built by the same function the watcher sends with. Accepts no Custom text; saves nothing and sends nothing. | no |
+| `preview_recovery_message` | A sample continuation for one recoverable kind of interruption, under the current settings or with an unsaved Interface language, Continuation language, Message style or Custom mode. Uses sample times and attempt counts. Leaves out a conversation's own message and words for this time. Accepts no Custom text; saves nothing and sends nothing. | no |
 | `pause_auto_recovery` | Global pause. The watcher sends nothing while paused. A continuation already waiting in Codex's queue is withdrawn when the watcher reaches it; a withdrawal the watcher can confirm returns that recovery to its waiting state with its attempt back, so resuming picks it up again. Only a withdrawal that cannot be confirmed is marked `submission_unknown` and never resent, though Codex's queue may still hold it; if Codex delivers it first, the engine follows the turn that continuation started and records what that turn actually did. | no |
-| `retry_now` | Moves a waiting record's next check to now. A postponement or an objection window still ahead is not shortened: the reply gives that later time. | no |
+| `retry_now` | Requests a check now. A future usage reset, postponement or objection window still holds, and the reply gives that later time. | no |
 | `turn_off_power_action` | From v0.6.12. Turns off the power action after usage-limit recoveries, if it is on, so this PC is not put to sleep, hibernated or shut down when they finish. Takes no arguments. No tool turns it on: only the Dashboard does. | no |
 | `postpone_recovery` | From v0.6.11. Holds one exact waiting record back - 30 minutes, an hour, three hours, until 09:00 tomorrow, or a number of minutes up to a week - named by both its interruption id and its conversation id, and only ever later. Sends nothing. | no |
 | `disable_conversation_recovery` | Switches recovery off for one exact conversation, its later interruptions included, and cancels what it has waiting. | no |
 | `resume_auto_recovery` | Undoes a global pause. | yes |
 | `enable_conversation_recovery` | Switches recovery back on for one exact conversation. Nothing is sent; every check still applies. | yes |
 | `update_settings` | Changes user-facing settings: the Interface language, the recovery categories, the limits, the notifications, the continuation message's language, style and Custom mode, and the theme; from v0.6.11 also Observe only, what a conversation seen for the first time gets, which projects may resume, the Custom retry waits and jitter, the time ceiling, the task-changed and context-cost guards, what waits after a long sleep and waiting for an internet connection - each drop-down's choices or, from v0.6.11, a value of the person's own in the same words within the range its schema describes (Custom...). Not the Custom message text itself (below), and not the lists of projects set to resume or to wait, which only a task's row in the Dashboard or the popup sets. | yes |
-| `restore_default_settings` | Puts every setting back to its recommended value - the Design to Soft and Reduce motion off among them, though Codex can set neither. | yes |
+| `restore_default_settings` | Restores recommended settings. Clears Custom and per-conversation messages and project lists, turns off Observe only and Reduce motion, and returns the Design to Soft. Returns the new settings. | yes |
 | `cancel_recovery` | Stops the named interruption and every record that continues it. One that was never sent is cancelled outright; one that may already be in Codex is marked, and the watcher takes back whatever is still queued - a turn already running is not stopped. The conversation itself stays switched on. | yes |
 | `reset_recovery_budget` | Returns an exhausted record to waiting, as above. | yes |
-| `release_hold` | From v0.6.11. Lets one exact record that waits for a person - its conversation asks first, or only notifies - continue, named by both its interruption id and its conversation id. Nothing is sent by it; every check still runs, and a postponement or quiet hours still apply. | yes |
+| `release_hold` | From v0.6.11. Clears any hold, including one after sleep, on one unfinished recovery with no cancellation requested. Requires both the interruption id and the conversation id. Nothing is sent by it; every check still runs, and a postponement or quiet hours still apply. | yes |
 | `clear_recovery_history` | Hides finished recoveries from the history. Deletes nothing and cancels nothing; a recovery that may still change stays visible, and hidden rows still count for every safety check. | yes |
 | `start_watcher` | Starts the watcher the installer starts, if it is not running. Started this way it runs inside Codex. Where Codex ends what its plugins start, as Codex 26.915 was measured to, the reply from v0.6.10 says it stops when Codex closes, if not sooner (`ends_with_codex`, read from the job each time), and names a start that outlives Codex: once Codex has closed, Codex Auto Resume in the Start menu, or Run at Windows sign-in in the Dashboard. A Dashboard opened from that watcher's own icon runs inside Codex too. | yes |
 
@@ -185,10 +185,10 @@ treated as sent to OpenAI like any tool output: the status summary (in v0.5.7 an
 with the installation directory), the settings, and for `list_pending` and `open_settings` the conversation and
 interruption ids with their states, codes and counts, and for `get_recovery_timeline` one
 chain's interruption ids with its event codes and times; `get_recovery_statistics` returns counts and times and no ids at all. The settings that
-`get_status`, `open_settings`, `update_settings` and `restore_default_settings` return include
-any Custom message text you wrote in the Dashboard - from v0.6.11 a conversation's own message too,
-beside its conversation id - and `preview_recovery_message` returns the
-text that would be sent, which under the Custom style is that text. No tool returns
+`get_status`, `open_settings` and `update_settings` return include Custom text you wrote in the
+Dashboard, including a conversation's own message beside its id. `restore_default_settings` deletes
+those messages and returns the new settings. `preview_recovery_message` returns a sample, which
+may include your Custom text. No tool returns
 a conversation's title or content. The same holds for command output the skill asks Codex to read back - `status`,
 `pending`, `doctor`, `logs` - which also includes local paths and log lines.
 
@@ -211,8 +211,8 @@ Dashboard and the popup share ([BRAND.md](BRAND.md)). Top to bottom:
   id the row was drawn from, and the row changes only when the tool answers for that same
   thread. Turning it off is confirmed in the panel first, because it cancels what that
   conversation has waiting; turning it back on adds automation, so Codex may ask. The switch
-  in the Dashboard and the popup also checks the exact interruption before acting; no MCP tool
-  takes both ids, so the panel's switch names the conversation alone.
+  in the Dashboard and the popup also checks the exact interruption before acting. The panel's switch
+  names the conversation alone. Postponing a recovery and releasing a hold require both ids.
 * **Codex compatibility**, folded away: whether this Codex can be relied on, with the compatibility data in force.
 * **General**: the Interface language. Once a new one is saved, the panel speaks it at once.
 * **Automatic recovery**: pause or resume, which acts at once, a check box for each recovery
@@ -222,7 +222,7 @@ Dashboard and the popup share ([BRAND.md](BRAND.md)). Top to bottom:
   shows which stored message is used and what it says, read-only, with a note that Custom
   messages are written in the Dashboard. The page has no text field for them, and
   neither its Save request nor its Preview request can carry one.
-* **Preview**: the exact text for a chosen kind of interruption, from
+* **Preview**: a sample message for a chosen kind of interruption, from
   `preview_recovery_message`, following the language and style chosen but not yet saved. The
   page never assembles a continuation of its own.
 * **Ask Codex**, folded away (from v0.6.11): a few things to ask Codex about this product, in the
@@ -306,7 +306,7 @@ what the author intended. The script prints which of the two it used — and a t
 a local file handed to `-ArchivePath` for a version with no pinned digest, where there is
 nothing to compare against at all and it says so without a tick.
 
-A version has no digest in `release.json` at the moment it is tagged. Its entry is added after
+A version has no digest in `release.json` at the moment it is tagged. Only final releases get an entry after
 publication, by a commit to `main` that records the digest of the published file; the bootstrap
 treats a missing entry and a `null` one the same way. Two consequences follow, and neither is a
 bug to be fixed so much as a shape to be aware of:
@@ -344,11 +344,11 @@ Action to a commit, and removes what made the executables differ from one build 
 the checkout also gives every text file CRLF line endings whatever the machine's Git settings,
 because the archive's bytes include them. That ships in v0.6.0, which is the first built that
 way. The in-box C# compiler stamps a build time and a fresh module version id into each
-executable, so the build normalises both - a fixed PE timestamp, and a module id derived from
-the content - and the workflow compiles its C# executables twice and refuses to publish if
-they differ (from v0.6.27 those are the settings windows and the watcher's host; the Rust programs
-are built with flags that leave the build's time and folders out, so the same source gives the same
-bytes). When that normalisation was added, two local builds and a build from a separate
+executable, so up to v0.6.29-beta.3 the build normalised both - a fixed PE timestamp, and a module id derived from
+the content - and the workflow compiled its C# executables twice and refused to publish if
+they differed (from v0.6.27 those were the settings windows and the watcher's host). The Rust programs, which since then
+are all of them, are built with flags that leave the build's time and folders out, so the same source gives the same
+bytes, and the workflow builds them twice too. When that normalisation was added, two local builds and a build from a separate
 clone produced byte-identical executables; the workflow's double compile repeats that check on
 every release build. That measurement covers the executables, not the whole archive, and
 for v0.6.0 the archive GitHub's runner published and a rebuild on another Windows machine had the same SHA-256, but with
@@ -405,7 +405,7 @@ pins the rules that make that true.
 | --- | --- |
 | Download the archive, check it (above), run `Install.cmd` | Deploys the application, registers the plugin from the payload itself rather than downloading it, then runs setup. It verifies nothing about the archive. |
 | `codex plugin add`, then *set up auto resume* | The skill has Codex run `bootstrap.ps1`; the bootstrap downloads and verifies the matching release and runs the same installer. Identical result. From v0.6.0 the skill tells Codex to run `bootstrap.ps1` by its absolute path inside the plugin, and never as a relative `scripts/bootstrap.ps1`; the skill in v0.5.2 through v0.5.7 gives the relative form. Codex follows the skill of the plugin you added: one added from the GitHub marketplace is a copy of `main` as it was when the marketplace was added or last upgraded, so it gives the absolute path only if that was after the change reached main (2026-09-11) - an older copy gives the relative form until the marketplace is upgraded with `codex plugin marketplace upgrade codex-auto-resume-windows` - while the copy the installer registers from an installed release carries that release's skill. |
-| Either of the above with something already installed | The installer first asks a running watcher to stop through its stop event and waits up to a minute. It does not kill it: if the old watcher is still running when the wait ends, the upgrade completes and says so, and the new version takes over once the old watcher has exited and a watcher is started again (`start_watcher`, the settings window's Start watcher, or the next sign-in). Then it moves the old payload aside, copies, and rolls back on failure. Settings, pending recoveries, retry budgets and logs are kept. Setup runs with `--keep-state` whenever there is already an installation to repair: the installer adds that switch when the program directory `app\` is present, and the bootstrap adds it on the repair described next. `--keep-state` does not run the engine's `enable`, and it does not create a sign-in entry - it re-registers one only when the entry already registered is this installation's, which still repairs a stale path after the runtime moves. So a global pause survives an upgrade, a reinstall over an existing installation and that repair, and so does a sign-in start you had turned off. A first install is the exception, and has to be: with no `app\` directory there is no decision to preserve, so setup switches automatic recovery on and registers the sign-in start unless it is run with `--no-startup` (the bootstrap's `-NoStartup`, the installer's `-SkipStartup`). Unless it is run with `-Force`, the bootstrap skips the download entirely when the installed version already matches, and re-runs setup to repair its Windows registrations - the sign-in entry, the notification button's handler and, while notifications are on, the notification sender identity and the Start Menu entry - and start the watcher if it is not running. That repair does not re-register the plugin or its marketplace in Codex; only the installer does that. |
+| Either of the above with something already installed | The installer first asks a running watcher to stop through its stop event and waits up to a minute. It does not kill it: if the old watcher is still running when the wait ends, the upgrade completes and says so, and the new version takes over once the old watcher has exited and a watcher is started again (`start_watcher`, the settings window's Start watcher, or the next sign-in). Then it moves the old payload aside, copies, and rolls back on failure. Settings, pending recoveries, retry budgets and logs are kept. Setup runs with `--keep-state` whenever there is already an installation to repair: the installer adds that switch on an ordinary update with the `app\` directory present, and the bootstrap adds it on the repair described next. `--keep-state` does not run the engine's `enable`, and it does not create a sign-in entry - it re-registers one only when the entry already registered is this installation's, which still repairs a stale path after the runtime moves. So a global pause survives an upgrade, a reinstall over an existing installation and that repair, and so does a sign-in start you had turned off. A first install turns recovery on and registers the sign-in start unless you pass `--no-startup` (the bootstrap's `-NoStartup`, the installer's `-SkipStartup`). A reinstall after a removal that kept your data can remember that you turned sign-in start off, even without an `app\` folder. An explicit choice in setup takes precedence. Unless it is run with `-Force`, the bootstrap skips the download entirely when the installed version already matches, and re-runs setup to repair its Windows registrations - the sign-in entry, the notification button's handler and, while notifications are on, the notification sender identity and the Start Menu entry - and start the watcher if it is not running. That repair does not re-register the plugin or its marketplace in Codex; only the installer does that. |
 | Ask for anything else with nothing installed | `setup` refuses and prints the command that installs it. Nothing is registered, so there is no half-installation for a later run to mistake for a real one. |
 | `codex plugin remove` | Removes the skill, the tools and the panel. The watcher keeps running, from the installed application rather than from the cache copy that just disappeared. `uninstall` is what removes it. |
 | Two installers at once | The second is refused by a named lock. |

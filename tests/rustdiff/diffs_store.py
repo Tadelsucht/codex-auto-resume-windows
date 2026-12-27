@@ -1,7 +1,7 @@
 """The state store's diffs (seat S1.2, car-store): each runs the same calls through the reference tag's store
 (reference.py) and through car-store (`car-harness serve`, core.py) and holds the answers and the files equal.
 
-* SeamVocabularyDiff - the closed lists car-store's seam still carries (src/rust/crates/car-store/src/seam/vocab.rs: the
+* SeamVocabularyDiff - the closed lists car-store's seam answers with (src/rust/crates/car-policy/src/classify/vocab_gen.rs: the
   policy's) against the reference's own sets, member for member and, where order means something, in order. The
   lists car-machine holds are car-machine's, held to the reference by diffs_leaves_machine.py.
 * FreshStateDiff - a fresh state, and a fresh state opened by the watcher (the mark written): equal dumps.
@@ -983,14 +983,6 @@ class ClaimRaceDiff(StoreBase):
 
 
 class BusyDiff(StoreBase):
-    def hold(self, home: Path, seconds: float):
-        """A write lock held by a third connection for `seconds` (BEGIN IMMEDIATE, as another store's write)."""
-        connection = sqlite3.connect(home / "state.sqlite", isolation_level=None, check_same_thread=False)
-        connection.execute("BEGIN IMMEDIATE")
-        timer = threading.Timer(seconds, lambda: (connection.execute("COMMIT"), connection.close()))
-        timer.start()
-        return timer
-
     def test_waits_and_timeouts(self):
         found = {}
         racer = ClaimRaceDiff.claimant
@@ -1009,10 +1001,18 @@ class BusyDiff(StoreBase):
                 deadline = time.time() + 120
                 while not ready.exists() and time.time() < deadline:
                     time.sleep(0.005)
-                timer = self.hold(home, hold)
-                (home / "go").write_text("go", encoding="utf-8")
+                self.assertTrue(ready.exists(), (label, kind))
+                with closing(sqlite3.connect(home / "state.sqlite", isolation_level=None)) as writer:
+                    writer.execute("BEGIN IMMEDIATE")
+                    (home / "go").write_text("go", encoding="utf-8")
+                    time.sleep(hold)
+                    if label == "long":
+                        # A delayed reader may have started well after "go". Keep the writer
+                        # through its answer so a late start cannot turn a timeout into a claim.
+                        thread.join(300)
+                        self.assertFalse(thread.is_alive(), (label, kind))
+                    writer.execute("COMMIT")
                 thread.join(300)
-                timer.join(30)
                 answers.append(results[0])
             for value in answers:
                 self.assertIsNone(value["open"], value)

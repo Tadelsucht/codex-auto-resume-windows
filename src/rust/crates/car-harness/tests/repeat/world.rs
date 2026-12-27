@@ -572,7 +572,7 @@ pub struct Side {
     pub base: PathBuf,
     pub clock: Clock,
     pub sim: Sim,
-    own: Vec<String>,
+    pub own: Vec<String>,
 }
 
 impl Side {

@@ -132,7 +132,10 @@ pub enum Command {
     Letter(char),
     Outside,
 }
+pub type Shared = std::rc::Rc<RefCell<Combo>>;
 pub struct Combo {
+    /// Client origin for an owned list. Offscreen jobs composite in the tree.
+    pub owner: Option<(i32, i32)>,
     name: String,
     items: Vec<String>,
     ids: Vec<String>,
@@ -164,6 +167,7 @@ impl Combo {
             items,
             pick_only_last: false,
             locale: String::new(),
+            owner: None,
             screen: None,
             highlight: 0,
             keyboard: false,
@@ -183,6 +187,17 @@ impl Combo {
     }
     pub fn id(&self) -> Option<&str> {
         self.selected.map(|i| self.ids[i].as_str())
+    }
+    /// The value behind each choice, where its words are not its own.
+    pub fn values(&mut self, ids: &[String]) {
+        assert_eq!(ids.len(), self.items.len());
+        self.ids = ids.to_vec()
+    }
+    /// What a choice is known by, wherever it stands: its id, and which of those with the same one it is.
+    pub fn known(&self, i: usize) -> String {
+        let id = &self.ids[i];
+        let before = self.ids[..i].iter().filter(|other| *other == id).count();
+        format!("{before} {id}")
     }
     pub fn select(&mut self, index: Option<usize>) {
         self.selected = index.filter(|&i| i < self.items.len());
@@ -331,6 +346,7 @@ impl Combo {
         if self.open || !self.touch.is_ready() || self.items.is_empty() {
             return None;
         }
+        self.owner = None;
         self.open = true;
         self.changed(clock);
         self.hover = None;
@@ -361,6 +377,19 @@ impl Combo {
             return Some(Event::Picked(self.highlight));
         }
         Some(Event::Closed)
+    }
+    /// The same for a picture of a list `ms` into its opening, whatever the clock says.
+    pub fn opening(scale: f32, ms: Duration) -> (u8, i32) {
+        let clock = Clock::new(crate::clock::Motion::All);
+        let mut alpha = Glide::at(0.);
+        alpha.go(&clock, 1., TRANSITION);
+        clock.tick(ms);
+        let a = alpha.value(&clock);
+        let gap = (GAP * scale).round_ties_even();
+        (
+            (255. * a).round_ties_even() as u8,
+            (gap * (1. - a)).round_ties_even() as i32,
+        )
     }
     /// Strength and downward displacement in device pixels for Window::lay.
     pub fn frame(&self, clock: &Clock) -> (u8, i32) {
@@ -437,7 +466,8 @@ impl Combo {
         }
         if let Some(d) = self.drop {
             let b = self.bar.get_mut();
-            b.jump(b.target() + b.extents().wheel(delta, wheel, d.pitch))
+            let by = b.turned(delta, wheel, d.pitch);
+            b.jump(b.target() + by)
         }
         true
     }

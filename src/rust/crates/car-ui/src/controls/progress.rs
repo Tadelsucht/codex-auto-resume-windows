@@ -87,6 +87,13 @@ impl Progress {
         self.value - left(self.value - self.from, gone)
     }
 
+    /// An unseen window needs neither a glide nor a deferred redraw.
+    pub fn snap(&mut self, value: f64) {
+        self.value = self.value.max(value.min(1.0));
+        self.held = None;
+        self.run.jump(1.0);
+    }
+
     /// The work is at `value` (0 to 1).
     pub fn set(&mut self, clock: &Clock, value: f64) -> Option<Change> {
         let value = value.clamp(0.0, 1.0);

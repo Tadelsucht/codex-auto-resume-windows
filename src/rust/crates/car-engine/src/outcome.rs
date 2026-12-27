@@ -3,10 +3,10 @@
 //! Progress is the measure: a turn that ran and produced nothing is not a success, and a usage limit met again is a
 //! wait rather than a failure.
 
-use car_machine::domain::states::{BOOT_MARGIN, ended_by_boot};
+use crate::RecordState;
+use car_machine::domain::states::{BOOT_MARGIN, ended_by_boot, still_followed};
 use car_machine::json::Value;
 use car_machine::pyval::{self, Py};
-use car_machine::vocab_gen::domain_states::OBSERVING;
 use car_policy::classify::failures::USAGE_LIMIT;
 
 use crate::impossible::usage_reason;
@@ -17,6 +17,44 @@ use crate::{Engine, Row};
 pub const CUT_OFF_BOOT_MARGIN: f64 = BOOT_MARGIN;
 
 impl Engine {
+    // A failure can arrive between observe and collect. Give observe a chance
+    // to record a person's handover before register inherits the counters.
+    pub(crate) fn child_ready(
+        &self,
+        thread: &str,
+        turn: &str,
+        owner: Option<&str>,
+        progress: Option<bool>,
+    ) -> Py<bool> {
+        let Some(parent) = self.store.chain_parent(thread, turn, owner)? else {
+            return Ok(true);
+        };
+        // A turn the watch has not tied to its record yet has not been observed either. The next watch does, or says
+        // that it cannot: nothing is waited for then.
+        // Nor of one it has let go of: an unknown send is looked for a day, and what turns up later is the failure's own.
+        let untied = ["duplicate_marker", "ambiguous_receipt"];
+        let followed = || {
+            let row = Value::Object(parent.clone());
+            let window = Value::Float(self.options.unknown_reconcile_window_seconds);
+            still_followed(&row, &Value::Float(self.now()), &window).unwrap_or(true)
+        };
+        let state = crate::rec::state_of(&parent);
+        let unobserved = match state {
+            Some(RecordState::TurnStarted) => true,
+            Some(
+                RecordState::Submitting
+                | RecordState::Queued
+                | RecordState::SubmissionUnknown
+                | RecordState::WithdrawnUnconfirmed,
+            ) => {
+                !text_of(&parent, "last_error").is_some_and(|why| untied.contains(&why))
+                    && (state != Some(RecordState::SubmissionUnknown) || followed())
+            }
+            _ => false,
+        };
+        Ok(progress.is_some() && !unobserved)
+    }
+
     // ----------------------------------------------------------- the outcome
     /// `observe(row)`: follow our own recovery turn to its end, reading that turn only.
     pub fn observe(&mut self, row: &Row) -> Py<()> {
@@ -51,10 +89,10 @@ impl Engine {
         let status_word = status_of(&status);
         let foreign = pyval::greater(get(&seen, "foreign_user_messages"), &Value::from(0))?;
         let with_status = |status: &Value| py::row(vec![("recovery_turn_status", status.clone())]);
-        let state = s(row, "state");
+        let state = crate::rec::state_of(row);
         if foreign && matches!(get(&seen, "progress_before_foreign"), Value::Bool(true)) {
             // Our continuation worked, then a person's message entered the turn: a recovery.
-            if state == "turn_started" {
+            if state == Some(RecordState::TurnStarted) {
                 self.transition(
                     row,
                     "turn_completed",
@@ -107,7 +145,7 @@ impl Engine {
                         None,
                         Row::new(),
                     )?;
-                } else if state == "turn_started" {
+                } else if state == Some(RecordState::TurnStarted) {
                     self.transition(
                         row,
                         "turn_completed",
@@ -144,7 +182,7 @@ impl Engine {
                     0,
                 )?;
             }
-        } else if state == "turn_started" {
+        } else if state == Some(RecordState::TurnStarted) {
             self.transition(
                 row,
                 "turn_completed",
@@ -232,13 +270,9 @@ impl Engine {
 
     /// `observe_all()`: every record following its recovery turn, each one's failure its own.
     pub fn observe_all(&mut self) -> Py<()> {
-        for row in self.records(OBSERVING)? {
-            if car_scheduler::caught(|| self.observe(&row)).is_err() {
-                self.log(
-                    Some(&s(&row, "thread_id")),
-                    "outcome_check_unavailable",
-                    Value::Null,
-                );
+        for rec in self.records_of(&[RecordState::TurnCompleted, RecordState::TurnStarted])? {
+            if car_scheduler::caught(|| self.observe(rec.row())).is_err() {
+                self.log(Some(rec.thread()), "outcome_check_unavailable", Value::Null);
             }
         }
         Ok(())
@@ -247,21 +281,22 @@ impl Engine {
     // --------------------------------------------------------------- attempt
     /// A reset later than the record's own that a reading of an exhausted limit names, to be written into the record as
     /// it is read (standard A12, FLOW-6). Where one exhausted window names no reset the reading as a whole names none, but
-    /// nothing comes back before the latest that another does. That is for a usage limit that came with a reset: one that
-    /// came with none is given its week, and any other kind waits on usage beside its own schedule, which a reset of the
-    /// record's would hold back.
+    /// nothing comes back before the latest that another does, even when this is the first known reset.
     pub(crate) fn later_reset(&self, row: &Row, limits: &Value) -> Py<Row> {
         let known = get(row, "reset_at");
         if !matches!(field(limits, "available")?, Value::Bool(false))
             || text_of(row, "category") != Some(USAGE_LIMIT)
-            || !truthy(known)
         {
             return Ok(Row::new());
         }
         let mut latest = known;
         let whole = field(limits, "reset_at")?;
         if truthy(whole) {
-            latest = pyval::max(&[latest, whole])?;
+            latest = if truthy(known) {
+                pyval::max(&[known, whole])?
+            } else {
+                whole
+            };
         } else if let Value::Object(limits) = limits
             && let Value::Array(windows) = get(limits, "windows")
         {
@@ -269,7 +304,11 @@ impl Engine {
                 let reset = field(window, "reset_at")?;
                 if truthy(reset) && !pyval::less(field(window, "used_percent")?, &Value::from(100))?
                 {
-                    latest = pyval::max(&[latest, reset])?;
+                    latest = if truthy(latest) {
+                        pyval::max(&[latest, reset])?
+                    } else {
+                        reset
+                    };
                 }
             }
         }

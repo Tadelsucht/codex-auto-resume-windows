@@ -8,7 +8,7 @@
 //! wherever `CAR_NO_REAL_IPC` is set (the diffs set it), as if no app ran.
 
 use windows::Win32::Foundation::{ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE};
-use windows::Win32::Security::{EqualSid, GetSidSubAuthority, GetSidSubAuthorityCount};
+use windows::Win32::Security::{GetSidSubAuthority, GetSidSubAuthorityCount};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_MODE, OPEN_EXISTING, ReadFile, WriteFile,
 };
@@ -17,6 +17,7 @@ use windows::Win32::System::Pipes::GetNamedPipeServerProcessId;
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::core::PCWSTR;
 
+use crate::account::{TOKEN_QUERY, token_is_ours};
 use crate::paths::wide;
 use crate::win::{self, Handle};
 
@@ -173,9 +174,6 @@ fn integrity(buffer: &[u64]) -> Option<u32> {
     }
 }
 
-/// TOKEN_QUERY.
-const TOKEN_QUERY: u32 = 0x0008;
-
 /// `server_trusted(pid)`: the process runs as this account, in this Windows session, at no lower integrity than this
 /// process and outside an AppContainer. False wherever anything cannot be read.
 pub fn server_trusted(pid: Option<u32>) -> bool {
@@ -200,9 +198,7 @@ pub fn server_trusted(pid: Option<u32>) -> bool {
         if session != own_session {
             return Some(false);
         }
-        let (user, own_user) = (information(theirs, 1)?, information(ours, 1)?);
-        // SAFETY: two SIDs inside live buffers.
-        if unsafe { EqualSid(win::sid_at(&user), win::sid_at(&own_user)) }.is_err() {
+        if !token_is_ours(theirs.raw()) {
             return Some(false);
         }
         let (level, own_level) = (information(theirs, 25)?, information(ours, 25)?);

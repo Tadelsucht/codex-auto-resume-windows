@@ -43,16 +43,16 @@ name: release
 # hands the rest of its line to the rust_*.py module beside it (gate check 2: the tag's tests read these lines unedited):
 # the Rust core's binaries from
 # both workspaces' release builds (the toolchain src/rust/rust-toolchain.toml pins, --locked, tools/rustflags.sh release, as
-# rust.yml's package job builds them), the C# window and watcher host from scripts/build/make_gui.ps1, and the plugin tree and
+# rust.yml's package job builds them), including the windows and watcher host, and the plugin tree and
 # data at the paths every earlier version's updater requires. The edition audit is scripts/build/rust_edition_audit.py's, with
-# (e)'s rebuild and (h); every published bootstrap is held to them by scripts/build/rust_legacy_bootstraps.py; both archives are
-# held to tests/data/rust_release_budget.json. The Python archive (make_release.py without --rust) is no longer built here.
+# (e)'s rebuild and (h); every published bootstrap is held to them by scripts/build/rust_legacy_bootstraps.py, and the run
+# says what both archives weigh. The Python archive (make_release.py without --rust) is no longer built here.
 #
 # Every release of v0.6.27, the pre-releases too, is built and published here in the public repository (maintainer, 2026-12-01,
 # DECISIONS.md "v0.6.27's pre-releases go to the PUBLIC repository"), and its run runs every test job first, as
 # before. The file still runs in a private copy of the repository (maintainer, 2026-11-28, DECISIONS.md "Audit draft answers
 # and the private release run"), where it builds and checks only: the Rust build, both archives and setup programs, the
-# edition audit, the size budget and the digests, without the Rust jobs and the rest of the suite. The repository is told the way the
+# edition audit, the sizes and the digests, without the Rust jobs and the rest of the suite. The repository is told the way the
 # attestation step tells it: github.event.repository.private, which is false here, so every guard below takes the public
 # path.
 #
@@ -106,7 +106,8 @@ jobs:
   # advanced proxy (docs/rust/RELEASE-TESTS.md lists which file each runs). Until v0.6.27-alpha this job ran the Python suite
   # on the Python core, which stays in the tree only as the diff reference and is not what the archives ship.
   #
-  # On the tagged commit, with the tags: `ref` is what the build job checks out, and rust.yml's suite jobs fetch the
+  # On the tagged commit, with the tags: `ref` is what the build job checks out - the commit the push named (github.sha), not
+  # the tag, which can be moved between two jobs of one run, or before a failed one is run again - and rust.yml's suite jobs fetch the
   # whole history. In the public repository only, as the Python parts were: a private copy's run builds and checks
   # (the header says why), and rust.yml's own jobs are guarded to the public repository besides. Read-only: a called
   # workflow's token "can be only downgraded (not elevated)" from the caller's (GitHub's documentation, "Reusing workflow
@@ -120,7 +121,7 @@ jobs:
     uses: ./.github/workflows/rust.yml
     with:
       release: true
-      ref: ${{ github.event.inputs.ref || github.ref }}
+      ref: ${{ github.event.inputs.ref || github.sha }}
 
   # What the Rust jobs do not run of the release lane the Python parts ran (`scripts/test_parts.py --lane release`):
   # the advanced tests that drive the C# Advanced page (window modules, which the proxy leaves to the GUI lock), and the
@@ -154,7 +155,7 @@ jobs:
       # databases with the store code of real tagged releases (the build job's checkout says more).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.ref || github.ref }}
+          ref: ${{ github.event.inputs.ref || github.sha }}
           persist-credentials: false
           fetch-depth: 0
 
@@ -184,7 +185,7 @@ jobs:
     uses: ./.github/workflows/rustdiff.yml
     with:
       release: true
-      ref: ${{ github.event.inputs.ref || github.ref }}
+      ref: ${{ github.event.inputs.ref || github.sha }}
 
   build:
     # Only once every Rust job and every part of the rest has passed, and rust.yml's release-gate said so (`tested`: a call
@@ -193,7 +194,7 @@ jobs:
     needs: [rust, test]
     if: ${{ !cancelled() && ((needs.rust.result == 'success' && needs.rust.outputs.tested == 'true' && needs.test.result == 'success') || (needs.rust.result == 'skipped' && needs.test.result == 'skipped' && github.event.repository.private == true)) }}
     # The product is Windows-only, and the release contains Windows executables compiled with
-    # the in-box C# compiler and the Rust toolchain, so it can only be built on Windows.
+    # the Rust toolchain and Windows SDK, so it can only be built on Windows.
     runs-on: windows-latest
     timeout-minutes: 150
     permissions:
@@ -207,7 +208,7 @@ jobs:
       # released.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.ref || github.ref }}
+          ref: ${{ github.event.inputs.ref || github.sha }}
           # The token is for this checkout, not for whatever the checked-out code does next.
           persist-credentials: false
           # The upgrade and downgrade tests build their databases with the store code of
@@ -242,6 +243,12 @@ jobs:
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
             echo "::error::${GITHUB_REF_NAME} is on $(git rev-parse HEAD), which is not on main; a release is only ever built from main"
+            exit 1
+          fi
+          # A promotion merges dev, so dev's commits are main's ancestors too: main's own are its first parents.
+          own="$(git rev-list --first-parent FETCH_HEAD)"
+          if ! grep -qxF "$(git rev-parse HEAD)" <<<"$own"; then
+            echo "::error::${GITHUB_REF_NAME} is on $(git rev-parse HEAD), a commit main merged and not one of its own; a release is only ever built from main"
             exit 1
           fi
 
@@ -298,56 +305,36 @@ jobs:
         working-directory: src/advanced/rust
         run: . tools/rustflags.sh release && cargo build --release --locked
 
-      # Each edition has a settings window of its own - the advanced one is the standard sources
-      # and the overlay's, in build/advanced/ - and the standard run builds the watcher host,
-      # CodexAutoResume.exe, the same file in both editions. The MCP launcher is car-bin's Rust one since
-      # v0.6.27 (D18), from the standard Rust workspace's release build, not make_gui.ps1's.
-      # make_gui.ps1 throws on any failure, so a first build that fails stops the step there.
-      - name: Build each edition's settings window
-        shell: pwsh
+      # Build both complete workspaces in empty directories. Selecting individual packages can
+      # change the dependency features and the bytes. Reusing target/ would compare cached files.
+      - name: Build each edition's settings window again with the shared host and MCP launcher
+        shell: bash
         run: |
-          ./scripts/build/make_gui.ps1
-          ./scripts/build/make_gui.ps1 -Edition advanced
+          repeat="$(pwd -W)/build/repeat"
+          (cd src/rust && . tools/rustflags.sh release && cargo build --release --locked --target-dir "$repeat/src/rust/target")
+          (cd src/advanced/rust && . tools/rustflags.sh release && cargo build --release --locked --target-dir "$repeat/src/advanced/rust/target")
 
-      # Built a second time from the same source, and the digests compared. A release is
-      # meant to be reproducible - anyone can rebuild the tag and get these bytes - and
-      # this is where that stops being a claim: if the two builds on one machine differ,
-      # nothing a reader rebuilds will match either, and the release does not go out.
-      #
-      # Exactly what the release ships of them, from the one list (scripts/build/rust_release.py GUI_EXECUTABLES, printed by
-      # --gui-executables): the standard window, the watcher host and car-bin's MCP launcher make_gui places in build/,
-      # the advanced window in build/advanced/. The two windows share a file name, so each is known by its folder too.
-      # The Rust binaries are held to the same rule by the edition audit's (e) below: built again in another folder,
-      # the same archive.
       - name: Check the executables are reproducible
         shell: pwsh
         run: |
           $wanted = @(python scripts/build/rust_release.py --gui-executables | Sort-Object)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          function Get-Built {
-            @(Get-ChildItem build -Filter *.exe) + @(Get-ChildItem build/advanced -Filter *.exe)
+          function Get-ReleasePrograms($base) {
+            Get-ChildItem "$base/src/rust/target/release","$base/src/advanced/rust/target/release" -File |
+              Where-Object { $_.Extension -in '.exe','.dll' } |
+              ForEach-Object { $_.FullName.Substring($base.Length + 1).Replace('\', '/') } | Sort-Object
           }
-          $root = (Get-Location).ProviderPath
-          function Get-BuiltName($exe) {
-            $exe.FullName.Substring($root.Length + 1).Replace('\', '/')
-          }
-          $first = @{}
-          foreach ($exe in Get-Built) {
-            $first[(Get-BuiltName $exe)] = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash
-          }
-          $found = @($first.Keys | Sort-Object)
-          if (($found -join '|') -cne ($wanted -join '|')) {
+          $root = (Resolve-Path build/repeat).ProviderPath
+          $firstBuild = @(Get-ReleasePrograms (Get-Location).ProviderPath)
+          $secondBuild = @(Get-ReleasePrograms $root)
+          $found = @($secondBuild | Where-Object { $_ -cin $wanted })
+          if (($found -join '|') -cne ($wanted -join '|') -or ($firstBuild -join '|') -cne ($secondBuild -join '|')) {
             throw "expected the executables scripts/build/rust_release.py --gui-executables lists ($($wanted -join ', ')); found $($found -join ', ')"
           }
-          Start-Sleep -Seconds 2
-          ./scripts/build/make_gui.ps1 | Out-Null
-          ./scripts/build/make_gui.ps1 -Edition advanced | Out-Null
-          foreach ($exe in Get-Built) {
-            $name = Get-BuiltName $exe
-            $second = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash
-            if ($first[$name] -ne $second) {
-              throw "$name differs between two builds of the same source"
-            }
+          foreach ($name in $secondBuild) {
+            $first = (Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash
+            $second = (Get-FileHash -LiteralPath (Join-Path $root $name) -Algorithm SHA256).Hash
+            if ($first -ne $second) { throw "$name differs between two builds of the same source" }
             Write-Host "$name reproducible: $($second.ToLower())"
           }
 
@@ -366,12 +353,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: python scripts/build/make_release.py --edition advanced --rust --version "$env:VERSION" --output build/dist --setup
 
-      # What the two archives may weigh (tests/data/rust_release_budget.json): the app as the builder stages it and the
-      # binaries as the archives carry them. Here, and not only in the suite, because a private run has no suite.
-      - name: Hold both archives to their size budget
+      # What the two archives weigh, in the run's log: the app and the binaries as the archives carry them. No size stops
+      # a release (STANDARDS I15).
+      - name: Say what both archives weigh
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: python scripts/build/rust_release.py --check-budget --version "$env:VERSION" --output build/dist
+        run: python scripts/build/rust_release.py --weigh --version "$env:VERSION" --output build/dist
 
       # rust_release.py compiled each edition's setup program around the archive it had just written.
       # Built a second time here from that archive and compared, as the executables above are, and held
@@ -490,6 +477,19 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: python scripts/build/legacy_bootstraps.py --rust --dist build/dist --version "$env:VERSION" --ref v0.6.26
+
+      # rust.yml's package job proves the loader and the installer on files of its own build, and a runner with another linker
+      # makes other bytes. These are the four files the publish job takes, and the programs packed in them: what a setup
+      # program loads before its first line, and an installation, its update, repair and removal on scratch homes. A proof
+      # that is skipped fails the step (tests/release_proofs.py). `probe` is the proofs' own reader, never packed; it is
+      # built last, beside the programs that are.
+      - name: Build the proofs' reader of the watcher's names
+        shell: bash
+        working-directory: src/rust
+        run: . tools/rustflags.sh release && cargo build --release --locked -p car-platform --example probe
+
+      - name: Prove the loader and the installer on the files to publish
+        run: python tests/release_proofs.py --dist build/dist
 
       # Nothing is signed, so a security program's heuristic is the likeliest thing to stop an installation (issue #80).
       # Every file the publish job takes - both archives, as files and unpacked, and both setup programs - is scanned with
@@ -612,15 +612,27 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          set -uo pipefail
-          if ! existing="$(gh release view "v$VERSION" --json assets 2>/dev/null)"; then
+          set -euo pipefail
+          # Only the answer that there is none is one: a look that timed out or was refused says nothing about the release.
+          if ! existing="$(gh release view "v$VERSION" --json isDraft,assets --jq '.isDraft, .assets[].name' 2>view.err)"; then
+            if [[ "$(cat view.err)" != "release not found" ]]; then
+              echo "::error::Whether v$VERSION is published could not be read: $(tr '\n' ' ' <view.err)"
+              exit 1
+            fi
             echo "no release for v$VERSION yet; publishing is allowed"
             exit 0
           fi
-          count="$(jq '.assets | length' <<<"$existing")"
-          if [[ "$count" -gt 0 ]]; then
+          { read -r draft; mapfile -t assets; } <<<"$existing"
+          # A run stopped between making the release and its last file leaves a draft: nobody was given its files, and
+          # a second release made beside it would leave two of one version.
+          if [[ "$draft" == true ]]; then
+            echo "::error::v$VERSION is not published: a run that was stopped left a draft of it with ${#assets[@]} file(s)."
+            echo "Look at the draft, delete it (gh release delete v$VERSION, which keeps the tag), and run this job again."
+            exit 1
+          fi
+          if [[ "${#assets[@]}" -gt 0 ]]; then
             echo "::error::Release v$VERSION already has published assets:"
-            jq -r '.assets[].name | "::error::  " + .' <<<"$existing"
+            printf '::error::  %s\n' "${assets[@]}"
             echo "A published version is immutable. Bump the version and tag again instead of replacing v$VERSION."
             exit 1
           fi
@@ -670,10 +682,16 @@ jobs:
           # The title was written by the build job from the changelog entry; it must start with this version.
           title="$(cat dist/release-title.txt)"
           [[ "$title" == "v$VERSION "* ]] || { echo "bad release title '$title'"; exit 1; }
+          # The commit this run tested and built is the one the tag was pushed on. A tag moved or deleted since names
+          # another, or none, and the release would be of files that commit did not make.
+          tagged="$(gh api "repos/$GH_REPO/commits/refs/tags/v$VERSION" --jq .sha)" \
+            || { echo "::error::The commit v$VERSION names now could not be read"; exit 1; }
+          [[ "$tagged" == "$GITHUB_SHA" ]] \
+            || { echo "::error::v$VERSION names $tagged now, and this run tested and built $GITHUB_SHA"; exit 1; }
           gh release create "v$VERSION" \
             "$STANDARD_ZIP" "$STANDARD_ZIP.sha256" \
             "$ADVANCED_ZIP" "$ADVANCED_ZIP.sha256" \
             "$STANDARD_SETUP" "$STANDARD_SETUP.sha256" \
             "$ADVANCED_SETUP" "$ADVANCED_SETUP.sha256" \
-            --title "$title" \
+            --title "$title" --verify-tag \
             --notes-file dist/release-notes.md "${prerelease[@]}"

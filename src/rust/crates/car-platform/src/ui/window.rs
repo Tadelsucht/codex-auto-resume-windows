@@ -19,9 +19,12 @@
 
 mod answer;
 mod event;
+mod files;
 mod input;
 pub mod modal;
 mod plan;
+#[cfg(feature = "access-probe")]
+mod probe;
 pub(super) mod raw;
 mod watch;
 
@@ -32,7 +35,7 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAK, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmFlush};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmFlush};
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, IsWindowEnabled, ReleaseCapture, SetCapture, SetFocus,
@@ -55,7 +58,7 @@ use super::device::Host;
 use super::dpi::{self, Dpi};
 use super::edge::layer::Picture;
 use super::edge::rim::Look;
-use super::edge::{Content, Edge, Synced, attribute, stance};
+use super::edge::{Content, Edge, Synced, attribute, darken, stance};
 use super::frame::{Button, Caption, Corner, Edges, Pressing, Sight, Sizes, Stance, Unseen};
 use super::r#loop::Waker;
 use super::peer::{self, Request};
@@ -94,6 +97,7 @@ struct Inner {
     /// Held off the screen until it is drawn.
     veiled: Cell<bool>,
     cursor: Cell<Cursor>,
+    dark: Cell<bool>,
     /// Which area the pointer's leaving is asked for.
     tracked: Cell<(bool, bool)>,
     high: Cell<u16>,
@@ -282,6 +286,31 @@ pub struct Window {
 impl Window {
     /// Makes it, hidden. One with a caption stays off the screen after it is shown until [`Window::drawn`].
     pub fn new<R: Receiver + 'static>(plan: Plan<'_>, receiver: &Rc<RefCell<R>>) -> Drawn<Window> {
+        Self::make(plan, receiver, false)
+    }
+
+    /// A separate class so a peer lookup cannot find the measuring window.
+    /// Never show, activate or call drawn() on this window.
+    #[doc(hidden)]
+    pub fn unshown<R: Receiver + 'static>(
+        plan: Plan<'_>,
+        receiver: &Rc<RefCell<R>>,
+    ) -> Drawn<Window> {
+        let w = Self::make(plan, receiver, true)?;
+        if !w.inner.veiled.get() || peer::cloaked(w.handle()) == 0 || shown(w.handle()) {
+            return Err(super::DrawError {
+                step: "hidden window cloak",
+                code: -1,
+            });
+        }
+        Ok(w)
+    }
+
+    fn make<R: Receiver + 'static>(
+        plan: Plan<'_>,
+        receiver: &Rc<RefCell<R>>,
+        probe: bool,
+    ) -> Drawn<Window> {
         static NEXT: AtomicU32 = AtomicU32::new(1);
         let receiver: Rc<RefCell<dyn Receiver>> = receiver.clone();
         let kind = plan.kind;
@@ -290,9 +319,15 @@ impl Window {
         if let Some(framed) = &framed {
             styles.1 |= framed.route.style();
         }
-        let class = match kind {
-            Kind::Main => Class::Main,
-            _ => Class::Beside,
+        let class = if probe {
+            use windows::Win32::UI::WindowsAndMessaging::{WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW};
+            styles.1 |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+            Class::Probe
+        } else {
+            match kind {
+                Kind::Main | Kind::Installer { owner: None } => Class::Main,
+                _ => Class::Beside,
+            }
         };
         let inner = Rc::new(Inner {
             id: Id(NEXT.fetch_add(1, Ordering::Relaxed)),
@@ -313,6 +348,7 @@ impl Window {
             sight: Cell::new(Sight::hidden()),
             veiled: Cell::default(),
             cursor: Cell::default(),
+            dark: Cell::default(),
             tracked: Cell::default(),
             high: Cell::default(),
             opens: RefCell::default(),
@@ -496,9 +532,14 @@ impl Window {
         self.inner.deliver();
     }
 
+    pub fn is_dark(&self) -> bool {
+        self.inner.dark.get()
+    }
+
     /// Windows' own border and menu in dark, where it draws them.
     pub fn set_dark(&self, dark: bool) {
-        attribute(self.handle(), DWMWA_USE_IMMERSIVE_DARK_MODE, dark.into());
+        self.inner.dark.set(dark);
+        darken(dark, |which, on| attribute(self.handle(), which, on));
     }
 
     pub fn set_title(&self, title: &str) {
@@ -536,6 +577,12 @@ impl Window {
     pub fn enabled(&self) -> bool {
         // SAFETY: a question about a window.
         unsafe { IsWindowEnabled(self.handle()) }.as_bool()
+    }
+
+    /// Hold input until the replacement shows its first frame. This shares
+    /// the dialog hold count, so a release cannot enable a modal owner.
+    pub fn hold_input(&self) -> impl Drop + use<> {
+        Hold::new(self)
     }
 
     /// Does what the caption button does, as Windows does it: its own motion, and [`Event::Close`] for the last. After
@@ -629,6 +676,13 @@ impl Window {
     }
 }
 
+impl Window {
+    /// The calling thread's mouse capture, independent of foreground activation.
+    pub fn captured(&self) -> bool {
+        // SAFETY: GetCapture takes no pointers and returns a borrowed HWND.
+        unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetCapture() == self.handle() }
+    }
+}
 impl Drop for Window {
     fn drop(&mut self) {
         self.inner.sessions.notify(modal::Signal::Gone);

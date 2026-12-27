@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from contextlib import closing
 from pathlib import Path
+import os
 import sys
 import tempfile
 import unittest
@@ -173,6 +174,9 @@ class UsageAfterProgressTests(unittest.TestCase):
 
 PARENT, CHILD = "parent-0073", "child-0073"
 FAILED_TURN = "0a1b2c3d-0007-7000-8000-000000000073"
+# The child's no-progress count after a turn that made progress: the Rust store starts it over (recoveries in a row, STANDARDS
+# A21; the maintainer, 2026-12-27), the Python store keeps the parent's 1.
+AFTER_PROGRESS = 0 if (os.environ.get("CODEX_AR_CORE"), os.environ.get("CODEX_AR_COREPROXY")) == ("rust", "1") else 1
 
 
 class ClaimPriceTests(unittest.TestCase):
@@ -201,11 +205,11 @@ class ClaimPriceTests(unittest.TestCase):
 
     def test_a_usage_limit_after_progress_claims_without_a_link_and_a_release_gives_back_none(self):
         store, _ = self.child()
-        self.assertEqual(self.counters(store), (2, 1, 0))
+        self.assertEqual(self.counters(store), (2, AFTER_PROGRESS, 0))
         self.assertEqual(store.reserve_detailed(CHILD, 400.0, limits=LIMITS, gates=ALL_PASS), (True, None, None))
-        self.assertEqual(self.counters(store), (2, 1, 0))
+        self.assertEqual(self.counters(store), (2, AFTER_PROGRESS, 0))
         self.assertTrue(store.release_claim(CHILD, "waiting_poll", "released_before_send", 401.0))
-        self.assertEqual(self.counters(store), (2, 1, 0))
+        self.assertEqual(self.counters(store), (2, AFTER_PROGRESS, 0))
 
     def test_a_usage_limit_after_no_progress_spends_one_and_gets_it_back(self):
         store, _ = self.child(progress=False)
@@ -218,7 +222,7 @@ class ClaimPriceTests(unittest.TestCase):
     def test_a_transient_failure_after_progress_spends_one(self):
         store, _ = self.child(category="server_5xx")
         self.assertTrue(store.reserve_detailed(CHILD, 400.0, limits=LIMITS, gates=ALL_PASS)[0])
-        self.assertEqual(self.counters(store), (3, 1, 1))
+        self.assertEqual(self.counters(store), (3, AFTER_PROGRESS, 1))
 
     def test_a_child_whose_budget_was_given_back_spends_one_again(self):
         """Give attempts back zeroes the child's counters: its count no longer says what its failed turn did."""
@@ -234,7 +238,7 @@ class ClaimPriceTests(unittest.TestCase):
             force(db, CHILD, chain_continuations=6)
         self.assertEqual(store.reserve_detailed(CHILD, 400.0, limits=LIMITS, gates=ALL_PASS),
                          (False, "chain_budget", "chain_cap"))
-        self.assertEqual(self.counters(store), (6, 1, 0))
+        self.assertEqual(self.counters(store), (6, AFTER_PROGRESS, 0))
 
 
 if __name__ == "__main__":

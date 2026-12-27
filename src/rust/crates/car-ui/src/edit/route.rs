@@ -16,6 +16,18 @@ pub struct Clicks {
     pub height: f32,
 }
 
+impl Clicks {
+    pub fn system(scale: f32) -> Self {
+        let (ms, w, h) = car_platform::ui::popup::double_click((96. * scale).round() as u32);
+        Self {
+            interval: Duration::from_millis(ms.into()),
+            width: w as f32 / scale,
+            height: h as f32 / scale,
+            wheel: crate::scroll::Wheel::system(),
+        }
+    }
+}
+
 impl Editor {
     pub fn route(
         &mut self,
@@ -30,6 +42,10 @@ impl Editor {
         match *event {
             Event::Woken if changed => {}
             Event::Key(k) => return self.key(k, c),
+            Event::Again if self.entering => {
+                self.insert("\n");
+            }
+            Event::Again => reply = Pass,
             Event::Text(ch) => {
                 self.type_char(ch);
             }

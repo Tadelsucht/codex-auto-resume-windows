@@ -31,6 +31,7 @@ pub mod beta;
 pub mod edition;
 mod fault;
 pub mod hands;
+mod ledger;
 #[rustfmt::skip]
 pub mod vocab_gen;
 
@@ -41,6 +42,7 @@ use car_machine::json::{Str, Value};
 use car_machine::vocab::Node;
 
 pub use beta::{Alternative, Point, Still};
+pub use ledger::Ledger;
 pub use vocab_gen::domain_plughands::{RecordMove, RecordPurpose, SessionKind, Widening};
 pub use vocab_gen::domain_plugwords::{Edition, FailureForm, PlugFailure, Surface};
 
@@ -71,23 +73,20 @@ pub type Hook<T> = Result<Answer<T>, HookFailed>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReadFailed(pub &'static str);
 
-/// The engine's view of its store, as P2, P8 and P22 hand it (`engine/storeview.py`'s `StoreView`; car-engine
-/// implements it): the moment it was shown and the reads of `VIEW_READS`, each the store's own, and nothing that writes.
-/// NULL reads nothing through it; every read's default is the reference's AttributeError of a view that has none.
+/// The engine's read-only view. While paused P2 may restore records already in flight only.
 pub trait View {
-    /// `view.now`.
+    fn watch_only(&self) -> bool {
+        false
+    }
     fn now(&self) -> f64 {
         0.0
     }
-    /// `view.get(interruption_id)`: core's record, or None.
     fn get(&self, _interruption_id: &str) -> Result<Value, ReadFailed> {
         Err(ReadFailed("AttributeError"))
     }
-    /// `view.records_in(states)`: this home's records in `states`.
     fn records_in(&self, _states: &[&str]) -> Result<Vec<Value>, ReadFailed> {
         Err(ReadFailed("AttributeError"))
     }
-    /// `view.settings()`.
     fn settings(&self) -> Result<Value, ReadFailed> {
         Err(ReadFailed("AttributeError"))
     }
@@ -114,25 +113,6 @@ pub trait View {
     /// `view.last_usage()`: (when, the windows) of the engine's own last usage reading, or None.
     fn last_usage(&self) -> Value {
         Value::Null
-    }
-}
-
-/// The claim's own connection, as P11 hands it (`store/ledger.py`'s `_LedgerConnection`): `execute`, under the claim's
-/// authorizer, savepoint and transaction, and nothing else (car-store implements it). Writes reach the plug's own
-/// database only; core's schemas and the claim's transaction are refused by the authorizer, not by this trait.
-pub trait Ledger {
-    /// `connection.execute(statement, parameters)`, its rows read out whole.
-    fn execute(
-        &mut self,
-        _statement: &str,
-        _parameters: &[Value],
-    ) -> Result<Vec<Vec<Value>>, ReadFailed> {
-        Err(ReadFailed("ProgrammingError"))
-    }
-    /// The same connection as SQLite's own handle (`sqlite3*`), for a plug built over the same SQLite library as core:
-    /// valid during this call only, and under the same authorizer. None where there is none.
-    fn sqlite(&mut self) -> Option<*mut std::ffi::c_void> {
-        None
     }
 }
 

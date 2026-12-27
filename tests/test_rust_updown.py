@@ -24,9 +24,8 @@ Stop-WatcherBeforeOlder) and v0.6.26's own installer take it back down. At every
   (`src/rust/target/release`, `src/advanced/rust/target/release`) after the update and the repair, the tag's own Python before
   the update and after the way back; the reference reads a copy taken before the update, so the Rust side reads the
   state exactly as the update left it, at its schema;
-* a watcher starts on a copy of the home: the real Rust host (src/gui/host.sources compiled as make_gui.ps1 compiles it,
-  with the edition's car_core.dll) after the repair, the tag's own watcher after the way back; each is stopped by its
-  own `stop`.
+* a watcher starts on a copy of the home: the real Rust host (car-tray, with the edition's car_core.dll) after the repair,
+  the tag's own watcher after the way back; each is stopped by its own `stop`.
 
 Further down (standard): from the Rust installation, the bootstrap's Convert-StateForOlder - the installed core's
 `downgrade-state --to <N> --stop-watcher` through car-legacy, here with the real core in app\\bin - converts the state
@@ -69,7 +68,7 @@ NO_WINDOW = proofs.NO_WINDOW
 NO_CODEX = released.refguard.NO_CODEX
 CORE = {edition: folder / "codex-auto-resume.exe" for edition, folder in proofs.RELEASE.items()}
 DLL = {edition: folder / "car_core.dll" for edition, folder in proofs.RELEASE.items()}
-CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
+
 STARTED = "watcher started (pid"
 # The older versions a further-down conversion is read by: the first of each schema's readers in the bootstrap's table.
 OLDER = {4: "v0.6.14", 3: "v0.6.10"}
@@ -98,9 +97,9 @@ FULL_EMAIL = {"key": "full_email", "choices": [1, 2], "default": 2, "value": 2}
 
 
 def beta_revisions() -> dict:
-    """car-adv registry.rs BETA_REVISIONS: the statement revisions a v0.6.27 beta raised in the product's registry alone
+    """car-adv-policy registry.rs BETA_REVISIONS: the statement revisions a v0.6.27 beta raised in the product's registry alone
     (its `definitions()` stay the tag's), {capability: revision}."""
-    text = (ROOT / "src" / "advanced" / "rust" / "crates" / "car-adv" / "src" / "registry.rs").read_text(encoding="utf-8")
+    text = (ROOT / "src" / "advanced" / "rust" / "crates" / "car-adv-policy" / "src" / "registry.rs").read_text(encoding="utf-8")
     found = re.search(r"^pub const BETA_REVISIONS: &\[\(&str, i64\)\] = &\[(.*?)\];$", text, re.M)
     if found is None:
         raise AssertionError("registry.rs has no BETA_REVISIONS")
@@ -321,8 +320,7 @@ _HOSTS: list = []
 
 
 def built_host() -> Path:
-    """CodexAutoResume.exe compiled from src/gui/host.sources as make_gui.ps1 compiles it (test_host_shell.build_host),
-    once per run."""
+    """Stage the shared Rust watcher host once for both installers."""
     if not _HOSTS:
         import test_host_shell
         folder = Path(tempfile.mkdtemp(prefix="car-updown-host-"))
@@ -359,7 +357,7 @@ def ended(process: subprocess.Popen, seconds: float = 90) -> int:
 
 
 # ------------------------------------------------------------------------------------------------ the proofs
-SKIP = proofs.SKIP or (None if CSC.is_file() else "needs the in-box C# compiler for the host")
+SKIP = proofs.SKIP
 
 
 @unittest.skipIf(SKIP, SKIP or "")
@@ -489,7 +487,7 @@ class UpAndDown(unittest.TestCase):
 
         intended.held(self, "advanced-list: the capabilities listed", ids(expected), ids(found), when)
         intended.held(self, "advanced-list %s: goal_continuation" % when, goal_try(expected), goal_try(found), when)
-        # The statement revisions the beta raised (car-adv registry.rs BETA_REVISIONS, seat rcnow, the maintainer's word of
+        # The statement revisions the beta raised (car-adv-policy registry.rs BETA_REVISIONS, seat rcnow, the maintainer's word of
         # 2026-12-04): the product's registry lists them, v0.6.26 its own. The tag's is what v0.6.26 lists.
         rows = {kind: {each["id"]: each for each in reply["result"]["capabilities"]}
                 for kind, reply in (("found", found), ("expected", expected))}

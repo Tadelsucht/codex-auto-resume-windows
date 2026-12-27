@@ -1,6 +1,7 @@
 """The profile-path scan of check_rebuild.sh: no shipped binary may carry the builder's Windows user name or a scratch path.
 
-    python profile_scan.py WORK USER [CHECKOUT...]   scan WORK's target/release binaries; exit 1 on any hit; each
+    python profile_scan.py WORK USER [CHECKOUT...]   scan WORK's target/release binaries; exit 1 on any hit, or
+                                                    where there is no binary to scan; each
                                                     CHECKOUT (a checkout folder's absolute path) is a needle too, with
                                                     either slash (seat reprofix)
     python profile_scan.py --self-test      plant every case below in memory; exit 1 if one is judged wrongly
@@ -51,21 +52,29 @@ def needles_for(work: Path, user: str, checkouts: tuple = ()) -> set:
 
 def scan(work: Path, user: str, checkouts: tuple = ()) -> int:
     needles = needles_for(work, user, checkouts)
-    bad = 0
+    bad = read = 0
     for path in sorted(work.rglob("*")):
         # target/release/build/ holds the build scripts' own programs (build_script_build.exe), which run once on the
         # builder's PC and ship nowhere; libsqlite3-sys's carries its CARGO_MANIFEST_DIR, which --remap-path-prefix does
         # not reach. Every binary that can ship - target/release/*.exe|*.dll and their copies in deps/ - is still scanned.
-        parts = [part.lower() for part in path.parts]
-        if "release" in parts and parts[parts.index("release") + 1:parts.index("release") + 2] == ["build"]:
+        # Judged by the folders inside WORK: WORK itself may stand under a release/build of somebody's.
+        parts = [part.lower() for part in path.relative_to(work).parts]
+        if "target" not in parts:
             continue
-        if path.suffix.lower() in (".exe", ".dll", ".pdb") and "target" in path.parts and "release" in path.parts:
+        parts = parts[parts.index("target") + 1:]
+        if "release" not in parts or parts[parts.index("release") + 1:parts.index("release") + 2] == ["build"]:
+            continue
+        if path.suffix.lower() in (".exe", ".dll", ".pdb"):
             data = path.read_bytes()
+            read += 1
             for needle in sorted(needles):
                 for form in sorted({form for form, _ in hits(data, needle)}):
                     print("PROFILE PATH %r (%s) in %s" % (needle, form, path.relative_to(work)))
                     bad = 1
-    print("profile-path scan: %s" % ("FOUND" if bad else "none in any .exe, .dll or .pdb"))
+    if not read:
+        print("profile-path scan: there is no .exe, .dll or .pdb to scan in any target/release under %s" % work)
+        return 1
+    print("profile-path scan: %s" % ("FOUND" if bad else "none in any of %d .exe, .dll and .pdb files" % read))
     return bad
 
 

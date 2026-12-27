@@ -7,7 +7,7 @@ use rusqlite::Connection;
 
 use crate::errors::{Error, Result};
 use crate::journal::{Event, event};
-use crate::machine::vocab::{HOLDS, WAITING};
+use crate::machine::vocab::{EXHAUSTED, HOLDS, TERMINAL, WAITING};
 use crate::machine::{has, hold_for_tier, ids};
 use crate::session::{Store, read_settings};
 use crate::validate::{flag, now as check_now, uuid_text, validated_tier};
@@ -40,6 +40,17 @@ fn thread_tier(connection: &Connection, thread_id: &str) -> Result<Value> {
 }
 
 impl Store {
+    /// Catch a restrictive tier chosen after detection but before the row existed.
+    pub(crate) fn registration_hold(connection: &Connection, row: &mut Row) -> Result<()> {
+        if matches!(get(row, "hold"), Value::Null) {
+            let tier = thread_tier(connection, text_of(row, "thread_id").unwrap_or_default())?;
+            if let Some(hold) = hold_for_tier(&tier) {
+                row.insert(Str::lit("hold"), string(&hold));
+            }
+        }
+        Ok(())
+    }
+
     /// `settings()`: {enabled, armed_at, poll_seconds, observe_only}.
     pub fn settings(&self) -> Result<Row> {
         self.read(read_settings)
@@ -89,6 +100,12 @@ impl Store {
     /// `thread_enabled(thread_id)`.
     pub fn thread_enabled(&self, thread_id: &str) -> Result<bool> {
         uuid_text(thread_id, "thread_id")?;
+        // A steer asks again inside errand_guard. Starting another transaction
+        // there would roll back the write lock that protects its last check.
+        let connection = self.open_connection()?;
+        if !connection.is_autocommit() {
+            return thread_enabled(connection, thread_id);
+        }
         self.read(|connection| thread_enabled(connection, thread_id))
     }
 
@@ -115,17 +132,58 @@ impl Store {
         at: Option<f64>,
     ) -> Result<()> {
         uuid_text(thread_id, "thread_id")?;
-        self.transaction(|connection| {
-            let before = thread_enabled(connection, thread_id)?;
-            execute(
+        self.transaction(|connection| self.write_switch(connection, thread_id, enabled, actor, at))
+    }
+
+    fn write_switch(
+        &self,
+        connection: &Connection,
+        thread_id: &str,
+        enabled: bool,
+        actor: &str,
+        at: Option<f64>,
+    ) -> Result<()> {
+        let before = thread_enabled(connection, thread_id)?;
+        execute(
+            connection,
+            "INSERT INTO threads (thread_id, enabled) VALUES (?,?) ON CONFLICT(thread_id) DO UPDATE SET enabled=excluded.enabled",
+            &[string(thread_id), int(i64::from(enabled))],
+        )?;
+        if enabled && !before {
+            event(
                 connection,
-                "INSERT INTO threads (thread_id, enabled) VALUES (?,?) ON CONFLICT(thread_id) DO UPDATE SET enabled=excluded.enabled",
-                &[string(thread_id), int(i64::from(enabled))],
+                self.now(at)?,
+                "thread_enabled",
+                Event {
+                    actor,
+                    ..Event::default()
+                },
             )?;
-            if enabled && !before {
-                event(connection, self.now(at)?, "thread_enabled", Event { actor, ..Event::default() })?;
+        }
+        Ok(())
+    }
+
+    /// Recheck the click under the same write reservation as the switch.
+    pub fn set_bound_enabled(
+        &self,
+        key: &str,
+        thread_id: &str,
+        enabled: bool,
+        actor: &str,
+    ) -> Result<Option<Row>> {
+        uuid_text(thread_id, "thread_id")?;
+        self.transaction(|connection| {
+            let Some(row) = self.row(connection, key)? else {
+                return Ok(None);
+            };
+            if text_of(&row, "thread_id") != Some(thread_id)
+                || has(TERMINAL, text_of(&row, "state").unwrap_or_default())
+                || (enabled && crate::value::truthy(get(&row, "cancel_requested")))
+            {
+                return Ok(None);
             }
-            Ok(())
+            self.write_switch(connection, thread_id, enabled, actor, None)?;
+            Ok(Some(row))
         })
     }
 
@@ -177,13 +235,22 @@ impl Store {
             }
             let mut held = 0;
             if let Some(hold) = hold {
-                let waiting = words(WAITING);
+                // A claim or a confirmed deletion can still return to waiting, as can
+                // a restored budget. Carry a newly chosen hold through that return.
+                let mut waiting = words(WAITING);
+                let changed = !crate::value::py_eq(tier, &before);
+                if changed {
+                    waiting.extend(words(EXHAUSTED));
+                }
                 let mut parameters = vec![string(thread_id)];
                 parameters.extend(waiting.iter().cloned());
+                parameters.push(Value::Bool(changed));
                 let found = self.records(
                     connection,
                     &format!(
-                        " WHERE thread_id=? AND hold IS NULL AND submitted_at IS NULL AND cancel_requested=0 AND state IN ({})",
+                        " WHERE thread_id=? AND hold IS NULL AND cancel_requested=0 AND
+                        ((submitted_at IS NULL AND state IN ({})) OR
+                        (? AND state IN ('submitting','queued','withdrawn_unconfirmed')))",
                         marks(waiting.len())
                     ),
                     &parameters,

@@ -109,6 +109,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "car-installer"
+version = "0.0.0"
+dependencies = [
+ "car-brand",
+ "car-machine",
+ "car-platform",
+ "car-ui",
+ "car-words",
+ "serde_json",
+]
+
+[[package]]
 name = "car-legacy"
 version = "0.0.0"
 dependencies = [
@@ -176,6 +188,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "car-tray"
+version = "0.0.0"
+dependencies = [
+ "car-brand",
+ "car-machine",
+ "car-platform",
+ "car-surface",
+ "car-ui",
+ "car-words",
+ "serde_json",
+]
+
+[[package]]
 name = "car-ui"
 version = "0.0.0"
 dependencies = [
@@ -200,6 +225,20 @@ dependencies = [
  "car-store",
  "car-surface",
  "car-words",
+]
+
+[[package]]
+name = "car-window"
+version = "0.0.0"
+dependencies = [
+ "car-brand",
+ "car-installer",
+ "car-machine",
+ "car-platform",
+ "car-surface",
+ "car-ui",
+ "car-words",
+ "serde_json",
 ]
 
 [[package]]

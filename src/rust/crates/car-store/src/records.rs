@@ -47,6 +47,8 @@ pub struct Register {
     pub task_print: Value,
     pub context_tokens: Value,
     pub home_key: Value,
+    /// The key of the folder the default home is now, where the record is the default home's (`folders.rs`).
+    pub folder: String,
 }
 
 impl Default for Register {
@@ -68,6 +70,7 @@ impl Register {
             task_print: Value::Null,
             context_tokens: Value::Null,
             home_key: string(""),
+            folder: String::new(),
         }
     }
 }
@@ -198,9 +201,15 @@ impl Store {
         validated_record(row.clone())?;
         self.transaction(|connection| {
             if let Some(existing) = self.row(connection, &record_key)? {
-                if ["thread_id", "turn_id", "completed_at", "started_at", "ordinal"]
-                    .iter()
-                    .any(|field| !py_eq(get(&existing, field), get(&row, field)))
+                if [
+                    "thread_id",
+                    "turn_id",
+                    "completed_at",
+                    "started_at",
+                    "ordinal",
+                ]
+                .iter()
+                .any(|field| !py_eq(get(&existing, field), get(&row, field)))
                 {
                     return Err(Error::store("Interruption identity collision"));
                 }
@@ -215,18 +224,16 @@ impl Store {
             {
                 set_lit(&mut row, "marker", string(&ids::marker(&record_key)));
             }
-            let drift = first(
-                connection,
-                "SELECT interruption_id FROM interruptions WHERE thread_id=? AND turn_id=? AND home_key=? AND interruption_id<>? LIMIT 1",
-                &[get(&row, "thread_id").clone(), get(&row, "turn_id").clone(), options.home_key.clone(), key_value.clone()],
-            )?;
-            if let Some(drift) = drift {
-                let other = self.row(connection, text(&drift[0]).unwrap_or_default())?;
-                event(connection, now, "identity_drift", Event { record: other.as_ref(), ..Event::default() })?;
+            if self.known_otherwise(connection, now, &row, options)? {
                 return Ok(false);
             }
+            Self::registration_hold(connection, &mut row)?;
             let parent = self.parent(connection, &row, options.owner_id.as_deref())?;
-            for (name, value) in inherited(parent.as_ref(), &options.failed_turn_progress, &options.legacy_carry) {
+            for (name, value) in inherited(
+                parent.as_ref(),
+                &options.failed_turn_progress,
+                &options.legacy_carry,
+            ) {
                 set(&mut row, name, value);
             }
             let stop = birth_stop(
@@ -251,16 +258,30 @@ impl Store {
             let values: Vec<Value> = columns.iter().map(|name| get(&row, name).clone()).collect();
             execute(
                 connection,
-                &format!("INSERT INTO interruptions ({}) VALUES ({})", columns.join(","), marks(columns.len())),
+                &format!(
+                    "INSERT INTO interruptions ({}) VALUES ({})",
+                    columns.join(","),
+                    marks(columns.len())
+                ),
                 &values,
             )?;
-            event(connection, now, "detected", Event {
-                record: Some(&row),
-                to_state: text_of(&row, "state"),
-                reason: crate::value::optional(reason),
-                turn_ref: Some("failed"),
-                ..Event::default()
-            })?;
+            event(
+                connection,
+                now,
+                "detected",
+                Event {
+                    record: Some(&row),
+                    to_state: text_of(&row, "state"),
+                    reason: crate::value::optional(reason),
+                    turn_ref: Some("failed"),
+                    ..Event::default()
+                },
+            )?;
+            if options.home_key == string("") {
+                // Where that cannot be written the record is kept all the same.
+                let made = get(&row, "detected_at");
+                let _ = self.note_record_home(&record_key, made, &options.folder);
+            }
             Ok(true)
         })
     }
@@ -477,35 +498,6 @@ impl Store {
         Ok(crate::policy::sorted_set(
             found.into_iter().map(|mut row| row.remove(0)).collect(),
         ))
-    }
-
-    /// `cancel_home(home_key, now, reason)`: how many of that home's waiting records were cancelled.
-    pub fn cancel_home(&self, home_key: &str, now: f64, reason: &str) -> Result<i64> {
-        check_now(now)?;
-        if home_key.is_empty() {
-            return Err(Error::store("The default Codex home is never removed"));
-        }
-        let waiting = words(WAITING);
-        self.transaction(|connection| {
-            let mut parameters = vec![string(home_key)];
-            parameters.extend(waiting.iter().cloned());
-            let found = self.records(connection, &format!(" WHERE home_key=? AND state IN ({})", marks(waiting.len())), &parameters)?;
-            for row in &found {
-                execute(
-                    connection,
-                    "UPDATE interruptions SET state='cancelled', cancel_requested=1, last_error=?, outcome_at=? WHERE interruption_id=?",
-                    &[string(reason), Value::Float(now), get(row, "interruption_id").clone()],
-                )?;
-                event(connection, now, "state", Event {
-                    record: Some(row),
-                    from_state: text_of(row, "state"),
-                    to_state: Some(RecordState::Cancelled.as_str()),
-                    reason: string(reason),
-                    ..Event::default()
-                })?;
-            }
-            Ok(found.len() as i64)
-        })
     }
 
     /// `pending()`: every record not final.

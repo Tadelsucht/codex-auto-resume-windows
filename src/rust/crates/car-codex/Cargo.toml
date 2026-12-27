@@ -51,3 +51,9 @@ harness = false
 name = "fixr5_helper"
 path = "tests/fixr5_helper.rs"
 harness = false
+
+# An engine another account could change: the test binary is also the engine, and the program put in its place.
+[[test]]
+name = "engine_swapped"
+path = "tests/engine_swapped.rs"
+harness = false

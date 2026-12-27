@@ -119,6 +119,8 @@ pub struct Knobs {
     pub watcher_running: Mutex<Option<Option<bool>>>,
     /// `windows.install_in_progress` (`homelock.INSTALL_LOCK` held by the test): Some(answer), or None for the real one.
     pub install_in_progress: Mutex<Option<Option<bool>>>,
+    /// `managed_policy()`: Some(the administrator's keys), or None for SystemHost's.
+    pub managed: Mutex<Option<Managed>>,
     /// `edition.name()`: Some(name), or None for SystemHost's.
     pub edition: Mutex<Option<String>>,
     /// Every start asked of this host: recorded, never made.
@@ -138,6 +140,7 @@ impl Knobs {
             inner: SystemHost::new(&root()),
             watcher_running: Mutex::new(None),
             install_in_progress: Mutex::new(None),
+            managed: Mutex::new(None),
             edition: Mutex::new(None),
             launched: Mutex::new(Vec::new()),
             contexts: Mutex::new(Vec::new()),
@@ -196,7 +199,8 @@ impl Host for Knobs {
         self.inner.codex_home()
     }
     fn managed(&self) -> Managed {
-        self.inner.managed()
+        let held = self.managed.lock().unwrap().clone();
+        held.unwrap_or_else(|| self.inner.managed())
     }
     fn environ(&self, name: &str) -> Option<String> {
         self.inner.environ(name)

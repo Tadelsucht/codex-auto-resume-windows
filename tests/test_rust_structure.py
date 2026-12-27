@@ -16,7 +16,6 @@ Not held here, and why (see docs/rust/GROUNDWORK.md, "Seat ruststruct"): what a 
 """
 from __future__ import annotations
 
-import fnmatch
 import importlib.util
 import json
 from pathlib import Path
@@ -105,6 +104,14 @@ STANDARD_GRAPH = {
     "car-engine": {"car-machine", "car-policy", "car-scheduler", "car-words"},
     "car-surface": {"car-brand", "car-machine", "car-platform", "car-policy", "car-words"},
     "car-ui": {"car-brand", "car-platform", "car-words"},
+    # W4a uses machine JSON, catalog words and the shared Windows drawing stack, below car-window.
+    "car-installer": {"car-brand", "car-machine", "car-platform", "car-ui", "car-words"},
+    # W2a draws with car-ui and brand, reads wire with machine JSON, and uses platform peers and catalog words. The setup
+    # window it shows over itself for an update or another version, and answers a handover and an uninstall with, is
+    # car-installer's.
+    "car-window": {"car-brand", "car-installer", "car-machine", "car-platform", "car-surface", "car-ui", "car-words"},
+    # W3a draws the tray from surface and brand data. The core stays across the six-export DLL boundary.
+    "car-tray": {"car-brand", "car-machine", "car-platform", "car-surface", "car-ui", "car-words"},
     "car-control": {"car-brand", "car-codex", "car-config", "car-machine", "car-platform", "car-policy", "car-store",
                     "car-surface", "car-words"},
     "car-watcher": {"car-codex", "car-config", "car-control", "car-engine", "car-machine", "car-platform", "car-policy",
@@ -120,23 +127,42 @@ STANDARD_GRAPH = {
                     "car-watcher", "car-words"},
 }
 ADVANCED_GRAPH = {
-    "car-adv": set(LIBS),
+    "car-adv": set(LIBS) | {"car-adv-machine", "car-adv-platform", "car-adv-policy", "car-adv-store",
+                             "car-adv-codex", "car-adv-control", "car-adv-courier", "car-adv-hook"},
+    "car-adv-machine": {"car-machine"},
+    "car-adv-hook": {"car-adv-machine", "car-codex", "car-machine", "car-platform", "car-policy"},
+    "car-adv-codex": {"car-adv-machine", "car-adv-platform", "car-adv-policy", "car-adv-store", "car-codex",
+                     "car-config", "car-control", "car-machine", "car-platform", "car-policy", "car-store",
+                     "car-surface"},
+    "car-adv-control": {"car-adv-codex", "car-adv-courier", "car-adv-hook", "car-adv-machine", "car-adv-platform",
+                        "car-adv-policy", "car-adv-store", "car-codex", "car-config", "car-control", "car-machine",
+                        "car-platform", "car-policy", "car-store", "car-words"},
+    "car-adv-courier": {"car-adv-machine", "car-adv-platform", "car-adv-policy", "car-adv-store", "car-codex",
+                        "car-config", "car-machine", "car-platform", "car-words"},
+    "car-adv-store": {"car-adv-machine", "car-adv-platform", "car-adv-policy", "car-config", "car-machine",
+                     "car-platform", "car-policy", "car-store"},
+    "car-adv-platform": {"car-adv-machine", "car-machine", "car-platform"},
+    "car-adv-policy": {"car-adv-machine", "car-codex", "car-config", "car-machine",
+                       "car-platform", "car-policy", "car-words"},
+    "car-adv-window": {"car-window", "car-ui", "car-surface", "car-brand", "car-machine", "car-platform", "car-words"},
     "car-adv-bin": {"car-adv", "car-bin", "car-platform"},
     "car-adv-host": {"car-adv", "car-host", "car-platform", "car-policy"},
 }
 # A crate may depend only on crates of a lower rank: the layers, bottom first. Pure data and words (0); what reads one kind
 # of outside thing (1: config, the Windows platform); decisions over them (2); the stores, readers and surfaces that use a
 # decision (3); the engine and the control layer (4); the watcher that holds them (5); the programs and the host (6);
-# the advanced crate that plugs into all of them (6) and its programs (7); the dev harness (7).
+# the dev harness (7). Advanced composition (8) sits above its libraries and below its programs (9).
 RANK = {
     "car-machine": 0, "car-brand": 0,
     "car-words": 1, "car-config": 1, "car-platform": 1,
     "car-policy": 2, "car-legacy": 2,
     "car-store": 3, "car-scheduler": 3, "car-codex": 3, "car-surface": 3, "car-ui": 3,
     "car-engine": 4, "car-control": 4,
-    "car-watcher": 5,
-    "car-bin": 6, "car-host": 6, "car-adv": 6,
-    "car-adv-bin": 7, "car-adv-host": 7, "car-harness": 7,
+    "car-watcher": 5, "car-installer": 5,
+    "car-bin": 6, "car-host": 6, "car-window": 6, "car-tray": 6, "car-harness": 7,
+    "car-adv-machine": 1, "car-adv-platform": 2, "car-adv-policy": 4, "car-adv-hook": 4, "car-adv-store": 5, "car-adv-codex": 6, "car-adv-courier": 6,
+    "car-adv-control": 7, "car-adv": 8,
+    "car-adv-bin": 9, "car-adv-host": 9, "car-adv-window": 9,
 }
 DEV_ONLY = {"car-harness"}
 # What the engine must not reach, by name in its manifest and its source (B17: no sqlite3, ctypes, subprocess).
@@ -178,6 +204,13 @@ def b17_findings(tree: Tree) -> list[str]:
     for crate, deps in sorted(every_kind.items()):
         for dep in sorted(deps & DEV_ONLY):
             found.append("%s depends on the dev-only %s" % (crate, dep))
+    for crate in set(adv) - {"car-adv", "car-adv-bin", "car-adv-host"}:
+        for dep in sorted(every_kind[crate] - ADVANCED_GRAPH.get(crate, set())):
+            found.append(f"{crate} has an unreviewed dependency on {dep} (including dev)")
+    for crate in set(adv) - {"car-adv-bin", "car-adv-host"}:
+        root = tree.crates(ADV)[crate] + "/src/lib.rs"
+        if not re.search(r"(?m)^#!\[forbid\(unsafe_code\)\]$", tree.read(root)):
+            found.append(f"{root} must forbid unsafe code")
     # The engine: no store, no platform, no database, no Windows call, no process, no unsafe code - in the manifest or the source.
     engine_folder = tree.crates(STD)["car-engine"]
     declared = dependencies(tree.manifest(engine_folder))
@@ -203,7 +236,7 @@ def b17_findings(tree: Tree) -> list[str]:
         found.append("car-engine files naming car_codex: %s, expected %s (the engine reaches Codex through its seam alone)"
                      % (sorted(codex_files), sorted(ENGINE_CODEX_FILES)))
     # The UI (the surfaces, the programs) never import Codex's readers: no dependency, and no mention.
-    for crate in ("car-surface", "car-bin"):
+    for crate in ("car-surface", "car-bin", "car-installer", "car-window", "car-tray"):
         for kind in ("normal", "build", "dev"):
             if "car-codex" in dependencies(tree.manifest(tree.crates(STD)[crate]))[kind]:
                 found.append("%s has a %s dependency on car-codex" % (crate, kind))
@@ -304,7 +337,7 @@ SENDER_ASKED = DISPATCH_ENTRIES | {
 }
 # Crates from which the engine and the advanced crate - the only code that can hand a send on - must not be reachable: the
 # control layer (the bridge, the MCP server's commands), the surfaces (popup, card, notifications) and everything below them.
-NO_SEND_PATH = ("car-control", "car-surface", "car-ui", "car-brand", "car-words", "car-config", "car-store", "car-machine", "car-policy",
+NO_SEND_PATH = ("car-control", "car-surface", "car-ui", "car-installer", "car-window", "car-tray", "car-brand", "car-words", "car-config", "car-store", "car-machine", "car-policy",
                 "car-platform", "car-scheduler", "car-codex", "car-legacy")
 SEND_CAPABLE = {"car-engine", "car-adv", "car-adv-bin", "car-adv-host"}
 # Who may depend on car-engine: the watcher that runs it, the advanced crate that plugs into it, and the dev harness.
@@ -324,14 +357,20 @@ CORE_MAY_SPELL = {
     "car-watcher cliengine.rs (item)": {"thread/queue/add"},
 }
 ADVANCED_MAY_SPELL = {
-    # file (under car-adv/src) -> the functions that may spell a writing call; "*" any. The tables of methods and the schema
+    # (package, file under src) -> the functions that may spell a writing call; "" for data. The tables of methods and the schema
     # check, the headless run (a turn it starts itself), the open session's resume, the restore fallback, and every
     # measurement (measure*.rs: a measurement drives a scratch conversation on purpose).
-    "autocheck.rs": {"*"}, "codex/protocol.rs": {"*"}, "measure*.rs": {"*"},
-    "codex/headless.rs": {"HeadlessRun::start_turn", "HeadlessRun::run", "restore"},
-    "codex/session.rs": {"Session::submit"}, "engine/fallback.rs": {"Restore::run"},
+    ("car-adv-codex", "autocheck.rs"): {""}, ("car-adv-codex", "codex/protocol.rs"): {""},
+    ("car-adv", "measure.rs"): {"m2b", "m3", "m6", "m7"},
+    ("car-adv", "measure_held.rs"): {"add_all", "add_one", "m4", "mc1", "mqg", "mqo", "msteer"},
+    ("car-adv", "measure_history.rs"): {"m3b", "mx"},
+    ("car-adv", "measure_looks.rs"): {"ordinary_continuation"},
+    ("car-adv", "measure_scratch.rs"): {"mb2", "mf", "mimg", "resumed_model"},
+    ("car-adv", "measure_stage4.rs"): {"m6b"},
+    ("car-adv-codex", "codex/headless.rs"): {"HeadlessRun::start_turn", "HeadlessRun::run", "restore"},
+    ("car-adv-codex", "codex/session.rs"): {"Session::submit"}, ("car-adv", "engine/fallback.rs"): {"Restore::run"},
     # The two channels that queue a message for a conversation through the Codex client's own queue call.
-    "engine/goal.rs": {"*"}, "engine/markerfree.rs": {"*"},
+    ("car-adv", "engine/goal.rs"): {""}, ("car-adv", "engine/markerfree.rs"): {""},
 }
 
 
@@ -493,8 +532,7 @@ def a1_findings(tree: Tree) -> list[str]:
             if not re.search(r"thread/resume|turn/start|turn/steer|thread/queue/add", text):
                 continue
             inside = short(rel)
-            allowed = [fns for pattern, fns in ADVANCED_MAY_SPELL.items() if fnmatch.fnmatch(inside, pattern)]
-            if crate != "car-adv" or not allowed or not any("*" in fns or qualified in fns for fns in allowed):
+            if qualified not in ADVANCED_MAY_SPELL.get((crate, inside), set()):
                 found.append("%s spells a call that writes into a conversation: %r" % (where(crate, rel, qualified), text[:40]))
     return found
 
@@ -515,14 +553,13 @@ DELETE_SITES = {"car-codex appserver/mod.rs (item)", "car-codex transport/mod.rs
                 # beside the add (QUEUE_DELETE) before the second route is used
                 "car-codex schema/mod.rs (item)"}
 SEND_ENTRIES = {"send", "send_within", "send_shared"}
-# The way from the three entries to send_start (seat b3int, merging b3w's NU11 route with dev's REVRACE F2): send and
-# send_within start through start_prepared, send_shared makes its start ready under the lock and runs it in the guard;
-# both go through ready_start, the one caller of send_start (the CLI route; the App Server's add is its other arm).
+# The way from the three entries to send_start (seat b3int, merging b3w's NU11 route with dev's REVRACE F2): send,
+# send_within and send_shared make their start ready before the guard and run it in the guard: all go through ready_start,
+# the one caller of send_start (the CLI route; the App Server's add is its other arm).
 SEND_CHAIN = {"send_start": {"car-codex transport/route.rs Backend::ready_start"},
-              "ready_start": {"car-codex transport/route.rs Backend::start_prepared",
-                              "car-codex transport/mod.rs Backend::send_shared"},
-              "start_prepared": {"car-codex transport/mod.rs Backend::send",
-                                 "car-codex transport/mod.rs Backend::send_within"}}
+              "ready_start": {"car-codex transport/mod.rs Backend::send",
+                              "car-codex transport/mod.rs Backend::send_within",
+                              "car-codex transport/mod.rs Backend::send_shared"}}
 
 
 def _fns_named(src, name):
@@ -579,7 +616,7 @@ def a2_findings(tree: Tree) -> list[str]:
         found.append("a function builds the send's argv and starts a process: %s, expected only Backend::send_start" % sorted(makers))
     callers = {name: set() for name in ("send_argv", *SEND_CHAIN)}
     for workspace in (STD, ADV):
-        for crate, rel, src in tree.product(workspace, containing=re.compile(r"send_argv|send_start|ready_start|start_prepared")):
+        for crate, rel, src in tree.product(workspace, containing=re.compile(r"send_argv|send_start|ready_start")):
             for i, name, _c, q in src.calls(set(callers)):
                 callers[name].add(where(crate, rel, q))
     if callers["send_argv"] != {"car-codex transport/mod.rs Backend::send_preflight", "car-codex transport/mod.rs Backend::send_start"}:
@@ -684,7 +721,7 @@ POWERSHELL_LOOKUP = "car-platform pwsh.rs under"
 POWERSHELL_SWITCHES = {"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "-File", "-Command"}
 POWERSHELL_PATH_WORDS = {"windowspowershell", "powershell.exe"}
 PWSH_RUN_CALLS = {"car-surface seam.rs SystemPowerShell::run",
-                  "car-adv control/codexstart.rs StartWithCodex::new", "car-adv product/measuring.rs SystemRoleHands::pwsh_run"}
+                  "car-adv capabilities/codexstart.rs StartWithCodex::new", "car-adv product/measuring.rs SystemRoleHands::pwsh_run"}
 
 
 def f6_findings(tree: Tree) -> list[str]:
@@ -758,6 +795,33 @@ INTERPRETER_NAMES = {
 }
 
 
+# Every start of an engine asks whether another account could change its file, and holds it then (car-codex pairing/held.rs):
+# the crates that talk to one start a process nowhere else. run_to_end is handed a program that is held, or PowerShell.
+ENGINE_CRATES = {"car-codex", "car-adv-codex"}
+ENGINE_STARTS = {"car-codex pairing/held.rs start_engine", "car-codex transport/mod.rs Backend::send_start",
+                 "car-codex transport/output.rs run_to_end"}
+# Codex updates itself by moving that file: only the two starts hold it, and neither waits for what it started.
+ENGINE_HOLDS = {"car-codex pairing/held.rs start_engine", "car-codex transport/mod.rs Backend::send_start"}
+
+
+def engine_start_findings(tree: Tree) -> list[str]:
+    starters = {"start_listed", "start_listed_guarded", "start_detached", "start_inheriting_nothing", "launch"}
+    sites, holds = set(), set()
+    for workspace in (STD, ADV):
+        for crate, rel, src in tree.product(workspace, containing=re.compile("|".join(sorted(starters | {"hold_engine"})))):
+            # every call, a plain `hold_engine(...)` too, which `calls` leaves out
+            holds |= {where(crate, rel, src.qualified(i)) for i, token in enumerate(src.tokens[:-1])
+                      if token.text == "hold_engine" and src.tokens[i + 1].text == "(" and src.tokens[i - 1].text != "fn"}
+            if crate in ENGINE_CRATES:
+                sites |= {where(crate, rel, q) for _i, _name, _c, q in src.calls(starters)}
+    found = []
+    if sites != ENGINE_STARTS:
+        found.append("an engine is started in %s, expected only %s" % (sorted(sites), sorted(ENGINE_STARTS)))
+    if holds != ENGINE_HOLDS:
+        found.append("an engine is held in %s, expected only %s" % (sorted(holds), sorted(ENGINE_HOLDS)))
+    return found
+
+
 def f13_findings(tree: Tree) -> list[str]:
     found: list[str] = []
     for workspace in (STD, ADV):
@@ -824,9 +888,8 @@ WORKSPACES_ROOT = rustscan.WORKSPACES
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# I15: one scanner, imports downward (decided edges), the archives' size budget.
+# I15: one scanner, imports downward (decided edges), the archives' sizes said.
 # ---------------------------------------------------------------------------------------------------------------------
-BUDGET_KEYS = ("standard_app_mib", "advanced_extra_mib", "standard_binaries_mib", "advanced_binaries_extra_mib")
 # I15 has no Rust module ceiling, and the maintainer's word on seat ruststruct (2026-12-07) keeps it so - but the list of
 # shipped Rust files over the Python budget of 700 lines may only shrink: tests/data/rust_long_files.json pins each one
 # (its path from the root -> its lines, inline tests included, as they were). A file not on the list over 700 lines, or a
@@ -901,6 +964,8 @@ def i15_findings(tree: Tree) -> list[str]:
         found.append("check_groundwork.py's STANDARD edges differ from this test's: " + _diff(groundwork.STANDARD, STANDARD_GRAPH))
     if {k: set(v) for k, v in groundwork.ADVANCED.items()} != ADVANCED_GRAPH:
         found.append("check_groundwork.py's ADVANCED edges differ from this test's: " + _diff(groundwork.ADVANCED, ADVANCED_GRAPH))
+    if groundwork.ADVANCED_RANK != {name: RANK[name] for name in ADVANCED_GRAPH}:
+        found.append("check_groundwork.py's advanced ranks differ from RANK")
     ran = [name for name in ("rust.yml", "test.yml") if tree.exists(".github/workflows/" + name) and
            "check_groundwork" in tree.read(".github/workflows/" + name)]
     if not ran:
@@ -909,20 +974,10 @@ def i15_findings(tree: Tree) -> list[str]:
     for crate in sorted(both_graph(tree)):
         if crate in closure(both_graph(tree), crate):
             found.append("%s depends on itself through a cycle" % crate)
-    # The Rust crates have no module ceiling; the archives are held to a size budget.
-    try:
-        budget = json.loads(tree.read("tests/data/rust_release_budget.json"))
-    except (ScanError, ValueError) as error:
-        return found + ["tests/data/rust_release_budget.json cannot be read: %s" % error]
-    for key in BUDGET_KEYS:
-        value = budget.get(key)
-        if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 < value < 100:
-            found.append("rust_release_budget.json: %s is %r, not a size in MiB" % (key, value))
-    builder = tree.read("scripts/build/rust_release.py")
-    if "rust_release_budget.json" not in builder or "--check-budget" not in builder:
-        found.append("scripts/build/rust_release.py no longer holds the archives to rust_release_budget.json")
-    if "--check-budget" not in tree.read(".github/workflows/release.yml"):
-        found.append("release.yml no longer runs the archive size check (--check-budget)")
+    # The Rust crates have no module ceiling and the archives no size limit (the maintainer, 2026-12-26): every release run
+    # says what they weigh, so growth is seen.
+    if "--weigh" not in tree.read(".github/workflows/release.yml"):
+        found.append("release.yml no longer says what the archives weigh (--weigh)")
     found.extend(long_file_findings(tree)[0])
     return found
 
@@ -991,8 +1046,15 @@ class NoInterpreterTests(unittest.TestCase):
         self.assertEqual(f13_findings(TREE), [])
 
 
+class EngineStartTests(unittest.TestCase):
+    """An engine another account could change is started in no way that does not ask first."""
+
+    def test_the_rule_holds_on_the_rust_tree(self):
+        self.assertEqual(engine_start_findings(TREE), [])
+
+
 class SafetyScansAndSizesTests(unittest.TestCase):
-    """STANDARDS I15: one scanner, imports downward over decided edges, and the Rust archives' size budget."""
+    """STANDARDS I15: one scanner, imports downward over decided edges, and the Rust archives' sizes said."""
 
     def test_the_rule_holds_on_the_rust_tree(self):
         self.assertEqual(i15_findings(TREE), [])
@@ -1041,6 +1103,16 @@ class ScannerTests(unittest.TestCase):
     def test_a_function_is_named_with_the_type_its_impl_is_for(self):
         self.assertEqual([self.src.qualified(i) for i, name, _c, _q in self.src.calls({"go"})], ["Holder::send"])
 
+    def test_a_test_only_field_ends_at_its_comma_and_the_code_after_it_is_read(self):
+        fields = ("struct Held { kept: u8, #[cfg(test)] made: Map<u8, u8>, also: u8, #[cfg(test)] last: usize }\n"
+                  "impl Held { fn go(&self) { a.send(thread); } }\n"
+                  "fn arms(x: u8) { match x { #[cfg(test)] 1 => b.send(thread), _ => c.send(thread, 1) } }\n"
+                  "#[cfg(test)] fn bound<T>() where T: Copy, u8: Into<T> { d.send(thread); }\n")
+        src = rustscan.Source(fields, "planted.rs")
+        words = [t.text for t in src.tokens if t.kind == "id"]
+        self.assertEqual([w for w in ("kept", "made", "Map", "also", "last", "bound") if w in words], ["kept", "also"])
+        self.assertEqual([count for _i, _n, count, _q in src.calls({"send"})], [1, 2])
+
     def test_the_arguments_of_a_call_are_counted_not_the_commas_inside_them(self):
         src = rustscan.Source("fn f() { a.send(thread, (1, 2), [3, 4], g(5, 6)); b.send(); c.send(x,); }", "planted.rs")
         self.assertEqual([count for _i, _n, count, _q in src.calls({"send"})], [4, 0, 1])
@@ -1085,10 +1157,10 @@ class ShownToFail(unittest.TestCase):
         self.assertFinding(a1_findings(tree), "car-control lib.rs leak")
 
     def test_a1_a_send_in_the_engine_beside_the_dispatch_entries(self):
-        start = "    fn attempt_once(&mut self, row: Row) -> Py<()> {\n"
+        start = "    fn attempt_once(&mut self, rec: &Rec) -> Py<()> {\n"
         tree = changed("src/rust/crates/car-engine/src/dispatch.rs", start,
-                       start + '        let thread_id = s(&row, "thread_id");\n'
-                       '        let _ = self.backend.send(&thread_id, &Str::from("x"), &MeasurementGuard);\n')
+                       start + '        let thread_id = rec.thread();\n'
+                       '        let _ = self.backend.send(thread_id, &Str::from("x"), &MeasurementGuard);\n')
         self.assertFinding(a1_findings(tree), "car-engine dispatch.rs Engine::attempt_once, which no dispatch entry reaches")
 
     def test_a1_the_measurement_sending_by_itself_again(self):
@@ -1224,6 +1296,16 @@ class ShownToFail(unittest.TestCase):
         tree = appended("src/rust/crates/car-config/src/lib.rs", "fn go(s: &Starter) { let _ = pwsh::run(s, SCRIPT, &[], T); }")
         self.assertFinding(f6_findings(tree), "pwsh::run is called from car-config")
 
+    def test_an_engine_started_without_being_held(self):
+        tree = appended("src/advanced/rust/crates/car-adv-codex/src/autocheck.rs",
+                        "pub fn sneak(s: &Spawn) { let _ = SystemStarter.start_listed(s); }")
+        self.assertFinding(engine_start_findings(tree), "an engine is started in")
+
+    def test_an_engine_held_for_as_long_as_it_runs(self):
+        tree = appended("src/rust/crates/car-codex/src/transport/output.rs",
+                        "fn sneak(s: &dyn System, p: &Spawn) { let _held = pairing::held::hold_engine(s, \"\", false); run_to_end(p, 9.0); }")
+        self.assertFinding(engine_start_findings(tree), "an engine is held in")
+
     def test_f13_an_interpreter_crate_in_a_manifest(self):
         tree = changed("src/rust/crates/car-bin/Cargo.toml", "[dependencies]\n", '[dependencies]\npyo3 = "0.22"\n')
         self.assertFinding(f13_findings(tree), "car-bin has a normal dependency on pyo3")
@@ -1241,12 +1323,6 @@ class ShownToFail(unittest.TestCase):
         tree = appended("src/rust/crates/car-config/src/lib.rs", 'const PY: &str = "pythonw.exe";')
         self.assertFinding(f13_findings(tree), "car-config lib.rs")
 
-    def test_i15_the_budget_file_losing_a_key(self):
-        text = json.loads(TREE.read("tests/data/rust_release_budget.json"))
-        del text["standard_binaries_mib"]
-        tree = Tree(ROOT, {"tests/data/rust_release_budget.json": json.dumps(text)}, base=TREE)
-        self.assertFinding(i15_findings(tree), "standard_binaries_mib")
-
     def test_i15_the_scanner_losing_its_examples(self):
         tree = changed("src/rust/crates/car-platform/tests/golden.rs", '["src", "examples"]', '["src"]')
         self.assertFinding(i15_findings(tree), '"examples"')
@@ -1255,9 +1331,9 @@ class ShownToFail(unittest.TestCase):
         tree = changed("src/rust/tools/check_groundwork.py", '"car-bin": {"car-config",', '"car-bin": {"car-codex", "car-config",')
         self.assertFinding(i15_findings(tree), "STANDARD edges differ")
 
-    def test_i15_the_release_run_not_checking_the_budget(self):
-        tree = changed(".github/workflows/release.yml", "--check-budget", "--no-budget")
-        self.assertFinding(i15_findings(tree), "--check-budget")
+    def test_i15_the_release_run_not_saying_the_sizes(self):
+        tree = changed(".github/workflows/release.yml", "--weigh", "--no-weigh")
+        self.assertFinding(i15_findings(tree), "--weigh")
 
     def test_i15_a_new_file_over_700_lines(self):
         planted = "src/rust/crates/car-config/src/planted_long.rs"

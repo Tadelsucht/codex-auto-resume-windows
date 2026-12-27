@@ -334,17 +334,19 @@ def tracked(root: Path, *trees: str) -> list:
     return names
 
 
-def inventory(root: Path = ROOT) -> Inventory:
-    """The advanced tree of the repository at `root`, and the core it is told apart from."""
+def inventory(root: Path = ROOT, without=()) -> Inventory:
+    """The advanced tree of the repository at `root`, and the core it is told apart from. `without` names the trees the
+    caller knows are gone from the repository (rust_edition_audit's, of the C# windows'): any other must be there."""
     advanced = {name: (root / name).read_bytes()
-                for name in tracked(root, *("src/advanced/" + tree for tree in SHIPPED))}
+                for name in tracked(root, *("src/advanced/" + tree for tree in SHIPPED if "src/advanced/" + tree not in without))}
     # The build tools stand under scripts/ too, and no archive carries them: what they name of the advanced edition - this
     # file does - is not core's own.
     ours = [name for name in tracked(root, "src/codex_auto_resume", "src/auto_resume.py", "scripts", "src/setup/python")
             if not name.startswith("scripts/build/")]
     python = [(root / name).read_text(encoding="utf-8") for name in ours if name.endswith(".py")]
     # The setup program's C# is the core's as much as the window's is: both editions compile it.
-    csharp_sources = [(root / name).read_text(encoding="utf-8") for name in tracked(root, "src/gui", "src/setup/window")
+    windows = [tree for tree in ("src/gui", "src/setup/window") if tree not in without]
+    csharp_sources = [(root / name).read_text(encoding="utf-8") for name in (tracked(root, *windows) if windows else ())
                       if name.endswith(".cs")]
     scripts = [(root / name).read_text(encoding="utf-8-sig") for name in ours if name.endswith(".ps1")]
     return Inventory.build(advanced, python, csharp_sources, scripts)
@@ -387,8 +389,10 @@ def check_digests(standard: dict, advanced: Inventory) -> list:
 
 
 def _spells(haystack: str, name: str) -> bool:
+    if name not in haystack:
+        return False
     if name in (PACKAGE, SKILL, SENTINEL):
-        return name in haystack
+        return True
     return re.search(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(name), haystack) is not None
 
 
@@ -599,7 +603,7 @@ def check_setups(standard_zip: bytes, advanced_zip: bytes, standard_setup: bytes
             continue
         if image[start:end] != archive:
             found.append("(h) the %s setup program does not carry the %s archive byte for byte" % (label, label))
-        if hashlib.sha256(archive).hexdigest().encode("utf-16-le") not in image[:start] + image[end:]:
+        if hashlib.sha256(archive).hexdigest().encode("ascii") not in image[:start] + image[end:]:
             found.append("(h) the %s setup program does not hold the %s archive's SHA-256" % (label, label))
         if label != "standard":
             continue
@@ -689,8 +693,9 @@ def audit(standard: Path, advanced: Path, root: Path = ROOT, rebuild=rebuild_sta
             found += check_setup_rebuild(setups[0], rebuilt.parent / setups[0].name)
     found += check_superset(ours, theirs)
     if setups:
-        found += check_setups(standard.read_bytes(), advanced.read_bytes(), setups[0].read_bytes(),
-                              setups[1].read_bytes(), tree)
+        # The setup programs are the Rust ones around either kind of archive (v0.6.29), so they are read by its rule.
+        import rust_edition_audit
+        found += rust_edition_audit.check_setups(standard, advanced, setups, root, tree)
     return found
 
 

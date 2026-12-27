@@ -10,6 +10,8 @@
 //! | `cmdline`, `spawn`, `pwsh` | `subprocess.list2cmdline`, every process started (always `CREATE_NO_WINDOW`), `pwsh.py` |
 //! | `registry`, `startup`, `addremove`, `registry_reads`, `shortcut` | the registry and shortcut writers, behind a stand-in |
 //! | `kernel`, `sync`, `homelock` | `win/kernel.py`, `win/sync.py`, `win/homelock.py`, `win/folderid.py` |
+//! | `account` | (none: whose a process is, for `kernel`'s process list and `ipc_pipe`'s check of a pipe's server) |
+//! | `engine` | (none: an engine another account could change, held from the look at its signature to its start) |
 //! | `links` | `Path.is_symlink()` on Windows: the one link probe (a junction is not a link) |
 //! | `localclock` | `time.localtime` and `time.mktime`: the C runtime's `_localtime64_s` and `_mktime64` |
 //! | `ipc_pipe` | the advanced edition's `codex/ipc.py` pipe calls (a pipe of the caller's name; the Desktop's refused in tests) |
@@ -27,6 +29,7 @@
 //! has no `ctypes`, and the surfaces are C#), `windows.py` (a re-export front over `codex/` and `win/`; the codex
 //! half is car-codex's), and the interpreter-only half of `startup.py` (`python_launcher`, PEP 768).
 
+mod account;
 pub mod acl;
 pub mod addremove;
 pub mod appxstatus;
@@ -35,6 +38,7 @@ pub mod cmdline;
 pub mod console;
 pub mod credman;
 pub mod dpapi;
+pub mod engine;
 pub mod files;
 pub mod handover;
 pub mod homelock;
@@ -66,6 +70,7 @@ pub mod registry;
 pub mod registry_names;
 pub mod registry_reads;
 pub mod restart;
+pub mod setup;
 pub mod shortcut;
 pub mod spawn;
 pub mod startup;

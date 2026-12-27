@@ -49,7 +49,7 @@ them, re-surveyed on 2026-09-12, saying what each does better than this one.
 
 ## Install
 
-**Windows 10/11. Nothing to install first. No administrator rights.**
+**Windows 10 version 1703 or later, or Windows 11. Nothing to install first. No administrator rights.**
 
 ### With the setup program (recommended)
 
@@ -74,12 +74,14 @@ finished, with the installer's exit code and its log, and offers to open the Das
 version is already installed, it first offers Repair, which installs it again in place and keeps your settings,
 everything waiting and the sign-in choice, or Remove, the uninstall with its question about the settings and the
 recovery history; a newer version updates as before, and `-Silent` asks neither. No console window
-opens. When it updates an installation whose Dashboard is open, it asks that Dashboard to close and opens it again
-on the new version where it was, as it starts the watcher again. A Dashboard of a version before v0.6.16 cannot be
+opens. When you update with the Dashboard open, setup asks it to close and reopens the new version
+where you left it. Setup restarts the watcher unless you stopped it with sign-in start off.
+A Dashboard of a version before v0.6.16 cannot be
 asked: it is closed as you would close it, and opens again on the new version on the page it was opened on, or the
 Overview. A Dashboard with unsaved Settings changes keeps them and stays open, on the previous version until you open
-it again, and the installer says so only of such a window. With `-Silent` it does the same. It downloads nothing, needs no administrator rights and needs nothing installed
-first: every program the installation runs is inside the archive. It loads DLLs from Windows' System32
+it again, and the installer says so only of such a window. With `-Silent` it does the same. Setup itself
+downloads nothing. Codex may refresh an earlier Git marketplace if its registration survives.
+Setup needs no administrator rights and no prerequisites. It loads DLLs from Windows' System32
 folder only, so a DLL lying beside it in Downloads is never loaded, and it stops if a `.config` file
 is beside it. Started from a command line, it passes switches such as `-SkipStartup` on to
 `Install.cmd`, and refuses anything but switches and plain words.
@@ -136,8 +138,8 @@ gh attestation verify .\CodexAutoResume-Setup-vX.Y.Z.exe `
     --source-ref refs/tags/vX.Y.Z
 ```
 
-The first value must match the `.sha256` file. `scripts/release.json` pins archives, not setup
-programs; the archive a setup program carries is the pinned one, and
+The first value must match the `.sha256` file. A digest in `scripts/release.json` covers the archive
+inside the setup program. Where a digest is listed,
 [`docs/VERIFY.md`](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/docs/VERIFY.md)
 shows how to check that as well. The digest the program checks by itself catches a damaged
 download, not a replaced one: whoever could change the archive inside could change the digest
@@ -197,13 +199,13 @@ If you would rather download the release yourself instead of having the plugin's
    (Get-FileHash .\CodexAutoResume-vX.Y.Z-win-x64.zip -Algorithm SHA256).Hash
    ```
 
-   The value must match the `.sha256` file published beside the archive, and the digest
+   The value must match the `.sha256` file published beside the archive and any digest
    recorded for that version in
    [`scripts/release.json`](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/scripts/release.json)
    on the `main` branch (`Get-FileHash` prints capital letters; the case does not matter). The
    `.sha256` comes from the same place as the archive, so it shows the download is intact; the
    `release.json` entry is a commit in this repository, not a release asset, so it is a separate
-   record: changing it takes a new commit on `main`. It is added after a
+   record: changing it takes a new commit on `main`. Only final releases get a pin. It is added after a
    release is published, so a brand-new version may not be listed yet, and anything before
    v0.5.2 has no entry; the attestation check
    below does not depend on it. With the GitHub CLI you can check which workflow run and commit
@@ -273,10 +275,10 @@ been published and offers to install it. From v0.6.16 - when the installation th
 earlier version installs its update the way it always did - the install runs in the setup program's window: once the
 download is checked it shows the version it goes from and to and what is new in it, read from that download, and
 installs only when you press **Update** (**Not now** installs nothing); then it shows how far it is and its log, and
-"Updated to" with the first lines of what is new. Everything that ran before then runs again on the new version by
-itself: the watcher - unless you had stopped it and it does not run at sign-in - with its notification-area icon,
-and this Dashboard, which opens again in the new version. An update with `-Silent` starts the watcher again the same
-way, and opens no window. From v0.6.11 it also looks for a newer *pre-release*: an
+"Updated to" with the first lines of what is new. The watcher restarts with its icon unless you stopped it
+and it does not run at sign-in. Setup reopens the Dashboard on the new version. A window with unsaved
+changes or one that could not close can stay on the old version until you reopen it. `-Silent` follows the
+same rules without opening a setup window. From v0.6.11 it also looks for a newer *pre-release*: an
 `-alpha` or `-beta` build published before its release is finished, and tested less than a release.
 When there is one newer than both the version you have and the newest release, and no release to
 offer first, it asks whether to install it - and **Not now** is the button Enter presses. Saying yes
@@ -316,7 +318,7 @@ menu has no entry, `CodexAutoResumeSettings.exe` in `%USERPROFILE%\.codex-auto-r
 
 ### Installing another version
 
-**Install another version...**, last in the Tools card of the Dashboard's Diagnostics page, installs a
+**Install another version...**, in the Tools card of the Dashboard's Diagnostics page, installs a
 version you choose, in the edition you choose, in place of the one you have: newer or older, standard
 or advanced. Two editions side by side are not possible - one watcher per Codex home, one plugin, one
 sign-in entry - so it always replaces the installation its window belongs to. It sends nothing to
@@ -392,7 +394,7 @@ draws it, in the light and the dark theme, rendered off-screen from sample data;
 
 Inside Codex, ask to *open auto resume settings* and the panel shows what is waiting and lets
 you change most of it, in sections for General, Automatic recovery, Notifications, Continuation message
-and Appearance, with a Preview of the exact message the watcher would send and a switch for each
+and Appearance, with a Preview of a sample continuation and a switch for each
 waiting conversation. It follows Codex's light or dark theme unless you choose one under
 Appearance, and Codex's reduced-motion preference - and, from v0.6.10, the Reduce motion and the Design
 chosen in the Dashboard, which it draws in but does not offer; a language or theme saved there applies at once.
@@ -773,7 +775,7 @@ ownership information. It never acquires a lock on the app's file.
 
 ## Requirements
 
-- Windows 10/11.
+- Windows 10 (version 1703 or later) or Windows 11.
 - The official Windows ChatGPT/Codex desktop app, running. Its engine is official where it sits at
   `%LOCALAPPDATA%\OpenAI\Codex\bin\<hash>\codex.exe`, or anywhere else where the file carries a valid
   signature by OpenAI (OpenAI OpCo, LLC), as the engine in the app's own package does. Outside that
@@ -853,8 +855,8 @@ ownership information. It never acquires a lock on the app's file.
   leaves out the records that edition's features may have carried, since only that edition can
   tell them apart.
 
-**Python is not required by either install route** — the installation is its own programs, the core
-in Rust and the watcher's host and the windows in C#, with no Python in it, and the plugin's setup script
+**Python is not required by either install route** — the installation is its own programs, all of
+them written in Rust, with no Python in it, and the plugin's setup script
 is PowerShell. [Running it from source](#running-it-from-source) says what a build needs.
 
 ## What is recovered, and what is not
@@ -914,12 +916,13 @@ This program never sends `/compact`: a queued "/compact" reaches Codex as plain 
 Classification is structural: it reads the `codexErrorInfo` variant Codex writes, then an HTTP status
 carried by that variant. Message text is consulted only when there is no structured code at all, and
 only for transport failures that have none. A structured code is never overridden by message text.
+If Codex gives an unknown code, the watcher can still classify the failure as a usage limit when
+the usage snapshot or a live check confirms the limit. Otherwise it leaves that failure alone.
 
-Recovery is bounded three times over: at most 4 attempts per interruption, it stops after 3
-consecutive recoveries that produced no visible progress, and one task receives at most 6
-continuations in total across every failure of it — a failure of our own recovery turn continues that
-same chain instead of starting a fresh budget. The per-task limit accepts 1 to 10 and nothing outside
-it. From v0.6.27 a usage limit that ends a turn after the turn made visible progress spends none of
+By default, recovery stops after 4 attempts per interruption (adjustable from 1 to 20), 3 consecutive
+recoveries without visible progress (1 to 10) or 6 continuations across one task (1 to 10).
+A failed recovery turn stays in the same chain. The first limit does not apply to usage limits.
+From v0.6.27 a usage limit that ends a turn after the turn made visible progress spends none of
 those continuations: a task that keeps working until each next limit is continued after every reset,
 still at most five times in any 24 hours and 15 minutes apart, while a usage limit after a turn with no
 progress, every other kind of failure and the no-progress count go on as before, and a chain already
@@ -939,13 +942,14 @@ now", "give that recovery its attempts back", "start the watcher", "clear auto r
 "preview the auto resume message", "uninstall auto resume".
 
 "Preview the auto resume message" uses `preview_recovery_message`, one of the plugin's 20 tools. It
-is read-only: it shows the exact text the watcher would send for one kind of interruption, under the
-current language and style or under ones named for the preview alone, and it saves nothing and sends
-nothing. Codex can change the interface language, the continuation language, the message style,
+shows a sample for one kind of interruption with the current language and style or ones you name.
+It uses sample times and attempts and leaves out a conversation's own message and words for this time.
+It saves and sends nothing. Codex can change the interface language, the continuation language, the message style,
 including switching it to Custom, and the theme, but it cannot write a Custom message: that text is sent into your
 conversations automatically, so it is written only in the Dashboard, under Settings >
-Continuation message. Nor can it change what moves: Reduce motion and, from v0.6.10, the Design
-are set in the Dashboard too. The panel in Codex draws in both.
+Continuation message. You also choose Reduce motion and the Design in the Dashboard. The panel
+in Codex follows both. Restoring defaults from Codex resets both, clears Custom and per-conversation
+messages and project lists, and turns off Observe only.
 
 Nothing that turns automation down is marked as needing your confirmation: pausing recovery, turning
 it off for one conversation, asking for a re-check, postponing a recovery. Previewing the message is read-only. Turning it back on, changing a setting, starting
@@ -958,8 +962,8 @@ The plugin is a thin front end over the same validated control layer the command
 Menu window use: its tools call that layer directly, and the skill falls back to the commands below
 when the tools are not available. It adds no second engine and no background service. It keeps its
 state in `%USERPROFILE%\.codex-auto-resume\`, outside the plugin directory, so updating or removing
-the plugin never loses a pending resume. The watcher keeps running when the Codex app is closed, and
-starts again at Windows sign-in.
+the plugin never loses a pending resume. A watcher the installation started keeps running when the Codex app
+closes. One started from Codex may end with it. **Run at Windows sign-in** starts it at your next sign-in if enabled.
 
 See [docs/PLUGIN.md](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/docs/PLUGIN.md) for the layout, exactly what the setup script will and will
 not do, the update and removal lifecycle, and why the usage-limit notice does **not** get a checkbox.
@@ -989,20 +993,19 @@ Measurements MP1 to MP3, that the Codex app shows the panel there as it should, 
 
 ## Running it from source
 
-For development, or if you would rather build it yourself. From v0.6.27 the product is built from
-Rust - the core in `src/rust/`, and the advanced edition's in `src/advanced/rust/` - and C#, the watcher's host,
-the settings window and the setup window in `src/gui/`. Its programs are not run from the checkout: the core
+For development, or if you would rather build it yourself. The product is built from
+Rust: the core, the watcher's host, the settings window and the setup window in `src/rust/`, and the advanced edition's
+own parts in `src/advanced/rust/`. The C# windows of releases up to v0.6.29-beta.3 are still in `src/gui/` and `src/setup/window/`,
+where the tests compile them to compare; no release carries them. The programs are not run from the checkout: the core
 finds its data where an installation puts it, `app\bin\` beside `app\src\codex_auto_resume\`, so what
 you build, you install. A build needs Rust 1.100.0, which `rustup` installs from `src/rust/rust-toolchain.toml`,
-with the Visual Studio C++ build tools for its `x86_64-pc-windows-msvc` target; the C# compiler that comes
-with Windows' .NET Framework; and Python for the build scripts (CI uses 3.14.10). From Git Bash, as CI
+with the Visual Studio C++ build tools for its `x86_64-pc-windows-msvc` target, and Python for the build scripts (CI uses 3.14.10). From Git Bash, as CI
 builds the standard edition:
 
 ```bash
 git clone https://github.com/songyb111-gachon/codex-auto-resume-windows.git
 cd codex-auto-resume-windows
 (cd src/rust && . tools/rustflags.sh release && cargo build --release --locked)
-powershell -ExecutionPolicy Bypass -File scripts/build/make_gui.ps1
 python scripts/build/rust_release.py --edition standard --version X.Y.Z --setup
 ```
 
@@ -1088,7 +1091,7 @@ records. `stop` asks a running watcher process to exit.
 | `run` | Run the watcher in the foreground (`--once`, `--poll N`). |
 | `stop` | Ask a running watcher to exit. |
 | `install` | Create the owned directories and state (`--startup`). |
-| `uninstall` | Remove autostart and owned state/logs (`--keep-logs`, `--keep-state`). |
+| `uninstall` | Remove autostart and the other Windows registrations. An installation keeps settings, history and logs unless you pass `--purge`; the Python engine of a source checkout deletes its state and logs unless you pass `--keep-logs` or `--keep-state`. |
 | `diagnostics` | Write one redacted diagnostics file, to read before you share it (`--out`). |
 | `downgrade-state --to 4` | Rewrite the state file for a v0.6.11 to v0.6.14 release or the v0.6.15 hotfix; stop the watcher first, or use `--stop-watcher` as below. The conversion is the same as `--to 3`'s; *Install another version...* uses it. |
 | `downgrade-state --to 3` | Rewrite the state file for a v0.6.0 to v0.6.10 release; stop the watcher first. A continuation that may already have gone out is marked final, and a conversation that waited for you to say so, or whose continuation Codex may still deliver, is switched off. With `--stop-watcher` it asks the watcher to stop instead, waits up to a minute and never kills it, and says what it did on one line; *Install another version...* uses it. |
@@ -1235,7 +1238,8 @@ any notification. Without it they make no sound.
 
 ## Settings
 
-Everything configurable lives in one place and is reachable three ways:
+You can change settings in three places. Some choices, including Custom message text and Codex homes,
+are available only in the Dashboard.
 
 - **Start Menu → Codex Auto Resume** — the Dashboard's Settings page. It works with Codex
   closed, the plugin disabled, no network, no sign-in and no system Python, because
@@ -1243,8 +1247,8 @@ Everything configurable lives in one place and is reachable three ways:
 - **Inside Codex** — ask to open auto resume settings and a panel appears in the conversation.
 - **The command line** — for scripting and for repair.
 
-All three write the same file through the same validator, so a value set in one is the value the
-others show. Nothing needs hand-editing: a hand-written settings file is validated on read, so a
+All three write the same file through the same validator, so a shared setting has the same value everywhere.
+Nothing needs hand-editing. A hand-written settings file is validated on read, so a
 bad value is replaced by the safe default rather than half-applied.
 
 The Settings page is split into five sections:
@@ -1253,7 +1257,7 @@ The Settings page is split into five sections:
 | --- | --- |
 | General | Interface language, starting at Windows sign-in, the notification-area icon, from v0.6.11 keeping this PC awake while a task waits, the watcher's memory guard and a status file for other tools, and which notifications appear - from v0.6.11 also when a conversation needs you |
 | Automatic recovery | Which classified kinds of interruption are recovered, one check box each, and from v0.6.11 Observe only |
-| Continuation message | The language and style of the message sent to Codex, your own Custom message, and a Preview of the exact text |
+| Continuation message | The language and style of the message sent to Codex, your own Custom message, and a Preview with sample values |
 | Appearance | The theme - Use system setting, Light or Dark - the panel's Theme in Codex, the Design - Soft, Classic (v0.6.2) or Plain - and Reduce motion |
 | Advanced | Attempts per interruption, when to give up after recoveries that produce nothing, continuations per task, retry timing, and from v0.6.11 quiet hours, how a conversation resumes, what a conversation seen for the first time gets, which projects may resume, the Custom retry waits and jitter, a time ceiling, the task-changed and context-cost guards, what waits after a long sleep, and waiting for an internet connection - and from v0.6.16 (first published as v0.6.15-beta) the [Codex homes](#several-codex-homes) it watches |
 
@@ -1580,7 +1584,7 @@ a Windows event of its own, which can ask for that card and nothing else.
 of the one you have; [Installing another version](#installing-another-version) says what it asks and
 what it changes.
 
-**Check why a failure was not taken up...**, last, asks the watcher's own rules why a failed turn was
+**Check why a failure was not taken up...** asks the watcher's own rules why a failed turn was
 not continued, and shows the answer with a Copy button - the most likely reason first, in plain words.
 Then how each conversation of the last 72 hours has its latest turn recorded and whether it would be
 taken up, or why not (another kind of conversation, before the look-back window, a newer turn, a kind
@@ -1721,8 +1725,9 @@ write one message for every interruption, or one for each kind; an empty one fal
 message for every interruption, then to Standard. It may use `{reason}`, `{category}`,
 `{attempt}`, `{max_attempts}` and `{reset_time}` and nothing else — a placeholder that would put
 your prompt, the reply, a title, a path, your account or a token into the message is refused by
-name — and it is at most 2000 characters. **Preview** shows the exact text that would be sent for
-each kind of interruption, built by the same code the watcher sends with.
+name — and it is at most 2000 characters. **Preview** uses the watcher's wording for each kind of
+interruption with sample values. It starts with no previous attempts and puts a reset, where one applies,
+an hour from now. The actual task can give different times and counts.
 
 v0.6.11-beta had a fifth style, Careful, which asked what Detailed already asks; it is folded into
 Detailed. If you chose it, Detailed is chosen now, and its message is what is sent.
@@ -1731,7 +1736,7 @@ From v0.6.11 one conversation can have a message of its own: **Message for this 
 its task's row in the Dashboard's Pending page. It is sent instead of the continuation message every
 time that conversation is continued, whatever the style - for that conversation alone, and only for
 an interruption that is recovered. It is a Custom message in every other way: the same placeholders,
-the same 2000 characters, sent exactly as typed, and the dialog's own Preview shows what it will say.
+the same 2000 characters, sent exactly as typed, and the dialog's own Preview uses the same sample values.
 One that fills in to nothing is not used, and that conversation gets its style's message. At most 50
 conversations can have one; **Remove message**, or Restore defaults, takes it away. The settings file
 keeps it beside the conversation's id, and the diagnostics bundle records only that one is set.
@@ -1747,7 +1752,7 @@ Codex they are deleted, whatever then becomes of it - only when Codex's queue pr
 they kept for the next try - and they are deleted too when the task ends without a send: recovered
 another way, cancelled, expired or superseded. They go to that one task alone, never to another task of
 the same conversation, and never twice. They are a Custom message in every other way: the same
-placeholders, the same 2000 characters, sent exactly as typed, and the dialog's Preview shows the next
+placeholders, the same 2000 characters, sent exactly as typed, and the dialog's Preview shows a sample
 continuation with them. The task's *Why it is waiting* note says it has some; **Change words for this
 time...** and **Remove words for this time** on the same menu change them or take them away. They are
 kept in `config/once-words.json` beside the state, never in the settings, and the diagnostics bundle
@@ -1755,8 +1760,7 @@ records only how many there are.
 
 Custom message text can only be written in the Dashboard. Codex can preview the message and change
 its language or style, but it cannot set the text - neither the Custom messages, nor a conversation's
-own, nor the words for this time: words sent automatically into your conversations must not be something
-a model can be talked into changing.
+own, nor the words for this time. Restoring defaults clears Custom and per-conversation messages.
 
 Nothing about the message changes what is recovered. The style and the text choose words for a
 recovery the watcher has already decided to make.
@@ -1790,8 +1794,8 @@ Remove it from Windows **Settings > Apps**, run the setup program again and choo
 If a file is in use, close the app using it and try again from **Settings > Apps**.
 Choosing to delete settings and recovery history also deletes the app's backups of the recovery database,
 including copies made before a format change or when installing another version.
-`Uninstall.cmd` keeps your settings and pending recoveries by default (it deletes its main and
-error logs and, from v0.6.28, its `numbers.log`; `logs\launcher.log` and `logs\codex-start.log` stay), so reinstalling picks them up; `Uninstall.cmd -Purge` deletes those too, or you can delete the installation folder
+`Uninstall.cmd` keeps your settings, pending recoveries and logs by default. Reinstalling picks up where you left off.
+`Uninstall.cmd -Purge` also removes the settings, recovery history and logs folder. You can also delete the installation folder
 (by default `%USERPROFILE%\.codex-auto-resume\`) yourself. Asking Codex stops the watcher,
 removes its Windows registrations and the plugin, and keeps your settings and pending
 recoveries unless you ask it to delete them too; it leaves the installation folder, which still
@@ -1801,7 +1805,12 @@ marketplace from Codex while it still points at this installation. From v0.6.16 
 programs and the uninstaller kept for it - each only while it names this installation; an entry of that name that
 names another is left as it is.
 
-From a source checkout, the same command-line tool also deletes this tool's own state and logs
+An installation's own command line, `app\bin\codex-auto-resume.exe uninstall`, removes the Windows registrations and
+keeps settings, pending recoveries, history and logs, as `Uninstall.cmd` does; `--purge` deletes those
+too. Written with the folder, `--home FOLDER uninstall`, it also takes `--keep-logs`, which keeps the logs beside
+`--purge`, and `--keep-state`, which says the default and is refused beside `--purge`.
+
+From a source checkout, the Python engine of v0.6.26 still deletes this tool's own state and logs unless it is told not to
 (`--keep-logs` keeps the logs; `--keep-state` keeps settings and pending recoveries):
 
 ```bash
@@ -1929,11 +1938,11 @@ Python file names one of the common networking modules (`socket`, `ssl`, `http`,
 others).
 
 What this tool causes to reach the network, as far as has been checked, goes to OpenAI and
-GitHub, and, while the v0.5.7 installer runs,
-to wherever your other Git marketplaces are hosted:
+GitHub and, if a Git marketplace registration survives setup, to its host. Older installers
+can also reach the hosts of other marketplaces.
 
-- **OpenAI, through Codex.** Before a resume, the official Codex process this tool starts asks
-  OpenAI for your current usage. The resumed turn runs in the desktop app under your own Codex
+- **OpenAI, through Codex.** Codex asks OpenAI for your usage before a resume, when you request a check
+  or when a recent unknown failure and high usage suggest a limit. The resumed turn runs in the desktop app under your own Codex
   settings and sends that conversation to OpenAI, as any turn you start does. When the plugin's
   tools or commands run inside a Codex conversation, what they return (status, pending
   recoveries with their conversation ids, and, from commands such as `status`, `doctor` and
@@ -1947,7 +1956,7 @@ to wherever your other Git marketplaces are hosted:
   plugin has no digest recorded for that version). Nothing is uploaded, but GitHub sees the
   request, as with any download. Downloading the archive yourself is the same GitHub download;
   after that, `Install.cmd` downloads nothing itself, but it does ask Codex to refresh
-  marketplaces (next item).
+  marketplaces (below).
 - **GitHub, when you ask.** *Check for updates* on the Diagnostics page asks github.com which
   release is newest, with one `HEAD` request that reads no page. From v0.6.11 it then reads
   GitHub's list of this repository's ten newest releases from api.github.com, with one `GET` that
@@ -1964,7 +1973,7 @@ to wherever your other Git marketplaces are hosted:
   it happens unless you ask for it (the advanced edition's weekly update check, off until you turn it on, asks for you). What other people report about a Codex version is not fetched at
   all: its counts come with the release, and your own report reaches GitHub only as a pull request
   you open with the separate reporter.
-- **Marketplace hosts, while an installer runs.** v0.6.0 names only
+- **Marketplace hosts, while an installer runs.** From v0.6.0 the installer names only
   `codex-auto-resume-windows`; if an earlier Git registration survives the local repoint,
   Codex fetches it from wherever it points. Installers through v0.5.7 instead ask Codex to
   refresh every configured Git marketplace, whose hosts may be neither OpenAI nor GitHub.
@@ -1972,9 +1981,10 @@ to wherever your other Git marketplaces are hosted:
 
 Codex's local state is opened read-only. Recovery decisions come from Codex's structured
 records (and, only where Codex recorded no error code, a short list of transport-failure
-phrases in the error message), not from what was said in the conversation, but some reads do pass over conversation content: for a
-usage limit it parses up to 8 MiB of the conversation's rollout file before the failure to find
-the reset time, keeping only the rate-limit numbers; and to confirm its own message arrived, it
+phrases in the error message). To check for a usage limit or find its reset time the watcher can read
+up to 8 MiB of the conversation's rollout file ending at the failure. An unknown error code can trigger this
+automatically. If the history has no end-offset column, for such a code it first searches the last 32 MiB
+for the turn's end. It keeps the limit information. To confirm its own message arrived, it
 has SQLite search that conversation's user and queued messages for its own marker. That content
 is handled in memory and discarded; none of it is stored, and the main log does not record it.
 
@@ -1994,7 +2004,7 @@ changing a language makes no network request. [PRIVACY.md](PRIVACY.md) has the d
 ## Known limitations
 
 - Only threads already loaded in the app can be auto-resumed. Unloaded threads wait for you to open them.
-- Windows only: it works with the Windows ChatGPT/Codex desktop app, on Windows 10/11.
+- Windows only: it works with the Windows ChatGPT/Codex desktop app, on Windows 10 (1703 or later) or Windows 11.
 - The blocking usage bucket cannot always be identified with certainty, so live availability is
   re-checked immediately before sending rather than trusted from history.
 - Codex app updates are survivable but not guaranteed. Database files are found by schema generation
@@ -2044,13 +2054,12 @@ $env:CODEX_AR_LIVE = '1'; $env:PYTHONPATH = 'src'; python -m unittest tests.test
 ## Security
 
 See [SECURITY.md](SECURITY.md) for the full model, the review process, and the issues that were
-found and fixed. In short: the recovery runtime has no network code and reads no credentials;
-it reads Codex's state read-only, opens none of Codex's files for writing, and makes its
-changes to Codex's state by asking Codex through official interfaces; what reaches OpenAI is
-Codex's own traffic; it fails closed; and uninstall is conservative. The only download the
-shipped code makes itself is the plugin's setup script fetching the matching release from
-GitHub, which it checks before installing; the v0.5.7 installer also asks Codex to refresh your
-configured Git marketplaces (see [From the release archive](#from-the-release-archive)).
+found and fixed. The standard edition's recovery runtime reads Codex's state read-only and
+leaves credentials to Codex. It asks Codex to make changes through its official interfaces and
+waits if it cannot tell whether a send is safe. The setup script checks a release it downloads
+from GitHub before installing it. It also checks for updates and fetches compatibility data on
+request. Codex may refresh a Git marketplace during installation
+(see [From the release archive](#from-the-release-archive)).
 Release archives from v0.5.4 on also carry a GitHub build provenance attestation, and
 [docs/VERIFY.md](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/docs/VERIFY.md)
 shows how to check a download yourself. Archives v0.5.0 through v0.5.7
