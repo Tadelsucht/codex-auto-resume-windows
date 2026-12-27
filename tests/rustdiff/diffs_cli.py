@@ -103,6 +103,7 @@ class CliBase(ActingBase):
             environ.update(made.pop("environ", {}))
             asked_world = aw.world_for(workspace, environ=environ, **made)
             asked = [each(workspace) if callable(each) else each for each in argv]
+            asked = asked if meant else cw.same_uninstall(asked, side)
             home = workspace / "home"
             if side == "reference":
                 code, out, err, calls = cw.run_reference(home, asked_world, asked, mode=mode, stdin=stdin, tree=tree)
@@ -164,7 +165,8 @@ class ParserDiff(CliBase):
         for argv in lines:
             argv = [each.replace("%s", "") if isinstance(each, str) else each for each in argv]
             with self.subTest(argv=[each if isinstance(each, str) else "<home>" for each in argv]):
-                self.run_cli(argv, world={"watcher_running": False})
+                self.run_cli(argv, world={"watcher_running": False},
+                             meant="the command line's help, %s" % argv[0] if argv in (["-h"], ["--help"]) else "")
         RECORD.append("CLI parsers: %d command lines (forms and errors) equal" % len(lines))
 
 
@@ -275,6 +277,9 @@ class CommandsDiff(CliBase):
                         made["startup_value"] = cw_rust_watcher(workspace)
                     return made
                 self.run_cli(["--home", H, *argv], world=run_world, tune=tune)
+        with self.subTest("an uninstall with no word about the data"):
+            self.run_cli(["--home", H, "uninstall"], world={"watcher_running": False},
+                         meant="an uninstall with no word about the data")
 
     def test_activate_diagnostics_downgrade(self):
         nonce = "0123456789abcdef"

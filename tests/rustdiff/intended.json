@@ -905266,5 +905266,107 @@
    }
   },
   "summary": "Startup deletes only backups of installer payloads and leaves unrelated timestamped files alone."
+ },
+ {
+  "id": "asked1227-uninstall-keeps",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, asked: the command line's uninstall keeps settings, history and logs unless --purge is given; v0.6.26 deleted what neither --keep-state nor --keep-logs named (STANDARDS D10)."
+  },
+  "family": "diffs_cli",
+  "test": "CommandsDiff.test_install_and_uninstall",
+  "cases": {
+   "an uninstall with no word about the data": {
+    "reference": {
+     "file home/config/.owned-by-codex-auto-resume": "<none>",
+     "file home/config/edition-left.txt": "<none>",
+     "file home/config/settings.json": "<none>",
+     "file home/logs/.owned-by-codex-auto-resume": "<none>",
+     "state": {},
+     "stdout": "removed: notification sender identity, start menu entry, desktop shortcut, <workspace>\\home\\config\\state.sqlite, <workspace>\\home\\config\\settings.json, <workspace>\\home\\config\\.owned-by-codex-auto-resume, <workspace>\\home\\logs\\.owned-by-codex-auto-resume\r\nChatGPT/Codex files and repositories were not touched\r\n"
+    },
+    "rust": {
+     "$sha256": "72b0e6c44540de1309b93bf4cc2b0cfc28bd729bb04486d81ba2f2b36d43c3a8"
+    }
+   }
+  },
+  "summary": "`uninstall` with nothing said about the data leaves settings, history and logs where they are and says so; v0.6.26 deleted them."
+ },
+ {
+  "id": "asked1227-uninstall-help",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, asked: the command line's uninstall keeps settings, history and logs unless --purge is given; v0.6.26 deleted what neither --keep-state nor --keep-logs named (STANDARDS D10)."
+  },
+  "family": "diffs_cli",
+  "test": "ParserDiff.test_lines_and_errors",
+  "cases": {
+   "the command line's help, -h": {
+    "reference": {
+     "$sha256": "4c6c5dd5b3465fb3e89ec43fcd7e467696a61ed3a1ca2a5058a0218b48179e5f"
+    },
+    "rust": {
+     "$sha256": "7906b0dddfcb4aa338bf40f72d0e70699c94225e11e5ad08136a7d3ae51279c1"
+    }
+   },
+   "the command line's help, --help": {
+    "reference": {
+     "$sha256": "4c6c5dd5b3465fb3e89ec43fcd7e467696a61ed3a1ca2a5058a0218b48179e5f"
+    },
+    "rust": {
+     "$sha256": "7906b0dddfcb4aa338bf40f72d0e70699c94225e11e5ad08136a7d3ae51279c1"
+    }
+   }
+  },
+  "summary": "The help's line for `uninstall` says that settings, history and logs are kept and that --purge deletes them."
+ },
+ {
+  "id": "asked1227-count-in-a-row",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-27, asked: the no-progress count counts recoveries in a row, so a turn that made progress starts it over; v0.6.26 kept what the chain had counted before it (STANDARDS A21)."
+  },
+  "family": "diffs_classify_policy",
+  "test": "GatesDiff.test_a_count_in_a_row",
+  "cases": {
+   "count: [\"gates.inherited\", {\"after_user_work\": 0, \"budget_resets\": 0, \"cancel_requested\": 0, \"chain_continuations\": 1, \"chain_first_detected_at\": 10, \"chain_origin_id\": \"o\", \"detected_at\": 10, \"interruption_...#791976cfa0e0": {
+    "reference": {
+     "ok": {
+      "budget_resets": 0,
+      "chain_continuations": 1,
+      "chain_first_detected_at": 10,
+      "chain_origin_id": "o",
+      "no_progress_count": 2,
+      "parent_interruption_id": "p",
+      "recovery_attempts": 1,
+      "usage_unavailable_seconds": 0
+     }
+    },
+    "rust": {
+     "ok": {
+      "budget_resets": 0,
+      "chain_continuations": 1,
+      "chain_first_detected_at": 10,
+      "chain_origin_id": "o",
+      "no_progress_count": 0,
+      "parent_interruption_id": "p",
+      "recovery_attempts": 1,
+      "usage_unavailable_seconds": 0
+     }
+    }
+   },
+   "count: [\"gates.birth_stop\", {\"after_user_work\": 0, \"budget_resets\": 0, \"cancel_requested\": 0, \"chain_continuations\": 1, \"chain_first_detected_at\": 10, \"chain_origin_id\": \"o\", \"detected_at\": 10, \"interruption...#637bc5a708db": {
+    "reference": {
+     "ok": [
+      "no_progress_exhausted",
+      "no_progress_budget"
+     ]
+    },
+    "rust": {
+     "ok": null
+    }
+   }
+  },
+  "summary": "A recovery after a turn that made progress starts the no-progress count at 0, so it is not stopped by turns that came before the progress; v0.6.26 kept the count and stopped it."
  }
 ]

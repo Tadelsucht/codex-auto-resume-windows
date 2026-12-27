@@ -279,9 +279,12 @@ pub fn inherited(
         "parent_interruption_id",
         get(parent, "interruption_id").clone(),
     ));
-    let progress = matches!(failed_turn_progress, Value::Bool(true));
-    let count =
-        arithmetic(get(parent, "no_progress_count")).unwrap_or(0.0) as i64 + i64::from(!progress);
+    // Recoveries in a row with no progress (STANDARDS A21; the maintainer, 2026-12-27): a turn that made progress starts
+    // the count over. v0.6.28 and before kept the parent's, and so counted every one of the chain.
+    let count = match failed_turn_progress {
+        Value::Bool(true) => 0,
+        _ => arithmetic(get(parent, "no_progress_count")).unwrap_or(0.0) as i64 + 1,
+    };
     found.push(("no_progress_count", int(count)));
     found
 }

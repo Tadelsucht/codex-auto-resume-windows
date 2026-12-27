@@ -91,6 +91,12 @@ T = lambda value: tuple(value) if isinstance(value, list) else value
 def vec(value):
     return {name: tuple(pair) for name, pair in value.items()} if isinstance(value, dict) else value
 
+def in_a_row(parent, progress):
+    # From v0.6.29 a turn that made progress starts the no-progress count over (STANDARDS A21; the maintainer, 2026-12-27):
+    # what v0.6.26 answers for a parent that had counted none. Its own answer is held by test_a_count_in_a_row.
+    return dict(parent, no_progress_count=0) if parent and progress is True and AS_IN_A_ROW else parent
+
+AS_IN_A_ROW = len(sys.argv) < 2
 ops = {
     "gates.gate": g.gate,
     "gates.consent": lambda a, b, c, d, e: g.gate_consent(a, b, c, observe_only=d, hold=e),
@@ -104,8 +110,8 @@ ops = {
     "gates.waited_aside": lambda v: g.waited_aside(vec(v)),
     "gates.counted_from": g.counted_from,
     "gates.over_ceiling": g.over_ceiling,
-    "gates.inherited": g.inherited,
-    "gates.birth_stop": lambda p, f, l, u, now, legacy: g.birth_stop(p, f, l, u, now=now, legacy_carry=legacy),
+    "gates.inherited": lambda p, f, legacy: g.inherited(in_a_row(p, f), f, legacy),
+    "gates.birth_stop": lambda p, f, l, u, now, legacy: g.birth_stop(in_a_row(p, f), f, l, u, now=now, legacy_carry=legacy),
     "gates.budgets": g.gate_budgets,
     "gates.first_refusal": lambda v: g.first_refusal(vec(v)),
     "gates.would_send_at": g.would_send_at,
@@ -180,6 +186,16 @@ for _ in range(2000):
     legacy = rng.choice([None, 0, 2, -1, True, 2.5, "3"])
     cases.append(["gates.inherited", parent, progress, legacy])
     cases.append(["gates.birth_stop", parent, progress, rng.choice([None, limits]), usage, now, legacy])
+if not AS_IN_A_ROW:
+    counted = {"interruption_id": "p", "state": "recovered", "no_progress_count": 2, "chain_continuations": 1,
+               "recovery_attempts": 1, "chain_origin_id": "o", "chain_first_detected_at": 10, "budget_resets": 0,
+               "usage_unavailable_seconds": 0, "detected_at": 10, "cancel_requested": 0, "user_joined": 0,
+               "after_user_work": 0}
+    at_two = {"max_no_progress": 2, "max_chain_continuations": 6, "max_recovery_attempts": 5, "max_chain_seconds": None}
+    cases = [["gates.inherited", counted, progress, None] for progress in (True, False)]
+    cases += [["gates.birth_stop", counted, progress, at_two, False, 40.0, None] for progress in (True, False)]
+    finish(cases, ops)
+    sys.exit(0)
 texts = [None, 5, "", "{}", "[]", "null", "{bad", '{"consent": ["PASS", "ok"]}', '{"consent": ["PASS", "weird"]}',
          '{"consent": ["MAYBE", "ok"]}', '{"consent": ["PASS"]}', '{"consent": "PASS"}', '{"consent": [1, "ok"]}',
          '{"consent": ["PASS", 1]}', '{"consent": ["PASS", "ok"], "x": NaN}', '{"usage": ["WAIT", "\\ud800"]}',
@@ -456,6 +472,11 @@ class GatesDiff(Leaves):
         RECORD.append("gates: %d cases (gate, consent, schedule, submission_safe, own_budget_only, was_resent, "
                       "resend_candidate, chain_span, waited_aside, counted_from, over_ceiling, inherited, birth_stop, "
                       "budgets, first_refusal, would_send_at, usage_read_stopped, encode, decode) equal" % len(done["cases"]))
+
+    def test_a_count_in_a_row(self):
+        """v0.6.26's own answers after a turn with progress and after one without: the first differ, each by its entry."""
+        done = self.family(GATES, "as it was", label="count", expect_ops=4)
+        RECORD.append("no-progress count: %d cases, v0.6.26's sum against recoveries in a row" % len(done["cases"]))
 
 
 class PolicyDiff(Leaves):

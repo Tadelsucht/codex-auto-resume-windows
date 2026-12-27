@@ -56,7 +56,7 @@ import time
 import unittest
 import winreg
 
-from rustdiff import advref, core, diffs, gen_cli, intended, reference
+from rustdiff import advref, cliworld, core, diffs, gen_cli, intended, reference
 from rustdiff.platform_diffs import Probe
 from rustdiff.platform_registry_diffs import FAKE
 
@@ -434,7 +434,7 @@ class RegistrationsDiff(diffs.Base):
             store = normal_store(seed(machine) if callable(seed) else (seed or {}))
             ran = []
             for step in steps:
-                argv = [str(machine.home) if each == "H" else each for each in step]
+                argv = cliworld.same_uninstall([str(machine.home) if each == "H" else each for each in step], side)
                 runner = self.reference_side if side == "reference" else self.rust_side
                 code, out, err, store = runner(machine, argv, store, dict(extra or {}))
                 if store is None:
@@ -445,7 +445,7 @@ class RegistrationsDiff(diffs.Base):
                             "files": machine.files()})
             seen.append(ran)
         for number, (want, got) in enumerate(zip(*seen), 1):
-            label = "%s: %s" % (name, " ".join(want["argv"]))
+            label = "%s: %s" % (name, " ".join(got["argv"]))
             self.assertEqual(got["out"], want["out"], "%s: stdout differs (reference stderr %r)" % (label, want["err"][-600:]))
             self.assertEqual(got["code"], want["code"], "%s: the exit code differs (reference stderr %r, rust %r)" % (
                 label, want["err"][-600:], got["err"][-600:]))

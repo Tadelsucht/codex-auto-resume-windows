@@ -310,3 +310,73 @@ fn a_child_whose_budget_was_given_back_spends_a_link_again() {
     assert!(chain.claim(1, NOW + 3000.0).0);
     assert_eq!(chain.number(1, "chain_continuations"), 1);
 }
+
+/// STANDARDS A21, "recoveries in a row with no progress" (the maintainer, 2026-12-27): a turn that made progress starts the
+/// count over, so two turns with nothing, one that worked and two more with nothing are not four in a row; three are.
+#[test]
+fn progress_starts_the_no_progress_count_over() {
+    let chain = Chain::new("in-a-row", limits(10.0, 3.0));
+    let mut at = NOW;
+    assert!(chain.register(0, "server_5xx", false, at));
+    let mut counts = Vec::new();
+    for (index, progress) in [false, false, true, false, false, false]
+        .into_iter()
+        .enumerate()
+    {
+        at += 1000.0;
+        // Four attempts belong to one interruption's chain as well; they are not what is asked here.
+        chain.sql(
+            "UPDATE interruptions SET recovery_attempts=0 WHERE interruption_id=?1",
+            &[&key(index)],
+        );
+        assert!(chain.claim(index, at).0, "record {index}");
+        chain.ran(index, at + 10.0);
+        assert!(chain.register(index + 1, "server_5xx", progress, at + 20.0));
+        counts.push(chain.number(index + 1, "no_progress_count"));
+    }
+    assert_eq!(counts, [1, 2, 0, 1, 2, 3]);
+    assert_eq!(chain.text(6, "state"), "no_progress_exhausted");
+    assert_eq!(chain.text(6, "last_error"), "no_progress_budget");
+}
+
+/// The link a usage limit after progress does not spend, where the parent's own count was not 0: the child's 0 says
+/// progress (v0.6.29), and so does the parent's count kept (a row of v0.6.27 or v0.6.28); one more than it says none.
+#[test]
+fn a_usage_limit_after_progress_spends_no_link_whatever_its_parent_counted() {
+    for (child, spent) in [(0, 0), (2, 0), (3, 1)] {
+        let chain = Chain::new("parent-counted", limits(6.0, 10.0));
+        assert_eq!(chain.run("usage_limit", false, 2), 2);
+        assert_eq!(chain.number(2, "no_progress_count"), 2);
+        assert!(chain.claim(2, NOW + 5000.0).0);
+        chain.ran(2, NOW + 5010.0);
+        assert!(chain.register(3, "usage_limit", child != 3, NOW + 5020.0));
+        if child == 2 {
+            chain.sql(
+                "UPDATE interruptions SET no_progress_count=2 WHERE interruption_id=?1",
+                &[&key(3)],
+            );
+        }
+        assert_eq!(chain.number(3, "no_progress_count"), child);
+        let before = chain.number(3, "chain_continuations");
+        assert!(chain.claim(3, NOW + 6000.0).0);
+        assert_eq!(
+            chain.number(3, "chain_continuations"),
+            before + spent,
+            "child {child}"
+        );
+        assert!(
+            chain
+                .store
+                .release_claim(
+                    &key(3),
+                    "waiting_poll",
+                    "released_before_send",
+                    NOW + 6001.0,
+                    None,
+                    "engine"
+                )
+                .unwrap()
+        );
+        assert_eq!(chain.number(3, "chain_continuations"), before);
+    }
+}
