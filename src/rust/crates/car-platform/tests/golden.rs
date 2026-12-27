@@ -155,27 +155,54 @@ fn only_the_starter_makes_a_command() {
     // starter has nothing to do in it. The file is held below to that one request.
     let outside = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/desktop.rs");
     let mut offenders = Vec::new();
-    for entry in std::fs::read_dir(crates).unwrap() {
-        let crate_dir = entry.unwrap().path();
-        for folder in ["src", "examples"] {
-            let mut pending = vec![crate_dir.join(folder)];
-            while let Some(dir) = pending.pop() {
-                let Ok(listing) = std::fs::read_dir(&dir) else {
+    let advanced = crates
+        .ancestors()
+        .nth(2)
+        .unwrap()
+        .join("advanced/rust/crates");
+    let mut inspected = Vec::new();
+    for crates in [crates, advanced.as_path()] {
+        if crates == advanced && !crates.try_exists().unwrap() {
+            continue; // A standard-only source archive.
+        }
+        for entry in std::fs::read_dir(crates).unwrap() {
+            let crate_dir = entry.unwrap().path();
+            for folder in ["src", "examples"] {
+                if folder != "src" && !crate_dir.join(folder).try_exists().unwrap() {
                     continue;
-                };
-                for item in listing {
-                    let path = item.unwrap().path();
-                    if path.is_dir() {
-                        pending.push(path);
-                    } else if path.extension().is_some_and(|e| e == "rs")
-                        && path != starter
-                        && path != outside
-                    {
-                        let text = std::fs::read_to_string(&path).unwrap();
-                        let calls = text
+                }
+                let mut pending = vec![crate_dir.join(folder)];
+                while let Some(dir) = pending.pop() {
+                    let listing = std::fs::read_dir(&dir).unwrap();
+                    for item in listing {
+                        let path = item.unwrap().path();
+                        if path.is_dir() {
+                            pending.push(path);
+                        } else if path.extension().is_some_and(|e| e == "rs")
+                            && path != starter
+                            && path != outside
+                        {
+                            let text = std::fs::read_to_string(&path).unwrap();
+                            inspected.push(path.clone());
+                            // The test-only memory measurement runs exactly this test executable without a console.
+                            let self_test =
+                                path == advanced.join("car-adv-window/src/ledger_tests/window.rs");
+                            if self_test {
+                                let root =
+                                    std::fs::read_to_string(crate_dir.join("src/lib.rs")).unwrap();
+                                assert!(
+                                    root.replace("\r\n", "\n")
+                                        .contains("#[cfg(test)]\nmod ledger_tests;")
+                                );
+                                assert!(text.contains(".creation_flags(0x0800_0000)"));
+                            }
+                            let calls = text
                             .lines()
                             .filter(|l| !l.trim_start().starts_with("//"))
                             .any(|l| {
+                                if self_test && l.trim() == "let ran = std::process::Command::new(std::env::current_exe().unwrap())" {
+                                    return false;
+                                }
                                 [
                                     "Command::new",
                                     "CreateProcessW",
@@ -185,13 +212,17 @@ fn only_the_starter_makes_a_command() {
                                 .iter()
                                 .any(|n| l.contains(n))
                             });
-                        if calls {
-                            offenders.push(path.display().to_string());
+                            if calls {
+                                offenders.push(path.display().to_string());
+                            }
                         }
                     }
                 }
             }
         }
+    }
+    if advanced.try_exists().unwrap() {
+        assert!(inspected.contains(&advanced.join("car-adv/src/lib.rs")));
     }
     assert!(
         offenders.is_empty(),

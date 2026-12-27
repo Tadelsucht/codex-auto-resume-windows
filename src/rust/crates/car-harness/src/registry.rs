@@ -475,7 +475,7 @@ pub fn run(case: &mut Case, op: &str, args: &[Value]) -> Value {
             |(found, status)| Value::Array(vec![found.unwrap_or(Value::Null), Value::from(status)]),
         ),
         "registry.watchers_server_check" => with_py(
-            views::watchers_server_check(&text_of(&arg(0)), number(&arg(1))),
+            views::watchers_server_check(&text_of(&arg(0)), number(&arg(1)), None),
             |found| found,
         ),
         "registry.binding" => {

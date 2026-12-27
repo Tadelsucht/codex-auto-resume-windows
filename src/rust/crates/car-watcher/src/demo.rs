@@ -35,9 +35,10 @@ pub fn show(
     now: f64,
     probe: &dyn Fn() -> Result<Value, Fault>,
 ) -> Res<bool> {
-    let environ = |name: &str| std::env::var(name).ok();
-    let locale =
-        car_words::interface::language(&environ, &car_platform::languages::preferred_ui_languages);
+    let locale = match values {
+        Value::Object(settings) => crate::surface::language(settings),
+        _ => crate::surface::language(&Map::new()),
+    };
     let clock = car_platform::localclock::Crt;
     let speech = car_surface::speech::Speech::new(locale, &clock);
     let notice = car_surface::notifier::build_demo(&speech, &Value::Float(now))
@@ -197,6 +198,23 @@ mod tests {
         Value::Object(map)
     }
 
+    #[test]
+    fn a_demo_uses_the_saved_language() {
+        let events = Arc::new(Events::new());
+        events.attach_cards();
+        for locale in ["ko", "en"] {
+            let settings = Value::Object(Map::from([("interface_language".into(), locale.into())]));
+            assert!(show(&events, &settings, 1.8e9, &card_answers).unwrap());
+            let event = events.next(Duration::ZERO).unwrap().into_object().unwrap();
+            let Value::Object(notice) = &event["notice"] else {
+                panic!()
+            };
+            let speech = car_surface::speech::Speech::new(locale, &car_platform::localclock::Crt);
+            let expected =
+                car_surface::notifier::build_demo(&speech, &Value::Float(1.8e9)).unwrap();
+            assert_eq!(notice["title"], expected.title);
+        }
+    }
     #[test]
     fn the_demo_card_goes_to_the_host_only_where_a_card_may_be_shown_now() {
         let events = Arc::new(Events::new());

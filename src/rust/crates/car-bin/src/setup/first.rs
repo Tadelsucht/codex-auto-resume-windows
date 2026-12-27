@@ -45,6 +45,7 @@ pub(super) fn commit(
     edition: &str,
     version: &str,
     startup: bool,
+    running: bool,
 ) -> Result<(), CliError> {
     use std::io::Write;
     let root = Path::new(home);
@@ -52,7 +53,8 @@ pub(super) fn commit(
     let mut file = fs::File::create_new(&temp).map_err(|e| CliError(e.to_string()))?;
     let save = || -> std::io::Result<()> {
         let sign_in = if startup { "on" } else { "off" };
-        write!(file, "{edition} running {sign_in} {version}")?;
+        let watcher = if running { "running" } else { "stopped" };
+        write!(file, "{edition} {watcher} {sign_in} {version}")?;
         file.sync_all()?;
         drop(file);
         fs::rename(&temp, root.join(RECORD))

@@ -80,7 +80,7 @@ impl Store {
             .or_else(|| self.standing(key))
     }
 
-    fn receipts(&self) -> Result<std::path::PathBuf> {
+    pub(crate) fn receipts(&self) -> Result<std::path::PathBuf> {
         let path = self.state_dir.join("usage-answers.sqlite");
         if self.links.is_name_surrogate(&path) {
             return Err(Error::store("State paths must not be symbolic links"));

@@ -82,3 +82,38 @@ fn the_file_is_held_until_the_state_says_the_same() {
         .cloned();
     assert_eq!(on, Some(Value::Bool(false)));
 }
+
+#[test]
+fn observe_only_is_not_confirmed_when_the_state_cannot_take_it() {
+    let made = twin_common::made("observe-refused");
+    let file = made.control.state_dir().join("state.sqlite");
+    std::fs::write(&file, b"damaged").unwrap();
+    assert!(made.control.update_settings(&observe_only(true)).is_err());
+    assert_eq!(std::fs::read(file).unwrap(), b"damaged");
+    assert!(!made.control.settings_path().exists());
+}
+
+#[test]
+fn restoring_through_mcp_keeps_dashboard_messages_private_and_intact() {
+    let made = twin_common::made("reset-messages");
+    let control = &made.control;
+    let changes = car_machine::json::from_str(r#"{"custom_message":"Keep this text","custom_message_by_thread":{"11111111-1111-4111-8111-111111111111":"Keep these words"},"observe_only":true}"#).unwrap();
+    let saved = control.update_settings(&changes).unwrap();
+    let Value::Object(call) = car_machine::json::from_str(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"restore_default_settings","arguments":{}}}"#).unwrap() else { unreachable!() };
+    let reply = car_control::mcp::server::Server::new(control)
+        .handle(&call)
+        .unwrap();
+    let after = control.stored_settings().unwrap();
+    assert_eq!(
+        after.get("observe_only"),
+        Some(&Value::Bool(false)),
+        "{reply:?}"
+    );
+    for name in ["custom_message", "custom_message_by_thread"] {
+        assert!(saved.get(name).is_some_and(|v| *v != Value::Null));
+        assert_eq!(after.get(name), saved.get(name));
+    }
+    assert!(!format!("{reply:?}").contains("Keep "));
+    let defaults = control.restore_defaults().unwrap();
+    assert_eq!(defaults.get("custom_message"), Some(&Value::Null));
+}

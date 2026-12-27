@@ -44,10 +44,25 @@ pub fn read_stamped(os: &dyn Os, path: &Path) -> Result<(Map, Stamp), SettingsEr
     read_open(os, path, false, |path| car_machine::pyfile::open(path))
 }
 
+/// Power requires a readable list before ordinary field coercion can replace it with defaults.
+pub fn read_for_power(os: &dyn Os, path: &Path) -> Result<Map, SettingsError> {
+    read_checked(os, path, true, true, |p| car_machine::pyfile::open(p)).map(|(map, _)| map)
+}
+
 pub(super) fn read_open(
     os: &dyn Os,
     path: &Path,
     editing: bool,
+    open: impl FnOnce(&Path) -> std::io::Result<std::fs::File>,
+) -> Result<(Map, Stamp), SettingsError> {
+    read_checked(os, path, editing, false, open)
+}
+
+fn read_checked(
+    os: &dyn Os,
+    path: &Path,
+    editing: bool,
+    power: bool,
     open: impl FnOnce(&Path) -> std::io::Result<std::fs::File>,
 ) -> Result<(Map, Stamp), SettingsError> {
     if stamp(path)?.is_none() {
@@ -90,6 +105,11 @@ pub(super) fn read_open(
             });
         }
     };
+    if power
+        && !matches!(&raw, Value::Object(map) if map.get(homes::FIELD).is_none_or(|v| homes::well_formed(os,v)))
+    {
+        return Err(unavailable(std::io::ErrorKind::InvalidData.into()));
+    }
     if editing
         && let Value::Object(map) = &raw
         && let Some(Value::Int(v)) = map.get("config_version")

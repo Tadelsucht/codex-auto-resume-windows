@@ -183,6 +183,7 @@ impl car_engine::Store for EngineStore {
         fn claimed_on_thread(thread_id: &str) -> Vec<Map>;
         fn thread_tier(thread_id: &str) -> Value;
         fn watcher_status() -> Option<Map>;
+        fn entered_before(id: &str, state: &str) -> bool;
         fn usage_checks_asked(now: f64) -> Map;
     }
 
