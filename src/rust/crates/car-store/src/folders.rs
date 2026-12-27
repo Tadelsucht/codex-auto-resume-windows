@@ -2,9 +2,9 @@
 //!
 //! The default home's records have no folder in them - an empty `home_key`, and the ids v0.6.26 and v0.6.28 make, which
 //! wait on people's PCs and which those versions must find again. So the store keeps, beside the state, which folder the
-//! default home was and since when. In default-home.txt a `record:<id> <key>` line binds a detection
-//! independently of clock changes. The older `<since> <key>` lines still cover older records. No paths.
-use std::collections::BTreeMap;
+//! default home was and since when: `default-home.txt`, a line for each change, `<since> <key>`. A record those lines
+//! would give to another folder, as one made after the clock went back, has a line of its own, `record:<id> <key>`. No
+//! path is in it.
 use std::path::PathBuf;
 
 use car_machine::domain::states::RecordState;
@@ -21,11 +21,20 @@ use crate::value::{Row, execute, first, get, marks, string, text, text_of, words
 
 const FILE: &str = "default-home.txt";
 const KEPT: usize = 50;
+const OWNERS: usize = 200;
 
 #[derive(Default)]
 struct Defaults {
     changes: Vec<(f64, String)>,
-    owners: BTreeMap<String, String>,
+    owners: Vec<(String, String)>,
+}
+
+impl Defaults {
+    fn at(&self, detected: &Value) -> Option<&str> {
+        let at = car_machine::pyval::Num::of(detected)?.as_f64();
+        let then = self.changes.iter().rev().find(|(since, _)| *since <= at);
+        then.or(self.changes.first()).map(|(_, key)| key.as_str())
+    }
 }
 
 impl Store {
@@ -51,7 +60,7 @@ impl Store {
                 .strip_prefix("record:")
                 .filter(|id| ids::is_digest_text(id))
             {
-                homes.owners.insert(id.to_owned(), key.to_owned());
+                homes.owners.push((id.to_owned(), key.to_owned()));
             } else {
                 let since = tag
                     .parse::<f64>()
@@ -64,12 +73,14 @@ impl Store {
         Ok((path, homes))
     }
 
-    pub(crate) fn note_record_home(&self, id: &str, key: &str) -> Result<()> {
-        if !ids::is_digest_text(key) {
+    /// The record `id`, made at `detected`, is the folder's of `key`. Written only where the lines of the changes say
+    /// otherwise, so that the file does not grow with the history.
+    pub(crate) fn note_record_home(&self, id: &str, detected: &Value, key: &str) -> Result<()> {
+        let (path, mut homes) = self.default_homes()?;
+        if !ids::is_digest_text(key) || homes.at(detected).is_none_or(|known| known == key) {
             return Ok(());
         }
-        let (path, mut homes) = self.default_homes()?;
-        homes.owners.insert(id.to_owned(), key.to_owned());
+        homes.owners.push((id.to_owned(), key.to_owned()));
         Self::write_homes(path, homes)
     }
 
@@ -81,25 +92,30 @@ impl Store {
         if !ids::is_digest_text(key) || lines.last().is_some_and(|(_, last)| last == key) {
             return Ok(());
         }
-        let since = lines
-            .last()
-            .map_or(0.0, |(last, _)| last.max((self.clock)()));
+        let mut since = 0.0;
+        if let Some((last, _)) = lines.last() {
+            // After every record there is, though the clock has gone back since: they are the folder's before.
+            let made = self.read(|connection| {
+                let newest = "SELECT max(detected_at) FROM interruptions WHERE home_key=''";
+                Ok(first(connection, newest, &[])?)
+            })?;
+            let made = made.and_then(|row| car_machine::pyval::Num::of(&row[0]));
+            let made = made.map_or(0.0, |at| at.as_f64().next_up());
+            since = last.max((self.clock)()).max(made);
+        }
         lines.push((since, key.to_owned()));
         Self::write_homes(path, homes)
     }
 
     fn write_homes(path: PathBuf, homes: Defaults) -> Result<()> {
-        let lines = homes.changes;
+        let (lines, owners) = (homes.changes, homes.owners);
         let from = lines.len().saturating_sub(KEPT);
-        let said: String = lines[from..]
-            .iter()
+        let own = owners.len().saturating_sub(OWNERS);
+        let lines = lines[from..].iter();
+        let owners = owners[own..].iter();
+        let said: String = lines
             .map(|(since, key)| format!("{since} {key}\n"))
-            .chain(
-                homes
-                    .owners
-                    .into_iter()
-                    .map(|(id, key)| format!("record:{id} {key}\n")),
-            )
+            .chain(owners.map(|(id, key)| format!("record:{id} {key}\n")))
             .collect();
         let failed = |_| Error::store("Cannot keep which home is the default");
         let temp = path.with_extension(format!("{}.tmp", std::process::id()));
@@ -188,15 +204,15 @@ impl Store {
         Ok(false)
     }
 
+    /// The folder that was the default home when `row` was made, or None where that cannot be read: then another folder's
+    /// record is never taken for this one's, as in v0.6.28.
     fn default_owner(&self, row: &Row) -> Option<String> {
         let (_, homes) = self.default_homes().ok()?;
-        if let Some(key) = homes.owners.get(text_of(row, "interruption_id")?) {
-            return Some(key.clone());
-        }
-        let at = car_machine::pyval::Num::of(get(row, "detected_at"))?.as_f64();
-        let lines = homes.changes;
-        let then = lines.iter().rev().find(|(since, _)| *since <= at);
-        then.or(lines.first()).map(|(_, key)| key.clone())
+        let id = text_of(row, "interruption_id")?;
+        let own = homes.owners.iter().rev().find(|(known, _)| known == id);
+        own.map(|(_, key)| key.as_str())
+            .or_else(|| homes.at(get(row, "detected_at")))
+            .map(str::to_owned)
     }
 }
 

@@ -74,6 +74,10 @@ fn late_item_is_taken_back_between_polls() {
             "an empty stop check must not postpone history"
         );
         assert!(engine.watch_needed().unwrap(), "{how}");
+        // Each second for a quarter of an hour, then with every poll.
+        extra.clock.turn(900.);
+        engine.watch().unwrap();
+        assert!(!engine.watch_needed().unwrap(), "{how}");
         db.execute_batch("INSERT INTO queued_items SELECT * FROM late")
             .unwrap();
         extra.clock.turn(1.);
@@ -266,4 +270,38 @@ fn cancelling_the_last_lost_recovery_allows_the_next_save_to_clear_the_note() {
     stop(&w, &extra, &thread, "cancel");
     m.control.update_settings(&changes).unwrap();
     assert!(!marker.exists());
+}
+
+/// The note names a record only where its lines of changes would give it to another folder, and a note that cannot be
+/// written keeps no recovery out.
+#[test]
+fn the_note_of_the_default_home_does_not_grow_with_the_history() {
+    let mut w = World::new("note-size", &|_, _, _| Arc::new(Guarded::null()));
+    let (a, b) = ("a".repeat(64), "b".repeat(64));
+    let file = w.store.state_dir.join("default-home.txt");
+    let lines = || std::fs::read_to_string(&file).unwrap().lines().count();
+    let fail = |w: &mut World| {
+        let (thread, now) = (w.new_conversation(), w.clock.now());
+        w.codex(|home| home.fail_usage(&thread, now, now + 6000.));
+        w.tick(1.);
+        assert_eq!(w.state(&thread).0, "waiting_reset");
+    };
+    w.engine.default_home_key = a.clone();
+    w.store.note_default_home(&a).unwrap();
+    for _ in 0..3 {
+        fail(&mut w);
+    }
+    assert_eq!(lines(), 1);
+    w.clock.turn(-600.);
+    w.store.note_default_home(&b).unwrap();
+    w.engine.default_home_key = b;
+    fail(&mut w);
+    assert_eq!(
+        lines(),
+        3,
+        "two changes, and the record made before the second by the clock"
+    );
+    std::fs::write(&file, "of a later version\n").unwrap();
+    fail(&mut w);
+    assert_eq!(w.store.all_records().unwrap().len(), 5);
 }

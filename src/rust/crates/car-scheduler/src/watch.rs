@@ -150,7 +150,8 @@ fn plus_one(value: &Value) -> Result<Value, Fault> {
 /// `watch_needed()`: whether anything may be sitting in Codex's queue right now.
 ///
 /// While that is true the watcher looks every second instead of every poll: the window in which a person can start
-/// work ahead of our queued item is seconds long.
+/// work ahead of our queued item is seconds long. So too for a stop while a send of the last quarter of an hour is still
+/// uncertain: its item may yet show. After that every poll is enough, and the computer is not woken each second for a day.
 pub fn watch_needed<H: Host>(host: &H) -> Py<bool> {
     for record in host
         .records_with(WATCHED_STATES)
@@ -164,8 +165,8 @@ pub fn watch_needed<H: Host>(host: &H) -> Py<bool> {
         };
         if queued
             || (record.state().typed() == Some(&RecordState::SubmissionUnknown)
-                && stops::following(host, record.to_row(), host.clock())
-                    .map_err(|fault| fault.class())?
+                && host.clock() - submitted_or(record.to_row(), 0.0)?
+                    <= host.option("conservative_poll_seconds")
                 && stops::requested(host, record.to_row())
                     .map_err(|fault| fault.class())?
                     .is_some())

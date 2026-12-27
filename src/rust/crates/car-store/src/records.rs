@@ -278,7 +278,9 @@ impl Store {
                 },
             )?;
             if options.home_key == string("") {
-                self.note_record_home(&record_key, &options.folder)?;
+                // Where that cannot be written the record is kept all the same.
+                let made = get(&row, "detected_at");
+                let _ = self.note_record_home(&record_key, made, &options.folder);
             }
             Ok(true)
         })
