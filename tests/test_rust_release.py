@@ -33,6 +33,7 @@ _BUILD = str(ROOT / "scripts" / "build")
 if _BUILD not in sys.path:
     sys.path.insert(0, _BUILD)
 
+import languages  # noqa: E402
 import legacy_bootstraps as legacy  # noqa: E402
 import make_release  # noqa: E402
 import rust_edition_audit  # noqa: E402
@@ -255,8 +256,13 @@ class LowestWindowsTests(unittest.TestCase):
             with unittest.mock.patch.object(winget_manifests, "installer_url", lambda *_: "https://example.invalid/x.exe"):
                 made = winget_manifests.installer_manifest(release, edition, VERSION, "0" * 64)
             self.assertEqual(made["MinimumOSVersion"], "10.0.15063.0")
-        for name in ("src/setup/python/README.txt", "README.md", "docs/GUIDE.md"):
-            self.assertIn("version 1703 or later", (ROOT / name).read_text(encoding="utf-8"), name)
+        english = ["src/setup/python/README.txt", "README.md", "docs/GUIDE.md"]
+        korean = [name for name in ("README.ko.md", "docs/GUIDE.ko.md") if (ROOT / name).is_file()]
+        if languages.generated_ko_branch():  # there the pages of these names are the Korean ones
+            english, korean = english[:1], english[1:]
+        for said, pages in (("version 1703 or later", english), ("버전 1703 이상", korean)):
+            for name in pages:
+                self.assertIn(said, (ROOT / name).read_text(encoding="utf-8"), name)
 
 
 class LayoutTests(unittest.TestCase):
