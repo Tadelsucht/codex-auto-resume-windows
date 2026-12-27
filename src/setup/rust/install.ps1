@@ -909,19 +909,32 @@ function Get-OwnedWatcherProcess {
 }
 
 function Get-DashboardPage {
-    <#
-        The page an older Dashboard window was opened on, read from its command line: the one thing a window that does
-        not answer an update's request says about where it is. Only the words its own reopen takes for a page
-        (`--page=<name>`, and `--settings`, the older spelling); '' where it says none, and it opens on the Overview.
-    #>
-    param([string]$CommandLine)
-    $page = ''
-    foreach ($word in @([regex]::Matches([string]$CommandLine, '"([^"]*)"|(\S+)') |
-                        ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })) {
-        if ($word -cmatch '^--page=(overview|pending|history|statistics|diagnostics|settings)$') { $page = $Matches[1] }
-        elseif ($word -ceq '--settings') { $page = 'settings' }
-    }
-    return $page
+    param($window)
+    if (Get-Variable Uninstall -ValueOnly -ErrorAction SilentlyContinue) { return '' }
+    $exe = $window.ExecutablePath
+    if ($exe -ine (Join-Path $OwnedHome 'CodexAutoResumeSettings.exe')) { return '' }
+    try {
+        $live = Get-Process -Id $window.ProcessId -ErrorAction Stop
+        try {
+            $handle = $live.MainWindowHandle
+            if ($live.Path -ine $exe -or $handle -eq [IntPtr]::Zero) { return '' }
+            # Dashboard.cs NavAccessible exposes Selected. PageOrder is independent of the display language.
+            Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes -ErrorAction Stop
+            if (-not $live.Responding) { return '' }
+            $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
+            if ($root.Current.ProcessId -ne $window.ProcessId) { return '' }
+            $type = [Windows.Automation.AutomationElement]::ControlTypeProperty
+            $tabs = $root.FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($type, [Windows.Automation.ControlType]::Tab))
+            foreach ($tab in $tabs) {
+                $items = $tab.FindAll('Children', [Windows.Automation.PropertyCondition]::new($type, [Windows.Automation.ControlType]::TabItem))
+                if ($items.Count -ne 6) { continue }
+                $selected = [Windows.Automation.SelectionItemPattern]::IsSelectedProperty
+                $index = @(0..5 | Where-Object { $items[$_].GetCurrentPropertyValue($selected) -eq $true })
+                if ($index.Count -eq 1) { return @('overview','pending','history','statistics','diagnostics','settings')[$index[0]] }
+            }
+            return ''
+        } finally { $live.Dispose() }
+    } catch { return '' }
 }
 
 function Test-DashboardAnswered {
@@ -960,40 +973,6 @@ function Close-OwnedDashboard {
     # Ask each window to write its reopen record or report unsaved edits. Only silent windows get WM_CLOSE.
     # Keep pages only for those that actually exited, including when the update rolls back.
     param([int]$AnswerSeconds = 10, [int]$CloseSeconds = 20)
-    $readPage = {
-        param($window)
-        if (Get-Variable Uninstall -ValueOnly -ErrorAction SilentlyContinue) { return '' }
-        # Older inventories already supplied the launch words. Never request them in a process search.
-        if (-not $window.PSObject.Properties['ExecutablePath']) { return Get-DashboardPage $window.CommandLine }
-        $exe = $window.ExecutablePath
-        if ($exe -ine (Join-Path $OwnedHome 'CodexAutoResumeSettings.exe')) { return '' }
-        try {
-            $live = Get-Process -Id $window.ProcessId -ErrorAction Stop
-            try {
-                $handle = $live.MainWindowHandle
-                if ($live.Path -ine $exe -or $handle -eq [IntPtr]::Zero) { return '' }
-                # Dashboard.cs NavAccessible exposes Selected. PageOrder is independent of the display language.
-                try {
-                    Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes -ErrorAction Stop
-                    if (-not $live.Responding) { throw [TimeoutException]::new() }
-                    $root = [Windows.Automation.AutomationElement]::FromHandle($handle)
-                    if ($root.Current.ProcessId -ne $window.ProcessId) { return '' }
-                    $type = [Windows.Automation.AutomationElement]::ControlTypeProperty
-                    $tabs = $root.FindAll('Descendants', [Windows.Automation.PropertyCondition]::new($type, [Windows.Automation.ControlType]::Tab))
-                    foreach ($tab in $tabs) {
-                        $items = $tab.FindAll('Children', [Windows.Automation.PropertyCondition]::new($type, [Windows.Automation.ControlType]::TabItem))
-                        if ($items.Count -ne 6) { continue }
-                        $selected = [Windows.Automation.SelectionItemPattern]::IsSelectedProperty
-                        $index = @(0..5 | Where-Object { $items[$_].GetCurrentPropertyValue($selected) -eq $true })
-                        if ($index.Count -eq 1) { return @('overview','pending','history','statistics','diagnostics','settings')[$index[0]] }
-                    }
-                } catch { }
-                # Where the window exposes no selection, restrict the last resort to this PID and image together.
-                $query = 'SELECT CommandLine FROM Win32_Process WHERE ProcessId=' + [int]$window.ProcessId + ' AND ExecutablePath="' + $exe.Replace('\','\\') + '"'
-                return Get-DashboardPage (Get-CimInstance -Query $query -ErrorAction Stop).CommandLine
-            } finally { $live.Dispose() }
-        } catch { return '' }
-    }
     $result = @{ Unsaved = 0; Stuck = 0; Fallback = @() }
     if ((Get-OwnedDashboardProcess).Count -eq 0) { return $result }
     $config = Join-Path $InstallHome 'config'
@@ -1027,7 +1006,7 @@ function Close-OwnedDashboard {
         $windows = Get-OwnedDashboardProcess
         foreach ($process in $windows) {
             if (Test-DashboardAnswered $process.ProcessId) { continue }
-            $page = & $readPage $process
+            $page = Get-DashboardPage $process
             if (Close-DashboardWindow $process.ProcessId) {
                 $fallback += @{ Id = [int]$process.ProcessId; Page = $page }
             }
@@ -3095,7 +3074,7 @@ function Open-ClosedDashboard {
         }
     }
     # A window of an earlier version, closed by the fallback (Close-OwnedDashboard), wrote no record: it opens on the
-    # page its command line named, else the Overview - one for each window closed so.
+    # selected tab, else the Overview - one for each window closed so.
     foreach ($page in @($script:DashboardsFallback)) {
         if (-not (Test-Path -LiteralPath $dashboard -PathType Leaf)) { break }
         try {

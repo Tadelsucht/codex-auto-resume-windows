@@ -349,7 +349,7 @@ fn a_window_closed_by_the_fallback_opens_again_on_its_page_or_the_overview() {
             "--page=pending",
             "--page=settings --reopened=1 --after-update"
         ],
-        "its own record's words, the page its command line named, else nothing - the Overview"
+        "its own record's words, the selected tab, else nothing - the Overview"
     );
     assert_eq!(
         said.matches("[ok] The Dashboard was opened again on the new version")
@@ -480,7 +480,7 @@ foreach ($e in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Lan
     );
 }
 
-/// One run of Close-OwnedDashboard over stand-in windows (process id, command line, kind): a `new` window answers the
+/// One run of Close-OwnedDashboard over stand-in windows (process id, selected tab, kind): a `new` window answers the
 /// event by writing its reopen record and closing, an `unsaved` one writes that it keeps unsaved changes and stays, an
 /// `old` one answers nothing and closes when asked to as a window is, a `stuck` one stays, a `hidden` one has no window.
 struct Closed {
@@ -494,10 +494,10 @@ fn close(windows: &[(u32, &str, &str)]) -> Closed {
     let asked = scratch.0.join("closed.txt");
     let fakes: Vec<_> = windows
         .iter()
-        .map(|(id, line, kind)| {
+        .map(|(id, page, kind)| {
             format!(
-                "@{{ ProcessId = {id}; CommandLine = {}; Kind = {}; Alive = $true }}",
-                quoted(line),
+                "@{{ ProcessId = {id}; Page = {}; Kind = {}; Alive = $true }}",
+                quoted(page),
                 quoted(kind)
             )
         })
@@ -509,7 +509,12 @@ fn close(windows: &[(u32, &str, &str)]) -> Closed {
         "function Get-OwnedWatcherProcess {",
     );
     script += block("function Remove-OwnedItem {", "function Invoke-Setup {");
-    script += block("function Get-DashboardPage {", "function Invoke-Codex {");
+    let close = block("function Get-DashboardPage {", "function Invoke-Codex {");
+    script += &close.replace(
+        "[Windows.Automation.AutomationElement]::FromHandle($handle)",
+        "$(Get-TabList $handle)",
+    );
+    script += include_str!("dashboard_after_update/tabs.ps1");
     script += &format!(
         r#"
 $ErrorActionPreference = 'Stop'
@@ -517,6 +522,7 @@ $OwnedHome = {home}
 $InstallHome = $OwnedHome
 $script:DashboardsAskedAt = $null
 $script:DashboardsFallback = @()
+$exe = Join-Path $OwnedHome 'CodexAutoResumeSettings.exe'
 $global:Fakes = @({fakes})
 function Test-Signalled {{
     try {{ $e = [System.Threading.EventWaitHandle]::OpenExisting((Get-UpdateEventName $InstallHome)) }} catch {{ return $false }}
@@ -530,7 +536,7 @@ function Get-OwnedDashboardProcess {{
         if ($f.Kind -eq 'new') {{ Set-Content -LiteralPath (Join-Path $config ('reopen-after-update-' + $f.ProcessId + '.txt')) -Value '--page=history'; $f.Alive = $false }}
         if ($f.Kind -eq 'unsaved') {{ Set-Content -LiteralPath (Join-Path $config ('update-unsaved-' + $f.ProcessId + '.txt')) -Value 'unsaved' }}
     }}
-    return ,@($global:Fakes | Where-Object {{ $_.Alive }} | ForEach-Object {{ [pscustomobject]@{{ ProcessId = $_.ProcessId; CommandLine = $_.CommandLine }} }})
+    return ,@($global:Fakes | Where-Object {{ $_.Alive }} | ForEach-Object {{ [pscustomobject]@{{ ProcessId = $_.ProcessId; ExecutablePath = $exe }} }})
 }}
 function Close-DashboardWindow {{
     param([int]$ProcessId)
@@ -541,6 +547,7 @@ function Close-DashboardWindow {{
     return $true
 }}
 $r = Close-OwnedDashboard -AnswerSeconds 1 -CloseSeconds 1
+if ($script:queried) {{ throw 'unexpected process query' }}
 'unsaved=' + $r.Unsaved + ' stuck=' + $r.Stuck + ' fallback=[' + (@($r.Fallback) -join ',') + '] ' + @($r.Fallback).Count + ' kept=[' + (@($script:DashboardsFallback) -join ',') + '] asked=' + ($null -ne $script:DashboardsAskedAt) + ' signalled=' + (Test-Signalled)
 "#,
         home = quoted(&home.to_string_lossy()),
@@ -565,15 +572,10 @@ $r = Close-OwnedDashboard -AnswerSeconds 1 -CloseSeconds 1
 
 #[test]
 fn a_dashboard_of_an_earlier_version_is_closed_as_a_window_is_and_opens_again() {
-    let exe = r#""C:\Users\ExampleUser\.codex-auto-resume\CodexAutoResumeSettings.exe""#;
-    let (pending, history) = (
-        format!("{exe} --page=pending"),
-        format!("{exe} --page=history"),
-    );
     let closed = close(&[
-        (101, &pending, "old"),
-        (102, exe, "old"),
-        (103, &history, "new"),
+        (101, "pending", "old"),
+        (102, "", "old"),
+        (103, "history", "new"),
     ]);
     assert_eq!(
         closed.sent,
@@ -661,38 +663,21 @@ fn the_update_says_what_happened_to_each_window_truthfully() {
 }
 
 #[test]
-fn the_page_is_read_only_from_the_words_the_windows_reopen_takes() {
-    let lines = [
-        (
-            r#""C:\x\CodexAutoResumeSettings.exe" --page=pending"#,
-            "pending",
-        ),
-        (
-            r#""C:\x\CodexAutoResumeSettings.exe" --settings"#,
-            "settings",
-        ),
-        (r#""C:\x\CodexAutoResumeSettings.exe""#, ""),
-        (r#""C:\x\CodexAutoResumeSettings.exe" --page=Pending"#, ""),
-        (
-            r#""C:\x\CodexAutoResumeSettings.exe" --page=pending;calc"#,
-            "",
-        ),
-        (r#""C:\x\--page=history\a.exe""#, ""),
-        (
-            r#""C:\x\CodexAutoResumeSettings.exe" --page=history --reopened=2"#,
-            "history",
-        ),
-        ("", ""),
-    ];
-    let mut script = String::from(block(
-        "function Get-DashboardPage {",
-        "function Test-DashboardAnswered {",
-    ));
-    for (line, _) in lines {
-        script += &format!("'[' + (Get-DashboardPage {}) + ']'\n", quoted(line));
-    }
-    let scratch = Scratch::new("page");
-    let said = scratch.run(&script, &[]);
-    let pages: Vec<_> = said.split_whitespace().collect();
-    assert_eq!(pages, lines.map(|(_, page)| format!("[{page}]")));
+fn only_selected_dashboard_tabs_supply_pages() {
+    let closed = close(&[
+        (301, "overview", "old"),
+        (302, "pending", "old"),
+        (303, "history", "old"),
+        (304, "statistics", "old"),
+        (305, "diagnostics", "old"),
+        (306, "settings", "old"),
+        (307, "Pending", "old"),
+        (308, "pending;calc", "old"),
+        (309, "", "old"),
+    ]);
+    let pages = "overview,pending,history,statistics,diagnostics,settings,,,";
+    assert_eq!(
+        closed.result,
+        format!("unsaved=0 stuck=0 fallback=[{pages}] 9 kept=[{pages}] asked=True signalled=False")
+    );
 }
