@@ -80,6 +80,7 @@ pub fn gh(case: &Value) -> Value {
             ("came", came),
         ]),
         Err(RunError::Timeout) => object([("raised", "GhTimeout".into()), ("came", came)]),
+        Err(RunError::Refused(_)) => object([("raised", "ReportRefused".into()), ("came", came)]),
         Err(RunError::Failed(class)) => object([("raised", class.into()), ("came", came)]),
         Err(RunError::Raised(class)) => object([("raised", class.as_str().into()), ("came", came)]),
     }

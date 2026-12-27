@@ -2940,7 +2940,7 @@ if (Test-Path -LiteralPath $gate) {
     $expected = [IO.File]::ReadAllText($gate) | ConvertFrom-Json
     $nowEdition = ''
     if (Test-Path -LiteralPath $AppDir) { $nowEdition = Get-Edition -Src (Join-Path $AppDir 'src') }
-    # Get-InstalledVersion ignores a partial copy until at least one engine exists.
+    # The bootstrap sends the manifest separately when neither engine exists.
     $nowVersion = ''
     if ((Test-Path -LiteralPath (Join-Path $RunDir 'python.exe') -PathType Leaf) -or
         (Test-Path -LiteralPath (Join-Path $AppDir 'bin\codex-auto-resume.exe') -PathType Leaf)) {
@@ -3781,15 +3781,15 @@ try {
     }
 
     # The new setup has run: the Python version this replaced goes now (PLAN 6.5).
+    if ($canRestore) { Complete-Migration -Moved $moved }
+    # After the change succeeded, keep the previous edition on record until account removal returns.
+    if ($DeleteSavedAccounts) {
+        $null = Remove-SavedAccounts -Asked $true -EditionChange $editionChange -Edition $edition
+    }
     # Even if the health check never finishes, the choices now belong to the installed
     # edition. Replaying a first setup would enable recovery and register startup again.
     $needStart = -not $keepStartup -or ($watcherWasRunning -and $watcherUnconfirmed)
     Save-PendingInstall -Version (Get-AppVersion -Root $AppDir) -From $edition -Running $needStart
-    if ($canRestore) { Complete-Migration -Moved $moved }
-    # After the change succeeded, never before: setup has finished, so the standard edition is what is installed.
-    if ($DeleteSavedAccounts) {
-        $null = Remove-SavedAccounts -Asked $true -EditionChange $editionChange -Edition $edition
-    }
 
     if ($canRestore) { & $registerPlugin }
     Remove-LeftLauncher

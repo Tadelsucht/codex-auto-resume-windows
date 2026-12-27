@@ -47,6 +47,9 @@ impl Runner for ProcessRunner {
                 Value::Str(Str::new(&err)),
             ])),
             Err(RunError::Timeout) => Err(Ran::Timeout),
+            Err(RunError::Refused(reason)) => {
+                Err(Ran::Raised(Fault::new("ReportRefused", reason.as_str())))
+            }
             Err(RunError::Failed(class)) => Err(Ran::Raised(Fault::new(class, "the run failed"))),
             Err(RunError::Raised(class)) => Err(Ran::Raised(Fault::new(&class, "the run raised"))),
         }
