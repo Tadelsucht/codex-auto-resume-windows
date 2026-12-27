@@ -234,7 +234,8 @@
       "commits": [
         "ca63cfbe0",
         "b39946787",
-        "d0da80e95"
+        "d0da80e95",
+        "f0fe7b165"
       ],
       "sha256": "e1f4284de094a3212aec1ff99338389b672b91ae99cdc6da40a2187d6b1dc0ee",
       "keeps": "every check is the tag's on the Python lane; on the Rust core StartupTests' two read-backs of the FakeWinreg Run value (after install's own answers), UninstallSafetyTests' four checks that patch App.watcher_running, startup.aumid_registration, unregister_aumid, uninstall_protocol and shortcut.uninstall, the power stop's patched toast (the whole test: the Rust core's toast is refused and counted by the toast guard), the logging handler's type, the watcher loop's patched source_checks recorder, the conversation-off row whose edition plug is patched (the whole test) and the edition-left note's subTest for the edition that does not run (edition.name patched; the running edition's subTest stays) are skipped; DiscoveryTests stays unedited (it passes where CODEX_AUTO_RESUME_CODEX_EXE is unset, as the lanes run it); from v0.6.29 (asked1227) an uninstall these tests make to delete the data says --purge to the Rust core, whose bare uninstall keeps it (tests/uninstall_keeps.rs), every assertion the tag's",
@@ -871,7 +872,7 @@
       "class": "W-i",
       "decision": "asked1227",
       "commits": [
-        "967df23a4"
+        "1d46be2d9"
       ],
       "sha256": "29743b5d9e8cc1d90ec6e28ee9f2d9ddc961333fbd62fdd970e40b2edea1136b",
       "keeps": "every test and assertion is the tag's but one figure: after a recovery turn that made progress the no-progress count is 0 from the Rust store (CODEX_AR_COREPROXY=1), which counts recoveries in a row, and the parent's 1 from the Python store as before"
@@ -882,7 +883,8 @@
       "commits": [
         "6afc06e97",
         "501250d7f",
-        "d0da80e95"
+        "d0da80e95",
+        "1d46be2d9"
       ],
       "sha256": "4d942f55381a8ddd495e3d6098d1ba91e85a5221a1cce856cbe52031d525c309",
       "keeps": "every check is the tag's; AMENDED gains the one T18 usage-chain scenario test_outcomes.py amends for #73, dated, so v0.6.10's calls must begin this checkout's for it; AMENDED_MODULES (no-upkeep Q3) admits test_compat_io as nu1 623ef607c left it, pinned by its sha256, both runs taking that module; AMENDED gains test_recovery's one count (asked1227), whose calls stay v0.6.10's",
@@ -1546,7 +1548,8 @@
       "class": "W-i",
       "decision": "asked1227",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "3aaa18392"
       ],
       "sha256": "a6622f08e3312ef4d1d39330e4f8db017d05724d8bbec789bfb5ad9a73f3168c",
       "keeps": "every test and assertion is the tag's; the question before Send now is held with the name of the conversation it sends to, which it did not say before; comments, docstrings and messages name the maintainer where they named the owner",
