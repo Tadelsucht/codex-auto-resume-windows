@@ -53,6 +53,17 @@ impl car_scheduler::Store for EngineStore {
             .map_err(|error| Fault::from_class(error.class()))
     }
 
+    fn followed_records(
+        &self,
+        states: &[RecordState],
+        home: Option<&HomeKey>,
+        time: &dyn Fn() -> (f64, f64),
+    ) -> Result<Vec<Record>, Fault> {
+        self.0
+            .records_at(states, home, Some(time()))
+            .map_err(|error| Fault::from_class(error.class()))
+    }
+
     reads! {
         fn get(interruption_id: &str) -> Option<Map>;
         fn thread_enabled(thread_id: &str) -> bool;

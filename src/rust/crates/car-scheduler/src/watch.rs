@@ -285,10 +285,25 @@ pub fn watch_record<H: Host>(host: &mut H, row: &Row) -> Py<()> {
             return stops::without_history(host, row, Some(error)).map_err(|fault| fault.class());
         }
     };
+    // Even a matching history row cannot account for an original still queued.
+    let checked = if !found.is_empty()
+        && let Some(reason) = stops::requested(host, row).map_err(|f| f.class())?
+    {
+        let queued = host.watch_source().queued_rows(&thread, &marker)?;
+        if !queued.is_empty() {
+            return stops::unconfirmed(host, row, &queued, &reason).map_err(|f| f.class());
+        }
+        true
+    } else {
+        false
+    };
     if found.len() > 1 {
         // Our unique marker in two places cannot be explained by one send, so no turn is picked. Anything still queued
         // is still taken back.
         correlate::uncertain(host, row, "duplicate_marker", 60.0)?;
+        if checked {
+            return Ok(());
+        }
         let queued = host.watch_source().queued_rows(&thread, &marker)?;
         stops::remember(host, row, &queued).map_err(|fault| fault.class())?;
         for item in queued {

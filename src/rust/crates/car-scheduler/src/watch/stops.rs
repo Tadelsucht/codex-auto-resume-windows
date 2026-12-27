@@ -102,13 +102,22 @@ pub(super) fn without_history<H: Host>(
     let Some(reason) = reason else {
         return returned(host, row, &queued);
     };
+    unconfirmed(host, row, &queued, &reason)
+}
+
+pub(super) fn unconfirmed<H: Host>(
+    host: &mut H,
+    row: &Row,
+    queued: &[Map],
+    reason: &str,
+) -> Result<(), Fault> {
     host.sighted(&key_of(row));
-    let reason = match reason.as_str() {
+    let reason = match reason {
         "paused" => "paused_unknown",
         "observe_only" => "observe_only_unknown",
         other => other,
     };
-    guard(host, row, &queued, Some(reason))
+    guard(host, row, queued, Some(reason))
 }
 
 fn settling(row: &Row) -> bool {
@@ -119,7 +128,7 @@ fn settling(row: &Row) -> bool {
 
 fn retry_pending<H: Host>(host: &H, row: &Row, id: &Value) -> bool {
     let left = or_zero(get(row, "next_retry_at")) - host.clock();
-    state_of(row) == Some(RecordState::SubmissionUnknown)
+    (state_of(row) == Some(RecordState::SubmissionUnknown) || truthy(get(row, "withdraw_failures")))
         && pyval::eq(id, get(row, "queue_id"))
         && left > 0.0
         && left <= host.option("delete_retry_seconds")
@@ -233,7 +242,11 @@ pub(super) fn guard<H: Host>(
         }
         return Ok(());
     };
-    if truthy(get(row, "withdraw_failures")) && or_zero(get(row, "next_retry_at")) > host.clock() {
+    if truthy(get(row, "withdraw_failures"))
+        && queued
+            .first()
+            .is_some_and(|item| retry_pending(host, row, get(item, "id")))
+    {
         return Ok(()); // the last delete failed; the next one is paced
     }
     let ids: Vec<Value> = queued.iter().map(|item| get(item, "id").clone()).collect();

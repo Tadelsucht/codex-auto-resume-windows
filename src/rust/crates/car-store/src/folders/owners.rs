@@ -143,7 +143,15 @@ impl Store {
             UNION ALL SELECT 1 FROM record_folders WHERE folder=?1 AND listed=0 LIMIT 1";
         let params = [string(home), string(folder)];
         if first(db, change, &params)?.is_none() {
-            return Ok(());
+            // An older reader could have cancelled just one id since
+            // promotion. No new role change is needed to inherit that stop.
+            if !home.is_empty() {
+                return Ok(());
+            }
+            let (query, args) = twins();
+            if first(db, &query, &args)?.is_none() {
+                return Ok(());
+            }
         }
         self.transaction(|db| {
             execute(db, demote, &params)?;
@@ -171,7 +179,81 @@ impl Store {
                     string(folder),
                 ],
             )?;
-            Ok(())
+            self.carry_stops(db, self.now(None)?)
         })
+    }
+}
+
+// A previous reader knows the two ids, but not the folder extension.
+// Once promotion puts both on the same route, make a personal cancellation
+// effective there too. Never infer a cancellation from a removed home.
+const TWINS: &str = "SELECT w.rowid,w.interruption_id,c.interruption_id,coalesce(f.folder,g.folder)
+ FROM interruptions c JOIN interruptions w
+ ON c.thread_id=w.thread_id AND c.turn_id=w.turn_id AND c.ordinal=w.ordinal
+ AND c.completed_at=w.completed_at AND c.started_at IS w.started_at AND c.home_key=w.home_key
+ LEFT JOIN record_folders f ON f.interruption_id=w.interruption_id
+ LEFT JOIN record_folders g ON g.interruption_id=c.interruption_id
+ WHERE c.cancel_requested=1 AND c.last_error='user_cancelled' AND w.cancel_requested=0
+ AND w.submitted_at IS NULL AND w.state IN ({})
+ AND coalesce(f.folder,g.folder)=coalesce(g.folder,f.folder)
+ AND w.rowid>? ORDER BY w.rowid LIMIT 1";
+
+fn twins() -> (String, Vec<car_machine::json::Value>) {
+    use crate::value::{int, marks, words};
+    let mut args = words(crate::machine::vocab::WAITING);
+    let query = TWINS.replace("{}", &marks(args.len()));
+    args.push(int(i64::MIN));
+    (query, args)
+}
+
+impl Store {
+    pub(crate) fn carry_stops(&self, db: &Connection, now: f64) -> Result<()> {
+        use crate::journal::{Event, event};
+        use crate::value::{get, text_of};
+        if !exists(db)? {
+            return Ok(());
+        }
+        let (query, mut args) = twins();
+        while let Some(pair) = first(db, &query, &args)? {
+            *args.last_mut().unwrap() = pair[0].clone();
+            let Some(row) = self.row(db, text(&pair[1]).unwrap_or_default())? else {
+                continue;
+            };
+            let identity = |folder| {
+                car_machine::domain::ids::interruption_id(
+                    get(&row, "thread_id"),
+                    get(&row, "turn_id"),
+                    get(&row, "completed_at"),
+                    get(&row, "ordinal"),
+                    folder,
+                )
+                .ok()
+                .map(|id| string(&id))
+            };
+            let (Some(bare), Some(other)) = (identity(&string("")), identity(&pair[3])) else {
+                continue;
+            };
+            if !(pair[1] == bare && pair[2] == other || pair[1] == other && pair[2] == bare) {
+                continue;
+            }
+            execute(
+                db,
+                "UPDATE interruptions SET state='cancelled',cancel_requested=1,last_error='user_cancelled',outcome_at=? WHERE interruption_id=?",
+                &[car_machine::json::Value::Float(now), pair[1].clone()],
+            )?;
+            event(
+                db,
+                now,
+                "state",
+                Event {
+                    record: Some(&row),
+                    from_state: text_of(&row, "state"),
+                    to_state: Some("cancelled"),
+                    reason: string("user_cancelled"),
+                    ..Event::default()
+                },
+            )?;
+        }
+        Ok(())
     }
 }

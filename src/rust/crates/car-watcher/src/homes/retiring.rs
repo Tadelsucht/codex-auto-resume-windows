@@ -45,6 +45,7 @@ pub(super) struct Saved {
     entries: BTreeMap<String, String>,
     removing: BTreeSet<String>,
     loaded: bool,
+    pub(super) busy: bool,
     dirty: bool,
     retry: Option<f64>,
 }
@@ -60,10 +61,17 @@ impl Saved {
         if self.loaded || self.retry.is_some_and(|at| now < at) {
             return false;
         }
-        let Ok(rows) = store.watched_folders() else {
-            self.retry = Some(now + RETRY_SECONDS);
-            return false;
+        let rows = match store.watched_folders() {
+            Ok(rows) => rows,
+            Err(error) => {
+                // A locked database may hold a confirmed removal. Reconcile
+                // queued work but do not treat a lock as an empty list.
+                self.busy = error.is_busy();
+                self.retry = Some(now + if self.busy { 30. } else { RETRY_SECONDS });
+                return false;
+            }
         };
+        self.busy = false;
         self.loaded = true;
         self.retry = None;
         for (key, path, removing) in rows {
@@ -105,8 +113,14 @@ impl Saved {
 
     // Under the settings hold, before cancellation can fail. A damaged
     // settings list cannot set this bit.
-    pub(super) fn removal(&mut self, store: &Store, key: &str, now: f64) {
-        if self.entries.contains_key(key) && self.removing.insert(key.into()) {
+    pub(super) fn removals(&mut self, store: &Store, keys: &BTreeSet<String>, now: f64) {
+        let before = self.removing.len();
+        self.removing.extend(
+            keys.iter()
+                .filter(|key| self.entries.contains_key(*key))
+                .cloned(),
+        );
+        if self.removing.len() != before {
             self.dirty = true;
             self.retry = None;
             self.save(store, now);

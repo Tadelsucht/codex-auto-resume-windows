@@ -703,12 +703,7 @@ impl Backend {
             }
             Ok((text, remote, Some(Route::Cli)))
         })();
-        let (text, remote, route) = preflight.map_err(|error| match error {
-            Error::Adapter("engine_incompatible" | "process_inventory_unavailable") => {
-                not_started("engine_incompatible")
-            }
-            _ => not_started("queue_preflight_failed"),
-        })?;
+        let (text, remote, route) = preflight.map_err(route::preflight_error)?;
         if route != Some(Route::AppServer) {
             return Ok(Prepared::Cli { text, remote });
         }

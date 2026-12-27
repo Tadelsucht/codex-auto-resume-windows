@@ -1,6 +1,7 @@
+#[path = "home_policy/stops.rs"]
+mod stops;
 #[path = "repeat/world.rs"]
 mod world;
-
 mod meter {
     use std::cell::RefCell;
 
@@ -314,7 +315,6 @@ struct Message {
     thread: String,
     sent: Option<(Value, f64)>,
     withdraw: bool,
-    /// Known by its client id, with no marker in its words.
     marker_free: bool,
     told: Vec<String>,
 }
@@ -409,7 +409,6 @@ fn message(name: &str) -> (World, OneMessage) {
     (w, plug)
 }
 
-/// A second watcher over the same files, which saw none of the first one's sends.
 fn restarted(w: &mut World, plug: &OneMessage) {
     let side = world::Side {
         base: w.sim.home().root.parent().unwrap().to_path_buf(),
@@ -460,7 +459,6 @@ fn a_message_of_the_plugs_a_person_edited_in_the_queue_is_not_deleted() {
     assert_eq!(plug.0.lock().unwrap().told, ["sent", "handed_over"]);
 }
 
-/// Pictures beside the words: the words are ours still, and a stop takes the whole message back.
 #[test]
 fn a_message_with_a_picture_is_taken_back() {
     let (mut w, plug) = message("picture");

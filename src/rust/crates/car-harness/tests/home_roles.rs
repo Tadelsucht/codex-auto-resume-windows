@@ -68,6 +68,54 @@ fn message(side: &Side) -> String {
 }
 
 #[test]
+fn a_busy_spending_ticket_does_not_discard_the_draft() {
+    let w = scratch("ticket");
+    let a = Side::at(&w.store.state_dir.join("a"), BASE);
+    let folder = "a".repeat(64);
+    let thread = fail(&a);
+    let mut engine = reader(&w, &a, &folder, "");
+    engine.tick().unwrap();
+    let id = w.record(thread);
+    draft(&w, &id, "Keep these instructions");
+    a.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    let ticket = w.store.state_dir.join(format!("once-words-{id}.spent"));
+    std::fs::create_dir(&ticket).unwrap();
+    a.clock.turn(130.);
+    engine.tick().unwrap();
+    assert_eq!(sent(&a), 0);
+    std::fs::remove_dir(ticket).unwrap();
+    a.clock.turn(900.);
+    engine.tick().unwrap();
+    assert_eq!(sent(&a), 1);
+    assert!(message(&a).contains("Keep these instructions"));
+}
+
+#[test]
+fn a_date_alone_cannot_authorize_a_copied_defaults_draft() {
+    let w = scratch("roles-old-draft");
+    let [a, b] = ["a", "b"].map(|name| Side::at(&w.store.state_dir.join(name), BASE));
+    let thread = fail(&a);
+    assert_eq!(thread, fail(&b));
+    reader(&w, &a, "", "").tick().unwrap();
+    let id = w.record(thread);
+    draft(&w, &id, "Legacy private draft");
+    w.store.note_default_home(&"a".repeat(64)).unwrap();
+    w.store.note_default_home(&"b".repeat(64)).unwrap();
+    b.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    b.clock.turn(130.);
+    for _ in 0..2 {
+        reader(&w, &b, &"b".repeat(64), "").tick().unwrap();
+        assert_eq!(sent(&b), 0);
+        b.clock.turn(120.);
+    }
+    assert!(
+        std::fs::read_to_string(w.store.state_dir.join("once-words.json"))
+            .unwrap()
+            .contains("Legacy private draft")
+    );
+}
+
+#[test]
 fn a_copy_as_default_cannot_spend_the_originals_words() {
     let w = scratch("roles-copy");
     let [a, b] = ["a", "b"].map(|name| Side::at(&w.store.state_dir.join(name), BASE));
@@ -344,7 +392,35 @@ fn a_cancel_on_either_legacy_identity_stops_the_other() {
             w.store.get(stop).unwrap().unwrap()["state"],
             Value::from("cancelled")
         );
+        // Earlier readers do not consult the folder extension.
+        let twin = if cancel_bare { &qualified } else { &bare };
+        assert_eq!(
+            w.store.get(twin).unwrap().unwrap()["state"],
+            Value::from("cancelled")
+        );
     }
+}
+
+#[test]
+fn a_stop_from_an_older_writer_survives_an_already_promoted_pair() {
+    let w = scratch("roles-promoted");
+    let a = Side::at(&w.store.state_dir.join("a"), BASE);
+    let folder = "a".repeat(64);
+    let thread = fail(&a);
+    reader(&w, &a, "", &folder).tick().unwrap();
+    let qualified = w.record(thread);
+    a.clock.turn(1.);
+    reader(&w, &a, "", "").tick().unwrap();
+    let bare = w.record(thread);
+    w.store.bind_home("", &folder).unwrap();
+    // A previous reader cancels only the qualified id after promotion.
+    let db = rusqlite::Connection::open(&w.store.path).unwrap();
+    db.execute("UPDATE interruptions SET state='cancelled',last_error='user_cancelled',cancel_requested=1 WHERE interruption_id=?",[&qualified]).unwrap();
+    w.store.bind_home("", &folder).unwrap();
+    assert_eq!(
+        w.store.get(&bare).unwrap().unwrap()["state"],
+        Value::from("cancelled")
+    );
 }
 
 #[test]

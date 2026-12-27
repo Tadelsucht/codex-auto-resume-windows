@@ -2,6 +2,40 @@
 
 use super::*;
 
+pub(super) fn preflight_error(error: Error) -> Map {
+    match error {
+        Error::Adapter(
+            "engine_incompatible"
+            | "process_inventory_unavailable"
+            | "unsupported_codex_location"
+            | "codex_binary_unavailable"
+            | "unsupported_codex_version",
+        ) => not_started("engine_incompatible"),
+        _ => not_started("queue_preflight_failed"),
+    }
+}
+
+#[test]
+fn compatibility_refusals_after_reservation_are_refundable() {
+    for why in [
+        "unsupported_codex_location",
+        "codex_binary_unavailable",
+        "unsupported_codex_version",
+        "engine_incompatible",
+        "process_inventory_unavailable",
+    ] {
+        assert_eq!(
+            preflight_error(Error::Adapter(why)),
+            not_started("engine_incompatible"),
+            "{why}"
+        );
+    }
+    assert_eq!(
+        preflight_error(Error::Python("ValueError")),
+        not_started("queue_preflight_failed")
+    );
+}
+
 /// NU11 (NU11-13-DESIGN 1.2): whether the second send route is built in - an engine whose `codex queue --help` runs and
 /// no longer offers the flags is accepted where its own generated schema offers `thread/queue/add` (and the delete), its
 /// continuations then one `thread/queue/add` through core's own helper. OFF in beta.3 (DECISIONS "NU11-NU13's design

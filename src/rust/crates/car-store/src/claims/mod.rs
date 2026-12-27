@@ -299,32 +299,27 @@ impl Store {
         interruption_id: &str,
         launch: impl FnOnce(bool) -> T,
     ) -> Result<T> {
-        self.transaction(|connection| {
+        let consent = |connection: &Connection| {
             let row = self.row(connection, interruption_id)?;
             let settings = read_settings(connection)?;
             let on = |name: &str| matches!(get(&settings, name), Value::Bool(true));
-            let permitted = match &row {
-                Some(row) => {
-                    text_of(row, "state") == Some(RecordState::Submitting.as_str())
-                        && !matches!(get(row, "submitted_at"), Value::Null)
-                        && matches!(get(row, "queue_id"), Value::Null)
-                        && !truthy(get(row, "cancel_requested"))
-                        && matches!(get(row, "hold"), Value::Null)
-                        && !matches!(
-                            text_of(row, "withdraw_reason"),
-                            Some("paused" | "observe_only")
-                        )
-                        && on("enabled")
-                        && !on("observe_only")
-                        && thread_enabled(
-                            connection,
-                            text_of(row, "thread_id").unwrap_or_default(),
-                        )?
-                }
-                None => false,
-            };
-            Ok(launch(permitted))
-        })
+            let Some(row) = &row else { return Ok(false) };
+            Ok(
+                text_of(row, "state") == Some(RecordState::Submitting.as_str())
+                    && !matches!(get(row, "submitted_at"), Value::Null)
+                    && matches!(get(row, "queue_id"), Value::Null)
+                    && !truthy(get(row, "cancel_requested"))
+                    && matches!(get(row, "hold"), Value::Null)
+                    && !matches!(
+                        text_of(row, "withdraw_reason"),
+                        Some("paused" | "observe_only")
+                    )
+                    && on("enabled")
+                    && !on("observe_only")
+                    && thread_enabled(connection, text_of(row, "thread_id").unwrap_or_default())?,
+            )
+        };
+        self.launch_guard(consent, launch)
     }
 
     /// `reserve(interruption_id, now, ...)`.

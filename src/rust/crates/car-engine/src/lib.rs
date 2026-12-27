@@ -217,7 +217,7 @@ pub struct Engine {
     /// `_records_flying`: the plug's records watched in flight, by id, in the order first seen.
     pub(crate) records_flying: Map,
     /// `_back_refused`: the plug's records Codex would not give back out of its queue.
-    pub(crate) back_refused: HashSet<String>,
+    pub(crate) back_refused: HashMap<String, (String, f64)>,
     /// The digest of each plug record's words as they were sent, until it ends (`recordchannel.rs`, A17). Never in the
     /// record: the plug is told what v0.6.26 told it.
     pub(crate) words_sent: HashMap<String, String>,
@@ -380,7 +380,7 @@ impl Engine {
             for_open_seen: HashMap::new(),
             wrap_ups: HashMap::new(),
             records_flying: Map::new(),
-            back_refused: HashSet::new(),
+            back_refused: HashMap::new(),
             words_sent: HashMap::new(),
             records_noted: HashSet::new(),
             opener: None,
@@ -508,7 +508,9 @@ impl Engine {
             }
         }
         if let Some(pool) = self.pool.take() {
-            pool.close(&mut |current, response| self.settle_launch(current.row(), &response, true));
+            pool.close(&mut |current, response| {
+                self.settle_launch(current.row(), &response, false)
+            });
         }
         if (self.wake_pending)() {
             return Ok(());

@@ -138,6 +138,32 @@ pub trait Store {
             .map(|rows| rows.into_iter().map(Record::from_row).collect())
             .map_err(Fault::from_class)
     }
+    /// Live projection and queue work only. A durable store can discard
+    /// expired unknowns before decoding their rows.
+    fn followed_records(
+        &self,
+        states: &[RecordState],
+        home: Option<&HomeKey>,
+        time: &dyn Fn() -> (f64, f64),
+    ) -> Result<Vec<Record>, Fault> {
+        let mut rows = self.records_with(states, home)?;
+        let mut at = None;
+        rows.retain(|record| {
+            if record.state().typed() != Some(&RecordState::SubmissionUnknown)
+                || !matches!(record.field("queue_id"), Value::Null)
+            {
+                return true;
+            }
+            let (now, window) = *at.get_or_insert_with(time);
+            car_machine::domain::states::still_followed(
+                &Value::Object(record.to_row().clone()),
+                &Value::Float(now),
+                &Value::Float(window),
+            )
+            .unwrap_or(true)
+        });
+        Ok(rows)
+    }
 }
 
 /// What the watch reads of Codex (`LocalSource`'s methods).

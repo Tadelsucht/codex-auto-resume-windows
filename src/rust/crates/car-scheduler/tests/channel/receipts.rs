@@ -17,6 +17,38 @@ fn delivered(core: &Core, ordinal: i64) {
 }
 
 #[test]
+fn explicit_stops_find_the_original_despite_a_conflicting_history_row() {
+    for cancel in [true, false] {
+        for kind in ["client", "unset", "placement"] {
+            let mut core = Core::new(stub(false).0);
+            core.queued(&[
+                ("cancel_requested", Value::Bool(cancel)),
+                (
+                    "recovery_client_id",
+                    if kind == "client" { "mine" } else { "other" }.into(),
+                ),
+            ]);
+            core.world.enabled.set(cancel);
+            let original = core.world.queue.borrow().clone();
+            delivered(&core, 2);
+            *core.world.queue.borrow_mut() = original;
+            if kind == "unset" {
+                core.world.history.borrow_mut()[0]
+                    .1
+                    .insert("first_unset".into(), Value::Bool(true));
+            }
+            if kind == "placement" {
+                core.world.later.borrow_mut().clear();
+            }
+            core.at(1.);
+            assert_eq!(core.world.deleted.get(), 1, "{kind} {cancel}");
+            core.at(400.);
+            assert_eq!(core.world.released.get(), 0);
+        }
+    }
+}
+
+#[test]
 fn ambiguous_history_keeps_only_a_live_queue_id() {
     for duplicate in [true, false] {
         let mut core = Core::new(stub(false).0);
@@ -160,6 +192,34 @@ fn only_readable_history_can_start_another_non_releasable_settlement() {
             assert_eq!(core.world.released.get(), 0);
         }
     }
+}
+
+#[test]
+fn rollback_cannot_extend_a_failed_withdrawal() {
+    let mut core = Core::new(stub(false).0);
+    core.queued(&[("cancel_requested", Value::Bool(true))]);
+    core.world.deletes.borrow_mut().push(false);
+    core.at(1.).at(2.);
+    assert_eq!(core.world.deleted.get(), 1);
+    core.at(-3599.);
+    assert_eq!(core.world.deleted.get(), 2);
+}
+
+#[test]
+fn a_reappearing_item_never_inherits_the_history_poll() {
+    let mut core = Core::new(stub(false).0);
+    core.queued(&[
+        ("state", "submission_unknown".into()),
+        ("cancel_requested", Value::Bool(true)),
+    ]);
+    core.world.deletes.borrow_mut().push(false);
+    core.at(1.);
+    let old = std::mem::take(&mut *core.world.queue.borrow_mut());
+    core.at(3.);
+    assert_eq!(get(&core.row(), "queue_id"), &Value::Null);
+    *core.world.queue.borrow_mut() = old;
+    core.at(4.);
+    assert_eq!(core.world.deleted.get(), 2);
 }
 
 #[test]

@@ -45,6 +45,7 @@ pub type Call = Box<dyn FnOnce(&dyn LaunchGuard) -> Py<Value> + Send>;
 pub struct SubmissionGuard<'a> {
     pub engine: &'a Engine,
     pub key: String,
+    refreshed: std::cell::Cell<Option<(f64, f64)>>,
     check: Option<(&'a Map, &'a Value)>,
 }
 
@@ -54,7 +55,35 @@ impl<'a> SubmissionGuard<'a> {
         key: String,
         check: Option<(&'a Map, &'a Value)>,
     ) -> Self {
-        Self { engine, key, check }
+        Self {
+            engine,
+            key,
+            check,
+            refreshed: Default::default(),
+        }
+    }
+
+    // Reserve enough of the 30-second reading for the short final queue
+    // and turn checks. A wake or a backwards clock needs a new tick.
+    fn refresh(&self) -> bool {
+        let e = self.engine;
+        let Some((at, _)) = e.usage_cache.as_ref() else {
+            return false;
+        };
+        let age = e.now() - at;
+        let elapsed = (e.monotonic)() - e.usage_since;
+        let valid = |seconds| (0.0..e.options.delivery_timeout_seconds).contains(&seconds);
+        if !valid(age) || !valid(elapsed) {
+            return false;
+        }
+        if age.max(elapsed) <= 15. {
+            return true;
+        }
+        if !e.backend.usage().is_ok_and(|r| matches!(r,Value::Object(ref map) if map.get("available")==Some(&Value::Bool(true)))) {
+            return false;
+        }
+        self.refreshed.set(Some((e.now(), (e.monotonic)())));
+        true
     }
 }
 
@@ -67,6 +96,7 @@ impl Engine {
         app: &Value,
         proof: &str,
         valid: impl FnOnce(&Map) -> bool,
+        refresh: impl FnOnce() -> bool,
     ) -> bool {
         use crate::py::{eq, get, s, truthy};
         let thread = s(claim, "thread_id");
@@ -97,6 +127,7 @@ impl Engine {
             && matches!(get(&projection, "fresh"), Value::Bool(true))
             && clear(proof)
             && (marker == proof || clear(&marker))
+            && refresh()
             && self.source.foreign_queued(&thread, proof) == Ok(0)
             // A queued message can become the latest turn while we inspect the queue.
             && self.source.latest(&thread) == Ok(Some(latest))
@@ -108,10 +139,13 @@ impl Engine {
 impl LaunchGuard for SubmissionGuard<'_> {
     fn prepared(&self) -> bool {
         self.check.is_none_or(|(claim, app)| {
-            self.engine
-                .launch_current(claim, app, &self.engine.proof(claim), |latest| {
-                    self.engine.valid_latest(claim, latest.clone()) == Ok(true)
-                })
+            self.engine.launch_current(
+                claim,
+                app,
+                &self.engine.proof(claim),
+                |latest| self.engine.valid_latest(claim, latest.clone()) == Ok(true),
+                || self.refresh(),
+            )
         })
     }
 
@@ -119,7 +153,14 @@ impl LaunchGuard for SubmissionGuard<'_> {
         self.engine
             .store
             .submission_guard(&self.key, &mut |permitted| {
-                body(self.engine.continuation_now(permitted))
+                body(match self.refreshed.get() {
+                    None => self.engine.continuation_now(permitted),
+                    Some((at, elapsed)) => {
+                        self.engine.launch_now(permitted)
+                            && (0.0..=30.).contains(&(self.engine.now() - at))
+                            && (0.0..=30.).contains(&((self.engine.monotonic)() - elapsed))
+                    }
+                })
             })
     }
     fn key(&self) -> Option<&str> {

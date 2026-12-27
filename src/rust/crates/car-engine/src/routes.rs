@@ -172,7 +172,7 @@ impl Engine {
         let key = s(current, "interruption_id");
         let at = self.now();
         let given = words.is_some();
-        let (mut message, worded, once, plain) = match words {
+        let (message, worded, once, plain) = match words {
             Some((message, worded, once, plain)) => (Some(message), worded, once, Some(plain)),
             None => (None, false, None, None),
         };
@@ -227,11 +227,9 @@ impl Engine {
             return Ok(()); // given back (engine/delivery.rs)
         }
         let thread_id = s(&claim, "thread_id");
-        if let Some(once) = &once
-            && !self.spend_once_words(&claim, once)
-        {
-            message = plain; // never sent twice
-        }
+        let Some(message) = self.spend_once_words(&claim, once, message, plain)? else {
+            return Ok(());
+        };
         let refused = Cell::new(false);
         let response = {
             let still_unloaded = || -> bool {

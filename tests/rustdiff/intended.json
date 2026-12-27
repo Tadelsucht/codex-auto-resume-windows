@@ -907566,5 +907566,21 @@
    }
   },
   "summary": "An installation can have program files before the first state database. After checking outstanding work there is nothing to convert. As with other stop requests the watcher is probed once before waiting on its mutex."
+ },
+ {
+  "id": "send-compatibility-after-reservation",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_transport",
+  "test": "TransportDiff.test_sends",
+  "cases": {
+   "sends case 51, op 1 (backend.send)": {
+    "reference": {"ok": {"outcome": "not_started", "error_code": "queue_preflight_failed"}},
+    "rust": {"ok": {"outcome": "not_started", "error_code": "engine_incompatible"}}
+   }
+  },
+  "summary": "If the engine fails the compatibility check after reservation, no process starts. The watcher releases the claim and waits for a compatible engine without charging a retry or a recovery attempt."
  }
 ]

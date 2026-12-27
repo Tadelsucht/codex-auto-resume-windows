@@ -272,7 +272,7 @@ impl Homes {
             }
             if let Some(run) = runs.iter_mut().find(|run| run.key == *key) {
                 run.retiring = false;
-                run.engine.set_retiring(false);
+                run.engine.set_retiring(self.saved.busy);
             }
             unsaid.remove(key);
             false
@@ -319,9 +319,10 @@ impl Homes {
                                 && saved.as_ref().is_none_or(|list| find(list, key).is_some())))
                 })
                 .collect();
+            self.saved.removals(store, &self.removed, now);
+            drop(edit);
             // Before any engine can be watched again. An error leaves the key for the next look.
             while let Some(key) = self.removed.first() {
-                self.saved.removal(store, key, now);
                 let cancelled = store.cancel_home(key, app.now(), REMOVED)?;
                 if !changed(key) && !retiring::in_flight(store, key, app.now())? {
                     self.saved.settled(key);
@@ -350,11 +351,12 @@ impl Homes {
                     &run.key,
                     std::rc::Rc::clone(&run.lock),
                 )?;
-                run.engine.set_retiring(run.retiring);
+                run.engine.set_retiring(run.retiring || self.saved.busy);
             }
         }
         for (key, (path, alias)) in &wanted {
             if let Some(run) = self.runs.iter_mut().find(|run| &run.key == key) {
+                run.engine.set_retiring(run.retiring || self.saved.busy);
                 run.alias = alias.clone();
                 if now - run.asked_at >= RETRY_SECONDS {
                     run.asked_at = now;
@@ -438,7 +440,7 @@ impl Homes {
             }
         };
         let retiring = self.saved.removing(key);
-        engine.set_retiring(retiring);
+        engine.set_retiring(retiring || self.saved.busy);
         self.runs.push(HomeRun {
             key: key.to_owned(),
             path: path.to_owned(),

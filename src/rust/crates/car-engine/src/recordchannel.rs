@@ -229,6 +229,7 @@ impl Engine {
         thread: &str,
         queue_id: &str,
         replacing: bool,
+        unreceipted: Option<&[Map]>,
     ) -> Py<bool> {
         let id = text_field(record, "record_id")?;
         let memory = self.words_sent.get(id).filter(|_| !replacing).cloned();
@@ -241,9 +242,16 @@ impl Engine {
             return Ok(replacing);
         };
         let proof = Engine::record_proof(record)?;
-        let items = match self.source.queued_rows(thread, &proof) {
-            Err(_) if !replacing => return Ok(false),
-            result => result?,
+        let asked;
+        let items = match unreceipted {
+            Some(items) => items,
+            None => {
+                asked = match self.source.queued_rows(thread, &proof) {
+                    Err(_) if !replacing => return Ok(false),
+                    result => result?,
+                };
+                &asked
+            }
         };
         let mut matches = items
             .iter()
@@ -257,7 +265,12 @@ impl Engine {
     /// `_take_back(record)`: a record still in Codex's queue a person cancelled - or any while recovery is paused (but
     /// one marked `pause_keeps`) or its conversation off - taken back out of the queue: WITHDRAWN once Codex deleted
     /// it and its marker is nowhere in the history, WITHDRAW_REFUSED where Codex would not. True where asked.
-    pub(crate) fn take_back(&mut self, record: &Map, replacing: bool) -> Py<bool> {
+    pub(crate) fn take_back(
+        &mut self,
+        record: &Map,
+        replacing: bool,
+        unreceipted: Option<&[Map]>,
+    ) -> Py<bool> {
         let thread = text_field(record, "thread_id")?.to_owned();
         let settings = self.store.settings()?;
         let enabled = pyval::truthy(settings.get("enabled").unwrap_or(&Value::Null));
@@ -270,30 +283,34 @@ impl Engine {
             return Ok(false);
         }
         let id = text_field(record, "record_id")?.to_owned();
-        if self.back_refused.contains(&id) {
-            return Ok(false); // asked once and refused: watched as it is, never asked every tick
-        }
         let queue_id = match field(record, "queue_id")? {
             Value::Str(queue) => queue.as_str().unwrap_or_default().to_owned(),
             // The one item in the queue that is ours by its proof, or none: watched as it is.
             Value::Null => {
-                let proof = Engine::record_proof(record)?;
                 let client = Engine::record_client(record)?;
-                match recovered_item(
-                    &self.source.queued_rows(&thread, &proof)?,
-                    client.as_deref(),
-                ) {
+                match recovered_item(unreceipted.unwrap_or_default(), client.as_deref()) {
                     Some(id) => id,
                     None => return Ok(false),
                 }
             }
             _ => return Err("TypeError"),
         };
-        if self.leave_in_queue(record, &thread, &queue_id, replacing)? {
+        if self.leave_in_queue(record, &thread, &queue_id, replacing, unreceipted)? {
             // Somebody wrote other words over ours in Codex's queue: it is theirs now, and never deleted.
             self.record_told(record, RecordMove::HandedOver, None)?;
             return Ok(true);
         }
+        let now = self.now();
+        if self.back_refused.get(&id).is_some_and(|(item, at)| {
+            item == &queue_id && (0.0..self.options.delete_retry_seconds).contains(&(now - at))
+        }) {
+            return Ok(true);
+        }
+        if self.back_refused.len() >= NOTED_LIMIT {
+            self.back_refused.clear();
+        }
+        self.back_refused
+            .insert(id.clone(), (queue_id.clone(), now));
         let deleted = matches!(
             self.backend.delete_queue(&thread, &queue_id)?,
             Value::Bool(true)
@@ -308,10 +325,6 @@ impl Engine {
             self.record_told(record, RecordMove::Withdrawn, Some(("consent", reason)))?;
             self.log(Some(&thread), "plug_record_withdrawn", Value::Null);
         } else {
-            if self.back_refused.len() >= NOTED_LIMIT {
-                self.back_refused.clear();
-            }
-            self.back_refused.insert(id);
             self.record_told(
                 record,
                 RecordMove::WithdrawRefused,
