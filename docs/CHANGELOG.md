@@ -39,11 +39,29 @@ v0.6.28 reads changes shape.
 - **Setup remembers your sign-in choice after a removal that stopped halfway.** If a removal stopped after it had turned off the start at
   sign-in, with the old app folder still there, the next setup took it for an update and could leave the start at sign-in off. It now
   puts back what you had chosen.
+- **A stop takes back what already waits in Codex's queue.** *Pause*, *Observe only* and a cancel now look for the continuation at once.
+  Where it was not known whether it had reached the queue, they could wait for the next look, up to 15 minutes later, and while
+  Codex's history could not be read nothing was taken back.
+- **A damaged settings file no longer cancels what waits in another Codex folder.** *Restore defaults* over a file nobody can read also
+  empties the list of Codex folders, and the watcher took that for a removal. What waits there now stays until you add its folder again,
+  one at a time. Until then the app does not go back to an earlier version, which would cancel it.
+- **Codex's program is checked again before each start where others can change it.** If another account of the PC may write to the folder it
+  is in, its signature is read again and the file is held until it has started.
+- **Setup keeps more of what you had.** A reinstall over kept data leaves recovery paused if it was. An update that could not start the
+  watcher again starts it when you run setup once more. A dated copy you made yourself inside the installation folder is no longer taken for
+  a backup of the app's and removed, and a Desktop shortcut kept by OneDrive is found.
+- **The command line's `uninstall` keeps your settings, history and logs**, also when you name the folder with `--home`. Add `--purge` to
+  delete them.
+- **Recovery stops only after several recoveries in a row without progress.** One that got somewhere in between now starts the count over.
+- **The icon follows what you do.** *Show the icon in the notification area* takes effect without restarting the watcher, a cancel on a card is in the popup at once, and
+  the tooltip has the new time after a postponement.
+- **The Dashboard closes after its save.** Closing it while a save was still under way could lose the edit.
 
 ### Advanced edition
 
 - **The advanced pages are in Rust too.** *Advanced features*, *Chat* and the editor for scheduled messages came along. The editor still takes
   pictures you paste, drop on it or choose, several at a time.
+- **The question before *Send now* names the conversation** the message goes to, or its project where it has no name.
 - **A waiting wrap-up stays with its turn after a restart.** When Codex brought back an earlier part of a long task, a watcher
   that had just started could lose the wrap-up waiting for the turn that was still running. It now keeps it.
 - **One Agents window conversation no longer holds up the others.** When Codex had already started a continuation that was being taken
