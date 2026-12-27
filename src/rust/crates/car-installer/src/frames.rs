@@ -134,6 +134,46 @@ fn a_run_submits_one_complete_sheet_at_a_time_and_restores_the_tail() {
     );
 }
 
+/// As a run writes them: a line, a frame, the next line. The live check of v0.6.29-beta.4 saw the log stand at its first
+/// lines from the first one that no longer fitted.
+#[test]
+fn a_log_that_grows_by_a_line_a_frame_stands_at_its_newest() {
+    let d = Drawing::new().unwrap();
+    for scale in [1., 1.25, 1.5, 2.] {
+        let mut w = Window::new(Route::setup(Facts::default(), &[]), Words::new("en"));
+        let c = Clock::new(Motion::Nothing);
+        w.press(Action::Forward, &c);
+        w.press(Action::Forward, &c);
+        let mut s = scene(&d, w);
+        s.refresh(Default::default(), scale);
+        let (wide, high) = (s.view.room.width, s.view.room.height);
+        let mut buffer = Bitmap::new(&d, wide as u32, high as u32, scale, Ground::Opaque).unwrap();
+        let all = Rect::new(0., 0., wide as f32 / scale, high as f32 / scale);
+        let mut show = |s: &mut Scene| {
+            Native::install(&s.view, Pixels::new(0, 0, wide, high), |_| {});
+            s.frame(|_, draw| {
+                buffer.draw(|p| draw(p, all))?;
+                Ok(Shown::Yes)
+            })
+            .unwrap();
+        };
+        show(&mut s);
+        for n in 0..30 {
+            let old = s.window.log.len();
+            s.window.hear(&s.clock, &format!("line {n}"));
+            s.advance(old);
+            show(&mut s);
+            let id = s.view.node(Action::Log).unwrap();
+            let e = s.view.tree.get::<Editor>(id).unwrap();
+            let [first, total, visible] = e.installer_lines();
+            assert!(
+                first + visible >= total - 1,
+                "{scale}: after line {n} {first} {total} {visible}"
+            );
+        }
+    }
+}
+
 #[test]
 fn removal_and_refusal_override_a_minimised_launch_before_the_first_frame() {
     let d = Drawing::new().unwrap();

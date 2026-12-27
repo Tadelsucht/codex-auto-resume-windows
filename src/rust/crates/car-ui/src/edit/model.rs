@@ -85,7 +85,9 @@ impl Editor {
         }
         let tail = {
             let l = self.layout.borrow();
-            l.dy + l.room.h + 0.5 >= l.height
+            // The setup's well stands on whole rows: at its end a part of one is left under it, and that is still the end.
+            let row = l.blocks.last().map_or(0., |b| b.text.extent().height);
+            l.height - (l.dy + l.room.h) < row.max(0.5)
         };
         let joined = self.value.ends_with('\r') && text.starts_with('\n');
         if joined {
