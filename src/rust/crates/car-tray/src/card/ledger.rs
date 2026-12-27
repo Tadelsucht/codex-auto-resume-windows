@@ -189,6 +189,15 @@ fn an_open_card_tracks_changes_in_motion() {
     }
 }
 
+impl Card {
+    pub(crate) fn pending_for_test(&mut self, rx: std::sync::mpsc::Receiver<Value>) {
+        self.reply = Some(rx);
+    }
+    pub(crate) fn failed_for_test(&self) -> bool {
+        text(&self.vm, "line") == text(&stage::catalog("en"), "action.failed")
+    }
+}
+
 #[test]
 fn a_refused_card_stop_remains_available_for_retry() {
     let (actions, _rx) = stage::actions();

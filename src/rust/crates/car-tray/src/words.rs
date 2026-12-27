@@ -39,7 +39,7 @@ pub fn light(snapshot: &Value, now: f64, attention: bool) -> &'static str {
     let has = |k| flag(snapshot, k);
     if has("failed") {
         "failed"
-    } else if attention || has("held") || has("unconfirmed") {
+    } else if attention || has("held") || has("unconfirmed") || has("unavailable") {
         "attention"
     } else if paused(snapshot) {
         "paused"
@@ -77,7 +77,12 @@ pub fn parts(snapshot: &Value, catalog: &Value, now: f64, edition: &str) -> Part
     }
     let has = |k| flag(snapshot, k);
     let attention = || word("activity.attention", "Needs your attention");
-    if has("failed") {
+    if has("unavailable") {
+        p.line.push((
+            word("pending.unavailable", "This cannot be read right now"),
+            false,
+        ))
+    } else if has("failed") {
         p.line
             .push((word("tray.failed", "A recovery failed"), false))
     } else if has("unconfirmed") {

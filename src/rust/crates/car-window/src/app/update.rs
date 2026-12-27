@@ -122,7 +122,14 @@ impl Watch {
         record: impl FnOnce() -> String,
     ) -> bool {
         let raised = self.event.as_ref().is_some_and(UpdateNotice::raised);
-        self.answer(raised, root, book, reopening, record)
+        self.answer(
+            raised,
+            root,
+            book,
+            reopening,
+            record,
+            UpdateNotice::install_running,
+        )
     }
     fn answer(
         &mut self,
@@ -131,6 +138,7 @@ impl Watch {
         book: &mut Book,
         reopening: bool,
         record: impl FnOnce() -> String,
+        other_install: impl FnOnce() -> bool,
     ) -> bool {
         if self.leaving() {
             return self.leave(raised, root, book, reopening, record);
@@ -142,9 +150,11 @@ impl Watch {
         match self.signal.decide(
             raised,
             book.installation(),
-            UpdateNotice::install_running,
+            other_install,
             reopening,
-            book.dirty(),
+            // The submitted draft is still dirty until its last answer.
+            // leave checks again for failures and edits made meanwhile.
+            book.dirty() && !book.saving(),
             close,
         ) {
             Decision::Wait => false,
@@ -184,15 +194,16 @@ impl Watch {
         if book.stopping() || reopening {
             return false;
         }
-        if self.leaving.replace(Leaving::No) == Leaving::Closed {
-            return true;
-        }
+        let closed = self.leaving.replace(Leaving::No) == Leaving::Closed;
         if book.dirty() {
             // Something was typed since: the window stays, as it would have.
             let _ = std::fs::remove_file(&path);
             self.signal.refused = raised;
             self.signal.retry = raised && !write(root, true, "unsaved");
             return false;
+        }
+        if closed {
+            return true;
         }
         // Where it is now, unless the installer has read the first word and opened another in its place.
         let now = record();
@@ -292,8 +303,14 @@ mod tests {
         fn turn(&mut self, raised: bool, page: &str) -> bool {
             self.book.flush(&mut self.data, 0);
             let record = || format!("--page={page}");
-            self.watch
-                .answer(raised, &self.root, &mut self.book, false, record)
+            self.watch.answer(
+                raised,
+                &self.root,
+                &mut self.book,
+                false,
+                record,
+                || panic!(),
+            )
         }
         fn done(&mut self, good: bool) {
             let Read::Page(id) = self.data.drain().pop().unwrap().0 else {
@@ -425,6 +442,22 @@ mod tests {
     }
 
     #[test]
+    fn watch_dismisses_finish_only_while_another_installer_owns_the_lock() {
+        let mut b = Bench::new("finish");
+        b.book.shown = Finished;
+        for running in [false, true] {
+            assert!(
+                !b.watch
+                    .answer(true, &b.root, &mut b.book, false, || panic!(), || running)
+            );
+            assert_eq!(b.book.dismissed, running);
+            assert!(!b.watch.leaving());
+            assert!(!b.turn(false, "test"));
+            assert!(b.there(false).is_none());
+        }
+    }
+
+    #[test]
     fn an_actual_install_may_dismiss_a_finished_page_and_answer_only_after_close() {
         for dirty in [true, false] {
             let mut s = Signal::default();
@@ -469,3 +502,6 @@ mod tests {
         assert_eq!(file(true, 456), "update-unsaved-456.txt");
     }
 }
+
+#[cfg(test)]
+mod save_tests;

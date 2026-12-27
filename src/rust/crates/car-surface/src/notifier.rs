@@ -66,13 +66,14 @@ pub const POWER_STATUS: [(&str, &str); 5] = [
     ("power_stopped", "paused"),
 ];
 /// `BODY_PAGES`: the page a notice with no Open button is about.
-pub const BODY_PAGES: [(&str, &str); 7] = [
+pub const BODY_PAGES: [(&str, &str); 8] = [
     ("starting", "pending"),
     ("resumed", "history"),
     ("failed", "history"),
     ("unknown", "history"),
     ("stopped", "history"),
     ("cancelled", "history"),
+    ("power_now", "settings"),
     ("power_stopped", "settings"),
 ];
 
@@ -280,17 +281,12 @@ pub fn notice_page(kind: &str, actions: &[(Value, Value)]) -> String {
 
 /// `click_uri(kind, actions, key, destination)`: THE place a click on a notice's face or body is sent.
 pub fn click_uri(kind: &str, actions: &[(Value, Value)], key: &Value, destination: &str) -> String {
-    if destination == "codex"
-        && let Some(link) = codex_thread_uri(key)
-    {
-        return link;
+    match destination {
+        "codex" => codex_thread_uri(key),
+        "chat" => chat_uri(key),
+        _ => None,
     }
-    if destination == "chat"
-        && let Some(link) = chat_uri(key)
-    {
-        return link;
-    }
-    open_page(&notice_page(kind, actions))
+    .unwrap_or_else(|| open_page(&notice_page(kind, actions)))
 }
 
 /// `_with_click(notice, destination, stay)`.

@@ -209,6 +209,7 @@ mod view;
 pub use view::View;
 #[derive(Default)]
 struct Saved {
+    whose: Vec<String>,
     focus: Option<Key>,
     scroll: f32,
 }
@@ -311,6 +312,7 @@ impl Book {
                 name,
                 Saved {
                     focus: focus.and_then(|id| s.nodes.key(id)),
+                    whose: focus.map(|id| s.tree.whose(id)).unwrap_or_default(),
                     scroll: s
                         .nodes
                         .scroll
@@ -319,6 +321,22 @@ impl Book {
                 },
             );
         }
+    }
+    pub(crate) fn take_focus(&mut self, s: &Shell) -> Option<NodeId> {
+        let key = self.focus.take()?;
+        if let Some(saved) = self.current.and_then(|name| self.saved.get_mut(name))
+            && saved.focus == Some(key)
+            && !saved.whose.is_empty()
+        {
+            // Restore only once. A later press has its own target.
+            let whose = std::mem::take(&mut saved.whose);
+            return s
+                .nodes
+                .named
+                .iter()
+                .find_map(|&(k, id)| (key == k && s.tree.whose(id) == whose).then_some(id));
+        }
+        s.nodes.id(key)
     }
     pub fn restore(&self, s: &mut Shell) {
         if let Some(id) = s.nodes.scroll
@@ -347,6 +365,11 @@ impl Book {
     }
     pub(crate) fn stopping(&self) -> bool {
         self.pending.values().any(|p| p.stopping)
+    }
+    pub(crate) fn saving(&self) -> bool {
+        self.pending
+            .values()
+            .any(|p| p.page == "settings" && matches!(p.tag, "save" | "startup.read" | "startup"))
     }
     pub fn dirty(&self) -> bool {
         self.pages.values().any(|p| p.dirty())

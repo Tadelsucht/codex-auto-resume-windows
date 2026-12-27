@@ -319,6 +319,7 @@ impl Rows {
                     })
                     .unwrap_or_else(|| id.into());
                 let node = check(v, b, STAY, name, selected.contains(&id), true, live);
+                v.tree.belongs(node, id);
                 self.stays.insert(node, id.to_owned());
             }
         } else if text(f, "type") == Some("boolean") {

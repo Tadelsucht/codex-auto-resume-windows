@@ -200,6 +200,7 @@ pub struct Data {
     stats_again: bool,
     preview: Option<(u64, String)>,
     preview_token: u64,
+    retry_strings: bool,
     loading: HashSet<Read>,
     out: Vec<(Read, Call)>,
 }
@@ -363,34 +364,6 @@ impl Data {
         self.cards();
         self.ask(Read::Status);
     }
-    pub fn schedule_preview(&mut self, now: u64, payload: String) {
-        self.preview = Some((now + 350, payload))
-    }
-    pub(crate) fn wait(
-        &self,
-        tick: std::time::Duration,
-        elapsed: std::time::Duration,
-    ) -> std::time::Duration {
-        let deadline = self.preview.as_ref().map_or(tick, |(ms, _)| {
-            tick.min(std::time::Duration::from_millis(*ms))
-        });
-        deadline.saturating_sub(elapsed)
-    }
-    pub fn preview_due(&mut self, now: u64) {
-        if self.preview.as_ref().is_some_and(|(at, _)| now >= *at) {
-            let (_, argument) = self.preview.take().unwrap();
-            self.preview_token += 1;
-            let r = Read::Preview(self.preview_token);
-            self.loading.insert(r);
-            self.out.push((
-                r,
-                Call {
-                    argument,
-                    ..Call::read(r.command())
-                },
-            ));
-        }
-    }
     fn supplement(&mut self) {
         match self.page.as_str() {
             "statistics" => self.ask(Read::Statistics),
@@ -456,6 +429,9 @@ impl Data {
         self.ticks += 1;
         self.acknowledge(now);
         if self.ticks.is_multiple_of(5) {
+            if self.retry_strings {
+                self.ask(Read::Strings);
+            }
             if self.page == "settings" {
                 self.ask(Read::Failure)
             } else {
@@ -578,7 +554,10 @@ impl Data {
         };
         let mut take = |key: &str| map.as_mut()?.shift_remove(key);
         match r {
-            Read::Strings => self.words = map.and_then(|m| Strings::read(Value::Object(m))),
+            Read::Strings => {
+                self.words = map.and_then(|m| Strings::read(Value::Object(m)));
+                self.retry_strings = self.words.is_none();
+            }
             Read::Describe => {
                 self.busy.change(false, false);
                 self.schema = take("schema").and_then(|v| v.into_array().ok());
@@ -610,7 +589,10 @@ impl Data {
                 } else {
                     self.apply(map, now);
                     if self.page == "pending"
-                        && self.snapshot.is_some()
+                        && self
+                            .snapshot
+                            .as_ref()
+                            .is_some_and(|s| matches!(s.pending, Part::Got(_)))
                         && self.queued_row.is_some()
                     {
                         self.row_generation += 1;
@@ -690,3 +672,5 @@ impl Data {
         }
     }
 }
+
+mod preview;

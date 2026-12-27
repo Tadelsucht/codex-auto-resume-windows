@@ -49,7 +49,8 @@
     "size0629": "maintainer 2026-12-24, \"고치고 공개\": the standard app's packed size may be 2.6 MiB in place of 2.5, by the budget file's own margin rule; v0.6.29-beta.2 measured 2,623,839 bytes on the ko branch, 2,399 over the old limit",
     "nosizelimit": "maintainer 2026-12-26, \"크기 제한 풀자\": the release archives have no size limit; each release run says what they weigh (scripts/build/rust_release.py --weigh), and docs/STANDARDS.md I15 says so",
     "rustwindows": "maintainer 2026-12-25, \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\" (seat REL, v0.6.29): the releases build and carry the Rust windows, watcher host and setup programs in place of the C# ones; a tag test that asked the C# build step (make_gui.ps1, csc) asks the same of the Rust one (cargo, scripts/build/rust_release.py standard_build), every check kept or made stricter, and what reads the C# sources themselves stays while they stand",
-    "bughunt0629": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29; and maintainer 2026-12-25, \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\"): a tag test whose premise is the defect itself says the premise as it now stands, and nothing else of it changes"
+    "bughunt0629": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29; and maintainer 2026-12-25, \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\"): a tag test whose premise is the defect itself says the premise as it now stands, and nothing else of it changes",
+    "asked1227": "maintainer 2026-12-27, three answers (seat asked, v0.6.29): the command line's uninstall keeps the data unless --purge is given (\"기본으로 남기기\", standard D10); the no-progress count counts recoveries in a row (\"연속일 때만 세기\", standard A21); the question before Send now names the conversation (\"대화 이름 넣기\"). A tag test that asserts the old answer asserts the new one on the core that gives it, and nothing else of it changes"
   },
   "classes": {
     "W-i": "the input or anchor follows a maintainer-decided interface change; every behavioural assertion is kept",
@@ -233,10 +234,11 @@
       "commits": [
         "ca63cfbe0",
         "b39946787",
-        "d0da80e95"
+        "d0da80e95",
+        "f0fe7b165"
       ],
-      "sha256": "f070c879c1ca624619ceb31afceca0f85df4eb886c18678845deef14d063cc3b",
-      "keeps": "every check is the tag's on the Python lane; on the Rust core StartupTests' two read-backs of the FakeWinreg Run value (after install's own answers), UninstallSafetyTests' four checks that patch App.watcher_running, startup.aumid_registration, unregister_aumid, uninstall_protocol and shortcut.uninstall, the power stop's patched toast (the whole test: the Rust core's toast is refused and counted by the toast guard), the logging handler's type, the watcher loop's patched source_checks recorder, the conversation-off row whose edition plug is patched (the whole test) and the edition-left note's subTest for the edition that does not run (edition.name patched; the running edition's subTest stays) are skipped; DiscoveryTests stays unedited (it passes where CODEX_AUTO_RESUME_CODEX_EXE is unset, as the lanes run it)",
+      "sha256": "e1f4284de094a3212aec1ff99338389b672b91ae99cdc6da40a2187d6b1dc0ee",
+      "keeps": "every check is the tag's on the Python lane; on the Rust core StartupTests' two read-backs of the FakeWinreg Run value (after install's own answers), UninstallSafetyTests' four checks that patch App.watcher_running, startup.aumid_registration, unregister_aumid, uninstall_protocol and shortcut.uninstall, the power stop's patched toast (the whole test: the Rust core's toast is refused and counted by the toast guard), the logging handler's type, the watcher loop's patched source_checks recorder, the conversation-off row whose edition plug is patched (the whole test) and the edition-left note's subTest for the edition that does not run (edition.name patched; the running edition's subTest stays) are skipped; DiscoveryTests stays unedited (it passes where CODEX_AUTO_RESUME_CODEX_EXE is unset, as the lanes run it); from v0.6.29 (asked1227) an uninstall these tests make to delete the data says --purge to the Rust core, whose bare uninstall keeps it (tests/uninstall_keeps.rs), every assertion the tag's",
       "twin": "rust/crates/car-bin/tests/twin_cli.rs (car-bin's command line in process on tests/twin_machine's host and outside over a private registry): install --startup registers the Run value once and pins the effective home; an uninstall over an unknown or running watcher (a knob, and a thread holding the real mutex) aborts and removes no registration; the notification identity and Start Menu entry go only when the identity is this home's; the command line's log rolls over at 1,000,000 bytes into five backups; run --once's evaluator reads the Codex home it is given; a power stop's refused URIs change nothing and raise nothing, the batch's writes stop_at, raises one toast whose title is toast_power_stopped and cancels nothing. rust/crates/car-bin/tests/twin_cancel_told_off.rs: switching a conversation off tells the edition's plug once and switching it on does not. rust/crates/car-bin/src/cli.rs (edition_note_tests) and rust/crates/car-control/tests/edition_name.rs: the edition-left note is the running edition's word, which is the advanced package's presence beside src",
       "also": [
         "maintainerword"
@@ -866,16 +868,26 @@
         "maintainerword"
       ]
     },
+    "tests/test_recovery.py": {
+      "class": "W-i",
+      "decision": "asked1227",
+      "commits": [
+        "1d46be2d9"
+      ],
+      "sha256": "29743b5d9e8cc1d90ec6e28ee9f2d9ddc961333fbd62fdd970e40b2edea1136b",
+      "keeps": "every test and assertion is the tag's but one figure: after a recovery turn that made progress the no-progress count is 0 from the Rust store (CODEX_AR_COREPROXY=1), which counts recoveries in a row, and the parent's 1 from the Python store as before"
+    },
     "tests/test_released_calls.py": {
       "class": "W-i",
       "decision": "#73",
       "commits": [
         "6afc06e97",
         "501250d7f",
-        "d0da80e95"
+        "d0da80e95",
+        "1d46be2d9"
       ],
-      "sha256": "55c228b746396550a2bada45357d25d38b50e819454703ccbf21997ddc40c4d6",
-      "keeps": "every check is the tag's; AMENDED gains the one T18 usage-chain scenario test_outcomes.py amends for #73, dated, so v0.6.10's calls must begin this checkout's for it; AMENDED_MODULES (no-upkeep Q3) admits test_compat_io as nu1 623ef607c left it, pinned by its sha256, both runs taking that module",
+      "sha256": "4d942f55381a8ddd495e3d6098d1ba91e85a5221a1cce856cbe52031d525c309",
+      "keeps": "every check is the tag's; AMENDED gains the one T18 usage-chain scenario test_outcomes.py amends for #73, dated, so v0.6.10's calls must begin this checkout's for it; AMENDED_MODULES (no-upkeep Q3) admits test_compat_io as nu1 623ef607c left it, pinned by its sha256, both runs taking that module; AMENDED gains test_recovery's one count (asked1227), whose calls stay v0.6.10's",
       "also": [
         "maintainerword"
       ],
@@ -1534,12 +1546,16 @@
     },
     "advanced/tests/test_advanced_page_options.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "asked1227",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "3aaa18392"
       ],
-      "sha256": "349a8fde0b63a56f7fbcaad919c3cf524ba6723ab6430bfb6b637619d9b1619c",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "a6622f08e3312ef4d1d39330e4f8db017d05724d8bbec789bfb5ad9a73f3168c",
+      "keeps": "every test and assertion is the tag's; the question before Send now is held with the name of the conversation it sends to, which it did not say before; comments, docstrings and messages name the maintainer where they named the owner",
+      "also": [
+        "maintainerword"
+      ]
     },
     "advanced/tests/test_advanced_page_scheduled.py": {
       "class": "W-i",

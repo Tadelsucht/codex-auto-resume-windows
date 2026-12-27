@@ -21,6 +21,7 @@ pub const SURFACE_WAIT_SECONDS: f64 = 5.0;
 
 #[derive(Default)]
 struct Queue {
+    hidden: bool,
     events: VecDeque<Value>,
     /// The host said the icon came up (`tray_started`) or went (`closed`).
     started: Option<bool>,
@@ -37,6 +38,7 @@ struct Queue {
 /// host ends it (`notice_complete`).
 #[derive(Default)]
 pub struct Events {
+    pub(crate) hosted: bool,
     queue: Mutex<Queue>,
     ready: Condvar,
     inbox: Inbox<Notice>,
@@ -57,6 +59,12 @@ fn event<const N: usize>(kind: &str, fields: [(&str, Value); N]) -> Value {
 impl Events {
     pub fn new() -> Events {
         Events::default()
+    }
+    pub(crate) fn for_host() -> Self {
+        Self {
+            hosted: true,
+            ..Self::default()
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Queue> {
@@ -161,7 +169,14 @@ impl Events {
     }
 
     pub fn queue_settings(&self, settings: &Value) {
-        self.push(event("settings", [("settings", settings.clone())]));
+        let mut queue = self.lock();
+        if !queue.ended {
+            queue.hidden = matches!(settings,Value::Object(m) if m.get("show_tray")==Some(&Value::Bool(false)));
+            queue
+                .events
+                .push_back(event("settings", [("settings", settings.clone())]));
+            self.ready.notify_all();
+        }
     }
 
     /// A new catalog with its locale and letters. The caller sends a snapshot right after it, drawn in those words.
@@ -224,7 +239,7 @@ impl Events {
     /// queue's lock (REVRACE F5): an `end` between them dropped a notice its poster was told the host had.
     fn hand_over(&self) -> bool {
         let mut queue = self.lock();
-        if queue.ended || queue.closing {
+        if queue.ended || queue.closing || queue.hidden {
             return false;
         }
         let Some(batch) = self.inbox.take_if_fits(self.room()) else {
@@ -246,7 +261,12 @@ impl Events {
     /// step under the queue's lock, as `hand_over` (REVRACE F5).
     pub fn post_demo(&self, notice: &Notice) -> bool {
         let mut queue = self.lock();
-        if queue.ended || queue.closing || self.room() == 0 || !self.inbox.attached() {
+        if queue.ended
+            || queue.closing
+            || queue.hidden
+            || self.room() == 0
+            || !self.inbox.attached()
+        {
             return false;
         }
         let id = self.posted_id(notice);
@@ -298,7 +318,7 @@ impl Events {
     }
 
     pub fn cards_attached(&self) -> bool {
-        self.inbox.attached()
+        !self.lock().hidden && self.inbox.attached()
     }
 
     pub fn is_ended(&self) -> bool {
@@ -327,6 +347,20 @@ impl Events {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_reload_off_routes_new_cards_to_toast_until_on() {
+        let events = Arc::new(Events::new());
+        events.attach_cards();
+        for enabled in [true, false, false, true] {
+            events.queue_settings(&Value::Object(Map::from([(
+                "show_tray".into(),
+                enabled.into(),
+            )])));
+            assert_eq!(events.inbox().post(notice(1)), enabled);
+            assert_eq!(events.post_demo(&notice(2)), enabled);
+        }
+    }
 
     #[test]
     fn closing_and_full_stacks_leave_the_notice_to_the_toast() {

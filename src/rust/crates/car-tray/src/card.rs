@@ -186,6 +186,9 @@ pub(crate) struct Card {
     reply: Option<std::sync::mpsc::Receiver<Value>>,
 }
 impl Card {
+    pub(crate) fn awaiting_reply(&self) -> bool {
+        self.reply.is_some()
+    }
     pub fn new(notice: &Value, screen: Screen, icon: &Icon, now: f64) -> Result<Self, ()> {
         let vm = get(notice, "view").clone();
         let letters = text(notice, "letters").to_owned();

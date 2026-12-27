@@ -147,6 +147,70 @@ impl<R: Read> PopupControl for ControlPopup<'_, R> {
     }
 }
 
+pub(crate) fn unavailable(popup: &Popup, events: &crate::events::Events, before: u64) {
+    let Some(mut shared) = turn(popup) else {
+        return;
+    };
+    if shared.acted.count() != before {
+        return;
+    }
+    shared.read = true;
+    shared.model.read_failed = true;
+    let snapshot = Map::from([("unavailable".into(), true.into())]);
+    let field = shared.draw(&snapshot, crate::clock::wall());
+    events.queue_snapshot(Value::Object(snapshot), field);
+}
+
+impl Shared {
+    /// A click can change the pending set and its earliest deadline as well as the switch.
+    pub(crate) fn sync_counts(&self, snapshot: &mut Map) {
+        if self.model.read_failed {
+            return;
+        }
+        snapshot.shift_remove("unavailable");
+        if let Some(Value::Object(status)) = &self.model.status
+            && let Some(on @ Value::Bool(_)) = status.get("enabled")
+        {
+            snapshot.insert("enabled".into(), on.clone());
+        }
+        let Some(rows) = &self.model.rows else { return };
+        let (mut waiting, mut held, mut unmatched) = (0usize, 0usize, 0usize);
+        let mut next = Value::Null;
+        for row in rows {
+            if !model::is_waiting(row).unwrap_or(false) {
+                continue;
+            }
+            waiting += 1;
+            let Value::Object(row) = row else { continue };
+            if row.get("hold").is_some_and(|v| !matches!(v, Value::Null)) {
+                held += 1;
+                continue;
+            }
+            if row.get("thread_enabled") != Some(&Value::Bool(false))
+                && matches!(row.get("overlays"), Some(Value::Array(tags)) if tags.contains(&"app_server_unmatched".into()))
+            {
+                unmatched += 1;
+            }
+            if let Some(due) = row.get("eligible_at")
+                && car_machine::pyval::truthy(due)
+                && (matches!(next, Value::Null)
+                    || car_machine::pyval::less(due, &next).unwrap_or(false))
+            {
+                next = due.clone();
+            }
+        }
+        for (key, count) in [
+            ("waiting", waiting),
+            ("running", rows.len() - waiting),
+            ("held", held),
+            ("unmatched", unmatched),
+        ] {
+            snapshot.insert(key.into(), Value::from(count as i64));
+        }
+        snapshot.insert("next_at".into(), next);
+    }
+}
+
 /// The tick's snapshot and the popup's view with it, sent - or nothing, while a click holds the popup.
 pub(crate) fn tick_view(
     popup: &Popup,
@@ -166,7 +230,7 @@ pub(crate) fn tick_view(
         shared.read(&live, now);
         // What was asked before the click is of before it, the icon's own answers too.
         icon_answers(live.control, &mut snapshot);
-        shared.sync_switch(&mut snapshot);
+        shared.sync_counts(&mut snapshot);
     } else {
         shared.read(
             &ControlPopup {

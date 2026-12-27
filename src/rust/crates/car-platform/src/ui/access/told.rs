@@ -8,9 +8,10 @@ use super::{Checked, Chosen, Edit, Focus, Live, Node, Opened, Ready, Role, Said,
 use crate::ui::Pixels;
 
 /// The properties of an element's own words and states that a client is told of when they change.
-pub(super) const TOLD: [UIA_PROPERTY_ID; 13] = [
+pub(super) const TOLD: [UIA_PROPERTY_ID; 14] = [
     UIA_NamePropertyId,
     UIA_HelpTextPropertyId,
+    UIA_FullDescriptionPropertyId,
     UIA_ControlTypePropertyId,
     UIA_IsEnabledPropertyId,
     UIA_IsKeyboardFocusablePropertyId,

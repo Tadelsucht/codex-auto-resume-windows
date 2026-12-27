@@ -624,21 +624,36 @@ fn observe(
             across: false,
             ..
         }) => {
-            let mut node = d.tree.at(*at);
-            while let Some(id) = node {
-                if d.tree.page(id).is_some() {
-                    d.tree.scroll(id, |p| {
-                        p.wheel(
-                            clock,
-                            (120. * notches) as i32,
-                            car_ui::scroll::Wheel::system(),
-                        )
-                    });
-                    break;
-                }
-                node = d.tree.holder(id)
-            }
+            wheel(d, clock, *at, *notches, car_ui::scroll::Wheel::system());
         }
         _ => {}
     });
 }
+
+fn wheel(
+    d: &mut car_ui::dialog::Dialog,
+    clock: &Clock,
+    at: ui::Point,
+    notches: f32,
+    policy: car_ui::scroll::Wheel,
+) {
+    let mut node = d.tree.at(at);
+    while let Some(id) = node {
+        let mut moved = false;
+        d.tree.change::<car_ui::edit::Editor>(id, |editor| {
+            moved = editor.wheel(notches, policy);
+            moved.then_some(Change::Look)
+        });
+        if moved {
+            return;
+        }
+        if d.tree.page(id).is_some() {
+            d.tree
+                .scroll(id, |p| p.wheel(clock, (120. * notches) as i32, policy));
+            break;
+        }
+        node = d.tree.holder(id)
+    }
+}
+#[cfg(test)]
+mod wheel_tests;

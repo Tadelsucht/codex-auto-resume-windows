@@ -185,7 +185,9 @@ impl UpdateNotice {
         win::wait(self.0.raw(), 0) == WAIT_OBJECT_0
     }
     pub fn install_running() -> bool {
-        let gate = KeptMutex::new(names::INSTALL_LOCK);
+        Self::running_at(&KeptMutex::new(names::INSTALL_LOCK))
+    }
+    fn running_at(gate: &KeptMutex) -> bool {
         let Ok(handle) = gate.handle() else {
             return false;
         };
@@ -459,6 +461,39 @@ impl KeptMutex {
 mod kept_tests {
     use super::*;
 
+    #[test]
+    fn only_a_live_other_owner_can_dismiss_finish() {
+        let name = format!("car-v0629-g8b-install-{}", std::process::id());
+        let gate = KeptMutex::new(&name);
+        let running = || UpdateNotice::running_at(&gate);
+        assert!(!running());
+        for abandon in [false, true] {
+            let barrier = std::sync::Barrier::new(2);
+            std::thread::scope(|scope| {
+                let owner = scope.spawn(|| {
+                    let got = gate.take();
+                    barrier.wait();
+                    barrier.wait();
+                    assert_eq!(got, Ok(false));
+                    if !abandon {
+                        gate.give()
+                    }
+                });
+                barrier.wait();
+                let held = running();
+                barrier.wait();
+                owner.join().unwrap();
+                assert!(held);
+            });
+            assert!(!running());
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    assert_eq!(gate.take(), Ok(false));
+                    gate.give();
+                });
+            });
+        }
+    }
     #[test]
     fn a_kept_mutex_is_taken_without_waiting_and_busy_for_another_thread() {
         let name = format!("car-platform-kept-test-{}", std::process::id());

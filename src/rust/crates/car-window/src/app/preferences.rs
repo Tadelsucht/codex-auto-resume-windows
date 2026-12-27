@@ -53,6 +53,10 @@ pub fn local_version(
 }
 
 impl Preferences {
+    pub(super) fn fit(m: &Monitor, reg: &dyn Registry) -> TextSize {
+        TextSize::new(car_platform::registry_reads::text_size(reg) as f32)
+            .fitting((m.dpi.dips(m.work.w), m.dpi.dips(m.work.h)), (816., 599.))
+    }
     pub fn read(
         root: &Path,
         request: &Request,
@@ -134,8 +138,7 @@ impl Preferences {
         };
         let (year, month, day) = desktop::today();
         let egg_day = car_ui::theme::Day::on(year, month, day);
-        let text = TextSize::new(car_platform::registry_reads::text_size(reg) as f32)
-            .fitting((m.dpi.dips(m.work.w), m.dpi.dips(m.work.h)), (816., 599.));
+        let text = Self::fit(m, reg);
         Self {
             theme: Theme::new(
                 appearance,

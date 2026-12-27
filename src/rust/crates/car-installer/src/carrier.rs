@@ -365,6 +365,11 @@ fn checked<'a>(
     Ok((route, archive))
 }
 
+pub(crate) fn take_marker(args: &mut Vec<String>) -> bool {
+    let before = args.len();
+    args.retain(|s| s != "--outside");
+    before != args.len()
+}
 pub fn entry(
     guarded: bool,
     late: Result<(), String>,
@@ -374,8 +379,7 @@ pub fn entry(
         .skip(1)
         .map(|s| s.to_string_lossy().into_owned())
         .collect::<Vec<_>>();
-    let outside = args.iter().any(|s| s == "--outside");
-    args.retain(|s| s != "--outside");
+    let outside = take_marker(&mut args);
     let route = route(&args);
     let stop = |code, text: &str| {
         let _ = io::stderr().write_all(&console::error_line(text));

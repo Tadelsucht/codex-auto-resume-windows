@@ -122,6 +122,47 @@ pub struct Plan<'a> {
     pub framed: Option<Framed>,
 }
 
+#[test]
+fn setup_is_fixed_with_either_corner_policy() {
+    use crate::ui::frame::{self, Caption, Corner, Grip, Hit, Room, Stance};
+    let setup = Kind::Installer { owner: None };
+    assert!(setup.framed() && !setup.sizable());
+    assert_eq!(setup.framed(), Kind::Main.framed());
+    for contrast in [true, false] {
+        let room = Room {
+            wanted: true,
+            windows11: true,
+            composed: true,
+            remote: false,
+            contrast,
+        };
+        for stance in [Stance::Normal, Stance::Minimised, Stance::Normal] {
+            assert_eq!(
+                Corner::of(room, stance),
+                if contrast || stance != Stance::Normal {
+                    Corner::Round
+                } else {
+                    Corner::Squircle
+                }
+            );
+        }
+        for mirrored in [false, true] {
+            let caption = Caption {
+                mirrored,
+                ..Default::default()
+            };
+            for n in 0..600 {
+                for point in [(n, 0), (0, n), (599, n), (n, 599)] {
+                    assert_eq!(
+                        frame::hit(point, (600, 600), Grip::Fixed, &caption),
+                        Hit::Caption
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// How it is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Show {

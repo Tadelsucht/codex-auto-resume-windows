@@ -107,6 +107,47 @@ fn row_press(id: &str, k: &'static str) {
         }
     }
 }
+/// The question before Send now says which conversation it sends to, in every language, as the question before Cancel does:
+/// its name, its project where it has none, the start of its id where it has neither; one run in a sentence read from
+/// right to left.
+#[test]
+fn the_question_before_send_now_names_the_conversation() {
+    let rows = r#"[{"interruption_id":"a","thread_id":"0a1b2c3d-0001-7000-8000-000000000001","code":"scheduled","name":"Fix the parser"},{"interruption_id":"b","thread_id":"0a1b2c3d-0002-7000-8000-000000000002","code":"scheduled","project":"site"},{"interruption_id":"c","thread_id":"0a1b2c3d-0003-7000-8000-000000000003","code":"scheduled"}]"#;
+    let d = data(&format!(
+        r#"{{"ok":true,"status":{{}},"pending":{rows},"history":[],"week":{{}}}}"#
+    ));
+    for locale in car_words::l10n::LOCALES {
+        for (at, name) in [
+            ("send.now.0", "Fix the parser"),
+            ("send.now.1", "site"),
+            ("send.now.2", "0a1b2c3d"),
+        ] {
+            let mut f = feature("send_now", "unused", "{}");
+            f.c.words = crate::held_tests::words(locale);
+            draw(&mut f, &d);
+            f.c.locale = (*locale).into(); // the page took the drawing's
+            let mut out = send(&mut f, &d, Message::Press(at));
+            let asked = build_dialog(out.remove(0));
+            let said = match asked.tree.get::<car_ui::tree::Label>(asked.body) {
+                Some(label) => car_ui::tree::Widget::name(label).to_owned(),
+                None => asked
+                    .tree
+                    .get::<car_ui::edit::Editor>(asked.body)
+                    .unwrap()
+                    .value()
+                    .to_owned(),
+            };
+            let shown = car_words::l10n::embedded(&Value::from(name.to_owned()), locale);
+            assert_eq!(said.matches(shown.as_str()).count(), 1, "{locale}: {said}");
+            assert!(!said.contains('{'), "{locale}: {said}");
+            assert_eq!(
+                shown != name,
+                ["ar", "fa", "he"].contains(locale),
+                "{locale}"
+            );
+        }
+    }
+}
 #[test]
 fn regression_reordered_tasks_profiles_and_rules_keep_identity() {
     let d = Data::default();

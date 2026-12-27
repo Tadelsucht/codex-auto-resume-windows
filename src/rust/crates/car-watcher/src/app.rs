@@ -785,12 +785,8 @@ impl World for App {
             .map(|numbers| numbers.look(now, crate::clock::wall()))
     }
     fn start_tray(&mut self) -> bool {
-        if !self
-            .settings
-            .get("show_tray")
-            .is_none_or(car_machine::pyval::truthy)
-        {
-            return false;
+        if self.settings.get("show_tray") == Some(&Value::Bool(false)) {
+            return self.events.hosted;
         }
         let icon = if self.paths.path(Which::IconFile).is_file() {
             self.paths.icon_file.clone()
@@ -826,8 +822,7 @@ impl World for App {
         self.tray
     }
     fn update_tray(&mut self, store: &Store, blocked: bool) {
-        crate::surface::refresh_words(&self.popup, &mut self.pending_words, &self.events);
-        self.tick_snapshot(store, blocked);
+        self.update_surfaces(store, blocked);
     }
     fn edition_surface(&mut self, store: &Store) {
         let _ = crate::fail::guarded(|| {

@@ -189,6 +189,37 @@ pub(super) fn replaced<'a>(
     (now, told)
 }
 
+#[test]
+fn progress_tells_both_the_percent_description_and_the_range() {
+    use super::{Edit, Role, Value};
+    use windows::Win32::UI::Accessibility::{
+        UIA_FullDescriptionPropertyId, UIA_RangeValueValuePropertyId,
+    };
+    let progress = |at: f64| Said {
+        help: format!("{at}%").into(),
+        value: Value::Range {
+            at,
+            least: 0.,
+            most: 100.,
+            step: 1.,
+            edit: Edit::ReadOnly,
+        },
+        ..Said::new(Role::Progress, "Progress")
+    };
+    let mut changes = vec![];
+    compared(Key(3), &progress(12.), &progress(12.), &mut changes);
+    assert!(changes.is_empty());
+    compared(Key(3), &progress(12.), &progress(13.), &mut changes);
+    for property in [UIA_FullDescriptionPropertyId, UIA_RangeValueValuePropertyId] {
+        assert_eq!(
+            changes
+                .iter()
+                .filter(|t| matches!(t,Tale::Property{id,..} if *id==property))
+                .count(),
+            1
+        );
+    }
+}
 /// What of one element's words and states changed.
 fn compared(key: Key, old: &Said<'_>, new: &Said<'_>, tales: &mut Vec<Tale>) {
     if let Some(doc) = &new.text {

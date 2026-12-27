@@ -227,7 +227,9 @@ namespace CodexAutoResume
         private void SendNowAdvanced(string key)
         {
             if (busy > 0 || key == null) return;
-            if (!AskAdvanced(Word("page.confirm.send_now", "Send this recovery's continuation now? Every check still runs first; it does not wait for its schedule, a postponement or the 15 minutes since the last continuation."),
+            Dictionary<string, object> asked = WaitingRows().Find(delegate(Dictionary<string, object> row) { return Str(row, "interruption_id") == key; });
+            if (!AskAdvanced(Word("page.confirm.send_now", "Send the continuation to \"{name}\" now? Every check still runs first; it does not wait for its schedule, a postponement or the 15 minutes since the last continuation.",
+                                  "name", asked == null ? "" : Conversation(asked)),
                              Affirm(Word("page.send_now.button", "Send now..."))))
                 return;
             AdvancedCall("advanced-send-now", "{\"interruption_id\":" + Json.Escape(key) + "}", true, delegate(Dictionary<string, object> reply)

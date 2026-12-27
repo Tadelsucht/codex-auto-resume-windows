@@ -122,16 +122,22 @@ fn both_menu_paths_take_the_same_snapshot_and_commands() {
         [1, 6, 4, 2, 5, 3]
     );
     assert!(fallback[1].rule);
-    assert_eq!(menu::action(2, true), Some(Wire::Toggle(true)));
     assert_eq!(
-        menu::action(4, false),
+        menu::action(2, true, &"aaaaaaaaaaaaaaaa".into()),
+        Some(Wire::Toggle(true))
+    );
+    assert_eq!(
+        menu::action(4, false, &"aaaaaaaaaaaaaaaa".into()),
         Some(Wire::Dashboard {
             page: "pending".into(),
             row: Value::Null
         })
     );
-    assert_eq!(menu::action(5, false), Some(Wire::DisarmPower));
-    assert_eq!(menu::action(6, false), None);
+    assert_eq!(
+        menu::action(5, false, &"aaaaaaaaaaaaaaaa".into()),
+        Some(Wire::DisarmPower("aaaaaaaaaaaaaaaa".into()))
+    );
+    assert_eq!(menu::action(6, false, &"aaaaaaaaaaaaaaaa".into()), None);
 }
 
 #[test]

@@ -176,25 +176,22 @@ pub type HostRow = (u32, u64, Option<String>);
 /// The package family name of `start`, or of its nearest live ancestor that has one, or None
 /// (`src/gui/HostApp.cs` `Decide`, line for line). Pure.
 pub fn decide_host(start: u32, table: &HashMap<u32, HostRow>) -> Option<String> {
-    let mut row = table.get(&start)?;
-    if let Some(family) = &row.2 {
-        return Some(family.clone());
+    nearest(start, |pid| table.get(&pid))
+}
+fn nearest<'a>(start: u32, mut lookup: impl FnMut(u32) -> Option<&'a HostRow>) -> Option<String> {
+    let mut row = lookup(start)?;
+    if row.2.is_some() {
+        return row.2.clone();
     }
     let mut seen = vec![start];
-    for _step in 0..HOST_MAX_STEPS {
-        let parent = table.get(&row.0)?;
-        if parent.1 == 0 {
-            return None;
-        }
-        if seen.contains(&row.0) {
+    for _ in 0..HOST_MAX_STEPS {
+        let parent = lookup(row.0)?;
+        if parent.1 == 0 || seen.contains(&row.0) || parent.1 > row.1 {
             return None;
         }
         seen.push(row.0);
-        if parent.1 > row.1 {
-            return None;
-        }
-        if let Some(family) = &parent.2 {
-            return Some(family.clone());
+        if parent.2.is_some() {
+            return parent.2.clone();
         }
         row = parent;
     }
@@ -789,6 +786,9 @@ pub fn pcwstr(buffer: &[u16]) -> PCWSTR {
     PCWSTR(buffer.as_ptr())
 }
 
+#[cfg(test)]
+#[path = "host_order.rs"]
+mod host_order;
 #[cfg(test)]
 mod nufix_package_record_tests {
     use super::*;

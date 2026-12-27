@@ -260,6 +260,48 @@ fn a_reused_place_cannot_return_on_hover() {
 }
 
 #[test]
+fn tray_pending_cancel_survives_a_burst_and_can_show_failure() {
+    for next in ["a", "d"] {
+        let (actions, completed) = crate::stage::actions();
+        let mut stack = Stack::new(actions);
+        let icon = crate::stage::icon();
+        let make = |id, key| {
+            let mut n = notice(id, key, true);
+            crate::plan::set(
+                &mut n,
+                "view",
+                decode(r#"{"title":"Example","locale":"en","line":"Waiting","actions":[]}"#),
+            );
+            n
+        };
+        stack.add(&make(1, "a"), &icon).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        stack.slots[0].body.pending_for_test(rx);
+        for (id, key) in [(2, "b"), (3, "c"), (4, next)] {
+            stack.show(&make(id, key), &icon);
+        }
+        let old = stack
+            .slots
+            .iter_mut()
+            .find(|s| s.key == "a" && s.id == Some(1.into()))
+            .unwrap();
+        assert!(old.living());
+        assert_eq!(
+            completed
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap(),
+            Action::NoticeComplete {
+                id: 4.into(),
+                shown: false
+            }
+        );
+        tx.send(Value::Null).unwrap();
+        assert!(old.messages(&stack.actions, 100.));
+        assert!(old.body.failed_for_test());
+    }
+}
+
+#[test]
 fn a_countdown_is_withdrawn_when_the_watcher_leaves_grace() {
     let (actions, _) = crate::stage::actions();
     let mut stack = Stack::new(actions);

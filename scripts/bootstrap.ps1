@@ -2133,8 +2133,7 @@ function Get-IncompleteWatcherFile {
 }
 
 function Get-PendingInstall {
-    # A pre-record installer replaces app wholesale. Its complete tree without our tag
-    # supersedes a leftover record, even after a downgrade to the same edition.
+    # A complete tree installed without our tag supersedes a leftover record.
     param([string]$Root)
     $name = '.codex-auto-resume-installing'
     $path = Join-Path $Root $name
@@ -2143,12 +2142,13 @@ function Get-PendingInstall {
     if ((Test-Path -LiteralPath (Join-Path $app '.codex-plugin\plugin.json') -PathType Leaf) -and
         -not (Test-Path -LiteralPath (Join-Path $app $name) -PathType Leaf)) { return }
     $line = [IO.File]::ReadAllText($path)
-    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) (running|stopped) (on|off) ([0-9A-Za-z.+-]*)\z') {
+    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) ((?:running|stopped)(?:-new)?) (on|off) ([0-9A-Za-z.+-]*)\z') {
         throw 'The unfinished installation record cannot be read. No program files were replaced. Uninstall, which keeps your settings, and install again.'
     }
+    $fresh = $Matches[2].EndsWith('-new')
     $returning = $Matches[1] -ceq 'first-advanced'
     $from = if ($returning) { 'first' } else { $Matches[1] }
-    return @{ From = $from; Returning = $returning; Running = $Matches[2] -ceq 'running'
+    return @{ From = $from; Returning = $returning; Fresh = $fresh; Running = $Matches[2].StartsWith('running')
               Skip = $Matches[3] -ceq 'off'; Version = $Matches[4] }
 }
 
@@ -2460,12 +2460,8 @@ function Convert-StateForOlder {
 }
 
 function Stop-WatcherBeforeConversion {
-    <#
-        The watcher stopped before the conversion, for the record's count of the state's changes (Save-PickRecord): it writes
-        how it ended into the state as it stops. $true where it is known to have stopped or not to run, $false where it runs
-        on after a minute, $null where the installed version gives no answer to either. A version that cannot say whether
-        its watcher runs (Test-CurrentWatcherStopped) is believed in what its `stop` says.
-    #>
+    # Wait for the final state write before Save-PickRecord. Fall back to the stop reply on older engines.
+    # True means stopped, false a timeout, null an unknown result.
     param([string]$Home_, [int]$WaitSeconds = 60)
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $asked = $false
@@ -2476,7 +2472,12 @@ function Stop-WatcherBeforeConversion {
             $first = -not $asked
             $asked = $true
             $said = @()
-            try { $said = @((Invoke-InstalledSetup -Home_ $Home_ -Arguments @('stop')).Printed) } catch { }
+            # The Rust compatibility launcher does not accept the interpreter's -X options for stop.
+            $core = Join-Path $Home_ 'app\bin\codex-auto-resume.exe'
+            try {
+                if (Test-Path -LiteralPath $core -PathType Leaf) { $said = @(& $core 'stop' 2>$null) }
+                else { $said = @((Invoke-InstalledSetup -Home_ $Home_ -Arguments @('stop')).Printed) }
+            } catch { }
             if ($null -eq $stopped) {
                 if ($said -contains 'no running watcher found' -or $said -contains 'stop requested; watcher exited') { return $true }
                 if ($said -notcontains 'stop requested; watcher still finishing') { return $null }
@@ -2517,10 +2518,7 @@ function Remove-EntryBeforeOlder {
 }
 
 function Start-CurrentWatcher {
-    # The installed version's watcher started again, after a conversion that failed: `setup
-    # --keep-state`, the repair branch's own run, which changes no decision a person made.
-    # -WasStopped: no watcher ran before (--watcher-was-stopped, v0.6.16 on), so it is started only where it runs at
-    # sign-in anyway. Setup's exit code is left in $script:CurrentWatcherCode; nothing is returned.
+    # Repair after conversion failure, preserving both sign-in and the pre-conversion watcher state.
     param([string]$Home_, [switch]$NoStartup, [switch]$WasStopped)
     $arguments = @('setup', '--keep-state')
     if ($NoStartup) { $arguments += '--no-startup' }
@@ -3638,9 +3636,10 @@ try {
             }
             if ($converted -cnotlike 'converted *' -and $converted -cne 'nothing') {
                 Fail 'The state could not be converted for that version, so it is as it was.'
-                Start-CurrentWatcher -Home_ $installHome -NoStartup:$NoStartup
+                Start-CurrentWatcher -Home_ $installHome -NoStartup:$NoStartup -WasStopped:($pickWatcherStopped -eq $true)
                 Write-Host 'pick: refused state'
-                Step 'Nothing was installed, and the watcher was started again.'
+                if ($pickWatcherStopped -eq $true) { Step 'Nothing was installed, and the state was not converted.' }
+                else { Step 'Nothing was installed, and the watcher was started again.' }
                 Remove-PickRecord -Home_ $installHome
                 exit $ExitPickRefused
             }

@@ -65,8 +65,18 @@ fn moves(message: &MSG) -> bool {
 
 /// Handles what is waiting in this thread's queue, to the next that may move the keyboard.
 pub fn pump() -> Going {
+    dispatch_batch(BATCH, true)
+}
+
+/// The tray has no text fields. Before destroying its layers, translate queued releases
+/// too, with a finite limit even if another thread keeps posting messages.
+pub fn pump_tray() -> Going {
+    dispatch_batch(4096, false)
+}
+
+fn dispatch_batch(limit: usize, yield_focus: bool) -> Going {
     let mut message = MSG::default();
-    for _ in 0..BATCH {
+    for _ in 0..limit {
         // SAFETY: a structure of this frame; the message goes to the procedure of a window of this thread's.
         unsafe {
             if !PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
@@ -78,11 +88,29 @@ pub fn pump() -> Going {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-        if moves(&message) {
+        if yield_focus && moves(&message) {
             break;
         }
     }
     Going::On
+}
+
+#[test]
+fn tray_dispatches_release_before_checking_for_close() {
+    use windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONUP;
+    let mut msg = MSG::default();
+    // SAFETY: only this test thread's queue, without any window or user input.
+    unsafe {
+        let _ = PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE);
+        for message in [WM_LBUTTONDOWN, WM_LBUTTONUP] {
+            PostMessageW(None, message, WPARAM(0), LPARAM(0)).unwrap();
+        }
+    }
+    assert_eq!(pump_tray(), Going::On);
+    // SAFETY: inspect our own queue.
+    assert!(
+        !unsafe { PeekMessageW(&mut msg, None, WM_LBUTTONUP, WM_LBUTTONUP, PM_REMOVE) }.as_bool()
+    );
 }
 
 /// Sleeps. A message that has not been handled yet ends it at once, one seen before too.
