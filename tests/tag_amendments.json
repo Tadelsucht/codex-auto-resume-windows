@@ -550,25 +550,20 @@
     },
     "tests/test_gui_one_frame.py": {
       "class": "W-i",
-      "decision": "S6.2a",
-      "commits": [
-        "0e8c5e5c9",
-        "d0da80e95"
-      ],
-      "sha256": "911143b2e7a9d536867c874b603e843ba21c699bfde2955aa94c3dacd5c3e151",
-      "keeps": "every assertion is the tag's; only the stand-in moves from runtime\\python.exe to the core's path (corestandin.place, shimmed), which refuses (exit 64) any start but `bridge ...`",
+      "decision": "csharp1228",
+      "commits": ["0e8c5e5c9", "d0da80e95"],
+      "sha256": "b60f2f1c1ee71b6d163e10ca1c5aa62d08104d0da0e8c0061223993844740aae",
+      "keeps": "csharp1228: Card reads light the header without disabling Save or Restore, and a held press waits for the reply.",
       "also": [
         "maintainerword"
       ]
     },
     "tests/test_gui_startup_switch.py": {
       "class": "W-i",
-      "decision": "S6.2a",
-      "commits": [
-        "0e8c5e5c9"
-      ],
-      "sha256": "5524b9571596adcfd6fea1bcdf0916e2c4029cd169aa1087fecc1c53a5fd18da",
-      "keeps": "every assertion is the tag's; only the stand-in moves from runtime\\python.exe to the core's path (corestandin.place, shimmed), which refuses (exit 64) any start but `bridge ...`"
+      "decision": "csharp1228",
+      "commits": ["0e8c5e5c9"],
+      "sha256": "3cf17b102412cf427891eabe6ef05582e38c36031d472862af56d34d6849bc04",
+      "keeps": "csharp1228: Startup writes follow actual edits and the first readable registration, and every catalog explains an unreadable status."
     },
     "tests/test_gui_v0611_access.py": {
       "class": "W-i",
@@ -2196,12 +2191,10 @@
     },
     "tests/test_gui_editors_in_steps.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "ae446a9056507ccff326bd2e2675606de81d1c33405ce2d4c9b1e30ba593e85e",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "2d8993abe1009426886f0064ed2db366317d292f5f4f7003374979683bd5375b",
+      "keeps": "csharp1228: Settings builds and updates a detached page before publishing its editors together.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_gui_empty_band.py": {
@@ -2223,12 +2216,10 @@
     },
     "tests/test_gui_outcome_chart.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "b2aac3b8de429460208d6adda354e9a9d7c7d2066557e5b79a319d958278a5c7",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "45d78eb9f8c32d397e83d681969415e078665f79d11f95e5860ab94c280d7489",
+      "keeps": "csharp1228: Keep the common rounded control lift and answer-driven colours alongside the native bitmap checks."
     },
     "tests/test_gui_own_values.py": {
       "class": "W-i",
@@ -2241,32 +2232,25 @@
     },
     "tests/test_gui_pages_ready_ahead.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "b8044a156f20a4e62fd9ef03c74988b6d843dfa48375d22c45b76554b7b2dd6f",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "fc395b76a7206b4f1c5d402216722eb8b0285e344327b345cd1190513956d7b7",
+      "keeps": "csharp1228: Each first visit uses a single prepared tree without constructing native child windows on the press.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_gui_pending_double_click.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "b27dce6fd95657e8b92cdecdf7c3faa1b50052f00bd84bb650a30d150fca67ce",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "8a59bf45cbb72c5d3d85ca500c7b8c216e6ea69581cd9f71953c571fa42cb0ce",
+      "keeps": "csharp1228: Pointer and keyboard requests open the row menu through the same list without turning a double press into a toggle."
     },
     "tests/test_gui_pick_window.py": {
       "class": "W-i",
-      "decision": "open-once",
-      "commits": [
-        "d0da80e95",
-        "dfc93365f"
-      ],
-      "sha256": "d0d897227830702aca1054ebfc312a5429a37e7edb117fa96d21565761be4bbd",
-      "keeps": "every test and assertion is the tag's; OpenNewDashboard carries the page (PageArgument()), every order assertion kept (open-once); comments, docstrings and messages name the maintainer where they named the owner (maintainerword)",
+      "decision": "csharp1228",
+      "commits": ["d0da80e95", "dfc93365f"],
+      "sha256": "77b09808a2e76be0a50477b5baaaf97982c603f6818697059d826d9a8483cceb",
+      "keeps": "csharp1228: The shared setup flow keeps version picker flags, progress, codes, messages and handover, including localized titles.",
       "also": [
         "maintainerword"
       ]
@@ -2280,62 +2264,49 @@
     },
     "tests/test_gui_pill_room.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "2b08b722e51feb3b5ba643a96f1ea7b7418ab7bce5d058a7ace979fea2dd465d",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "034b19dd52c09fdf29be108d77550b12e981ab0f534c82996b2b35a720d09e0b",
+      "keeps": "csharp1228: Tabs shrink together only as needed and the visible version moves to the header when the row is full."
     },
     "tests/test_gui_pill_version_only.py": {
       "class": "W-i",
-      "decision": "cards1227",
-      "commits": [
-        "d0da80e95",
-        "bad7de14f"
-      ],
-      "sha256": "1e7511254899ffa392fe0efbedac87811ea29afc805905fb0fbfc168e3bbe658",
-      "keeps": "every test and assertion is the tag's but one: the pill's fill is held to the cards' colour, where it was held to the raised one",
+      "decision": "csharp1228",
+      "commits": ["d0da80e95", "bad7de14f"],
+      "sha256": "3afd0a947c1c4b4b4cb27f7799f348a12f18a18d4b0422d701a2288f984ea3dd",
+      "keeps": "csharp1228: The edition changes the spoken name and ink while the card edge and centred visible number stay the same.",
       "also": [
         "maintainerword"
       ]
     },
     "tests/test_gui_power_action.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "e59975865e2fcb7a24692cd5c62c1b28da479dced265c81556d9d3cff9bc21b6",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "2d5dc264fb1ca97e6c8971853bb163efcfe60004848640797db8dc671ed75872",
+      "keeps": "csharp1228: The mounted power switch keeps confirmation, busy and refusal behavior, exact payload, read scope and catalog parity."
     },
     "tests/test_gui_pressed_before_ready.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "c1d3631e61db0cd5f387c36c8b51b14575450d572f5521fb9a11fad50bff5163",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "2153382f40f71f2772c4af92f8daeb712ea57bdcbf30d340bbe18d1fd24ec9e5",
+      "keeps": "csharp1228: The current tab wins immediately even if the settings read is still outstanding.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_gui_row_dialog.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "3d40dd3facf41a08ad4aa56138ca4632ff182cb8e30e9c2112c51de18899bae3",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "c5d81752aaa5be7fa80a0424d254a0a041fbff867b1e96f3fad3c7bbef8e31d6",
+      "keeps": "csharp1228: Only a displayed window accepts a bounded row request and Pending checks its identity and eligibility."
     },
     "tests/test_gui_save_rests.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "136bd2b7b62958b4ff3a2d72df858ee7fe853bbd107cf8067b61e891b992b1a9",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "5749d4fc1eed88ca02ecce7b906ad239267d518b12c45b44f3f782da4e2a3a3a",
+      "keeps": "csharp1228: The initial and refreshed Save button follows unsaved changes for all five kinds of editor."
     },
     "tests/test_gui_scrollbar_no_light.py": {
       "class": "W-i",
@@ -3462,12 +3433,10 @@
     },
     "tests/test_gui_pick_hidden.py": {
       "class": "W-i",
-      "decision": "final-fixes",
-      "commits": [
-        "51bc53b43"
-      ],
-      "sha256": "6f22bb2f1f5b8628f2f6eca584f2931a064a8e08dcec3788b419cb4a464801c3",
-      "keeps": "every test and assertion is the tag's; two anchors follow the changed source (W4, seat w4fin): the pick follows its window until it was closed (while (!window.Shut && !window.IsDisposed && !IsDisposed)) where it followed it while its run went on, and the owner-hide guard holds on the finished page too ((running || Modal), its line read in two parts) - the order and every check after them kept"
+      "decision": "csharp1228",
+      "commits": ["51bc53b43"],
+      "sha256": "72162c16f3945cef0af10be84dd285c5f2c171c07a0f1d5b226701e10099793d",
+      "keeps": "csharp1228: The setup window keeps receiving results while hidden and restores itself independently of its owner."
     }
   },
   "restored": {},
@@ -3522,6 +3491,13 @@
   "moved": {
     "decision": "2026-12-22: the folder move: reads the same files (maintainer)\nmaintainer 2026-12-25: \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\"\nThe replay gate passed at 2e54ae3cc360d500f1faf06cc0e40a9f6b2cabb9.",
     "files": {
+      "tests/test_gui_v0617_diagnostics.py": {"decision": "csharp1228", "sha256": "73d2ff1628cd84657ef84ce176a8cb1eb245bb2ace0b8caf64c18af3b1c5a538", "keeps": "csharp1228: Retain the order and single host read alongside native state, advice and two-app layout checks."},
+      "tests/test_gui_update.py": {"decision": "csharp1228", "sha256": "ed3ae0acfcca508b9e0a5a637607614bd36fcf17ada8deee594eeb18a17e53c3", "keeps": "csharp1228: Keep all reply and version vectors, exact notices, consent and repair entry cases against the native bootstrap."},
+      "tests/test_gui_rescan.py": {"decision": "csharp1228", "sha256": "31830265a941485212e18d885c713825afb5cef01383a6a65058611ab6a744b7", "keeps": "csharp1228: Rescan shares the bulk action eligibility and reports all four counts only after confirmation."},
+      "tests/test_gui_pick_close.py": {"decision": "csharp1228", "sha256": "aa1b8fd55ae66acc4c27cbad4c65ef27aac54eec08bf07c2ac13c51162106cef", "keeps": "csharp1228: A running pick refuses close and keeps the actual worker result or an explanation of why it is incomplete."},
+      "tests/test_gui_once_words.py": {"decision": "csharp1228", "sha256": "47807c074238a3285bfa7b5b62f308cef51527e503aa370f16a0caf486001d2d", "keeps": "csharp1228: Pending keeps the editor on the shared small dialog with separate read, preview and save requests."},
+      "tests/test_gui_mirrored_rows.py": {"decision": "csharp1228", "sha256": "326bc79e3e22e20c1f6ff8a484c810c5f48aceaa56f940d26597f1648bb5b0f3", "keeps": "csharp1228: History and Pending draw one uninterrupted separator across each row in both reading directions."},
+      "tests/test_gui_compat.py": {"decision": "csharp1228", "sha256": "29926b6fba7c7ec4b4fa67b2033bccc0d2524b93bf6a6bcb8752be8d87b03c09", "keeps": "csharp1228: Retain the hermetic bridge and catalog checks and exercise native report changes, visible notices, live expiry, button dispatch and update parsing."},
       "tests/test_gui_dpi_round_trip.py": { "decision": "csharp1228",
         "sha256": "b165481ab2f6a405f8861a7e936e16af6c636fb107a3b9262659419c1d9b36b8",
         "keeps": "csharp1228: Move the round trip vectors to native bounds tests and verify that Windows sizes before a move and reopening applies only text fit."
@@ -4234,18 +4210,12 @@
         "sha256": "f9c31220bc9b0032d30ba1a5385ed8ab4d076e2eb4b1424d1783c62d89834048",
         "keeps": "paths"
       },
-      "tests/test_gui_chrome_top_level.py": {
-        "sha256": "8e4848785ffdfd1f7cd60575ae2a321eb0df142b82f1b5fa142f8f18c1388054",
-        "keeps": "paths"
-      },
+      "tests/test_gui_chrome_top_level.py": {"decision": "csharp1228", "sha256": "762de205f483797d038b113317f0f5ee3434d9cd52621bf5f0f8fffb445b7cc8", "keeps": "csharp1228: Move top-level caption, restore, title, drag, grip, high contrast and auto-hide checks to the mounted window and native frame."},
       "tests/test_gui_first_switch_whole.py": {
         "sha256": "100d2ee5831e73b37556f76708ef729f00d2e77a486dbf3fecc6c1ee9a3dcbc8",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
-      "tests/test_gui_hidden_pages_wait.py": {
-        "sha256": "a5ed722f386a087f92858b97a0b20a307240a1bcdda958662df29c710befd666",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
+      "tests/test_gui_hidden_pages_wait.py": {"decision": "csharp1228", "sha256": "54e1eafc0845b67708c573515786af6ba124bff2d0c7abfea2c9e80eecd8ca32", "keeps": "csharp1228: Only the mounted page and its extension receive refreshes before the next switch."},
       "tests/test_gui_idle_turns.py": {
         "sha256": "6a0731f1ee786cb6811ea2fe7840dba51b73937ec3e04e9ab9ef09001a554720",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
@@ -4254,42 +4224,21 @@
         "sha256": "de8c2a3e5c2fad16046be59e7cdb660f8c16c90fa52bfdd4ce6d374c1f3eb91e",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
-      "tests/test_gui_list_rows_in_place.py": {
-        "sha256": "f9020f78f282abd111bae524971be5682049397e79867de07722f33a3a088a96",
-        "keeps": "paths"
-      },
-      "tests/test_gui_long_steps.py": {
-        "sha256": "4e207cd2041f94bf54f1650ee9acce501f86d36b30cd21992c7aac47646c6680",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
+      "tests/test_gui_list_rows_in_place.py": {"decision": "csharp1228", "sha256": "e5595cc26068b33cd34c4d7304407710ca98470ebbfac05990787d386ab69ba6", "keeps": "csharp1228: Both editions use the same five History columns aligned to the list after a sideways scroll."},
+      "tests/test_gui_long_steps.py": {"decision": "csharp1228", "sha256": "82abc566e6e8b11e68608043f70f79bfe445a93dcae754b679b378f4e732cc5a", "keeps": "csharp1228: A single layout places the mounted page with all its rows before display."},
       "tests/test_gui_one_line.py": {
         "sha256": "d9e3b2e25df04b571ee2edf2e3b88b3d2cedd6d5ed90cd23f4f48d3dea44c030",
         "keeps": "paths"
       },
-      "tests/test_gui_pill_first_paint.py": {
-        "sha256": "2a56634d8929165fb8ef697017a29d52e8850076b9954e5df639befab66ed13b",
-        "keeps": "paths"
-      },
-      "tests/test_gui_reopen_behind_finish.py": {
-        "sha256": "5e12c72e4f28f0281b676f0bb5197c50920f954f448d7c4abeb467d7db75722c",
-        "keeps": "paths"
-      },
-      "tests/test_gui_reopen_hand_over.py": {
-        "sha256": "5f7cf9ccbab63a921d3c191258368eb3c8d805d0986e3860cb87fdc838c2fa16",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
-      "tests/test_gui_text_menu_fits.py": {
-        "sha256": "a63ed956d3d9a58c1a2dbbf02f7ff7be7e56d817a16c3cb8efebaacc85621873",
-        "keeps": "paths"
-      },
+      "tests/test_gui_pill_first_paint.py": {"decision": "csharp1228", "sha256": "b11b2bf04a9fc046c8579243ccff0de24a88042ec91891860771c52af6251209", "keeps": "csharp1228: Local version and edition are loaded before the first layout and do not shift the tabs when status arrives."},
+      "tests/test_gui_reopen_behind_finish.py": {"decision": "csharp1228", "sha256": "682f083a6305a34bbf1c818d81d558326b8858e6a6c1dd72f3482654932ab5fd", "keeps": "csharp1228: A window reopened by setup stays behind the active window without taking its keyboard or becoming topmost."},
+      "tests/test_gui_reopen_hand_over.py": {"decision": "csharp1228", "sha256": "8a6172cdbc20606ef8dfb8cd21a206320f25f1e3de2f3f588d5da918f50712ec", "keeps": "csharp1228: A waiting Dashboard holds input until the replacement presents its first frame or exits."},
+      "tests/test_gui_text_menu_fits.py": {"decision": "csharp1228", "sha256": "7158e823f2d289a0049ff0d9492a0e5ce6dd5daf92d00af3fa346245f04027f7", "keeps": "csharp1228: Check the native edit menu anchor and both display paths alongside placement at three scales."},
       "tests/test_gui_v0610_designs.py": {
         "sha256": "1243c6c0d56e97c1902633adb4bed5324eec413bbf92b09a5d629367ff18d38c",
         "keeps": "paths"
       },
-      "tests/test_gui_v0619_own_report.py": {
-        "sha256": "0ad42fb3eb822af3152108d171a3b4d4e9df17e167c0ad6c89dde607de16356d",
-        "keeps": "paths"
-      },
+      "tests/test_gui_v0619_own_report.py": {"decision": "csharp1228", "sha256": "3f05ca9d9c494aa0403549765cc7d59503ff8280d0708a4c41d5995980b5bff8", "keeps": "csharp1228: Keep report routing, the read-only field and all catalog entries alongside exact native output and copy checks."},
       "tests/test_gui_v0624_cues_at_start.py": {
         "sha256": "694bf9f52a22a760bfa587bff3d4d1eb2a4f4d2458c38666caffae2e6ffaced4",
         "keeps": "paths"
@@ -4330,10 +4279,7 @@
         "sha256": "32d964408fb4792d3f5014fdca7a1ce045f211893b9ad3d65070989431e7b8c3",
         "keeps": "paths"
       },
-      "tests/test_gui_versions_closed.py": {
-        "sha256": "20777c80f78e5d40c504c07dcbba49ac2c87f602da9f9b5644be31b6b384fad0",
-        "keeps": "paths"
-      },
+      "tests/test_gui_versions_closed.py": {"decision": "csharp1228", "sha256": "4841b67fdf017a560962cdd036843fd143d1fbcbf9b17d07e3d194d5f5d67693", "keeps": "csharp1228: Guard release of the native listing receiver and dialog-local wait on every close path before confirmation."},
       "tests/test_install_motion_clock.py": {
         "sha256": "732232cff2050941db562f54e938221d1400bb74a2b7551d65d0b9dbbc61fca8",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, Cargo builds the installer picture job on Windows for the same frame and behaviour checks."

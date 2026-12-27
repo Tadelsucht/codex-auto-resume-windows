@@ -300,3 +300,45 @@ fn the_standard_window_adds_no_reason_to_a_line() {
         assert_eq!(line.row.cells[2], "");
     }
 }
+
+#[test]
+fn journal_keeps_the_event_and_state_in_every_language() {
+    use car_words::l10n;
+    let d = data("history");
+    let result = map(r#"{"events":[
+        {"at":1800000000.0,"code":"detected","reason":null,"to_code":"scheduled"},
+        {"at":1800000060.0,"code":"claim","reason":null,"to_code":"submission_claimed"},
+        {"at":1800000120.0,"code":"submitted","reason":null,"to_code":"submitted"},
+        {"at":1800000270.0,"code":"withdraw","reason":"channel_not_taken","to_code":"withdrawing"},
+        {"at":1800000330.0,"code":"withdraw","reason":"cancel","to_code":"withdrawing"},
+        {"at":1800000390.0,"code":"withdraw","reason":null,"to_code":"withdrawing"},
+        {"at":1800000450.0,"code":"release_claim","reason":"channel_not_taken","to_code":"waiting_reset"},
+        {"at":1800000510.0,"code":"withdraw","reason":"channel_not_taken_","to_code":"withdrawing"},
+        {"at":1800000570.0,"code":"withdraw","reason":"Channel_Not_Taken","to_code":null}
+    ]}"#);
+    let expected = [
+        ("detected", "scheduled"),
+        ("claim", "submission_claimed"),
+        ("submitted", "submitted"),
+        ("withdraw", "withdrawing"),
+        ("withdraw", "withdrawing"),
+        ("withdraw", "withdrawing"),
+        ("release_claim", "waiting_reset"),
+        ("withdraw", "withdrawing"),
+        ("withdraw", ""),
+    ];
+    assert_eq!(l10n::LOCALES.len(), 22);
+    for &locale in l10n::LOCALES {
+        let w = Words { locale, data: &d };
+        let mut journal = Journal::read(&map("{}"), &result, &w);
+        journal.extend(&NoPlug);
+        assert_eq!(journal.lines.len(), expected.len());
+        for (line, (code, state)) in journal.lines.iter().zip(expected) {
+            let event = l10n::text(&format!("event.{code}"), locale, &[])
+                .unwrap_or_else(|| code.to_owned());
+            let detail = l10n::text(&format!("code.{state}"), locale, &[])
+                .unwrap_or_else(|| state.replace('_', " "));
+            assert_eq!(line.row.cells[1..], [event, detail], "{locale} {code}");
+        }
+    }
+}

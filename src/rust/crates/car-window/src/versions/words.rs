@@ -235,3 +235,44 @@ impl After {
         lines.join("\r\n\r\n")
     }
 }
+
+#[cfg(test)]
+#[test]
+fn list_and_pick_explain_the_same_limit_after_their_own_words() {
+    let mut data = crate::data::Data::new();
+    data.now = 1800000000.;
+    data.still_shift = Some(0.);
+    let w = Words {
+        locale: "en",
+        data: &data,
+    };
+    for (listing, printed, expected) in [
+        (
+            true,
+            "releases: rate-limited 1760000000",
+            "GitHub could not be asked for the list of releases just now. Nothing was changed.\r\nGitHub refused because this network has used up its limit of requests to GitHub for now (a VPN or a shared connection often does). The limit resets at 2025-10-09 08:53; try again after that.",
+        ),
+        (
+            true,
+            "releases: unread",
+            "GitHub could not be asked for the list of releases just now. Nothing was changed.\r\nTry again later.",
+        ),
+        (
+            true,
+            "",
+            "GitHub could not be asked for the list of releases just now. Nothing was changed.",
+        ),
+        (
+            false,
+            "releases: rate-limited unknown",
+            "GitHub could not be asked just now, so nothing was installed and nothing was changed.\r\n\r\nGitHub refused because this network has used up its limit of requests to GitHub for now (a VPN or a shared connection often does). The limit resets within an hour; try again after that.",
+        ),
+        (
+            false,
+            "",
+            "GitHub could not be asked just now, so nothing was installed and nothing was changed.",
+        ),
+    ] {
+        assert_eq!(unavailable(&w, printed, listing), expected);
+    }
+}

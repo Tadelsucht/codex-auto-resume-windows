@@ -612,3 +612,32 @@ fn mend_check_keeps_global_busy_through_live_read() {
     p.send(Message::Reply("live", golden("compatibility")));
     assert!(!p.work.working());
 }
+
+#[test]
+fn only_the_last_well_formed_compatibility_line_is_shown() {
+    for (printed, expected) in [
+        ("compatibility: refreshed 12", Some("refreshed 12")),
+        (
+            "compatibility: refused from_the_future",
+            Some("refused from_the_future"),
+        ),
+        ("compatibility: unavailable", Some("unavailable")),
+        (
+            "compatibility: unavailable\ncompatibility: refreshed 3",
+            Some("refreshed 3"),
+        ),
+        ("   compatibility: refreshed 5", Some("refreshed 5")),
+        ("", None),
+        ("compatibility: refreshed", None),
+        ("compatibility: refreshed one", None),
+        ("compatibility: refused !", None),
+        ("compatibility: something", None),
+        ("compatibility: refreshed 1 2", None),
+    ] {
+        assert_eq!(
+            Update::parse(0, printed, "").compat.as_deref(),
+            expected,
+            "{printed}"
+        );
+    }
+}

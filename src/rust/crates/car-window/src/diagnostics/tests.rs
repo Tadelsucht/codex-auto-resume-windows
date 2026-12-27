@@ -110,7 +110,10 @@ fn health_words_preserve_only_reported_facts() {
     assert!(h.notes.iter().all(|s| !s.is_empty()));
     assert_eq!(h.notes[4].lines().count(), 5);
     assert!(h.notes[4].contains("Example label"));
-    assert_eq!(h.values[11].lines().count(), 2);
+    assert_eq!(
+        h.values[11],
+        "the watcher runs inside Example A\r\nthis window runs inside Example B"
+    );
     assert!(h.notes[3].contains("Example A"));
     deliver(
         &mut d,
@@ -219,7 +222,7 @@ fn the_host_and_state_folder_facts_explain_only_a_reported_problem() {
                 r#"{{"ok":true,"result":{{"bridge":{{"state":"{bs}","app":"Example"}},"watcher":{{"state":"{ws}","app":"Example"}}}}}}"#
             ),
         );
-        for access in ["codex_sandbox", "owner_only", "shared", "unknown"] {
+        for access in ["codex_sandbox", "owner_only", "shared", "unknown", "other"] {
             deliver(
                 &mut d,
                 Read::Access,
@@ -231,9 +234,22 @@ fn the_host_and_state_folder_facts_explain_only_a_reported_problem() {
             };
             h.read(&w, Some("test"), &Default::default());
             assert_eq!(h.values[11], w.field(key, "app", "Example"));
-            assert_eq!(!h.notes[3].is_empty(), note);
+            let expected = if note {
+                w.field("diag.host_app_note", "app", "Example")
+            } else {
+                String::new()
+            };
+            assert_eq!(h.notes[3], expected);
+            let access = if access == "other" { "unknown" } else { access };
             assert_eq!(h.values[9], w.s(&format!("diag.state_access.{access}")));
-            assert_eq!(!h.notes[2].is_empty(), access == "shared");
+            assert_eq!(
+                h.notes[2],
+                if access == "shared" {
+                    w.s("diag.state_shared_note")
+                } else {
+                    String::new()
+                }
+            );
             assert_eq!(h.values[6], "test")
         }
     }

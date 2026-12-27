@@ -396,3 +396,55 @@ fn branches_follow_the_record() {
     assert_eq!(items[7].label, w.s("menu.conversation_message"));
     assert_eq!(actions.last(), Some(&Action::Remove));
 }
+
+#[cfg(test)]
+#[test]
+fn adding_is_for_waiting_rows_but_removing_is_still_offered_after_submission() {
+    for (code, cancel, busy, can_add) in [
+        ("scheduled", false, false, true),
+        ("scheduled", true, false, false),
+        ("submitted", false, false, false),
+        ("scheduled", false, true, false),
+    ] {
+        let mut data = Data::new();
+        data.busy.change(false, busy);
+        let w = Words {
+            data: &data,
+            locale: "en",
+        };
+        for worded in [false, true] {
+            let mut row = crate::tools::tests::row();
+            row.insert("code".into(), code.into());
+            row.insert("once_words".into(), worded.into());
+            row.insert("cancel_requested".into(), cancel.into());
+            let items = entries(&w, &row, &mut vec![]);
+            let end = items[7..]
+                .iter()
+                .map(|i| i.label.as_str())
+                .collect::<Vec<_>>();
+            if worded {
+                assert_eq!(
+                    end,
+                    [
+                        "Message for this conversation...",
+                        "Change words for this time...",
+                        "Remove words for this time"
+                    ]
+                );
+                assert_eq!(items[9].enabled, !busy);
+            } else {
+                assert_eq!(
+                    end,
+                    [
+                        "Message for this conversation...",
+                        "Add words for this time..."
+                    ]
+                );
+            }
+            assert_eq!(
+                items[8].enabled, can_add,
+                "{code} cancel={cancel} busy={busy}"
+            );
+        }
+    }
+}

@@ -477,6 +477,22 @@ fn timeline_fallback_and_row_overlays_in_every_catalog() {
     )
     .unwrap();
     let other = PendingRow::read(map(r#"{"code":"withdraw","reason":"other"}"#).into()).unwrap();
+    let neighbours = [
+        r#"{"code":"withdraw","reason":"cancel"}"#,
+        r#"{"code":"withdraw","reason":null}"#,
+        r#"{"code":"release_claim","reason":"channel_not_taken"}"#,
+        r#"{"code":"withdraw","reason":"channel_not_taken_"}"#,
+        r#"{"code":"withdraw","reason":"Channel_Not_Taken"}"#,
+    ]
+    .map(|s| PendingRow::read(map(s).into()).unwrap());
+    let unchanged = || {
+        for event in &neighbours {
+            let mut cell = String::from("original state");
+            plug.timeline_line(event, &mut cell);
+            assert_eq!(cell, "original state");
+        }
+    };
+    unchanged();
     let mut detail = String::new();
     plug.timeline_line(&row, &mut detail);
     assert_eq!(detail, get(&words("en"), "page.timeline.channel_not_taken"));
@@ -486,6 +502,8 @@ fn timeline_fallback_and_row_overlays_in_every_catalog() {
     for &locale in l10n::LOCALES {
         let catalog = words(locale);
         plug.adopt_catalog(locale, &catalog);
+        unchanged();
+        detail.clear();
         plug.timeline_line(&row, &mut detail);
         plug.timeline_line(&other, &mut detail);
         assert_eq!(detail, get(&catalog, "page.timeline.channel_not_taken"));

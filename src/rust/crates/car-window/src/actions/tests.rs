@@ -557,6 +557,13 @@ fn rescan_and_usage_acknowledgements_are_scoped_and_expire() {
         locale: "en",
         data: &d,
     };
+    let mut bulk = Actions::default();
+    let result = map(r#"{"retired":2,"rechecked":3,"unresolved":1,"changed":4}"#);
+    bulk.note_reply(Rescan, &Map::new(), &result, &w);
+    assert_eq!(
+        bulk.note(&w, None, &[]),
+        "Retired: 2 · Rechecked: 3 · Unresolved: 1 · Changed meanwhile: 4"
+    );
     let row = map(r#"{"interruption_id":"one","reset_at":1800000800}"#);
     let rows = [car_ui::list::Row::new("one", vec![])];
     let mut a = Actions::default();

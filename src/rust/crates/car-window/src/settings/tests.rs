@@ -687,3 +687,6 @@ fn mend_restore_after_initial_describe_failure() {
     d.complete(Read::Settings, golden("settings"), 0);
     assert!(!d.settings_failed);
 }
+
+#[path = "only_edit.rs"]
+mod only_edit;

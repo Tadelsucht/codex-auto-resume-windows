@@ -592,3 +592,6 @@ fn the_reasons_are_the_watchers_checks_in_its_order() {
     let checks: Vec<_> = GateName::ALL.iter().map(|g| g.as_str()).collect();
     assert_eq!(explain::ORDER.to_vec(), checks);
 }
+
+#[path = "press_tests.rs"]
+mod press_tests;

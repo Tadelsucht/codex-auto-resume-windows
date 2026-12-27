@@ -12,23 +12,43 @@ use car_ui::list::List;
 /// before the Dashboard reply. No second timer or pointer event is sent.
 #[test]
 fn the_first_frame_after_each_tab_press_has_a_whole_list() {
-    for appearance in [Appearance::Light, Appearance::Dark] {
+    for (appearance, lang) in [
+        (Appearance::Light, "en"),
+        (Appearance::Dark, "en"),
+        (Appearance::Light, "ar"),
+    ] {
         with_settings_scene(|surface, s, d| {
             let drawing = Drawing::new().unwrap();
+            surface.locale = lang;
+            surface.room.flow = Flow::of(lang);
+            surface.setter = Typesetter::new(
+                &drawing,
+                lang,
+                if lang == "ar" {
+                    Reading::RightToLeft
+                } else {
+                    Reading::LeftToRight
+                },
+            );
             surface.skin = Skin::new(&drawing, Theme::new(appearance, Design::Soft, None));
             d.show("overview", 0);
-            surface.rebuild(s, d, Hero::read("en", d, d.now));
+            surface.rebuild(s, d, Hero::read(lang, d, d.now));
             surface.contents(s, d);
             for (step, (index, page)) in [
                 (2, "history"),
                 (1, "pending"),
                 (2, "history"),
                 (1, "pending"),
+                (2, "history"),
+                (1, "pending"),
+                (2, "history"),
+                (1, "pending"),
+                (2, "history"),
             ]
             .into_iter()
             .enumerate()
             {
-                if step == 1 {
+                if step == 3 {
                     d.complete(Read::Dashboard, golden("dashboard"), 1);
                 }
                 let at = s.shell.tree.rect(s.shell.tabs[index]).centre();
@@ -50,7 +70,7 @@ fn the_first_frame_after_each_tab_press_has_a_whole_list() {
                     Some(Action::Page(page))
                 );
                 d.show(page, step as u64 + 2);
-                surface.rebuild(s, d, Hero::read("en", d, d.now));
+                surface.rebuild(s, d, Hero::read(lang, d, d.now));
                 surface.contents(s, d);
                 let tree = &mut s.shell.tree;
                 let first = Drawn::of(tree, &surface.skin, &surface.setter, &s.clock, surface.room);
@@ -65,12 +85,38 @@ fn the_first_frame_after_each_tab_press_has_a_whole_list() {
                         return;
                     }
                     lists += 1;
-                    if step == 0 {
+                    if step < 3 {
                         assert!(list.rows().is_empty())
                     }
                     rows += list.rows().len();
                     let top = at.y + (list.header * surface.room.scale).round() as i32;
                     assert!(top > at.y && top < at.bottom());
+                    let mut colours = std::collections::HashMap::new();
+                    for y in at.y..top - 1 {
+                        for x in at.x..at.right() {
+                            *colours.entry(first.at(x, y)).or_insert(0_i32) += 1;
+                        }
+                    }
+                    let total = (top - at.y) * at.w;
+                    assert!(
+                        colours.get(&[0; 3]).copied().unwrap_or_default() * 20 < total,
+                        "{page} {step} black header"
+                    );
+                    let ground = colours.iter().max_by_key(|(_, n)| **n).unwrap().0;
+                    let ink: i32 = colours
+                        .iter()
+                        .filter(|(pixel, _)| {
+                            (0..3)
+                                .map(|c| i32::from(pixel[c].abs_diff(ground[c])))
+                                .sum::<i32>()
+                                > 60
+                        })
+                        .map(|(_, n)| n)
+                        .sum();
+                    assert!(
+                        ink * 1000 > total * 3,
+                        "{page} {step} empty headings: {ink} of {total}"
+                    );
                     let mut black = 0;
                     for y in top..at.bottom() {
                         for x in at.x..at.right() {
@@ -85,7 +131,7 @@ fn the_first_frame_after_each_tab_press_has_a_whole_list() {
                     );
                 });
                 assert!(lists > 0, "no list on {page} at {step}");
-                if step > 0 {
+                if step >= 3 {
                     assert!(rows > 0, "no rows on {page} at {step}")
                 }
                 let settled =

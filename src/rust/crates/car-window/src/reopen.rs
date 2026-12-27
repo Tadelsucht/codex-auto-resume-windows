@@ -454,6 +454,31 @@ mod tests {
         );
     }
     #[test]
+    fn only_a_setup_reopen_stands_behind_the_active_window() {
+        for (line, probe, want) in [
+            (
+                "--page=settings --section=continuation --bounds=10,20,1000,618 --reopened=1 --after-update",
+                false,
+                true,
+            ),
+            ("--page=pending --reopened=1 --after-update", false, true),
+            ("--page=pending --reopened=1 --after-update", true, false),
+            ("--page=pending --reopened=1", false, false),
+            ("", false, false),
+            ("--page=history", false, false),
+            ("--outside --page=pending", false, false),
+        ] {
+            let args = line
+                .split_whitespace()
+                .map(String::from)
+                .collect::<Vec<_>>();
+            let Start::Window(request) = parse(&args).unwrap() else {
+                panic!()
+            };
+            assert_eq!(request.behind(probe), want, "{line}");
+        }
+    }
+    #[test]
     fn frame_and_scale() {
         let a = Pixels::new(-1000, 0, 1000, 700);
         assert_eq!(
