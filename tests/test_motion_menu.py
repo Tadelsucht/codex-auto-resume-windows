@@ -153,29 +153,16 @@ class RenderTests(unittest.TestCase):
         job = {"out": str(work / "out"), "theme": "light", "design": "soft",
                "forms": {"en": {"answers": motion_window.answers("en")}},
                "targets": ["task.0", "task.1", "menu.0", "menu.4", "menu.5"], "frames": frames}
+        # Same four corners as the window's placement probe. The shadow lies
+        # outside the menu card passed to car_ui::menu::place.
+        shadow = 18
+        frames[0]["menu_places"] = [[x, y, 336 - 2 * shadow, 236 - 2 * shadow, 1000, 664]
+                                    for x, y in ((100, 100), (950, 100), (100, 600), (950, 600))]
+        places = ["menu.place.%d" % i for i in range(4)]
+        job["targets"].extend(places)
         cls.result = motion_window.render(exe, job, work)
         cls.pictures = list(motion_window.pictures(cls.result, work / "out"))
-        cls.place = cls.run_place(work, exe)
-
-    @classmethod
-    def run_place(cls, work, exe):
-        from test_gui_v0611_access import run_probe
-        script = r"""
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName System.Windows.Forms
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$flags = [Reflection.BindingFlags]'Static,NonPublic,Public'
-$place = $assembly.GetType('CodexAutoResume.SettingsForm', $true).GetMethod('RenderMenuPlace', $flags)
-$reach = [Windows.Forms.Padding]::new(18, 18, 18, 18)
-$out = @()
-foreach ($case in @(@(100, 100), @(950, 100), @(100, 600), @(950, 600))) {
-    $p = $place.Invoke($null, [object[]]@([Drawing.Point]::new($case[0], $case[1]), [Drawing.Size]::new(336, 236), $reach, [Drawing.Size]::new(1000, 664)))
-    $out += ,@($p.X, $p.Y)
-}
-[IO.File]::WriteAllText((Join-Path $env:CAR_WORK 'result.json'), (ConvertTo-Json @{ place = $out } -Compress -Depth 4))
-"""
-        return run_probe(script, work, 300, CAR_EXE=str(exe))["place"]
+        cls.place = [[edge - shadow for edge in cls.pictures[0][2][name][:2]] for name in places]
 
     @classmethod
     def tearDownClass(cls):

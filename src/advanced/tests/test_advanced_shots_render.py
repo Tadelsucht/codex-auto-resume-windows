@@ -1,10 +1,10 @@
 """The Advanced features page drawn offscreen by the window's render mode, for its pictures (scripts/build/advanced_shots.py).
 
-The window is compiled from the working tree - the advanced edition's with src/advanced/gui/window.sources - and drawn
-never shown, answered from the generator's seeded scratch installation: the page with the capability a frame names
+Cargo builds the standard and advanced render jobs from the working tree. Both draw offscreen,
+with answers from the generator's seeded scratch installation: the page with the capability a frame names
 open, or the one the job's command line names (`--capability=`), the compatibility report written and checked, and
 a page or a capability the window does not have refused rather than drawn as another. Only where it is a fair
-question, as tests/test_motion_fidelity.py's live tests: on Windows with the C# compiler, at the display scale the
+question, as tests/test_motion_fidelity.py's live tests: on Windows with Cargo, at the display scale the
 stills were captured at and while they are of this working tree's window - or when CAR_MOTION_FIDELITY=1 asks anyway.
 A GUI set: run it under plans/proof/gui_lock.sh.
 """

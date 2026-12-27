@@ -1,6 +1,7 @@
 {
   "format": "car-motion/1",
   "name": "popup-en",
+  "combine_ms": [4512, 6465, 6531, 6699, 6732, 8778, 8811, 8844, 10766, 10813],
   "output": "docs/images/tray-popup-motion.png",
   "locale": "en",
   "scenes_from": "popup-scenes.json",

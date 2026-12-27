@@ -907489,5 +907489,21 @@
    }
   },
   "summary": "G7 and J13 require local evidence for a positive report. A report containing only an app-server check cannot establish recovery or usage support. Readers return invalid or unavailable. A positive gate with neither candidate evidence nor a binding cannot be assembled."
+ },
+ {
+  "id": "panel-light-scroll-thumb",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_mcp",
+  "test": "PanelDiff.test_assets",
+  "cases": {
+   "scroll thumb": {
+    "reference": null,
+    "rust": "background-color: light-dark(var(--card-ground), var(--raised));"
+   }
+  },
+  "summary": "The light panel scroll handle matches the cards as in the Dashboard, while the dark handle stays raised."
  }
 ]

@@ -359,6 +359,9 @@ fn report_frames_place_both_columns_above_commands_inside_the_shell() {
             assert!(notes.is_empty(), "{notes:?}");
             let rect = |key: &str| v.tree.pixels(v.nodes.id(key).unwrap());
             let list = rect(crate::frame::LIST);
+            // At 150%, allow 2 below the editor, 6 below its row and 2 above the button.
+            let login = rect("report.login");
+            assert_eq!(rect("report.write").y - login.y - login.h, 15);
             let bar = rect("turn_on");
             let scroll = rect("advanced.scroll");
             assert!(

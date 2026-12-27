@@ -133,7 +133,7 @@ class CardFramesTests(unittest.TestCase):
         settled = BORN + notice_card.ENTRANCE_MS
         one, other = self.frames.drawn(settled + 400, BORN), self.frames.drawn(settled + 1400, BORN)
         self.assertNotEqual(one.body.pixels, other.body.pixels, "the light did not move")
-        top, bottom = self.frames.card.renderer.halo_rows
+        top, bottom = self.frames.card.halo_rows
         row = one.body.width * 4
         self.assertEqual(one.body.pixels[:top * row], other.body.pixels[:top * row])
         self.assertEqual(one.body.pixels[bottom * row:], other.body.pixels[bottom * row:])
