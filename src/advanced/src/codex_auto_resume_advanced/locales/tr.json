@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "Önce bana sor",
   "page.resets.cancel": "İptal",
   "page.resets.count": "{most} karakterden {n}",
+  "page.resets.longer": "“{page}” bölümünde “{name}” özelliğini açarsanız en çok {most} karakter yazabilirsiniz.",
   "page.resets.credit.add": "Kural ekle",
   "page.resets.credit.button": "Kural ekle...",
   "page.resets.credit.none": "Henüz kural yok.",

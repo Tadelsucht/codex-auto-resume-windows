@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "先に確認する",
   "page.resets.cancel": "キャンセル",
   "page.resets.count": "{n} / {most} 文字",
+  "page.resets.longer": "{page}で「{name}」をオンにすると、{most} 文字まで書けます。",
   "page.resets.credit.add": "ルールを追加",
   "page.resets.credit.button": "ルールを追加...",
   "page.resets.credit.none": "まだルールはありません。",

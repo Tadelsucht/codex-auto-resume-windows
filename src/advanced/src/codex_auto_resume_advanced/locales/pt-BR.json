@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "Perguntar antes",
   "page.resets.cancel": "Cancelar",
   "page.resets.count": "{n} de {most} caracteres",
+  "page.resets.longer": "Ative \"{name}\" em \"{page}\" para escrever até {most} caracteres.",
   "page.resets.credit.add": "Adicionar uma regra",
   "page.resets.credit.button": "Adicionar regra...",
   "page.resets.credit.none": "Ainda não há regras.",

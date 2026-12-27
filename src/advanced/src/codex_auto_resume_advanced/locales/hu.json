@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "Kérdezzen meg először",
   "page.resets.cancel": "Megszakítás",
   "page.resets.count": "{n} / {most} karakter",
+  "page.resets.longer": "Ha a „{page}” oldalon bekapcsolja a következőt: „{name}”, legfeljebb {most} karaktert írhat.",
   "page.resets.credit.add": "Szabály hozzáadása",
   "page.resets.credit.button": "Szabály hozzáadása...",
   "page.resets.credit.none": "Még nincs szabály.",

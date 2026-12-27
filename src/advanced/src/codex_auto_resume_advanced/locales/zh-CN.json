@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "先问我",
   "page.resets.cancel": "取消",
   "page.resets.count": "{n} / {most} 个字符",
+  "page.resets.longer": "在{page}中开启“{name}”后，最多可以写 {most} 个字符。",
   "page.resets.credit.add": "添加规则",
   "page.resets.credit.button": "添加规则...",
   "page.resets.credit.none": "还没有规则。",

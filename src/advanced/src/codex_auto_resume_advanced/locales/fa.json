@@ -803,6 +803,7 @@
   "page.resets.ask.yes": "ابتدا از من سؤال شود",
   "page.resets.cancel": "لغو",
   "page.resets.count": "{n} از {most} نویسه",
+  "page.resets.longer": "برای نوشتن تا {most} نویسه، «{name}» را در «{page}» فعال کنید.",
   "page.resets.credit.add": "افزودن قاعده",
   "page.resets.credit.button": "افزودن قاعده...",
   "page.resets.credit.none": "هنوز قاعده‌ای وجود ندارد.",

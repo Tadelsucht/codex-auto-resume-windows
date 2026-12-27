@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "Nejdřív se mě zeptat",
   "page.resets.cancel": "Zrušit",
   "page.resets.count": "{n} z {most} znaků",
+  "page.resets.longer": "Zapněte „{name}“ v části „{page}“ a můžete psát až {most} znaků.",
   "page.resets.credit.add": "Přidat pravidlo",
   "page.resets.credit.button": "Přidat pravidlo...",
   "page.resets.credit.none": "Zatím žádné pravidlo.",

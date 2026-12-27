@@ -192,6 +192,9 @@ impl Controls {
             .tree
             .add(body, Style::default().least(0., 150.), Some(Box::new(edit)));
         self.count = Some(label(d, body, String::new(), Role::Body, Token::Secondary));
+        if let Some(more) = c.longer(b.limit("words")) {
+            label(d, body, more, Role::Body, Token::Secondary);
+        }
         label(d, body, c.w("editor.images"), Role::Heading, Token::Ink);
         label(
             d,

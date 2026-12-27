@@ -647,7 +647,8 @@ namespace CodexAutoResume
         internal static Color ThumbFill(int state, bool contrast)
         {
             if (contrast) return state == 0 ? SystemColors.GrayText : SystemColors.Highlight;
-            return Tokens.Raised;
+            // In the light the cards' own, or it is the brightest thing in the window; in the dark a step lighter, to be found.
+            return Palette.Dark ? Tokens.Raised : Tokens.Card;
         }
 
         internal static Color ThumbEdge(int state, bool contrast)

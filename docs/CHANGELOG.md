@@ -28,11 +28,12 @@ v0.6.28 reads changes shape.
   in Rust since v0.6.27. The designs, the languages, the keyboard and what screen readers are told are meant to be the same as before.
 - **The windows no longer use .NET Framework.** No program in the download is a C# program any more. Setup still runs scripts in the Windows
   PowerShell that comes with Windows. The new windows need Windows 10 version 1703 or later, or Windows 11.
-- **The Dashboard opens sooner and holds less memory.** On one Windows 11 PC at 150 % scaling, *Overview* with its data was drawn about 0.1
-  seconds after the program started, where the C# window took about 0.6 (the middle of several starts, with recorded answers in place of
-  the core's, so the time the core takes to answer comes on top of both). With its first page open it holds about 18 MB instead of 47;
-  after its pages were turned six hundred times it held about 42, as much as the C# window. In the advanced edition it is about 23 MB
-  instead of 42 at first, and about 54 instead of 51 after eight hundred turns.
+- **The app holds much less memory while it waits.** The watcher with its icon, which is always there, holds about 8 MB instead of 48 on a
+  Windows 11 PC in daily use with the advanced edition.
+- **The Dashboard opens sooner.** On one PC at 150 % scaling, *Overview* with its data was drawn about 0.1 seconds after the program
+  started, where the C# window took about 0.6 (the middle of several starts, with recorded answers in place of the core's, so the time the
+  core takes to answer comes on top of both). On the PC in daily use it held about 39 MB when it opened instead of 54, and about 71
+  instead of 57 once every page had been shown.
 - **The downloads are larger.** Each program now carries its own drawing code. The standard setup program is about 22 MB instead of
   14 and its ZIP about 17 MB instead of 13. The advanced setup program is about 32 MB instead of 21 and its ZIP about 27 MB instead of 20.
 - **Setup says which system file is missing.** Where Windows is too old for it, or lacks a file it needs, the setup program names
@@ -58,12 +59,16 @@ v0.6.28 reads changes shape.
 - **The icon follows what you do.** *Show the icon in the notification area* takes effect without restarting the watcher, a cancel on a card is in the popup at once, and
   the tooltip has the new time after a postponement.
 - **The Dashboard closes after its save.** Closing it while a save was still under way could lose the edit.
+- **The version and the scroll bars are no lighter than the cards.** In the light theme they were the brightest things in the window.
 
 ### Advanced edition
 
 - **The advanced pages are in Rust too.** *Advanced features*, *Chat* and the editor for scheduled messages came along. The editor still takes
   pictures you paste, drop on it or choose, several at a time.
 - **The question before *Send now* names the conversation** the message goes to, or its project where it has no name.
+- **The message editors say where longer messages are turned on.** Under the count of 2,000 characters stands that *Longer messages*, on
+  the page of the advanced features, allows up to 29,962. (asked by [@cervinho](https://github.com/cervinho),
+  [Discussion #84](https://github.com/songyb111-gachon/codex-auto-resume-windows/discussions/84))
 - **A waiting wrap-up stays with its turn after a restart.** When Codex brought back an earlier part of a long task, a watcher
   that had just started could lose the wrap-up waiting for the turn that was still running. It now keeps it.
 - **One Agents window conversation no longer holds up the others.** When Codex had already started a continuation that was being taken

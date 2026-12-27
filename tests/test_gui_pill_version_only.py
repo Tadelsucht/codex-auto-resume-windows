@@ -103,7 +103,7 @@ namespace CodexAutoResume
                             at["ink"] = (double)(form.versionText.ForeColor.ToArgb() & 0xFFFFFF);
                             at["secondary"] = (double)(Palette.Secondary.ToArgb() & 0xFFFFFF);
                             at["back"] = (double)(pill.BackColor.ToArgb() & 0xFFFFFF);
-                            at["raised"] = (double)(Palette.Raised.ToArgb() & 0xFFFFFF);
+                            at["card"] = (double)(Palette.Card.ToArgb() & 0xFFFFFF);
                             // The pill as it is drawn, read row by row across its words: where the ink is.
                             using (var picture = new Bitmap(pill.Width, pill.Height))
                             {
@@ -196,7 +196,7 @@ class VersionOnlyTests(unittest.TestCase):
                     self.assertEqual(at["ink"], colour(tokens.EDITION_INK[theme]))
                 else:
                     self.assertEqual(at["ink"], at["secondary"], "the standard edition keeps the secondary ink")
-                self.assertEqual(at["back"], at["raised"], "the standard fill")
+                self.assertEqual(at["back"], at["card"], "the cards' own fill, no lighter")
         for theme in ("light", "dark"):
             for scale in ("1.0", "1.5", "2.0"):
                 advanced, standard = self.answer["%s %s advanced" % (theme, scale)], self.answer["%s %s standard" % (theme, scale)]

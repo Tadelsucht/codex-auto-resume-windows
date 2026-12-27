@@ -104,6 +104,11 @@ pub struct Catalog {
     pub unread: HashSet<String>,
     pub cards: HashMap<Key, Map>,
 }
+/// How long a message of a person's own may be, and how long with *Longer messages* on
+/// (`car_policy::classify::continuation::prompt_limit`; car-adv-control's tests/longest_words.rs holds the two together).
+pub const ORDINARY_WORDS: usize = 2000;
+pub const LONGEST_WORDS: usize = 29962;
+
 impl Catalog {
     pub fn bind(&self, key: Key, id: impl ToString) -> Key {
         self.targets.borrow_mut().insert(key, id.to_string());
@@ -160,6 +165,14 @@ impl Catalog {
             .filter(|s| !s.is_empty())
             .unwrap_or(id)
             .into()
+    }
+    /// Beside a message that may have only the ordinary length: where more is turned on (discussion #84).
+    pub fn longer(&self, most: usize) -> Option<String> {
+        let said = self
+            .fill("resets.longer", "most", LONGEST_WORDS)
+            .replace("{name}", &self.embed(self.name("long_reset_message")))
+            .replace("{page}", &self.embed(self.w("nav")));
+        (most == ORDINARY_WORDS && !said.is_empty()).then_some(said)
     }
     pub fn names(&self, ids: &[String]) -> String {
         ids.iter()

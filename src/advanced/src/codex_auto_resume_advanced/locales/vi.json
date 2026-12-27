@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "Hỏi tôi trước",
   "page.resets.cancel": "Hủy",
   "page.resets.count": "{n}/{most} ký tự",
+  "page.resets.longer": "Bật “{name}” trong “{page}” để viết tối đa {most} ký tự.",
   "page.resets.credit.add": "Thêm quy tắc",
   "page.resets.credit.button": "Thêm quy tắc...",
   "page.resets.credit.none": "Chưa có quy tắc nào.",

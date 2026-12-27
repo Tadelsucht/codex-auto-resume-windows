@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "ถามฉันก่อน",
   "page.resets.cancel": "ยกเลิก",
   "page.resets.count": "{n} จาก {most} อักขระ",
+  "page.resets.longer": "เปิด \"{name}\" ใน \"{page}\" เพื่อเขียนได้สูงสุด {most} อักขระ",
   "page.resets.credit.add": "เพิ่มกฎ",
   "page.resets.credit.button": "เพิ่มกฎ...",
   "page.resets.credit.none": "ยังไม่มีกฎ",

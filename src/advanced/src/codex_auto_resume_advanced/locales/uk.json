@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "Спершу запитати",
   "page.resets.cancel": "Скасувати",
   "page.resets.count": "{n} з {most} символів",
+  "page.resets.longer": "Увімкніть «{name}» у розділі «{page}», щоб писати до {most} символів.",
   "page.resets.credit.add": "Додати правило",
   "page.resets.credit.button": "Додати правило...",
   "page.resets.credit.none": "Правил поки немає.",

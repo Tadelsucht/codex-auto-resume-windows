@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "Tanya saya dulu",
   "page.resets.cancel": "Batal",
   "page.resets.count": "{n} dari {most} karakter",
+  "page.resets.longer": "Aktifkan \"{name}\" di \"{page}\" untuk menulis hingga {most} karakter.",
   "page.resets.credit.add": "Tambah aturan",
   "page.resets.credit.button": "Tambah aturan...",
   "page.resets.credit.none": "Belum ada aturan.",

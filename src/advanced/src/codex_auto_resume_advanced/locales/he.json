@@ -688,6 +688,7 @@
   "page.resets.ask.yes": "לשאול אותי קודם",
   "page.resets.cancel": "ביטול",
   "page.resets.count": "{n} מתוך {most} תווים",
+  "page.resets.longer": "כדי לכתוב עד {most} תווים, יש להפעיל את \"{name}\" תחת \"{page}\".",
   "page.resets.credit.add": "הוספת כלל",
   "page.resets.credit.button": "הוספת כלל...",
   "page.resets.credit.none": "עדיין אין כללים.",
