@@ -1700,13 +1700,13 @@
     },
     "advanced/tests/test_advanced_shots_render.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "a0e4816cc"
       ],
-      "sha256": "13ded352815cfcef3e857b843979e569b54a6b21ba69c21c05ae9c99909f4ebc",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
-      "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+      "sha256": "2c6911d93da9622d09d494edc1c53912a95da675023bf43c744eec536563e5da",
+      "keeps": "csharp1228: Only the docstring follows the switch to Cargo for offscreen rendering, keeping every assertion."
     },
     "advanced/tests/test_advanced_silent_continuation.py": {
       "class": "W-i",
@@ -2567,22 +2567,21 @@
     },
     "tests/test_gui_window_corner.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "23b671a99ad00b92cc96b76d16ba16885f79af741c05b2ab9263da0d8b2d5af2",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
-      "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+      "sha256": "8186937bd90df7c023e4c1bc681b2f7244a3ca1547c86e12f534defdb8050bf1",
+      "keeps": "csharp1228: Keep the still, frame, capture and brand checks against car-ui while car-platform tests edge pixels, region ownership and the corner decision table."
     },
     "tests/test_gui_window_corner_sync.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "866aca242d28d2972f76084e0c58cddda7be9b5cf70de625e3f4a14166567505",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "2e92d322db2f9d2c53d83541424e51cccbd229d5699c7180e84094331dbe362b",
+      "keeps": "csharp1228: Keep ownership, high contrast and visibility checks on the native message path alongside car-platform movement and restore tests."
     },
     "tests/test_install_motion_window.py": {
       "class": "W-i",
@@ -3436,14 +3435,13 @@
     },
     "tests/test_host_app.py": {
       "class": "W-i",
-      "decision": "open-once",
+      "decision": "csharp1228",
       "commits": [
         "6587077ac",
         "dfc93365f"
       ],
-      "sha256": "dde7a08b7d0768e79bf261b407514416b6f46a665f5e4d9a89960941f91c6078",
-      "keeps": "the setup's and the window's Dashboard start have no Process.Start and start in front through HostApp.StartInFront, now through HandOver.OpenOnce, which is held to the same (stricter)",
-      "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+      "sha256": "0cea32181b6fec4dfc223ac61d7ed3e5038ef09df3b4ea106f38e941800c03ad",
+      "keeps": "csharp1228: Keep process tables, PowerShell gates, relay, bootstrap and catalog assertions while native startup, maintenance and foreground tests exercise the windows."
     },
     "tests/test_signed_engine.py": {
       "class": "W-i",

@@ -1,34 +1,30 @@
-"""The icon's demo event on the C# host (S6.4c, P6-DESIGN 3.4 "window").
-
-Twin of tests/test_diagnostics_tools.py DemoTrayTests: the icon draws the demo only when its event was signalled since the
-last look, and an icon asked for no demo makes no event. Here of src/gui/TrayIcon.cs, through the host's probe
-(tests/rustdiff/HostProbe.cs `icon_demo`): a TrayIcon with no window, its event a handle the test stands in for, signalled
-look by look as the Python test's Event is, LookForDemo once per look; and OpenDemo of an icon named for no demo.
-
-Nothing is shown: the probe records the window calls instead of making them and makes no window and no event.
-"""
-from __future__ import annotations
-
-import os
+"""A signal is consumed once by the watcher while tray surfaces are running."""
 from pathlib import Path
-import sys
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
-for _path in (str(ROOT / "tests"), str(ROOT / "tests" / "rustdiff")):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
-
-import surfacehost  # noqa: E402
+CRATES = Path(__file__).resolve().parents[1] / "src" / "rust" / "crates"
 
 
-@unittest.skipUnless(os.name == "nt" and surfacehost.CSC.is_file(), "the host's surfaces need the in-box C# compiler")
 class DemoTrayOnHostTests(unittest.TestCase):
     def test_the_icon_draws_it_only_when_its_event_was_signalled(self):
-        found = surfacehost.SERVE.ask("icon_demo", event="Local\\CodexAutoResume-demo-example",
-                                      signalled=[False, True, False], looks=3)
-        self.assertEqual(found["asked"], 1)
-        self.assertTrue(found["no_demo_no_event"], "no demo asked for: no event made")
+        watcher = CRATES / "car-watcher" / "src"
+        app = (watcher / "app.rs").read_text(encoding="utf-8")
+        start = app.split("self.tray = self.events.start_surfaces(", 1)[1].split("fn update_tray(", 1)[0]
+        self.assertEqual(app.count("DemoLook::start("), 1)
+        self.assertRegex(start, r"if self.tray \{\s*let log = self.log.clone\(\);\s*"
+                                r"self.demo = Some\(crate::demo::DemoLook::start\(")
+        demo = (watcher / "demo.rs").read_text(encoding="utf-8")
+        look = demo.split("fn look(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("DemoEvent::new(name)", look)
+        self.assertIn("if let Err(error) = event.enter()", look)
+        self.assertEqual(look.count("demo(events,"), 1)
+        self.assertRegex(look, r"if event.taken\(\) \{\s*demo\(events, settings, log, probe\);\s*\}")
+        sync = (CRATES / "car-platform" / "src" / "sync.rs").read_text(encoding="utf-8")
+        event = sync.split("impl DemoEvent {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("create_event(&self.name, false,", event, "one signal must reset after the first read")
+        self.assertIn("win::wait(handle.raw(), 0) == WAIT_OBJECT_0", event)
+        wire = (CRATES / "car-tray" / "src" / "wire.rs").read_text(encoding="utf-8")
+        self.assertRegex(wire, r'if kind == "demo" \{\s*ui.demo\(notice\)')
 
 
 if __name__ == "__main__":

@@ -394,6 +394,8 @@ for look in looks + ["nothing"]:
         cases.append([name, look])
     for _ in range(120 if look != "nothing" else 1):
         cases.append(["days.mark_colour", look, rng.uniform(-1, 33), rng.uniform(-1, 33)])
+    if look in ("new_year", "chuseok"):
+        cases.append(["days.scene_frame", look, 1234.0])
     for ms in [0, 1, 999, 1000, -1500, 123456, 4.5e6, 1e9 + 0.5] + [rng.uniform(0, 60000) for _ in range(40)]:
         cases.append(["days.scene_frame", look, ms])
         cases.append(["days.speck_frame", look, ms, None])

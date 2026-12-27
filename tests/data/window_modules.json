@@ -77,7 +77,6 @@
   "tests/test_gui_v065_taskbar.py",
   "tests/test_gui_v066_dialog.py",
   "tests/test_gui_v069_idle.py",
-  "tests/test_gui_window_corner_sync.py",
   "tests/test_host_card_focus.py",
   "tests/test_host_card_layers.py",
   "tests/test_host_icon_demo.py",

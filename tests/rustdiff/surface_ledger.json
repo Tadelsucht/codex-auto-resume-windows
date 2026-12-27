@@ -2842,9 +2842,9 @@
   },
   "test_tray_reuses_window.py": {
    "holds": "The icon reuses the settings window that is open (v0.6.20, issue #55).",
-   "tests": 15,
+   "tests": 14,
    "ui_tests": 11,
-   "unaffected": 4,
+   "unaffected": 3,
    "kind": "pure",
    "by_kind": {
     "pure": 7,
@@ -2860,8 +2860,7 @@
      "PauseResumeTests": 2
     },
     "scan": {
-     "WindowSideTests": 1,
-     "WindowDecisionTests": 1
+     "WindowSideTests": 2
     }
    },
    "route": "shim",
@@ -2876,7 +2875,7 @@
     "RunningWindowTests.test_a_second_open_while_one_runs_starts_no_process_and_brings_that_page",
     "RunningWindowTests.test_a_window_from_before_that_does_not_answer_leaves_the_open_as_it_was",
     "RunningWindowTests.test_every_tray_item_that_shows_something_goes_to_the_open_window",
-    "WindowDecisionTests.test_the_window_takes_its_pages_or_none_and_nothing_else"
+    "WindowSideTests.test_the_window_takes_the_request_before_anything_else_it_handles"
    ],
    "twins": {
     "WindowSideTests.test_the_mark_and_the_answer_are_the_same_on_both_sides": "test_host_shape.py::HandoverTwinTests.test_the_mark_and_the_answer_are_the_same_on_both_sides",
