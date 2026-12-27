@@ -6,11 +6,9 @@ from test_standards_boundaries import INSTALL, POWERSHELL, run_ps
 
 @unittest.skipUnless(POWERSHELL.is_file(), "Windows PowerShell required")
 class LegacyDashboard(unittest.TestCase):
-    def test_selected_tab_then_owned_launch_page(self):
-        close = INSTALL[INSTALL.index("function Close-OwnedDashboard {"):INSTALL.index("function Get-InstallationHolder {")]
-        self.assertIn("$readPage = {", close)
-        read = close[close.index("$readPage = {"):close.index("    $result =")]
-        parser = INSTALL[INSTALL.index("function Get-DashboardPage {"):INSTALL.index("function Test-DashboardAnswered {")]
+    def test_only_an_owned_selected_tab_can_supply_a_page(self):
+        start = INSTALL.index("function Get-DashboardPage {")
+        read = INSTALL[start:INSTALL.index("function Test-DashboardAnswered {", start)]
         read = read.replace("[Windows.Automation.AutomationElement]::FromHandle($handle)", "$root")
         fake = r"""
 $ErrorActionPreference = 'Stop'
@@ -36,29 +34,30 @@ $script:queries = @()
 function Get-CimInstance {
     param($Query)
     $script:queries += $Query
-    [pscustomobject]@{CommandLine='app --page=pending --unrelated=private'}
+    throw 'unexpected process query'
 }
 """
         checks = r"""
-& $readPage $window
-$queries.Count
+Get-DashboardPage $window
 $tabs = @()
-& $readPage $window
-$queries.Count
-$queries[0] -ceq ('SELECT CommandLine FROM Win32_Process WHERE ProcessId=47 AND ExecutablePath="' + $exe.Replace('\','\\') + '"')
+'[' + (Get-DashboardPage $window) + ']'
+$tabs = @($tab)
+$items[1].Selected = $true
+'[' + (Get-DashboardPage $window) + ']'
+$items[1].Selected = $false
 $live.MainWindowHandle = [IntPtr]::Zero
-'[' + (& $readPage $window) + ']'
+'[' + (Get-DashboardPage $window) + ']'
 $live.MainWindowHandle = [IntPtr]1
 $root.Current.ProcessId = 48
-'[' + (& $readPage $window) + ']'
+'[' + (Get-DashboardPage $window) + ']'
 $root.Current.ProcessId = 47
 $live.Path = 'elsewhere'
-'[' + (& $readPage $window) + ']'
+'[' + (Get-DashboardPage $window) + ']'
 $live.Path = $exe
 $Uninstall = $true
-'[' + (& $readPage $window) + ']'
+'[' + (Get-DashboardPage $window) + ']'
 $queries.Count
 """
-        result = run_ps(parser + fake + read + checks)
+        result = run_ps(fake + read + checks)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.split(), ["history", "0", "pending", "1", "True", "[]", "[]", "[]", "[]", "1"])
+        self.assertEqual(result.stdout.split(), ["history"] + ["[]"] * 6 + ["0"])
