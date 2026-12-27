@@ -163,8 +163,6 @@ fn frame_clock_tracks_the_displayed_bar_and_only_finishes_once() {
 /// Read the same rectangles as the documentation composer, without producing a document.
 #[test]
 fn the_composer_rebuilds_native_deltas_and_tracks_their_inputs() {
-    use std::{os::windows::process::CommandExt, process::Command};
-
     let dir = folder();
     let mut writer = Writer::default();
     let mut sample = Picture::of(3, 2, [3, 2, 1, 255]);
@@ -219,18 +217,31 @@ with patch.object(Path, 'open', checked):
             with patch.object(shots, 'input_digest', lambda p: 'changed' if p == changed else digest(p)):
                 assert motion.render_input(plan) != before
 "#;
-    let output = Command::new("python.exe")
-        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.."))
-        .args(["-I", "-B", "-X", "utf8", "-c", probe])
-        .arg(&dir.path)
-        .creation_flags(0x08000000)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
+    // Cargo puts the folder of its programs first in PATH, and one of them is the installation's own `python.exe`.
+    let ours = root.join("src/rust/target").canonicalize().unwrap();
+    let path = std::env::var_os("PATH").unwrap();
+    let python = std::env::split_paths(&path)
+        .filter(|folder| !folder.canonicalize().is_ok_and(|at| at.starts_with(&ours)))
+        .map(|folder| folder.join("python.exe"))
+        .filter(|each| each.metadata().is_ok_and(|file| file.len() > 0))
+        .find(|each| {
+            let asked = [each.to_str().unwrap(), "-c", "print(7)"];
+            crate::contracts::ran(&asked, &root).1.starts_with('7')
+        })
+        .expect("the documentation's composer is Python");
+    let asked = [
+        python.to_str().unwrap(),
+        "-I",
+        "-B",
+        "-X",
+        "utf8",
+        "-c",
+        probe,
+        dir.path.to_str().unwrap(),
+    ];
+    let (done, _, errors) = crate::contracts::ran(&asked, &root);
+    assert!(done, "{errors}");
 }
 
 #[test]

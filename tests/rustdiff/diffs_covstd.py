@@ -39,7 +39,7 @@ import shutil
 import sqlite3
 import subprocess
 
-from rustdiff import bridgeworld, core, diffs, reference
+from rustdiff import bridgeworld, core, diffs, intended, reference
 from rustdiff.leaves import Leaves
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -229,7 +229,8 @@ def action_cases() -> list[dict]:
 EVENTS = [
     ("memory_warning", {"used": 2 * 1024 ** 3, "limit": 1024 ** 3}),
     ("memory_stopped", {"used": 2 * 1024 ** 3, "limit": 1024 ** 3}),
-    ("power_grace", {"action": "sleep", "at": 1_790_000_600.0, "nonce": "0123456789abcdef"}),
+    # Without until both sides read the wall clock, sometimes a minute apart.
+    ("power_grace", {"action": "sleep", "until": 1_790_000_600.0, "nonce": "0123456789abcdef"}),
     ("power_now", {"action": "shut_down"}),
     ("power_failed", {"action": "hibernate"}),
     ("power_not_met", {"action": "sleep"}),
@@ -493,7 +494,17 @@ class WatcherNoticeDiff(_Both):
                 pipe.request("app.close", session=session)
                 mine = {"shown": answer.get("shown"), "raised": answer.get("failed"), "runs": answer.get("runs", []),
                         "notices": [notice_value(each) for each in taken.get("notices", [])]}
-                self.compare(number, case, mine, expected[number])
+                wanted = expected[number]
+                if case["event"] == "power_now":
+                    # J3-22: where a click on the last power notice leads. That address is judged on its own, and all
+                    # the rest of the notice as ever.
+                    said, now = (sorted(set(re.findall(r"codex-auto-resume:open\?page=\w+", json.dumps(each))))
+                                 for each in (wanted, mine))
+                    if said != now:
+                        intended.held(self, "power_now address", said, now)
+                        self.assertEqual((len(said), len(now)), (1, 1))
+                        wanted = json.loads(json.dumps(wanted).replace(said[0], now[0]))
+                self.compare(number, case, mine, wanted)
         finally:
             for pipe in pipes.values():
                 pipe.close()

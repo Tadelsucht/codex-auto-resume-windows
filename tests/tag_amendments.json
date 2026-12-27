@@ -60,6 +60,24 @@
     "A": "additive only"
   },
   "amended": {
+    "advanced/tests/test_advanced_state.py": {
+      "class": "W-i",
+      "decision": "asked1227",
+      "commits": [
+        "363895566"
+      ],
+      "sha256": "5c7931015e2a6ccbd20531d065f27421e2675c13d0d6cc4d79141ec0eead9811",
+      "keeps": "every test and assertion is the tag's but for the paths of the new layout; an uninstall PurgeTests makes to delete the data says --purge to the Rust core, whose bare uninstall keeps it"
+    },
+    "tests/test_installer.py": {
+      "class": "W-i",
+      "decision": "asked1227",
+      "commits": [
+        "363895566"
+      ],
+      "sha256": "684105850a94880da1212c2703ab091444e867cbd045254b6c3f5cc52045316c",
+      "keeps": "every test and assertion is the tag's, on the same source inputs in the new layout; the purge KeepDataKeepsTheLogTests makes says --purge to the Rust core, whose bare uninstall keeps the data"
+    },
     "tests/test_conversation_message.py": {
       "class": "W-i",
       "decision": "words0629",
@@ -3949,10 +3967,6 @@
         "sha256": "7001e7a5636048ef9fefccc8f1c1b9c97e2698af1ae874d6b9552db2fd300d53",
         "keeps": "paths"
       },
-      "advanced/tests/test_advanced_state.py": {
-        "sha256": "512c3d7108282f6e53e72f7067d67ce08143e1b3c305253923dd45d4055f6d8e",
-        "keeps": "paths"
-      },
       "advanced/tests/test_advanced_state_v4.py": {
         "sha256": "c4c87eeaca5472117f393698014fd6819a9e62a61ad3ba9bb9d0395bad8a31ca",
         "keeps": "paths"
@@ -4283,10 +4297,6 @@
       },
       "tests/test_install_motion_own_still.py": {
         "sha256": "a395673ccd9b9c0859ab2dd52fe77b5572365e0b9986e85870ecb1b388f523a8",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
-      "tests/test_installer.py": {
-        "sha256": "3ff592129e201c7bef1d111ea069d24bc688a7657b18e5f5f36d908b7506183a",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
       "tests/test_installer_chosen_python_line.py": {

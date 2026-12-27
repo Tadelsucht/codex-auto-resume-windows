@@ -53,7 +53,7 @@ try {
 
     def test_manifest_alone_is_the_same_installation_at_handover(self):
         (self.home / "runtime/python.exe").unlink()
-        (self.home / ".codex-auto-resume-installing").write_text("first stopped on ")
+        (self.home / ".codex-auto-resume-installing").write_text("first stopped on ", encoding="utf-8")
         (self.home / "app/.codex-auto-resume-installing").touch()
         version = self.run_body(h.BOOT, "[string](Get-InstalledVersion $OwnedHome)").strip()
         self.assertEqual(version, "")
@@ -85,7 +85,7 @@ try {
         self.assertEqual([p.name for p in self.home.glob("*.sweep")], ["config.old-20261227091500.sweep"])
 
     def test_install_stops_if_removal_note_cannot_be_retired(self):
-        (self.home / ".codex-auto-resume-removing").write_text("unfinished")
+        (self.home / ".codex-auto-resume-removing").write_text("unfinished", encoding="utf-8")
         got = self.run_body(h.INSTALL, h.Install.prelude + """
 function Remove-OwnedItem { return $false }
 try {
@@ -108,7 +108,7 @@ $NoStartup = $false
 $converted = 'failed'
 $pickWatcherStopped = $%s
 """ % stopped + refuse, expected=15)
-        self.assertEqual(calls.read_text().splitlines(), [
+        self.assertEqual(calls.read_text(encoding="utf-8").splitlines(), [
             "setup --keep-state --watcher-was-stopped", "setup --keep-state"])
 
     def test_unconfirmed_update_retries_a_previously_running_watcher(self):

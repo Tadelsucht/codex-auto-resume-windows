@@ -22,7 +22,7 @@ import sys
 import time
 import unittest
 
-from rustdiff import core, refguard, reference
+from rustdiff import core, intended, refguard, reference
 from rustdiff.platform_diffs import NO_WINDOW, RECORD, Base, Probe, ref
 
 CRATES = core.ROOT / "src" / "rust" / "crates"
@@ -215,8 +215,38 @@ import json, os, sys, time
 from codex_auto_resume.win import acl, handover, inventory, kernel, network, ownprocess, power, powerdown, homelock
 request = json.load(sys.stdin)
 context = kernel.process_context()
+def same_account(pid, own):
+    # hunt-security 1: even an administrator can read another user's image. Ask Windows independently
+    # which rows should retain their facts. Only the live comparison's three named programs are queried.
+    import ctypes as C
+    from ctypes import wintypes as W
+    k = kernel._kernel()
+    process = k.OpenProcess(kernel.PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not process:
+        return False
+    token = W.HANDLE()
+    try:
+        api = C.WinDLL("advapi32")
+        api.OpenProcessToken.argtypes = [W.HANDLE, W.DWORD, C.POINTER(W.HANDLE)]
+        if not api.OpenProcessToken(process, 8, C.byref(token)):  # TOKEN_QUERY
+            return False
+        data, size = C.create_string_buffer(65536), W.DWORD()
+        if not api.GetTokenInformation(token, 1, data, len(data), C.byref(size)):  # TokenUser
+            return False
+        return own == kernel._sid_text(api, C.c_void_p.from_buffer(data).value)
+    finally:
+        if token.value:
+            k.CloseHandle(token)
+        k.CloseHandle(process)
+
 def named(names, families):
-    return sorted([[p["pid"], p["parent"], p["path"], p["created"], p["family"]] for p in kernel.processes_named(names, families)])
+    own = kernel._user_sid()
+    assert own and same_account(os.getpid(), own), "cannot establish the reference account"
+    rows = []
+    for p in kernel.processes_named(names, families):
+        facts = [p["path"], p["created"], p["family"]] if same_account(p["pid"], own) else [None] * 3
+        rows.append([p["pid"], p["parent"], *facts])
+    return sorted(rows)
 out = {
     "internet": network.internet(), "connectivity": network.connectivity(), "sign_in": ownprocess.sign_in(),
     "awake": power.awake_seconds(), "mains": power.on_mains(), "idle": powerdown.idle_seconds(),
@@ -240,6 +270,28 @@ json.dump(out, sys.stdout, ensure_ascii=False)
 
 
 class LiveQuestions(Base):
+    def test_another_accounts_named_process(self):
+        # A fixed pair reaches the intended difference even on a runner with no readable system processes.
+        script = r"""
+import json, sys
+from codex_auto_resume.win import kernel
+rows = json.load(sys.stdin)
+kernel._toolhelp = lambda k: [row[:3] for row in rows]
+kernel._facts = lambda k, pid: next(row[3:] for row in rows if row[0] == pid)
+json.dump(kernel.processes_named(["example.exe"]), sys.stdout)
+"""
+        rows = [[41, 10, "example.exe", r"C:\Example\example.exe", 111, "Example"],
+                [42, 41, "example.exe", r"C:\Other\example.exe", 222, "Other"]]
+        want = ref(script, rows, self.profile, env={refguard.VARIABLE: refguard.LIVE})
+        table = self.scratch / "accounts.tsv"
+        table.write_text("".join("\t".join(map(str, row)) + suffix + "\n"
+                                 for row, suffix in zip(rows, ("", "\tother account"))), encoding="utf-8")
+        with self.probe({"CAR_NO_REAL_PROCESSES": str(table)}) as probe:
+            got = probe.ask("processes_named", names=["example.exe"], families=[])
+        self.assertEqual(len(got), len(want))
+        self.assertEqual(got[0], want[0])
+        intended.held(self, "other account", want[1], got[1])
+
     def test_live_answers_equal(self):
         sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], creationflags=NO_WINDOW,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

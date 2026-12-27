@@ -174,9 +174,9 @@ fn both_removal_entries_observe_owned_links_and_saved_copies() {
 
 fn scratch() -> crate::folder::Folder {
     crate::folder::Folder::fresh(
-        &std::env::temp_dir(),
+        &crate::contracts::temp(),
         &format!(
-            "car-v0629-g8b-{}",
+            "car-setup-answers-{}",
             car_platform::random::token_hex(8).unwrap()
         ),
     )
