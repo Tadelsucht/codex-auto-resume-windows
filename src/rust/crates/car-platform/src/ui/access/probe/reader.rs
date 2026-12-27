@@ -73,14 +73,10 @@ impl Reader {
     }
     /// Everything of ours in `window`: its line in the tree, and where it stands on the screen (left, top, width, height).
     pub fn all(&mut self, window: isize) -> Vec<(String, [i64; 4])> {
-        let tree = self.question(json!({"tree": window}));
-        let places = self.question(json!({"at": window}));
-        let places = places.as_array().into_iter().flatten().skip(1);
-        let place = |found: &Json| std::array::from_fn(|n| found[1][n].as_i64().expect("a number"));
-        let lines = tree.as_str().unwrap_or_default().lines();
-        lines
-            .map(|line| line.trim_start().to_owned())
-            .zip(places.map(place))
+        let all = self.question(json!({"all": window}));
+        let all = all.as_array().into_iter().flatten();
+        let at = |found: &Json| std::array::from_fn(|n| found[1][n].as_i64().expect("a number"));
+        all.map(|found| (found[0].as_str().unwrap_or_default().to_owned(), at(found)))
             .collect()
     }
     /// Holds on to every element of `window`; how many it holds now.
@@ -97,7 +93,13 @@ impl Reader {
     }
     /// [`Reader::act`] in a window of another thread.
     pub fn uses(&mut self, window: isize, name: &str, verb: &str) -> String {
-        let what = json!({"act": verb, "with": null, "name": name, "window": window});
+        self.used(json!({"act": verb, "with": null, "name": name, "window": window}))
+    }
+    /// `text` written into a field.
+    pub fn writes(&mut self, window: isize, name: &str, text: &str) -> String {
+        self.used(json!({"act": "write", "with": text, "name": name, "window": window}))
+    }
+    fn used(&mut self, what: Json) -> String {
         self.question(what)
             .as_str()
             .unwrap_or("no answer")
@@ -204,7 +206,7 @@ pub fn serve() -> bool {
         } else if let Some(window) = window("window") {
             let name = asked["name"].as_str().unwrap_or_default();
             let act = act_of(asked["act"].as_str().unwrap_or_default(), &asked["with"]);
-            match client.named(window, name).map(|each| each.act(&act)) {
+            match client.used(window, name, &act) {
                 None => json!("not found"),
                 Some(Ok(())) => json!(""),
                 Some(Err(0)) => json!("no such pattern"),
@@ -216,6 +218,14 @@ pub fn serve() -> bool {
                 .iter()
                 .flat_map(|from| client.walk(from))
                 .map(|(_, each)| json!([each.name(), each.at()]))
+                .collect();
+            json!(all)
+        } else if let Some(window) = window("all") {
+            let from = client.window(window).ok();
+            let all: Vec<Json> = from
+                .iter()
+                .flat_map(|from| client.walk(from).into_iter().skip(1))
+                .map(|(_, each)| json!([each.said(), each.at()]))
                 .collect();
             json!(all)
         } else {

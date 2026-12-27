@@ -25,6 +25,18 @@ pub fn today() -> (i64, i64, i64) {
     (time.wYear.into(), time.wMonth.into(), time.wDay.into())
 }
 
+/// The time a countdown or an age is reckoned from, in seconds since 1970.
+pub fn seconds() -> f64 {
+    #[cfg(feature = "repeat-probe")]
+    if let Some(held) = super::elsewhere::time() {
+        return held;
+    }
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+}
+
 pub fn pointer() -> Pixels {
     #[cfg(feature = "repeat-probe")]
     if let Some(look) = super::elsewhere::look() {

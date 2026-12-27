@@ -9,11 +9,13 @@
 
 mod explorer;
 
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use windows::Win32::Foundation::{GENERIC_ALL, HANDLE, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{GENERIC_ALL, HANDLE, HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::ProcessStatus::{
     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
@@ -21,12 +23,16 @@ use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, DESKTOP_ENUMERATE, DESKTOP_READOBJECTS,
     EnumDesktopWindows, GetThreadDesktop, GetUserObjectInformationW, HDESK, OpenDesktopW, UOI_NAME,
 };
-use windows::Win32::System::Threading::{CREATE_SUSPENDED, GetCurrentThreadId};
+use windows::Win32::System::Threading::{
+    CREATE_SUSPENDED, CreateWaitableTimerW, GetCurrentThreadId, SetWaitableTimer,
+};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetClassNameW, GetWindowRect, GetWindowThreadProcessId,
-    IsWindowVisible, PostMessageW, RegisterWindowMessageW, SMTO_ABORTIFHUNG, SW_SHOWNOACTIVATE,
-    SendMessageTimeoutW, ShowWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GUITHREADINFO, GetClassNameW, GetGUIThreadInfo, GetWindowRect,
+    GetWindowThreadProcessId, IsWindowVisible, PostMessageW, RegisterWindowMessageW,
+    SMTO_ABORTIFHUNG, SW_SHOWNOACTIVATE, SendMessageTimeoutW, ShowWindow, WM_DPICHANGED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{BOOL, HSTRING, w};
 
@@ -66,6 +72,54 @@ pub(super) fn front() -> Option<isize> {
         .map(|_| unsafe { GetActiveWindow() }.0 as isize)
 }
 
+/// Nothing until a check holds it: the bits of the seconds.
+static TIME: AtomicU64 = AtomicU64::new(0);
+/// What the windows of this process take for the time: so that a countdown writes nothing it has not written before.
+pub fn time_is(seconds: f64) {
+    TIME.store(seconds.to_bits(), Ordering::Release);
+}
+pub(super) fn time() -> Option<f64> {
+    let held = f64::from_bits(TIME.load(Ordering::Acquire));
+    (held > 0. && here()).then_some(held)
+}
+
+/// When a screen would take the next frame of a window here. Nobody's screen does: its frames are thrown away at once, and a
+/// window that is told so draws as fast as it can, for which a card's driver keeps memory no window ever has.
+pub(super) struct Pace(pub(super) OwnedHandle);
+impl Default for Pace {
+    fn default() -> Pace {
+        // SAFETY: a new timer of this process's own, and nobody else's to close.
+        let made = unsafe {
+            let timer = CreateWaitableTimerW(None, true, None).expect("a timer");
+            Pace(OwnedHandle::from_raw_handle(timer.0))
+        };
+        made.set(0);
+        made
+    }
+}
+impl Pace {
+    /// A frame was handed over: the next is taken a sixtieth of a second later.
+    pub(super) fn shown(&self) {
+        self.set(-166_667);
+    }
+    fn set(&self, due: i64) {
+        // SAFETY: this value's timer, with a time of this frame and nothing to call.
+        let _ = unsafe {
+            let timer = HANDLE(self.0.as_raw_handle());
+            SetWaitableTimer(timer, &due, 0, None, None, false)
+        };
+    }
+}
+
+static LOSE: AtomicBool = AtomicBool::new(false);
+/// The next frame a window of this process draws loses its device, as when a driver is updated.
+pub fn lose_device() {
+    LOSE.store(true, Ordering::Release);
+}
+pub(super) fn loses() -> bool {
+    LOSE.swap(false, Ordering::AcqRel)
+}
+
 /// Whether this process is the one on the desktop of its own.
 pub fn here() -> bool {
     std::env::var_os(DESKTOP).is_some()
@@ -90,6 +144,17 @@ impl Program {
         let copy = Program(copy);
         crate::memprobe::write_manifest(&copy.0, manifest).expect("its manifest");
         copy
+    }
+    /// The same as `path`, in an installation a test has made: what a program finds beside itself, it finds there. The
+    /// names of its calls are linked beside it.
+    pub fn installed(path: PathBuf, manifest: &[u8]) -> Program {
+        let this = std::env::current_exe().expect("this program");
+        std::fs::copy(&this, &path).expect("a copy of this program");
+        let names = this.with_extension("pdb");
+        let beside = path.with_file_name(names.file_name().expect("a name"));
+        let _ = std::fs::hard_link(&names, beside);
+        crate::memprobe::write_manifest(&path, manifest).expect("its manifest");
+        Program(path)
     }
 }
 impl Drop for Program {
@@ -242,6 +307,8 @@ pub struct Standing {
     pub shown: bool,
     /// Left, top, right, bottom on the screen.
     pub at: [i32; 4],
+    /// Where what the window draws begins on the screen.
+    pub inside: (i32, i32),
 }
 /// This process's top-level windows on its own desktop, from the top.
 pub fn windows() -> Vec<Standing> {
@@ -250,9 +317,12 @@ pub fn windows() -> Vec<Standing> {
         .map(|window| {
             let mut name = [0u16; 256];
             let mut at = Default::default();
-            // SAFETY: Windows writes at most the buffer given and one rectangle; a window gone meanwhile answers an error.
+            let mut inside = POINT::default();
+            // SAFETY: Windows writes at most the buffer given, one rectangle and one point; a window gone meanwhile
+            // answers an error.
             let (count, shown) = unsafe {
                 let _ = GetWindowRect(window, &mut at);
+                let _ = ClientToScreen(window, &mut inside);
                 (GetClassNameW(window, &mut name), IsWindowVisible(window))
             };
             Standing {
@@ -260,6 +330,7 @@ pub fn windows() -> Vec<Standing> {
                 class: String::from_utf16_lossy(&name[..count.max(0) as usize]),
                 shown: shown.as_bool(),
                 at: [at.left, at.top, at.right, at.bottom],
+                inside: (inside.x, inside.y),
             }
         })
         .collect()
@@ -277,6 +348,40 @@ pub fn post(window: isize, message: u32, w: usize, l: isize) -> bool {
     // SAFETY: numbers, to a window of this process alone.
     mine_alone(window)
         && unsafe { PostMessageW(Some(window), message, WPARAM(w), LPARAM(l)) }.is_ok()
+}
+/// The window of `window`'s thread that has its keyboard, or else the one that is active there.
+pub fn keyboard(window: isize) -> Option<isize> {
+    let mut found = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: Windows looks the number up and writes one structure of this frame.
+    unsafe {
+        let thread = GetWindowThreadProcessId(HWND(window as *mut _), None);
+        GetGUIThreadInfo(thread, &mut found).ok()?;
+    }
+    [found.hwndFocus, found.hwndActive]
+        .into_iter()
+        .find(|each| !each.is_invalid())
+        .map(|each| each.0 as isize)
+}
+/// Tells `window` that it came to a screen of the scale it has: it lays everything out anew, and lets go of the words it
+/// remembers laid out.
+pub fn laid_out_anew(window: isize) -> bool {
+    let mut at = Default::default();
+    // SAFETY: questions about a number; one rectangle of this frame is written.
+    let dots = unsafe {
+        let window = HWND(window as *mut _);
+        let _ = GetWindowRect(window, &mut at);
+        GetDpiForWindow(window) as usize
+    };
+    // `send` returns once the window has read the rectangle.
+    send(
+        window,
+        WM_DPICHANGED,
+        dots << 16 | dots,
+        &raw const at as isize,
+    )
 }
 /// The same, handled before this returns; at most ten seconds.
 pub fn send(window: isize, message: u32, w: usize, l: isize) -> bool {

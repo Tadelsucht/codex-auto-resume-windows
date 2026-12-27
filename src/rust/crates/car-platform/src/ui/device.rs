@@ -97,6 +97,8 @@ struct Held {
     kit: Kit,
     context: ID2D1DeviceContext,
     ready: OwnedHandle,
+    #[cfg(feature = "repeat-probe")]
+    pace: super::elsewhere::Pace,
     chain: IDXGISwapChain2,
     graphics: Rc<Graphics>,
 }
@@ -200,6 +202,8 @@ impl Held {
             kit,
             context,
             ready,
+            #[cfg(feature = "repeat-probe")]
+            pace: Default::default(),
             chain,
             graphics,
         };
@@ -287,7 +291,14 @@ impl Held {
         // SAFETY: the rectangles outlive the call and lie inside the buffers (`Canvas::draw` cuts them to the size).
         let answer = unsafe { self.chain.Present1(1, DXGI_PRESENT(0), &parameters) };
         answer.ok().step("Present1")?;
-        let shown = if answer == DXGI_STATUS_OCCLUDED {
+        // A desktop nobody looks at has nothing on a screen; a test that stands on one is drawn as if it were looked at.
+        #[cfg(feature = "repeat-probe")]
+        let looked_at = super::elsewhere::here();
+        #[cfg(feature = "repeat-probe")]
+        self.pace.shown();
+        #[cfg(not(feature = "repeat-probe"))]
+        let looked_at = false;
+        let shown = if answer == DXGI_STATUS_OCCLUDED && !looked_at {
             Shown::Covered
         } else {
             Shown::Yes
@@ -454,6 +465,10 @@ impl Canvas {
     /// draws is the newest. None before the first frame.
     pub fn ready(&self) -> Option<BorrowedHandle<'_>> {
         use std::os::windows::io::AsHandle;
+        #[cfg(feature = "repeat-probe")]
+        if super::elsewhere::here() {
+            return self.held.as_ref().map(|held| held.pace.0.as_handle());
+        }
         self.held.as_ref().map(|held| held.ready.as_handle())
     }
 
@@ -527,6 +542,10 @@ impl Canvas {
         }
         let all = areas == [whole];
         let mut answer = held.frame(&areas, all, self.scale, paint);
+        #[cfg(feature = "repeat-probe")]
+        {
+            self.lose_next |= super::elsewhere::loses();
+        }
         if std::mem::take(&mut self.lose_next) {
             answer = Err(asked_for());
         }

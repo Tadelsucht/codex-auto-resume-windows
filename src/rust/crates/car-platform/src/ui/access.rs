@@ -392,7 +392,8 @@ impl Shared {
         }
         let new: IRawElementProviderSimple = Provider::new(self, key).into();
         let mut made = self.made.borrow_mut();
-        // What clients have let go of leaves the list as it grows, so it is never much longer than what lives.
+        // What a client let go of on another thread is still listed: it goes as the list grows, so that it is never much
+        // longer than what lives.
         if made.len() >= 64 && made.len() >= 2 * self.living.count() {
             made.retain(|_, each| each.upgrade().is_some());
         }
@@ -400,6 +401,15 @@ impl Shared {
             made.insert(key, weak);
         }
         new
+    }
+
+    /// What was made for `key` has gone. Left for the next sweep where the list is being read.
+    fn forget(&self, key: Key) {
+        if let Ok(mut made) = self.made.try_borrow_mut()
+            && made.get(&key).is_some_and(|each| each.upgrade().is_none())
+        {
+            made.remove(&key);
+        }
     }
 
     fn ask(&self, request: Request) -> bool {

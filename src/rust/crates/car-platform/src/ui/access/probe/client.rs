@@ -61,13 +61,20 @@ impl Client {
         found
     }
 
-    /// The first element with this name.
-    pub(super) fn named(&self, window: isize, name: &str) -> Option<Found> {
+    /// Uses the first element with this name that can be used so - a label is called what its field is called - and what
+    /// came of it; none where nothing is called so.
+    pub(super) fn used(&self, window: isize, name: &str, act: &Act) -> Option<Result<(), i32>> {
         let from = self.window(window).ok()?;
-        self.walk(&from)
-            .into_iter()
-            .map(|(_, each)| each)
-            .find(|each| each.name() == name)
+        let mut last = None;
+        for (_, each) in self.walk(&from) {
+            if each.name() == name {
+                last = Some(each.act(act));
+                if last != Some(Err(0)) {
+                    break;
+                }
+            }
+        }
+        last
     }
 
     /// The tree as text: one line an element, two spaces for each that holds it. Nothing of a window that is gone by the

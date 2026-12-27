@@ -302,7 +302,7 @@ fn open(
             repaint = true;
         }
         let ms = now.as_millis() as u64;
-        data.now = seconds();
+        data.now = desktop::seconds();
         state.borrow().clock.tick(now);
         // An external installer already waiting when Finish gets a click
         // must win before the pane attempts to start the new Dashboard.
@@ -524,10 +524,11 @@ fn open(
             window.come_forward();
             rebuild = true;
         }
-        if !(plug.hold_reopen() || updates.leaving())
-            && !opens.blocked(&surface.book, &data)
-            && let Some(next) = follow.start(&window, &state.borrow(), &data, plug)
-        {
+        // Named first: what a condition borrows is borrowed until its block ends, which writes to it.
+        let next =
+            (!plug.hold_reopen() && !updates.leaving() && !opens.blocked(&surface.book, &data))
+                .then(|| follow.start(&window, &state.borrow(), &data, plug));
+        if let Some(next) = next.flatten() {
             handoff = Some(next);
             hold = Some(window.hold_input());
             let pointer = state.borrow_mut().at_work();
@@ -633,7 +634,7 @@ fn open(
         } else {
             None
         };
-        mark.follow(crate::hero::taskbar(&data, seconds()));
+        mark.follow(crate::hero::taskbar(&data, desktop::seconds()));
         let next_mark = mark.update(
             &mut taskbar,
             &s.clock,

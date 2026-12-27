@@ -231,6 +231,13 @@ def listed() -> dict:
     return json.loads(LIST.read_text(encoding="utf-8"))["items"]
 
 
+# The checks of the windows in Rust: what their actions are called here, how many each has at least, and where they are declared.
+SURFACES = (("tray-", 10, "src/rust/crates/car-tray/tests/repeat/actions.rs"),
+            ("dash-", 12, "src/rust/crates/car-window/tests/repeat/actions.rs"),
+            ("adv-", 10, "src/advanced/rust/crates/car-adv-window/tests/repeat_advanced.rs"),
+            ("setup-", 5, "src/rust/crates/car-installer/tests/repeat_setup.rs"))
+
+
 def rust_actions() -> set:
     """The Rust side's actions, read where each is declared: the engine's events, the watcher's posts and bridge commands."""
     shared = ROOT / "src" / "rust" / "crates" / "car-harness" / "tests" / "repeat"
@@ -246,13 +253,16 @@ def rust_actions() -> set:
     days = {"days"} if "toasts.call(" in (shared / "days.rs").read_text(encoding="utf-8") else set()
     # The advanced edition's own threads, each started and ended (advanced/.../tests/repeat_threads.rs).
     threads = set(re.findall(r'"(thread-[a-z-]+)"', (ROOT / "src/advanced/rust/crates/car-adv/tests/repeat_threads.rs").read_text(encoding="utf-8")))
-    # The host's surfaces in Rust, on a desktop of their own (car-tray's tests/repeat_tray.rs).
-    listed = (ROOT / "src/rust/crates/car-tray/tests/repeat/actions.rs").read_text(encoding="utf-8")
-    listed = re.search(r"(?s)pub const ACTIONS: .*?^\];", listed, re.M).group()
-    tray = {"tray-" + name for name in re.findall(r'\(\s*"([a-z]+)",\s*\d+,\s*\w+,', listed)}
-    if len(tray) < 10:
-        raise ScanError("only %d actions of the tray read" % len(tray))
-    return set(events) | {"bridge-" + name for name in commands} | (set(watcher) - set(commands)) | days | threads | tray
+    # The surfaces in Rust, each on a desktop of its own (repeat_tray.rs, repeat_dashboard.rs, repeat_advanced.rs, repeat_setup.rs).
+    surfaces = set()
+    for prefix, fewest, where in SURFACES:
+        text = (ROOT / where).read_text(encoding="utf-8")
+        text = re.search(r"(?sm)^(?:pub )?const ACTIONS: .*?^\];", text).group()
+        found = {prefix + name for name in re.findall(r'\(\s*"([a-z]+)",\s*\d+,\s*(?:\w+::)?\w+,', text)}
+        if len(found) < fewest:
+            raise ScanError("only %d actions of %s read" % (len(found), where))
+        surfaces |= found
+    return set(events) | {"bridge-" + name for name in commands} | (set(watcher) - set(commands)) | days | threads | surfaces
 
 
 def actions() -> set:
@@ -312,8 +322,8 @@ class CoverageTests(unittest.TestCase):
         # A mixture is the others again, in another order, and these events end in no record: they cover nothing the list has.
         spare = {"mixed", "host-mixed", "event-tick", "event-watch", "event-new-conversation", "event-history-unreadable",
                  "event-turned-off-and-on"}
-        # The Rust tray has one loop with one clock, and no timer of its own that the list could name for these.
-        spare |= {"tray-mixed", "tray-frames", "tray-tip"}
+        # The Rust tray and windows have one loop with one clock each, and no timer of their own that the list could name for these.
+        spare |= {"tray-mixed", "tray-frames", "tray-tip", "dash-mixed", "adv-mixed", "adv-days", "setup-looks"}
         self.assertEqual(sorted(actions() - named - spare), [], "an action that covers nothing the code has")
 
 

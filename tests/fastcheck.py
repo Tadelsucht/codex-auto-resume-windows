@@ -10,8 +10,9 @@ The parts, each with what it stands for in the 24-hour run:
     past      each growth a 24-hour run or the app in use ever found, put back one at a time, must be found (repeatcheck/repeatrust.py,
               and the plants of test_repeat_check and test_repeat_window)
     actions   everything the app does again and again, done N, 2N and 4N times: the engine's events, the whole watcher's ticks and
-              commands, the tray (its real windows, on a desktop of its own; and one leak of each kind planted in it, which must be
-              found), the Dashboard, what shows itself (on a desktop of its own), and the list of all that repeats
+              commands, the tray, the Dashboard and the setup window in Rust (the real ones, each on a desktop of its own; and
+              leaks planted in them, which must be found), the C# Dashboard, what shows itself (on a desktop of its own), and
+              the list of all that repeats
     days      twenty-four simulated days of the watcher on its own heap: every event answered, no second send, no file left or
               unbounded, what stays held from day 8 to day 24, committed pages at rest every six hours, two days of planted faults
     real      the real host and core together for nineteen minutes, the light drawn: a day's events (rustdiff/soak.py --short)
@@ -20,7 +21,7 @@ Nothing is shown, nothing of this PC's installation, Codex or registry is read o
 One thing runs at a time, below normal priority. A part builds what it needs. The reports and logs go to --keep, or to a new folder inside it
 where it holds anything already (default: a temporary folder, kept where something failed).
 Not a test module: `python -m unittest` does not run it. CI runs `actions` inside its suites, but for the advanced
-engine's events and the tray's two, and those and the rest in rust.yml's `fast-check`, in three jobs beside each other (tests/test_fastcheck_parts.py
+engine's events and the Rust surfaces', and those and the rest in rust.yml's `fast-check`, in three jobs beside each other (tests/test_fastcheck_parts.py
 holds that they are the whole of it).
 """
 from __future__ import annotations
@@ -106,9 +107,17 @@ def steps(parts, editions, keep: Path, prove: bool, named=()) -> list:
                 # The C# host's own (test_repeat_check) stay in the suites until C# is gone; the release has this one.
                 found += [cargo("actions", edition, "repeat_tray", crate="car-tray"),
                           Step("actions", edition, "repeatrust-tray", [sys.executable, "-X", "utf8", ROOT / "tests/repeatcheck/repeatrust.py", "--tray"]),
+                          cargo("actions", edition, "repeat_dashboard", crate="car-window"),
+                          cargo("actions", edition, "repeat_setup", crate="car-installer"),
+                          Step("actions", edition, "repeatrust-windows", [sys.executable, "-X", "utf8", ROOT / "tests/repeatcheck/repeatrust.py",
+                                                                          "--windows", "--edition", edition]),
                           modules("actions", edition, "the Dashboard", "test_repeat_window.WindowTests", "test_repeat_coverage")]
             else:
-                found += [cargo("actions", edition, "repeat_threads"), modules("actions", edition, "the Dashboard", "test_repeat_advanced")]
+                found += [cargo("actions", edition, "repeat_threads"),
+                          cargo("actions", edition, "repeat_advanced", crate="car-adv-window"),
+                          Step("actions", edition, "repeatrust-windows", [sys.executable, "-X", "utf8", ROOT / "tests/repeatcheck/repeatrust.py",
+                                                                          "--windows", "--edition", edition]),
+                          modules("actions", edition, "the Dashboard", "test_repeat_advanced")]
         if "days" in parts:
             found.append(cargo("days", edition, "repeat_days"))
         if "real" in parts:

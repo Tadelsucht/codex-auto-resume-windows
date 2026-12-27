@@ -224,14 +224,8 @@ pub(super) fn setter(drawing: &Drawing, locale: &str, flow: Flow) -> Typesetter 
     Typesetter::new(drawing, locale, reading)
 }
 
-pub(super) fn seconds() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs_f64()
-}
 pub(super) fn heading(locale: &str, data: &Data, plug: &dyn WindowPlug) -> Hero {
-    let mut h = Hero::read(locale, data, seconds());
+    let mut h = Hero::read(locale, data, desktop::seconds());
     plug.hero(&mut h);
     h
 }
@@ -347,7 +341,7 @@ pub(super) fn initial_data(
     wait: Duration,
 ) -> Drawn<(Data, Drawing, String, mpsc::Receiver<Answer>)> {
     let mut data = Data::new();
-    data.now = seconds();
+    data.now = desktop::seconds();
     let (tx, rx) = mpsc::channel();
     if let Some((_, call)) = data.drain().pop() {
         let _ = client.ask(call, move |result| {

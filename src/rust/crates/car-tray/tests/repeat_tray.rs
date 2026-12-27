@@ -16,6 +16,8 @@
 mod actions;
 #[path = "../../car-harness/tests/repeat/recorded.rs"]
 mod meter;
+#[path = "../../car-harness/tests/repeat/program.rs"]
+mod program;
 #[path = "../../car-harness/tests/repeat/windows.rs"]
 mod windows;
 #[path = "repeat/world.rs"]
@@ -36,18 +38,8 @@ static RECORDING: meter::Recording = meter::Recording;
 const HELD: [(&str, i64); 3] = [("asked", 4096), ("refused", 2048), ("mixed", 14 << 10)];
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let asked: Vec<&str> = args
-        .iter()
-        .map(String::as_str)
-        // What `cargo test` hands every test program.
-        .filter(|arg| {
-            !matches!(
-                *arg,
-                "--nocapture" | "--test-threads=1" | "--quiet" | "-q" | "--exact"
-            )
-        })
-        .collect();
+    let args = program::asked();
+    let asked: Vec<&str> = args.iter().map(String::as_str).collect();
     let code = match asked[..] {
         ["--list"] => {
             println!("repeat_tray: test");
@@ -61,7 +53,7 @@ fn main() {
         }
         ["one", "memory"] if elsewhere::here() => memory(),
         ["one", name] if elsewhere::here() => one(name),
-        ["memory"] => i32::from(again(&program(), "memory") != Ok(0)),
+        ["memory"] => i32::from(!matches!(again(&own(), "memory"), Ok(0))),
         _ => {
             eprintln!("repeat_tray does not know {asked:?}");
             2
@@ -71,45 +63,18 @@ fn main() {
 }
 
 /// The host's own heap: what a process commits is another heap's story without it.
-fn program() -> elsewhere::Program {
+fn own() -> elsewhere::Program {
     elsewhere::Program::with(include_bytes!("../../car-bin/host.manifest"))
 }
-fn again(program: &elsewhere::Program, name: &str) -> Result<i32, String> {
+fn again(program: &elsewhere::Program, name: &str) -> std::io::Result<i32> {
     elsewhere::again(program, &["one", name], &[("CAR_REPEAT_ONLY", name)])
-        .map_err(|error| error.to_string())
 }
 
 /// Every action asked for, each in a process of its own.
 fn every() -> i32 {
-    let program = program();
+    let program = own();
     let names = actions::ACTIONS.iter().map(|each| each.0);
-    let waiting =
-        std::sync::Mutex::new(names.filter(|name| meter::wanted(name)).collect::<Vec<_>>());
-    let failed = std::sync::Mutex::new(Vec::new());
-    let processors = std::thread::available_parallelism().map_or(1, usize::from) as u64;
-    let alone = if std::env::var_os("CI").is_some() {
-        processors
-    } else {
-        1
-    };
-    std::thread::scope(|scope| {
-        for _ in 0..meter::asked("CAR_REPEAT_JOBS", alone) {
-            scope.spawn(|| {
-                loop {
-                    let Some(name) = waiting.lock().unwrap().pop() else {
-                        return;
-                    };
-                    let ended = again(&program, name);
-                    if ended != Ok(0) {
-                        failed.lock().unwrap().push(format!("{name} {ended:?}"));
-                    }
-                }
-            });
-        }
-    });
-    let failed = failed.into_inner().unwrap();
-    println!("tray: failed {failed:?}");
-    i32::from(!failed.is_empty())
+    program::every("tray", names, |name| again(&program, name))
 }
 
 fn one(name: &str) -> i32 {
@@ -145,14 +110,13 @@ fn one(name: &str) -> i32 {
         &mut || world.borrow_mut().rest(),
     );
     let world = world.into_inner();
-    let mut wrong = found.kept.clone();
+    let mut wrong = Vec::new();
     for each in must {
         if world.done.get(each).copied().unwrap_or(0) + world.posted(each) == 0 {
             wrong.push(format!("never did: {each}"));
         }
     }
     wrong.extend(world.said().iter().map(|line| format!("it logged: {line}")));
-    println!("{}", found.told());
     println!("    told twice to go: {}", world.nudged);
     if world.nudged > times {
         wrong.push(format!(
@@ -160,11 +124,9 @@ fn one(name: &str) -> i32 {
             world.nudged
         ));
     }
-    for line in &wrong {
-        println!("    WRONG {name}: {line}");
-    }
+    let code = program::verdict(&found, wrong);
     world.end();
-    i32::from(!wrong.is_empty())
+    code
 }
 
 /// What a process with only the tray in it is charged for: before its first window, after one popup and one card, and

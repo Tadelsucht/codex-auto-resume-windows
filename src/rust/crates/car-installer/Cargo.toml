@@ -26,5 +26,12 @@ car-words = { path = "../car-words" }
 serde_json = { version = "1", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-# The hidden window's WM_NULL probe, only in tests.
-car-platform = { path = "../car-platform", features = ["access-probe"] }
+# The hidden window's WM_NULL probe, and the desktop of its own of tests/repeat_setup.rs; only in tests.
+car-platform = { path = "../car-platform", features = ["repeat-probe"] }
+
+[[test]]
+name = "repeat_setup"
+path = "tests/repeat_setup.rs"
+harness = false
+# Minutes long, and read optimized: tests/fastcheck.py runs it (rust.yml's fast-check).
+test = false
