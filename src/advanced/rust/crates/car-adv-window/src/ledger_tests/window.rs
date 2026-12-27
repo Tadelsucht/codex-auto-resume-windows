@@ -339,6 +339,7 @@ pub(crate) const ALONE: &str = "CAR_TEST_ALONE";
 
 /// One test of this program in a program of its own, without a console: its heap holds nothing of the other tests. The
 /// one place of these tests that starts a program.
+#[cfg(test)]
 pub(crate) fn alone(test: &str, more: &[&str]) -> std::process::Output {
     use std::os::windows::process::CommandExt;
     let ran = std::process::Command::new(std::env::current_exe().unwrap())
