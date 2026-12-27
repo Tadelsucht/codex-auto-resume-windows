@@ -1090,6 +1090,9 @@ class PurgeTests(StateCase):
         alone, no Codex anywhere, and this test's own home."""
         self.addCleanup(_reset_logging)
         scratch = self.home.parent
+        if "--keep-state" not in flags and os.environ.get("CODEX_AR_CORE") == "rust":
+            # The Rust command line deletes only where it is told so (tests/tag_amendments.json, "asked1227").
+            flags = (*flags, "--purge")
         with patch.dict(os.environ, {"LOCALAPPDATA": str(scratch / "no-codex"),
                                      "CODEX_HOME": str(scratch / "codex"),
                                      config.ENV_HOME: str(self.home)}), \
