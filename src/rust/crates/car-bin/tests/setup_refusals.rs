@@ -96,6 +96,26 @@ fn a_folder_with_somebodys_app_in_it_is_not_claimed_however_it_is_spelled() {
 }
 
 #[test]
+fn standalone_setup_claims_before_the_first_launcher_write() {
+    let _one = held();
+    let place = guards("refusals");
+    let host = Knobs::new();
+    let home = laid_out(&place, "no-marker");
+    let marker = home.join(".owned-by-codex-auto-resume");
+    std::fs::create_dir(&marker).unwrap();
+    let here = on(&host, &home, car_watcher::api::null);
+    let (code, out, err) = asked(&here, &["setup", "--keep-state"]);
+    assert!(!home.join("runtime.json").exists(), "{out}{err}");
+    assert_ne!(code, 0);
+    assert!(host.launched.lock().unwrap().is_empty());
+    std::fs::remove_dir(marker).unwrap();
+    std::fs::create_dir(home.join("runtime.json")).unwrap();
+    let (code, _, _) = asked(&here, &["setup", "--keep-state"]);
+    assert_ne!(code, 0);
+    assert!(home.join(".owned-by-codex-auto-resume").is_file());
+}
+
+#[test]
 fn a_switch_that_was_refused_is_not_said_to_be_made() {
     let _one = held();
     let place = guards("refusals");
@@ -222,6 +242,11 @@ fn a_purge_takes_the_state_that_was_on_its_way_back() {
     let words = home.to_string_lossy().into_owned();
     let here = on(&host, &home, car_watcher::api::null);
     assert_eq!(asked(&here, &["--home", &words, "--quiet", "install"]).0, 0);
+    let logs = home.join("logs");
+    let startup = ["launcher.log", "codex-start.log", "unsupervised.txt"];
+    for name in startup.into_iter().chain(["launcher.log.personal"]) {
+        std::fs::write(logs.join(name), b"keep until purge").unwrap();
+    }
     let left = home.join("config").join("state.sqlite.restoring");
     std::fs::write(&left, b"the whole recovery history").unwrap();
     assert_eq!(asked(&here, &["uninstall"]).0, 0);
@@ -229,6 +254,10 @@ fn a_purge_takes_the_state_that_was_on_its_way_back() {
     let (code, out, _) = asked(&here, &["uninstall", "--purge"]);
     assert_eq!(code, 0, "{out}");
     assert!(!left.exists(), "{out}");
+    for name in startup {
+        assert!(!logs.join(name).exists(), "{name}: {out}");
+    }
+    assert!(logs.join("launcher.log.personal").is_file());
     assert!(
         !home.join("config").exists(),
         "nothing was left in it: {out}"

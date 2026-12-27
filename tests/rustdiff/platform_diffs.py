@@ -40,7 +40,7 @@ for entry in (ROOT / "src", ROOT / "tests"):
     if str(entry) not in sys.path:
         sys.path.insert(0, str(entry))
 
-from rustdiff import core, reference  # noqa: E402
+from rustdiff import core, intended, reference  # noqa: E402
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 RECORD: list[str] = []
@@ -317,8 +317,8 @@ json.dump(out, sys.stdout, ensure_ascii=False)
         want = ref(script, {"entry": str(entry), "home": str(home), "launcher": launcher, "commands": commands}, self.profile)
         # The reference's protocol line carries -X disable-remote-debug always; the probe was given the same options.
         self.assertEqual(mine, {key: want[key] for key in mine})
-        self.assertEqual(beliefs, want["b"])
-        RECORD.append("run value: command_line, protocol line, both uninstall strings and belongs_to equal")
+        intended.held(self, "command ownership", want["b"], beliefs)
+        RECORD.append("run value: command lines and ownership checked")
 
     def test_child_sees_the_arguments_it_was_given(self):
         """The tail Rust hands CreateProcess is list2cmdline's: Python, started with the same list, reads the same argv."""

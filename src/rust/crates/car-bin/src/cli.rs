@@ -1514,20 +1514,13 @@ pub fn protocol_command(home: &str) -> String {
     };
     format!(
         "{} \"%1\"",
-        quote_all(&[
+        car_platform::cmdline::quote_all(&[
             program.to_string_lossy().into_owned(),
             "--home".into(),
             home.to_owned(),
             "activate".into()
         ])
     )
-}
-
-fn quote_all(argv: &[String]) -> String {
-    argv.iter()
-        .map(|each| car_platform::cmdline::quote_argument(each))
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// `_what_the_entry_opens(paths)`.
@@ -1553,7 +1546,7 @@ pub fn what_the_entry_opens(paths: &Paths) -> crate::seam::Opens {
         .join("codex-auto-resume.exe");
     crate::seam::Opens {
         target: core.to_string_lossy().into_owned(),
-        arguments: Some(quote_all(&[
+        arguments: Some(car_platform::cmdline::quote_all(&[
             "--home".into(),
             paths.home.clone(),
             "status".into(),
@@ -1602,11 +1595,7 @@ fn cmd_install(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io
     }
     forget_edition_left(&app.paths);
     if args.get("startup").on() {
-        let command = watcher_command(&app.paths.home);
-        let changed = app
-            .host()
-            .startup_install(&command)
-            .map_err(|raised| CliError(raised.message))?;
+        let (command, changed) = switching::install_startup(&app)?;
         app.info(
             io,
             &format!(
@@ -1761,7 +1750,7 @@ fn cmd_uninstall(
     )?;
     match host.protocol_value() {
         Ok(Some(registered)) if !registered.is_empty() => {
-            if car_platform::startup::belongs_to(&registered, &paths.home) {
+            if car_platform::startup::protocol_belongs_to(&registered, &paths.home) {
                 match machine.outside.uninstall_protocol() {
                     Ok(true) => removed.push("notification action registration".to_owned()),
                     Ok(false) => {}
@@ -1817,6 +1806,7 @@ fn cmd_uninstall(
         owned_dirs = first;
     }
     if !keep_logs {
+        targets.extend(crate::left::startup_logs(&paths));
         targets.extend(paths.owned_log_files());
     }
     let mut held = false;

@@ -168,7 +168,13 @@ impl Control {
     /// `_note_line(path, text)`: one timestamped line appended to a trimmed log. Best effort.
     pub fn note_line(&self, path: &Path, text: &str) {
         let parent = path.parent().unwrap_or(Path::new(""));
-        if self.host.is_symlink(parent) || !parent.is_dir() || self.host.is_symlink(path) {
+        if self.host.is_symlink(parent)
+            || !parent.is_dir()
+            || self.host.is_symlink(path)
+            || !car_machine::pyfile::ordinary(parent, true)
+            || !car_machine::pyfile::ordinary(path, false)
+            || car_machine::pyfile::mark(parent).is_err()
+        {
             return;
         }
         let stamp = match self.host.local_clock().localtime(self.host.now()) {

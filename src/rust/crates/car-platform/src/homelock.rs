@@ -79,7 +79,19 @@ struct Held {
 impl Held {
     fn take(path: &Path) -> Result<Held, AdapterError> {
         if let Some(parent) = path.parent() {
+            let safe = || {
+                use car_machine::pyfile::ordinary;
+                parent.parent().is_some_and(|top| ordinary(top, true))
+                    && ordinary(parent, true)
+                    && ordinary(path, false)
+            };
+            if !safe() {
+                return Err(AdapterError("home_lock_unavailable"));
+            }
             std::fs::create_dir_all(parent).map_err(|_| AdapterError("home_lock_unavailable"))?;
+            if !safe() {
+                return Err(AdapterError("home_lock_unavailable"));
+            }
         }
         // Shared for reading and writing only, as os.open shares: a held lock cannot be deleted (Remove-HomeLocks).
         let file = car_machine::pyfile::options()
@@ -89,6 +101,9 @@ impl Held {
             .truncate(false)
             .open(path)
             .map_err(|_| AdapterError("home_lock_unavailable"))?;
+        if !file.metadata().is_ok_and(|meta| meta.len() == 0) {
+            return Err(AdapterError("home_lock_unavailable"));
+        }
         let mut range = locked_range();
         // SAFETY: the handle belongs to `file`, which outlives the lock.
         let locked = unsafe {
@@ -139,8 +154,8 @@ impl HomeLock {
         base: Option<&str>,
         require_identity: bool,
     ) -> Result<Self, AdapterError> {
-        let root = crate::names::lock_root(base).ok_or(AdapterError("windows_required"))?;
-        let path = crate::names::home_lock_path(codex_home, base)
+        let root = crate::names::lock_root(base).ok_or(AdapterError("home_lock_unavailable"))?;
+        let path = crate::names::home_lock_path(codex_home, Some(&root))
             .ok_or(AdapterError("windows_required"))?;
         Ok(HomeLock {
             home: PathBuf::from(codex_home),
@@ -177,7 +192,13 @@ impl HomeLock {
 
     pub fn enter(&mut self) -> Result<(), AdapterError> {
         let identity = folder_identity(&self.home);
-        if identity.is_none() && self.require_identity {
+        // A default home that does not exist yet may bind later (ready). A folder
+        // Windows cannot identify, including a dangling link, is not such a home.
+        if identity.is_none()
+            && (self.require_identity
+                || !std::fs::symlink_metadata(&self.home)
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound))
+        {
             return Err(AdapterError("home_unavailable"));
         }
         let first = Held::take(&self.path)?;

@@ -720,6 +720,8 @@ class InstallerShapeTests(unittest.TestCase):
                           # The setup program's answer about the home, believed where this script sees the same
                           # (v0.6.28-beta.2, tests/test_setup_answers.py).
                           "Get-SetupClaim",
+                          # AppData overrides and purge retries (F3, F5, test_setup_hunt.Removal).
+                          "Test-InstallationLocation", "Remove-PurgeRemainder",
                           # A missing host or DLL is a broken payload even if the console can still answer setup.
                           "Get-MissingWatcherFile", "Write-MissingWatcherFile",
                           # Whose a folder is before anything there is moved or removed, an uninstall that can be
@@ -735,7 +737,9 @@ class InstallerShapeTests(unittest.TestCase):
                                    "Get-OwnedMcpProcess", "Get-OwnedDashboardProcess", "Get-InstallationHolder", "Close-OwnedDashboard",
                                    "Get-DashboardPage", "Invoke-Codex", "Get-InstalledPluginSource",
                                    # Distinguish failed queries and registry deletion from actual absence.
-                                   "Get-MarketplaceRoot", "Remove-OwnUninstallEntry"})
+                                   "Get-MarketplaceRoot", "Remove-OwnUninstallEntry",
+                                   # Only an empty unused file below the absolute lock root (F5).
+                                   "Remove-HomeLocks"})
 
     def test_the_outside_gate_is_v0626s_byte_for_byte(self):
         def gate(text):

@@ -532,9 +532,55 @@ function Invoke-Codex {
                 self.assertTrue((self.home / "app/bin/codex-auto-resume.exe").is_file())
         self.retry()
 
+    def test_uninstall_leaves_a_command_with_the_script_as_data(self):
+        body = self.prelude.replace("powershell.exe -File", "other.exe -Argument")
+        self.run_body(INSTALL, body + "Remove-OwnUninstallEntry -Root $OwnedHome", CASE="ok")
+        self.assertTrue((self.home / "listed").exists())
+
     def test_entry_removal_failure(self):
         self.remove("registry", 1)
         self.retry()
+
+    def test_purge_leaves_unknown_files_and_unmarked_folders(self):
+        logs = self.home / "logs"
+        logs.mkdir()
+        for file in (logs / "auto-resume.log", self.config / "personal.txt"):
+            file.write_bytes(b"keep")
+        self.remove("held", 0)
+        self.assertFalse(self.db.exists())
+        for file in (logs / "auto-resume.log", self.config / "personal.txt"):
+            self.assertEqual(file.read_bytes(), b"keep")
+
+    def test_installation_location_distinguishes_redirected_appdata(self):
+        self.run_body(INSTALL, """
+foreach ($folder in @($env:LOCALAPPDATA, $env:APPDATA, (Join-Path $OwnedHome 'AppData'))) {
+    if (Test-InstallationLocation (Join-Path $folder 'copy')) { throw 'accepted' }
+}
+if (-not (Test-InstallationLocation (Join-Path $OwnedHome 'AppData-other'))) { throw 'refused' }
+""", APPDATA=str(self.root / "roaming"))
+
+    def test_purge_requires_an_absolute_local_app_data_folder(self):
+        lock = self.home / "local/codex-auto-resume/homes" / ("d" * 64 + ".lock")
+        lock.parent.mkdir(parents=True)
+        lock.touch()
+        self.run_body(INSTALL, """
+Set-Location -LiteralPath $OwnedHome
+[Environment]::CurrentDirectory = $OwnedHome
+Remove-HomeLocks -Local 'local'
+""")
+        self.assertTrue(lock.exists())
+
+    def test_purge_takes_only_empty_unused_locks(self):
+        locks = self.root / "local/codex-auto-resume/homes"
+        locks.mkdir(parents=True)
+        used, other, empty = [locks / (letter * 64 + ".lock") for letter in "abc"]
+        other.write_bytes(b"keep")
+        empty.touch()
+        with used.open("wb"):
+            self.run_body(INSTALL, "Remove-HomeLocks -Local $env:LOCALAPPDATA")
+            self.assertTrue(used.exists())
+        self.assertFalse(empty.exists())
+        self.assertEqual(other.read_bytes(), b"keep")
 
     def test_purge_cannot_remove_database(self):
         with self.db.open("rb"):

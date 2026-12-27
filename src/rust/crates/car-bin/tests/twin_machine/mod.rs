@@ -76,7 +76,10 @@ pub fn guards(name: &str) -> PathBuf {
                 std::env::set_var("CODEX_AUTO_RESUME_DESKTOP", place.join("Desktop"));
                 std::env::remove_var("CODEX_AUTO_RESUME_HOME");
                 std::env::remove_var(car_platform::addremove::KEEP_ENTRY_ENV);
-                for name in ["LOCALAPPDATA", "APPDATA", "USERPROFILE", "HOME"] {
+                // Setup refuses program files in AppData. Give those folders their own scratch paths.
+                std::env::set_var("LOCALAPPDATA", place.join("local"));
+                std::env::set_var("APPDATA", place.join("roaming"));
+                for name in ["USERPROFILE", "HOME"] {
                     std::env::set_var(name, &place);
                 }
                 std::env::set_var("CODEX_HOME", place.join("codex"));

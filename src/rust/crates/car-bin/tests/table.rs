@@ -177,6 +177,30 @@ fn a_notice_s_uris_are_read_as_notice_uris_reads_them() {
 /// there: every command that needs the home ends with that traceback and code 1, before it has written anything. The
 /// working folder is never the profile.
 #[test]
+fn unusable_appdata_override_is_refused() {
+    use car_bin::setup::{ENV_RUNTIME_HOME, runtime_home_text};
+    for folder in [
+        r"C:\ExampleUser\AppData\Local\copy",
+        r"D:\Roaming\copy",
+        r"D:\Local\copy",
+    ] {
+        let env = |key: &str| {
+            Some(
+                match key {
+                    ENV_RUNTIME_HOME => folder,
+                    "USERPROFILE" => r"C:\ExampleUser",
+                    "APPDATA" => r"D:\Roaming",
+                    "LOCALAPPDATA" => r"D:\Local",
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        };
+        assert!(runtime_home_text(&env).is_err(), "{folder}");
+    }
+}
+
+#[test]
 fn a_runtime_home_with_no_profile_is_the_reference_s_runtime_error() {
     use car_bin::setup::{NO_HOME, runtime_home_text};
     let with = |pairs: &'static [(&'static str, &'static str)]| {
