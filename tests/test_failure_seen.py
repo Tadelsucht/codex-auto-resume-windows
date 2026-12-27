@@ -17,7 +17,6 @@ import time
 from pathlib import Path
 import sys
 import tempfile
-import guiscan
 import unittest
 from unittest.mock import patch
 
@@ -381,40 +380,26 @@ class IconTests(unittest.TestCase):
 
 
 class WindowSourceTests(unittest.TestCase):
-    """The settings window: red on its taskbar button by the icon's rule, and seen once it is in front."""
+    """Native acknowledgement and reread behavior runs in data/gaps.rs and data/tests.rs."""
 
     def setUp(self):
-        self.dashboard = guiscan.dashboard()
+        self.folder = ROOT / "src/rust/crates/car-window/src"
+        self.data = (self.folder / "data.rs").read_text(encoding="utf-8")
 
     def test_the_taskbar_button_is_red_for_the_same_status_key(self):
-        activity = self.dashboard[self.dashboard.index("internal static string TrayActivity("):]
-        activity = activity[:activity.index("\n        }\n")]
-        self.assertIn('if (Equals(Get(status, "failure_unseen"), true)) return "failed";', activity)
-        self.assertLess(activity.index('"watcher_running"'), activity.index('"failure_unseen"'),
-                        "no watcher of this version, no red: it would be an icon that is not there")
+        source = (self.folder / "hero.rs").read_text(encoding="utf-8")
+        body = source.split("pub fn taskbar(", 1)[1].split("\n}", 1)[0]
+        self.assertLess(body.index("status.watcher_running()"), body.index("data.unseen.0"))
+        self.assertRegex(body, r"if !data.active && data.unseen.0 \{\s*return State::Failed;")
 
     def test_the_window_in_front_acknowledges_through_the_bridge_and_reads_again(self):
-        tell = self.dashboard[self.dashboard.index("private void TellTaskbar("):]
-        tell = tell[:tell.index("\n        }\n")]
-        self.assertIn("ActiveForm == this", tell)
-        self.assertIn("!auditing", tell, "a layout audit or a picture build never writes the file")
-        self.assertIn("AcknowledgeFailure();", tell)
-        acknowledge = self.dashboard[self.dashboard.index("private void AcknowledgeFailure("):]
-        acknowledge = acknowledge[:acknowledge.index("\n        }\n")]
-        self.assertIn('bridge.Call("failure-seen", null)', acknowledge)
-        self.assertIn("RefreshAfterChange()", acknowledge)
-        self.assertIn("AcknowledgeEveryMs", acknowledge, "never in a loop, whatever the answer")
-        self.assertIn("RefreshFailure()", acknowledge, "the Settings page, which reads no snapshot, reads the status")
-
-    def test_the_settings_page_still_reads_whether_a_failure_is_unseen(self):
-        clock = self.dashboard[self.dashboard.index("clock.Tick += delegate"):]
-        clock = clock[:clock.index("clock.Start();")]
-        self.assertIn("else if (ticks % 5 == 0) RefreshFailure();", clock)
-        refresh = self.dashboard[self.dashboard.index("private void RefreshFailure("):]
-        refresh = refresh[:refresh.index("\n        }\n")]
-        self.assertIn('bridge.Call("status", null)', refresh)
-        self.assertIn('held["failure_unseen"]', refresh)
-        self.assertNotIn("ApplyStatus", refresh, "an unsaved edit on the page is never put back")
+        app = (self.folder / "app.rs").read_text(encoding="utf-8")
+        self.assertRegex(app, r"if let Event::Focus\(on\) = event \{\s*data.active = on")
+        self.assertIn('Self::Seen => "failure-seen"', self.data)
+        self.assertIn('Self::Status | Self::StatusAt(_) | Self::Failure => "status"', self.data)
+        self.assertIn("!self.loading(Read::Seen)", self.data)
+        self.assertIn("now.saturating_sub(at) >= 10_000", self.data)
+        self.assertRegex(self.data, r"if r != Read::Failure \{\s*self.snapshot_revision \+= 1;")
 
 
 if __name__ == "__main__":

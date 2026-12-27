@@ -157,6 +157,10 @@ fn start_uses_the_header_status_once_and_tools_keep_their_own_questions() {
     d.drain();
     full(&mut d);
     let mut book = Book::default();
+    assert_eq!(
+        crate::hero::Hero::read("en", &d, d.now).light.name(),
+        "idle"
+    );
     book.page(STANDARD[4]);
     for key in [
         "action.pick_version",
@@ -172,6 +176,9 @@ fn start_uses_the_header_status_once_and_tools_keep_their_own_questions() {
         panic!()
     };
     assert_eq!(call.command, "start-watcher");
+    let hero = crate::hero::Hero::read("en", &d, d.now);
+    assert_eq!(hero.light.name(), "checking");
+    assert_eq!(hero.headline, "Starting the watcher...");
     assert_eq!(call.mode, Mode::Once);
     book.reply(id, golden("start-watcher"), &mut d);
     book.flush(&mut d, 1);
@@ -346,52 +353,69 @@ fn only_an_advanced_edition_is_named() {
 /// tests/test_gui_diagnostics_watcher_button.py.
 #[test]
 fn the_watcher_button_offers_the_other_state_and_waits_while_something_is_in_flight() {
-    matrix_one("en", |l, _, _| {
-        let mut d = start();
-        let (mut s, mut b) = mount(l, &d);
-        let button = |s: &crate::header::Shell| {
-            let id = s.nodes.id(BUTTONS[4]).unwrap();
-            let face = s.tree.get::<Spoken<Button>>(id).unwrap();
-            (face.name().to_owned(), face.0.touch().is_ready())
-        };
-        for running in [true, false, true, false] {
-            deliver(
-                &mut d,
-                Read::Dashboard,
-                &CHANGED.replace(
-                    r#""watcher_running":false"#,
-                    &format!(r#""watcher_running":{running}"#),
-                ),
-            );
-            let offered = word(
-                "en",
-                if running {
-                    "action.stop_watcher"
-                } else {
-                    "action.start"
-                },
-            );
-            update(&mut s, &mut b, l, &d);
-            assert_eq!(button(&s), (offered.clone(), true));
-            d.busy.change(false, true);
-            assert!(d.busy.waiting());
-            update(&mut s, &mut b, l, &d);
-            assert_eq!(
-                button(&s),
-                (offered.clone(), false),
-                "an action is in flight"
-            );
-            d.busy.change(false, false);
-            update(&mut s, &mut b, l, &d);
-            assert_eq!(button(&s), (offered.clone(), true));
-            d.busy.starting = true;
-            update(&mut s, &mut b, l, &d);
-            assert_eq!(button(&s), (offered.clone(), false), "it is starting");
-            d.busy.starting = false;
-            update(&mut s, &mut b, l, &d);
-            assert_eq!(button(&s), (offered, true));
-        }
-    })
+    for locale in ["en", "ko"] {
+        matrix_one(locale, |l, _, _| {
+            let mut d = start();
+            let (mut s, mut b) = mount(l, &d);
+            let button = |s: &crate::header::Shell| {
+                let id = s.nodes.id(BUTTONS[4]).unwrap();
+                let face = s.tree.get::<Spoken<Button>>(id).unwrap();
+                (face.name().to_owned(), face.0.touch().is_ready())
+            };
+            for running in [true, false, true, false] {
+                deliver(
+                    &mut d,
+                    Read::Dashboard,
+                    &CHANGED.replace(
+                        r#""watcher_running":false"#,
+                        &format!(r#""watcher_running":{running}"#),
+                    ),
+                );
+                let offered = word(
+                    locale,
+                    if running {
+                        "action.stop_watcher"
+                    } else {
+                        "action.start"
+                    },
+                );
+                update(&mut s, &mut b, l, &d);
+                assert_eq!(button(&s), (offered.clone(), true));
+                d.busy.change(false, true);
+                assert!(d.busy.waiting());
+                let mut light = Data::new();
+                let answer = format!(
+                    r#"{{"ok":true,"status":{{"watcher_running":{running},"enabled":true}},"pending":[],"week":{{}},"history":[]}}"#
+                );
+                deliver(&mut light, Read::Dashboard, &answer);
+                for busy in [false, true, false] {
+                    light.busy.change(false, busy);
+                    let hero = crate::hero::Hero::read(locale, &light, 0.);
+                    let expected = match (running, busy) {
+                        (false, _) => "idle",
+                        (true, true) => "checking",
+                        (true, false) => "monitoring",
+                    };
+                    assert_eq!(hero.light.name(), expected);
+                }
+                update(&mut s, &mut b, l, &d);
+                assert_eq!(
+                    button(&s),
+                    (offered.clone(), false),
+                    "an action is in flight"
+                );
+                d.busy.change(false, false);
+                update(&mut s, &mut b, l, &d);
+                assert_eq!(button(&s), (offered.clone(), true));
+                d.busy.starting = true;
+                update(&mut s, &mut b, l, &d);
+                assert_eq!(button(&s), (offered.clone(), false), "it is starting");
+                d.busy.starting = false;
+                update(&mut s, &mut b, l, &d);
+                assert_eq!(button(&s), (offered, true));
+            }
+        });
+    }
 }
 
 #[test]

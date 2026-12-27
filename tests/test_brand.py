@@ -20,7 +20,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import guiscan
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -574,9 +573,13 @@ def ico_content(data):
 
 
 class GeneratedFileTests(unittest.TestCase):
-    def test_gui_brand_cs_is_current(self):
-        self.assertEqual(make_brand.TARGET.read_text(encoding="utf-8"), make_brand.render(),
-                         "src/gui/Brand.cs is stale; run python scripts/build/make_brand.py")
+    def test_the_native_brand_tables_are_current(self):
+        from rustdiff import gen_brand
+        tables = subprocess.check_output(
+            [sys.executable, "-X", "utf8", "-c", gen_brand.DUMP],
+            cwd=ROOT, env=dict(os.environ, PYTHONPATH=str(ROOT / "src")),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=120)
+        self.assertEqual(gen_brand.TARGET.read_text(encoding="utf-8"), gen_brand.render(json.loads(tables)))
 
     def test_vector_master_is_current(self):
         vector = ROOT / "assets" / "brand" / "icon.svg"
@@ -665,51 +668,28 @@ class SurfaceTests(unittest.TestCase):
         self.assertRegex(mcpui._STYLE, r"body\s*\{[^}]*background:\s*var\(--canvas\)")
 
     def test_settings_window_writes_no_colour_of_its_own(self):
-        source = guiscan.settings()
-        stray = [line.strip() for line in source.splitlines()
-                 if "Color.FromArgb" in line]
-        self.assertEqual(stray, [], "colours belong in brand.py, not in the window")
+        settings = ROOT / "src/rust/crates/car-window/src/settings"
+        files = list(settings.rglob("*.rs"))
+        self.assertIn('#[cfg(test)]\nmod audit;', (settings / "mod.rs").read_text(encoding="utf-8"))
+        for path in files:
+            if path == settings / "audit.rs":  # injected system colors for high contrast
+                continue
+            with self.subTest(path=path.name):
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"\b(?:Colour|Color)::(?:rgb|rgba|hex)\(")
 
 
 class WindowScalingTests(unittest.TestCase):
-    """Fixed pixel sizes in the settings window must follow the display.
-
-    Windows Forms scales the font and leaves explicit sizes alone, so a window written
-    at 96 DPI keeps its width while its text doubles. At 200% the second column's labels
-    clipped, the spin boxes crowded the card edge and the last row fell off the bottom.
-    It looked right at 100% and 150%, which is why it survived two releases.
-    """
-
-    def setUp(self):
-        self.source = guiscan.settings()
-
-    def test_no_size_or_padding_is_written_in_raw_pixels(self):
-        # `new Size(a, b)` and `new Padding(...)` with bare integers are the shape that
-        # does not scale. Zeros are fine: zero is zero at any DPI.
-        offenders = []
-        for match in re.finditer(r"new (?:Size|Padding)\(([^)]*)\)", self.source):
-            parts = [p.strip() for p in match.group(1).split(",")]
-            if all(p == "0" or not p.isdigit() for p in parts):
-                continue
-            offenders.append(match.group(0))
-        self.assertEqual(offenders, [], "write these through Px()/Pad() so they scale")
-
-    def test_the_scale_does_not_come_from_deviceDpi(self):
-        """`DeviceDpi` answers 96 on a 192-DPI screen here, so a fix using it does nothing.
-
-        The manifest declares per-monitor awareness, but .NET Framework WinForms only
-        honours that with an app.config opt-in this product does not ship. Measured: the
-        first attempt at this fix scaled by DeviceDpi and changed the rendered window by
-        not one pixel.
-        """
-        code = "\n".join(line for line in self.source.splitlines()
-                         if not line.lstrip().startswith("//"))
-        self.assertNotIn("DeviceDpi", code, "the comment may name it; the code may not")
-        self.assertIn("GetDpiForSystem", code)
+    def test_the_monitor_and_text_scale_reach_the_layout(self):
+        app = (ROOT / "src/rust/crates/car-window/src/app.rs").read_text(encoding="utf-8")
+        self.assertIn("let dpi = drawn_at(monitor.dpi, factor);", app)
+        self.assertIn("opening(monitor.work, dpi, &request, row)", app)
+        self.assertIn("scale: dpi.scale()", app)
 
     def test_the_absolute_column_holding_the_state_dot_scales_too(self):
-        # It was a bare 22 while the dot became 24 wide, which sliced a third off it.
-        self.assertRegex(self.source, r"ColumnStyle\(SizeType\.Absolute, Px\(")
+        chrome = (ROOT / "src/rust/crates/car-ui/src/chrome.rs").read_text(encoding="utf-8")
+        self.assertIn("let px = |n| dpi.pixels(n);", chrome)
+        self.assertIn("let start = pad + px(28.);", chrome)
+        self.assertIn("light: place(pad, top, px(28.), body)", chrome)
 
 
 class DerivedColourTests(unittest.TestCase):
@@ -1138,7 +1118,7 @@ class StatusLightTests(unittest.TestCase):
 
 class GeneratedWindowTokenTests(unittest.TestCase):
     def setUp(self):
-        self.source = make_brand.TARGET.read_text(encoding="utf-8")
+        self.source = make_brand.render()
 
     def test_brand_cs_declares_no_array(self):
         """The in-box compiler keeps a constant array's initializer in a class it names with a
@@ -1396,9 +1376,12 @@ class GeneratedStatusLightTests(unittest.TestCase):
     def setUpClass(cls):
         cls.folder = tempfile.TemporaryDirectory()
         work = Path(cls.folder.name)
+        # This is a test of the generator alone. No application source is compiled.
+        source = work / "Brand.cs"
+        source.write_text(make_brand.render(), encoding="utf-8")
         dll = work / "Brand.dll"
         compiled = subprocess.run([str(CSC), "/nologo", "/target:library", "/out:" + str(dll),
-                                   "/reference:System.Drawing.dll", str(make_brand.TARGET)],
+                                   "/reference:System.Drawing.dll", str(source)],
                                   capture_output=True, encoding="locale", errors="replace", timeout=300)
         cls.error, cls.records = "", {}
         if compiled.returncode != 0:

@@ -62,6 +62,34 @@
     "A": "additive only"
   },
   "amended": {
+    "tests/test_gui_edit_menu.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": ["2acbb7cd1"],
+      "sha256": "7efdf61d34183a0c72fe573c76cbd4208aa81d7f8bf2fcd8c9cff0b9364e38c9",
+      "keeps": "csharp1228: Check the native editor and number menu routes, lazy Windows commands and clipboard availability with selection, undo, placement and action tests on the shipped controls."
+    },
+    "tests/test_capture_primary_screen.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": ["2e54ae3cc"],
+      "sha256": "dda769cabab7f4c606bb044d377c7924026b8ea49d268f9c5868edaa4f3e2230",
+      "keeps": "csharp1228: Check pointer-independent scale in both offscreen picture jobs and monitor-specific placement and scale for interactive launches."
+    },
+    "tests/test_brand.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": ["2e54ae3cc"],
+      "sha256": "94fe8d821336cbae71c8203e51bf9faf6801a2a04e5ffab0dc5cafaf8b1f1c61",
+      "keeps": "csharp1228: Compare the native tables to the Python brand and verify monitor scaling and color use, retaining the independent generator checks on temporary output."
+    },
+    "tests/dayeggprobe.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": ["2acbb7cd1"],
+      "sha256": "3dd0e2425e30ded10150575547ab444f89f2b9a214acdf717bbe437de1c7b2a0",
+      "keeps": "csharp1228: Replace compilation with a comparison of both sets of catalogs while car-window exercises the same input sequences."
+    },
     "tests/test_tray_reuses_window.py": {
       "class": "W-i",
       "decision": "csharp1228",
@@ -237,12 +265,10 @@
     },
     "tests/test_bridge_encoding.py": {
       "class": "W-d",
-      "decision": "rust twins",
-      "commits": [
-        "854de22d7"
-      ],
-      "sha256": "f3c18d42f467587a15a17d8830c7c7b3155ef320bc667bdac089eca603f920b5",
-      "keeps": "every check is the tag's on the Python lane, and the wire-encoding tests run on both; on the Rust core the check of both mains' reconfigure calls is skipped",
+      "decision": "csharp1228",
+      "commits": ["854de22d7"],
+      "sha256": "2c5103845ff43db64b463df4915ef3efa504a9d4c842eee670a9debfe6f50793",
+      "keeps": "csharp1228: Check both native response decoders and exercise multilingual replies over the window pipe while retaining all bridge and panel checks.",
       "twin": "rust/crates/car-control/tests/twin_utf8_streams.rs: the MCP server and the bridge, fed bytes, write UTF-8 lines ending LF alone whatever the code page; the MCP server reads a CRLF line as its line, the bridge reads UTF-8 input"
     },
     "tests/test_bridge_set_aside_sweep.py": {
@@ -494,26 +520,20 @@
     },
     "tests/test_gui_decisions.py": {
       "class": "W-i",
-      "decision": "S6.2a",
-      "commits": [
-        "23aacba3b",
-        "d0da80e95",
-        "6fdd5812e"
-      ],
-      "sha256": "4198ac2be43ba27d29b1538b0d2e5ad3446921a3439657c7c275f2717b327389",
-      "keeps": "the decisions' assertions are the tag's; Repair takes four arguments (no setup script path), so the probe reads argument 2, not 3; and, under decision 'words0629' (6fdd5812e): the History page's answer to Give attempts back reads \"Attempts given back.\"; nothing asserted is dropped",
+      "decision": "csharp1228",
+      "commits": ["23aacba3b", "d0da80e95", "6fdd5812e"],
+      "sha256": "4259cfd9ee740cd8ffc90ad4821fe70fb35298f6e6eb70ba2bf21a8b44bc3d7f",
+      "keeps": "csharp1228: Run the full selection, busy, list failure, repair and reset cases on the native window and check its current started-turn count and dispatch rules.",
       "also": [
         "maintainerword"
       ]
     },
     "tests/test_gui_late_words_reopened.py": {
       "class": "W-i",
-      "decision": "S6.2a",
-      "commits": [
-        "0e8c5e5c9"
-      ],
-      "sha256": "858b35577e90023dc494e937d4f0ab47793fb2cd81c0ec4b8e9eeac3513b2c03",
-      "keeps": "every assertion is the tag's; only the stand-in moves from runtime\\python.exe to the core's path (corestandin.place, shimmed), which refuses (exit 64) any start but `bridge ...` (with AFTER_HANG)"
+      "decision": "csharp1228",
+      "commits": ["0e8c5e5c9"],
+      "sha256": "cce0f9fe80dc8e3868661d97cc022ecbe3a79eddd869afb1482c296b72ee23dc",
+      "keeps": "csharp1228: Keep both reply routes and only one additional language reopen for manual, theme and update launches with no marker saved by the installer."
     },
     "tests/test_gui_layout.py": {
       "class": "W-i",
@@ -868,12 +888,10 @@
     },
     "tests/test_compat_bootstrap.py": {
       "class": "W-i",
-      "decision": "no-upkeep Q3",
-      "commits": [
-        "623ef607c"
-      ],
-      "sha256": "2389261ae56a8c7e682e5fadf3b8bf7eca982b4fcb383bd1f8ac8ae42d285fed",
-      "keeps": "every assertion is the tag's; the fixture document expires in 2099 instead of 2027-06-01"
+      "decision": "csharp1228",
+      "commits": ["623ef607c"],
+      "sha256": "eae3026e69094ff1db45111274588acf97e0db58855c8827256a80d615898e06",
+      "keeps": "csharp1228: Hold the script budget to the native window timeout in seconds while retaining the same safety margin."
     },
     "tests/test_compat_io.py": {
       "class": "W-i",
@@ -1700,12 +1718,10 @@
     },
     "advanced/tests/test_advanced_shots_render.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "13ded352815cfcef3e857b843979e569b54a6b21ba69c21c05ae9c99909f4ebc",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "decision": "csharp1228",
+      "commits": ["d0da80e95", "a0e4816cc"],
+      "sha256": "2c6911d93da9622d09d494edc1c53912a95da675023bf43c744eec536563e5da",
+      "keeps": "The render fixture now documents the Cargo-built windows and retains all page, capability, report and refusal assertions.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "advanced/tests/test_advanced_silent_continuation.py": {
@@ -2077,12 +2093,10 @@
     },
     "tests/test_dialog_list_card.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "92ff79ca028292fe09816bae262c3866966ba78efb57936536b2d4185f299ca3",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "816dbb8d836815fdc0b0f7b302f55a41f3a90bb6ca160401cb1e938f693cb907",
+      "keeps": "csharp1228: Check native list and card placement across both editions and retain the measured list audits on the Rust layout matrix."
     },
     "tests/test_edition_installer.py": {
       "class": "W-i",
@@ -2114,21 +2128,17 @@
     },
     "tests/test_fields_off_card_owner.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "2ece70a16ef59d7359848f766300ea527a5970aa8bbed6d5b3c5ab3c448bc001",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "d69fab74dd433c354f9e5ff677c20917b964cf50dad4eac605f934685cb2f505",
+      "keeps": "csharp1228: Check the native period row on the page and the separate log and find search rows outside their scrolling lists."
     },
     "tests/test_gui_busy_light.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "bcf5d0eb230ea91729f0fb6fd4e6e7307d0de87ed38f4b9aeeeffe3fedede575",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "b01be513eda068ac07a02b7a9407a9bd58f028f34e7cb9d39dbdc092092a2f52",
+      "keeps": "csharp1228: Check action, card and reopen wiring with native reply and tick tests for recovery, attention, idle and the watcher starting headline."
     },
     "tests/test_gui_chrome_sources.py": {
       "class": "W-i",
@@ -2154,43 +2164,34 @@
     },
     "tests/test_gui_day_one_press.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "63306ca97d419f5c721fe94c28ada49656fc5a5d6a395fb18d33605717343a92",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "fd1fec390288b7de6e5ff42d5fe553498279cc95a99c37929e308482d7bb0046",
+      "keeps": "csharp1228: Keep the catalog checks and exercise the original dates, input sequences and words on the mounted Rust scene and offscreen frames."
     },
     "tests/test_gui_day_six_presses.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "4237ded0d3da8fdbcafbb3e8ce2651d6a4dcaa618181f94767b757fcc5ef8cb2",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "c215344b28d6d4e575c9952d2f14231d4bb223a53229908ec12f5f90818c1474",
+      "keeps": "csharp1228: Keep the catalog checks and exercise the original dates, input sequences and words on the mounted Rust scene and offscreen frames."
     },
     "tests/test_gui_diagnostics_watcher_button.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "3b6834c19b819556b4a2a52c556ee6ecec264ca082f50499a21cb1ddd3e01429",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "d522cfd8bc7a486b1765a5169029b8d26d6a911ff0e2cc7053845d1ec16a32eb",
+      "keeps": "csharp1228: Exercise the mounted watcher button in English and Korean through status and busy changes and check that both native controls share the same stopped predicate."
     },
     "tests/test_gui_dialog_icons.py": {
       "class": "W-i",
-      "decision": "rustwindows",
+      "decision": "csharp1228",
       "also": [
         "maintainerword"
       ],
-      "commits": [
-        "d0da80e95",
-        "10cf07c3a"
-      ],
-      "sha256": "2deddd2d2dce3a2aa9117d1448f7a4b9a6e515f34dc8f60cc663ff88a402dac5",
-      "keeps": "every source test is the tag's; the run of the compiled C# dialog bar is gone, as no release carries it: car-platform's a_dialog_has_no_icon_of_its_own (ui/window/raw.rs) asks the real Rust dialog the same; and, under decision 'maintainerword', comments, docstrings and messages name the maintainer where they named the owner",
+      "commits": ["d0da80e95", "10cf07c3a"],
+      "sha256": "3559625e68cf0513aa4659701999e3794b475090d2c545e3aca724b957755ecc",
+      "keeps": "csharp1228: Check both editions use the shared iconless owned dialog and retain the application icon on the Dashboard and standalone installer.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_gui_editors_in_steps.py": {
@@ -2205,12 +2206,10 @@
     },
     "tests/test_gui_empty_band.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "8fe2feff39f1317227db2de7fdb609225f578e21bb2c11a23836c545b454341f",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "a6f669e6be009d5215d93ce7cd3b7700d99744ba31317b7d42a186542034ea79",
+      "keeps": "csharp1228: Exercise tall and tight wrapping rows in the Rust audit and verify the visible-tree walk reports the empty band."
     },
     "tests/test_gui_first_frame.py": {
       "class": "W-i",
@@ -2274,12 +2273,10 @@
     },
     "tests/test_gui_pill_hint.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "5b7579f01b9e52a663ec56f6b96a4f9e7203915b56fe9feefd0735dc48626d4e",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "69f18a229fe9a823ab39f6e0407ceca4010c45a77e339ac6aeee4cd3b5fbd92a",
+      "keeps": "csharp1228: Compare all native colors and retain the clock wiring check with motion, contrast, cursor, placement and battery assertions in car-ui."
     },
     "tests/test_gui_pill_room.py": {
       "class": "W-i",
@@ -3427,12 +3424,10 @@
     },
     "tests/test_dashboard_start_hands_over.py": {
       "class": "W-i",
-      "decision": "open-once",
-      "commits": [
-        "6587077ac"
-      ],
-      "sha256": "686a044a641fb8217b98f122e6004ca90a1daadc2b0cdc9f18748deda1c252fb",
-      "keeps": "every assertion on the asking (its own process skipped, the forms class, owned windows skipped, the open-request mark and its answer, the FormsClass value) is the tag's, read from HandOver in gui/HostApp.cs; SettingsForm.HandOverTo is held to hand it there"
+      "decision": "csharp1228",
+      "commits": ["6587077ac"],
+      "sha256": "0f36ffbb9659c3b478100341bc70705e7ed553a4bca6f75a6a1f7d67297cf908",
+      "keeps": "csharp1228: Exercise the complete request matrix in car-window start tests and retain native sender, recipient and ordering checks alongside the private-desktop peer tests."
     },
     "tests/test_host_app.py": {
       "class": "W-i",
@@ -3527,6 +3522,26 @@
   "moved": {
     "decision": "2026-12-22: the folder move: reads the same files (maintainer)\nmaintainer 2026-12-25: \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\"\nThe replay gate passed at 2e54ae3cc360d500f1faf06cc0e40a9f6b2cabb9.",
     "files": {
+      "tests/test_gui_dpi_round_trip.py": { "decision": "csharp1228",
+        "sha256": "b165481ab2f6a405f8861a7e936e16af6c636fb107a3b9262659419c1d9b36b8",
+        "keeps": "csharp1228: Move the round trip vectors to native bounds tests and verify that Windows sizes before a move and reopening applies only text fit."
+      },
+      "tests/test_gui_day_scene_follows.py": { "decision": "csharp1228",
+        "sha256": "5fd40d60cd959dd72ca2b69c8414591317f09a2ce418567da5f71043cedec7f2",
+        "keeps": "csharp1228: Move date transition, frame cadence and lock, battery and motion checks to the native event loop and offscreen clock tests."
+      },
+      "tests/test_gui_cleared_disposed.py": { "decision": "csharp1228",
+        "sha256": "72339c0f533d180b665af3d75fec8b2d136b614f9c5cc964452d2559474478ab",
+        "keeps": "csharp1228: Move row lifetime checks to the fixed native rows, card teardown, input cleanup and recursive reuse of widget slots."
+      },
+      "tests/test_focus_rings.py": { "decision": "csharp1228",
+        "sha256": "b89f769bf7be372d0e43a827df0828d232558bfb92504f20dd657ecc5bc7c09a",
+        "keeps": "csharp1228: Move the two-pixel focus ink checks to native widgets and lists while keeping all contrast, panel and popup comparisons."
+      },
+      "tests/test_failure_seen.py": { "decision": "csharp1228",
+        "sha256": "64c3c5e6da6cd1dbe4e9ca70f4deb9067fcef382d3f4ad887943b34ce43af75d",
+        "keeps": "csharp1228: Move the inactive taskbar flag, foreground acknowledgement and bounded reread checks to the Rust Dashboard and keep the core assertions."
+      },
       "advanced/tests/advancedcase.py": {
         "sha256": "f3067bcdee54f840d3e841ece8568458c0f6a0633a74f6fffe42910f69e12493",
         "keeps": "paths"
@@ -4139,10 +4154,6 @@
         "sha256": "f12e40e913c26b4ec77bb621d26261842cbd1424ed99d81f35ef58996c27006f",
         "keeps": "paths"
       },
-      "tests/dayeggprobe.py": {
-        "sha256": "0af6ed0237bbd4b82aec272cc16e9539f86a4ba0c2b0378777ac8e2cf2d0d75a",
-        "keeps": "paths"
-      },
       "tests/editions.py": {
         "sha256": "819e9bd339df582c83a01c12255f4121ce8d05612444de3aaa8de4e1815cc40c",
         "keeps": "Edition fixtures copy the same core tree and add the advanced package only when requested."
@@ -4166,14 +4177,6 @@
       "tests/test_adopted_exec_fork.py": {
         "sha256": "1ce3589b7ca1a6a3be55b0d9903a24bf8d23864a1cab0ccc7b9531e26b68c961",
         "keeps": "paths"
-      },
-      "tests/test_brand.py": {
-        "sha256": "fbafb59728763830bf0b6f2307ac2cae2857d63b964ae2fe042e6f6c67d70860",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
-      "tests/test_capture_primary_screen.py": {
-        "sha256": "9163e224304f92243c9ba65cd3f56d9e052927ff866f88d6af94af56b60c471a",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
       "tests/test_card_shadow_under_body.py": {
         "sha256": "02426980da1c52c1d2f5a85d031267193af1030e9e3366a340a37693b158651b",
@@ -4233,10 +4236,6 @@
       },
       "tests/test_gui_chrome_top_level.py": {
         "sha256": "8e4848785ffdfd1f7cd60575ae2a321eb0df142b82f1b5fa142f8f18c1388054",
-        "keeps": "paths"
-      },
-      "tests/test_gui_edit_menu.py": {
-        "sha256": "81bfb021cfd69452bbe3fe365edd941b6aa70d4090cf3a6a8ccb53552b4cddbd",
         "keeps": "paths"
       },
       "tests/test_gui_first_switch_whole.py": {
