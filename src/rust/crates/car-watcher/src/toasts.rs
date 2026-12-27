@@ -287,6 +287,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
 #[test]
 fn shutdown_waits_for_queued_and_in_flight_notices() {
     use std::sync::mpsc;
