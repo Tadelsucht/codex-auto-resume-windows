@@ -72,6 +72,36 @@ fn laid_out(place: &Path, name: &str) -> PathBuf {
 }
 
 #[test]
+fn a_new_setup_fixture_inherits_neither_sign_in_nor_the_apps_entry() {
+    use car_platform::{addremove, startup};
+
+    let _one = held();
+    let place = guards("previous-setup");
+    let home = laid_out(&place, "registered");
+    let script = addremove::kept_script(&home);
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(script, "# kept").unwrap();
+    let here = on(&Knobs::new(), &home, car_watcher::api::null);
+    let edition = here.host.edition_name();
+    let entries = || {
+        (
+            startup::current_value(&registry()).unwrap(),
+            addremove::read(&registry(), &edition).unwrap(),
+        )
+    };
+    let answer = asked(&here, &["setup"]);
+    let (run, apps) = entries();
+    assert!(
+        run.is_some() && addremove::owned(apps.as_deref(), &home),
+        "{answer:?}"
+    );
+
+    // The previous test may finish with both entries still installed.
+    guards("next-setup");
+    assert_eq!(entries(), (None, None));
+}
+
+#[test]
 fn a_folder_with_somebodys_app_in_it_is_not_claimed_however_it_is_spelled() {
     let _one = held();
     let place = guards("refusals");

@@ -38,9 +38,15 @@ pub fn root() -> String {
         .into_owned()
 }
 
-/// Every guard of this process, once: a private registry, scratch homes and profile folders, every refusal recorded
-/// into files of the scratch folder. The folder named after `name` (and this process) is answered.
+/// Called under ONE_AT_A_TIME at the start of each fixture. A setup can leave
+/// Run and Apps entries installed, so only the environment is process-wide.
 pub fn guards(name: &str) -> PathBuf {
+    let place = process_place(name);
+    assert_eq!(car_platform::registry::private_for_this_process(), Ok(true));
+    place
+}
+
+fn process_place(name: &str) -> PathBuf {
     static PLACE: OnceLock<PathBuf> = OnceLock::new();
     PLACE
         .get_or_init(|| {
@@ -84,7 +90,6 @@ pub fn guards(name: &str) -> PathBuf {
                 }
                 std::env::set_var("CODEX_HOME", place.join("codex"));
             }
-            assert_eq!(car_platform::registry::private_for_this_process(), Ok(true));
             place
         })
         .clone()
