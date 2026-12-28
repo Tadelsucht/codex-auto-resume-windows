@@ -551,6 +551,10 @@ OpenTelemetry exporter(`otel.exporter`, `otel.trace_exporter`, `otel.metrics_exp
   1000개마다 이 제품 자신의 중단 id(대화의 id는 아닙니다)와 답한 요청의 다이제스트입니다. 요청 하나에 사용량을
   한 번만 읽으려는 것입니다. 제목, 경로, 글, 사용량은 없습니다. `Uninstall.cmd -Purge`로 `config/`의 나머지와 함께
   지워지고, 명령줄의 `uninstall`은 `--purge`를 줄 때만 이것도 지웁니다;
+- `config/dashboard-place.txt` — 대시보드를 닫으면 다음에 같은 자리에 열 수 있도록 숫자 여섯 개를 저장합니다.
+  최대화를 풀었을 때의 창 위치와 크기(물리 픽셀 단위), DPI, 최대화 여부입니다. 저장 중에는
+  `config/dashboard-place.tmp`를 사용합니다. 두 파일 모두 `Uninstall.cmd -Purge` 또는 명령줄의
+  `uninstall --purge`로 `config/`의 나머지와 함께 지워집니다.
 - `config/default-home.txt`(이번 릴리스부터) — 기본 Codex 홈이 어느 폴더였는지를 그 경로의 다이제스트(경로 자체는
   아닙니다)로, 언제부터였는지와 함께 바뀔 때마다 한 줄씩 적습니다. 설정의 다른 Codex 홈이 되거나 기본 홈이 된 폴더의
   실패를 다시 알아보고 두 번 이어서 하지 않으려는 것입니다. `Uninstall.cmd -Purge`로 `config/`의 나머지와 함께

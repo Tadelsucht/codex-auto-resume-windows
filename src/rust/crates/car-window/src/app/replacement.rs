@@ -41,6 +41,7 @@ fn preference(words: &car_surface::wire::Strings) -> Option<String> {
 }
 
 pub(super) struct Follow {
+    pub(super) place: Option<placement::Place>,
     check: Check,
     next: Request,
     target: Option<Look>,
@@ -54,6 +55,7 @@ impl Follow {
     pub fn new(request: &Request, theme: &Theme, at: Pixels, data: &Data) -> Self {
         let language = data.words.as_ref().and_then(preference);
         Self {
+            place: None,
             check: Check {
                 opened: drawn(theme, language),
                 generation: request.generation,
@@ -186,6 +188,10 @@ impl Follow {
         let stance = window.stance();
         if stance == Stance::Normal {
             let bounds = window.place();
+            if let Some(place) = &mut self.place {
+                place.bounds = bounds;
+                place.dpi = window.dpi();
+            }
             if self.next.bounds != Some(bounds) || self.pending {
                 let frame = window.visible_frame();
                 let inset = [
