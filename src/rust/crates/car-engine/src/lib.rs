@@ -208,6 +208,8 @@ pub struct Engine {
     pub(crate) usage_unwritten: HashSet<String>,
     pub(crate) loaded_cache: HashMap<String, (f64, Value)>,
     pub(crate) watch_offset: u64,
+    pub word_wait: delivery::WordWait,
+    pub(crate) kept_notice: std::cell::Cell<bool>,
     pub(crate) once_sent: HashMap<String, Value>,
     pub(crate) once_back: HashMap<String, Value>,
     pub(crate) once_seen: HashMap<String, Value>,
@@ -373,6 +375,8 @@ impl Engine {
             usage_unwritten: HashSet::new(),
             loaded_cache: HashMap::new(),
             watch_offset: 0,
+            word_wait: Default::default(),
+            kept_notice: Default::default(),
             once_sent: HashMap::new(),
             once_back: HashMap::new(),
             once_seen: HashMap::new(),
@@ -419,6 +423,9 @@ impl Engine {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.tick_once()));
         if let Value::Object(map) = std::mem::replace(&mut self.tick_policy, Value::Null) {
             self.policy_values = map;
+        }
+        if self.kept_notice.take() {
+            self.log(None, "once_words_kept", Value::Null);
         }
         self.usage_checks_left(&before);
         match result {

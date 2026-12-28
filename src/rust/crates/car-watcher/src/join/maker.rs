@@ -111,7 +111,7 @@ pub struct Joined {
     elsewhere_wait: f64,
     compat: Option<car_codex::compat::evaluator::Evaluator>,
     layout: Option<car_codex::layout::Watch>,
-    /// `self._engine_state`.
+    word_wait: car_engine::delivery::WordWait,
     state: Rc<RefCell<Option<String>>>,
     /// `self._dispatch_lock`: one for every engine of this process.
     dispatch_lock: Arc<Mutex<()>>,
@@ -297,11 +297,10 @@ impl Joined {
         let state = Rc::clone(&self.state);
         let backend = Rc::clone(&self.backend);
         let host = Arc::clone(&bound.host);
-        let mut options = Map::new();
-        options.insert(
+        let options = Map::from_iter([(
             "delivery_timeout_seconds".into(),
             Value::from(car_engine::DELIVERY_TIMEOUT),
-        );
+        )]);
         let environ = |name: &str| std::env::var(name).ok();
         let language = car_words::interface::language(
             &environ,
@@ -453,17 +452,16 @@ impl EngineMaker for Joined {
             given,
         );
         engine.default_home_key = key;
+        engine.word_wait = self.word_wait.clone();
+        engine.monotonic = Box::new(crate::clock::monotonic);
         engine.apply_policy(&Value::Object(values.clone()), Some(managed.clone()));
         Ok(Box::new(Driven(engine)))
     }
     fn engine_moved(&mut self) -> bool {
-        let Some(transport) = self.backend.borrow().clone() else {
+        let (Some(transport), Some(bound)) = (self.backend.borrow().clone(), &self.bound) else {
             return false;
         };
         let exe = held(&transport).codex_exe.clone();
-        let Some(bound) = self.bound.as_ref() else {
-            return false;
-        };
         let log = bound.log.clone();
         if file_stamp(&exe) != self.backend_stamp {
             log.info(
@@ -604,6 +602,8 @@ impl EngineMaker for Joined {
             Box::new(backend),
             given,
         );
+        engine.word_wait = self.word_wait.clone();
+        engine.monotonic = Box::new(crate::clock::monotonic);
         engine.apply_policy(&Value::Object(values.clone()), Some(managed.clone()));
         Ok(Box::new(Driven(engine)))
     }

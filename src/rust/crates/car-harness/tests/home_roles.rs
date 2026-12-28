@@ -2,6 +2,8 @@
 //! turn ids and its own valid local rollouts, as after restoring a copy.
 #[path = "home_roles/single.rs"]
 mod single;
+#[path = "home_roles/unavailable.rs"]
+mod unavailable;
 #[path = "repeat/world.rs"]
 mod world;
 mod meter {

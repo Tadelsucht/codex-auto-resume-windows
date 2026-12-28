@@ -112,13 +112,10 @@ impl Engine {
         reason: &str,
     ) -> Py<()> {
         let now = self.now();
-        if self.store.refund_launch(
-            before,
-            target,
-            reason,
-            now,
-            now + self.options.state_poll_seconds,
-        )? {
+        if self
+            .store
+            .refund_launch(before, target, reason, now, now + self.word_delay())?
+        {
             // Restore the original budget, but report the reservation that just ended.
             self.moved(claim, target);
         }

@@ -170,12 +170,7 @@ impl LaunchGuard for SubmissionGuard<'_> {
 
     fn enter(&self, body: &mut dyn FnMut(bool) -> Value) -> Py<Value> {
         // Never wait for a file lock while holding the state's write lock.
-        let e = self.engine;
-        if e.once_seen.contains_key(&self.key)
-            && !e.once_words.as_ref().is_some_and(|words| {
-                words.ready(&self.key, e.once_sent.contains_key(&self.key)) == Ok(true)
-            })
-        {
+        if !self.engine.words_ready(&self.key) {
             self.local_refusal.set(true);
             return Ok(body(false));
         }
