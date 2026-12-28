@@ -907846,5 +907846,993 @@
    }
   },
   "summary": "074fd1f83 preserves the time of a Retry now click across gate refreshes with a deferring plug too."
+ },
+ {
+  "id": "draft-home-binding",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_bridge_acting",
+  "test": "ActionsDiff.test_every_action_over_every_key",
+  "cases": {
+   "every action, watcher True / draft home": {
+    "reference": 0,
+    "rust": 1
+   },
+   "every action, watcher False / draft home": {
+    "reference": 0,
+    "rust": 1
+   }
+  },
+  "summary": "c548b99ee binds one-time words to the resolved Codex home so a different home cannot send the private draft."
+ },
+ {
+  "id": "startup-ownership-golden",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_bridge_acting",
+  "test": "GoldenActsDiff.test_every_golden_case",
+  "cases": {
+   "startup: registered, unregistered, refused / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install script",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "python_launcher",
+     "install script",
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: registered, unregistered, refused / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   }
+  },
+  "summary": "e832ceaa3 (F2) reads the Run value before writing. Only this installation's bundled command belongs to it. An external Python launcher cannot establish ownership, and a foreign value must be preserved."
+ },
+ {
+  "id": "startup-ownership-one-shot",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_bridge_acting",
+  "test": "RegistryDiff.test_the_one_shot_form",
+  "cases": {
+   "one shot ('startup', '-') / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install script",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "python_launcher",
+     "install script",
+     "startup_read"
+    ]
+   },
+   "one shot ('startup', '-') / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   }
+  },
+  "summary": "e832ceaa3 (F2) reads the Run value before writing. Only this installation's bundled command belongs to it. An external Python launcher cannot establish ownership, and a foreign value must be preserved."
+ },
+ {
+  "id": "startup-ownership-worlds",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_bridge_acting",
+  "test": "WatcherDiff.test_startup",
+  "cases": {
+   "startup: nothing registered / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install script",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "python_launcher",
+     "install script",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "python_launcher",
+     "install script",
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: nothing registered / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: nothing registered / line 3 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: nothing registered / line 6 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: with the stable launcher / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install launcher",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "python_launcher",
+     "install launcher",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "python_launcher",
+     "install launcher",
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: with the stable launcher / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: with the stable launcher / line 3 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: with the stable launcher / line 6 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: with the bundled runtime / Run calls": {
+    "reference": [
+     "install bundled",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "install bundled",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "install bundled",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "startup_read",
+     "install bundled",
+     "startup_read"
+    ]
+   },
+   "startup: a foreign value is left alone / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install script",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "python_launcher",
+     "install script",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: a foreign value is left alone / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: a foreign value is left alone / line 3 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: a foreign value is left alone / line 6 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: our own value / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install launcher",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "python_launcher",
+     "install launcher",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: our own value / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: our own value / line 3 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: our own value / line 6 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: the Run key cannot be read / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install script",
+     "startup_read",
+     "startup_read",
+     "python_launcher",
+     "install script",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: the Run key cannot be written / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install launcher",
+     "startup_read",
+     "startup_read",
+     "python_launcher",
+     "install launcher"
+    ],
+    "rust": [
+     "startup_read",
+     "python_launcher",
+     "install launcher",
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "python_launcher",
+     "install launcher"
+    ]
+   },
+   "startup: the value cannot be removed / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install launcher",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "python_launcher",
+     "install launcher",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: the value cannot be removed / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: the value cannot be removed / line 3 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: the value cannot be removed / line 6 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: bundled removal refused / Run calls": {
+    "reference": [
+     "install bundled",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "install bundled",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "install bundled",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "install bundled",
+     "startup_read"
+    ]
+   },
+   "startup: no windowless interpreter / Run calls": {
+    "reference": [
+     "python_launcher",
+     "startup_read",
+     "startup_read",
+     "python_launcher"
+    ],
+    "rust": [
+     "startup_read",
+     "python_launcher",
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "python_launcher"
+    ]
+   },
+   "startup: the Run key cannot be read / line 1": {
+    "reference": {
+     "id": 1,
+     "reply": {
+      "ok": true,
+      "startup_enabled": false
+     }
+    },
+    "rust": {
+     "id": 1,
+     "reply": {
+      "ok": false,
+      "error": "Cannot read the current user's Run key",
+      "error_code": "request_failed"
+     }
+    }
+   },
+   "startup: the Run key cannot be read / line 3": {
+    "reference": {
+     "id": 3,
+     "reply": {
+      "ok": true,
+      "startup_enabled": false
+     }
+    },
+    "rust": {
+     "id": 3,
+     "reply": {
+      "ok": false,
+      "error": "Cannot read the current user's Run key",
+      "error_code": "request_failed"
+     }
+    }
+   },
+   "startup: the value cannot be removed / line 2": {
+    "reference": {
+     "id": 2,
+     "reply": {
+      "ok": false,
+      "error": "Cannot remove the current user's Run value",
+      "error_code": "request_failed"
+     }
+    },
+    "rust": {
+     "id": 2,
+     "reply": {
+      "ok": true,
+      "startup_enabled": false
+     }
+    }
+   }
+  },
+  "summary": "e832ceaa3 (F2) reads the Run value before writing. Only this installation's bundled command belongs to it. An external Python launcher cannot establish ownership, and a foreign value must be preserved."
+ },
+ {
+  "id": "install-startup-read",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_cli",
+  "test": "CommandsDiff.test_install_and_uninstall",
+  "cases": {
+   "--home H install --startup / before install": {
+    "reference": [],
+    "rust": [
+     [
+      "startup_read"
+     ]
+    ]
+   },
+   "--home H install --startup --edition-from advanced / before install": {
+    "reference": [],
+    "rust": [
+     [
+      "startup_read"
+     ]
+    ]
+   }
+  },
+  "summary": "e832ceaa3 (F2) checks whose Run value is present before installing the startup command."
+ },
+ {
+  "id": "setup-keeps-existing-state",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_cli",
+  "test": "SetupDiff.test_every_command",
+  "cases": {
+   "setup {} / enable log": {
+    "reference": 1,
+    "rust": 0
+   },
+   "setup {\"launch\": {\"pid\": 9, \"polls\": [null]}, \"probes\": [false], \"watcher_running\": true} / enable log": {
+    "reference": 1,
+    "rust": 0
+   },
+   "setup {\"launch\": {\"pid\": 9, \"polls\": [1]}, \"probes\": [false, false], \"watcher_running\": false} / enable log": {
+    "reference": 1,
+    "rust": 0
+   },
+   "setup {\"environ\": {\"CODEX_AUTO_RESUME_PROGRESS_LINES\": \"1\", \"CODEX_AUTO_RESUME_SETUP_ENGLISH\": \"1\", \"CODEX_AUTO_RESUME_SETUP_WILL_LOOK_AGAIN\": \"1\"}, \"launch\": {\"pid\": 9, \"polls\": [null]}, \"watcher_running\": false} / enable log": {
+    "reference": 1,
+    "rust": 0
+   },
+   "setup --edition-from advanced {\"watcher_running\": true} / enable log": {
+    "reference": 1,
+    "rust": 0
+   },
+   "setup --replace-existing {\"startup_value\": \"\\\"C:\\\\other\\\\x.exe\\\" run\", \"watcher_running\": true} / enable log": {
+    "reference": 1,
+    "rust": 0
+   }
+  },
+  "summary": "b37f02181 (hunt3-j2 #2) preserves a previous pause on reinstall. Setup skips the enable command and its watcher probe for an existing database, so it no longer logs a new user choice."
+ },
+ {
+  "id": "notice-receipts-corpus",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine",
+  "test": "EngineTraceDiff.test_corpus",
+  "cases": {
+   "e15b_unknown_outcome_never_resent: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "e15c_transport_raises: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "e_crash_unknown_then_receipt: notice receipts": {
+    "reference": null,
+    "rust": [
+     9,
+     "usage-answers.sqlite"
+    ]
+   },
+   "e_queued_then_not_loaded_withdraws: notice receipts": {
+    "reference": null,
+    "rust": [
+     12,
+     "usage-answers.sqlite"
+    ]
+   },
+   "e_queued_withdrawn_after_timeout: notice receipts": {
+    "reference": null,
+    "rust": [
+     10,
+     "usage-answers.sqlite"
+    ]
+   },
+   "e_cleanup_unconfirmed: notice receipts": {
+    "reference": null,
+    "rust": [
+     17,
+     "usage-answers.sqlite"
+    ]
+   },
+   "t02a_two_marker_rows: notice receipts": {
+    "reference": null,
+    "rust": [
+     8,
+     "usage-answers.sqlite"
+    ]
+   },
+   "t05_withdrawal_over_stale_history: notice receipts": {
+    "reference": null,
+    "rust": [
+     11,
+     "usage-answers.sqlite"
+    ]
+   },
+   "p_pause_unknown_is_final: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "t28_not_restored_after_reset: notice receipts": {
+    "reference": null,
+    "rust": [
+     8,
+     "usage-answers.sqlite"
+    ]
+   }
+  },
+  "summary": "6861aa45c (J9) keeps a receipt for each result so a second recovery's result is distinguishable from the first after a restart. The step names the first appearance of the receipt database."
+ },
+ {
+  "id": "folder-migration-corpus",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine",
+  "test": "EngineTraceDiff.test_corpus",
+  "cases": {
+   "s_extra_home: folder migration": {
+    "reference": [
+     3,
+     [],
+     5,
+     false
+    ],
+    "rust": [
+     3,
+     [
+      "state.v5-backup-<UTC>.sqlite"
+     ],
+     6,
+     []
+    ]
+   }
+  },
+  "summary": "dfb7328b2 and 109976658 back up form 5 and add record_folders when a second home needs distinct ownership. Recoveries retain their decisions when homes change roles."
+ },
+ {
+  "id": "notice-receipts-walks",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine",
+  "test": "EngineTraceDiff.test_generated",
+  "cases": {
+   "walk_030: notice receipts": {
+    "reference": null,
+    "rust": [
+     51,
+     "usage-answers.sqlite"
+    ]
+   },
+   "walk_037: notice receipts": {
+    "reference": null,
+    "rust": [
+     63,
+     "usage-answers.sqlite"
+    ]
+   },
+   "walk_041: notice receipts": {
+    "reference": null,
+    "rust": [
+     62,
+     "usage-answers.sqlite"
+    ]
+   },
+   "walk_043: notice receipts": {
+    "reference": null,
+    "rust": [
+     24,
+     "usage-answers.sqlite"
+    ]
+   },
+   "walk_044: notice receipts": {
+    "reference": null,
+    "rust": [
+     51,
+     "usage-answers.sqlite"
+    ]
+   }
+  },
+  "summary": "6861aa45c (J9) keeps a receipt for each result so a second recovery's result is distinguishable from the first after a restart. The step names the first appearance of the receipt database."
+ },
+ {
+  "id": "notice-receipts-plug-corpus",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_corpus_with_a_deferring_plug",
+  "cases": {
+   "pd_e15b_unknown_outcome_never_resent: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_e15c_transport_raises: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_e_crash_unknown_then_receipt: notice receipts": {
+    "reference": null,
+    "rust": [
+     9,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_e_queued_then_not_loaded_withdraws: notice receipts": {
+    "reference": null,
+    "rust": [
+     12,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_e_queued_withdrawn_after_timeout: notice receipts": {
+    "reference": null,
+    "rust": [
+     10,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_e_cleanup_unconfirmed: notice receipts": {
+    "reference": null,
+    "rust": [
+     17,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_t02a_two_marker_rows: notice receipts": {
+    "reference": null,
+    "rust": [
+     8,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_t05_withdrawal_over_stale_history: notice receipts": {
+    "reference": null,
+    "rust": [
+     11,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_p_pause_unknown_is_final: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_t28_not_restored_after_reset: notice receipts": {
+    "reference": null,
+    "rust": [
+     8,
+     "usage-answers.sqlite"
+    ]
+   }
+  },
+  "summary": "6861aa45c (J9) keeps a receipt for each result so a second recovery's result is distinguishable from the first after a restart. The step names the first appearance of the receipt database."
+ },
+ {
+  "id": "folder-migration-plug-corpus",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_corpus_with_a_deferring_plug",
+  "cases": {
+   "pd_s_extra_home: folder migration": {
+    "reference": [
+     3,
+     [],
+     5,
+     false
+    ],
+    "rust": [
+     3,
+     [
+      "state.v5-backup-<UTC>.sqlite"
+     ],
+     6,
+     []
+    ]
+   }
+  },
+  "summary": "dfb7328b2 and 109976658 back up form 5 and add record_folders when a second home needs distinct ownership. Recoveries retain their decisions when homes change roles."
+ },
+ {
+  "id": "notice-receipts-plug-walks",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_random_walks_with_a_plug",
+  "cases": {
+   "pw_walk_002: notice receipts": {
+    "reference": null,
+    "rust": [
+     28,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pw_walk_030: notice receipts": {
+    "reference": null,
+    "rust": [
+     51,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pw_walk_037: notice receipts": {
+    "reference": null,
+    "rust": [
+     55,
+     "usage-answers.sqlite"
+    ]
+   }
+  },
+  "summary": "6861aa45c (J9) keeps a receipt for each result so a second recovery's result is distinguishable from the first after a restart. The step names the first appearance of the receipt database."
+ },
+ {
+  "id": "notice-receipts-plug-paths",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_scripted_paths",
+  "cases": {
+   "pl_capacity_window_closes: notice receipts": {
+    "reference": null,
+    "rust": [
+     17,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pl_resend_after_lost_send: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pl_resend_not_started_again: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pl_resend_held: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pl_resend_gate_hold: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pl_resend_receipt_arrives_duplicate: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   }
+  },
+  "summary": "6861aa45c (J9) keeps a receipt for each result so a second recovery's result is distinguishable from the first after a restart. The step names the first appearance of the receipt database."
+ },
+ {
+  "id": "duplicate-cleanup-corpus",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine",
+  "test": "EngineTraceDiff.test_corpus",
+  "cases": {
+   "t02a_two_marker_rows: next_retry_at": {
+    "reference": [
+     8,
+     [
+      "float",
+      "1788631721.0"
+     ]
+    ],
+    "rust": [
+     8,
+     [
+      "float",
+      "1788631671.0"
+     ]
+    ]
+   }
+  },
+  "summary": "c548b99ee schedules the next duplicate queue cleanup after ten seconds instead of sixty so extra copies can be withdrawn promptly without holding the sending lock."
+ },
+ {
+  "id": "duplicate-cleanup-plug",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_corpus_with_a_deferring_plug",
+  "cases": {
+   "pd_t02a_two_marker_rows: next_retry_at": {
+    "reference": [
+     8,
+     [
+      "float",
+      "1788631721.0"
+     ]
+    ],
+    "rust": [
+     8,
+     [
+      "float",
+      "1788631671.0"
+     ]
+    ]
+   }
+  },
+  "summary": "c548b99ee schedules the next duplicate queue cleanup after ten seconds instead of sixty so extra copies can be withdrawn promptly without holding the sending lock."
+ },
+ {
+  "id": "duplicate-cleanup-resend",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_scripted_paths",
+  "cases": {
+   "pl_resend_receipt_arrives_duplicate: next_retry_at": {
+    "reference": [
+     18,
+     [
+      "float",
+      "1788632685.0"
+     ]
+    ],
+    "rust": [
+     18,
+     [
+      "float",
+      "1788632635.0"
+     ]
+    ]
+   }
+  },
+  "summary": "c548b99ee schedules the next duplicate queue cleanup after ten seconds instead of sixty so extra copies can be withdrawn promptly without holding the sending lock."
+ },
+ {
+  "id": "second-result-resend",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_scripted_paths",
+  "cases": {
+   "pl_resend_after_lost_send: result at 12": {
+    "reference": [],
+    "rust": [
+     [
+      "result",
+      {
+       "thread_id": "11111111-1111-7111-8111-111111111111",
+       "interruption_id": "a3a2b72e866c6073d0cacfa5d32d0d01c5895ffad4490a4c2d8c1b1e01f530c6",
+       "category": "usage_limit",
+       "reset_at": 1788631600.0,
+       "state": "submission_unknown",
+       "reason": "queue_result_unknown_do_not_resend"
+      }
+     ]
+    ]
+   },
+   "pl_resend_not_started_again: result at 12": {
+    "reference": [],
+    "rust": [
+     [
+      "result",
+      {
+       "thread_id": "11111111-1111-7111-8111-111111111111",
+       "interruption_id": "a3a2b72e866c6073d0cacfa5d32d0d01c5895ffad4490a4c2d8c1b1e01f530c6",
+       "category": "usage_limit",
+       "reset_at": 1788631600.0,
+       "state": "submission_unknown",
+       "reason": "queue_result_unknown_do_not_resend"
+      }
+     ]
+    ]
+   },
+   "pl_resend_receipt_arrives_duplicate: result at 18": {
+    "reference": [],
+    "rust": [
+     [
+      "result",
+      {
+       "thread_id": "11111111-1111-7111-8111-111111111111",
+       "interruption_id": "a3a2b72e866c6073d0cacfa5d32d0d01c5895ffad4490a4c2d8c1b1e01f530c6",
+       "category": "usage_limit",
+       "reset_at": 1788631600.0,
+       "state": "submission_unknown",
+       "reason": "duplicate_marker"
+      }
+     ]
+    ]
+   }
+  },
+  "summary": "6861aa45c (J9) announces the result of a distinct second submission even when its state and interruption ID repeat the first."
+ },
+ {
+  "id": "setup-retained-probe",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_cli",
+  "test": "SetupDiff.test_every_command",
+  "cases": {
+   "setup {\"launch\": {\"pid\": 9, \"polls\": [null]}, \"probes\": [false], \"watcher_running\": true} / launch after probe": {
+    "reference": [],
+    "rust": [
+     [
+      "launch",
+      "<watcher>",
+      "<home>",
+      520
+     ],
+     [
+      "watcher_running"
+     ]
+    ]
+   }
+  },
+  "summary": "b37f02181 (hunt3-j2 #2) keeps a previous pause. With no enable probe to consume the scripted False, setup starts the watcher and checks that it is running."
  }
 ]

@@ -330,6 +330,10 @@ class EnginePlugDiff(unittest.TestCase):
         for name in found:
             if name == "pd_s_retry_now_reads_usage":
                 diffs_engine.retry_stamp.trace(self, expected[name], actual[name], diffs_engine.GATE_COLUMN)
+                # The plug reads the saved gate at the start of both scheduling passes.
+                for index in (6, 8):
+                    record = expected[name][index]["calls"][2][2]
+                    record["gate_eval"] = diffs_engine.retry_stamp.stamped(record["gate_eval"], 1788628071.0)
             difference = diffs_engine.first_difference(expected.get(name), actual.get(name))
             if difference and diffs_engine.links_only(self, name, expected.get(name), actual.get(name)):
                 difference = None  # issue #73: the chain's links alone, held to intended.json
