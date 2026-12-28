@@ -284,6 +284,7 @@ impl Engine {
                 .queue_digest(&Self::receipt_key(record, id), None)
                 .ok()
                 .flatten()
+                .filter(|hash| ids::is_digest(&Value::from(hash.as_str())))
         }) else {
             return if replacing {
                 Err("ValueError")
@@ -308,7 +309,9 @@ impl Engine {
             .filter(|item| crate::py::text_of(item, "id") == Some(queue_id));
         let hash = matches
             .next()
-            .and_then(|item| crate::py::text_of(item, "words_hash"));
+            .and_then(|item| item.get("words_hash"))
+            .filter(|value| ids::is_digest(value))
+            .and_then(pyval::text);
         if matches.next().is_some() || (replacing && (items.len() != 1 || hash.is_none())) {
             // An inconclusive comparison proves neither an edit nor a safe deletion.
             return Err("ValueError");

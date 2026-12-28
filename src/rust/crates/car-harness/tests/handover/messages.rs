@@ -181,6 +181,45 @@ fn an_edit_survives_the_outgoing_watchers_restart() {
 }
 
 #[test]
+fn a_marker_without_comparable_words_keeps_the_original_in_flight() {
+    let (mut w, plug) = message("leave-multipart");
+    // Two text parts keep the marker, but no longer yield a single digest.
+    let db = queue_db(&w);
+    db.execute(
+        "UPDATE queued_items SET payload_json=json_insert(payload_json,
+         '$.UserInput.content[#]',json_object('type','text','text','extra'))",
+        [],
+    )
+    .unwrap();
+    restarted(&mut w, &plug);
+    assert!(!w.engine.finish_records(deadline()));
+    assert_eq!(queued(&w), 1);
+    assert_eq!(plug.0.lock().unwrap().told, ["sent"]);
+    db.execute(
+        "UPDATE queued_items SET payload_json=json_remove(payload_json,'$.UserInput.content[#-1]')",
+        [],
+    )
+    .unwrap();
+    assert!(w.engine.finish_records(deadline()));
+    assert_eq!(queued(&w), 0);
+}
+
+#[test]
+fn a_damaged_receipt_is_not_evidence_of_an_edit() {
+    let (mut w, plug) = message("leave-damaged");
+    let original = w.store.queue_digest(MESSAGE, None).unwrap().unwrap();
+    w.store.queue_digest(MESSAGE, Some("truncated")).unwrap();
+    restarted(&mut w, &plug);
+    assert!(!w.engine.finish_records(deadline()));
+    assert_eq!(queued(&w), 1);
+    assert_eq!(plug.0.lock().unwrap().told, ["sent"]);
+    w.store.queue_digest(MESSAGE, Some(&original)).unwrap();
+    assert!(w.engine.finish_records(deadline()));
+    assert_eq!(queued(&w), 0);
+    assert_eq!(plug.0.lock().unwrap().reason, Some("paused".into()));
+}
+
+#[test]
 fn a_missing_comparison_never_authorizes_automatic_deletion() {
     let (mut w, plug) = message("leave-unknown");
     let proof = w.store.state_dir.join("usage-answers.sqlite");
