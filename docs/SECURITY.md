@@ -44,7 +44,7 @@ belongs to that vendor's own reporting process, not here.
   larger one is not read), a line at a time, parsed in memory and dropped, to see whether a message
   of yours that carries no marker of this tool's follows the failed turn's end. That is conversation
   content too; only the yes-or-no answer is kept. It also lists the file names under the
-  `sessions` folder, opening none, to follow a conversation Codex split across files.
+  `sessions` folder and checks the id in the first line of candidate files (up to 256 KiB) to follow a conversation split across files.
 - For a conversation an agent created, it also reads the rollout, a line at a time from its last 32 MiB, in memory, for the one word that says whether the person started the turn; only that answer is kept.
 - To prove its own message arrived, it has SQLite search that conversation's user messages and
   queued messages for this tool's marker. Only rows containing the marker come back.
@@ -80,7 +80,7 @@ display it, and Windows keeps them in its notification history.
 - One continuation message to one exact thread, through the official `codex queue` CLI. Its
   text is this product's message in the language and style you chose or, from v0.6.3, the
   Custom message you wrote in the Dashboard (see *The Custom message is written in the
-  Dashboard, and nowhere else* below). In the advanced edition, the marker-free continuation and
+  Dashboard through its bridge* below). In the advanced edition, the marker-free continuation and
   the goal continuation, each once a person turns it on, go through Codex's app server instead.
 - When that message has to be withdrawn, `thread/queue/delete` requests to the official Codex App
   Server for that exact queued item, repeated if the withdrawal cannot be confirmed.
@@ -179,7 +179,7 @@ them `thread/goal/set`, `thread/queue/add` with words this product wrote, and `t
     GitHub registration of that name is still in place.
   - When you use this plugin's tools, or ask Codex to run its commands, inside a conversation,
     what they return (status, pending recoveries with their conversation ids, and for the
-    commands, local paths that include your Windows user name) becomes part of that
+    commands, local paths that include your Windows user name) may be included by the host in that
     conversation, which Codex sends to OpenAI like any tool output. `get_status` also says
     whether you have set an engine path (`codex_exe`), never the path itself, and in v0.5.7 it carried the install path, which contains
     your Windows user name; from v0.6.0, it no longer includes the install path. From v0.6.5 it
@@ -251,30 +251,30 @@ them `thread/goal/set`, `thread/queue/add` with words this product wrote, and `t
   No compatibility refresh runs unless you ask for it either. From v0.6.5 the Codex
   compatibility data refresh happens at exactly two moments: *Refresh compatibility data* on the
   Diagnostics page (`scripts/bootstrap.ps1 -Compatibility`), and a *Check for updates* that
-  github.com answered, whether or not an update exists - and even then only while enough of the
+  successfully compared versions, whether or not an update exists, and only while enough of the
   check's time is left, so it never makes the update answer late or changes it. It is the
   bootstrap again, never the watcher, and no MCP tool can start it. It makes one HTTPS `GET` to
   one constant URL - this repository's `src/codex_auto_resume/data/codex_compat.json` on `main`,
   at raw.githubusercontent.com - with no query string and nothing about the machine in it; a
-  download that ends on any other host is refused, and one over 256 KiB is refused before the
+  redirect is refused. The reader checks at most one byte beyond 256 KiB and rejects oversized data before the
   validator is started. The body goes to a temporary file the bootstrap deletes afterwards, and is
   never parsed or run by PowerShell: it is handed to this installation's own validator,
   which is described under *Compatibility data can only restrict* below. An advanced installation asks one more constant URL on the same host the same way, for the advanced edition's measurement data.
-- **No shell, and no values in script text.** The Rust core starts every process through one
-  starter (car-platform's `spawn`), always with an argument list and `CREATE_NO_WINDOW`, never
-  through a shell, and it evaluates no code it reads. Windows PowerShell runs the
+- **Process arguments and scripts.** The Rust core starts processes through one
+  starter (car-platform's `spawn`). It passes argument lists except for the install batch file,
+  which uses the system cmd.exe /d /s /v:off /c. Windows PowerShell runs the
   installer, the uninstaller and the plugin's setup script; the core uses it to raise
   notifications (the list of running ChatGPT and Codex
   processes is not its: since v0.6.24 it is one Toolhelp snapshot in the program's own process, of which
   only the ChatGPT.exe and codex.exe rows are kept; nor, from v0.6.28, are the Start Menu and Desktop
   shortcuts, which the core makes and reads through Windows' shortcut interface in its own process, on a thread
   of its own with a limit of 60 seconds). It receives its values - the toast text - as
-  environment variables read by a constant script (car-platform's `pwsh`). PowerShell
+  environment variables read by a constant script (car-platform's `pwsh`). Verified script files can also take arguments. PowerShell
   does not parse an environment variable's value as code, so no character in a conversation title
   or a folder name can change what runs. The core starts PowerShell by its full path under
   `%SystemRoot%\System32`, and `Install.cmd` and `Uninstall.cmd` call both `chcp` and PowerShell the
   same way, so a program of the same name sitting beside them is not run instead. The core quotes
-  every command line it starts by the `CommandLineToArgvW` rules, and the settings window and the
+  argument lists by the `CommandLineToArgvW` rules, and the settings window and the
   watcher host start the core (`app\bin\codex-auto-resume.exe`) by its full path, with the shell
   and the console window both off.
 - **Its own code, found by path.** This is new in v0.6.0. The skill tells Codex (an instruction, not a check) to run the setup script by its
@@ -293,14 +293,14 @@ them `thread/goal/set`, `thread/queue/add` with words this product wrote, and `t
 - **Exact thread only.** Thread ids must be canonical UUIDs. `--last` is never used.
 - **No secrets in logs or state.** Engine events are logged from a fixed message table, with
   untrusted values masked unless they are hex or digits. Prompt text, error text and account
-  identifiers are discarded at parse time. From the usage response, only numeric usage windows,
-  reset times and the limit bucket's name are kept. Errors leave a category and, in self-check,
-  the newest unknown code from the last day and its count.
+  identifiers are discarded at parse time. The usage response supplies numeric usage windows, reset times,
+  a bucket name, availability and a fixed blocking reason. Errors can leave a category, fixed classification fields
+  and numeric Retry-After. Self-check counts unfamiliar codes among the latest failures per conversation in the last day.
   A few lines outside the table record local facts: the main log records the state directory's
   path, which contains your Windows user name, and the engine's version string - in v0.6.4 and
   earlier only for an engine this tool was not verified against, from v0.6.5 for every engine,
-  beside the Compatibility Registry's codes for it. Tracebacks go only to a separate error log
-  (`errors.log`), and the main log records the exception class name only.
+  beside the Compatibility Registry's codes for it. Rust writes the exception class and message to
+  `errors.log` (Python through v0.6.26 wrote tracebacks there). The main log records only the class.
 - **Fail closed.** Unknown loaded state, unknown usage, an unavailable probe, a corrupted state file
   or, from v0.6.5, a compatibility evaluation that could not run results in waiting or refusing,
   never in sending.
@@ -403,8 +403,8 @@ them `thread/goal/set`, `thread/queue/add` with words this product wrote, and `t
   continuation already waiting in Codex's queue, and a withdrawal the watcher can confirm puts that
   recovery back in its waiting state with its attempt returned, so resuming picks it up again; only
   a withdrawal that cannot be confirmed becomes `submission_unknown`, and only a pause over a
-  submission that was already uncertain ends as `failed`. Switching one conversation off cancels
-  every recovery it has waiting, and a cancelled recovery is final: switching that conversation
+  submission that was already uncertain ends as `failed`. The checkbox and command-line switch pause a conversation.
+  Turning it off from the conversation menu cancels its waiting recoveries. A cancellation is final. Switching it
   back on does not revive it, and giving attempts back refuses it. The prompt is Codex's to show:
   this product can only mark its tools, and Codex's approval settings decide whether a prompt
   appears. `update_settings` offers and accepts only the settings a person can change in the
@@ -418,7 +418,7 @@ them `thread/goal/set`, `thread/queue/add` with words this product wrote, and `t
   and a pause-withdrawn recovery there is cancelled outright. The advanced edition adds three
   tools that list its capabilities or turn them off. They carry no destructive annotation, because they
   only ever do less, and no tool turns a capability on (`src/advanced/tests/test_advanced_surfaces.py`).
-- **The Custom message is written in the Dashboard, and nowhere else.** New in v0.6.3. It is
+- **The Custom message is written in the Dashboard through its bridge.** New in v0.6.3. It is
   the one piece of text a person writes that this product then sends by itself, into that
   person's conversations, at every interruption it covers, while nobody is watching. So it is
   written only through the local control layer the Dashboard uses, and never through
@@ -437,8 +437,8 @@ them `thread/goal/set`, `thread/queue/add` with words this product wrote, and `t
   a placeholder nobody has thought of yet is refused by default, and the ones that would put
   the prompt, the reply, the conversation title, a path, the Windows account name, the raw
   error, an account, an e-mail address, a credential or a token into the message are refused
-  by name, saying why. A message is at most 2,000 characters, and it is stored and sent
-  exactly as typed or refused; it is never trimmed or rewritten. The same check runs when the
+  by name, saying why. A message is at most 2,000 characters. The editor converts CRLF to LF.
+  Filling an empty placeholder can remove surrounding whitespace. The same check runs when the
   settings file is read, so text put into `config/settings.json` by other means that fails it
   is treated as not set, and the next message in the fallback is sent instead. Nothing about
   the text can change what is recovered: it is built only after the classifier has found the
@@ -486,15 +486,15 @@ them `thread/goal/set`, `thread/queue/add` with words this product wrote, and `t
 - **Compatibility data can only restrict.** New in v0.6.5. The Codex Compatibility Registry's
   data ships in the release and can be refreshed from this repository on request (above), so data
   from outside the release reaches a decision the watcher makes - and it is built so that it can
-  only make that decision more careful. A failed local check always wins: nothing a document says
-  turns it into anything that sends. A document can mark a capability incompatible, for an
-  exact Codex version or a range, and then the watcher sends nothing while that data is in force;
-  it can mark one verified, or from v0.6.7 checked, only for an exact version, citing an evidence
+  only make that decision more careful. A failed local check wins for the capability it checks.
+  A document can mark a capability incompatible for an exact version or a range.
+  If the engine or exact-thread recovery fails its check, all sends through that engine stop. The document
+  can mark a capability verified, or from v0.6.7 checked, only for an exact version, citing an evidence
   file, and only where the local checks already pass - which changes the word shown and not what
   is sent. A local check that fails on a version the data checked or verified reads as failed
-  here, since the cause is then most likely this computer rather than that version, and it
-  still sends nothing, exactly as incompatible does. A check that could not run stays unknown
-  whatever the data claims, and unknown sends nothing. The validator,
+  here, since the cause is then most likely this computer rather than that version. For the affected capability
+  this blocks use just as incompatible does. A check that could not run stays unknown
+  whatever the data claims. An unknown send check prevents sending. The validator,
   the bridge's `compat-import`, is the only writer of `config/compat-cache.json`: it refuses whole a
   document of an unknown format, a malformed or oversized one, one with a duplicate key or a
   number that is not finite, a range that tries to grant trust, one that says it needs a signature
@@ -602,11 +602,11 @@ edition - and the setup window says so first; it offers a box, off unless ticked
 **How the two editions are kept apart.**
 
 - **The standard archive holds none of the advanced code.** It is built from a list of trees that
-  does not name `src/advanced/`, and `scripts/build/edition_audit.py` proves the rest from the two archives'
-  and the two setup programs' own bytes in every release build, before anything is kept: no
-  advanced path, file, name or marker in any entry of the standard ones, the standard archive
-  built again from `git archive` with `src/advanced/` deleted is the same file, and every standard
-  entry is in the advanced archive unchanged (`tests/test_edition_audit.py`,
+  does not name `src/advanced/`. `scripts/build/rust_edition_audit.py` checks the two archives
+  and both setup programs before a release build keeps them. Only designated files may name the package.
+  The standard archive rebuilt from `git archive` without `src/advanced/` must be identical. Common entries
+  must match except for the settings window, core executable, inner installer, core DLL, manifest display
+  name and edition in `setup-handover.json` (see [K1](STANDARDS.md#k-the-advanced-editions-own-rules) and
   `tests/test_edition_build.py`).
 - **An installation updates within its edition.** An update, and a pre-release the update check
   offers, fetch the installed edition's archive. A bootstrap or installer that meets the other
@@ -721,7 +721,7 @@ edition - and the setup window says so first; it offers a box, off unless ticked
 
 Those four are the first. The others each have a statement in [EDITIONS.md](EDITIONS.md), which the Dashboard shows
 before a person turns one on, and the ones that add to what this page lists are: *Check for updates once a week*
-(unattended requests to GitHub, where C4, C5 and C7 allow only a pressed button), *Open Codex on a notice* (starts
+(unattended requests to GitHub, where C4, C5 and C7 allow only explicit requests), *Open Codex on a notice* (starts
 `explorer.exe` with a `codex:` link and reads, never writes, the handler Windows has registered for such links), *Stop
 near a limit* (stops a running turn through the Codex app's own pipe), *Run a conversation here while Codex is
 closed*, *Compact a full conversation, then continue* and *Use Codex's default model when one is at capacity* (resume,
@@ -1229,7 +1229,7 @@ download rests on the pinned digest and the provenance attestation (*Release int
 the earlier single-job workflow with floating action tags and executables that are not
 reproducible. For v0.6.0 a rebuild on another Windows machine reproduced, byte for byte, the archive GitHub's runner published,
 with the same compiler build ([VERIFY.md](VERIFY.md)); two different compiler builds have never been compared.
-- A Custom message is sent as written, and
+- A Custom message is sent after its placeholders are filled, and
 Codex reads it as your own words. The checks above decide which values it may contain and
 that it cannot change what is recovered; they do not judge what it asks Codex to do. Any
 program running under your Windows account can also edit `config/settings.json`, as it can

@@ -47,28 +47,28 @@ changed).
 
 ## A. What it may send to Codex, and when
 
-**A1** Only the watcher sends. Every message the watcher sends is handed on by Engine.dispatch: to core's backend, or, in the advanced edition, to the channel a capability that is on puts in its place, asked for once through the plug. The control layer, bridge, MCP server, popup and card have no send path.  
+**A1** Only the watcher sends. Engine.dispatch hands on every standard recovery message to core's backend. In the advanced edition it can ask the plug once for a different channel. The separate sends documented in EDITIONS.md belong to that edition alone. The control layer, bridge, MCP server, popup and card have no send path. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_structural_invariants.py`, `test_control.py`, `test_mcp.py`, `test_tray_popup.py`, `test_notice_card.py`, `test_rust_structure.py`
 
-**A2** There is one send channel: the official `codex queue --thread <uuid> --message <text>` (with `--remote unix://` where Codex's managed daemon runs). One function, Backend.send in codex/transport.py (ported as Backend::send in src/rust/crates/car-codex/src/transport.rs), starts it, as an argument list with shell=False (in the Rust core, through car-platform's one process starter, with no shell). The --help probe is the one other `queue` process, and the App Server delete is the one other call that touches the queue (amended by the maintainer on 2026-11-10 and 2026-12-05).  
+**A2** There is one send channel: the official `codex queue --thread <uuid> --message <text>` (with `--remote unix://` where Codex's managed daemon runs). Backend.send in codex/transport.py and the Rust backend's send and send_shared in src/rust/crates/car-codex/src/transport/mod.rs each use one starter for the queue command, with an argument list and no shell. The Rust starter is send_start, through car-platform. The --help probe is the one other `queue` process, and the App Server delete is the one other call that touches the queue (amended by the maintainer on 2026-11-10 and 2026-12-05). (amended by the maintainer on 2026-12-28)  
 *tested*: `test_structural_invariants.py`, `test_windows.py`, `test_rust_structure.py`
 
 **A3** A conversation is identified by its exact canonical UUID. The product never uses --last, a title, a project, a folder or recency to identify one.  
 *tested*: `test_structural_invariants.py`, `test_windows.py`, `test_mcp.py`, `test_rust_structure.py`
 
-**A4** Each interruption carries one marker `[codex-auto-resume:<16 hex>]`, and delivery counts only when that marker is in that thread. From v0.6.11 the marker holds the first 16 of the interruption id's 64 hex digits. A record made before keeps, and is still found by, the whole id's `<64 hex>`. `downgrade-state --to 3` writes every marker back to the whole id's. The advanced edition's opt-in marker-free sending is its own capability. The recovery turn is the marker row's turn, never "the latest turn". Two markers, a marker at or before the failed turn, or a client-id mismatch is ambiguous.  
+**A4** Each interruption carries one marker `[codex-auto-resume:<16 hex>]`, and delivery counts only when that marker is in that thread. From v0.6.11 the marker holds the first 16 of the interruption id's 64 hex digits, or the whole id if another marker in that conversation already uses the short form. A record made before keeps, and is still found by, the whole id's `<64 hex>`. `downgrade-state --to 3` writes every marker back to the whole id's. The advanced edition's opt-in marker-free sending is its own capability. The recovery turn is the marker row's turn, never "the latest turn". Two markers, a marker at or before the failed turn, or a client-id mismatch is ambiguous. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_source.py`, `test_correlation.py`
 
 **A5** The interruption is claimed durably (BEGIN IMMEDIATE, synchronous=FULL) before any process can accept the message. A crash after the claim never resends.  
 *tested*: `test_engine.py`
 
-**A6** The product never resends when delivery is uncertain. Only a proven "process never started" may be retried. A non-zero exit, unmatched receipt, timeout or exception after spawn becomes submission_unknown, is watched for 24 h and is never sent again.  
+**A6** The product never resends when delivery is uncertain. A send can be tried again only when the process provably never started or a confirmed withdrawal and the full observation window show the message never ran. A non-zero exit, unmatched receipt, timeout or exception after spawn becomes submission_unknown, is watched for 24 h and is never sent again. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_engine.py`, `test_windows.py`
 
 **A7** A withdrawal (thread/queue/delete) that cannot be confirmed becomes submission_unknown and is never re-sent, even though Codex may still deliver it.  
 *tested*: `test_engine.py`
 
-**A8** 13 gates are recorded in a fixed order: consent, engine_compatible, single_owner, submission_safe, identity, known_failure, schedule, chain_budget, attempt_budget, no_progress_budget, thread_available, no_newer_user_work, usage. The schedule (the due time, a postponement, quiet hours) is looked at right after consent, and while it waits none of the others is evaluated. A gate never evaluated counts as a refusal. The store re-checks consent, submission_safe, schedule and budgets inside the claim transaction (amended by the maintainer on 2026-12-22).  
+**A8** The 13 gates have a fixed order for reporting refusals, independent of the order of keys in stored JSON. The order is consent, engine_compatible, single_owner, submission_safe, identity, known_failure, schedule, chain_budget, attempt_budget, no_progress_budget, thread_available, no_newer_user_work, usage. The schedule (the due time, a postponement, quiet hours) is looked at right after consent, and while it waits none of the others is evaluated. A gate never evaluated counts as a refusal. The store re-checks consent, submission_safe, schedule and budgets inside the claim transaction (amended by the maintainer on 2026-12-22). (amended by the maintainer on 2026-12-28)  
 *tested*: `test_engine.py`
 
 **A9** A change between the claim and the send hands the claim back unsent. Such a change is a cancel, a pause, a conversation switched off, a superseded failure, history lag, someone's queued input, our marker already there, or a lost home lock. Attempts are returned, and the claim time is kept for the caps.  
@@ -93,7 +93,7 @@ changed).
 *tested*: `test_engine.py`, `test_source.py`
 <!-- A15 clarified, not changed, at the maintainer's word on 2026-10-15, after issue #27 (2026-10-13): the label is Codex's analytics classification, not a mark of whose a conversation is. -->
 
-**A16** A failure is eligible only while it is the thread's latest turn and completed after arming minus the look-back (default 6 h, at most 7 days).  
+**A16** A newly detected failure must be the latest turn and have completed at or after arming minus the look-back (default 6 h, at most 7 days). Arming again preserves known pending recoveries. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_engine.py`
 
 **A17** Newer human work wins. A later turn supersedes the failure. Someone's queued input makes it wait. A turn or queued input after ours makes the watcher take ours back. A queued item the person edited becomes theirs and is not deleted.  
@@ -102,16 +102,16 @@ changed).
 **A18** A history that has fallen behind its rollout blocks a new send. A missing projection table blocks as incompatible.  
 *tested*: `test_engine.py`
 
-**A19** One continuation is in flight per conversation, dispatched in sequence under one lock. There is no bulk retry. Cancel all and *Rescan* act on the waiting recoveries one exact record at a time, and neither sends. (corrected to match the code on 2026-11-11)  
+**A19** One continuation is in flight per conversation, dispatched in sequence under one lock. There is no bulk retry. Cancel all requests cancellation for each pending recovery by its exact id, including those already in flight, and stops its chain. *Rescan* checks only waiting, unsubmitted recoveries with no cancellation requested. Neither sends. (corrected to match the code on 2026-11-11) (amended by the maintainer on 2026-12-28)  
 *tested for bulk actions; code for the in-flight gate*: `test_control_continuation.py`
 
-**A20** Caps are engine constants, not settings. A conversation takes at most 5 claims in any 24 h, at least 15 min apart. There are at most 5 failed queue launches. A usage chain unavailable for 7 days expires, never before its reset plus a day.  
+**A20** Caps are engine constants, not settings. A conversation takes at most 5 claims in any 24 h, at least 15 min apart. The limit is five failed launches per recovery budget. An explicit budget restoration also resets the failed launch count. With no known reset, a usage chain expires after seven days of measured unavailability. With a known reset it expires after a day of unavailability following the latest reset, excluding quiet hours. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_engine.py`
 
 **A21** Budgets are settings with capped ranges: transient attempts 4 (1-20), recoveries in a row with no progress 3 (1-10), continuations per task chain 6 (1-10, never higher). A usage limit spends no attempt, and no continuation when the turn it ended had made progress (amended by the maintainer on 2026-12-05).  
 *tested*: `test_engine.py`, `test_recovery.py`, `test_chain_usage_progress.py`
 
-**A22** Waits are bounded. A transient wait comes only from a preset ladder or from Custom's five waits, each picked from a closed list or typed within a fixed range: 5 seconds to 2 hours for the first, 15 minutes to 6 hours for the others. A Retry-After or jitter only lengthens a wait. A rate limit's first wait is at least a minute (amended by the maintainer on 2026-12-22).  
+**A22** Waits are bounded. A transient wait comes only from a preset ladder or from Custom's five waits, each picked from a closed list or typed within a fixed range: 5 seconds to 2 hours for the first, 15 minutes to 6 hours for the others. A Retry-After or jitter only lengthens a wait. The first automatic wait for a rate limit is at least a minute. A person can move the schedule forward with Retry now (amended by the maintainer on 2026-12-22). (amended by the maintainer on 2026-12-28)  
 *tested*: `test_recovery.py`, `test_ladder_and_guards.py`
 
 **A23** One failure is recovered once. The same Codex turn under a new identity is refused. A chain child inherits its counters. It is created already stopped if its parent was cancelled or out of budget, or handed over by a person who joined before the recovery turn made any progress (amended by the maintainer on 2026-10-22).  
@@ -120,18 +120,18 @@ changed).
 **A24** Attempts are given back only for exhausted records, at most 3 per task, and never for cancelled or possibly-sent ones. Giving them back sends nothing and never switches a conversation on.  
 *tested*: `test_store.py`
 
-**A25** Retry now moves the schedule and, for a recovery waiting for a usage reset, asks for one usage reading (A12). It sends nothing, skips no gate and opens no usage window (amended by the maintainer on 2026-11-10).  
+**A25** Retry now moves the schedule. For a recovery waiting for a usage reset, the Dashboard also asks for one usage reading when a read is allowed (A12). The MCP tool only moves the schedule. It sends nothing, skips no gate and opens no usage window (amended by the maintainer on 2026-11-10). (amended by the maintainer on 2026-12-28)  
 *tested*: `test_mcp.py`, `test_store.py`
 
-**A26** The continuation text has three sources: shipped templates, the Custom message, and the words a person added for one waiting interruption, which follow the text once. It is made only for a recoverable category and is decided before the claim. It cannot change what is recovered (amended by the maintainer on 2026-10-10).  
+**A26** The continuation text has three sources: shipped templates, the Custom message, and the words a person added for one waiting interruption, which follow the text once. It is made only for a recoverable category before the claim. If the one-time entry cannot be removed, the watcher waits and retries. After five minutes of trouble with the file it can continue without those words. It cannot change what is recovered (amended by the maintainer on 2026-10-10). (amended by the maintainer on 2026-12-28)  
 *tested*: `test_continuation.py`, `test_once_words_engine.py`
 <!-- A26 amended at the maintainer's word, 2026-10-10: "대기 중인 메시지 중 하나를 골라서 이번 한번만 한도가 풀렸을 때 기존 재시도 메시지에 추가로 보내고 싶은 말을 보내고 싶은거야" - words for this time, added once to one waiting recovery's continuation. -->
 
-**A27** The Custom message, a conversation's own message, and the words a person added for one waiting interruption are written only in the Dashboard. MCP update_settings refuses them and the preview tool takes no text. Each is at most 2000 characters and is sent exactly as typed. Placeholders come from a whitelist ({reason},{category},{attempt},{max_attempts},{reset_time}), and dangerous ones are refused by name. The text is re-checked on read, and text that fails the check is treated as not set (amended by the maintainer on 2026-10-10).  
+**A27** The Custom message, a conversation's own message, and the words a person added for one waiting interruption are written through the Dashboard and its bridge. MCP update_settings refuses them and the preview tool takes no text. Each is at most 2000 characters. The editor converts CRLF to LF, and filling a placeholder with no value can remove surrounding whitespace. Placeholders come from a whitelist ({reason},{category},{attempt},{max_attempts},{reset_time}), and dangerous ones are refused by name. The text is re-checked on read, and text that fails the check is treated as not set (amended by the maintainer on 2026-10-10). (amended by the maintainer on 2026-12-28)  
 *tested*: `test_continuation.py`, `test_mcp.py`, `test_conversation_message.py`, `test_once_words.py`
 <!-- A27 amended at the maintainer's word, 2026-10-10: the words for this time are a Custom message in every way, kept in config/once-words.json beside the state. -->
 
-**A28** A notification or card button does one of three things: it cancels one exact interruption (an opaque 64-hex id), stops the power action for one batch (named by that batch's opaque 16-hex id, which every batch end replaces), or opens one page from a fixed list. Anything else is ignored and logged. A button never causes a send (amended by the maintainer on 2026-10-03).  
+**A28** A notification or card button cancels the recovery chain named by one exact interruption (an opaque 64-hex id), stops the power action for one batch (named by its opaque 16-hex id, replaced at every batch end), or opens one page from a fixed list. Anything else is ignored and logged. A button never causes a send (amended by the maintainer on 2026-10-03). (amended by the maintainer on 2026-12-28)  
 *tested*: `test_notify.py`, `test_notice_card.py`, `test_cli.py`
 <!-- A28 amended at the maintainer's word, 2026-10-03: "예, 버튼 넣기" - a stop button for one batch, named by that batch's nonce, on the power action's notice and card. -->
 
@@ -158,7 +158,7 @@ changed).
 **B5** Only the newest database generation is read, and only if every column it reads exists. Paths stay inside the Codex home.  
 *tested*: `test_source.py`
 
-**B6** Rollout files are read only under <home>\sessions. The product reads the first line (at most 256 KiB: id and origin). For a usage limit only, it reads up to 8 MiB before the failure, in memory, and keeps only the reset time and the limit id. Only when a person presses *Rescan*, and only for a waiting recovery whose history has not caught up, it reads that conversation's rollout file from start to end, a line at a time, up to 32 MiB, and a larger file is not read. Each of those lines is parsed in memory and dropped, and the product keeps only whether a message of the person's that carries no marker of its own follows the failed turn's end. It also lists the file names under <home>\sessions, opening none, to follow a conversation Codex split across files. For a conversation an agent made, it reads the file's last 32 MiB at most, a line at a time, and keeps only how the failed turn was started (corrected to match the code on 2026-10-22; added for A15's amendment of 2026-10-28; amended by the maintainer on 2026-11-10).  
+**B6** Rollout files are read only under <home>\sessions. The product reads the first line (at most 256 KiB: id and origin). For a usage limit or a newly encountered error code, the reader can look back 8 MiB in memory before the end of that turn. Only for an unfamiliar code, when the history lacks the end-offset column, it first looks for the turn end in the last 32 MiB. It keeps the reset time, limit id and the numeric usage evidence needed by C9. Only when a person presses *Rescan*, and only for a waiting recovery whose history has not caught up, it reads that conversation's rollout file from start to end, a line at a time, up to 32 MiB, and a larger file is not read. Each of those lines is parsed in memory and dropped, and the product keeps only whether a message of the person's that carries no marker of its own follows the failed turn's end. To follow conversations split across files it lists names under <home>\sessions and checks the id on the first line of candidate files within the same 256 KiB limit. For a conversation an agent made, it reads the file's last 32 MiB at most, a line at a time, and keeps only how the failed turn was started (corrected to match the code on 2026-10-22; added for A15's amendment of 2026-10-28; amended by the maintainer on 2026-11-10). (amended by the maintainer on 2026-12-28)  
 *tested for the path; code for the byte caps*: `test_source.py`
 
 **B7** Queries that return message content are bounded by instr(col, marker)>0. Other people's rows come back only as counts or booleans.  
@@ -167,19 +167,19 @@ changed).
 **B8** The product never selects title, preview or first_user_message. Labels come only from threads.name, the project or the cwd basename, are one line of at most 72 chars, and never identify a thread.  
 *tested*: `test_failures.py`
 
-**B9** The raw error is classified and dropped, and only the category continues, and, for a code this version does not know, that code (a closed-shape tag, never a message) and how many in the last day, shown so a person can report it. Progress comes from lifecycle columns, a fixed item-type list and whether a message carries our marker, and from no other content (amended by the maintainer on 2026-11-23).  
+**B9** The raw error is classified and dropped. The category, fixed classification fields and numeric Retry-After can continue. For an unfamiliar code the watcher shows its bounded tag and a count among the latest failures per conversation in the last day, as of its last successful check. Progress comes from lifecycle columns, a fixed item-type list and whether a message carries our marker, and from no other content (amended by the maintainer on 2026-11-23). (amended by the maintainer on 2026-12-28)  
 *tested*: `test_failures.py`, `test_recovery.py`
 
-**B10** From the usage response the product keeps only numeric windows, reset times and the bucket name.  
+**B10** From the usage response the product keeps numeric windows, reset times, the bucket name, whether usage is available and a fixed code for what blocks it. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_windows.py`
 
 **B11** The product never reads auth.json, tokens, cookies, authorization headers, credential storage or process memory.  
 *docs*
 
-**B12** Loaded state comes only from the Restart Manager inventory. There is no byte-lock API and the app's writer lock is never taken. Ambiguity, PID reuse or an unavailable API reads unknown.  
+**B12** Loaded state comes only from the Restart Manager inventory. No byte-lock API is used to determine loaded state, and the app's writer lock is never taken. Ambiguity, PID reuse or an unavailable API reads unknown. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_windows.py`
 
-**B13** The product has no GUI automation, input simulation, UI Automation, OCR or screen capture, and nothing reads what another window shows or drives another window. About another window it asks Windows for facts: the class and program file name of the window in front, and the class of its focus, around a card being shown, and the class and visibility of the overflow flyout for the icon's motion. When the setup program opens the Dashboard again after a Repair or an update, it asks of the window in front its process, whether it is shown, minimised or topmost, and its class, and puts the Dashboard directly behind it, never activated. A maximised window asks the shell whether the taskbar hides itself and on which edges, and the card asks where the taskbar is. To find this program's own windows, opening one that is already open lists every top-level window's class, visibility, owner and program file, keeps none of it, and messages only this program's own windows. The run outside another app's private view (F6) asks Explorer's desktop shell (ShellExecute) or WMI to start this product's own program. When a wait of the window ends, it asks which window is under the pointer and that window's thread, and gives it its cursor only where it is one of this program's own. The popup and the icon's tooltip card answer screen readers about themselves. The one PrintWindow is in a build-only tool. (corrected to match the code on 2026-11-11; amended by the maintainer on 2026-11-13; amended by the maintainer on 2026-11-22; amended by the maintainer on 2026-11-23)  
+**B13** The product has no GUI automation, input simulation, UI Automation, OCR or screen capture, and nothing reads what another window shows or drives another window. About another window it asks Windows for facts: the class and program file name of the window in front, and the class of its focus, around a card being shown, and the class and visibility of the overflow flyout for the icon's motion. After repair or update, setup can request a non-activating Dashboard reopen. It checks the foreground process, visibility, minimised and topmost states and class, and tries to place the Dashboard directly behind that window when possible. A maximised window asks the shell whether the taskbar hides itself and on which edges, and the card asks where the taskbar is. To find this program's own windows, opening one that is already open lists every top-level window's class, visibility, owner and program file, keeps none of it, and messages only this program's own windows. The run outside another app's private view (F6) asks Explorer's desktop shell (ShellExecute) or WMI to start this product's own program. When a wait of the window ends, it asks which window is under the pointer and that window's thread, and gives it its cursor only where it is one of this program's own. The popup and the icon's tooltip card answer screen readers about themselves. The one PrintWindow is in a build-only tool. (corrected to match the code on 2026-11-11; amended by the maintainer on 2026-11-13; amended by the maintainer on 2026-11-22; amended by the maintainer on 2026-11-23) (amended by the maintainer on 2026-12-28)  
 *tested*: `test_surface_properties.py`
 
 **B14** The product has no web stack: no browser control, WebView, listening socket, localhost server or second runtime. The windows are built only from this repository's Rust crates and the crates its lock files name, draw with Windows' own libraries (Direct2D and DirectWrite), and load no .NET. (amended by the maintainer on 2026-12-22)  
@@ -188,15 +188,15 @@ changed).
 **B15** Compatibility probes read only the schema's table and column names, whether folders exist, and whether the newest state database holds any conversation (that a row exists, never a column of one); never a row's content (amended by the maintainer on 2026-11-23).  
 *code*
 
-**B16** Windows is asked only content-free questions. AppsUseLightTheme, TrayNotify and the notification-area icons' own settings (NotifyIconSettings) are read, never written. To find its own icon among them the product reads every entry's icon number and GUID and, for an entry that could be its own, the program path, and it keeps none of it. The power action asks four more questions. Whether this account holds SeShutdownPrivilege and which sleep states the PC offers are asked when the Dashboard shows the power action's card or turns it on, and while it is armed. How long ago the last input came (a time, never what it was, with no hook) and how many other sessions are signed in (a count, never a user name) are asked only while it is armed. To suggest a Codex home this PC's Codex uses and the watcher does not yet watch, an installed copy's Dashboard also reads the account's CODEX_HOME value (HKEY_CURRENT_USER\Environment), read-only and never written, when it shows Settings > Advanced and its suggestion switch is on. About processes it asks Windows only for ids, parents, creation times and program file paths, never a command line, environment or memory. It asks of every ChatGPT.exe and codex.exe, to pair the app with its server. It asks of every process this account can open before it deletes a folder an update set aside, so as never to delete one a program runs from. It asks of this process's own ancestors, to tell whether it runs inside another app. It keeps none of it, except the app's layout, which the watcher keeps in config/codex-layout.json to say when Codex runs in a layout this version was not tested on, or when the first looks after an update of this product pair no server where the version before paired one: how many of the app's main processes and helpers ran and how many engines ran under the main, under a helper and elsewhere; whether the main was renamed, whether the engine is the app package's own and whether the look paired a server; the shape it names, or none, and whether that shape is one this version was tested on; the app's version, the Codex engine's and this product's; the same for the last look that paired; the version of this product it was updated from, and whether the looks since pair none. The watcher's log says the same counts and whether the look paired when the engine or the app's version changes, the app's version where the layout is one not tested on, and the version updated from where nothing pairs since. Counts, versions and fixed words only: no path, id, command line or text. Windows' text size (TextScaleFactor, HKEY_CURRENT_USER\Software\Microsoft\Accessibility) and the administrator's policy values under Software\Policies\CodexAutoResume (HKEY_LOCAL_MACHINE and HKEY_CURRENT_USER) are read, never written (corrected to match the code on 2026-10-22; extended on 2026-10-22 for the Codex homes suggestion the maintainer asked for; corrected to match the code on 2026-11-11; amended by the maintainer on 2026-11-13; amended by the maintainer on 2026-11-22; amended by the maintainer on 2026-11-23)  
+**B16** Windows is asked only content-free questions. AppsUseLightTheme, TrayNotify and the notification-area icons' own settings (NotifyIconSettings) are read, never written. For the icon, Windows supplies a GUID or, if absent, an icon number. Candidate registry key paths are cached and the program path is checked again on reuse. The power action asks four more questions. Whether this account holds SeShutdownPrivilege and which sleep states the PC offers are asked when the Dashboard shows the power action's card or turns it on, and while it is armed. How long ago the last input came (a time, never what it was, with no hook) and how many other sessions are signed in (a count, never a user name) are asked only while it is armed. To suggest a Codex home this PC's Codex uses and the watcher does not yet watch, an installed copy's Dashboard also reads the account's CODEX_HOME value (HKEY_CURRENT_USER\Environment), read-only and never written, when it shows Settings > Advanced and its suggestion switch is on. The running product asks about process ids, parents, creation times and program paths. It also checks its own package, job and sign-in, and measures memory use. The heartbeat can include a sign-in identifier and peak memory count. It does not read another process's environment or memory contents. It asks of every ChatGPT.exe and codex.exe, to pair the app with its server. It asks of every process this account can open before it deletes a folder an update set aside, so as never to delete one a program runs from. It asks of this process's own ancestors, to tell whether it runs inside another app. It keeps none of it, except the app's layout, which the watcher keeps in config/codex-layout.json to say when Codex runs in a layout this version was not tested on, or when the first looks after an update of this product pair no server where the version before paired one: how many of the app's main processes and helpers ran and how many engines ran under the main, under a helper and elsewhere; whether the main was renamed, whether the engine is the app package's own and whether the look paired a server; the shape it names, or none, and whether that shape is one this version was tested on; the app's version, the Codex engine's and this product's; the same for the last look that paired; the version of this product it was updated from, and whether the looks since pair none. The watcher's log says the same counts and whether the look paired when the engine or the app's version changes, the app's version where the layout is one not tested on, and the version updated from where nothing pairs since. Counts, versions and fixed words only: no path, id, command line or text. Windows' text size (TextScaleFactor, HKEY_CURRENT_USER\Software\Microsoft\Accessibility) and the administrator's policy values under Software\Policies\CodexAutoResume (HKEY_LOCAL_MACHINE and HKEY_CURRENT_USER) are read, never written (corrected to match the code on 2026-10-22; extended on 2026-10-22 for the Codex homes suggestion the maintainer asked for; corrected to match the code on 2026-11-11; amended by the maintainer on 2026-11-13; amended by the maintainer on 2026-11-22; amended by the maintainer on 2026-11-23) (amended by the maintainer on 2026-12-28)  
 *tested partly*: `test_power_action_windows.py`
 
-**B17** The layers are fixed. The engine imports no sqlite3, ctypes or subprocess (car-engine has no dependency on rusqlite, car-store or car-platform) and reaches Codex only through its injected adapters (the Store, Source and Backend of car-engine's seam.rs). The UI and MCP never import Codex's readers (car-surface and car-bin have no direct dependency on car-codex). The domain layer is pure standard library (car-machine depends on no crate of ours, only on indexmap, serde_json and serde, which serde_json is built on). Only listed modules import subprocess (in the Rust core, only car-platform's spawn.rs starts a process). The Rust crate graph, which src/rust/tools/check_groundwork.py checks, and the Python layers both hold it. (amended by the maintainer on 2026-12-05 and 2026-12-07)  
+**B17** The layers are fixed. The engine imports no sqlite3, ctypes or subprocess (car-engine has no dependency on rusqlite, car-store or car-platform) and reaches Codex only through its injected adapters (the Store, Source and Backend of car-engine's seam.rs). The UI and MCP never import Codex's readers (car-surface and car-bin have no direct dependency on car-codex). The domain layer is pure standard library (car-machine depends on no crate of ours, only on indexmap, serde_json and serde, which serde_json is built on). Only listed modules import subprocess. In the Rust core only car-platform's spawn.rs creates a process directly. The shell and WMI launches are listed in F6. The Rust crate graph, which src/rust/tools/check_groundwork.py checks, and the Python layers both hold it. (amended by the maintainer on 2026-12-05 and 2026-12-07) (amended by the maintainer on 2026-12-28)  
 *tested*: `test_layers.py`, `test_structural_invariants.py`, `test_rust_structure.py`, `src/rust/tools/check_groundwork.py`, `src/rust/crates/car-platform/tests/golden.rs`
 
 ## C. Network
 
-**C1** The standard edition has no network code at all: no file under src/ and no scripts/*.py imports a networking module, and no standard binary built from src/rust/ imports or links a networking library: the standard core and car_core.dll import neither winhttp nor ws2_32, because car-platform's winhttp.rs and tls.rs (and the address lookup in network.rs) are used only by the advanced courier. The advanced edition's network code does not run unless a person turns on the capability it belongs to (amended by the maintainer on 2026-11-10 and 2026-12-05).  
+**C1** The standard edition has no network code at all: no file under src/ and no scripts/*.py imports a networking module, and no standard binary built from src/rust/ imports or links a networking library: the standard core and car_core.dll import neither winhttp nor ws2_32, because car-platform's winhttp.rs and tls.rs (and the address lookup in network.rs) are used only by the advanced courier. The advanced edition starts its networking service only for an enabled capability. An explicit compatibility refresh also asks for the edition-specific compatibility data when that edition is installed (amended by the maintainer on 2026-11-10 and 2026-12-05). (amended by the maintainer on 2026-12-28)  
 *tested*: `test_privacy_claims.py`, `test_advanced_network_off.py`, `test_rust_release.py`
 
 **C2** Of the files the standard edition ships, scripts/bootstrap.ps1 is the one that reaches the network. Up to v0.6.26, build/ downloaded the pinned Python while a release was built; from v0.6.27 the release run builds no Python archive (release.yml runs scripts/build/make_release.py with --rust), so it downloads none. What ships from build/, the install scripts and the setup program, reaches nothing. (corrected to match the code on 2026-11-11; amended by the maintainer on 2026-12-05)  
@@ -208,13 +208,13 @@ changed).
 **C4** No network request happens on its own: there is no update polling, no schedule, nothing at start and no automatic compatibility refresh. (corrected to match the code on 2026-11-11)  
 *tested*: `test_convergence.py`, `test_gui_update.py`
 
-**C5** The update check runs only when a person presses the button. It sends one HEAD to a constant releases/latest URL and reads the version from the redirect under this exact repository, rebuilt from its integers. It also reads this repository's list of releases to find a newer pre-release, which it offers with a question and installs only on a yes. Once github.com has answered, it also refreshes the compatibility data as C7 says. The version picker (*Install another version...*) reads this repository's list of releases, up to twenty pages of thirty and no further than the oldest version it offers, each page within 60 seconds and all of it within 400, only when a person opens it and again when they confirm. It installs the version and edition they picked, a release or a pre-release, older or newer, only after that confirmation, which is the yes (amended by the maintainer on 2026-09-28 and 2026-10-03; corrected to match the code on 2026-10-22; amended by the maintainer on 2026-11-23).  
+**C5** The update check runs on an explicit request in the Dashboard or on the command line. It sends one HEAD to a constant releases/latest URL and reads the version from the redirect under this exact repository, rebuilt from its integers. Within the remaining time it checks the repository's releases for a newer pre-release. The Dashboard offers a newer stable release first. A pre-release requires explicit confirmation. After a successful version comparison, it also requests a C7 compatibility refresh if time permits. Opening the version picker or confirming a choice reads at most twenty pages of thirty releases, up to 60 seconds per page and 400 seconds overall. It stops when the last valid version on a full page is below the oldest offered, so all releases at the boundary can be included. It installs the version and edition they picked, a release or a pre-release, older or newer, only after that confirmation, which is the yes (amended by the maintainer on 2026-09-28 and 2026-10-03; corrected to match the code on 2026-10-22; amended by the maintainer on 2026-11-23). (amended by the maintainer on 2026-12-28)  
 *tested*: `test_update_check.py`, `test_convergence.py`, `test_prerelease_offer.py`, `test_version_picker.py`, `test_gui_versions.py`
 
 **C6** The setup download uses HTTPS and at most 5 redirects. Its URL is built from constants and the manifest version, or from a version in the list of releases, rebuilt from its integers. Its host is one of three GitHub hosts. Each redirect is checked against them before it is followed, and where the .NET request cannot be made the final host is checked after the download, which is disclosed. It fetches at most the archive and its .sha256 (amended by the maintainer on 2026-10-03; corrected to match the code on 2026-11-11)  
 *tested*: `test_convergence.py`, `test_update_check.py`, `test_version_picker.py`
 
-**C7** Compatibility refresh runs only on request. It is one GET to a constant raw.githubusercontent.com URL with no query, at most 256 KiB. PowerShell never parses or runs the answer, and the watcher and MCP tools never start the refresh.  
+**C7** Compatibility refresh runs only on request. Each compatibility document is fetched by one GET to a fixed raw.githubusercontent.com URL without a query or redirects. The limit is 256 KiB. The reader may check one more byte to detect overflow. An installed advanced edition can request a second document. PowerShell never parses or runs the answer, and the watcher and MCP tools never start the refresh. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_compat_bootstrap.py`, `test_compat_surfaces.py`
 
 **C8** Requests carry no product-invented identifier. GitHub sees the IP, the time and PowerShell's User-Agent, which is disclosed.  
@@ -232,7 +232,7 @@ changed).
 **C12** Translations, the panel and the window fetch nothing. The MCP manifest declares no environment or network.  
 *tested*: `test_l10n.py`, `test_mcp.py`, `test_plugin.py`
 
-**C13** Whatever the tools and commands return becomes part of the Codex conversation and goes to OpenAI, and this is disclosed.  
+**C13** When run inside a Codex conversation, tool and command results may be sent to OpenAI as part of that conversation. The host determines which summaries and structured results it includes. A standalone command does not send its output to OpenAI. (amended by the maintainer on 2026-12-28)  
 *docs*
 
 ## D. Privacy and the data it keeps
@@ -243,10 +243,10 @@ changed).
 **D2** State holds ids, enums, counters and times, and its text is bounded and free of control characters. State holds no prompt, reply or error text. Notifications show the conversation title, which is disclosed. (corrected to match the code on 2026-11-11)  
 *tested*: `test_store.py`, `test_engine.py`
 
-**D3** Logs are written from a fixed message table. Untrusted values that are not hex or digits are masked. The main log keeps exception class names and no more of an error, and tracebacks go to errors.log. The state directory path and the engine version appear in the logs, which is disclosed.  
+**D3** Logs are written from a fixed message table. Untrusted values that are not hex or digits are masked. The main log records exception classes. Rust records the class and message in errors.log. The Python versions through v0.6.26 recorded tracebacks there. The state directory path and the engine version appear in the logs, which is disclosed. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_engine.py`
 
-**D4** The journal holds closed-vocabulary codes and integer flags only. It is bounded to 5,000 entries and 90 days, and it is never read to decide anything.  
+**D4** Journal entries contain closed codes, integer flags, record and chain identifiers, timestamps and optional numeric readings. It is bounded to 5,000 entries and 90 days, and it is never read to decide anything. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_store.py`, `test_surface_properties.py`
 
 **D5** Diagnostics are exported only on request, to a chosen path, never overwriting, and nothing sends the export. Ids become per-file aliases. Paths, the user name and e-mail addresses are redacted. A Custom message is recorded as set, never quoted.  
@@ -258,7 +258,7 @@ changed).
 **D7** get_status carries the compatibility summary as codes only and no install path. It does return the settings, including the Custom text and whether a codex_exe path is set (never the path), read-only, which is disclosed (amended by the maintainer on 2026-10-22).  
 *tested*: `test_mcp.py`, `test_compat_surfaces.py`
 
-**D8** Values that reach PowerShell travel as environment variables to constant scripts. PowerShell is run by its full System32 path.  
+**D8** Constant inline PowerShell scripts receive dynamic values in environment variables. Verified script files can also receive arguments. PowerShell is run by its full System32 path. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_pwsh.py`, `test_gui_update.py`
 
 **D9** Errors that reach a front end are static codes, and every refusal carries a code from one closed set.  
@@ -270,7 +270,7 @@ changed).
 **D11** The repository and its evidence use synthetic UUIDs and placeholder homes only, and live evidence is content-free.  
 *tested*: `test_repo_hygiene.py`, `test_screenshots.py`, `test_live_evidence.py`
 
-**D12** The language is never inferred from the IP, time zone, user name, country or keyboard layout. Only the first Windows UI language counts.  
+**D12** The language is never inferred from the IP, time zone, user name, country or keyboard layout. An explicit language preference or override takes precedence. Automatic selection uses the first Windows UI language, falling back to LC_ALL, LC_MESSAGES, LANG, then English if no Windows language is available. (amended by the maintainer on 2026-12-28)  
 *code*
 
 **D13** Users are told never to paste credentials, conversations or unredacted logs into public issues.  
@@ -284,7 +284,7 @@ changed).
 **E2** The product would rather miss a resume than resume twice.  
 *docs*
 
-**E3** A corrupt, empty, symlinked or malformed state, a newer schema or an unknown record state fails closed and is never reset. Migration runs only under the watcher mutex, after a forensic copy, in one transaction.  
+**E3** A corrupt, empty, symlinked or malformed state, a newer schema without an explicit compatibility declaration or an unknown record state fails closed and is never reset. Migration runs only under the watcher mutex, after a forensic copy, in one transaction. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_store.py`
 
 **E4** While an older watcher still owns an older schema, only actions that reduce automation work.  
@@ -293,13 +293,13 @@ changed).
 **E5** A settings file that holds no JSON, is larger than 4 MiB or cannot be read just now is never taken as the defaults. The watcher keeps the settings in force (with none, it builds no engine). A save is refused until the file reads again or Restore defaults sets it aside, and what only shows the settings shows the defaults. A value of the wrong type in a file that reads is taken as its default and refused on write. A gate vector that does not decode reads UNKNOWN. (amended by the maintainer on 2026-11-22)  
 *tested*: `test_settings.py`, `test_control.py`, `test_settings_unreadable.py`, `test_settings_size.py`, `test_self_check_settings.py`
 
-**E6** A turn that never finishes and produced nothing is outcome_unverified, never a success. One that produced progress before Codex closed or the PC restarted is recovered, as a failed one with progress is. Unreadable history never becomes "no progress".  
+**E6** A turn that never finishes and produced nothing is outcome_unverified, never a success. A turn with progress is recovered like a failed turn with progress once a later turn or a restart of the PC confirms it was cut off. Closing the app alone does not prove it ended. Unreadable history never becomes "no progress". (amended by the maintainer on 2026-12-28)  
 *tested*: `test_outcomes.py`, `test_cut_off_turns.py`
 
 **E7** Uninstall stops before removing anything, registrations included, unless the watcher is definitely not running. A process whose path cannot be read is skipped, never killed.  
 *tested*: `test_cli.py`
 
-**E8** Stopping the watcher is always a request. An upgrade waits up to a minute and never kills. Force ends this plugin's own MCP launchers (by path), its own short-lived Codex helpers, and a child the product itself started that overran its bound or did not bring the watcher up. (corrected to match the code on 2026-11-11)  
+**E8** Stopping the watcher is always a request. An upgrade waits up to a minute and never kills. Force ends this plugin's own MCP launchers (by path), its own short-lived Codex helpers, a child the product itself started that overran its bound or did not bring the watcher up, and the installer's own answer process if its streams cannot be set up, the probe times out or the window closes. (corrected to match the code on 2026-11-11) (amended by the maintainer on 2026-12-28)  
 *tested*: `test_control.py`, `test_installer.py`, `test_upgrade_handover.py`
 
 **E9** Bootstrap runs nothing from the archive until every check passes, and any failure deletes the download. For an older version the state is converted only after the archive passed every check, while nothing from the archive has run yet (amended by the maintainer on 2026-10-03).  
@@ -337,19 +337,19 @@ changed).
 **F5** Nothing is destroyed without proven ownership. Per-user singletons are replaced by name and the marketplace is repointed without that proof, and both are disclosed.  
 *tested*: `test_installer_ownership.py`
 
-**F6** The processes the product starts are its own (the watcher host app\bin\CodexAutoResume.exe with the car_core.dll it loads, the settings window, and car-legacy's stand-ins runtime\python.exe and runtime\pythonw.exe); codex app-server --stdio, codex queue, and the --version and queue --help probes; the codex plugin commands when it installs and uninstalls; and PowerShell by its full path with constant scripts. The Rust core, the windows, the watcher host and the setup program start every process through one starter (car-platform's spawn.rs, the only file that calls CreateProcessW), each as an argument list, as the Python code of v0.6.26 and earlier did. On a person's click the product also starts explorer.exe to show the logs folder, hands the guide link to the default browser, and starts a copy of its own setup program from a temporary folder to remove the installation. Inside another app's private view (the Codex app, Claude desktop), the Dashboard opens again through Explorer's ShellExecute, or through WMI's Win32_Process.Create where Explorer does not answer, and the installer the setup programs run and bootstrap's repair branch run again through WMI's Win32_Process.Create (since v0.6.17); what runs again is this product's own program (corrected to match the code on 2026-10-22; corrected to match the code on 2026-11-11; amended by the maintainer on 2026-11-13, 2026-12-05 and 2026-12-22)  
+**F6** The processes the product starts are its own (the watcher host app\bin\CodexAutoResume.exe with the car_core.dll it loads, the settings window, and car-legacy's stand-ins runtime\python.exe and runtime\pythonw.exe); codex app-server --stdio, codex queue, and the --version and queue --help probes; the codex plugin commands when it installs and uninstalls; PowerShell by its full path with constant scripts, and the system cmd.exe /d /s /v:off /c for the install batch file. The Rust core, the windows, the watcher host and the setup program start every process through one starter (car-platform's spawn.rs, the only file that calls CreateProcessW), each as an argument list except for the install batch command line, as the Python code of v0.6.26 and earlier did. On a person's click the product also starts explorer.exe to show the logs folder or open the conversation link, hands the guide link to the default browser, and starts a copy of its own setup program from a temporary folder to remove the installation. Inside another app's private view (the Codex app, Claude desktop), the Dashboard opens again through Explorer's ShellExecute, or through WMI's Win32_Process.Create where Explorer does not answer, and the installer the setup programs run and bootstrap's repair branch run again through WMI's Win32_Process.Create (since v0.6.17); what runs again is this product's own program (corrected to match the code on 2026-10-22; corrected to match the code on 2026-11-11; amended by the maintainer on 2026-11-13, 2026-12-05 and 2026-12-22) (amended by the maintainer on 2026-12-28)  
 *tested*: `test_structural_invariants.py`, `test_pwsh.py`, `test_rust_structure.py`, `src/rust/crates/car-platform/tests/golden.rs`
 
 **F7** One instance runs, held by a per-user, per-state-directory mutex, a stop event and a per-Codex-home lock. A second watcher exits, the send gate requires the lock, and a second installation is refused.  
 *tested*: `test_engine.py`, `test_surface_properties.py`, `test_plugin.py`
 
-**F8** The product has no resident helpers: one watcher process hosts the icon, popup and card, with no tray process, supervisor, service, web UI or second engine. Codex helpers are short-lived.  
+**F8** The product has no resident helpers: one watcher process hosts the icon, popup and card, with no tray process, supervisor, service, web UI or second engine for the same Codex home. The same watcher runs one engine per configured home. Codex helpers are short-lived. (amended by the maintainer on 2026-12-28)  
 *tested partly*: `test_tray_popup.py`
 
 **F9** An upgrade or repair never switches recovery back on and never re-adds a removed sign-in entry (--keep-state). An older plugin never replaces a newer install without -Force.  
 *tested*: `test_installer.py`, `test_plugin.py`, `test_update_check.py`
 
-**F10** The sign-in launcher starts this installation, this product's marketplace copy or the recorded copy. When it finds none of them, it starts nothing.  
+**F10** Windows starts the registered watcher host in this installation at sign-in. The host checks for this installation, this product's marketplace copy or the recorded copy before it starts watching. It stops if it finds none. It runs its own installed core. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_plugin.py`, `test_upgrade_handover.py`
 
 **F11** The skill runs bootstrap.ps1 only by its absolute path, after checking the manifest names this product.  
@@ -361,7 +361,7 @@ changed).
 **F13** No interpreter ships: the product is Rust programs, the core and the windows alike. runtime\python.exe and runtime\pythonw.exe are car-legacy's stand-ins, which accept only the command lines published versions used and refuse any other with nothing run. A system Python never sets up a second installation. (amended by the maintainer on 2026-12-05 and 2026-12-22)  
 *tested partly*: `test_installer.py`, `test_layers.py`, `test_rust_structure.py`, `src/rust/crates/car-legacy/tests/published.rs`
 
-**F14** The standard edition does not offer starting the watcher when Codex starts. A watcher started from inside Codex ends when Codex closes (measured on Codex 26.915), so the setting exists and is not offered. The advanced edition's start-with-Codex does it outside Codex's job, through WMI.  
+**F14** The standard edition does not offer starting the watcher when Codex starts. A watcher started from inside Codex ends when Codex closes (measured on Codex 26.915), so the setting exists and is not offered. The advanced edition's start-with-Codex uses WMI to leave a job that would end it and does not allow breakaway. It can start directly in other cases, including when the job is unknown. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_start_with_codex.py`, `test_settings.py`
 
 **F15** The power action is the watcher's own call of SetSuspendState or ExitWindowsEx(EWX_POWEROFF) with no force flag, after enabling SeShutdownPrivilege on its own token. It offers no action to an account that does not hold that privilege. It starts no process, task or service, needs no administrator, changes no Windows setting and never shuts down while another person is signed in.  
@@ -369,7 +369,7 @@ changed).
 
 ## G. The Compatibility Registry's authority
 
-**G1** Data can only restrict. A failed local check always wins (INCOMPATIBLE, or FAILED_HERE where the data vouched for the version), and both block every send.  
+**G1** Data can only restrict. A failed local check wins for the capability it checks (INCOMPATIBLE, or FAILED_HERE where the data vouched for the version). Either result for engine_present or exact_thread_recovery blocks every send through that engine. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_compat.py`, `test_compat_io.py`
 
 **G2** Data may raise only a local PASS, only for an exact version, only to CHECKED or VERIFIED. That changes the word, not what is sent. Ranges only restrict.  
@@ -399,7 +399,7 @@ changed).
 **G10** With the bundled data, the gate decides what it decided before the registry existed.  
 *tested*: `test_compat_characterization.py`
 
-**G11** The data is unsigned. The signature slot is reserved and requires_signature is refused. The bounded worst case is recovery stopping for one build.  
+**G11** The data is unsigned. The signature slot is reserved and requires_signature is refused. A restriction may stop recovery for every build in a version range and can remain in force after the data expires. (amended by the maintainer on 2026-12-28)  
 *docs for the residual risk; tested for the refusal*: `test_compat.py`, `test_compat_io.py`
 
 **G12** Capabilities without checks (empty-response, notLoaded, Goal, subagent) stay tier 'unsupported'.  
@@ -416,16 +416,16 @@ changed).
 **H2** Settings are policy only. No setting can retry unknown failures, resolve by title, resend an uncertain submission, force a send, skip revalidation or move an engine constant. Writes are strict: a bad value is refused, never clamped.  
 *tested*: `test_engine.py`, `test_settings.py`
 
-**H3** Three surfaces write one settings file through one validator, and only the Dashboard writes the Custom text. update_settings does not offer the engine path, look-back, tray icon, Reduce motion, card, Design or Custom text, and refuses them even if the schema is ignored.  
+**H3** Three surfaces write one settings file through one validator, and only the Dashboard interface offers editing Custom text. The Dashboard uses the local bridge. An MCP reset keeps the saved text and conversation messages. update_settings does not offer the engine path, look-back, tray icon, Reduce motion, card, Design or Custom text, and refuses them even if the schema is ignored. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_mcp.py`
 
 **H4** Global pause is an immediate kill switch that keeps pending records. It withdraws a queued continuation. A confirmed withdrawal returns the record to waiting with its attempt back. A pause over an uncertain submission ends it final.  
 *tested*: `test_engine.py`, `test_pause_unknown.py`
 
-**H5** Switching a conversation off cancels what waits there, and a cancel is final. Re-enabling does not revive it, and budget restore refuses it.  
+**H5** The conversation menu’s off-and-cancel action cancels what waits there. Re-enabling does not revive a cancellation, and budget restore refuses it. The row checkbox and the command-line switch pause that conversation and keep its waiting items for when it is enabled again. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_engine.py`, `test_store.py`
 
-**H6** Cancel always works, covers the whole chain, withdraws a still-queued item and never stops a running turn.  
+**H6** Cancel needs a writable store. An individual request normally requires current state, but a notification can cancel by exact id in an older store. The conversation menu can also cancel there. A write timeout can prevent confirmation. Cancellation covers the chain, withdraws a still-queued item and never stops a running turn. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_store.py`
 
 **H7** Doing nothing resumes a recovery. A setting can hold a recovery for the person in these cases: a conversation set to Ask me first or Only notify me; a project that Projects that may resume does not allow, or, under either list, one whose project cannot be read; a task the task-changed guard finds changed, set to Hold it for me; a conversation past the context-cost guard's Hold above; and what fell due during a sleep longer than Ask me after a sleep longer than. While Observe only is on, nothing is sent. Don't resume / Don't retry only cancels.  
@@ -446,15 +446,15 @@ changed).
 **H12** Each recoverable category has its own switch, and a switched-off category is never recorded.  
 *tested*: `test_engine.py`
 
-**H13** An explicit interface-language choice wins over Windows and CODEX_AUTO_RESUME_LANG and survives restarts, repairs and updates. Motion stops under Reduce motion, Windows' animation setting, High Contrast, battery saver, a locked session and a closed overflow flyout (amended by the maintainer on 2026-10-22).  
+**H13** An explicit interface-language choice wins over Windows and CODEX_AUTO_RESUME_LANG and survives restarts, repairs and updates. Motion stops under Reduce motion, when Windows disables animations and in High Contrast. The icon also stops in a closed overflow flyout. Battery saver and a locked session stop repeating motion but allow a single window transition (amended by the maintainer on 2026-10-22). (amended by the maintainer on 2026-12-28)  
 *tested*: `test_locale.py`, `test_tray_icon_motion.py`
 
-**H14** The power action after usage-limit recoveries is off by default and armed only in the Dashboard, once or always. MCP, the icon and a notice may only turn it off or stop it for its batch, and a stop is honoured before anything else is looked at. It acts only when every usage-limit recovery of its batch has ended as the person chose, no recovery is open or followed, Codex's history has caught up, no Codex turn runs, no input is queued, nobody has used the PC for two minutes and a notice's countdown has run out. Anything it cannot read means it does nothing, and it sends nothing.  
+**H14** The power action after usage-limit recoveries is off by default and armed only in the Dashboard, once or always. MCP, the icon and a notice may only turn it off or stop it for its batch, and a stop is honoured before anything else is looked at. It acts only when every usage-limit recovery of its batch has ended as the person chose, no recovery is open or followed, each watched home has caught up on the batch and recent activity, no turn from this Windows session is running and no input from this session is queued, no other session is signed in, nobody has used the PC for two minutes and a notice's countdown has run out. An item with no creation time counts as queued. The watcher requires the notification system to accept the countdown notice. It cannot guarantee that Windows displays it. If a required check fails, the watcher does nothing. The power action sends nothing to Codex. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_power_action.py`, `test_power_action_watcher.py`, `test_power_action_control.py`, `test_cli.py`
 
 ## I. Release and supply chain
 
-**I1** Releases are built by Actions from the tagged commit, after the full suite. The tag equals the manifest's version. A pre-release tag (-alpha or -beta, then numbered: -alpha.2, -beta.2 and so on) publishes a GitHub pre-release that is never the latest release.  
+**I1** Actions builds from the tagged commit. On the public repository the comparison suite can run alongside the build and all required suites must pass before publication. Private builds may skip these tests. The tag equals the manifest's version. A pre-release tag (-alpha or -beta, then numbered: -alpha.2, -beta.2 and so on) publishes a GitHub pre-release that is never the latest release. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_workflow_privilege.py`, `test_plugin.py`, `test_version_rule.py`
 
 **I2** Two jobs are split by privilege. build has contents: read, does not persist its token, and runs repo code. publish runs no repo code and runs only on a tag push. A dispatch is a dry run. No expression is spliced into a run script.  
@@ -466,19 +466,19 @@ changed).
 **I4** A published version is never replaced. This is the workflow's rule, not GitHub immutability, which is disclosed.  
 *tested*: `test_convergence.py`
 
-**I5** Each released version's digest is pinned in scripts/release.json on main from the published file.  
+**I5** After each stable release from v0.5.2 onward, the published archive’s digest is pinned in scripts/release.json on main for each edition released. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_convergence.py`
 
 **I6** Bootstrap checks the SHA-256 against the pin, or against the sidecar where there is no pin, and says which. An unpinned -ArchivePath says "NOT checked". Before anything runs, it checks that the archive is this product at this version with no escaping entry. It never announces an unverified archive as verified.  
 *tested*: `test_convergence.py`
 
-**I7** Every archive from v0.5.4 on has a build provenance attestation, and users are told how to verify it. The product itself never checks it.  
+**I7** Public releases from v0.5.4 on require each archive to have a build provenance attestation, and users are told how to verify it. The product itself never checks it. (amended by the maintainer on 2026-12-28)  
 *code*
 
 **I8** Executables are reproducible (linked with no build time and no builder's path in them, built twice with a refusal if they differ). The archive is deterministic (listed files, sorted, fixed timestamps; build/, tests/, config/, logs/ and state excluded). (amended by the maintainer on 2026-12-22)  
 *tested*: `test_reproducible.py`, `test_surface_properties.py`
 
-**I9** Archive entries are checked in build, and the checksum again in publish. The required-entry list equals what installed bootstraps need.  
+**I9** Archive entries are checked in build, and the checksum again in publish. The required entries include those that installed bootstraps need, the Rust programs and library, the compatibility files and the setup handover. The advanced edition has an additional executable check. (amended by the maintainer on 2026-12-28)  
 *tested*: `test_convergence.py`, `test_installer.py`
 
 **I10** The bundled Python is pinned by version and SHA-256 for v0.6.26 and earlier; from v0.6.27 no Python is bundled and the Rust toolchain is pinned in src/rust/rust-toolchain.toml (1.100.0). (amended by the maintainer on 2026-12-05)  
@@ -525,7 +525,7 @@ changed).
 **J6** Approval prompts are never claimed.  
 *docs*
 
-**J7** States are never overstated. A public status is a pure function of the record, never of a setting. failed is final, never "retrying". Overlays apply only to unsent records. unknown never reads as running. outcome_unverified is not a success. "recovered" is used only when our own turn produced progress.  
+**J7** States are never overstated. A public status is a pure function of the record, never of a setting. failed is final, never "retrying". Overlays apply only to unsent records, except that cancel_pending also marks a submitted record while cancellation is pending. unknown never reads as running. outcome_unverified is not a success. "recovered" is used only when our own turn produced progress. (amended by the maintainer on 2026-12-28)  
 *tested; the SKILL.md parts are model*: `test_labels_v3.py`, `test_outcomes.py`, `test_control.py`, `test_engine.py`
 
 **J8** Statistics count one final outcome per record, include hidden rows, and show no success rate below five outcomes.  
@@ -540,25 +540,25 @@ changed).
 **J11** The model reports only what the command printed, never states a digest itself, and says "removed completely" only after all four steps.  
 *model*
 
-**J12** No colour appears without a word. Contrast is 7:1 for text, 4.5:1 for secondary text and accent, and 3:1 for the focus ring.  
+**J12** Each status colour has a word beside it. The version pill shows only the number and uses colour for the edition. Its accessible name and the Diagnostics page give the edition in words. Contrast is 7:1 for text, 4.5:1 for secondary text and accent, and 3:1 for the focus ring. (amended by the maintainer on 2026-12-28)  
 *tested for contrast; docs for the rest*: `test_brand.py`, `test_focus_rings.py`
 
 **J13** The compatibility words verified, checked and compatible send alike. Failed here and incompatible block. Unknown is never shown as compatible. Every surface says the gate's word.  
 *tested*: `test_compat_surfaces.py`
 
-**J14** The icon stays red until the failure is seen. It goes red only for a certain, unhidden, unseen failure after which nothing started: a failed recovery, one whose attempts ran out, or one handed over to the person. The seen time only moves forward. A sending whose arrival or outcome cannot be confirmed asks for attention instead (amended by the maintainer on 2026-10-29).
+**J14** The icon stays red until the failure is seen. It goes red only for a certain, unhidden, unseen failure after which nothing started: a failed recovery, one whose attempts ran out, or one handed over to the person. The seen time moves forward unless the saved time is more than five minutes ahead of the clock, in which case it is reset. A sending whose arrival or outcome cannot be confirmed asks for attention instead (amended by the maintainer on 2026-10-29). (amended by the maintainer on 2026-12-28)
 *tested*: `test_failure_seen.py`
 
 ## K. The advanced edition's own rules
 
-**K1** The standard edition's archive and setup program hold no advanced code. The archive is built from trees that do not name advanced/. scripts/build/edition_audit.py proves it from the two archives' and the two setup programs' bytes in every release build, before anything is kept. No advanced path, file, name or marker is in any entry, a text file, a binary or a zip inside the zip. The standard archive built again from `git archive` with src/advanced/ deleted is the same file. Every standard entry is in the advanced archive unchanged, with two differences: the settings window, which each edition builds for itself, and the manifest's display name. The publish job checks the listings again.  
+**K1** The standard edition's archive and setup program hold no advanced code. The archive is built from trees that do not name advanced/. scripts/build/rust_edition_audit.py proves it from the two archives' and the two setup programs' bytes in every release build, before anything is kept. The audit checks entries, text, binaries and nested archives for advanced paths, files, names and markers. It allows the package identifiers needed to distinguish editions in designated files. The standard archive built again from `git archive` with src/advanced/ deleted is the same file. Every standard entry is in the advanced archive unchanged, except for the settings window, core executable, inner installer, core DLL, manifest display name and edition in setup-handover.json. The publish job checks the listings again. (amended by the maintainer on 2026-12-28)  
 *tested*: `scripts/build/edition_audit.py`, `test_edition_audit.py`, `test_edition_build.py`, `test_edition.py`
 
-**K2** Updates stay within an edition. An update, and a pre-release the update check offers, fetch the installed edition's archive and check it against the digest the installed copy pins for that edition and version where it has one, and otherwise against the .sha256 published beside it (today every pre-release and every advanced archive). A bootstrap or installer that meets the other edition refuses before anything moves unless the change was asked for and confirmed, and says it first. A change of edition is a reinstall that keeps settings and pending recoveries and starts every advanced capability off. Installing the same edition again over the state an uninstall kept is not a change of edition: like an update, it keeps what is on, what is kept on and every choice. After an uninstall that kept the data, the same edition installed again keeps the advanced edition's choices. Two events turn every capability off: entering the advanced edition from the standard edition, and installing it over advanced state that no uninstall of the advanced edition left (amended by the maintainer on 2026-10-18).  
+**K2** Updates stay within an edition. An update, and a pre-release the update check offers, fetch the installed edition's archive and check it against the digest the installed copy pins for that edition and version where it has one, and otherwise against the .sha256 published beside it. A bootstrap or installer that meets the other edition refuses before anything moves unless the change was asked for and confirmed, and says it first. A change of edition is a reinstall that keeps settings and pending recoveries and starts every advanced capability off. Installing the same edition again over the state an uninstall kept is not a change of edition: like an update, it keeps what is on, what is kept on and every choice. After an uninstall that kept the data, the same edition installed again keeps the advanced edition's choices. Two events turn every capability off: entering the advanced edition from the standard edition, and installing it over advanced state that no uninstall of the advanced edition left (amended by the maintainer on 2026-10-18). (amended by the maintainer on 2026-12-28)  
 *tested*: `test_edition_bootstrap.py`, `test_edition_installer.py`, `test_prerelease_offer.py`
 <!-- K2 amended at the maintainer's word, 2026-10-18: "같은 판 재설치는 그대로 유지" -->
 
-**K3** Arming happens only in the Dashboard. Arming.arm accepts the Dashboard as its actor and refuses every other. It takes one capability at a time, or one together with the capabilities it requires that are not on, in the same confirmation, with every statement involved shown and each confirmed as a single capability is, and a policy on any of them refuses the whole. It needs the statement revision, the generation, the warnings and, for on, the Codex version the Dashboard showed, each still holding. Turning a required capability off turns off first what requires it, and a capability whose requirement is not on is off. Every other surface (MCP, the icon, a card) may only turn capabilities off. No MCP tool arms, whatever a client sends, and the one-shot bridge never reaches the plug. A capability that needs another turns it on in the same confirmation, and turning the needed one off turns off what needs it, named first (amended by the maintainer on 2026-10-15).  
+**K3** Arming happens only in the Dashboard. Arming.arm accepts the Dashboard as its actor and refuses every other. It takes one capability at a time, or one together with the capabilities it requires that are not on, in the same confirmation, with every statement involved shown and each confirmed as a single capability is, and a policy on any of them refuses the whole. It needs the statement revision, the generation, the warnings and, for on, the Codex version the Dashboard showed, each still holding. Explicitly turning off a prerequisite first turns off its dependents. If a prerequisite becomes unavailable another way, a dependent set to stay on can remain enabled with the reason recorded. Every other surface (MCP, the icon, a card) may only turn capabilities off. No MCP tool arms, whatever a client sends, and the one-shot bridge can read status through the plug but cannot arm a capability. A capability that needs another turns it on in the same confirmation, and turning the needed one off turns off what needs it, named first (amended by the maintainer on 2026-10-15). (amended by the maintainer on 2026-12-28)  
 *tested*: `test_advanced_arming.py`, `test_advanced_surfaces.py`
 <!-- K3 amended at the maintainer's word, 2026-10-15: "다른 기능도 같이 켜져야 하거나 켜지게 하는 경우 있으면 둘 다 켜지게" -->
 
