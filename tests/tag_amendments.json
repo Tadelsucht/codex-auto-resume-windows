@@ -199,9 +199,10 @@
         "9b319ad0f",
         "82b30059e",
         "e44a74af2",
-        "793a74402"
+        "793a74402",
+        "1afc4b62b"
       ],
-      "sha256": "3a5292b961317ee939f34cd35e669b76e3e84f292b0a196a07e0f8cf3ae952cc",
+      "sha256": "c2cde672f663f07394c1681df40681880bf0057a2029170689d35bd9e482f083",
       "keeps": "Before v0.6.29 (D18): every reader of the window's sources is the tag's; SEPARATE names gui/host.sources' groups instead of the two retired C# launchers (host_group added); WINDOW_CS still reads every tracked gui/*.cs; rustwindows (v0.6.29): Use a shared Rust module walker for product checks. Read legacy lists only on demand. csharp1228: Keep the module walker available to older callers and move its implementation unchanged to rustscan.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
@@ -252,9 +253,10 @@
       "class": "W-d",
       "decision": "csharp1228",
       "commits": [
-        "854de22d7"
+        "854de22d7",
+        "1afc4b62b"
       ],
-      "sha256": "2c5103845ff43db64b463df4915ef3efa504a9d4c842eee670a9debfe6f50793",
+      "sha256": "85cd2bcec86c44c065bc3213292fe5e0997c18f4100f16deb434ef583f5b47a4",
       "keeps": "csharp1228: Check both native response decoders and exercise multilingual replies over the window pipe while retaining all bridge and panel checks.",
       "twin": "rust/crates/car-control/tests/twin_utf8_streams.rs: the MCP server and the bridge, fed bytes, write UTF-8 lines ending LF alone whatever the code page; the MCP server reads a CRLF line as its line, the bridge reads UTF-8 input"
     },
@@ -472,9 +474,10 @@
         "91ae9dd0d",
         "cf5972eec",
         "b90739265",
-        "d0da80e95"
+        "d0da80e95",
+        "1afc4b62b"
       ],
-      "sha256": "94055643e3512a120ddba4ac74d3335afcbfe6d591ea9f65e3c0756611b513ed",
+      "sha256": "7329f90f9a953666661e3614c7fc8bbf6385233f36b65db6e9bc6c300bbad83d",
       "keeps": "the window's overlay, normalisation, version resource and its [2, 2] subsystems are the tag's; the audit reads a launcher stand-in; the two tables of the window's partial points also list the beta's TimelineLineWritten (one declaration, one call) and the cut-out count is 23 + 25, every other assertion unchanged csharp1228: Verify native extension points, paired binary audits, reproducible build inputs and both linked window resources in the program tests.",
       "twin": "rust/crates/car-bin/tests/mcp_launcher_image.rs (subsystem 3) and advanced/rust/tools/check_rebuild.sh (the launcher's bytes the same with and without the advanced tree, codex-auto-resume-mcp.exe required)",
       "also": [
@@ -599,9 +602,10 @@
         "d0da80e95",
         "46afb3196",
         "93d46a06c",
-        "7fbdeb2f4"
+        "7fbdeb2f4",
+        "1afc4b62b"
       ],
-      "sha256": "a25078db3e9847a0118bd3d57fa08b9678984331be435dde685385eb2f254e65",
+      "sha256": "5aa1562f43dda923e191b4c528bcfc602b8d2fbf85375c04199a133265605cac",
       "keeps": "Before v0.6.29 (D18): the scan's assertions are the tag's; gui\\McpLauncher.cs is asserted absent (D18) and RuntimeChoice.cs leaves the non-form list (D8); the window's type count is 129, not the tag's 123, with the skeleton's three new types (seat skel, beta.2) and HandOver (seat setupfin, beta.4: the Dashboard's ask-then-start, moved out of SettingsForm into gui/HostApp.cs so the setup program compiles it too); and InstallerHandover and SetupHandover (seat setupsmall, beta.4: the setup program's progress window), SetupHandover.cs joining the non-form sources (setup-progress); and, under decision 'nopowershell': gui/SetupStart.cs joins the window sources that are not the form, and the window has 130 types with it; rustwindows (v0.6.29): the four native crates are checked for unreachable source files, and ambiguity, empty readings and partial classes remain covered on isolated inputs",
       "also": [
         "maintainerword"
@@ -1018,9 +1022,10 @@
         "6afc06e97",
         "501250d7f",
         "d0da80e95",
-        "1d46be2d9"
+        "1d46be2d9",
+        "1afc4b62b"
       ],
-      "sha256": "4d942f55381a8ddd495e3d6098d1ba91e85a5221a1cce856cbe52031d525c309",
+      "sha256": "c85b8a9508c07128510d745f2299890c1ffe3f67e4f4c7e2d2431deb7fe56cae",
       "keeps": "every check is the tag's; AMENDED gains the one T18 usage-chain scenario test_outcomes.py amends for #73, dated, so v0.6.10's calls must begin this checkout's for it; AMENDED_MODULES (no-upkeep Q3) admits test_compat_io as nu1 623ef607c left it, pinned by its sha256, both runs taking that module; AMENDED gains test_recovery's one count (asked1227), whose calls stay v0.6.10's",
       "also": [
         "maintainerword"
@@ -2470,9 +2475,10 @@
       "class": "W-i",
       "decision": "csharp1228",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "1afc4b62b"
       ],
-      "sha256": "2153382f40f71f2772c4af92f8daeb712ea57bdcbf30d340bbe18d1fd24ec9e5",
+      "sha256": "38647b8cfb71086cdd19de904b662a4f015b1bb097e54f221147af97a3a5b57a",
       "keeps": "csharp1228: The current tab wins immediately even if the settings read is still outstanding.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
@@ -2807,9 +2813,10 @@
         "maintainerword"
       ],
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "1afc4b62b"
       ],
-      "sha256": "75bb6cb8a964d14bdcadff77af2157211b73d97e8ee7a383456933427b94784e",
+      "sha256": "08890e511ff8b1ad6b1eb5d4b559cd3a6427b415c7109c78825006cc7f3ba91e",
       "keeps": "Before v0.6.29 (maintainerword): every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; rustwindows (v0.6.29): progress counts, opt-in and log filtering stay pinned across PowerShell, Python and native launch routes (LED8)",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
@@ -3132,9 +3139,10 @@
       ],
       "commits": [
         "d0da80e95",
-        "be8523c87"
+        "be8523c87",
+        "1afc4b62b"
       ],
-      "sha256": "777d1a24cb4cada3ca4a4726b58ef7199eda6e66b3ee4686fec5fb42a02fb235",
+      "sha256": "6713e576f41c991f6b4ce7c12dab35d6dc072672e325389a1babdf87f3f41229",
       "keeps": "every test and assertion is the tag's; comments, docstrings and messages name the maintainer where they named the owner (maintainerword); the pinned-scale source check follows the stills' DPI refusal from make_motion.py into build/motion_pass.py, where seat picspeed moved the motion scheduling - make_motion, motion_pass and advanced_shots read no system DPI, motion_pass and advanced_shots refuse stills of another DPI Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window. csharp1228: Keep generator and manifest checks and follow pinned scales, default text, shared corner coverage and client-only stills in the two native jobs.",
       "moved": "Checks the same source trees for readers of the removed title-bar frame tool. Keeps the test cases and their assertions on the same source inputs in the new layout. Checks the retired frame sources are absent from the current tool directory and still checks source references."
     },
@@ -4314,8 +4322,8 @@
       },
       "advanced/tests/test_advanced_page_standard.py": {
         "decision": "csharp1228",
-        "sha256": "9be6bc0c942ce25a2939587262d9352b7e1c80be31b5c0d7640dc323da4f9786",
-        "keeps": "Builds the standard window after removing only the advanced source tree. Keeps the test cases and their assertions on the same source inputs in the new layout. csharp1228: Check native window literals in both encodings and require the release audit and byte comparison with and without the other edition."
+        "sha256": "eac1aac65d11c0c38ddd691f4008be50aceec7a50200b244c17b3adcfde9a099",
+        "keeps": "Builds the standard window after removing only the advanced source tree. Keeps the test cases and their assertions on the same source inputs in the new layout. csharp1228: Check native window literals in both encodings and require the release audit and byte comparison with and without the other edition. The report command is held out of the standard window like the other commands of the other edition; the word command alone is shared."
       },
       "advanced/tests/test_advanced_parallel.py": {
         "sha256": "e13777903c2d5efc0de2f15f27ee2931cbd123c6063218e4ae1ae23067504a5a",
@@ -4922,8 +4930,8 @@
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements."
       },
       "tests/test_network_allow_list.py": {
-        "sha256": "71cecf8e7f6d08fc1c304c7dcd637ddbb515b8ab1551db2d833098e4d3b2531c",
-        "keeps": "paths"
+        "sha256": "593a42a41cf91308e12ebe533b093311e001f4b5133fcbd900c1dd4d6b3d65c6",
+        "keeps": "paths. The stand-in for a networking import keeps the bootstrap's own import visible, which is checked separately."
       },
       "tests/test_no_encoded_powershell.py": {"decision": "csharp1228",
         "sha256": "006cc75bd3471d0d232dd8022d9f5f0b4665236b794ae05c39b330668dc0d617",
@@ -5125,8 +5133,8 @@
       },
       "tests/test_gui_once_words.py": {
         "decision": "csharp1228",
-        "sha256": "47807c074238a3285bfa7b5b62f308cef51527e503aa370f16a0caf486001d2d",
-        "keeps": "csharp1228: Pending keeps the editor on the shared small dialog with separate read, preview and save requests."
+        "sha256": "ec0758c7a200f25443b629842f3fd1711b5d731dcd3bd23c6b4aa520873a5fe6",
+        "keeps": "csharp1228: Pending keeps the editor on the shared small dialog with separate read, preview and save requests. The dialog's frame takes its title and no detail."
       },
       "tests/test_gui_mirrored_rows.py": {
         "decision": "csharp1228",
