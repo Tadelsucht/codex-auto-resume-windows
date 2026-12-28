@@ -353,3 +353,72 @@ fn a_window_that_is_never_shown_recovers_too() {
     // SAFETY: the window made above, on its own thread.
     unsafe { DestroyWindow(window) }.unwrap();
 }
+
+/// Beta.4's Dashboard drew on every move of the pointer: 40 places stood free after 40 such frames, and all that moved in
+/// it was 37 frames behind the hand from then on.
+#[test]
+fn frames_drawn_faster_than_the_screen_takes_them_stand_in_no_line() {
+    let stamp = stamp();
+    let mut canvas = canvas(Driver::OURS, Host::Composition);
+    for step in 0..40u8 {
+        let x = f32::from(step);
+        let changed = [Rect::new(x, 40.0, 9.0, 8.0)];
+        canvas.draw(AT, &changed, &mut scene(&stamp, x)).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(800));
+    let place = &canvas.held.as_ref().unwrap().place;
+    assert!(
+        place.places() <= 1,
+        "more than one frame could be under way"
+    );
+}
+
+#[test]
+fn a_frame_is_due_once_the_last_one_is_on_its_way() {
+    let stamp = stamp();
+    let mut canvas = canvas(Driver::OURS, Host::Composition);
+    assert!(canvas.ready().is_none() && canvas.is_free(), "the first");
+    canvas.draw(AT, &[], &mut scene(&stamp, 4.0)).unwrap();
+    assert!(canvas.ready().is_some());
+    assert!(canvas.wait(1000), "the chain gave none back");
+    assert!(canvas.ready().is_none(), "it is taken");
+    assert!(canvas.is_free() && canvas.is_free(), "and kept");
+    // What a wait of the loop's own took is not waited for again.
+    let began = std::time::Instant::now();
+    for _ in 0..3 {
+        let changed = [Rect::new(4.0, 40.0, 8.0, 8.0)];
+        canvas.draw(AT, &changed, &mut scene(&stamp, 4.0)).unwrap();
+        let place = [canvas.ready().unwrap()];
+        let ended = crate::ui::r#loop::rest(crate::ui::r#loop::Until::Frame(&place));
+        assert_eq!(ended, Some(0));
+        canvas.take();
+    }
+    assert!(
+        began.elapsed() < Duration::from_millis(280),
+        "{:?}",
+        began.elapsed()
+    );
+}
+
+#[test]
+fn a_chain_that_gives_no_place_back_is_drawn_on_all_the_same() {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows::Win32::System::Threading::CreateEventW;
+    // SAFETY: an event of this test's own that nobody sets, and the value takes it over.
+    let never =
+        unsafe { OwnedHandle::from_raw_handle(CreateEventW(None, false, false, None).unwrap().0) };
+    let place = Place::new(never);
+    assert!(place.is_free(), "nothing was drawn yet");
+    place.use_up();
+    assert!(!place.is_free());
+    std::thread::sleep(Duration::from_millis(110));
+    assert!(place.is_free());
+    place.use_up();
+    let began = std::time::Instant::now();
+    place.use_up();
+    let waited = began.elapsed();
+    assert!(
+        waited >= Duration::from_millis(90) && waited < Duration::from_secs(5),
+        "{waited:?}"
+    );
+}

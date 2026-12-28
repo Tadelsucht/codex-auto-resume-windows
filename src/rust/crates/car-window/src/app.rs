@@ -628,7 +628,8 @@ fn open(
             floats.hide()
         }
         let tip_wait = floats.tips(&window, &surface, &drawing, &mut s, visible)?;
-        let shown = if visible && repaint {
+        // Drawn once the last frame is on its way, with the input there is by then.
+        let shown = if visible && repaint && canvas.borrow().is_free() {
             repaint = false;
             Some(surface.paint(&mut canvas.borrow_mut(), &mut s)?)
         } else {
@@ -642,11 +643,7 @@ fn open(
             window.stance() == Stance::Minimised,
             surface.skin.theme().day().map(|day| day.name()),
         );
-        let pace = if visible {
-            s.clock.take_pace()
-        } else {
-            Pace::Still
-        };
+        let pace = pace(visible, repaint, &s.clock);
         drop(s);
         window.set_cursor(cursor);
         editing.moved(&state, &window);

@@ -12,17 +12,19 @@
 //! in the last frame is drawn again with what changes in this one. (Windows was seen to carry the rest over by itself,
 //! with WARP on Windows 11; no card's driver is taken at that word.)
 //!
+//! A frame is handed over only once the one before it is on its way ([`place`]).
+//!
 //! The host process of the notification area makes no [`Canvas`]: it draws on [`super::painter::Bitmap`].
+
+mod place;
 
 use std::collections::VecDeque;
 use std::mem::ManuallyDrop;
-use std::os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::rc::Rc;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{
-    D2DERR_RECREATE_TARGET, DXGI_STATUS_OCCLUDED, HANDLE, HWND, RECT, WAIT_OBJECT_0,
-};
+use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, DXGI_STATUS_OCCLUDED, HWND, RECT};
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_ALPHA_MODE_IGNORE, D2D1_PIXEL_FORMAT};
 use windows::Win32::Graphics::Direct2D::{
     D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1,
@@ -43,10 +45,10 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::core::Interface;
 
+use self::place::Place;
 use super::graphics::Graphics;
 use super::painter::{Ground, Kit, Painter, TextSettings};
 use super::{DrawError, Drawing, Drawn, Pixels, Rect, Step, to_dips};
-use crate::win;
 
 /// What draws: the graphics card, or Windows' software device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,9 +114,7 @@ pub enum Shown {
 struct Held {
     kit: Kit,
     context: ID2D1DeviceContext,
-    ready: OwnedHandle,
-    #[cfg(feature = "repeat-probe")]
-    pace: super::elsewhere::Pace,
+    place: Place,
     chain: IDXGISwapChain2,
     graphics: Rc<Graphics>,
 }
@@ -217,9 +217,7 @@ impl Held {
         let held = Held {
             kit,
             context,
-            ready,
-            #[cfg(feature = "repeat-probe")]
-            pace: Default::default(),
+            place: Place::new(ready),
             chain,
             graphics,
         };
@@ -311,7 +309,7 @@ impl Held {
         #[cfg(feature = "repeat-probe")]
         let looked_at = super::elsewhere::here();
         #[cfg(feature = "repeat-probe")]
-        self.pace.shown();
+        self.place.shown();
         #[cfg(not(feature = "repeat-probe"))]
         let looked_at = false;
         let shown = if answer == DXGI_STATUS_OCCLUDED && !looked_at {
@@ -478,26 +476,35 @@ impl Canvas {
     }
 
     /// Signalled when the chain takes another frame: what the loop waits on before it draws, so that the input it
-    /// draws is the newest. None before the first frame.
+    /// draws is the newest. A wait that this ended says so with [`Canvas::take`]. None before the first frame, and
+    /// while the place is taken.
     pub fn ready(&self) -> Option<BorrowedHandle<'_>> {
-        use std::os::windows::io::AsHandle;
-        #[cfg(feature = "repeat-probe")]
-        if super::elsewhere::here() {
-            return self.held.as_ref().map(|held| held.pace.0.as_handle());
-        }
-        self.held.as_ref().map(|held| held.ready.as_handle())
+        self.held.as_ref().and_then(|held| held.place.free())
     }
 
-    /// Waits up to `millis` for [`Canvas::ready`]; false when the time ran out.
+    /// The place [`Canvas::ready`] was signalled for is this canvas's: that wait used it up.
+    pub fn take(&self) {
+        if let Some(held) = &self.held {
+            held.place.is_taken();
+        }
+    }
+
+    /// Takes the place for the next frame if there is one, without waiting: false while the last frame is still on its
+    /// way. A chain that gives none back for a tenth of a second is drawn on all the same.
+    pub fn is_free(&self) -> bool {
+        self.held.as_ref().is_none_or(|held| held.place.is_free())
+    }
+
+    /// Waits up to `millis` for a place for the next frame, and takes it; false when the time ran out.
     pub fn wait(&self, millis: u32) -> bool {
-        self.held.as_ref().is_none_or(|held| {
-            win::wait(HANDLE(held.ready.as_raw_handle()), millis) == WAIT_OBJECT_0
-        })
+        self.held
+            .as_ref()
+            .is_none_or(|held| held.place.take(millis))
     }
 
     /// Draws the areas in `changed` (DIPs) and shows the frame. `paint` is called once for each area that has to be
     /// drawn, clipped to it, and draws everything that touches it from the ground up. `now` is the time since any
-    /// fixed moment; only losses are timed with it.
+    /// fixed moment; only losses are timed with it. Where no place was taken for it, it waits for one: a tenth of a second at most.
     ///
     /// Where something in it could not be drawn, or laid out, the rest is shown all the same, the error is answered and
     /// the next frame is asked for whole.
@@ -557,6 +564,7 @@ impl Canvas {
             return Ok(Shown::Yes);
         }
         let all = areas == [whole];
+        held.place.use_up();
         let mut answer = held.frame(&areas, all, self.scale, paint);
         #[cfg(feature = "repeat-probe")]
         {

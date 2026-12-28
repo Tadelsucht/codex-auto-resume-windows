@@ -223,9 +223,9 @@ impl FieldMenu {
             layer.body(Pixels::new(card.x, card.y + rise, card.w, card.h));
             layer.show(&picture, (card.x - pad, card.y - pad + rise), alpha)?;
             if menu.is_open() && alpha == 255 {
-                events::rest(Until::Message)
+                events::rest(Until::Message);
             } else {
-                events::rest(Until::Frame(&[]))
+                events::rest(Until::Frame(&[]));
             }
             if let Going::Over(code) = events::pump() {
                 events::stop(code);
