@@ -188,9 +188,19 @@ class InstallerTests(proofs.InstallerProofs):
         self.assert_said(done, GONE, "Setup did not complete.",
                          "The files of this version were already in place by then, and it was not set up.")
 
-    def test_it_is_taken_after_the_copy_of_an_update_whose_old_version_is_gone(self):
+    def test_it_is_taken_after_the_copy_of_an_update_and_the_old_version_is_put_back(self):
         self.assertEqual(self.scratch.install(self.stage(), "-Silent").returncode, 0)
         done = self.scratch.install(self.stage(AFTER_COPY, TAKE % "$Core"), "-Silent")
+        self.assert_said(done, MAY + "it was copied into place and is gone.",
+                         "The version that was installed is put back now.",
+                         "Nothing was changed: the version that was installed is installed again.")
+        self.assertTrue((self.scratch.home / "app" / "bin" / "codex-auto-resume.exe").is_file())
+        self.assertEqual(self.scratch.running_as(), "rust")
+
+    def test_it_is_taken_after_the_copy_of_an_update_whose_old_version_is_gone(self):
+        self.assertEqual(self.scratch.install(self.stage(), "-Silent").returncode, 0)
+        gone = "$canRestore = $false\n" + TAKE % "$Core"
+        done = self.scratch.install(self.stage(AFTER_COPY, gone), "-Silent")
         self.assert_said(done, MAY + "it was copied into place and is gone.",
                          "The installed version had already been replaced, so nothing is being recovered now.")
 
