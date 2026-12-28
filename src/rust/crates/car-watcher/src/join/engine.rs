@@ -111,13 +111,26 @@ impl TickEngine for Driven {
         // NU5 (v0.6.27 beta.2): the failed turns since `since` the history did not bring and why, the engine's own look
         // (`say_passed_over`'s), for the labels of Codex's this version does not know. b2fix: it comes back every minute
         // over the same day, so each failed turn's owner is looked up once in the watcher's run, not at every look.
-        let read = py(self.0.source.passed_over_remembered(
+        let mut read = py(self.0.source.passed_over_remembered(
             since,
             since,
             &std::collections::BTreeSet::new(),
         ))?;
-        Ok(match read.get("passed") {
-            Some(Value::Array(rows)) => rows.clone(),
+        Ok(match read.get_mut("passed") {
+            Some(Value::Array(rows)) => {
+                for row in rows.iter_mut() {
+                    if let Value::Object(m) = row
+                        && m.contains_key("changed_history")
+                        && !m
+                            .get("category")
+                            .and_then(car_machine::pyval::text)
+                            .is_some_and(|c| self.0.recovers(c))
+                    {
+                        m.shift_remove("changed_history");
+                    }
+                }
+                std::mem::take(rows)
+            }
             _ => Vec::new(),
         })
     }

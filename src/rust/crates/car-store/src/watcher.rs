@@ -529,6 +529,48 @@ fn wait_sample(
 }
 
 impl Store {
+    /// Only for skipped failures with a new label. Match this home's
+    /// existing records and manual exclusions in batches, never one read per id.
+    pub fn check_changed_threads(
+        &self,
+        home: &str,
+        ids: &mut std::collections::BTreeMap<&str, bool>,
+    ) -> Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        self.read(|db| {
+            // Each id is bound once. A manual exclusion wins even for a known id.
+            let mut entries = ids.iter_mut().peekable();
+            while entries.peek().is_some() {
+                let mut batch = entries.by_ref().take(512).collect::<Vec<_>>();
+                let args = batch.iter().map(|(id, _)| **id).collect::<Vec<_>>();
+                let values = (0..args.len())
+                    .map(|i| format!("({i},?)"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let sql = format!(
+                    "WITH wanted(pos,id) AS (VALUES {values})
+                    SELECT w.pos, t.enabled, i.thread_id IS NOT NULL FROM wanted w
+                    LEFT JOIN threads t ON t.thread_id=w.id
+                    LEFT JOIN interruptions i ON i.thread_id=w.id AND i.home_key=?
+                    GROUP BY w.pos"
+                );
+                let mut stmt = db.prepare(&sql)?;
+                let mut rows =
+                    stmt.query(rusqlite::params_from_iter(args.into_iter().chain([home])))?;
+                while let Some(row) = rows.next()? {
+                    let pos = row.get::<_, u32>(0)? as usize;
+                    let enabled = row.get::<_, Option<i64>>(1)? != Some(0);
+                    let known: bool = row.get(2)?;
+                    let value = &mut batch[pos].1;
+                    **value = enabled && (**value || known);
+                }
+            }
+            Ok(())
+        })
+    }
+
     pub fn visit_due_waits(
         &self,
         now: f64,

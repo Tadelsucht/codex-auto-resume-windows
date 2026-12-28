@@ -189,7 +189,7 @@ pub struct Loop {
     judge: Option<impossible::Judge>,
     judged_at: f64,
     unknown_error: Value,
-    unknown_label: Value,
+    labels: Labels,
     told_labels: Vec<String>,
     retry_note: bool,
     pub self_check_written: Option<Value>,
@@ -201,7 +201,6 @@ impl Default for Loop {
         Loop::new()
     }
 }
-
 impl Loop {
     pub fn new() -> Loop {
         Loop {
@@ -209,7 +208,7 @@ impl Loop {
             judge: None,
             judged_at: 0.0,
             unknown_error: Value::Null,
-            unknown_label: Value::Null,
+            labels: Labels::default(),
             told_labels: Vec::new(),
             retry_note: false,
             self_check_written: None,
