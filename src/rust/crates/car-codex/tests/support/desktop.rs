@@ -18,7 +18,8 @@ pub fn main_path(version: &str) -> String {
 type Holders = Vec<(i64, i64)>;
 
 pub struct Stand {
-    pub peer: Option<(u32, u32)>,
+    /// Ordered (connecting client, listener).
+    pub client_listener: Option<(u32, u32)>,
     pub refused: Option<u32>,
     pub writable: bool,
     pub profile: Option<String>,
@@ -35,7 +36,7 @@ impl Stand {
     pub fn new(rows: Vec<Value>, holders: &[i64]) -> Stand {
         pairing::reset();
         Stand {
-            peer: None,
+            client_listener: None,
             refused: None,
             writable: false,
             profile: None,
@@ -150,7 +151,7 @@ impl System for Stand {
         !self.writable
     }
     fn connected(&self, main: u32, writer: u32) -> bool {
-        self.peer == Some((main, writer))
+        self.client_listener == Some((main, writer))
     }
     fn signer(&self, path: &str) -> std::result::Result<String, Option<&'static str>> {
         if self

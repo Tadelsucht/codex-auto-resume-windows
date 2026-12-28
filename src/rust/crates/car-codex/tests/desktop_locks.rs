@@ -7,6 +7,8 @@ mod desktop;
 mod outside;
 #[path = "support/parent.rs"]
 mod parent;
+#[path = "support/terminal.rs"]
+mod terminal;
 #[path = "support/trees.rs"]
 mod trees;
 
@@ -183,6 +185,7 @@ fn main() {
         outside::refreshed_descendants(&scratch, &path, &updated);
         outside::check(&scratch, &path);
         outside::discovery(&scratch, &path);
+        terminal::check(&scratch, &path);
         trees::trees(&path);
     });
     std::fs::remove_dir_all(scratch).unwrap();

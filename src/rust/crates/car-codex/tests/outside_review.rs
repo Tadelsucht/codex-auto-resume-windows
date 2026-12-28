@@ -31,12 +31,12 @@ fn an_incomplete_home_listing_cannot_prove_a_packaged_writer() {
     let mut stand = Stand::new(
         vec![
             row(10, 1, &main_path("26.1218.6710.0"), 100, true),
-            row(20, 1, &engine, 90, true),
+            row(20, 10, &engine, 110, true),
         ],
         &[20],
     );
     stand.signed_engines.push(engine.to_string());
-    stand.set_lock(&lock.to_string_lossy(), vec![(20, 90)]);
+    stand.set_lock(&lock.to_string_lossy(), vec![(20, 110)]);
     let main = stand.process_identity(&10.into()).unwrap();
     let writer = || {
         pairing::conversation_writer(&stand, &stand.rows, &main, &lock.to_string_lossy())
@@ -92,7 +92,7 @@ impl World {
         }
         let mut stand = Stand::new(rows, &[21]);
         stand.unlisted = Some(20);
-        stand.peer = Some((10, 20));
+        stand.client_listener = Some((10, 20));
         stand.signed_engines = vec![writer.clone(), engine.clone()];
         fs::create_dir(root.join("thread-writer-locks")).unwrap();
         let mut world = Self {
@@ -243,15 +243,22 @@ fn a_failed_version_probe_outside_leaves_the_ordinary_report_intact() {
 
 #[test]
 fn a_failed_descendant_is_not_a_second_outside_candidate() {
-    let _one=SERIAL.lock().unwrap_or_else(|e|e.into_inner());
-    let mut world=World::new(true);
-    world.stand.rows[2]=row(21,10,&world.child,120,true);
-    world.lock(0,vec![(21,120)]);
-    let attempts=std::cell::Cell::new(0);
-    let (found,_)=world.choose(None,None,&|_|{
-        attempts.set(attempts.get()+1);
-        if attempts.get()==1 { Err("codex_binary_unavailable".into()) } else { Ok(()) }
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut world = World::new(true);
+    world.stand.rows[2] = row(21, 10, &world.child, 120, true);
+    world.lock(0, vec![(21, 120)]);
+    let attempts = std::cell::Cell::new(0);
+    let (found, _) = world.choose(None, None, &|_| {
+        attempts.set(attempts.get() + 1);
+        if attempts.get() == 1 {
+            Err("codex_binary_unavailable".into())
+        } else {
+            Ok(())
+        }
     });
-    assert!(found.is_err(),"a tree failure was retried as an outside writer");
-    assert_eq!(attempts.get(),1);
+    assert!(
+        found.is_err(),
+        "a tree failure was retried as an outside writer"
+    );
+    assert_eq!(attempts.get(), 1);
 }

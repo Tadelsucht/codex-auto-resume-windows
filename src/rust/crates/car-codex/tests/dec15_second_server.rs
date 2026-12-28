@@ -24,6 +24,9 @@ const ENGINE: &str =
 fn the_writer_can_be_below_an_engine_but_not_below_a_shell() {
     let app = main_path("26.1218.6710.0");
     let stand = Stand::new(vec![], &[]);
+    let service = row(50, 1, r"C:\Windows\System32\services.exe", 80, false);
+    let remote = row(20, 50, ENGINE, 90, true);
+    assert!(!pairing::under_app(&stand, &[service], &remote, &10.into()).unwrap());
     let conflict = [
         row(10, 1, &app, 100, true),
         row(10, 1, ENGINE, 150, false),

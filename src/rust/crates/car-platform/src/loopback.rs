@@ -1,9 +1,10 @@
-//! Does Windows name these two live processes at opposite ends of one established
-//! loopback connection? Never open a socket, read traffic or retain the table.
+//! A terminal engine can be a client of the desktop app's own tools.
+//! Require the writer to listen and the app to connect. Match both ends and
+//! the listener in one bounded snapshot per family, without opening sockets.
 use std::collections::BTreeSet;
 use windows::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
 use windows::Win32::NetworkManagement::IpHelper::{
-    GetExtendedTcpTable, MIB_TCP_STATE_ESTAB, TCP_TABLE_OWNER_PID_CONNECTIONS,
+    GetExtendedTcpTable, MIB_TCP_STATE_ESTAB, MIB_TCP_STATE_LISTEN, TCP_TABLE_OWNER_PID_ALL,
 };
 use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 
@@ -23,7 +24,7 @@ pub fn connected(app: u32, writer: u32) -> bool {
                     size,
                     false,
                     u32::from(family.0),
-                    TCP_TABLE_OWNER_PID_CONNECTIONS,
+                    TCP_TABLE_OWNER_PID_ALL,
                     0,
                 )
             }
@@ -57,27 +58,43 @@ fn pairs(table: &[u32], v6: bool, app: u32, writer: u32) -> bool {
             address[0].to_ne_bytes()[0] == 127
         }
     };
+    let entries = rows.chunks_exact(width).take(count as usize).map(|row| {
+        let (a, b, state) = if v6 {
+            ((&row[..5], row[5]), (&row[6..11], row[11]), row[12])
+        } else {
+            ((&row[1..2], row[2]), (&row[3..4], row[4]), row[0])
+        };
+        (state, row[width - 1], (a.0, a.1 as u16), (b.0, b.1 as u16))
+    });
+    let listeners: BTreeSet<_> = entries
+        .clone()
+        .filter(|&(state, _, _, _)| state == MIB_TCP_STATE_LISTEN.0 as u32)
+        .map(|(_, pid, endpoint, _)| (endpoint, pid == writer))
+        .collect();
+    let any = &[0u32; 5][..if v6 { 5 } else { 1 }];
+    let listens = |(addr, port), owner| {
+        listeners.contains(&((addr, port), owner)) || listeners.contains(&((any, port), owner))
+    };
     let mut ends = BTreeSet::new();
-    for row in rows.chunks_exact(width).take(count as usize) {
-        let pid = row[width - 1];
-        if (pid != app && pid != writer)
-            || row[if v6 { 12 } else { 0 }] != MIB_TCP_STATE_ESTAB.0 as u32
+    for (state, pid, a, b) in entries {
+        if state != MIB_TCP_STATE_ESTAB.0 as u32
+            || (pid != app && pid != writer)
+            || a == b
+            || !local(a.0)
+            || !local(b.0)
         {
             continue;
         }
-        let (a, b) = if v6 {
-            (&row[..6], &row[6..12])
-        } else {
-            (&row[1..3], &row[3..5])
-        };
-        if a == b || !local(&a[..a.len() - 1]) || !local(&b[..b.len() - 1]) {
-            continue;
-        }
-        let key = if pid == app { (a, b) } else { (b, a) };
-        if ends.contains(&(pid != app, key)) {
+        let (client, server) = if pid == app { (a, b) } else { (b, a) };
+        if ends.contains(&(pid != app, client, server))
+            && listens(server, true)
+            && !listens(server, false)
+            && !listens(client, false)
+            && !listens(client, true)
+        {
             return true;
         }
-        ends.insert((pid == app, key));
+        ends.insert((pid == app, client, server));
     }
     false
 }
@@ -86,9 +103,39 @@ fn pairs(table: &[u32], v6: bool, app: u32, writer: u32) -> bool {
 mod tests {
     use super::*;
     #[test]
+    fn the_writer_must_listen_at_the_connected_endpoint() {
+        let ip = u32::from_ne_bytes([127, 0, 0, 1]);
+        let other = u32::from_ne_bytes([127, 0, 0, 2]);
+        let mut table = vec![3, 5, ip, 40, ip, 50, 10, 5, ip, 50, ip, 40, 20];
+        for (addr, port, pid, expected) in [
+            (ip, 40, 10, false), // terminal client connected to the app
+            (ip, 51, 20, false),
+            (ip, 50, 21, false),
+            (other, 50, 20, false),
+            (ip, 50, 20, true),
+            (0, 50, 20, true),
+        ] {
+            table.truncate(13);
+            table.extend([2, addr, port, 0, 0, pid]);
+            assert_eq!(
+                pairs(&table, false, 10, 20),
+                expected,
+                "{addr} {port} {pid}"
+            );
+        }
+        table[0] = 4;
+        table.extend([2, ip, 40, 0, 0, 10]);
+        assert!(!pairs(&table, false, 10, 20), "both ends listen");
+        table[0] = 2;
+        assert!(!pairs(&table, false, 10, 20), "no listener in the snapshot");
+    }
+
+    #[test]
     fn only_both_owners_of_the_same_established_local_connection() {
         let ip = u32::from_ne_bytes([127, 0, 0, 1]);
-        let table = [2, 5, ip, 40, ip, 50, 10, 5, ip, 50, ip, 40, 20];
+        let table = [
+            3, 5, ip, 40, ip, 50, 10, 5, ip, 50, ip, 40, 20, 2, ip, 50, 0, 0, 20,
+        ];
         assert!(pairs(&table, false, 10, 20));
         assert!(!pairs(&table[..12], false, 10, 20));
         for (index, value) in [(1, 2), (6, 20), (12, 21), (9, 51), (11, 41)] {
@@ -102,10 +149,16 @@ mod tests {
         assert!(!pairs(&remote, false, 10, 20));
         let ip = 1u32.to_be();
         let mut v6 = [
-            2, 0, 0, 0, ip, 0, 40, 0, 0, 0, ip, 0, 50, 5, 10, 0, 0, 0, ip, 0, 50, 0, 0, 0, ip, 0,
-            40, 5, 20,
+            3, 0, 0, 0, ip, 0, 40, 0, 0, 0, ip, 0, 50, 5, 10, 0, 0, 0, ip, 0, 50, 0, 0, 0, ip, 0,
+            40, 5, 20, 0, 0, 0, ip, 0, 50, 0, 0, 0, 0, 0, 0, 2, 20,
         ];
         assert!(pairs(&v6, true, 10, 20));
+        assert!(!pairs(&v6, true, 20, 10));
+        v6[32] = 0;
+        assert!(pairs(&v6, true, 10, 20));
+        v6[34] = 51;
+        assert!(!pairs(&v6, true, 10, 20));
+        v6[34] = 50;
         v6[19] = 1;
         assert!(!pairs(&v6, true, 10, 20));
     }

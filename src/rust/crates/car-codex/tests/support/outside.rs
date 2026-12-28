@@ -50,21 +50,25 @@ pub fn check(home: &Path, path: &str) {
         );
         let image = if case == "renamed IDE" {
             ide.as_ref()
-        } else if case == "renamed" {
+        } else if package || case == "renamed" {
             renamed.as_ref()
         } else {
             path
         };
-        let parent = if case == "broker" {
+        let parent = if package {
+            10
+        } else if case == "broker" {
             33
         } else if case == "own helper" {
             4242
         } else {
             1
         };
+        // The app starts its own writer, any other may have been there first.
+        let since = if package { 105 } else { 90 };
         let mut rows = vec![
             row(10, 1, &main, 100, true),
-            row(20, parent, image, 90, package),
+            row(20, parent, image, since, package),
         ];
         if case == "broker" {
             rows[1] = row(20, 33, image, 130, false);
@@ -92,7 +96,7 @@ pub fn check(home: &Path, path: &str) {
             stand.signed_engines.push(image.into());
         }
         if !package && case != "unrelated cli" {
-            stand.peer = Some((if case == "wrong main" { 11 } else { 10 }, 20));
+            stand.client_listener = Some((if case == "wrong main" { 11 } else { 10 }, 20));
         }
         if case == "renamed" {
             stand.unlisted = Some(20);
@@ -118,7 +122,7 @@ pub fn check(home: &Path, path: &str) {
                 "two holders" => vec![(20, 90), (21, 110)],
                 "reused" => vec![(20, 91)],
                 "broker" => vec![(20, 130)],
-                _ => vec![(20, 90)],
+                _ => vec![(20, since)],
             },
         );
         if case == "changed main" {
@@ -170,7 +174,7 @@ pub fn discovery(home: &Path, current: &str) {
         &[20],
     );
     stand.signed_engines = vec![writer.clone(), current.into()];
-    stand.peer = Some((10, 20));
+    stand.client_listener = Some((10, 20));
     stand.unlisted = Some(20);
     let os = car_config::Os::here(false, Arc::new(NoLinks));
     let choose = |hint: Option<&str>, explicit: Option<&str>, pass: bool| {
