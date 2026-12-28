@@ -8,7 +8,8 @@ documents are held to each other here:
 - every `[@login](https://github.com/login)` the changelog writes has a bullet of its own in the contributors list;
 - every issue, pull request or discussion a changelog credit names beside a person is linked in that person's bullet
   (a credit is a parenthesis holding a person's link; `;` separates the credits of two people in one parenthesis);
-- the README's thanks line names exactly the contributors list's people, in the list's order.
+- the README's thanks line names exactly the contributors list's people, in the list's order, and is written by
+  scripts/thanks_line.py to the letter: a name added by hand after the "and" passed the order alone ("A and B, C").
 
 English pairs on every tree (on the generated ko branch they hold the Korean text, with the same links), the Korean pairs
 where they exist (dev). Each rule fails with one credit dropped from the list (tests below).
@@ -22,8 +23,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 import languages  # noqa: E402
+import thanks_line as sentence  # noqa: E402
 
 REPOSITORY = "https://github.com/songyb111-gachon/codex-auto-resume-windows/"
 MAINTAINER = "songyb111-gachon"
@@ -108,6 +111,9 @@ class ChangelogCreditTests(unittest.TestCase):
         self.assertEqual(problems, [], "%s credits what %s does not say" % (changelog, contributors))
         self.assertEqual(thanks_line(read(readme)), list(bullets(read(contributors))),
                          "%s's thanks line names the people of %s in its order" % (readme, contributors))
+        self.assertEqual(sentence.written(read(readme), list(bullets(read(contributors)))), read(readme),
+                         "run `python scripts/thanks_line.py --write`: %s's thanks line is written from %s"
+                         % (readme, contributors))
 
     def test_the_english_documents_credit_the_same_people_for_the_same_things(self):
         self.check(*ENGLISH)
@@ -166,6 +172,16 @@ class RuleTests(unittest.TestCase):
         readme = "Thanks to all ([@beta](https://github.com/beta), [@alpha](https://github.com/alpha), " \
                  "[@x](https://github.com/x), [@y](https://github.com/y))\n"
         self.assertNotEqual(thanks_line(readme), list(bullets(LIST)))
+
+    def test_the_last_name_alone_follows_the_and(self):
+        names = ["a", "b", "c", "d", "e"]
+        links = ["[@%s](https://github.com/%s)" % (name, name) for name in names]
+        by_hand = "sent one - %s and %s, %s among them;\n" % (", ".join(links[:3]), links[3], links[4])
+        self.assertEqual(thanks_line(by_hand), names, "the order alone passes a name added after the and")
+        self.assertEqual(sentence.written(by_hand, names),
+                         "sent one - %s and %s among them;\n" % (", ".join(links[:4]), links[4]))
+        self.assertEqual(sentence.written("감사드립니다(%s 님 등).\n" % " and ".join(links), names),
+                         "감사드립니다(%s 님 등).\n" % ", ".join(links))
 
 
 if __name__ == "__main__":
