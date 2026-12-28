@@ -48,11 +48,7 @@ SYNTHETIC_UUID = re.compile(
 # view goes through (src/gui/HostApp.cs, v0.6.17); and the power plan's sleep subgroup and Allow wake timers setting, as
 # powercfg names them, which MWAKE reads (advanced measure.py, v0.6.19).
 # Listed by file rather than by value, so a new GUID in one of these still gets a look.
-GUID_ALLOWLIST = {"src/gui/app.manifest",
-                  "src/gui/host.manifest",              # the watcher host's compatibility ids (v0.6.27)
-                  "src/gui/HostApp.cs",
-                  "src/setup/window/setup.manifest",
-                  "src/rust/crates/car-bin/app.manifest",          # the same three manifests' ids in the Rust programs (v0.6.29)
+GUID_ALLOWLIST = {"src/rust/crates/car-bin/app.manifest",
                   "src/rust/crates/car-bin/host.manifest",
                   "src/rust/crates/car-installer/setup.manifest",
                   "src/codex_auto_resume/shortcut.py",
@@ -155,9 +151,9 @@ class NamedTestFileTests(unittest.TestCase):
     """
 
     NAMED = re.compile(r"(?<![\w/.])((?:(?:src/)?advanced/)?tests/[\w/]+\.py)")
-    SOURCES = ("src/codex_auto_resume", "src/auto_resume.py", "src/gui",
-               "src/advanced/src", "src/advanced/gui", "scripts", "build")
-    SUFFIXES = {".py", ".cs", ".js", ".ps1"}
+    SOURCES = ("src/codex_auto_resume", "src/auto_resume.py", "src/rust/crates/car-window",
+               "src/advanced/src", "src/advanced/rust/crates/car-adv-window", "scripts", "build")
+    SUFFIXES = {".py", ".cs", ".rs", ".js", ".ps1"}
 
     def test_every_test_file_the_code_names_is_there(self):
         import source_tree
@@ -171,6 +167,8 @@ class NamedTestFileTests(unittest.TestCase):
                 for found in self.NAMED.finditer(path.read_text(encoding="utf-8", errors="replace")):
                     named += 1
                     name = found.group(1)
+                    if path.suffix == ".rs" and (source / name).is_file():
+                        continue  # Rust crates also have their own tests/ directories.
                     if not ((ROOT / name).is_file() or (ROOT / "src" / "advanced" / name).is_file()):
                         missing.append("%s names %s" % (path.relative_to(ROOT).as_posix(), name))
         self.assertGreater(named, 50, "the scan found almost no names, so an empty list proves nothing")

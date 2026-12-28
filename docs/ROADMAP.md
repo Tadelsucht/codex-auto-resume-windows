@@ -1588,8 +1588,7 @@ and the parts of the coming Rust windows are in the tree, unused.
 ### v0.6.29-beta.4 ✅ — Every window written in Rust, looking and working as before (a pre-release)
 
 The first release whose Dashboard, notification-area icon with its popup, menu and cards, and setup window are Rust programs, in both
-editions. No program of the release is C# any more. The C# sources stay in the repository, where the tests still compile them, until the
-Rust windows no longer need them to be compared with. With it come three repairs: setup keeps the sign-in choice after a removal that
+editions. The release kept C# sources for comparisons. With it come three repairs: setup keeps the sign-in choice after a removal that
 stopped halfway, and in the advanced edition a waiting wrap-up keeps its turn after a restart and one Agents window conversation no
 longer holds up the others.
 
@@ -1602,7 +1601,7 @@ sending and protects work that an older version cannot take over.
 
 ## v0.6.30 — Remaining work
 
-- Remove the old C# sources once the Rust tests cover the comparisons that still use them.
+- The old C# window sources have moved out of the working tree. Comparisons that need them read the release tags.
 - Finish restructuring the Rust core and measure the effect on startup, memory and speed. This includes ownership,
   types, error handling, concurrency, crate boundaries and access to SQLite, processes and communication between them.
 - Measure whether a real VS Code Agents window takes queued messages and how it handles a withdrawal.

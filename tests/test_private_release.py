@@ -276,17 +276,17 @@ class ReleaseWorkflowNamesNoRepositoryTests(unittest.TestCase):
 
 
 class EveryOtherWorkflowStaysInThePublicRepositoryTests(unittest.TestCase):
-    GUARDED = ["community-file.yml", "community-report.yml", "durations.yml", "ko-watch.yml", "python-lanes.yml",
+    GUARDED = ["codex-early.yml", "community-file.yml", "community-report.yml", "durations.yml", "ko-watch.yml", "python-lanes.yml",
                "rerun-once.yml", "rust-durations.yml", "rust.yml", "rustdiff.yml", "sync-ko.yml"]
     # Turned off in the private repository's own settings instead (the maintainer, 2026-11-29, DECISIONS.md "Gate check 2 and
     # the tag's edited tests", Q5: the main session disables it with gh when that repository is made). Until the Rust gate
     # (seat gate, v0.6.27-beta.3) that kept the file in v0.6.26's shape for the tag's tests/test_split_runs.py.
     DISABLED = ["test.yml"]
     TAG = "v0.6.26"
-    # What test.yml's two Python-core jobs added to the tag's text until the Rust gate (the main session, 2026-11-29, for seat
-    # ui4's make_gui): the MCP launcher make_gui.ps1 places, restored from the cache or built before the suite. From then the
+    # What test.yml's two Python-core jobs added to the tag's text until the Rust gate (the main session, 2026-11-29, for
+    # the native build): the MCP launcher Cargo builds, restored from the cache or built before the suite. From then the
     # suite runs where rust.yml's build is taken, and that build holds the launcher.
-    ADDED = ("Restore the MCP launcher make_gui places", "Build the MCP launcher make_gui places where the cache has none")
+    ADDED = ("Restore the native MCP launcher", "Build the native MCP launcher where the cache has none")
 
     def test_every_workflow_is_either_the_release_or_guarded(self):
         found = sorted(path.name for path in WORKFLOWS.glob("*.y*ml"))
@@ -307,7 +307,7 @@ class EveryOtherWorkflowStaysInThePublicRepositoryTests(unittest.TestCase):
                 self.assertIn("    uses: ./.github/workflows/rust.yml\n", _text(name))
 
     def test_the_launcher_is_there_before_every_suite_on_the_rust_core(self):
-        """make_gui.ps1 places the MCP launcher, src/rust/target/release/codex-auto-resume-mcp.exe, and the tests that read it
+        """Cargo builds the MCP launcher, src/rust/target/release/codex-auto-resume-mcp.exe, and the tests that read it
         skip where it is not. test.yml's Python-core jobs built it (ADDED); from the Rust gate every job that runs the suite
         on the Rust core takes rust.yml's build first, which holds every program of src/rust/target/release - the launcher
         among them - and test.yml builds nothing of its own."""
@@ -423,10 +423,10 @@ class TheProductNamesThePublicRepositoryWhereverItWasBuiltTests(unittest.TestCas
     def test_nothing_that_makes_the_archives_reads_the_runs_repository(self):
         # What the archive carries must not depend on where it was built: the digest of one commit is the same in the
         # private repository and the public one (the final may copy the private bytes or rebuild them).
-        paths = [ROOT / "scripts" / "build" / name for name in ("make_release.py", "make_setup.py", "make_gui.ps1", "edition_audit.py",
+        paths = [ROOT / "scripts" / "build" / name for name in ("make_release.py", "make_setup.py", "gui_stamp.py", "edition_audit.py",
                                                     "legacy_bootstraps.py", "smoke_archive.py", "rust_release.py",
                                                     "rust_edition_audit.py", "rust_legacy_bootstraps.py")]
-        paths += sorted((ROOT / "src" / "setup" / "window").glob("*")) + sorted((ROOT / "src" / "setup" / "rust").glob("*"))
+        paths += sorted((ROOT / "src/rust/crates/car-installer/src").rglob("*.rs")) + sorted((ROOT / "src" / "setup" / "rust").glob("*"))
         paths += [ROOT / "scripts" / "bootstrap.ps1", ROOT / "scripts" / "release.json"]
         seen = 0
         for path in paths:

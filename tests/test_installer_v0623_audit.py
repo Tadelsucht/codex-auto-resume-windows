@@ -442,7 +442,7 @@ class N7BracketsInFolderNames(Scratch):
         """Every Test-Path, Get-Item, Get-ChildItem, Get-Content, Resolve-Path and Remove-Item of the scripts names its
         path with -LiteralPath (a New-Item or an Env: drive path is no wildcard)."""
         pattern = re.compile(r"\b(Test-Path|Get-Item|Get-ChildItem|Get-Content|Resolve-Path|Remove-Item|Copy-Item|Move-Item)\b")
-        for relative in ("src/setup/python/install.ps1", "scripts/bootstrap.ps1", "scripts/build/make_gui.ps1"):
+        for relative in ("src/setup/python/install.ps1", "scripts/bootstrap.ps1", "src/setup/rust/install.ps1"):
             lines = (ROOT / relative).read_text(encoding="utf-8").splitlines()
             for number, line in enumerate(lines, 1):
                 code = line.split("#")[0] if line.lstrip().startswith("#") else line

@@ -1,6 +1,6 @@
 {
  "format": "car-surface-ledger/1",
- "about": "P6-DESIGN 3.4: the 84 test files that import the Python UI (codex_auto_resume.ui, notice_window, tray_place), one row each. kind = what most of the tests that touch the UI hold: pure (car-surface), drawn (pixels, plans, motion), window (messages, focus, windows), scan (source rules). parts = the classes by their own kind, with the count of tests that touch the UI. unaffected = tests in the file that do not touch the UI and stay as they are. status: host (every UI test of the file also runs green on the C# host, `port` names where), pending (not yet: `why` and `needs` say what is missing), python-only (kept on the Python product by rule: `why`). The ledger only ever shrinks: tests/test_surface_ledger.py holds the pending count to a ceiling.",
+ "about": "P6-DESIGN 3.4: the test files that import the Python UI (codex_auto_resume.ui, notice_window, tray_place), one row each. kind = what most of the tests that touch the UI hold: pure (car-surface), drawn (pixels, plans, motion), window (messages, focus, windows), scan (source rules). parts = the classes by their own kind, with the count of tests that touch the UI. unaffected = tests in the file that do not touch the UI and stay as they are. status: host (every UI test of the file has a host comparison or a documented exception, `port` names where), pending (not yet: `why` and `needs` say what is missing), python-only (kept on the Python product by rule: `why`). The ledger only ever shrinks: tests/test_surface_ledger.py holds the pending count to a ceiling.",
  "kinds": {
   "pure": "through the CODEX_AR_CORE=rust shim against car-surface, unchanged",
   "drawn": "against the render mode's plan dump (comparison A)",
@@ -470,8 +470,8 @@
    "no_twin": {},
    "port": [
     "tests/test_host_icon_act.py",
-    "tests/rustdiff/hosticon.py",
-    "tests/rustdiff/surfaceproxy.py"
+    "tests/rustdiff/surfaceproxy.py",
+    "src/rust/crates/car-tray/src/menu.rs"
    ],
    "note": "IconTests.test_every_language_says_it reads only the language catalogs (l10n.catalog): unaffected"
   },
@@ -585,12 +585,12 @@
   },
   "test_gui_v0623_surfaces.py": {
    "holds": "v0.6.23: the special days on the other surfaces (by the maintainer's word). Nothing here reads today's date.",
-   "tests": 32,
-   "ui_tests": 12,
-   "unaffected": 20,
+   "tests": 23,
+   "ui_tests": 10,
+   "unaffected": 13,
    "kind": "window",
    "by_kind": {
-    "drawn": 6,
+    "drawn": 4,
     "window": 6
    },
    "parts": {
@@ -598,14 +598,13 @@
      "PopupPressTests": 6
     },
     "drawn": {
-     "PopupSweepDrawnTests": 4,
-     "TaskbarTests": 2
+     "PopupSweepDrawnTests": 4
     }
    },
    "route": "probe",
    "status": "pending",
-   "why": "6 of 12 UI tests are held by a twin; 6 are still on the Python UI: PopupSweepDrawnTests 4 and TaskbarTests 2 (the sweep drawn round the light and the taskbar's frames: the drawing, seat S6.4f's plan proxy)",
-   "needs": "PopupSweepDrawnTests: the render serve's layout, draw and draw_halo with the renderer's sweep_ms (seat S6.4f); TaskbarTests: the drawn taskbar frames by the same route",
+   "why": "PopupPressTests has six native twins. Four PopupSweepDrawnTests still exercise the Python renderer.",
+   "needs": "Compare the sweep at each phase. The day icon has its own check in mark.rs, a_change_of_day_replaces_the_body_and_preserves_the_head.",
    "host_tests": [],
    "twins": {
     "PopupPressTests.test_seven_presses_of_the_title_start_it_once": "test_host_popup_press.py::PopupPressOnHostTests.test_seven_presses_of_the_title_start_it_once",
@@ -617,38 +616,43 @@
    },
    "no_twin": {},
    "port": [
-    "tests/test_host_popup_press.py"
+    "tests/test_host_popup_press.py",
+    "src/rust/crates/car-ui/src/controls/mark.rs"
    ]
   },
   "test_gui_v065_taskbar.py": {
    "holds": "The window's taskbar button wears the notification-area icon's motion while the window is open (v0.6.5).",
-   "tests": 27,
-   "ui_tests": 27,
-   "unaffected": 0,
+   "tests": 9,
+   "ui_tests": 5,
+   "unaffected": 4,
    "kind": "drawn",
    "by_kind": {
-    "drawn": 27
+    "drawn": 5
    },
    "parts": {
     "drawn": {
-     "TaskbarMarkTests": 27
+     "TrayTests": 5
     }
    },
    "route": "plan",
    "status": "pending",
-   "why": "5 of 27 UI tests run on the host (5 routed, 0 twinned, 0 no_twin; S6.4f2 added 1); 22 are still on the Python UI",
-   "needs": "S6.4f2's plan proxy (tests/rustdiff/planproxy.py) now also draws - a test's popup.Renderer() is the C#'s SurfaceRenderer in the plan probe (layout, use, measure, lines, fonts, draw, draw_halo, draw_scene, canvas.pixels, layers.card_still) - and answers the icon's raster frames (IconFrames, build_icon_frames), the fonts' faces (font_faces, font_candidates, message_face; a lacks asked back), the theme's choices and the card's corner. Left here: tests that read or patch the Python renderer's own internals (_text, _images, _image, _ground_key, its GDI+ object count) or the Python brand under it (brand.speck_frame patched), that hand draw a plan dict of their own, that pass a renderer into Python's window layers (CardLayers.shade), the icon's card renderer (TipRenderer: tip_layout, draw_tip - not yet a host renderer), the adopted theme settings (set_theme, theme_setting, reduced_motion: one state with the product's own callers, kept Python's), and the window parts (S6.4d's probe).",
+   "why": "TrayTests compares frames and watcher decisions. mark.rs checks motion gates and each position, and hero.rs replays every watcher. Visible button behaviour needs a desktop.",
+   "needs": "Observe the live button, session, frame timer and resource counts in tests/data/window_screen_cases.json.",
    "host_tests": [
-    "TaskbarMarkTests.test_any_one_reason_holds_it_still",
-    "TaskbarMarkTests.test_every_frame_and_interval_is_the_tray_icon_s",
-    "TaskbarMarkTests.test_the_head_s_colours_are_the_tray_icon_s",
-    "TaskbarMarkTests.test_watching_breathes_and_sweeps_on_the_big_icon_and_the_small_icon_never_changes",
-    "TaskbarMarkTests.test_the_frames_are_the_tray_icon_s_own_pixels_at_every_big_icon_size"
+    "TrayTests.test_the_native_cases_match_every_watcher_and_the_trays_own_answer",
+    "TrayTests.test_the_native_mark_has_every_tray_pixel_at_every_supported_size",
+    "TrayTests.test_the_cases_are_every_kind_of_pending_record_and_every_watcher",
+    "TrayTests.test_the_button_is_the_icon_with_its_popup_closed_except_where_the_open_popup_says_attention",
+    "TrayTests.test_the_last_review_s_watchers"
    ],
    "twins": {},
    "no_twin": {},
    "port": [
-    "tests/rustdiff/planproxy.py"
+    "tests/rustdiff/planproxy.py",
+    "tests/rustdiff/surfaceproxy.py",
+    "src/rust/crates/car-ui/src/controls/mark.rs",
+    "src/rust/crates/car-window/src/hero.rs",
+    "tests/data/window_screen_cases.json"
    ]
   },
   "test_language_faces.py": {
@@ -780,7 +784,7 @@
    "no_twin": {},
    "port": [
     "tests/test_host_menu_opening_motion.py",
-    "tests/rustdiff/hostlive.py"
+    "src/rust/crates/car-tray/src/menu_window.rs"
    ]
   },
   "test_motion_card_strip.py": {
@@ -1237,9 +1241,8 @@
    "no_twin": {},
    "port": [
     "tests/test_host_popup_access.py",
-    "tests/rustdiff/HostProbe.cs",
-    "tests/rustdiff/hostpopup.py",
-    "tests/rustdiff/planproxy.py"
+    "tests/rustdiff/planproxy.py",
+    "src/rust/crates/car-tray/src/popup/tree.rs"
    ],
    "note": "ui3: TextSizeTests' two lay out through the plan proxy (layout_kept: PopupLayout and CardPlan over the test's measure); fail drop and spill/textshort"
   },
@@ -1327,7 +1330,7 @@
    "no_twin": {},
    "port": [
     "tests/test_host_popup_card_window.py",
-    "tests/rustdiff/hostcardwindow.py"
+    "src/rust/crates/car-tray/src/popup/window.rs"
    ]
   },
   "test_popup_motion_held.py": {
@@ -1367,7 +1370,7 @@
    "no_twin": {},
    "port": [
     "tests/test_host_popup_motion_held.py",
-    "tests/rustdiff/hostcardwindow.py"
+    "src/rust/crates/car-tray/src/popup/window.rs"
    ]
   },
   "test_popup_opening_motion.py": {
@@ -1411,8 +1414,8 @@
    "no_twin": {},
    "port": [
     "tests/test_host_popup_opening_motion.py",
-    "tests/rustdiff/hostcardwindow.py",
-    "tests/rustdiff/planproxy.py"
+    "tests/rustdiff/planproxy.py",
+    "src/rust/crates/car-tray/src/popup/window.rs"
    ],
    "note": "ui3: ArithmeticTests through PopupMotion (opening, closing, face_amount, face_length), FaceDrawnTests drawn by HostRenderer; each fails open or pixels"
   },
@@ -1475,9 +1478,8 @@
    "no_twin": {},
    "port": [
     "tests/test_host_row_menu.py",
-    "tests/rustdiff/hosticon.py",
-    "tests/rustdiff/hostpopup.py",
-    "tests/rustdiff/planproxy.py"
+    "tests/rustdiff/planproxy.py",
+    "src/rust/crates/car-tray/src/popup/window.rs"
    ],
    "note": "ui3: Windows' own row menu runs in popup_steps through SurfaceScreen (TrackPopupMenu answered by the test's user32) and HostPopup makes each call of it (fail trackagain, trackzero)"
   },
@@ -1506,7 +1508,7 @@
    "route": "shim",
    "status": "pending",
    "why": "14 of 16 UI tests run on the host or are held by a twin or a no_twin reason; 2 are still on the Python UI (2 window: RemoveTests.test_chosen_in_the_drawn_menu_it_runs_and_the_popup_stays and OpensTheDashboardTests.test_a_writing_item_closes_the_popup_and_asks_for_the_dashboards_dialog drive the Python popup window's drawn row menu, shown_popup)",
-   "needs": "a probe call per window behaviour in tests/rustdiff/HostProbe.cs (the popup's row menu chosen: PopupWindow's context menu, its choice run and the popup hidden or kept) and the same assertions over its JSON",
+   "needs": "Drive both choices through the native popup row menu and check whether it remains open and which request reaches the dashboard.",
    "host_tests": [
     "EnablementTests.test_a_held_row_whose_cancel_is_pending_is_not_let_go",
     "EnablementTests.test_each_item_is_enabled_by_the_dashboards_rules",
@@ -1602,8 +1604,7 @@
    "port": [
     "tests/rustdiff/surfaceproxy.py",
     "tests/test_host_row_menu.py",
-    "tests/rustdiff/hostpopup.py",
-    "tests/rustdiff/HostProbe.cs"
+    "src/rust/crates/car-tray/src/menu.rs"
    ],
    "note": "ui3: the Win32 half of the row menu on the host's popup (popup_steps, HostPopup; fails trackzero)"
   },
@@ -2154,9 +2155,8 @@
    "port": [
     "tests/rustdiff/surfaceproxy.py",
     "tests/test_host_tray_power.py",
-    "tests/rustdiff/hosticon.py",
     "tests/test_host_tray_live.py",
-    "tests/rustdiff/hostlive.py"
+    "src/rust/crates/car-tray/src/surfaces.rs"
    ]
   },
   "test_tray_cards.py": {
@@ -2203,7 +2203,7 @@
    "port": [
     "tests/rustdiff/planproxy.py",
     "tests/rustdiff/appproxy.py",
-    "tests/rustdiff/hostcardwire.py"
+    "src/rust/crates/car-tray/src/cards.rs"
    ]
   },
   "test_tray_icon_motion.py": {
@@ -2373,11 +2373,10 @@
    "no_twin": {},
    "port": [
     "tests/test_host_icon_menu.py",
-    "tests/rustdiff/hosticon.py",
     "tests/rustdiff/surfaceproxy.py",
     "tests/test_host_menu_live.py",
-    "tests/rustdiff/hostlive.py",
-    "tests/rustdiff/planproxy.py"
+    "tests/rustdiff/planproxy.py",
+    "src/rust/crates/car-tray/src/menu_window.rs"
    ],
    "note": "ui2: PlacementTests and RightToLeftTests lay the menu out from their own measure on the host (menuplan.menu_layout, menu_mirror, menu_place: MenuPlan's), LookTests draw it with a test's own MenuRenderer() (HostMenuRenderer: MenuLayout, DrawMenu); each fails one of menuplace, menuplacefar, textshrink, rtlflip, shift, drop, ink, alpha, holes"
   },
@@ -2486,7 +2485,7 @@
    "port": [
     "tests/rustdiff/surfaceproxy.py",
     "tests/test_host_tray_open_popup.py",
-    "tests/rustdiff/hosticon.py"
+    "src/rust/crates/car-tray/src/surfaces.rs"
    ],
    "note": "ui3: OpensTests on OpensHostTray: icon_steps carries the popup the icon made (popup_there, popup_breaks, popup_for_click); fail popupagain, popupholds, popupmade, unfailed"
   },
@@ -2979,9 +2978,7 @@
    "no_twin": {},
    "port": [
     "tests/test_host_tray_tip_messages.py",
-    "tests/rustdiff/hosttipicon.py",
-    "tests/rustdiff/HostProbe.cs",
-    "tests/rustdiff/hostlivetip.py"
+    "src/rust/crates/car-tray/src/icon.rs"
    ]
   },
   "test_tray_tip_shape.py": {
@@ -3112,7 +3109,7 @@
    "port": [
     "tests/rustdiff/surfaceproxy.py",
     "tests/test_host_tipcard.py",
-    "tests/rustdiff/hosttip.py"
+    "src/rust/crates/car-tray/src/tip_card.rs"
    ],
    "note": "ui3: the two hide counts: tip_steps records the card's ShowWindow through SurfaceScreen and HostTip makes each of the test's user32 (fail tiphidetwice)"
   },
@@ -3343,9 +3340,9 @@
  },
  "summary": {
   "files": 85,
-  "tests": 1983,
-  "ui_tests": 975,
-  "on_host": 754,
+  "tests": 1931,
+  "ui_tests": 928,
+  "on_host": 698,
   "retired": 6,
   "by_status": {
    "host": 67,

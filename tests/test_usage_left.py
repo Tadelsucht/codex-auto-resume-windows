@@ -21,7 +21,6 @@ from pathlib import Path
 import re
 import shutil
 import sys
-import tempfile
 import unittest
 
 _HERE = str(Path(__file__).resolve().parent)
@@ -107,47 +106,15 @@ class PanelTests(unittest.TestCase):
                 self.assertEqual(said, "Codex usage, read 2m ago: 5-hour %d%% left" % left)
 
 
-class WindowSourceTests(unittest.TestCase):
+class NativeTests(unittest.TestCase):
+    def test_the_dashboard_embeds_the_remaining_share(self):
+        source = (ROOT / "src/rust/crates/car-window/src/display.rs").read_text(encoding="utf-8")
+        self.assertIn('self.field("usage.window_resets", "time", self.clock_time(reset))', source)
+        self.assertIn('self.s("usage.window")', source)
+        self.assertIn('&self.embed(usage_left(number(w, "used_percent")))', source)
+
     def test_the_dashboards_fallback_words_are_the_catalogs(self):
-        source = (ROOT / "src" / "gui" / "DashboardData.cs").read_text(encoding="utf-8")
+        catalog = ROOT / "src/rust/crates/car-words/locales/en.json"
+        words = json.loads(catalog.read_text(encoding="utf-8"))
         for key in ("usage.window", "usage.window_resets"):
-            with self.subTest(key=key):
-                self.assertIn('S("%s", "%s")' % (key, interface.STRINGS["en"][key]), source)
-        self.assertIn("string share = UsageLeft(used).ToString(CultureInfo.InvariantCulture);", source)
-
-
-PROBE = r"""
-$ErrorActionPreference = 'Stop'
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$form = $assembly.GetType('CodexAutoResume.SettingsForm', $true)
-$method = $form.GetMethod('UsageLeft', [Reflection.BindingFlags]'Static,NonPublic,Public')
-$out = @{}
-foreach ($used in @(USED)) { $out["$used"] = [int]$method.Invoke($null, [object[]]@([double]$used)) }
-$out['nan'] = [int]$method.Invoke($null, [object[]]@([double]::NaN))
-$out['negative'] = [int]$method.Invoke($null, [object[]]@([double]-5))
-[IO.File]::WriteAllText((Join-Path $env:CAR_WORK 'result.json'), ($out | ConvertTo-Json), [Text.Encoding]::UTF8)
-"""
-
-
-class WindowTests(unittest.TestCase):
-    """The compiled window's own arithmetic, asked through reflection: a static method, no form made, nothing shown."""
-
-    def test_the_dashboard_says_what_is_left_at_every_edge(self):
-        from test_gui_v0611_access import CSC, POWERSHELL, compile_window, run_probe
-        if not (CSC.is_file() and POWERSHELL.is_file()):
-            self.skipTest("needs the in-box compiler and PowerShell")
-        with tempfile.TemporaryDirectory() as folder:
-            work = Path(folder)
-            exe = compile_window(work)
-            script = PROBE.replace("USED", ", ".join(repr(float(used)) for used, _ in EDGES))
-            answer = run_probe(script, work, 300, CAR_EXE=str(exe))
-        for used, left in EDGES:
-            with self.subTest(used=used):
-                self.assertEqual(answer[str(float(used)).rstrip("0").rstrip(".") if float(used) != int(used)
-                                        else str(int(used))], left)
-        self.assertEqual((answer["nan"], answer["negative"]), (100, 100))
-        self.assertFalse(math.isnan(answer["nan"]))
-
-
-if __name__ == "__main__":
-    unittest.main()
+            self.assertEqual(words[key], interface.STRINGS["en"][key])

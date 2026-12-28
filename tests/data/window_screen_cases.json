@@ -110,6 +110,31 @@
       "source": "tests/test_gui_v065_taskbar.py",
       "case": "TaskbarMarkTests.test_what_the_window_reads_tells_the_mark_the_tray_icon_s_state_for_that_watcher",
       "observe": "Replay the watcher snapshots. Check the header light separately from the button and compare the large icon with the corresponding tray state. Layout probes have no button animation."
+    },
+    {
+      "source": "src/advanced/tests/test_advanced_editor_opens.py",
+      "case": "EditorOpensTests.test_print_the_opening_times",
+      "observe": "Add 60 distinct history conversations to the fullest lists. Alternate Timeline and editor four times, including the cold open. Record press to built, shown, first seen and opaque for both, fade state and pointer lead."
+    },
+    {
+      "source": "src/advanced/tests/test_advanced_editor_opens.py",
+      "case": "EditorOpensTests.test_it_is_on_the_screen_within_its_budget_of_the_press",
+      "observe": "Time the same four editor opens through first visible paint. All four times must be positive. The median of the two middle times must be at most 2200 ms."
+    },
+    {
+      "source": "src/advanced/tests/test_advanced_editor_opens.py",
+      "case": "EditorOpensTests.test_the_press_shows_at_once_that_it_was_taken",
+      "observe": "Wait cursor immediately on press over owner, caption and editor title until visible. With fading, no arrow while alpha is zero. Restore the pointer at the first nonzero frame in all three places."
+    },
+    {
+      "source": "tests/test_gui_raise_without_focus.py",
+      "case": "RaiseWithoutFocusTests.test_it_stands_above_the_window_it_was_under",
+      "observe": "Place another normal window over the dashboard. Deny activation, request a raise and verify the dashboard moves above it."
+    },
+    {
+      "source": "tests/test_gui_raise_without_focus.py",
+      "case": "RaiseWithoutFocusTests.test_the_foreground_stays_where_it_was_and_it_does_not_stay_topmost",
+      "observe": "Keep typing in the foreground window through the raise. Verify it retains focus and the raised window does not retain the topmost style."
     }
   ]
 }

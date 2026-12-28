@@ -741,19 +741,16 @@ class SpellingTests(unittest.TestCase):
         self.assertEqual(srcscan.holders("__import__"), set())
 
     def test_no_other_tree_the_standard_build_copies_names_it_or_carries_the_sentinel(self):
-        """The rest of what ships: only the files NAMED_BY lists may name the package, and
-        none may carry the line every shipped advanced file begins with."""
+        """Only NAMED_BY ships the package name. Check both archives exclude the CI probe."""
         sys.path.insert(0, str(ROOT / "scripts" / "build"))
         try:
-            import make_release
+            import make_release, rust_release
         finally:
             sys.path.remove(str(ROOT / "scripts" / "build"))
         self.assertNotIn("advanced", make_release.APP_TREES, "the standard build only ever adds")
-        listing = [name for tree in make_release.APP_TREES
-                   for name in subprocess.run(["git", "-C", str(ROOT), "ls-files", "--", tree],
-                                              capture_output=True, text=True,
-                                              encoding="utf-8").stdout.splitlines()
-                   if not name.startswith("scripts/build/")]
+        names = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "--", *make_release.APP_TREES],
+                                        encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW)
+        listing = [name for name in names.splitlines() if not name.startswith("scripts/build/")]
         self.assertGreater(len(listing), 100, "the listing itself looks wrong")
         naming, marked = set(), set()
         for name in listing:
@@ -765,7 +762,9 @@ class SpellingTests(unittest.TestCase):
                 naming.add(name)
             if editions.SENTINEL in text:
                 marked.add(name)
-        self.assertEqual(naming - {"src/codex_auto_resume/edition.py"}, set(NAMED_BY))
+        self.assertTrue(make_release.LISTED_TREES["scripts"])
+        self.assertNotIn("codex_early.py", make_release.LISTED_TREES["scripts"] + rust_release.SHIPPED_SCRIPTS)
+        self.assertEqual(naming, set(NAMED_BY) | {"src/codex_auto_resume/edition.py", "scripts/codex_early.py"})
         self.assertEqual(marked, set(), "advanced code in a tree the standard build copies")
 
 

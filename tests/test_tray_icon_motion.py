@@ -178,24 +178,14 @@ class StateTests(unittest.TestCase):
         self.assertNotIn("peak", MOTION)
 
     def test_the_icon_s_numbers_are_its_own_and_not_in_brand_glow(self):
-        """Every GLOW key is generated into the window's status light (Brand.cs), which draws none of these. Since
-        v0.6.5 the window's taskbar button wears this icon's motion, and reads them from Brand.Mark alone."""
         self.assertFalse(set(MOTION) & set(brand.GLOW))
-        source = (ROOT / "src" / "gui" / "Brand.cs").read_text(encoding="utf-8")
-        light, _, mark = source.partition("        internal static class Mark\n")
-        self.assertTrue(mark, "Brand.cs declares no Brand.Mark")
-        for name in ("TurnEvery", "TurnMs", "Breaths", "BreatheFrame", "TurnFrame", "IconMotion"):
-            self.assertNotIn(name, light)
-        for declared in ("internal const int Breaths = 3;", "internal const int SweepBreaths = 2;",
-                         "internal const double SweepOut = 0.4;", "internal const double SweepHold = 0.025;",
-                         "internal const double RecoverRest = 0.075;", "internal const double FailedSlot = 0.5;",
-                         "internal const double Sweep = 290;",
-                         "internal const int BreatheFrameMs = %d;" % MOTION["breathe_frame_ms"],
-                         "internal const int TurnFrameMs = %d;" % MOTION["turn_frame_ms"],
-                         "internal const int Positions = 24;", "internal const int Levels = 24;",
-                         "internal const double Dim = 0.6;"):
-            self.assertIn(declared, mark)
-        self.assertNotIn("TurnEveryMs", mark)
+        source = (ROOT / "src/rust/crates/car-brand/src/tables_gen.rs").read_text(encoding="utf-8")
+        mark = source.split("pub static ICON_MOTION:", 1)[1].split(";", 1)[0]
+        for key, value in MOTION.items():
+            self.assertIn('("%s", D::N(Num::%s(%s)))' % (key, "I" if isinstance(value, int) else "F", value), mark)
+        self.assertNotIn("turn_every_ms", mark)
+        self.assertEqual([MOTION[k] for k in ("breaths", "sweep_breaths", "sweep_out", "sweep_hold",
+                                              "recover_rest", "failed_slot", "dim")], [3, 2, .4, .025, .075, .5, .6])
         self.assertEqual((SLOT, LOOP, SWEEP_AT), (4400, 22000, 13200))
         self.assertEqual((MOTION["positions"], MOTION["levels"]), (24, 24))
 

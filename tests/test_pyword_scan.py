@@ -1,7 +1,7 @@
 """No word a person reads from the Rust build names a Python it does not have, but the ones docs/rust/PYWORD-AUDIT.md lists.
 
-Maintainer 2026-12-05: "설치 프로그램 로그 같은거도 다 수정했어? 파이썬 빠지고 러스트로 바뀐거에 맞추어서". From v0.6.27 the
-product is the Rust core (codex-auto-resume.exe, car_core.dll), the C# host CodexAutoResume.exe and Settings, and the
+Maintainer 2026-12-05: "설치 프로그램 로그 같은거도 다 수정했어? 파이썬 빠지고 러스트로 바뀐거에 맞추어서".
+The product uses the Rust core, the native watcher and settings windows and the
 setup, link and MCP launchers; runtime\\python.exe and pythonw.exe are car-legacy's stand-ins. Seat pyword's audit
 (docs/rust/PYWORD-AUDIT.md) classed every hit: (A) true as it stands, (B) unreachable in the Rust build, (C) reachable and
 untrue - fixed. This scan holds the fix: a hit that is in no allow-list below, each entry with its class and why, fails.
@@ -10,7 +10,6 @@ untrue - fixed. This scan holds the fix: a hit that is in no allow-list below, e
   src/rust/crates/car-words/locales) and of the advanced ones, in every language;
 * the shipped Rust crates' sentences: every string literal with a space in it, outside test code, of src/rust/crates and
   src/advanced/rust/crates (car-harness, the differential harness, ships in no archive);
-* the shipped C# sources' sentences: src/gui/, src/advanced/gui/ and src/setup/window/;
 * what scripts/bootstrap.ps1 prints (src/setup/rust/install.ps1's printed lines: test_installer_rust_files_line).
 
 A word, not a file name or an identifier: a literal with no space ("pythonw.exe", "watcher-launcher.py", "python") is
@@ -59,14 +58,11 @@ SENTENCES = {
         "A: python_launcher's refusal, reached only where a Python version's launcher stands and no host does; it is "
         "that launcher which needs pythonw.exe, and the sentence says what was looked for",
     ("src/rust/crates/car-brand/src/make_brand.rs", "scripts/build/make_brand.py"):
-        "A: comments of the C# source car-brand generates (src/gui/Brand.cs), read by no person using the product",
+        "A: comments of the C# source car-brand generates (tagged Brand.cs), read by no person using the product",
     ("src/rust/crates/car-brand/src/make_brand.rs", "brand/shape.py"):
-        "A: a comment of the C# source car-brand generates (src/gui/Brand.cs), read by no person using the product",
+        "A: a comment of the C# source car-brand generates (tagged Brand.cs), read by no person using the product",
     ("src/advanced/rust/crates/car-adv-store/src/state/sql.rs", "Python int too large to convert to SQLite INTEGER"):
         "B: the reference's OverflowError for an integer past 64 bits, which the advanced state never holds",
-    ("src/gui/InstallerFlow.cs", "[ok] Bundled Python"):
-        "A: the setup window's milestone for the line an earlier version's own installer prints (Install another "
-        "version...); matched, never shown",
     ("src/rust/crates/car-installer/src/progress.rs", "[ok] Bundled Python"):
         "A: the same milestone in the Rust setup window, which the Dashboard shows for its own runs too; matched, "
         "never shown",
@@ -75,7 +71,6 @@ SENTENCES = {
 }
 RUST_ROOTS = ("src/rust/crates", "src/advanced/rust/crates")
 NOT_SHIPPED = ("car-harness",)
-CSHARP_ROOTS = ("src/gui", "src/advanced/gui", "src/setup/window")
 
 
 def catalogs() -> dict:
@@ -237,13 +232,14 @@ class SourceScanTests(unittest.TestCase):
         found = ["%s:%d: %s" % hit for hit in sentences(RUST_ROOTS, ".rs", True) if not allowed(hit[0], hit[2])]
         self.assertEqual(found, [])
 
-    def test_no_shipped_csharp_sentence_names_python_but_the_listed_ones(self):
-        found = ["%s:%d: %s" % hit for hit in sentences(CSHARP_ROOTS, ".cs", False) if not allowed(hit[0], hit[2])]
-        self.assertEqual(found, [])
+    def test_no_product_csharp_sources_remain(self):
+        self.assertEqual(list((ROOT / "src").glob("gui/*.cs")), [])
+        for directory in ("advanced/gui", "setup/window"):
+            self.assertEqual(list((ROOT / "src" / directory).rglob("*.cs")), [])
 
     def test_every_listed_sentence_is_still_there(self):
         """An entry whose sentence is gone is taken off the list, so the list says only what is true."""
-        hits = sentences(RUST_ROOTS, ".rs", True) + sentences(CSHARP_ROOTS, ".cs", False)
+        hits = sentences(RUST_ROOTS, ".rs", True)
         for where, piece in SENTENCES:
             if not (ROOT / where).is_file():
                 continue

@@ -1116,11 +1116,11 @@ class OutputEncodingTests(unittest.TestCase):
                 self.assertIn(self.WORD, self.through(self.setting(script)[0]))
 
     def test_the_dashboard_reads_the_bootstrap_as_utf8(self):
-        source = (ROOT / "src" / "gui" / "DashboardMaintenance.cs").read_text(encoding="utf-8")
-        body = source[source.index("string StartBootstrap("):]
-        body = body[:body.index("Process.Start(info)")]
-        self.assertIn("info.StandardOutputEncoding = Encoding.UTF8;", body)
-        self.assertIn("info.StandardErrorEncoding = Encoding.UTF8;", body)
+        source = (ROOT / "src/rust/crates/car-window/src/bootstrap.rs").read_text(encoding="utf-8")
+        self.assertIn('reader(child.stdout.take()', source)
+        self.assertIn('stderr.read_to_end(&mut bytes)', source)
+        self.assertIn('let text = String::from_utf8_lossy(&bytes);', source)
+        self.assertIn('told.send(String::from_utf8_lossy(&bytes).into_owned())', source)
 
 
 if __name__ == "__main__":

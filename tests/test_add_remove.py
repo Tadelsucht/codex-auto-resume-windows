@@ -855,12 +855,12 @@ class KeyTests(Entry):
         self.assertEqual(quiet[0].lower(), str(addremove.powershell()).lower())
         self.assertEqual(quiet[-2:], ["-Uninstall", "-Silent"])
         self.assertTrue(addremove.owned(values, self.home))
-        window = (ROOT / "src" / "gui" / "SettingsRemove.cs").read_text(encoding="utf-8")
-        self.assertIn('internal const string Asked = "%s";' % addremove.WINDOW_SWITCH, window)
-        # A command line that is not the installation's own says so in the uninstall's window, finished before it
-        # began, never in Windows' own box (tests/test_gui_v066_dialog.py counts the one box the program keeps).
-        self.assertNotIn("MessageBox.Show", window)
-        self.assertIn("window.Finished(InstallerFlow.NotStarted, NotItsOwn", window)
+        source = (ROOT / "src/rust/crates/car-window/src/start.rs").read_text(encoding="utf-8")
+        self.assertIn('return Ok(Start::NotUninstall);', source)
+        self.assertIn('[a, root] if a == "%s"' % addremove.WINDOW_SWITCH, source)
+        self.assertNotIn("MessageBox", source)
+        source = (ROOT / "src/rust/crates/car-installer/src/remove.rs").read_text(encoding="utf-8")
+        self.assertIn('NOT_OURS', source)
 
     def test_a_home_with_spaces_is_one_argument(self):
         home = Path(self.temp.name) / "Example User" / ".codex-auto-resume"

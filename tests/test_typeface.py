@@ -120,7 +120,7 @@ class PersianFaceTests(unittest.TestCase):
 
     def test_no_font_file_is_bundled_or_shipped(self):
         fonts = (".ttf", ".otf", ".woff", ".woff2", ".ttc")
-        for tree in ("src", "assets", "src/advanced/src", "src/gui"):
+        for tree in ("src", "assets", "src/advanced/src", "src/rust/crates", "src/advanced/rust/crates"):
             with self.subTest(tree=tree):
                 self.assertEqual([path.relative_to(ROOT).as_posix() for path in source_tree.sources(ROOT, tree)
                                   if path.suffix.lower() in fonts], [])

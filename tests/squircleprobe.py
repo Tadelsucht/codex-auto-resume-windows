@@ -4,8 +4,6 @@ import os
 from pathlib import Path
 import subprocess
 
-# record_looks.py still imports these for its own offline picture generator.
-CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
 CREATE_NO_WINDOW = 0x08000000
 
 

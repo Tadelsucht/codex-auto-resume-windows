@@ -34,7 +34,8 @@ class BoundTests(unittest.TestCase):
     def test_every_reader_of_the_list_goes_through_the_one_bound(self):
         """The window and the Python side ask the script for the list; none reads it, or writes a bound of its own."""
         self.assertEqual(self.script.count("$body.Length -gt $ReleasesMaxChars"), 1)
-        readers = [*sorted((ROOT / "src" / "gui").glob("*.cs")), *sorted((ROOT / "src" / "advanced" / "gui").glob("*.cs")),
+        readers = [*sorted((ROOT / "src/rust/crates/car-window/src").rglob("*.rs")),
+                   *sorted((ROOT / "src/advanced/rust/crates/car-adv-window/src").rglob("*.rs")),
                    ROOT / "src" / "auto_resume.py", *sorted((ROOT / "src" / "codex_auto_resume").rglob("*.py")), *sorted((ROOT / "src" / "advanced" / "src").rglob("*.py"))]
         self.assertTrue(readers)
         for path in readers:

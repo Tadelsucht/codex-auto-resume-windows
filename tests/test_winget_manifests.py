@@ -335,7 +335,8 @@ class RefusalTests(unittest.TestCase):
         for name in ("Install.cmd", "Uninstall.cmd"):
             text = (ROOT / "src" / "setup" / "python" / name).read_text(encoding="utf-8")
             self.assertIn('"%%~A"=="' + wm.UNATTENDED_SWITCH + '"', text)
-        self.assertIn('"%s"' % wm.UNATTENDED_SWITCH, (ROOT / "src" / "setup" / "window" / "Setup.cs").read_text(encoding="utf-8"))
+        carrier = (ROOT / "src/rust/crates/car-installer/src/carrier.rs").read_text(encoding="utf-8")
+        self.assertIn('eq_ignore_ascii_case("%s")' % wm.UNATTENDED_SWITCH, carrier)
         self.assertIn("[switch]$Silent", (ROOT / "src" / "setup" / "python" / "install.ps1").read_text(encoding="utf-8"))
         self.assertTrue(addremove.uninstall_command(Path("C:/home"), silent=True).endswith('"' + wm.UNATTENDED_SWITCH + '"'))
         entry = {"standard": "Codex Auto Resume", "advanced": "Codex Auto Resume Advanced"}

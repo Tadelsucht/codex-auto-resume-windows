@@ -4,12 +4,12 @@
   non-zero, not only the last; and no other multi-command pwsh step of any workflow leaves a native
   program's exit code unread.
 * StampedBuildTests (R2) - make_release packs a settings window or launcher only when the stamp
-  make_gui.ps1 left beside it is this tree's (version and sources); a stale or missing one stops the
+  the archive fixture left beside it is this tree's (version and sources); a stale or missing one stops the
   build and names the executable and the command that rebuilds it.
 * KoWatchLogicTests (M1) - ko-watch.yml counts ko as caught up only on a sync that was for main's
   current commit or a later one containing it, and dates main by its push, not its commit.
 * MaintainerToolConsoleTests (M2) - every console child the build tools and scripts start gets
-  CREATE_NO_WINDOW (edition_audit, legacy_bootstraps, measure_window, the community_* scripts).
+  CREATE_NO_WINDOW (edition_audit, legacy_bootstraps, rust_release, the community_* scripts).
 * ProfileTachyonHomeTests (M3) - profile_tachyon refuses the real installation however it is spelled or
   reached (default home, CODEX_AUTO_RESUME_PLUGIN_HOME, links), a folder holding it or inside it, and a
   folder with an installation's state that an earlier run of the tool did not make.
@@ -194,11 +194,12 @@ class StampedBuildTests(unittest.TestCase):
         files = {
             ".codex-plugin/plugin.json": json.dumps({"version": "9.9.9", "author": {"name": "Someone"},
                                                      "interface": {"displayName": "Example"}}),
-            "src/gui/window.sources": "# the window\n[window]\nsrc/gui/A.cs  # first\n\nsrc/gui/B.cs\n",
-            "src/advanced/gui/window.sources": "src/advanced/gui/Overlay.cs\n",
-            "src/gui/A.cs": "class A {}", "src/gui/B.cs": "class B {}", "src/advanced/gui/Overlay.cs": "class O {}",
-            "src/gui/app.manifest": "<manifest/>", "assets/codex-auto-resume.ico": "icon",
-            "scripts/build/make_gui.ps1": "script", "scripts/build/normalize_pe.py": "normalize",
+            "src/rust/Cargo.toml": "[workspace]", "src/rust/Cargo.lock": "version = 4",
+            "src/advanced/rust/Cargo.toml": "[workspace]", "src/advanced/rust/Cargo.lock": "version = 4",
+            "src/rust/crates/car-window/src/lib.rs": "pub fn open() {}",
+            "src/advanced/rust/crates/car-adv-window/src/lib.rs": "pub fn edition() {}",
+            "src/rust/crates/car-bin/app.manifest": "<manifest/>", "assets/codex-auto-resume.ico": "icon",
+            "scripts/build/rust_release.py": "script",
         }
         for name, text in files.items():
             (self.tree / name).parent.mkdir(parents=True, exist_ok=True)
@@ -243,7 +244,7 @@ class StampedBuildTests(unittest.TestCase):
             self._collect("advanced")
         message = str(refused.exception)
         self.assertIn(str(self.advanced_window), message)
-        self.assertIn("make_gui.ps1 -Edition advanced", message)
+        self.assertIn("--manifest-path src/advanced/rust/Cargo.toml", message)
 
     def test_a_window_built_for_another_version_is_refused(self):
         """The audit's case: build/advanced/ held the previous release's window."""
@@ -256,11 +257,11 @@ class StampedBuildTests(unittest.TestCase):
         self.assertIn(str(self.window), message)
         self.assertIn("built for 9.9.9", message)
         self.assertIn("9.9.10", message)
-        self.assertIn("make_gui.ps1", message)
+        self.assertIn("--manifest-path src/rust/Cargo.toml", message)
 
     def test_a_window_built_from_other_sources_of_the_same_version_is_refused(self):
         self._stamp_all()
-        (self.tree / "src" / "gui" / "B.cs").write_text("class B { int changed; }", encoding="utf-8")
+        (self.tree / "src/rust/crates/car-window/src/lib.rs").write_text("pub fn changed() {}", encoding="utf-8")
         with self.assertRaises(SystemExit) as refused:
             self._collect("standard")
         self.assertIn("changed after it was built", str(refused.exception))
@@ -268,13 +269,13 @@ class StampedBuildTests(unittest.TestCase):
 
     def test_the_advanced_window_is_stale_when_only_the_overlay_changed(self):
         self._stamp_all()
-        (self.tree / "src" / "advanced" / "gui" / "Overlay.cs").write_text("class O { int changed; }", encoding="utf-8")
+        (self.tree / "src/advanced/rust/crates/car-adv-window/src/lib.rs").write_text("// changed", encoding="utf-8")
         self._collect("standard")      # the standard window does not read the overlay
         with self.assertRaises(SystemExit):
             self._collect("advanced")
 
     def test_the_launcher_is_car_bin_s_and_a_missing_one_is_refused_by_name(self):
-        """v0.6.27: make_gui.ps1 builds no launcher; the archive takes car-bin's from the Rust build, and says how to
+        """v0.6.27: the archive takes car-bin's from the Rust build, and says how to
         make it where it is not there."""
         self._stamp_all()
         self.assertFalse(gui_stamp.stamp_path(self.launcher).exists())
@@ -294,20 +295,15 @@ class StampedBuildTests(unittest.TestCase):
             self._collect("standard")
         self.assertIn("cannot be read", str(refused.exception))
 
-    def test_make_gui_stamps_each_executable_it_builds_after_normalising_it(self):
-        script = (ROOT / "scripts" / "build" / "make_gui.ps1").read_text(encoding="utf-8")
-        self.assertIn("gui_stamp.py", script)
-        # v0.6.27: the window and, in the standard run, the watcher host (src/gui/host.sources).
-        self.assertEqual(script.count(" -Kind '"), 2)
-        self.assertIn("-Kind 'window'", script)
-        self.assertIn("-Kind 'host'", script)
-        build = script[script.index("function Build {"):script.index("$WindowSources = ")]
-        self.assertLess(build.index("normalizer $exe"), build.index("$stamper"))
-        self.assertLess(build.index("Remove-Item -LiteralPath ($exe + '.stamp')"), build.index("& $csc"))
+    def test_the_release_checks_cargo_records_for_both_programs(self):
+        # test_launcher_provenance exercises stale and missing records for each executable.
+        script = (ROOT / "scripts/build/rust_release.py").read_text(encoding="utf-8")
+        self.assertIn("check_cargo_built(built(edition) / WINDOW_EXES[edition], WORKSPACES[edition])", script)
+        self.assertIn('check_cargo_built(built("standard") / HOST_EXE, WORKSPACES["standard"])', script)
 
     def test_the_release_workflow_builds_both_editions_before_packing(self):
         """CI makes the records itself: cargo builds both editions' workspaces in the build job, ahead of the steps that
-        run make_release (each binary's .d is the record rust_release.check_cargo_built reads, as make_gui.ps1's stamp
+        run make_release (each binary's .d is the record rust_release.check_cargo_built reads, as a fixture stamp
         was), and a record is not an executable for the reproducibility step."""
         release = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
         for workspace in ("src/rust", "src/advanced/rust"):
@@ -489,7 +485,7 @@ class MaintainerToolConsoleTests(unittest.TestCase):
     GUI_CHILDREN = {"scripts/build/make_screenshots.py": "starts Microsoft Edge, a GUI program"}
     # The community scripts are found by their prefix: naming them here would make test_community_file's
     # list of modules that read the filer's files ask for this one.
-    NAMED = ("scripts/build/edition_audit.py", "scripts/build/legacy_bootstraps.py", "scripts/build/measure_window.py",
+    NAMED = ("scripts/build/edition_audit.py", "scripts/build/legacy_bootstraps.py", "scripts/build/rust_release.py",
              "scripts/build/profile_tachyon.py", "scripts/build/make_release.py") + tuple(
         "scripts/build/" + path.name for path in sorted((ROOT / "scripts" / "build").glob("community_*.py")))
 

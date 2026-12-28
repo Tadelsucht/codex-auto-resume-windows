@@ -12,7 +12,7 @@ the repository they were built from, and nothing else, and fails the build on an
       machinery in ALLOWED, each with its reason. A name that is one English word, capitalised
       or in capitals, is looked for only as an identifier in code (`identifiers`);
   (d) one of our own executables in the standard archive holds a name or a string literal of
-      the advanced window's C#;
+      the advanced window;
   (e) the standard archive built again from `git archive HEAD`, with `src/advanced/` deleted before
       the build, is not the same file. This is the one that proves the standard bytes do not
       depend on the advanced tree at all: not merely that nothing of it is found, but that
@@ -34,7 +34,7 @@ Run in the release build job after both archives and both setup programs are bui
     python scripts/build/edition_audit.py [--dist build/dist]
 
 (e) builds the standard edition again, executables included, so it needs what a release build
-needs: Windows, the in-box C# compiler and Python. The tests (tests/test_edition_audit.py) hold
+needs: Windows, Cargo and Python. The tests (tests/test_edition_audit.py) hold
 every check to small archives made for the purpose, where each finding can be put in on
 purpose and seen to be caught.
 """
@@ -71,7 +71,7 @@ SKILL = make_release.ADVANCED_SKILL
 # What every shipped file under src/advanced/ says in its first lines (tests/editions.py, SENTINEL).
 SENTINEL = "ADVANCED-EDITION-CODE"
 # The trees under src/advanced/ whose files ship in the advanced edition. Its tests do not.
-SHIPPED = ("src", "gui", "skills")
+SHIPPED = ("src", "skills")
 # The advanced edition's places in its archive, and the one name its tree has in the
 # repository. Nothing of the standard archive may lie in any of them.
 PLACEMENTS = tuple("payload/app/%s/" % placed for _tree, placed in make_release.ADVANCED_TREES)
@@ -86,7 +86,7 @@ EXECUTABLES = (WINDOW, LAUNCHER)
 # v0.6.27 (D18): the MCP launcher is car-bin's, built by cargo and linked with Rust's standard library, whose own
 # messages carry plain lowercase words ("capacity overflow", "operation interrupted", "address in use"); (d) leaves
 # those literals of the advanced window out of it (`plain_word`), as scripts/build/rust_edition_audit.py does for every Rust
-# binary of the Rust payload. The C# window is read for every literal as before.
+# binary of the Rust payload. Reference archive fixtures check every window literal.
 RUST_BUILT_EXECUTABLES = (LAUNCHER,)
 # The edition machinery: the lines of the standard archive that have to spell an advanced name
 # to tell one edition's installation from the other's. Keyed by the entry and the name, so an
@@ -105,9 +105,9 @@ ALLOWED = {
         "tells which edition the payload it installs is, the same way",
 }
 # The same for our executables (d) and the setup programs (h), outside the archive they carry: the installer window
-# (src/gui/InstallerFlow.cs, v0.6.16) is in both, and tells which edition is installed - and in a setup program which one
+# (car-installer, v0.6.16) is in both, and tells which edition is installed - and in a setup program which one
 # the archive is - by install.ps1's own rule, the package's folder (InstallerFlow.EditionOfSource).
-INSTALLER_WINDOW = "the installer window tells which edition is installed by the package's folder (src/gui/InstallerFlow.cs)"
+INSTALLER_WINDOW = "the installer window tells which edition is installed by the package's folder (car-installer)"
 EXECUTABLE_ALLOWED = {(WINDOW, PACKAGE): INSTALLER_WINDOW}
 SETUP_ALLOWED = {PACKAGE: INSTALLER_WINDOW}
 # Shorter names and plain words - `create`, `Registry`, `VALUES` - are English (or SQL) as often
@@ -344,11 +344,8 @@ def inventory(root: Path = ROOT, without=None) -> Inventory:
     ours = [name for name in tracked(root, "src/codex_auto_resume", "src/auto_resume.py", "scripts", "src/setup/python")
             if not name.startswith("scripts/build/")]
     python = [(root / name).read_text(encoding="utf-8") for name in ours if name.endswith(".py")]
-    windows = [tree for tree in ("src/gui", "src/setup/window") if tree not in without]
-    csharp_sources = [(root / name).read_text(encoding="utf-8") for name in (tracked(root, *windows) if windows else ())
-                      if name.endswith(".cs")]
     scripts = [(root / name).read_text(encoding="utf-8-sig") for name in ours if name.endswith(".ps1")]
-    return Inventory.build(advanced, python, csharp_sources, scripts)
+    return Inventory.build(advanced, python, [], scripts)
 
 
 # --------------------------------------------------------------------------------- the checks
@@ -659,10 +656,8 @@ def rebuild_standard(root: Path, work: Path) -> Path:
     if cached.is_file():
         (tree / "build" / "cache").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(cached, tree / "build" / "cache" / make_release.PYTHON_ZIP)
-    steps = (("make_gui.ps1", [_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-                               "Bypass", "-File", str(tree / "scripts" / "build" / "make_gui.ps1"), "-Root", str(tree)]),
-             ("make_release.py", [sys.executable, str(tree / "scripts" / "build" / "make_release.py"),
-                                  "--edition", "standard", "--output", str(work / "dist")]))
+    steps = (("make_release.py", [sys.executable, str(tree / "scripts" / "build" / "make_release.py"),
+                                  "--rust", "--build", "--edition", "standard", "--output", str(work / "dist")]),)
     for step, command in steps:
         done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=1800, creationflags=NO_WINDOW)

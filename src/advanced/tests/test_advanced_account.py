@@ -414,8 +414,8 @@ class NoticeTests(unittest.TestCase):
         for locale in l10n.LOCALES:
             with self.subTest(locale=locale):
                 self.assertTrue(l10n.text("why.account_changed", locale))
-        source = (ac.ROOT / "src" / "gui" / "DashboardActions.cs").read_text(encoding="utf-8")
-        self.assertIn('hold == "account_changed"', source)
+        source = (ac.ROOT / "src/rust/crates/car-window/src/pending/explain.rs").read_text(encoding="utf-8")
+        self.assertIn('"after_sleep" | "account_changed"', source)
 
 
 if __name__ == "__main__":
