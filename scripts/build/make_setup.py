@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import sys
 import tempfile
@@ -24,18 +23,8 @@ if _HERE not in sys.path:
 
 import legacy_bootstraps  # noqa: E402  (the version rule, `order`)
 
-# The picture tools and historical source tests still read these until W5.
-SOURCE = "src/setup/window/Setup.cs"
-WINDOW = "src/setup/window/SetupWindow.cs"
-# What the setup program takes of the settings window's sources: the groups of src/gui/window.sources it is drawn with,
-# and the one file of another group whose JSON reader the catalogs need.
-GROUPS = ("installer", "controls", "generated")
-JSON = "src/gui/WindowJson.cs"
-MANIFEST = "src/setup/window/setup.manifest"
 NATIVE_MANIFEST = "src/rust/crates/car-installer/setup.manifest"
-RESOURCE = "archive.zip"
 ICON = "assets/codex-auto-resume.ico"
-REFERENCES = ("System.dll", "System.IO.Compression.dll", "System.Drawing.dll", "System.Windows.Forms.dll")
 EDITIONS = ("standard", "advanced")
 # Each edition's file name, beside its archive's (scripts/release.json holds those). The release workflow
 # spells both in its publish job, and tests/test_setup.py holds it to these.
@@ -44,36 +33,8 @@ NAMES = {"standard": "CodexAutoResume-Setup-v{version}.exe",
 WORDS = {"standard": "Standard", "advanced": "Advanced"}
 
 
-def window_sources(root: Path = ROOT) -> list:
-    """The settings window's sources the setup program is compiled with, in src/gui/window.sources' order: its GROUPS,
-    then JSON. The list is read the way tests/guiscan.py reads it, so a file added to a group joins both."""
-    found, group = {}, None
-    for line in (root / "src" / "gui" / "window.sources").read_text(encoding="utf-8").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        if line.startswith("[") and line.endswith("]"):
-            group = line[1:-1]
-            found.setdefault(group, [])
-        elif group is not None:
-            found[group].append(line)
-    missing = [name for name in GROUPS if not found.get(name)]
-    if missing:
-        raise SystemExit("src/gui/window.sources has no %s" % ", ".join("[%s]" % name for name in missing))
-    return [name for name in GROUPS for name in found[name]] + [JSON]
-
-
 def setup_name(edition: str, version: str) -> str:
     return NAMES[edition].replace("{version}", version)
-
-
-def compiler() -> Path:
-    """csc.exe of .NET Framework 4.8, where scripts/build/make_gui.ps1 takes it from."""
-    windows = Path(os.environ.get("WINDIR") or os.environ.get("SystemRoot") or "C:\\Windows")
-    csc = windows / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
-    if not csc.is_file():
-        raise SystemExit("The in-box C# compiler was not found (%s)." % csc)
-    return csc
 
 
 def _literal(text: str) -> str:
@@ -82,8 +43,7 @@ def _literal(text: str) -> str:
 
 
 def version_source(edition: str, version: str, root: Path = ROOT) -> str:
-    """The version resource, as C#: what Explorer's Properties and a SmartScreen prompt show of the file.
-    The same fields make_gui.ps1 gives the settings window, and the edition in the description."""
+    """Retain the historical version metadata for compatibility checks."""
     manifest = json.loads((root / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8-sig"))
     numeric = "%d.%d.%d" % legacy_bootstraps.order(version)[:3]
     publisher = str(manifest["author"]["name"])
@@ -105,36 +65,6 @@ def version_source(edition: str, version: str, root: Path = ROOT) -> str:
         '[assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]',
         "",
     ])
-
-
-def embedded_source(archive_name: str, data: bytes) -> str:
-    """What Setup.cs holds the carried bytes to: the resource's name, the archive's, its length and SHA-256."""
-    return "\r\n".join([
-        "// Made by scripts/build/make_setup.py from the release archive it carries. Do not edit.",
-        "namespace CodexAutoResumeSetup",
-        "{",
-        "    internal static class Embedded",
-        "    {",
-        "        internal const string Resource = %s;" % _literal(RESOURCE),
-        "        internal const string Archive = %s;" % _literal(archive_name),
-        "        internal const long Length = %d;" % len(data),
-        "        internal const string Sha256 = %s;" % _literal(hashlib.sha256(data).hexdigest()),
-        "    }",
-        "}",
-        "",
-    ])
-
-
-def manifest_bytes(root: Path = ROOT) -> bytes:
-    """The picture shim manifest with CRLF line endings, however it was checked out."""
-    return (root / MANIFEST).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-
-
-def _said(raw: bytes) -> str:
-    try:
-        return raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return raw.decode("mbcs" if os.name == "nt" else "latin-1", errors="replace")
 
 
 def build(archive: Path, out: Path, edition: str, version: str, root: Path = ROOT) -> Path:
