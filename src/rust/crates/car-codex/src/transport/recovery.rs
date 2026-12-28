@@ -2,7 +2,101 @@
 //! the databases is diagnostic and may be different on the very next look.
 use super::*;
 
+// Only cache evidence of the convention, never the answer about a conversation.
+// The server on recovery_identity is deliberately null. Use the fresh pairing.
+pub(super) struct LockCheck {
+    folder: String,
+    app: Value,
+    started: u64,
+    at: f64,
+    current: bool,
+}
+
+fn created(row: &Value) -> Option<u64> {
+    let Value::Int(time) = index(row, "created").ok()? else {
+        return None;
+    };
+    u64::try_from(time.as_i64()?).ok().filter(|at| *at > 0)
+}
+
 impl Backend {
+    fn current_locks(&mut self, folder: &str, app: &Value) -> bool {
+        let Ok(server) = index(app, "server") else {
+            return false;
+        };
+        let started = if matches!(server, Value::Null) {
+            // Several possible servers. Evidence must postdate every candidate.
+            self.rows()
+                .unwrap_or_default()
+                .iter()
+                .filter(|row| pairing::engine_row(self.system.as_ref(), row))
+                .try_fold(0, |latest, row| Some(latest.max(created(row)?)))
+                .filter(|at| *at > 0)
+        } else {
+            created(server)
+        };
+        let Some(started) = started else { return false };
+        let now = self.system.monotonic();
+        if let Some(check) = &self.lock_check
+            && check.folder == folder
+            && check.app == *app
+            && check.started == started
+            && (0.0..pairing::INVENTORY_SECONDS).contains(&(now - check.at))
+        {
+            return check.current;
+        }
+        let current = self.check_folder(folder, server, started).unwrap_or(false);
+        self.lock_check = Some(LockCheck {
+            folder: folder.into(),
+            app: app.clone(),
+            started,
+            at: now,
+            current,
+        });
+        current
+    }
+
+    fn check_folder(&self, folder: &str, server: &Value, started: u64) -> Option<bool> {
+        // Windows reports file and process creation in the same FILETIME units.
+        let dir = std::fs::symlink_metadata(folder).ok()?;
+        if !dir.is_dir() || dir.file_attributes() & 0x400 != 0 {
+            return None;
+        }
+        if dir.creation_time() >= started {
+            return Some(true);
+        }
+        let mut paths = Vec::new();
+        for entry in std::fs::read_dir(folder).ok()?.take(256) {
+            let entry = entry.ok()?;
+            let name = entry.file_name();
+            if !name
+                .to_str()?
+                .strip_suffix(".lock")
+                .is_some_and(|id| canonical_uuid(id).is_ok())
+            {
+                continue;
+            }
+            let info = entry.metadata().ok()?;
+            if !info.is_file() || info.file_attributes() & 0x400 != 0 {
+                continue;
+            }
+            if info.creation_time().max(info.last_write_time()) >= started {
+                return Some(true);
+            }
+            paths.push(entry.path().to_str()?.to_owned());
+        }
+        let pid = index(server, "pid").ok()?;
+        if paths.is_empty() {
+            return None;
+        }
+        let users = self.system.resource_users(&paths).ok()?;
+        Some(
+            users
+                .iter()
+                .any(|row| index(row, "pid").ok() == Some(pid) && created(row) == Some(started)),
+        )
+    }
+
     fn lock_path(&self, thread_id: &str) -> String {
         winpath::path_str(&winpath::join(
             &winpath::join(&self.codex_home, "thread-writer-locks"),
@@ -58,14 +152,18 @@ impl Backend {
             self.served_elsewhere = vec![path];
             return Ok("unknown");
         }
-        if !self
+        let Some(app) = self
             .app_identity()?
-            .is_some_and(|app| pairing::same_process(&app, app_identity))
-        {
+            .filter(|app| pairing::same_process(app, app_identity))
+        else {
             return Ok("unknown");
-        }
+        };
         if users.is_empty() {
-            return Ok("notLoaded");
+            return Ok(if self.current_locks(&folder, &app) {
+                "notLoaded"
+            } else {
+                "unknown"
+            });
         }
         if users.len() == 1
             && self.server_holds == Some(true)

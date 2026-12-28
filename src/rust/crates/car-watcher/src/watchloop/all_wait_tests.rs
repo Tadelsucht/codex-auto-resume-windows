@@ -207,3 +207,14 @@ fn all_wait_disabled_quiet_paused_and_power_suppress_the_common_state() {
         .unwrap()
     );
 }
+
+#[test]
+fn a_proven_idle_history_explains_a_projection_wait() {
+    let mut due = Due::default();
+    due.add("projection_stale");
+    assert_eq!(
+        due.cause(None, None, Some("stale_database")),
+        ("stale_database", 1)
+    );
+    assert_eq!(due.cause(None, None, None), ("projection_stale", 1));
+}

@@ -3,6 +3,8 @@
 
 #[path = "support/desktop.rs"]
 mod desktop;
+#[path = "support/lock_age.rs"]
+mod lock_age;
 #[path = "support/outside.rs"]
 mod outside;
 #[path = "support/parent.rs"]
@@ -187,6 +189,7 @@ fn main() {
         outside::discovery(&scratch, &path);
         terminal::check(&scratch, &path);
         trees::trees(&path);
+        lock_age::check(&scratch, &path);
     });
     std::fs::remove_dir_all(scratch).unwrap();
     if let Err(error) = result {

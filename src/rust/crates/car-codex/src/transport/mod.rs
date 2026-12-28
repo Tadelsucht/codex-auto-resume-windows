@@ -127,6 +127,7 @@ pub struct Backend {
     pub queue_remote_supported: bool,
     pub served_elsewhere: Vec<String>,
     writer_hint: Option<(String, f64)>,
+    lock_check: Option<recovery::LockCheck>,
     pub app_look: Option<&'static str>,
     pub app_looked_at: Option<f64>,
     rows: Option<Vec<Value>>,
@@ -138,14 +139,10 @@ pub struct Backend {
     pub protocol_results: Results,
     /// NU11: whether this backend may take the second send route ([`SECOND_ROUTE`], or what a test set).
     pub second_route: bool,
-    /// NU11's MQR probe only (seat nu11p; the product has no such setting and nothing but the measurement sets it): with
-    /// the second route on, the engine is taken to the App Server route whatever `codex queue --help` says - where its
-    /// own schema offers the add (and the delete) - and is refused where it does not: such a backend never sends
-    /// through `codex queue` (the help is still asked, as on the route). False in every Backend [`Backend::new`] makes.
+    /// Measurement only, off by default. Require the schema route even when CLI flags pass.
     pub force_app_server: bool,
-    /// The route decided with `version_signature` (the file stamp it holds for).
+    /// The route kept for version_signature, and the last accepted route.
     route: Option<Route>,
-    /// The route the last `engine_checks()` accepted, or None where it accepted none.
     last_route: Option<Route>,
     /// The `protocol_queue_add_method` check the last `engine_checks()` made: only where `codex queue --help` ran and
     /// no longer offers the flags and the second route is on.
@@ -182,6 +179,7 @@ impl Backend {
             queue_remote_supported: false,
             served_elsewhere: Vec::new(),
             writer_hint: None,
+            lock_check: None,
             app_look: None,
             app_looked_at: None,
             rows: None,

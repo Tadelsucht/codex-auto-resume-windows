@@ -4,6 +4,27 @@ use super::*;
 use car_machine::lax::{Decode, Lax};
 
 pub(super) struct Bucket(pub Map);
+
+// An added window may have an entirely different shape. Only the known
+// metadata fields can be ignored alongside the two windows.
+pub(super) fn known_fields(bucket: &Map) -> bool {
+    bucket.keys().all(|key| {
+        matches!(
+            key.as_str(),
+            Some(
+                "primary"
+                    | "secondary"
+                    | "limitId"
+                    | "limitName"
+                    | "planType"
+                    | "credits"
+                    | "rateLimitReachedType"
+                    | "spendControlReached"
+            )
+        )
+    })
+}
+
 impl Decode for Bucket {
     fn decode(value: &Value) -> Option<Self> {
         match value {

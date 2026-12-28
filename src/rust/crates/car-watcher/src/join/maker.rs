@@ -23,6 +23,8 @@ use crate::fail::{Fault, Res, guarded};
 use crate::homes::{HeldLock, HomeBackend};
 use crate::watchloop::{RecoveryFacts, TickEngine};
 
+mod history;
+
 /// v0.6.13: a minute, then twice as long each time, up to every 15 minutes.
 pub const ELSEWHERE_FIRST_WAIT: f64 = 60.0;
 pub const ELSEWHERE_LONGEST_WAIT: f64 = 15.0 * 60.0;
@@ -98,6 +100,7 @@ pub struct Joined {
     system: Option<Arc<dyn System>>,
     backend: Rc<RefCell<Option<Arc<Transport>>>>,
     backend_stamp: Stamp,
+    history: history::Watch,
     discovery: Vec<(String, Value)>,
     elsewhere_seen: BTreeSet<(String, (u64, u128))>,
     elsewhere_due: f64,
@@ -544,7 +547,13 @@ impl EngineMaker for Joined {
     fn recovery_facts(&mut self, store: &Store, engine: &mut dyn TickEngine) -> Res<RecoveryFacts> {
         let transport = self.backend()?;
         let system = self.system();
-        recovery_facts(store, engine, &transport, system.as_ref())
+        recovery_facts(
+            store,
+            engine,
+            &transport,
+            system.as_ref(),
+            &mut self.history,
+        )
     }
     fn home_backend(&mut self, path: &str, exe: &str) -> Res<Box<dyn HomeBackend>> {
         let version = Self::version(self.bound()?);
@@ -595,29 +604,15 @@ impl EngineMaker for Joined {
     }
 }
 
-fn pids(users: &[Value]) -> Vec<i64> {
-    let mut found: Vec<i64> = users
-        .iter()
-        .filter_map(|user| match user {
-            Value::Object(map) => map.get("pid").and_then(super::int),
-            _ => None,
-        })
-        .collect();
-    found.sort_unstable();
-    found.dedup();
-    found
-}
-
 /// `_recovery_facts(store, engine)`: (app runs, {rule: held}) for one look of the recovery rules.
 fn recovery_facts(
     store: &Store,
     engine: &mut dyn TickEngine,
     transport: &Transport,
     system: &dyn System,
+    watch: &mut history::Watch,
 ) -> Res<RecoveryFacts> {
-    use car_engine::impossible::{
-        ELSEWHERE_REASONS, LOCKS_UNREAD_REASONS, Look, USAGE_BROKEN_REASONS,
-    };
+    use car_engine::impossible::{ELSEWHERE_REASONS, Look, USAGE_BROKEN_REASONS, history_wait};
     let states: Vec<String> = car_machine::vocab_gen::domain_states::WAITING
         .iter()
         .map(|each| (*each).to_owned())
@@ -642,11 +637,20 @@ fn recovery_facts(
         .iter()
         .filter_map(|(_, reason)| reason.clone())
         .collect();
-    let any = |group: &[&str]| group.iter().any(|each| reasons.contains(*each));
     let mut facts = BTreeMap::new();
-    let usage = any(USAGE_BROKEN_REASONS);
+    let usage = USAGE_BROKEN_REASONS
+        .iter()
+        .any(|each| reasons.contains(*each));
     facts.insert("usage_protocol", Some(usage));
-    if !any(ELSEWHERE_REASONS) && !any(LOCKS_UNREAD_REASONS) {
+    if !reasons.iter().any(|reason| history_wait(reason)) {
+        if waiting.is_empty()
+            && engine.detection_failed() == Some(false)
+            && let Some(stale) = watch.silent(transport, system)
+        {
+            facts.insert("stale_database", Some(stale));
+            return Ok((Some(true), facts));
+        }
+        *watch = history::Watch::default();
         let runs = if usage {
             car_codex::pairing::app_running_now(system)
         } else {
@@ -669,7 +673,10 @@ fn recovery_facts(
         .iter()
         .filter_map(|file| file.newest.clone())
         .collect();
-    let database_holders = system.resource_users(&paths).ok().map(|users| pids(&users));
+    let database_holders = system
+        .resource_users(&paths)
+        .ok()
+        .map(|users| history::pids(&users));
     let locks = car_codex::paths::child(&home, "thread-writer-locks");
     let mut lock_holders: Vec<i64> = Vec::new();
     let elsewhere = waiting.iter().filter(|(_, reason)| {
@@ -681,39 +688,20 @@ fn recovery_facts(
         let Some(thread) = thread else { continue };
         let lock = car_codex::paths::child(&locks, &format!("{thread}.lock"));
         if let Ok(users) = system.resource_users(&[lock]) {
-            lock_holders.extend(pids(&users));
+            lock_holders.extend(history::pids(&users));
         }
     }
     lock_holders.sort_unstable();
     lock_holders.dedup();
-    let mut older: Vec<Vec<i64>> = Vec::new();
-    for file in &files {
-        let Some(path) = &file.newest else { continue };
-        if database_holders.is_none() {
-            continue;
-        }
-        let Ok(users) = system.resource_users(std::slice::from_ref(path)) else {
-            continue;
-        };
-        if !users.is_empty() {
-            continue;
-        }
-        let others = &file.older;
-        if others.is_empty() {
-            older.push(Vec::new());
-        } else if let Ok(users) = system.resource_users(others) {
-            older.push(pids(&users));
-        }
-    }
-    let server = match &identity {
-        Some(Value::Object(map)) => match map.get("server") {
-            Some(Value::Object(server)) => server.get("pid").and_then(super::int),
-            _ => None,
-        },
-        _ => None,
-    };
+    let older = database_holders
+        .as_ref()
+        .map_or_else(Vec::new, |_| history::older(system, &files));
+    let server = identity
+        .as_ref()
+        .and_then(history::server)
+        .map(|(pid, _)| pid);
     let locks_folder = Path::new(&locks).is_dir();
-    facts.extend(car_engine::impossible::recovery_facts(&Look {
+    let observation = Look {
         matched: look == Some("matched") && identity.is_some(),
         server,
         reasons: &reasons,
@@ -721,7 +709,12 @@ fn recovery_facts(
         database_holders: database_holders.as_deref(),
         locks_folder: Some(locks_folder),
         older_holders: &older,
-    }));
+    };
+    facts.extend(
+        watch.facts(&observation, &home, identity.as_ref(), &waiting, |path| {
+            system.resource_users(&[path]).ok()
+        }),
+    );
     Ok((Some(runs), facts))
 }
 

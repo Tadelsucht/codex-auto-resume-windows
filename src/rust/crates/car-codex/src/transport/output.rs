@@ -1,8 +1,32 @@
 //! A child's output read to its end: `Output`, `communicate`, `deadline` and the runs to an end.
 
+// A colour run may split a token. Keep every byte of an incomplete or non-SGR escape.
+fn plain(line: &str) -> std::borrow::Cow<'_, str> {
+    let mut start = 0;
+    let mut out = String::new();
+    for (at, _) in line.match_indices("\x1b[") {
+        let params = &line.as_bytes()[at + 2..];
+        let n = params
+            .iter()
+            .take(64)
+            .take_while(|b| b.is_ascii_digit() || matches!(b, b';' | b':'))
+            .count();
+        if params.get(n) == Some(&b'm') {
+            out.push_str(&line[start..at]);
+            start = at + 3 + n;
+        }
+    }
+    if start == 0 {
+        return line.into();
+    }
+    out.push_str(&line[start..]);
+    out.into()
+}
+
 /// Look for an option declaration or the command synopsis. Prose may mention removed options.
 pub fn offers(help: &str, flag: &str) -> bool {
     help.lines().any(|line| {
+        let line = plain(line);
         let line = line.trim_start();
         if let Some(usage) = line.strip_prefix("Usage:") {
             return usage.split_whitespace().any(|word| {

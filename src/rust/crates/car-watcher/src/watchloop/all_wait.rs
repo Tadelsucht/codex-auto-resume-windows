@@ -167,10 +167,7 @@ impl Due {
         let proved = rule.filter(|r| match *r {
             "held_elsewhere" => impossible::ELSEWHERE_REASONS.contains(&raw),
             "locks_unread" => impossible::LOCKS_UNREAD_REASONS.contains(&raw),
-            "stale_database" => {
-                impossible::ELSEWHERE_REASONS.contains(&raw)
-                    || impossible::LOCKS_UNREAD_REASONS.contains(&raw)
-            }
+            "stale_database" => impossible::history_wait(raw),
             _ => false,
         });
         (proved.unwrap_or(raw), self.count)

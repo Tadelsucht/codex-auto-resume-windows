@@ -99,6 +99,20 @@ pub struct Look<'a> {
 
 /// `recovery_facts(...)`: {rule: True | False | None} for one look; None is "not judged".
 pub fn recovery_facts(look: &Look) -> BTreeMap<&'static str, Option<bool>> {
+    recovery_facts_with_history(look, false)
+}
+
+pub fn history_wait(reason: &str) -> bool {
+    reason == "projection_stale"
+        || ELSEWHERE_REASONS.contains(&reason)
+        || LOCKS_UNREAD_REASONS.contains(&reason)
+}
+
+/// A readable history can also be stale while the matched server still holds this home.
+pub fn recovery_facts_with_history(
+    look: &Look,
+    stalled: bool,
+) -> BTreeMap<&'static str, Option<bool>> {
     let mut facts = BTreeMap::new();
     let (Some(server), Some(holders), true) = (look.server, look.database_holders, look.matched)
     else {
@@ -120,7 +134,12 @@ pub fn recovery_facts(look: &Look) -> BTreeMap<&'static str, Option<bool>> {
             .iter()
             .any(|pid| *pid != server && holders.contains(pid));
     let unread = any_reason(LOCKS_UNREAD_REASONS) && holds && look.locks_folder == Some(false);
-    let stale = !holds && look.older_holders.iter().any(|pids| pids.contains(&server));
+    let stale = if holds {
+        stalled
+            && (look.reasons.is_empty() || look.reasons.iter().any(|reason| history_wait(reason)))
+    } else {
+        look.older_holders.iter().any(|pids| pids.contains(&server))
+    };
     facts.insert("held_elsewhere", Some(elsewhere));
     facts.insert("locks_unread", Some(unread));
     facts.insert("stale_database", Some(stale));

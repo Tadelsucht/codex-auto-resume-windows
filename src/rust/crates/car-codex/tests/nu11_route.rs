@@ -604,7 +604,7 @@ fn t3_t4_t5_t7_answers(c: &mut Checks) {
             "queue_response_unconfirmed",
             "unrecognized_result",
         ),
-        ("error:-32600", "not_started", "queue_add_refused", ""),
+        ("error:-32600", "unknown", "queue_result_unknown", ""),
         ("error:-32601", "not_started", "queue_add_refused", ""),
         ("error:-32602", "not_started", "queue_add_refused", ""),
         ("error:-32000", "unknown", "queue_result_unknown", ""),
