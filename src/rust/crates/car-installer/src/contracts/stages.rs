@@ -236,7 +236,7 @@ fn the_saved_edition_record_reaches_the_options_page() {
     std::fs::create_dir_all(root.join("config/advanced")).unwrap();
     for (record, help) in [
         (
-            concat!("advanced", "\r\n"),
+            "advanced\r\n",
             "A Dashboard page and a skill; each feature comes back as you left it",
         ),
         (
