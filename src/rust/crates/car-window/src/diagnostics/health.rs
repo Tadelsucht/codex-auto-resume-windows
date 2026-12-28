@@ -45,13 +45,25 @@ fn codex(w: &Words<'_>, watcher: &Map) -> String {
         return String::new();
     };
     let mut lines = vec![];
+    if let Some(cell) = object(check, "all_wait")
+        && let Some(line) = car_surface::all_wait::line(
+            w.locale,
+            cell,
+            w.data.now.max(number(watcher, "last_tick_at")) as i64,
+        )
+    {
+        lines.push(line.joined());
+    }
     if let Some((
         "recovery_blocked" | "detection_blocked",
         rule @ ("held_elsewhere" | "locks_unread" | "stale_database" | "usage_protocol"
         | "history_unreadable" | "engine_missing"),
     )) = text(check, "blocked").and_then(|s| s.split_once(':'))
     {
-        lines.push(w.s(&format!("selfcheck.{rule}")))
+        let reason = w.s(&format!("selfcheck.{rule}"));
+        if !lines.iter().any(|line| line.ends_with(&reason)) {
+            lines.push(reason);
+        }
     }
     if let Some(error) = object(check, "unknown_error")
         && let Some(code) = text(error, "code")
@@ -311,4 +323,20 @@ pub(super) fn stopped(d: &Data) -> bool {
     d.status
         .as_ref()
         .is_some_and(|s| s.as_map().get("watcher_running") == Some(&Value::Bool(false)))
+}
+
+#[test]
+fn all_wait_diagnostics_show_the_reason_without_repeating_the_detection_word() {
+    let data = Data::new();
+    let w = Words {
+        locale: "en",
+        data: &data,
+    };
+    let Value::Object(details)=car_machine::json::from_str(r#"{"self_check":{"blocked":"detection_blocked:history_unreadable","all_wait":{"cause":"history_unreadable","since":1,"count":0}},"last_tick_at":61}"#).unwrap() else{panic!()};
+    let line = codex(&w, &details);
+    assert!(line.contains(&w.s("activity.attention")));
+    assert_eq!(
+        line.matches(&w.s("selfcheck.history_unreadable")).count(),
+        1
+    );
 }

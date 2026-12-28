@@ -119,7 +119,8 @@ pub fn self_check(value: &Value, started_at: &Value) -> Py<Value> {
     let layout = version(get(map, "layout_untested"));
     let updated = version(get(map, "updated_from"));
     let label = unknown_label_view(map);
-    if [&word, &unknown, &layout, &updated, &label]
+    let wait = crate::classify::selfcheck::all_wait_view(map);
+    if [&word, &unknown, &layout, &updated, &label, &wait]
         .iter()
         .all(|each| matches!(each, Value::Null))
     {
@@ -135,5 +136,55 @@ pub fn self_check(value: &Value, started_at: &Value) -> Py<Value> {
     if let (Value::Object(cells), false) = (&mut shown, matches!(label, Value::Null)) {
         cells.insert("unknown_label".into(), label);
     }
+    if let Value::Object(cells) = &mut shown
+        && wait != Value::Null
+    {
+        cells.insert("all_wait".into(), wait);
+    }
     Ok(shown)
+}
+
+/// Only reasons with a public explanation can reach a surface.
+pub fn wait_key(cause: &str) -> Option<String> {
+    match cause {
+        "engine_missing" | "history_unreadable" | "locks_unread" | "stale_database"
+        | "held_elsewhere" | "usage_protocol" => Some(format!("selfcheck.{cause}")),
+        "engine_incompatible"
+        | "engine_unknown"
+        | "projection_table_missing"
+        | "home_lock_unavailable"
+        | "other_recovery_in_flight"
+        | "projection_stale"
+        | "app_server_unmatched"
+        | "app_server_unmatched:named_engine"
+        | "notLoaded"
+        | "loaded_state_unknown"
+        | "held_by_other_session"
+        | "version_newer_than_engine"
+        | "usage_unknown"
+        | "usage_probe_broken_answer"
+        | "usage_probe_broken_request"
+        | "usage_probe_broken_start"
+        | "user_input_queued"
+        | "offline"
+        | "usage_unavailable"
+        | "daily_submission_cap"
+        | "thread_submission_cooldown" => Some(format!("why.{cause}")),
+        _ => None,
+    }
+}
+
+/// Private counters and notice history stay in the watcher's note.
+pub fn all_wait_view(note: &Map) -> Value {
+    let Value::Object(wait) = get(note, "all_wait") else {
+        return Value::Null;
+    };
+    if get(wait, "ready") != &Value::Bool(true)
+        || text(get(wait, "cause")).and_then(wait_key).is_none()
+        || !matches!(get(wait,"count"),Value::Int(n) if n.as_i64().is_some_and(|n| (0..1_000_000).contains(&n)))
+        || !matches!(get(wait,"since"),Value::Int(n) if n.as_i64().is_some_and(|n| (0..=253_402_300_799).contains(&n)))
+    {
+        return Value::Null;
+    }
+    object(["cause", "count", "since"].map(|key| (key, get(wait, key).clone())))
 }

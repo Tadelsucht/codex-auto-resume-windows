@@ -79,7 +79,8 @@ pub const BODY_PAGES: [(&str, &str); 8] = [
 
 /// v0.6.27 beta.2 (NU5): the notices a beta added, beside the reference's `STATUS`: the watcher's one notice, per Codex
 /// version, of a label of Codex's this version does not know.
-pub const BETA_STATUS: [(&str, &str); 1] = [("unknown_label", "attention")];
+pub const BETA_STATUS: [(&str, &str); 2] =
+    [("unknown_label", "attention"), ("all_wait", "attention")];
 
 /// `STATUS[kind]`.
 pub fn status_of(kind: &str) -> Option<&'static str> {
@@ -501,18 +502,13 @@ fn build_bare(
         let content = account_changed_content(speech, &get("count"), event_text, &get("why"))?;
         return notice(speech, event_text, &content, Value::Null, None, None, None).map(Some);
     }
-    if is("unknown_label") {
-        let content = notify::unknown_label_content(speech, detail)?;
-        return notice(
-            speech,
-            "unknown_label",
-            &content,
-            Value::Null,
-            None,
-            None,
-            None,
-        )
-        .map(Some);
+    if is("unknown_label") || is("all_wait") {
+        let content = if is("all_wait") {
+            crate::all_wait::content(speech, detail)?
+        } else {
+            notify::unknown_label_content(speech, detail)?
+        };
+        return notice(speech, event_text, &content, Value::Null, None, None, None).map(Some);
     }
     if is("python_returned") {
         let content = match pyval::get(detail, "content")? {

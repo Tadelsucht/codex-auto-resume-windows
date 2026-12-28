@@ -43,7 +43,7 @@ pub fn light(snapshot: &Value, now: f64, attention: bool) -> &'static str {
         "attention"
     } else if paused(snapshot) {
         "paused"
-    } else if has("unmatched") || has("blocked") {
+    } else if has("unmatched") || has("blocked") || has("all_wait") {
         "attention"
     } else if has("running") {
         "recovering"
@@ -77,7 +77,9 @@ pub fn parts(snapshot: &Value, catalog: &Value, now: f64, edition: &str) -> Part
     }
     let has = |k| flag(snapshot, k);
     let attention = || word("activity.attention", "Needs your attention");
-    if has("unavailable") {
+    if !paused(snapshot) && !text(snapshot, "all_wait").is_empty() {
+        p.line.push((text(snapshot, "all_wait").to_owned(), false));
+    } else if has("unavailable") {
         p.line.push((
             word("pending.unavailable", "This cannot be read right now"),
             false,
@@ -216,6 +218,18 @@ impl Parts {
 mod tests {
     use super::*;
     use crate::wire::decode;
+    #[test]
+    fn all_wait_marks_attention_and_replaces_an_idle_hover() {
+        let s = decode(r#"{"all_wait":"diagnostic"}"#);
+        for edition in ["standard", "other"] {
+            assert_eq!(light(&s, 1., false), "attention");
+            assert_eq!(
+                parts(&s, &Value::Null, 1., edition).line,
+                vec![("diagnostic".to_owned(), false)]
+            );
+        }
+    }
+
     #[test]
     fn title_state_countdown_and_usage_follow_the_catalog() {
         let snapshot = decode(

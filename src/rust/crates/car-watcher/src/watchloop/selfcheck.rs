@@ -10,9 +10,14 @@ pub(super) fn self_check(
     store: &Store,
     mut engine: Option<&mut Box<dyn TickEngine>>,
     started: f64,
+    power: bool,
 ) {
     let mut judge = state.judge.take().unwrap_or_default();
     let now = world.now();
+    let mut look = all_wait::Look {
+        power,
+        ..Default::default()
+    };
     let looked = guarded(|| {
         let missing = engine.is_none() && world.settings_good();
         let unreadable = engine
@@ -26,6 +31,13 @@ pub(super) fn self_check(
         let mut facts = BTreeMap::new();
         facts.insert("engine_missing", missing);
         facts.insert("history_unreadable", unreadable);
+        if runs {
+            look.detection = Some(if missing {
+                "engine_missing"
+            } else {
+                "history_unreadable"
+            });
+        }
         judge.tick(runs, &facts);
         match &mut engine {
             None => judge.look(now, false, &BTreeMap::new()),
@@ -34,6 +46,12 @@ pub(super) fn self_check(
                 {
                     state.judged_at = now;
                     let (runs, facts) = world.recovery_facts(store, &mut ***engine)?;
+                    look.sampled = true;
+                    if runs == Some(true) {
+                        look.rule = ["stale_database", "locks_unread", "held_elsewhere"]
+                            .into_iter()
+                            .find(|key| facts.get(key) == Some(&Some(true)));
+                    }
                     judge.look(now, runs == Some(true), &facts);
                     state.unknown_error = unknown_errors(&mut ***engine, now, &state.unknown_error);
                     state.unknown_label = unknown_labels(&mut ***engine, now, &state.unknown_label);
@@ -61,7 +79,7 @@ pub(super) fn self_check(
         world.edition_badge().is_some(),
     );
     told_label(world, state, &label);
-    let Ok(written) = car_machine::domain::public::self_check_note_with_label(
+    let Ok(mut written) = car_machine::domain::public::self_check_note_with_label(
         &Value::Float(started),
         &word,
         &state.unknown_error,
@@ -71,16 +89,42 @@ pub(super) fn self_check(
     ) else {
         return;
     };
-    if state
-        .self_check_written
-        .as_ref()
-        .is_some_and(|before| car_machine::pyval::eq(before, &written))
+    let mut notice = None;
+    if let Value::Object(note) = &mut written {
+        if state.self_check_written.is_none() {
+            state.self_check_written = world.previous_check();
+            state.retry_note = true;
+        }
+        if let Some(Value::Object(before)) = &state.self_check_written
+            && let Some(cell) = before.get("all_wait")
+        {
+            note.insert("all_wait".into(), cell.clone());
+        }
+        match guarded(|| {
+            look.apply(
+                world,
+                store,
+                state,
+                engine.as_ref().map(|e| &***e),
+                note,
+                (now, &engine_word),
+            )
+        }) {
+            Ok(detail) => notice = detail,
+            Err(failed) => world.record_failure("checking due recoveries", &failed),
+        }
+    }
+    if !state.retry_note
+        && state
+            .self_check_written
+            .as_ref()
+            .is_some_and(|before| car_machine::pyval::eq(before, &written))
     {
         return;
     }
     match world.write_self_check(&written) {
         Ok(()) => {
-            state.self_check_written = Some(written.clone());
+            state.retry_note = false;
             if let Value::Object(map) = &written
                 && let Some(blocked) = map.get("blocked")
                 && !matches!(blocked, Value::Null)
@@ -91,7 +135,16 @@ pub(super) fn self_check(
                 ));
             }
         }
-        Err(failed) => world.record_failure("writing the self-check", &failed),
+        Err(failed) => {
+            state.retry_note = true;
+            world.record_failure("writing the self-check", &failed);
+        }
+    }
+    state.self_check_written = Some(written);
+    if let Some(detail) = notice
+        && let Err(failed) = world.watcher_notice("all_wait", detail, false)
+    {
+        world.record_failure("the recovery wait notice", &failed);
     }
 }
 
