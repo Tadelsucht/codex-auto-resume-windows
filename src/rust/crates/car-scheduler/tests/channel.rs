@@ -76,6 +76,8 @@ struct World {
     rows: RefCell<HashMap<String, Row>>,
     enabled: Cell<bool>,
     outage: Cell<bool>,
+    queue_outage: Cell<bool>,
+    log_outage: Cell<bool>,
     /// Codex's queue: (queue id, thread, proof).
     queue: RefCell<Vec<(String, String, String)>>,
     /// Codex's history rows that hold a proof: (proof, row).
@@ -173,57 +175,6 @@ impl Store for World {
             .filter(|row| wanted(row))
             .cloned()
             .collect())
-    }
-}
-
-impl Source for World {
-    fn marker_rows(&self, _: &str, proof: &str) -> Py<Vec<Map>> {
-        if self.outage.get() {
-            return Err("SourceError");
-        }
-        Ok(self
-            .history
-            .borrow()
-            .iter()
-            .filter(|(each, _)| each == proof)
-            .map(|(_, row)| row.clone())
-            .collect())
-    }
-    fn queued_rows(&self, thread: &str, proof: &str) -> Py<Vec<Map>> {
-        Ok(self
-            .queue
-            .borrow()
-            .iter()
-            .filter(|(_, each, held)| each == thread && held == proof)
-            .map(|(id, _, _)| row_of(&[("id", Value::from(id.as_str()))]))
-            .collect())
-    }
-    fn queue_row(&self, _: &str, queue_id: &str, proof: &str) -> Py<Map> {
-        let found = self
-            .queue
-            .borrow()
-            .iter()
-            .find(|(id, _, _)| id == queue_id)
-            .map(|(_, _, held)| held == proof);
-        Ok(row_of(&[
-            ("exists", Value::Bool(found.is_some())),
-            ("has_marker", Value::Bool(found == Some(true))),
-        ]))
-    }
-    fn later_turns(&self, _: &str, _: &Value, _: &str) -> Py<Vec<Map>> {
-        if self.unreadable.get() {
-            return Err("OSError");
-        }
-        Ok(if !self.later.borrow().is_empty() {
-            self.later.borrow().clone()
-        } else if self.undetermined.get() {
-            vec![row_of(&[("kind", Value::from("undetermined"))])]
-        } else {
-            Vec::new()
-        })
-    }
-    fn foreign_queued(&self, _: &str, _: &str) -> Py<i64> {
-        Ok(0)
     }
 }
 
@@ -385,6 +336,13 @@ impl Host for Core {
     fn moved(&mut self, row: &Row, state: &str) {
         self.moves
             .push((state.to_owned(), get(row, "withdraw_reason").clone()));
+    }
+    fn log_reconciliation(&mut self, thread: &str, code: &str) -> bool {
+        if self.world.log_outage.get() {
+            return false;
+        }
+        self.log(Some(thread), code, Value::Null);
+        true
     }
     fn log(&mut self, _: Option<&str>, event: &str, detail: Value) {
         self.logs.push((event.to_owned(), detail));

@@ -257,7 +257,8 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
                             watch_one(host, row, held, &mut read_history)?;
                         }
                     } else {
-                        stops::without_history(host, row, None).map_err(|fault| fault.class())?;
+                        stops::without_history(host, row, || Ok(()))
+                            .map_err(|fault| fault.class())?;
                     }
                 } else {
                     watch_one(host, row, held, &mut read_history)?;
@@ -289,11 +290,12 @@ fn watch_one<H: Host>(
     let found = match host.watch_source().marker_rows(&thread, &marker) {
         Ok(found) => found,
         Err(error) => {
-            // A caught panic is not evidence of an unreadable database.
-            if error != "Exception" {
-                *read_history = Some(false);
-            }
-            return stops::without_history(host, row, Some(error)).map_err(|fault| fault.class());
+            // Only coalesce the history error itself, never a queue error or panic.
+            return stops::without_history(host, row, || {
+                *read_history = (error != "Exception").then_some(false);
+                Err(Fault::from_class(error))
+            })
+            .map_err(|fault| fault.class());
         }
     };
     *read_history = Some(true);

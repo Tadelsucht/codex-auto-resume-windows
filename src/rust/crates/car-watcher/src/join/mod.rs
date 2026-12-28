@@ -73,16 +73,28 @@ impl SharedLog {
             .info(line, &*self.clock);
     }
 
+    fn sink(&self) -> car_engine::Log {
+        let log = self.clone();
+        Box::new(move |thread, code, detail| {
+            log.engine(thread, code, detail);
+        })
+    }
+
+    fn reconciliation(&self) -> car_engine::ReconciliationLog {
+        let log = self.clone();
+        Box::new(move |thread, code| log.engine(Some(thread), code, &Value::Null))
+    }
+
     /// `EngineLog(logger)(thread_id, code, detail)`.
-    pub fn engine(&self, thread_id: Option<&str>, code: &str, detail: &Value) {
+    pub fn engine(&self, thread_id: Option<&str>, code: &str, detail: &Value) -> bool {
         crate::numbers::COUNTS.reached(code);
         let code = car_config::logbook::watcher_code(code);
         let thread = thread_id.map_or(Value::Null, Value::from);
-        let _ = self
-            .book
+        self.book
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .log(&thread, &Value::from(code), detail, &*self.clock);
+            .log(&thread, &Value::from(code), detail, &*self.clock)
+            .is_ok()
     }
 }
 

@@ -91,6 +91,7 @@ pub const UNSENT: &[RecordState] = &[
 ];
 
 /// `log(thread_id, event, detail)`.
+pub type ReconciliationLog = Box<dyn Fn(&str, &str) -> bool>;
 pub type Log = Box<dyn FnMut(Option<&str>, &str, &Value)>;
 /// `notify(event, payload)`: a failure is the notifier's, and is logged.
 pub type Notify = Box<dyn FnMut(&str, &Map) -> Py<()>>;
@@ -135,6 +136,7 @@ pub struct Engine {
     pub dispatch_lock: Option<Arc<Mutex<()>>>,
     pub clock: Box<dyn Fn() -> f64>,
     pub log_sink: Log,
+    pub reconciliation_log: Option<ReconciliationLog>,
     pub notify_sink: Notify,
     pub language: String,
     pub home_lock: Box<dyn Fn() -> Py<bool>>,
@@ -233,7 +235,7 @@ pub struct Engine {
     /// P12: what opens a store for a worker (`open_store`), the pool open for this tick, the worker taken for the send
     /// being dispatched, and whether that send goes to it (`_pool`, `_held_slot`, `_pooling`).
     pub(crate) opener: Option<launches::Opener>,
-    pub(crate) pool: Option<launches::LaunchPool<Rec>>,
+    pub(crate) pool: Option<launches::LaunchPool<(Rec, Row)>>,
     pub(crate) held_slot: Option<launches::Slot>,
     pub(crate) pooling: bool,
 }
@@ -313,6 +315,7 @@ impl Engine {
             plug: given.plug,
             dispatch_lock: given.dispatch_lock,
             clock,
+            reconciliation_log: None,
             log_sink: given.log.unwrap_or_else(|| Box::new(|_, _, _| {})),
             notify_sink: given.notify.unwrap_or_else(|| Box::new(|_, _| Ok(()))),
             language: given.language.unwrap_or_else(|| "en".into()),
@@ -522,8 +525,8 @@ impl Engine {
             }
         }
         if let Some(pool) = self.pool.take() {
-            pool.close(&mut |current, response| {
-                self.settle_launch(current.row(), &response, false)
+            pool.close(&mut |(current, claim), response| {
+                self.settle_launch(current.row(), &claim, &response, false)
             });
         }
         if self.interrupted(false) {

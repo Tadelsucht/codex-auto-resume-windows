@@ -174,35 +174,17 @@ impl Store {
     }
 
     /// The same database can hold confirmed removals and record owners.
-    /// Only reset junk too short for even a SQLite header. Otherwise keep
-    /// the original intact and let answer finish in the main state alone.
+    /// Initialize a new or empty file. Leave damage intact and let
+    /// answer finish in the main state alone.
     fn receipts_made(path: &Path) -> Result<()> {
-        let make = || {
-            let db = crate::session::connect_with_timeout(path, std::time::Duration::ZERO)?;
-            db.execute_batch(
-                "CREATE TABLE IF NOT EXISTS answers (id TEXT PRIMARY KEY, token TEXT NOT NULL)",
-            )
-        };
-        match make() {
-            Err(rusqlite::Error::SqliteFailure(why, _))
-                if why.code == rusqlite::ErrorCode::NotADatabase =>
-            {
-                use std::os::windows::fs::OpenOptionsExt;
-                let refused = || Error::store("Cannot replace the damaged receipts");
-                let file = std::fs::OpenOptions::new()
-                    .read(true)
-                    .share_mode(4) // FILE_SHARE_DELETE, excluding writers while we check the size
-                    .open(path)
-                    .map_err(|_| refused())?;
-                if file.metadata().map_err(|_| refused())?.len() >= 100 {
-                    return Err(refused());
-                }
-                std::fs::remove_file(path).map_err(|_| refused())?;
-                drop(file);
-                Ok(make()?)
-            }
-            made => Ok(made?),
+        if std::fs::metadata(path).is_ok_and(|file| (1..100).contains(&file.len())) {
+            return Err(Error::store("Cannot replace the damaged receipts"));
         }
+        let db = crate::session::connect_with_timeout(path, std::time::Duration::ZERO)?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS answers (id TEXT PRIMARY KEY, token TEXT NOT NULL)",
+        )?;
+        Ok(())
     }
 
     /// One receipt per recovery. The state and receipts use SQLite's rollback
