@@ -225,8 +225,8 @@ impl Engine {
     }
 
     // --------------------------------------------------------------- words for this time (v0.6.16-beta.3)
-    /// A failed look before launch is not an attempt. A resend must retain
-    /// the first submission's time, evidence and remaining allowance.
+    /// Give an unsent claim back. A resend stopped by the pre-send
+    /// check must stay under observation with its resend gate intact.
     pub(crate) fn give_back(
         &mut self,
         before: &Row,
@@ -240,6 +240,16 @@ impl Engine {
         } else {
             (target.as_str(), why.as_str())
         };
+        if resend && car_policy::classify::gates::was_resent(claim) {
+            // Only a freshly read claim carries this gate. A refund
+            // would reopen the resend window after a policy refusal.
+            if crate::rec::state_of(claim) != Some(RecordState::Submitting)
+                || !matches!(get(claim, "queue_id"), Value::Null)
+            {
+                return Ok(());
+            }
+            return self.transition(claim, target, Some(why), Some(1.0), None, Row::new());
+        }
         if resend || RecordState::parse(target).is_some_and(RecordState::is_waiting) {
             self.refund_launch(before, claim, target, why)?;
         } else {

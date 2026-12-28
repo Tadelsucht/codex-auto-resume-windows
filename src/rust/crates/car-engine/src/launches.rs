@@ -212,7 +212,9 @@ impl LaunchGuard for SubmissionGuard<'_> {
         result
     }
     fn key(&self) -> Option<&str> {
-        Some(&self.key)
+        // A key alone cannot reconstruct the draft check. Have the
+        // scenario backend enter this guard, including words_ready.
+        (!self.engine.once_seen.contains_key(&self.key)).then_some(self.key.as_str())
     }
 }
 

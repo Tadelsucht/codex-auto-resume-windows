@@ -53,6 +53,7 @@
     "rustwindows": "maintainer 2026-12-25, \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\" (seat REL, v0.6.29): the releases build and carry the Rust windows, watcher host and setup programs in place of the C# ones; a tag test that asked the C# build step (make_gui.ps1, csc) asks the same of the Rust one (cargo, scripts/build/rust_release.py standard_build), every check kept or made stricter, and what reads the C# sources themselves stays while they stand",
     "bughunt0629": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29; and maintainer 2026-12-25, \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\"): a tag test whose premise is the defect itself says the premise as it now stands, and nothing else of it changes",
     "asked1227": "maintainer 2026-12-27, three answers (seat asked, v0.6.29): the command line's uninstall keeps the data unless --purge is given (\"기본으로 남기기\", standard D10); the no-progress count counts recoveries in a row (\"연속일 때만 세기\", standard A21); the question before Send now names the conversation (\"대화 이름 넣기\"). A tag test that asserts the old answer asserts the new one on the core that gives it, and nothing else of it changes",
+    "sending1228": "Frozen tests a needed change touches may be amended (maintainer 2026-12-25), for the defects of the bug hunt (maintainer 2026-12-22: every defect found is fixed in v0.6.29). A file that keeps refusing a draft permits only the plain continuation at five minutes. Count consent for an outcome separately from the queue watch that checks for a stop.",
     "cards1227": "maintainer 2026-12-27, watching the live check of v0.6.29-beta.4 (\"버전 알약 우측 상단이 너무 밝아\", \"같은색\", \"다른 곳도 이런 이슈없나 점검\"): the version's pill, and in the light theme the handle of the scroll bars, have the cards' colour in place of a control's lighter one. A tag test that asks for the lighter colour asks for the cards', and nothing else of it changes"
   },
   "classes": {
@@ -619,15 +620,34 @@
       ],
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
+    "tests/test_once_words_engine.py": {
+      "class": "W-i",
+      "decision": "sending1228",
+      "commits": [
+        "64163483b"
+      ],
+      "sha256": "a7b607fca91d0435a2dabc8b620b773279f55dfe2262b8d525a068167c78d85d",
+      "keeps": "Keep removal failing until the plain send, check that no words go, one kept notice is logged and the next look prunes the draft. The Python store's retained cooldown is isolated as in UnreadableLookTests. Rust waits through 299 seconds and sends at 300. Python keeps its immediate send."
+    },
+    "tests/test_once_words_unreadable_look.py": {
+      "class": "W-i",
+      "decision": "sending1228",
+      "commits": [
+        "64163483b"
+      ],
+      "sha256": "94b3aaebe818987df88988d294e44656c60f0709a3971982a2e803dec1c4e1ac",
+      "keeps": "The first refused look still prevents a send. Continued unreadability must allow one plain send at 300 seconds on Rust, never at 299. The reference keeps its original poll bound and a transient failure still preserves the new words."
+    },
     "tests/test_plug_points.py": {
       "class": "W-d",
       "decision": "rust twins",
       "commits": [
         "f9c8483b8",
-        "640238e0c"
+        "640238e0c",
+        "64163483b"
       ],
-      "sha256": "881c432756690ed52ab701590d1021622ada6c45350fa076264b0e290948695d",
-      "keeps": "every assertion is the tag's; the pre-send, errand and consent rows inject through the test's Codex home, store and the engine's home lock (PATCH/LEDGER, f9c8483b8); MovedTests test_null_is_never_told (Guarded.moved patched) is skipped on the Rust core alone (W-d)",
+      "sha256": "202534e4ae7602c171350fd16879c90c90b26f776f0b4fb3356d9e4ab682a046",
+      "keeps": "every assertion is the tag's; the pre-send, errand and consent rows inject through the test's Codex home, store and the engine's home lock (PATCH/LEDGER, f9c8483b8); MovedTests test_null_is_never_told (Guarded.moved patched) is skipped on the Rust core alone (W-d). Under sending1228, correlate the queued turn before counting P6. The watch must reach turn_started and the outcome must still reach recovered with exactly zero switch calls and SQL reads for NULL and one each for a plug.",
       "twin": "rust/crates/car-engine/tests/twin_null_never_told.rs: car-engine tells core's moves from Engine::moved alone, only where the plug is not NULL and the state changed (the plug's own P2 records, which NULL never hands, from record_told), and Guarded::null() is NULL"
     },
     "tests/test_plug_points_2.py": {

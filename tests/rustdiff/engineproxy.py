@@ -375,13 +375,12 @@ class Engine(metaclass=_ReferenceNames):
     def _sync(self):
         return {"options": plain(self.options), "retiring": bool(self.retiring), "once_words": self.once_words is not None,
                 "home_key": self.home_key, "managed": self._managed_fields(),
+                **({"elapsed": self.test_elapsed} if "test_elapsed" in vars(self) else {}),
                 "record_problem": self._record_problem_replaced(), "open_store": self.open_store is not None,
-                # seat coreharness: the adopted policy a test assigns and `engine._loaded_cache` as it holds it
                 "policy_values": plain(self.policy_values),
                 "loaded_cache": {str(thread): plain(list(pair)) for thread, pair in self._loaded_cache.items()}}
 
     def _managed_fields(self):
-        """`engine.managed` field by field (seat coreharness's method; test_rust_proxy_harness ManagedTests)."""
         return _managed_fields(self.managed)
 
     # seat proxy5f2: the reference's private `_record_problem(record, app)` - car-engine's own look, called by name; a
