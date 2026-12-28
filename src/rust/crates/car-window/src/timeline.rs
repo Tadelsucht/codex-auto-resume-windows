@@ -112,7 +112,38 @@ impl Widget for Still {
                     ground: p.skin.colour(Token::Canvas),
                     ..*p
                 };
-                d.tree.paint(&paint, rect)
+                // A file job has no native region or companion. Clip the body
+                // inside the hairline and fade it together with the window's rim.
+                use car_platform::ui::{edge::rim, painter::Stamp};
+                let theme = p.skin.theme();
+                let frame = car_ui::chrome::framed(theme);
+                if !frame.corner || theme.is_contrast() {
+                    return d.tree.paint(&paint, rect);
+                }
+                let size = (d.room.width, d.room.height);
+                let rim = rim::Corners::default().rim(&frame.look, size, d.room.scale);
+                if !rim.fits() {
+                    return d.tree.paint(&paint, rect);
+                }
+                // Direct2D antialiases the inner clip. Give it the same opaque
+                // backing as the native region so the veil cannot show through.
+                let dip = |n| car_platform::ui::to_dips(n, d.room.scale);
+                for r in rim.region() {
+                    painter.fill(
+                        Rect::new(dip(r.x), dip(r.y), dip(r.w), dip(r.h)),
+                        paint.ground,
+                    );
+                }
+                p.skin
+                    .in_well(painter, rect, car_ui::theme::Corner::Card, |painter| {
+                        d.tree.paint(&Paint { painter, ..paint }, rect)
+                    });
+                let (w, h) = rim.companion();
+                let mut bytes = vec![0; w as usize * h as usize * 4];
+                rim.compose(&frame.look, rim::Cover::Edge, &mut bytes);
+                let edge = Stamp::new(w as u32, h as u32, bytes, (0, 0), (0, 0)).unwrap();
+                let at = -rim.margin();
+                painter.stamp(&edge, Pixels::new(at, at, w, h));
             })
         })
     }

@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
+from test_standards_fk import document_languages
 from test_bootstrap_bounded_download import BOUNDED, CALL, WANTED
 from test_bootstrap_streamed_download import ARCHIVE, ASSETS, BOOTSTRAP, POWERSHELL, SIZE, STANDIN_PROBE, redirect
 
@@ -344,13 +345,14 @@ class WrittenPromises(unittest.TestCase):
         self.assertIn("-Property ExecutablePath ", found[0])
 
     def test_the_two_public_issue_warnings(self):
-        for file, phrases in (("SUPPORT.md", ("credentials or tokens", "whole private conversations", "unredacted logs")),
-                              ("SUPPORT.ko.md", ("자격 증명이나 토큰", "비공개 대화 전문", "가리지 않은 로그"))):
-            words = " ".join((ROOT / "docs" / file).read_text(encoding="utf-8").split())
+        for suffix, korean in document_languages():
+            phrases = (("자격 증명이나 토큰", "비공개 대화 전문", "가리지 않은 로그") if korean else
+                       ("credentials or tokens", "whole private conversations", "unredacted logs"))
+            words = " ".join((ROOT / "docs" / ("SUPPORT" + suffix)).read_text(encoding="utf-8").split())
             for phrase in phrases:
                 self.assertIn(phrase, words)
-        self.assertIn("(docs/SUPPORT.md)", (ROOT / "README.md").read_text(encoding="utf-8"))
-        self.assertIn("(docs/SUPPORT.ko.md)", (ROOT / "README.ko.md").read_text(encoding="utf-8"))
+            readme = (ROOT / ("README" + suffix)).read_text(encoding="utf-8")
+            self.assertIn(f"(docs/SUPPORT{suffix})", readme)
 
     def test_a_failed_download_ends_the_skills_instructions(self):
         words = " ".join((ROOT / "skills/codex-auto-resume/SKILL.md").read_text(encoding="utf-8").split())

@@ -1,8 +1,8 @@
 # Changelog
 
-## v0.6.29 — Recovery after a Codex update, Rust windows and a lighter watcher
+## v0.6.29 — Recoveries keep working when Codex changes
 
-> **Recoveries find the conversation again after Codex changes how it runs.** The Dashboard opens sooner, the watcher uses less memory while it waits, and you can pick up an interrupted installation where it left off.
+> **Recoveries keep working when Codex changes.** The Dashboard opens sooner, the watcher uses less memory while it waits, and you can pick up an interrupted installation where it left off.
 
 **Kind:** Bug fixes · New features · Performance · Languages · Under the hood
 

@@ -4,7 +4,7 @@ import re
 import tempfile
 import unittest
 
-from test_standards_fk import ROOT, isolated
+from test_standards_fk import ROOT, document_languages, isolated
 
 
 INSTALL = (ROOT / "src/setup/rust/install.ps1").read_text(encoding="utf-8")
@@ -203,16 +203,17 @@ class Evidence(unittest.TestCase):
 
 class Guides(unittest.TestCase):
     def test_codex_keeps_saved_messages(self):
-        for name, phrase in (("GUIDE.md", "Codex keeps Custom and per-conversation messages"),
-                             ("GUIDE.ko.md", "Codex에서는 직접 입력과 대화별 메시지를 유지합니다")):
-            with self.subTest(name=name):
-                guide = (ROOT / "docs" / name).read_text(encoding="utf-8")
+        for suffix, korean in document_languages():
+            phrase = ("Codex에서는 직접 입력과 대화별 메시지를 유지합니다" if korean else
+                      "Codex keeps Custom and per-conversation messages")
+            with self.subTest(name="GUIDE" + suffix):
+                guide = (ROOT / "docs" / ("GUIDE" + suffix)).read_text(encoding="utf-8")
                 self.assertGreaterEqual(guide.count(phrase), 2)
 
     def test_all_actions_need_a_known_single_session(self):
-        for name, phrase in (("GUIDE.md", "for Shut down, nobody else"),
-                             ("GUIDE.ko.md", "시스템 종료라면 이 PC에 다른 사람"),
-                             ("FEATURE_MATRIX.md", "nobody else is signed in (shut down)"),
-                             ("FEATURE_MATRIX.ko.md", "(시스템 종료라면) 다른 사람")):
-            with self.subTest(name=name):
-                self.assertFalse(phrase in (ROOT / "docs" / name).read_text(encoding="utf-8"))
+        for suffix, korean in document_languages():
+            for title, en, ko in (("GUIDE", "for Shut down, nobody else", "시스템 종료라면 이 PC에 다른 사람"),
+                                  ("FEATURE_MATRIX", "nobody else is signed in (shut down)", "(시스템 종료라면) 다른 사람")):
+                with self.subTest(name=title + suffix):
+                    text = (ROOT / "docs" / (title + suffix)).read_text(encoding="utf-8")
+                    self.assertNotIn(ko if korean else en, text)

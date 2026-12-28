@@ -9,7 +9,7 @@ the plan probe (tests/rustdiff/PlanProbe.cs `constant`), so the plan is held to 
 
 And twin of DrawnTests' hover-card placement (S6.4f3): the card the picture shows is laid out by the host's own renderer
 (planproxy.HostTipRenderer over src/gui/SurfaceDrawn.cs TipLayout), placed by src/gui/TipCard.cs TipPlace and held to
-src/gui/TipPlan.cs TipGap, standing where the Python's TipRenderer, tip_place and TIP_GAP stood for the length of the test.
+src/gui/TipPlan.cs TipGap, standing in for the picture session's renderer, tip_place and TIP_GAP for the length of the test.
 
 And (seat ui3) twin of tests/test_motion_popup.py PopupPlanTests' two that hold the popup's motion picture to the popup's
 frame timer (`FRAME_MS` of the Python window: src/gui/PopupWindow.cs FrameMs on the host) and its one-shot glide frame (`GLIDE_FRAME_MS`):
@@ -77,27 +77,33 @@ class DrawnOnHostTests(original.DrawnTests):
     """Twin of DrawnTests' hover-card placement (S6.4f3): the picture's card (scripts/build/motion_tip.py TipFrames.reading) laid
     out by the host's own renderer (src/gui/SurfaceDrawn.cs TipLayout, through planproxy.HostTipRenderer), placed by the
     host's TipCard.TipPlace, and held to the host's TipGap - the test's own body, through `super()`, with those three
-    standing where the Python's TipRenderer, tip_place and TIP_GAP stood, for the length of the test. Nothing is shown:
+    standing in for the picture session's renderer, tip_place and TIP_GAP, for the length of the test. Nothing is shown:
     the probe lays the card out in memory."""
 
-    def test_the_hover_card_stands_beside_the_icon_on_the_taskbar_s_side_as_the_product_places_it(self):
+    def setUp(self):
+        super().setUp()
+        import make_screenshots
         from codex_auto_resume.ui.tray import tipcard, tipplan
-        with mock.patch.object(tipcard, "TipRenderer", lambda: planproxy.host_tip_renderer(tipcard)),                 mock.patch.object(tipcard, "tip_place", planproxy.host_tip_place),                 mock.patch.object(tipplan, "TIP_GAP", host_tip_gap()):
-            super().test_the_hover_card_stands_beside_the_icon_on_the_taskbar_s_side_as_the_product_places_it()
+        session = self.enterContext(mock.patch.object(make_screenshots, "surface_session"))
+        session.return_value.renderer.side_effect = lambda: planproxy.host_tip_renderer(tipcard)
+        self.enterContext(mock.patch.object(tipcard, "tip_place", planproxy.host_tip_place))
+        self.enterContext(mock.patch.object(tipplan, "TIP_GAP", host_tip_gap()))
+
+    def test_the_hover_card_stands_beside_the_icon_on_the_taskbar_s_side_as_the_product_places_it(self):
+        super().test_the_hover_card_stands_beside_the_icon_on_the_taskbar_s_side_as_the_product_places_it()
 
     def test_the_card_and_the_place_are_the_host_s(self):
         """What the test above reads is the C#'s: the renderer TipFrames makes, the place and the gap."""
-        from codex_auto_resume.ui.tray import tipcard, tipplan
+        from codex_auto_resume.ui.tray import tipplan
         import motion_tip
-        with mock.patch.object(tipcard, "TipRenderer", lambda: planproxy.host_tip_renderer(tipcard)),                 mock.patch.object(tipcard, "tip_place", planproxy.host_tip_place),                 mock.patch.object(tipplan, "TIP_GAP", host_tip_gap()):
-            tip = motion_tip.TipFrames("en", scale=2.0, work=self.work, monitor=self.monitor, box=self.anchor)
-            try:
-                self.assertIsInstance(tip.renderer, planproxy.HostTipRenderer)
-                plan, _light, _where = tip.reading(0)
-                self.assertIsInstance(plan, planproxy.HostPlan)
-            finally:
-                tip.close()
-            self.assertEqual(tipplan.TIP_GAP, host_tip_gap())
+        tip = motion_tip.TipFrames("en", scale=2.0, work=self.work, monitor=self.monitor, box=self.anchor)
+        try:
+            self.assertIsInstance(tip.renderer, planproxy.HostTipRenderer)
+            plan, _light, _where = tip.reading(0)
+            self.assertIsInstance(plan, planproxy.HostPlan)
+        finally:
+            tip.close()
+        self.assertEqual(tipplan.TIP_GAP, host_tip_gap())
 
 
 # Only the twins run here: the rest of StoryTests and DrawnTests is the original module's.
