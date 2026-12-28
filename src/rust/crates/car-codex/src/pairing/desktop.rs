@@ -129,8 +129,9 @@ pub(crate) fn live_main(system: &dyn System, rows: &[Value]) -> Result<Value> {
     Ok(live)
 }
 
-/// The lock lookup is bracketed by live reads. The one row selected after it
-/// must still be the very same process in the same main's verified tree.
+/// Ask Windows for the whole lock owner set before looking at any engine name.
+/// Compare its start time to the inventory and live process. A writer outside
+/// the tree must supply separate evidence and survive a second lock read.
 pub fn conversation_writer(
     system: &dyn System,
     rows: &[Value],
@@ -143,27 +144,31 @@ pub fn conversation_writer(
     if !same_process(&live, app) {
         return Err(Error::Adapter("process_identity_changed"));
     }
-    let before: Vec<_> = descendants(system, rows, main)?
-        .into_iter()
-        .filter_map(|row| {
-            let engine = checked_identity(system, row).ok()?;
-            confirm_row(rows, &engine).ok()?;
-            Some((row, engine))
-        })
-        .collect();
-    let users = system.resource_users(&[lock.to_owned()])?;
+    let locks = [lock.to_owned()];
+    let users = system.resource_users(&locks)?;
     if let [user] = users.as_slice() {
-        for (row, engine) in before {
+        let pid = field(user, "pid");
+        if let Some(row) = rows.iter().find(|row| pyval::eq(field(row, "pid"), pid))
+            && engine_row(system, row)
+            && under_app(system, rows, row, index(main, "pid")?)?
+        {
+            if !same_process(&live, &checked_identity(system, main)?) {
+                return Err(Error::Adapter("process_identity_changed"));
+            }
+            let before = checked_identity(system, row)?;
+            confirm_row(rows, &before)?;
             let expected = super::object(vec![
-                ("pid", field(&engine, "pid").clone()),
-                ("created", field(&engine, "created").clone()),
+                ("pid", field(&before, "pid").clone()),
+                ("created", field(&before, "created").clone()),
             ]);
-            if pyval::eq(&expected, user) {
+            if pyval::eq(&expected, user) && system.resource_users(&locks)? == users {
                 let pair = checked_pair(system, main, row, Some(user))?;
-                if same_process(&live, &pair) && same_process(&engine, index(&pair, "server")?) {
+                if same_process(&live, &pair) && same_process(&before, index(&pair, "server")?) {
                     return Ok((path_text(row), users));
                 }
             }
+        } else if let Some(path) = super::outside::writer(system, rows, app, user, &locks) {
+            return Ok((Some(path), users));
         }
     }
     Ok((None, users))

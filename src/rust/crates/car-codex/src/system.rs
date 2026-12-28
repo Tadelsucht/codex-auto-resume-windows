@@ -28,6 +28,16 @@ pub trait System: Send + Sync {
     fn resource_users(&self, paths: &[String]) -> Result<Vec<Value>>;
     /// `process_identity(pid)`: `{"pid", "path" (lower case), "created"}` of a live process.
     fn process_identity(&self, pid: &Value) -> Result<Value>;
+    /// Extra evidence for writers outside the known desktop tree. No proof by default.
+    fn trusted_process(&self, _pid: u32) -> bool {
+        false
+    }
+    fn private_image(&self, _path: &str) -> bool {
+        false
+    }
+    fn connected(&self, _main: u32, _writer: u32) -> bool {
+        false
+    }
     /// `authenticode.signer(path)`: the subject common name, `Err(Some(code))` an AdapterError, `Err(None)` any other
     /// exception.
     fn signer(&self, path: &str) -> std::result::Result<String, Option<&'static str>>;
@@ -186,6 +196,19 @@ impl System for Platform {
             ("path", Value::from(held.path.as_str())),
             ("created", Value::from(held.created as i64)),
         ]))
+    }
+
+    fn trusted_process(&self, pid: u32) -> bool {
+        !cfg!(test)
+            && !car_platform::realengine::switched()
+            && car_platform::realworld::stand_in_processes().is_none()
+            && car_platform::ipc_pipe::server_trusted(Some(pid))
+    }
+    fn private_image(&self, path: &str) -> bool {
+        car_platform::engine::private_image(std::path::Path::new(path))
+    }
+    fn connected(&self, main: u32, writer: u32) -> bool {
+        car_platform::loopback::connected(main, writer)
     }
 
     fn signer(&self, path: &str) -> std::result::Result<String, Option<&'static str>> {

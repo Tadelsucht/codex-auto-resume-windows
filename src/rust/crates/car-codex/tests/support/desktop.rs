@@ -16,6 +16,11 @@ pub fn main_path(version: &str) -> String {
 }
 
 pub struct Stand {
+    pub peer: Option<(u32, u32)>,
+    pub refused: Option<u32>,
+    pub writable: bool,
+    pub profile: Option<String>,
+    pub unlisted: Option<i64>,
     pub rows: Vec<Value>,
     pub holders: Mutex<Vec<i64>>,
     pub locks: Mutex<Vec<(i64, i64)>>,
@@ -29,6 +34,11 @@ impl Stand {
     pub fn new(rows: Vec<Value>, holders: &[i64]) -> Stand {
         pairing::reset();
         Stand {
+            peer: None,
+            refused: None,
+            writable: false,
+            profile: None,
+            unlisted: None,
             rows,
             holders: Mutex::new(holders.to_vec()),
             locks: Mutex::default(),
@@ -59,11 +69,20 @@ impl Stand {
 
 impl System for Stand {
     fn env(&self, name: &str) -> Option<String> {
+        if name == "USERPROFILE" {
+            return self.profile.clone();
+        }
         name.eq_ignore_ascii_case("ProgramW6432")
             .then(|| NATIVE.to_owned())
     }
     fn processes_named(&self, _names: &[&str], _families: &[&str]) -> Result<Vec<Value>> {
-        Ok(self.rows.clone())
+        let mut rows = self.rows.clone();
+        if let Some(pid) = self.unlisted {
+            rows.retain(
+                |row| !matches!(row,Value::Object(m) if m.get("pid")==Some(&Value::from(pid))),
+            );
+        }
+        Ok(rows)
     }
     fn resource_users(&self, paths: &[String]) -> Result<Vec<Value>> {
         if let [path] = paths
@@ -120,8 +139,21 @@ impl System for Stand {
             ("created", Value::from(created)),
         ]))
     }
+    fn trusted_process(&self, pid: u32) -> bool {
+        self.refused != Some(pid)
+    }
+    fn private_image(&self, _: &str) -> bool {
+        !self.writable
+    }
+    fn connected(&self, main: u32, writer: u32) -> bool {
+        self.peer == Some((main, writer))
+    }
     fn signer(&self, path: &str) -> std::result::Result<String, Option<&'static str>> {
-        if self.signed_engines.iter().any(|known| known == path) {
+        if self
+            .signed_engines
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(path))
+        {
             return Ok(pairing::OPENAI_SIGNER.to_owned());
         }
         Err(None)

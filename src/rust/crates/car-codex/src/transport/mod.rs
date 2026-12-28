@@ -108,8 +108,6 @@ static IDENTITIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 
 /// The engine this product drives, and everything it asks of it.
 pub struct Backend {
-    /// `id(self)`: this Backend's own number, the same wherever the value is moved and never another Backend's
-    /// (Python's `id` is the object's while it lives; a Rust value's address changes when it moves).
     identity: u64,
     pub system: Arc<dyn System>,
     /// `Path(codex_home).resolve()`, as text.
@@ -128,6 +126,7 @@ pub struct Backend {
     pub engine_verified: bool,
     pub queue_remote_supported: bool,
     pub served_elsewhere: Vec<String>,
+    writer_hint: Option<(String, f64)>,
     pub app_look: Option<&'static str>,
     pub app_looked_at: Option<f64>,
     rows: Option<Vec<Value>>,
@@ -182,6 +181,7 @@ impl Backend {
             engine_verified: false,
             queue_remote_supported: false,
             served_elsewhere: Vec::new(),
+            writer_hint: None,
             app_look: None,
             app_looked_at: None,
             rows: None,
@@ -374,13 +374,12 @@ impl Backend {
         self.server_holds = None;
         self.layout = None;
         let previous = std::mem::take(&mut self.served_elsewhere);
-        match self.identity() {
-            Ok(found) => {
-                if !previous.is_empty() {
-                    self.retain_writer(previous);
-                }
-                Ok(Some(found))
-            }
+        let result = self.identity();
+        if !previous.is_empty() && self.app_look != Some("closed") {
+            self.retain_writer(previous);
+        }
+        match result {
+            Ok(found) => Ok(Some(found)),
             Err(Error::Adapter(_) | Error::Os | Error::Python("KeyError" | "TypeError")) => {
                 Ok(None)
             }

@@ -3,6 +3,8 @@
 
 #[path = "support/desktop.rs"]
 mod desktop;
+#[path = "support/outside.rs"]
+mod outside;
 #[path = "support/trees.rs"]
 mod trees;
 
@@ -91,7 +93,11 @@ fn main() {
                 ("path", image.to_lowercase().as_str().into()),
             ]),
         ));
-        assert_eq!(backend.loaded(THREAD, &identity).unwrap(), "unknown");
+        assert_eq!(
+            backend.loaded(THREAD, &identity).unwrap(),
+            "unknown",
+            "changed PID {pid}, {born}, {image}"
+        );
     }
     assert_eq!(backend.loaded("invalid", &identity).unwrap(), "unknown");
     for holders in [vec![], vec![20, 21], vec![21]] {
@@ -172,7 +178,14 @@ fn main() {
             "{locks:?}"
         );
     }
-    trees::trees();
+    let result = std::panic::catch_unwind(|| {
+        outside::check(&scratch, &path);
+        outside::discovery(&scratch, &path);
+        trees::trees(&path);
+    });
     std::fs::remove_dir_all(scratch).unwrap();
+    if let Err(error) = result {
+        std::panic::resume_unwind(error);
+    }
     println!("ok   exactly one writer with the paired server identity is loaded");
 }

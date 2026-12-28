@@ -17,13 +17,13 @@ use crate::system::{PolicyOs, System, object};
 
 mod desktop;
 pub(crate) mod held;
+pub(crate) mod outside;
 mod reported;
 pub use desktop::{bind_desktop, bind_inventory, conversation_writer, desktop_pair};
 pub(crate) use desktop::{live_main, paths_for_home, same_process};
 pub use held::{start_engine, start_engine_here};
 pub use reported::{agent_host_version, reported_apps};
 
-/// The two program files the inventory lists: the Codex app's (ChatGPT.exe) and every Codex engine's (codex.exe).
 pub const INVENTORY_NAMES: [&str; 2] = ["ChatGPT.exe", "codex.exe"];
 /// How long, in seconds, one process list answers every caller in this process.
 pub const INVENTORY_SECONDS: f64 = 3.0;
@@ -135,7 +135,6 @@ pub fn forget_inventory() {
     reported::forget();
 }
 
-// ------------------------------------------------------------------------------------------------ the engine
 /// `at_official_location(path)`: `%LOCALAPPDATA%\OpenAI\Codex\bin\<hex>\codex.exe`, both resolved first.
 pub fn at_official_location(system: &dyn System, path: &str) -> bool {
     let Some(profile) = system.env("LOCALAPPDATA").filter(|each| !each.is_empty()) else {
