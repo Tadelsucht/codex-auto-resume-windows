@@ -21,10 +21,14 @@ class FinishOpensOnceSourceTests(unittest.TestCase):
         self.assertIn("pub mod dashboard;", source("lib"))
         look = source("dashboard")
         self.assertIn("there && (hand() || starting() || launch())", look)
-        self.assertRegex(look, r"Path::new\(name\)\.is_file\(\),\s*"
-                               r"\|\| peer::to_an_open_one\(name, None, None\),\s*"
-                               r"\|\| peer::runs_already\(name\),\s*"
-                               r"\|\| \{\s*SystemStarter\s*\.launch\(&start\)")
+        # What it is handed, in the order the look asks: an open window first, then one that starts, then a new one.
+        self.assertRegex(look, r"\|name\| peer::to_an_open_one\(name, None, None\),\s*"
+                               r"peer::runs_already,\s*"
+                               r"\|start\| SystemStarter\.launch\(start\)")
+        self.assertRegex(look, r"once\(\s*Path::new\(name\)\.is_file\(\),\s*"
+                               r"\|\| hand\(name\),\s*"
+                               r"\|\| running\(name\),\s*"
+                               r"\|\| launch\(&start\)")
         self.assertEqual(look.count(".launch("), 1)
 
     def test_the_mark_and_the_answer_are_the_window_s_own(self):
