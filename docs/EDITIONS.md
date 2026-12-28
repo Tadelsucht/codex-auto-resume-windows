@@ -1179,7 +1179,7 @@ the Codex app.
 
 **What it risks.** **The Agents window is unmeasured.** We have not yet checked in a live session
 whether it takes queued messages. If it does not take one within five minutes, the program takes the
-message back. Only recoveries for the Agents window wait, and Pending tells you why. They wait until
+message back. Only Agents windows with the same Codex SDK version wait. Pending tells you why. They wait until
 you turn this option off and on again or the version of Codex in VS Code changes. Terminal and
 extension recoveries stay on.
 

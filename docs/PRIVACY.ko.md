@@ -547,15 +547,15 @@ OpenTelemetry exporter(`otel.exporter`, `otel.trace_exporter`, `otel.metrics_exp
   메시지를 Codex에 넘길 때, 그 말을 지울 때, 그리고 보내지 않고 작업이 끝나면 워처가 다음에 살펴볼 때 지워지고,
   파일은 아무것도 남지 않으면 지워집니다. 설정 파일에는 들어가지 않으며, 진단 번들에는 몇 개인지만 남습니다.
   `Uninstall.cmd -Purge`로 `config/`의 나머지와 함께 지워지고, 명령줄의 `uninstall`은 `--purge`를 줄 때만 이것도 지웁니다;
-- `config/usage-answers.sqlite`(v0.6.29부터, *지금 다시 확인*이나 *다시 살펴보기*에 답한 뒤에만) — 물어본 복구 가운데 최근
+- `config/usage-answers.sqlite`(이번 릴리스부터, *지금 다시 확인*이나 *다시 살펴보기*에 답한 뒤에만) — 물어본 복구 가운데 최근
   1000개마다 이 제품 자신의 중단 id(대화의 id는 아닙니다)와 답한 요청의 다이제스트입니다. 요청 하나에 사용량을
   한 번만 읽으려는 것입니다. 제목, 경로, 글, 사용량은 없습니다. `Uninstall.cmd -Purge`로 `config/`의 나머지와 함께
   지워지고, 명령줄의 `uninstall`은 `--purge`를 줄 때만 이것도 지웁니다;
-- `config/default-home.txt`(v0.6.29부터) — 기본 Codex 홈이 어느 폴더였는지를 그 경로의 다이제스트(경로 자체는
+- `config/default-home.txt`(이번 릴리스부터) — 기본 Codex 홈이 어느 폴더였는지를 그 경로의 다이제스트(경로 자체는
   아닙니다)로, 언제부터였는지와 함께 바뀔 때마다 한 줄씩 적습니다. 설정의 다른 Codex 홈이 되거나 기본 홈이 된 폴더의
   실패를 다시 알아보고 두 번 이어서 하지 않으려는 것입니다. `Uninstall.cmd -Purge`로 `config/`의 나머지와 함께
   지워지고, 명령줄의 `uninstall`은 `--purge`를 줄 때만 이것도 지웁니다;
-- `config/homes-lost.txt`(v0.6.29부터, 읽을 수 없는 설정 파일 위에 *기본값 복원*을 한 뒤에만) — 다른 Codex 홈의 목록이 그
+- `config/homes-lost.txt`(이번 릴리스부터, 읽을 수 없는 설정 파일 위에 *기본값 복원*을 한 뒤에만) — 다른 Codex 홈의 목록이 그
   파일과 함께 사라졌다는 낱말 하나입니다. 그래서 어느 홈도 직접 뺀 것으로 여기지 않습니다. 그 목록을 다음에 저장하면
   지워집니다. 경로, id, 글은 없습니다. `Uninstall.cmd -Purge`로 `config/`의 나머지와 함께 지워지고, 명령줄의
   `uninstall`은 `--purge`를 줄 때만 이것도 지웁니다;
