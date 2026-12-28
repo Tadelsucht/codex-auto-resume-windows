@@ -77,7 +77,7 @@ impl Engine {
             if std::time::Instant::now() >= until {
                 return false;
             }
-            let Value::Object(mut record) = item else {
+            let Ok(mut record) = item.into_object() else {
                 return false;
             };
             record.insert("withdraw".into(), Value::Bool(true));
@@ -100,7 +100,7 @@ impl Engine {
             return;
         };
         for item in rows {
-            let Value::Object(record) = item else {
+            let Ok(record) = item.into_object() else {
                 continue;
             };
             if record.get("state").and_then(pyval::text)

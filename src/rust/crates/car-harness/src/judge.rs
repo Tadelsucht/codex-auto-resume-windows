@@ -81,7 +81,7 @@ pub fn run(request: &Map) -> Value {
     let mut judge = Judge::new();
     let mut words = Vec::new();
     for step in cases(request, "script") {
-        let Value::Array(step) = step else { continue };
+        let Value::Array(step) = &step else { continue };
         let runs = |index: usize| matches!(step.get(index), Some(Value::Bool(true)));
         match step.first().and_then(text) {
             Some("look") => judge.look(number(step.get(1)), runs(2), &look_facts(step.get(3))),

@@ -55,13 +55,13 @@ pub fn read_catalog(name: &str, raw: &[u8]) -> Result<Catalog, CatalogError> {
         }
         Err(refused) => return Err(not_json(refused.code)),
     };
-    let Value::Object(map) = loaded else {
+    let Value::Object(map) = &loaded else {
         return Err(CatalogError(format!(
             "{name} does not hold an object of key to string"
         )));
     };
     let mut found = Catalog::with_capacity(map.len());
-    for (key, value) in &map {
+    for (key, value) in map {
         let key = String::from_utf8_lossy(key.as_bytes()).into_owned();
         match value {
             Value::Str(text) => {

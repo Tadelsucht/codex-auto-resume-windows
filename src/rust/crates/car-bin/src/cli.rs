@@ -413,15 +413,11 @@ pub fn progress(machine: &Machine, io: &mut Io, step: &str, done: i64, total: i6
 }
 
 fn text_of(value: Option<&Value>) -> String {
-    match value {
-        Some(Value::Str(text)) => String::from_utf8_lossy(text.as_bytes()).into_owned(),
-        Some(Value::Null) | None => "None".to_owned(),
-        Some(other) => car_machine::pytext::py_str(other),
-    }
+    car_machine::pytext::py_str(value.unwrap_or(&car_machine::json::NULL))
 }
 
 fn get<'a>(row: &'a Map, name: &str) -> &'a Value {
-    row.get(name).unwrap_or(&Value::Null)
+    row.get(name).unwrap_or(&car_machine::json::NULL)
 }
 
 fn int_of(value: &Value) -> i64 {

@@ -284,7 +284,7 @@ fn texts_from_windows_and_from_python() {
 
 #[test]
 fn a_map_is_looked_up_by_str() {
-    let Value::Object(map) = from_str(r#"{"ok": true, "가": 1}"#).unwrap() else {
+    let Value::Object(map) = &from_str(r#"{"ok": true, "가": 1}"#).unwrap() else {
         panic!("an object")
     };
     assert_eq!(map.get("ok"), Some(&Value::Bool(true)));

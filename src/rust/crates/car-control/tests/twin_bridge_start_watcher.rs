@@ -22,7 +22,7 @@ fn the_bridge_exposes_start_watcher() {
         b"host",
     )
     .unwrap();
-    let Value::Object(reply) = run(&made.control, Command::StartWatcher, &Map::new())
+    let Value::Object(reply) = &run(&made.control, Command::StartWatcher, &Map::new())
         .expect("an answer")
         .into_value()
     else {

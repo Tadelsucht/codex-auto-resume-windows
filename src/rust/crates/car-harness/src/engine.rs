@@ -63,7 +63,7 @@ pub fn ask(name: &str, args: Vec<Value>) -> Py<Value> {
     }
     // every line but a P12 worker's answer (seat proxy5h2: one reader of stdin, `workers.rs`)
     let line = crate::workers::next_line().ok_or("OSError")?;
-    match from_str(line.trim()) {
+    match &from_str(line.trim()) {
         Ok(Value::Object(answer)) => {
             if let Some(Value::Str(raised)) = answer.get("raise") {
                 return Err(class(raised.as_str().unwrap_or("Exception")));
@@ -171,7 +171,7 @@ impl Backend for AskBackend {
         attribute("engine_version")
     }
     fn holder(&self, thread_id: &str) -> Option<Py<Value>> {
-        match ask("backend.holder", vec![Value::from(thread_id)]) {
+        match &ask("backend.holder", vec![Value::from(thread_id)]) {
             Ok(Value::Array(pair))
                 if pair
                     .first()
@@ -393,7 +393,7 @@ fn step(session: &mut Session, request: &Map) -> Value {
             )
         }
         "facts" => {
-            let mut facts = match object([
+            let mut facts = object([
                 (
                     "detection_failed",
                     engine.detection_failed.map_or(Value::Null, Value::Bool),
@@ -415,10 +415,10 @@ fn step(session: &mut Session, request: &Map) -> Value {
                         Value::Array(vec![Value::Float(at), Value::Array(windows)])
                     }),
                 ),
-            ]) {
-                Value::Object(facts) => facts,
-                _ => Map::new(),
-            };
+            ])
+            .into_object()
+            .unwrap_or_default();
+
             // How many of the scripted plug's hooks failed (an `Err` or a panic), as `Guarded.failures` counts them.
             if session.scripted {
                 facts.insert(

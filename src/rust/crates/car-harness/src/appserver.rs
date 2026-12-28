@@ -167,10 +167,10 @@ impl System for World {
                 .map(|(_, value)| value.clone()),
             _ => None,
         };
-        match found {
+        match &found {
             None => Err(Some("unsigned")),
             Some(Value::Str(name)) => Ok(name.as_str().unwrap_or_default().to_owned()),
-            Some(spec) => match field(&spec, "raise") {
+            Some(spec) => match field(spec, "raise") {
                 Value::Str(code) => Err(Some(Box::leak(
                     code.as_str()
                         .unwrap_or_default()
@@ -266,7 +266,7 @@ impl System for World {
                 .map(|(_, value)| value.clone()),
             _ => None,
         };
-        match named {
+        match &named {
             Some(Value::Str(identity)) => Ok(identity.as_str().unwrap_or_default().to_owned()),
             Some(_) => Err(None),
             None => self.signer(path).map(|name| format!("subject:{name}")),
@@ -875,10 +875,7 @@ impl Case {
                     use car_engine::Backend as _;
                     let transport = car_watcher::join::codex::Transport::new(backend);
                     let guard = ScopeGuard { spec: arg(2) };
-                    let prompt = match arg(1) {
-                        Value::Str(text) => text,
-                        _ => Str::from(""),
-                    };
+                    let prompt = arg(1).into_text().unwrap_or_default();
                     let answered = transport.send(&text_of(&arg(0)), &prompt, &guard);
                     self.backend = transport.into_inner();
                     match answered {
@@ -897,22 +894,17 @@ impl Case {
                     let answered = match transport.worker_send() {
                         None => object([("error", Value::from("AttributeError"))]),
                         Some(send) => {
-                            let count = match arg(2) {
+                            let count = match &arg(2) {
                                 Value::Int(count) => count.as_i64().unwrap_or(0).max(0) as usize,
                                 _ => 0,
                             };
-                            let part = match arg(3) {
+                            let part = match &arg(3) {
                                 Value::Int(part) => part.as_i64().unwrap_or(0) as f64,
-                                Value::Float(part) => part,
+                                Value::Float(part) => *part,
                                 _ => 0.0,
                             };
-                            let (thread, prompt) = (
-                                text_of(&arg(0)),
-                                match arg(1) {
-                                    Value::Str(text) => text,
-                                    _ => Str::from(""),
-                                },
-                            );
+                            let (thread, prompt) =
+                                (text_of(&arg(0)), arg(1).into_text().unwrap_or_default());
                             let workers: Vec<_> = (0..count)
                                 .map(|_| {
                                     let (send, thread, prompt) =
@@ -968,9 +960,7 @@ pub fn finite(value: Value) -> Value {
         Value::Float(x) if x.is_infinite() => {
             Value::from(if x > 0.0 { "inf-float" } else { "-inf-float" })
         }
-        Value::Array(items) => Value::Array(items.into_iter().map(finite).collect()),
-        Value::Object(map) => Value::Object(map.into_iter().map(|(k, v)| (k, finite(v))).collect()),
-        other => other,
+        _ => crate::leaves::map_children(value, finite),
     }
 }
 

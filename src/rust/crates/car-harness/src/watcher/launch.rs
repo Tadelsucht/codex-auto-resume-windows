@@ -177,7 +177,7 @@ impl LauncherWorld for LaunchWorld {
                 ),
             ],
         );
-        match LaunchWorld::next(&mut self.codes, Value::from(0)) {
+        match &LaunchWorld::next(&mut self.codes, Value::from(0)) {
             Value::Int(code) => code.as_i64().unwrap_or(0) as i32,
             _ => 0,
         }
@@ -201,7 +201,7 @@ impl LauncherWorld for LaunchWorld {
         }
         let pid = 4242 + self.started;
         self.started += 1;
-        let code = match answer {
+        let code = match &answer {
             Value::Int(code) => code.as_i64().unwrap_or(0) as i32,
             _ => 0,
         };

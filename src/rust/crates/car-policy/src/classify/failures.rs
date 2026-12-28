@@ -557,8 +557,8 @@ pub const PRIMARY_HINT: &str = "codex:primary_hint";
 /// `corroborable(entry)`: the unknown error tag of a failure `latest_failures` brought with its `shape` (Codex's tag
 /// outside CODES, `unknown_code`), the one kind of failure usage may corroborate - or None.
 pub fn corroborable(entry: &Value) -> Option<Str> {
-    match unknown_code(entry) {
-        Ok(Value::Str(code)) => {
+    match unknown_code(entry).ok()?.into_text() {
+        Ok(code) => {
             // A new name for a limit or quota may be corroborated. A person's
             // decision or a policy refusal never is, even at 100% usage.
             let lowered = text::lower(&code);

@@ -160,27 +160,30 @@ pub const FLOAT_TAG: &str = "$float";
 
 /// `value` with every float tag turned into its float. A one-key object of any other value is left as it is.
 pub fn untag(value: Value) -> Value {
-    match value {
-        Value::Object(map) => {
-            if map.len() == 1
-                && let Some(Value::Str(word)) = map.get(FLOAT_TAG)
-            {
-                match word.as_str() {
-                    Some("nan") => return Value::Float(f64::NAN),
-                    Some("inf") => return Value::Float(f64::INFINITY),
-                    Some("-inf") => return Value::Float(f64::NEG_INFINITY),
-                    _ => {}
-                }
-            }
-            Value::Object(
-                map.into_iter()
-                    .map(|(key, each)| (key, untag(each)))
-                    .collect(),
-            )
+    if let Value::Object(map) = &value
+        && map.len() == 1
+        && let Some(Value::Str(word)) = map.get(FLOAT_TAG)
+    {
+        match word.as_str() {
+            Some("nan") => return Value::Float(f64::NAN),
+            Some("inf") => return Value::Float(f64::INFINITY),
+            Some("-inf") => return Value::Float(f64::NEG_INFINITY),
+            _ => {}
         }
-        Value::Array(items) => Value::Array(items.into_iter().map(untag).collect()),
-        other => other,
     }
+    map_children(value, untag)
+}
+
+pub(crate) fn map_children(mut value: Value, convert: fn(Value) -> Value) -> Value {
+    let update = |child: &mut Value| {
+        *child = convert(std::mem::replace(child, Value::Null));
+    };
+    match &mut value {
+        Value::Object(map) => map.values_mut().for_each(update),
+        Value::Array(items) => items.iter_mut().for_each(update),
+        _ => {}
+    }
+    value
 }
 
 /// `value` with every NaN and infinity written as its float tag, as the reference's family scripts write theirs.
@@ -188,13 +191,7 @@ pub fn tag(value: Value) -> Value {
     match value {
         Value::Float(x) if x.is_nan() => float_tag("nan"),
         Value::Float(x) if x.is_infinite() => float_tag(if x > 0.0 { "inf" } else { "-inf" }),
-        Value::Object(map) => Value::Object(
-            map.into_iter()
-                .map(|(key, each)| (key, tag(each)))
-                .collect(),
-        ),
-        Value::Array(items) => Value::Array(items.into_iter().map(tag).collect()),
-        other => other,
+        _ => map_children(value, tag),
     }
 }
 

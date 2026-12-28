@@ -277,7 +277,7 @@ impl Store {
         for row in found {
             let [key, at, reason, flags, value] =
                 <[Value; 5]>::try_from(row).expect("five columns");
-            let flags = match flags {
+            let flags = match &flags {
                 Value::Int(flags) => flags.as_i64().unwrap_or(0),
                 _ => 0,
             };
@@ -313,9 +313,8 @@ impl Store {
             entry.insert(Str::lit("lifted"), Value::Bool(flags & 1 != 0));
             entry.insert(Str::lit("why"), why);
             entry.insert(Str::lit("source"), string(source));
-            let name = match key {
-                Value::Str(name) => name,
-                _ => continue,
+            let Ok(name) = key.into_text() else {
+                continue;
             };
             shown.insert(name, Value::Object(entry));
         }

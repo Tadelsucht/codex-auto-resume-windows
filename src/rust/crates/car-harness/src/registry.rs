@@ -226,10 +226,7 @@ pub fn run(case: &mut Case, op: &str, args: &[Value]) -> Value {
         }
         "registry.evaluate" => {
             let owned = sources!(&arg(2));
-            let checks = match arg(0) {
-                Value::Object(map) => map,
-                _ => Map::new(),
-            };
+            let checks = arg(0).into_object().unwrap_or_default();
             ok(Value::Object(standing::evaluate(
                 &checks,
                 &arg(1),
@@ -248,10 +245,7 @@ pub fn run(case: &mut Case, op: &str, args: &[Value]) -> Value {
             Err(refused) => refused,
         },
         "registry.combine" => {
-            let items = match arg(0) {
-                Value::Array(items) => items,
-                _ => Vec::new(),
-            };
+            let items = arg(0).into_array().unwrap_or_default();
             let refs: Vec<&Value> = items.iter().collect();
             ok(Value::from(standing::combine(&refs)))
         }
@@ -269,7 +263,7 @@ pub fn run(case: &mut Case, op: &str, args: &[Value]) -> Value {
             ok(Value::Array(vec![Value::from(state), Value::from(reason)]))
         }
         "registry.aggregate" => {
-            let names: Vec<String> = match arg(1) {
+            let names: Vec<String> = match &arg(1) {
                 Value::Array(items) => items.iter().map(text_of).collect(),
                 _ => standing::SEND_GATE
                     .iter()
@@ -289,10 +283,7 @@ pub fn run(case: &mut Case, op: &str, args: &[Value]) -> Value {
             })
         }
         "registry.build_report" => {
-            let checks = match arg(4) {
-                Value::Object(map) => map,
-                _ => Map::new(),
-            };
+            let checks = arg(4).into_object().unwrap_or_default();
             let acting = option_text(&arg(6));
             with_py(
                 report::build_report(
@@ -437,7 +428,7 @@ pub fn run(case: &mut Case, op: &str, args: &[Value]) -> Value {
         "registry.protocol_check" => ok(Value::from(probes::protocol_check(&text_of(&arg(0))))),
         "registry.engine_part" => ok(Value::Object(probes::engine_part(&arg(0)))),
         "registry.engine_from_discovery" => {
-            let candidates = match arg(1) {
+            let candidates = match &arg(1) {
                 Value::Int(n) => n.as_i64(),
                 _ => None,
             };
@@ -511,10 +502,7 @@ pub fn run(case: &mut Case, op: &str, args: &[Value]) -> Value {
             let (bundled, bundled_state) = files::load_bundled(&text_of(&arg(3)), &product);
             let now = number(&arg(6));
             let cache = cache::read_cache(&text_of(&arg(4)), bundled.as_ref(), &product, now);
-            let as_map = |value: Value| match value {
-                Value::Object(map) => map,
-                _ => Map::new(),
-            };
+            let as_map = |value: Value| value.into_object().unwrap_or_default();
             let acting = option_text(&arg(7));
             with_py(
                 views::assemble(

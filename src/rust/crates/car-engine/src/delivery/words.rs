@@ -202,7 +202,7 @@ impl Engine {
             get(row, "category"),
             &at,
         );
-        Ok(Some(match joined {
+        Ok(Some(match &joined {
             Ok(Value::Str(joined)) => {
                 let joined = String::from_utf8_lossy(joined.as_bytes()).into_owned();
                 // A valid template can expand to nothing (for example

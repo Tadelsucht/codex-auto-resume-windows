@@ -74,9 +74,10 @@ fn opened(name: &str) -> (twin_common::Made, String, std::path::PathBuf) {
 }
 
 fn overview(control: &car_control::Control, home: &str) -> Map {
-    let Value::Object(reply) = run(control, Command::Dashboard, &Map::new())
+    let Ok(reply) = run(control, Command::Dashboard, &Map::new())
         .expect("the Overview answers")
         .into_value()
+        .into_object()
     else {
         panic!("an object")
     };

@@ -223,7 +223,7 @@ pub fn chosen(values: &Value) -> Vec<String> {
         Value::Object(map) => map.get(FIELD).cloned().unwrap_or(Value::Null),
         _ => Value::Null,
     };
-    match coerce(&stored, &Value::Array(Vec::new())) {
+    match &coerce(&stored, &Value::Array(Vec::new())) {
         Value::Array(items) => items
             .iter()
             .filter_map(|item| id_of(item).map(str::to_owned))

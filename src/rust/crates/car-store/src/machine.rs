@@ -107,7 +107,7 @@ pub fn waiting_state(record: &Row, now: f64) -> Result<&'static str> {
 }
 
 fn word(answer: Value) -> Option<String> {
-    match answer {
+    match &answer {
         Value::Str(text) => text.as_str().map(str::to_owned),
         _ => None,
     }

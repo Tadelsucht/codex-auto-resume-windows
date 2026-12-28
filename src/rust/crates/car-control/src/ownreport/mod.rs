@@ -57,7 +57,7 @@ impl Control {
             Failure::Other(class) => class,
             Failure::Control(_) => "ControlError".to_owned(),
         })?;
-        let Value::Object(found) = found else {
+        let Value::Object(found) = &found else {
             return Err("TypeError".to_owned());
         };
         if let Some(code) = found.get("refusal") {

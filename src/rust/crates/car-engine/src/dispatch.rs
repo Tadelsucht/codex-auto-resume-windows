@@ -663,10 +663,9 @@ impl Engine {
                     &guard,
                 ),
             });
-            match sent {
-                Ok(Value::Object(response)) => guard.receipt(response),
-                _ => py::row(vec![("outcome", Value::from("unknown"))]),
-            }
+            let unknown = || py::row(vec![("outcome", Value::from("unknown"))]);
+            let response = sent.ok().and_then(|v| v.into_object().ok());
+            response.map_or_else(unknown, |row| guard.receipt(row))
         };
         self.settle_launch(current, &claim, &response, resend);
         Ok(())

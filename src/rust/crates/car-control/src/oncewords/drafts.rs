@@ -176,7 +176,7 @@ pub(super) fn marked_entries(document: &Value, marks: &mut Marks) -> Result<Held
                     .map_or(Mark::Kept, |key| Mark::Home(key.to_owned()));
                 marks.insert(name.to_owned(), mark);
             }
-            entry.get("text").unwrap_or(&Value::Null)
+            entry.get("text").unwrap_or(&car_machine::json::NULL)
         };
         let Ok(text) = validate_custom(text) else {
             continue;

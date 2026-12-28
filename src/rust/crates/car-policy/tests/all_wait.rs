@@ -18,7 +18,7 @@ fn all_wait_shows_only_the_active_public_cells() {
         ] {
             assert_eq!(bad, Value::Null);
         }
-        let Value::Object(shown) = view("app_server_unmatched", 2, true) else {
+        let Value::Object(shown) = &view("app_server_unmatched", 2, true) else {
             panic!("missing shared cause")
         };
         assert_eq!(

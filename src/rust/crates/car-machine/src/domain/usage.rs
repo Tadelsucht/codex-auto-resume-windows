@@ -327,7 +327,7 @@ mod tests {
         )
         .unwrap();
         let found = newest(&own, &added).unwrap();
-        let Value::Object(found) = found else {
+        let Value::Object(found) = &found else {
             panic!("a reading")
         };
         assert_eq!(found["read_at"], Value::from(200));

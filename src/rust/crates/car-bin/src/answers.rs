@@ -356,7 +356,7 @@ mod tests {
 
     #[test]
     fn every_refusal_is_the_one_text() {
-        let Value::Object(table) = table() else {
+        let Value::Object(table) = &table() else {
             panic!("an object")
         };
         let program = r"C:\scratch\app\bin\codex-auto-resume.exe";

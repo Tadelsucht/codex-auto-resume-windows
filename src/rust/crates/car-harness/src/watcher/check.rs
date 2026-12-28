@@ -94,9 +94,12 @@ impl RescanEngine for ScriptEngine {
         )
     }
     fn persons_turns(&mut self, thread: &Value, turns: &Value) -> Res<Vec<Value>> {
-        match self.answer("persons_turns", vec![thread.clone(), turns.clone()])? {
-            Value::Array(items) => Ok(items),
-            Value::Null => Ok(match turns {
+        match self
+            .answer("persons_turns", vec![thread.clone(), turns.clone()])?
+            .into_array()
+        {
+            Ok(items) => Ok(items),
+            Err(Value::Null) => Ok(match turns {
                 Value::Array(items) => items.clone(),
                 _ => Vec::new(),
             }),

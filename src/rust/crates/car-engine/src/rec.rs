@@ -43,10 +43,7 @@ impl Rec {
     }
 
     pub(crate) fn into_row(self) -> Row {
-        match self.0 {
-            Value::Object(row) => row,
-            _ => Row::new(),
-        }
+        self.0.into_object().unwrap_or_default()
     }
 
     pub(crate) fn whole(&self) -> &Value {

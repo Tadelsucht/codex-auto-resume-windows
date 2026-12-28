@@ -428,7 +428,7 @@ impl Engine {
         // cleanup even when a seam unwinds, so the next tick sees edits.
         self.tick_policy = Value::Object(std::mem::take(&mut self.policy_values));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.tick_once()));
-        if let Value::Object(map) = std::mem::replace(&mut self.tick_policy, Value::Null) {
+        if let Ok(map) = std::mem::replace(&mut self.tick_policy, Value::Null).into_object() {
             self.policy_values = map;
         }
         if self.kept_notice.take() {

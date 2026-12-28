@@ -27,10 +27,10 @@ impl Envelope {
     pub fn from_value(line: Value) -> Option<Self> {
         let mut map = object(line)?;
         let reply = Reply::read(map.shift_remove("reply")?)?;
-        let (id, invalid_id) = match map.shift_remove("id")? {
-            Value::Int(n) => (Some(n), None),
-            Value::Null => (None, None),
-            other if matches!(reply, Reply::Refused(_)) => (None, Some(other)),
+        let (id, invalid_id) = match map.shift_remove("id")?.into_int() {
+            Ok(n) => (Some(n), None),
+            Err(Value::Null) => (None, None),
+            Err(other) if matches!(reply, Reply::Refused(_)) => (None, Some(other)),
             _ => return None,
         };
         Some(Self {

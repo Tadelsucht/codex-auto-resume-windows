@@ -24,7 +24,7 @@ fn observed_facts_reach_the_window_in_wire_order() {
     let bytes = |value: &Value| to_string(value, &Options::wire()).unwrap();
     assert_eq!(bytes(&wire.into_value()), bytes(&original));
     assert_eq!(bytes(&made.control.get_status().unwrap()), bytes(&original));
-    let Value::Object(map) = original else {
+    let Value::Object(map) = &original else {
         panic!()
     };
     assert_eq!(

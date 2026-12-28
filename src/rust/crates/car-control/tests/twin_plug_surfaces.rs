@@ -79,7 +79,7 @@ fn serve(made: &twin_common::Made, requests: &[&str]) -> Vec<Value> {
         .unwrap()
         .lines()
         .map(|line| {
-            let Ok(Value::Object(answer)) = car_machine::json::from_str(line) else {
+            let Ok(Value::Object(answer)) = &car_machine::json::from_str(line) else {
                 panic!("an answer object: {line}")
             };
             answer.get("reply").cloned().expect("the reply")
@@ -159,7 +159,7 @@ fn the_diagnostics_bundle_redacts_what_a_plug_adds() {
     let extra = car_policy::plug::EXTRA;
     let (standard, _) = plugged("surface-bundle-null", None);
     let redact = Redactor::with_key(&standard.control, b"0123456789abcdef");
-    let Value::Object(bundle) = standard.control.collect_bundle(&redact).expect("a bundle") else {
+    let Value::Object(bundle) = &standard.control.collect_bundle(&redact).expect("a bundle") else {
         panic!("an object")
     };
     assert!(!bundle.contains_key(extra), "NULL adds nothing");
@@ -171,7 +171,7 @@ fn the_diagnostics_bundle_redacts_what_a_plug_adds() {
     ]);
     let (made, _) = plugged("surface-bundle", Some(Says::Added(added)));
     let redact = Redactor::with_key(&made.control, b"0123456789abcdef");
-    let Value::Object(bundle) = made.control.collect_bundle(&redact).expect("a bundle") else {
+    let Value::Object(bundle) = &made.control.collect_bundle(&redact).expect("a bundle") else {
         panic!("an object")
     };
     assert_eq!(

@@ -443,7 +443,7 @@ fn f2_not_taken_is_taken_back_and_released_once_nothing_ran() {
     taken_back(&core);
     // The plug was handed core's row with core's clock beside it.
     let last = asked.lock().unwrap().last().cloned().unwrap();
-    let Value::Object(last) = last else { panic!() };
+    let last = last.into_object().unwrap();
     assert_eq!(get(&last, "now"), &Value::Float(T0 + 150.0));
     assert_eq!(text_of(&last, "interruption_id"), Some(KEY));
     // The settle window: nothing is decided before 300 s with fresh history.
@@ -453,14 +453,12 @@ fn f2_not_taken_is_taken_back_and_released_once_nothing_ran() {
     core.at(450.0);
     assert_eq!(core.state(), "waiting_reset");
     assert_eq!(core.world.released.get(), 1);
-    assert_eq!(
-        text_of(&core.row(), "last_error"),
-        Some("released_after_withdrawal")
+    let released = "released_after_withdrawal";
+    assert_eq!(text_of(&core.row(), "last_error"), Some(released));
+    assert!(
+        core.logs
+            .contains(&(released.to_owned(), Value::from("not_delivered_on_open")))
     );
-    assert!(core.logs.contains(&(
-        "released_after_withdrawal".to_owned(),
-        Value::from("not_delivered_on_open")
-    )));
     assert_eq!(core.world.deleted.get(), 1);
     // A second interruption tries again: P23 holds no memory of its own (Q1), core asks it every pass.
     core.world.rows.borrow_mut().clear();

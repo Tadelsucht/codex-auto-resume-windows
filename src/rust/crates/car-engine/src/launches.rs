@@ -387,8 +387,12 @@ fn work(open_store: &Opener, call: Call, key: Option<String>) -> Map {
             store: store.as_ref(),
             key,
         };
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| call(&guard))) {
-            Ok(Ok(Value::Object(response))) => response,
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| call(&guard)))
+            .ok()
+            .and_then(Result::ok)
+            .and_then(|v| v.into_object().ok())
+        {
+            Some(response) => response,
             _ => row(vec![("outcome", Value::from("unknown"))]),
         }
     };

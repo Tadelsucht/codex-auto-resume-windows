@@ -24,7 +24,7 @@ fn calls(case: &str, every: Option<f64>, waits: usize) -> Vec<Value> {
     request.insert("script".into(), from_str(&script).expect("script"));
     let done = car_harness::watcher::run_loop(&request);
     let _ = std::fs::remove_dir_all(&home);
-    match done {
+    match &done {
         Value::Object(done) => match done.get("calls") {
             Some(Value::Array(calls)) => calls.clone(),
             other => panic!("no calls: {other:?}"),

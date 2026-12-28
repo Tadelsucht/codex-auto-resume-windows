@@ -258,7 +258,7 @@ pub fn ours(os: &dyn Os, target: &Path) -> Py<bool> {
     let Ok(text) = std::str::from_utf8(&bytes) else {
         return Ok(false);
     };
-    match car_machine::compat::loads(text) {
+    match &car_machine::compat::loads(text) {
         Ok(Value::Object(map)) => Ok(map
             .get("format")
             .is_some_and(|format| pyval::is(format, FORMAT))),

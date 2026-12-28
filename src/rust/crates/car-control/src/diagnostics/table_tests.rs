@@ -16,10 +16,10 @@ fn redactor(user: &str) -> Redactor {
 
 fn table() -> Map {
     let text = include_str!("../../../../../../tests/data/redaction_table.json");
-    match from_str(text) {
-        Ok(Value::Object(table)) => table,
-        _ => panic!("the table is an object"),
-    }
+    from_str(text)
+        .unwrap()
+        .into_object()
+        .expect("the table is an object")
 }
 
 fn items<'a>(map: &'a Map, name: &str) -> &'a [Value] {

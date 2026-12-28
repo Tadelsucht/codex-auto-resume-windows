@@ -141,7 +141,7 @@ fn strings(items: Vec<String>) -> Value {
 
 /// `config.*`: None where the name is not this module's.
 pub(crate) fn call(name: &str, args: &[Value]) -> Option<Value> {
-    let arg = |index: usize| args.get(index).unwrap_or(&Value::Null);
+    let arg = |index: usize| args.get(index).unwrap_or(&car_machine::json::NULL);
     let cwd = |index: usize| text(args.get(index)).to_owned();
     let rest = name.strip_prefix("config.")?;
     // The Paths methods: [fields, ..., cwd]

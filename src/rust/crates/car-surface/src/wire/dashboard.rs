@@ -33,9 +33,7 @@ pub struct Dashboard {
 }
 
 fn rows(value: Value) -> Option<Vec<PendingRow>> {
-    let Value::Array(items) = value else {
-        return None;
-    };
+    let items = value.into_array().ok()?;
     items.into_iter().map(PendingRow::read).collect()
 }
 fn listing(items: Vec<PendingRow>) -> Value {

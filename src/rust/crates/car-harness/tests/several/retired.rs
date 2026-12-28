@@ -238,7 +238,7 @@ fn a_closed_run_is_watched_again_within_seconds() {
         homes.sync(&mut app, &w.store).unwrap();
         assert_eq!(homes.runs.len(), 1);
         assert!(!homes.runs[0].retiring);
-        let Value::Array(entries) = homes.heartbeat(&app) else {
+        let Value::Array(entries) = &homes.heartbeat(&app) else {
             panic!("missing extra")
         };
         let Value::Object(entry) = &entries[1] else {
