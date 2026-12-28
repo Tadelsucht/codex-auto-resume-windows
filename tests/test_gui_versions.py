@@ -1,35 +1,11 @@
-r"""Install another version... (v0.6.12): the Diagnostics button, its dialog, and what the window makes of
-the bootstrap's -Versions and -Pick answers.
-
-The window fetches nothing. It starts the installed scripts/bootstrap.ps1 when a person presses the button
-(the list) and when they confirm a row (the install), and reads its closed lines back. So what is held here:
-
-* the button is last in the Tools card, waits while an action runs and is greyed by DisableUpdateCheck, and
-  the header's Start watcher waits too - an install that has stopped the watcher must not be undone by it;
-* only the button's handler starts the listing: the dialog is built starting nothing, so the window audit,
-  which builds and fills it, never asks GitHub for anything (C4);
-* the confirmation is the careful one, -Force goes with exactly an older row or one of the other edition, and
-  the version reaches the command line only through the version rule;
-* the parsers, compiled and called through reflection as tests/test_gui_update.py calls RunBootstrap, refuse
-  the whole answer on any word outside their closed sets, and read the conversion's counts as integers only;
-* every English word is the catalog's (the 17 other catalogs follow with the translation).
-"""
-from __future__ import annotations
-
+"""The native version dialog reads complete answers and uses the installer for network work."""
 import json
-import os
 from pathlib import Path
-import re
-import subprocess
-import tempfile
 import unittest
 
-import guiscan
-
 ROOT = Path(__file__).resolve().parents[1]
-CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
-POWERSHELL = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-              / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+CRATES = ROOT / "src/rust/crates"
+WINDOW = CRATES / "car-window/src"
 ENGLISH = ROOT / "src" / "codex_auto_resume" / "locales" / "en.json"
 
 LISTED = "versions: listed 0.6.12-beta standard 0.6.13 v0.6.2 v0.6.11-alpha"
@@ -172,64 +148,6 @@ WAY_BACK = {
     "a_newer_one": ("0.6.13 standard offered newer,release,kept,latest", "0.6.12", False),
 }
 
-# SettingsForm.HeldColumns: name -> (the columns' widths, the list's width, the least What it means keeps before the
-# others give way, the widths held). No form is larger than the screen allows, so on GitHub's 1024 by 768 runners the
-# dialog at 200% and the largest text size (4.5 times) had a list 856 wide for four columns at their least, 864.
-HELD = {
-    "the_runners_screen": ([216, 216, 216, 216], 856, 108, [216, 216, 216, 208]),
-    "a_list_they_fit_at_100": ([105, 116, 80, 397], 698, 24, [105, 116, 80, 397]),
-    "a_list_they_fill_at_450": ([274, 473, 335, 1293], 2375, 108, [274, 473, 335, 1293]),
-    "what_it_means_down_to_its_ellipsis": ([576, 576, 576, 576], 2000, 144, [576, 576, 576, 272]),
-    "then_every_column_in_proportion": ([624, 624, 624, 624], 1800, 144, [557, 557, 557, 129]),
-    "no_room_at_all": ([216, 216, 216, 216], 0, 108, [0, 0, 0, 0]),
-}
-
-PROBE = r"""
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$form = $assembly.GetType('CodexAutoResume.SettingsForm', $true)
-$flags = [Reflection.BindingFlags]'Static,NonPublic,Public'
-$versions = $form.GetMethod('VersionsLines', $flags)
-$pick = $form.GetMethod('PickLine', $flags)
-$rule = $form.GetField('VersionRule', $flags).GetValue($null)
-$wayBack = $form.GetMethod('WayBack', $flags)
-$held = $form.GetMethod('HeldColumns', $flags)
-if (-not $versions -or -not $pick -or -not $rule -or -not $wayBack -or -not $held) { throw 'SettingsForm lacks a parser' }
-$out = @{ versions = @{}; picks = @{}; rule = @(); way_back = @{}; held = @{} }
-foreach ($case in (ConvertFrom-Json $env:CAR_HELD).PSObject.Properties) {
-    $arguments = [object[]]@([int[]]$case.Value[0], [int]$case.Value[1], [int]$case.Value[2])
-    $out.held[$case.Name] = @([int[]]$held.Invoke($null, $arguments))
-}
-foreach ($case in (ConvertFrom-Json $env:CAR_WAY_BACK).PSObject.Properties) {
-    $arguments = New-Object 'object[]' 2
-    $arguments[0] = [string[]]([string]$case.Value[0]).Split(' ')
-    $arguments[1] = [string]$case.Value[1]
-    $out.way_back[$case.Name] = [bool]$wayBack.Invoke($null, $arguments)
-}
-foreach ($case in (ConvertFrom-Json $env:CAR_VERSIONS).PSObject.Properties) {
-    $arguments = [object[]]@([string]$case.Value[0], [int]$case.Value[1], $null, $null)
-    $state = $versions.Invoke($null, $arguments)
-    $rows = @()
-    foreach ($row in $arguments[2]) { $rows += ([string[]]$row -join ' ') }
-    $listed = $null
-    if ($null -ne $arguments[3]) { $listed = ([string[]]$arguments[3] -join ' ') }
-    $out.versions[$case.Name] = @{ state = $state; rows = $rows; listed = $listed }
-}
-foreach ($case in (ConvertFrom-Json $env:CAR_PICKS).PSObject.Properties) {
-    $arguments = [object[]]@([string]$case.Value[0], [int]$case.Value[1], $null, $null, $null)
-    $outcome = $pick.Invoke($null, $arguments)
-    $counts = $null
-    if ($null -ne $arguments[3]) { $counts = @([int[]]$arguments[3]) }
-    $out.picks[$case.Name] = @{ outcome = $outcome; reason = $arguments[2]; counts = $counts; installed = $arguments[4] }
-}
-foreach ($text in (ConvertFrom-Json $env:CAR_RULE)) {
-    $out.rule += ,@([string]$text, $rule.IsMatch([string]$text))
-}
-$out | ConvertTo-Json -Depth 6 -Compress
-"""
-
-
 def rule_cases() -> list:
     """Every version of the version rule's table that is one line, and what a command line reads as more."""
     import test_version_rule
@@ -239,248 +157,49 @@ def rule_cases() -> list:
                     ("0.6.12\"", False), ("", False)]
 
 
-@unittest.skipUnless(CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
 class ParserTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.folder = tempfile.TemporaryDirectory()
-        work = Path(cls.folder.name)
-        exe = work / "CodexAutoResumeSettings.exe"
-        subprocess.run([str(CSC), "/nologo", "/target:winexe", "/platform:x64",
-                        "/out:" + str(exe), "/reference:System.dll",
-                        "/reference:System.Drawing.dll", "/reference:System.Windows.Forms.dll",
-                        *[str(path) for path in guiscan.sources()]],
-                       check=True, capture_output=True, timeout=300)
-        probe = work / "probe.ps1"
-        probe.write_text(PROBE, encoding="utf-8")
-        result = subprocess.run(
-            [str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(probe)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
-            env=dict(os.environ, CAR_EXE=str(exe),
-                     CAR_VERSIONS=json.dumps({name: [case[0], case[1]] for name, case in VERSIONS.items()}),
-                     CAR_PICKS=json.dumps({name: [case[0], case[1]] for name, case in PICKS.items()}),
-                     CAR_RULE=json.dumps([text for text, _ in rule_cases()]),
-                     CAR_WAY_BACK=json.dumps({name: [case[0], case[1]] for name, case in WAY_BACK.items()}),
-                     CAR_HELD=json.dumps({name: list(case[:3]) for name, case in HELD.items()})))
-        cls.result = result
-        cls.answer = json.loads(result.stdout) if result.returncode == 0 and result.stdout.strip() else {}
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def setUp(self):
-        if not self.answer:
-            self.fail("the probe did not run: " + (self.result.stderr or self.result.stdout)[-2000:])
-
-    def test_each_listing_is_read_as_itself_or_not_at_all(self):
-        for name, (_, _, state, rows, listed) in sorted(VERSIONS.items()):
-            with self.subTest(name):
-                read = self.answer["versions"][name]
-                self.assertEqual(read["state"], state)
-                self.assertEqual(list(read["rows"] or []), rows, "no row of an answer that is not read")
-                self.assertEqual(read["listed"], listed)
-
-    def test_each_pick_answer_is_read_as_itself(self):
-        for name, (_, _, outcome, reason, counts, installed) in sorted(PICKS.items()):
-            with self.subTest(name):
-                read = self.answer["picks"][name]
-                self.assertEqual(read["outcome"], outcome)
-                self.assertEqual(read["reason"], reason)
-                self.assertEqual(read["counts"], counts)
-                self.assertEqual(read["installed"], installed)
-
-    def test_only_a_version_by_the_rule_reaches_the_command_line(self):
-        read = {text: matched for text, matched in self.answer["rule"]}
-        for text, accepted in rule_cases():
-            with self.subTest(ascii(text)):
-                self.assertEqual(read[text], accepted)
-
-    def test_the_way_back_is_said_only_where_that_versions_check_for_updates_brings_you_back(self):
-        """Check for updates in v0.6.2 to v0.6.11-beta reads releases/latest alone, so from a pre-release it can
-        never offer the one you came from, and no version's check changes the edition."""
-        for name, (_, _, said) in sorted(WAY_BACK.items()):
-            with self.subTest(name):
-                self.assertIs(self.answer["way_back"][name], said)
-
-    def test_the_columns_are_held_to_the_list_however_narrow_windows_makes_the_dialog(self):
-        """As they are wherever they fit; else What it means - said whole for the chosen row under the list - gives
-        way first, down to an ellipsis, then every column in proportion, and never are they wider than the list."""
-        for name, (widths, room, ellipsis, held) in sorted(HELD.items()):
-            with self.subTest(name):
-                read = list(self.answer["held"][name])
-                self.assertEqual(read, held)
-                self.assertLessEqual(sum(read), max(room, 0))
-
-
-class WindowTests(unittest.TestCase):
-    def setUp(self):
-        self.window = guiscan.whole()
-        self.dashboard = guiscan.dashboard()
-
-    def body(self, name: str) -> str:
-        return guiscan.member_body("SettingsForm", name)
-
-    def test_the_dialog_is_a_window_source_of_the_dashboard(self):
-        self.assertIn("src/gui/DashboardVersions.cs", guiscan.group("dashboard"))
-
-    def test_the_button_follows_show_me_what_happens_and_has_one_handler(self):
-        """It was last in the Tools card from v0.6.12; v0.6.16-beta.3's check of why a failure was not taken up
-        comes after it, so no button before either moves."""
-        page = self.body("DiagnosticsSteps")
-        self.assertIn('versionsButton = MakeButton(S("action.pick_version", "Install another version..."), false, '
-                      'delegate { OpenVersions(); });', page)
-        tools = page[page.index("foreach (Button button in new[] {"):]
-        self.assertIn("demoButton,\n                versionsButton,\n", tools.replace("\r\n", "\n"),
-                      "after Show me what happens, so no button before it moves")
-        self.assertLess(tools.index("versionsButton,"), tools.index('"action.detection_check"'))
-        self.assertEqual(self.window.count("OpenVersions()"), 2, "defined once, and the button's handler")
-
-    def test_it_waits_while_an_action_runs_and_an_administrator_greys_it(self):
-        line = "if (versionsButton != null) versionsButton.Enabled = busy == 0 && !updatesManaged;"
-        self.assertIn(line, self.body("SetBusy"))
-        self.assertEqual(self.dashboard.count(line), 2, "in SetBusy and where the status says what is managed")
-        opened = self.body("OpenVersions")
-        self.assertLess(opened.index("if (updatesManaged) return;"), opened.index("BuildVersions()"))
-
-    def test_start_watcher_waits_while_an_action_runs(self):
-        """An install that stopped the watcher - a conversion for an older version - must not have the current watcher
-        started under it from this window's header before the installer has run."""
-        rule = "startButton.Enabled = busy == 0 && !starting;"
-        self.assertIn("if (startButton != null) " + rule, self.body("SetBusy"))
-        start = self.body("StartWatcher")
-        self.assertLess(start.index("starting = true;"), start.index("QueueUserWorkItem("))
-        finished = self.body("StartWatcherFinished")
-        self.assertLess(finished.index("starting = false;"), finished.index(rule))
-        self.assertNotIn("startButton.Enabled = true", self.window)
-
-    def test_only_the_buttons_handler_starts_the_listing(self):
-        opened = self.body("OpenVersions")
-        order = [opened.index(text) for text in ("BuildVersions()", "StartVersionsListing(dialog, root, script);",
-                                                 "dialog.ShowDialog(this)", "ConfirmPick(", "InstallPick(")]
-        self.assertEqual(order, sorted(order))
-        self.assertEqual(self.window.count("StartVersionsListing("), 2, "defined once, and called by OpenVersions")
-        self.assertEqual(self.window.count('"-Versions"'), 1)
-        self.assertIn('StartBootstrap(root, script, "-Versions", ListMilliseconds,', self.body("StartVersionsListing"))
-        self.assertEqual(self.window.count("StartBootstrap("), 4,
-                         "defined once; the update check's RunBootstrap, the listing and the pick")
-        self.assertIn("StartBootstrap(root, script, flag, UpdateMilliseconds,", self.body("InstallPick"))
-
-    def test_building_the_dialog_starts_nothing(self):
-        built = self.body("BuildVersions")
-        for started in ("StartBootstrap", "StartVersionsListing", "Process", "Timer", "QueueUserWorkItem", "Shown +=",
-                        "bridge."):
-            with self.subTest(started):
-                self.assertNotIn(started, built)
-        self.assertIn('S("pick.asking", "Asking GitHub for the list of releases...")', built)
-        self.assertIn("install.Enabled = false;", built)
-        self.assertIn("dialog.CancelButton = close;", built)
-        self.assertNotIn("dialog.AcceptButton", built, "Enter installs nothing")
-
-    def test_the_audit_builds_and_fills_the_dialog_without_asking(self):
-        audit = self.body("AuditVersions")
-        self.assertIn("VersionsLines(AuditedVersions, 0, out rows, out listed)", audit)
-        self.assertLess(audit.index("BuildVersions()"), audit.index("ShowVersionRows(state, rows, listed);"))
-        for started in ("StartBootstrap", "StartVersionsListing", "Process", "QueueUserWorkItem", "OpenVersions"):
-            with self.subTest(started):
-                self.assertNotIn(started, audit)
-        self.assertIn('AuditList("versions/"', audit)
-        self.assertIn('AuditSpoken("versions", dialog, findings);', audit)
-        self.assertIn("form.AuditVersions(findings);", self.body("LayoutAuditAt"))
-
-    def test_a_closed_dialog_drops_the_answer_and_still_ends_the_wait(self):
-        listing = self.body("StartVersionsListing")
-        self.assertLess(listing.index("SetBusy(true);"), listing.index("QueueUserWorkItem("))
-        apply = listing[listing.index("MethodInvoker apply"):]
-        # v0.6.26 (fourth-round C2): the wait ends as the dialog closes (OpenVersions), and an answer that comes after
-        # it acts on nothing (tests/test_gui_versions_closed.py).
-        self.assertLess(apply.index("if (mine != versionsToken || dialog.IsDisposed) return;"), apply.index("EndVersionsWait();"))
-        self.assertIn("EndVersionsWait();", self.body("OpenVersions"))
-        self.assertNotIn("Kill", listing)
-
-    def test_the_list_never_scrolls_sideways_however_narrow_windows_makes_the_dialog(self):
-        """No form is larger than the screen allows, so where the screen is too small for the dialog its list is
-        narrower than its columns' least; after FitColumns they are held to it, as the list's width changes and as its
-        rows are measured, and FitColumns is not asked while they are set."""
-        built = self.body("BuildVersions")
-        self.assertIn("view.ClientSizeChanged += delegate { HoldVersionColumns(view); };", built)
-        self.assertLess(built.index("var view = List("), built.index("HoldVersionColumns(view)"),
-                        "after FitColumns, which List asks first")
-        shown = self.body("ShowVersionRows")
-        self.assertLess(shown.index("MeasureCells(versionsList);"), shown.index("HoldVersionColumns(versionsList);"))
-        hold = self.body("HoldVersionColumns")
-        self.assertIn("HeldColumns(widths, list.ClientSize.Width, Px(24))", hold)
-        self.assertLess(hold.index("columnWeights.Remove(list);"), hold.index("list.Columns[i].Width = held[i];"))
-
-    def test_the_confirmation_is_the_careful_one(self):
-        confirm = self.body("ConfirmPick")
-        # v0.6.22: the box for the saved Codex accounts rides on the same careful dialog (tests/test_pick_saved_accounts.py).
-        self.assertIn('S("action.install", "Install"), S("action.not_now", "Not now"), deleteAccounts);', confirm)
-        self.assertIn("bool yes = Dialog(", confirm)
-        self.assertNotIn("Confirm(", confirm)
-        opened = self.body("OpenVersions")
-        self.assertIn("if (!ConfirmPick(picked, listed)) return;", opened)
-        self.assertIn('picked[2] != "offered"', opened, "only an offered row is ever asked about")
-
-    def test_the_way_back_is_said_only_where_it_holds(self):
-        """For an older row the confirmation said "To come back, use Check for updates in that version." whatever the
-        row: false from a pre-release for v0.6.2 to v0.6.11-beta, and after any change of edition (WayBack)."""
-        confirm = self.body("ConfirmPick")
-        self.assertIn('if (WayBack(row, listed[0]))\n                text.Add(S("pick.confirm.way_back"', confirm)
-        self.assertEqual(confirm.count('"pick.confirm.way_back"'), 1)
-        way_back = self.body("WayBack")
-        self.assertIn('!HasWord(row, "older") || HasWord(row, "edition")', way_back)
-        self.assertIn("CompareVersions(row[0], PrereleaseOffersSince) >= 0", way_back)
-
-    def test_force_goes_with_an_older_row_or_the_other_edition_alone(self):
-        install = self.body("InstallPick")
-        self.assertIn('bool force = words.Contains("older") || words.Contains("edition");', install)
-        self.assertIn('(force ? " -Force" : "")', install)
-        self.assertEqual(self.window.count('" -Force"'), 1)
-        self.assertLess(install.index("VersionRule.IsMatch(row[0])"), install.index('"-Pick "'),
-                        "the version is held to the rule before it reaches the command line")
-        self.assertIn('(row[1] == "advanced" ? "Advanced" : "Standard")', install)
-        # v0.6.18: the pick runs in the installer window (tests/test_gui_pick_window.py), busy from before it opens.
-        self.assertIn("SetBusy(true);", install[:install.index("new InstallerWindow(")])
-
-    def test_a_refused_row_stays_in_the_list_quietly_and_each_chip_has_its_tone(self):
-        cell = self.body("DrawCell")
-        self.assertIn("Color ink = Palette.Contrast && selected ? SystemColors.HighlightText : "
-                      "PickRefusedRow(row) ? Secondary : Ink;", cell)
-        tone = self.body("ToneFor")
-        for code, tint in (("PickRelease", "Success"), ("PickPrerelease", "Warning"), ("PickInstalled", "Accent"),
-                           ("PickUnavailable", "Paused")):
-            with self.subTest(code):
-                self.assertIn("if (code == %s) return Palette.%s;" % (code, tint), tone)
-        self.assertIn('Str(row, "code") == PickUnavailable', self.body("PickRefusedRow"))
+    def test_the_native_parser_replays_the_bootstrap_cases_and_version_rule(self):
+        cases = json.loads((ROOT / "tests/data/version_dialog.json").read_text(encoding="utf-8"))
+        for key, table in (("listings", VERSIONS), ("picks", PICKS), ("return", WAY_BACK)):
+            with self.subTest(key=key):
+                expected = [[name, *case] for name, case in table.items()]
+                self.assertEqual(cases[key], expected)
+        self.assertEqual(cases["versions"], [list(row) for row in rule_cases()])
 
     def test_the_window_reaches_no_network(self):
-        for name in guiscan.window_sources():
-            text = guiscan.read(name)
-            for word in ("System.Net", "WebClient", "HttpClient", "WebRequest", "TcpClient", "Socket"):
-                with self.subTest(source=name, word=word):
+        for path in WINDOW.rglob("*.rs"):
+            text = path.read_text(encoding="utf-8")
+            for word in ("std::net", "TcpStream", "UdpSocket", "reqwest", "WinHttp", "HttpClient", "WebRequest"):
+                with self.subTest(source=path, word=word):
                     self.assertNotIn(word, text)
 
     def test_every_english_word_is_the_catalogs(self):
-        """Each fallback is the English catalog's sentence, every Install another version... key the catalog has is
-        one the window says, and none is built at run time."""
         english = json.loads(ENGLISH.read_text(encoding="utf-8"))
-        literal = r'"((?:[^"\\]|\\.)*)"'
-        found = {}
-        for key, said in re.findall(r'S\("(pick\.[a-z_.]+|action\.pick_version)",\s*' + literal, self.window):
-            found.setdefault(key, set()).add(json.loads('"%s"' % said))
-        self.assertNotRegex(self.window, r'S\("pick\.[a-z_.]*"\s*\+', "a key built at run time")
+        native = json.loads((CRATES / "car-words/locales/en.json").read_text(encoding="utf-8"))
         wanted = {key for key in english if key.startswith("pick.")} | {"action.pick_version"}
-        self.assertEqual(set(found), wanted)
-        for key, fallbacks in sorted(found.items()):
-            with self.subTest(key):
-                self.assertEqual(fallbacks, {english[key]})
+        self.assertEqual({key for key in native if key.startswith("pick.")}, wanted - {"action.pick_version"})
+        for key in sorted(wanted):
+            self.assertEqual(native[key], english[key], key)
         for key, said in (("diag.update_watcher_unknown", "Whether the watcher restarted could not be confirmed."),
                           ("edition.standard", "Standard"), ("edition.advanced", "Advanced")):
             with self.subTest(key):
                 self.assertEqual(english[key], said)
-                self.assertIn('S("%s", "%s")' % (key, said), guiscan.read("src/gui/DashboardVersions.cs"))
+                self.assertEqual(native[key], said)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class SourceTests(unittest.TestCase):
+    def test_tools_keep_their_order_and_policy_gate(self):
+        source = (ROOT / "src/rust/crates/car-window/src/diagnostics.rs").read_text(encoding="utf-8")
+        self.assertIn('"action.demo",\n    "action.pick_version",\n    "action.detection_check",', source)
+        self.assertIn('"action.check_updates" | "action.pick_version" => !d.busy.managed,', source)
+
+    def test_the_listing_runs_through_bootstrap_and_install_needs_confirmation(self):
+        source = (ROOT / "src/rust/crates/car-window/src/versions/runner.rs").read_text(encoding="utf-8")
+        self.assertIn('let output = bootstrap::run(&root, &Request::listing(), None);', source)
+        source = (ROOT / "src/rust/crates/car-window/src/versions.rs").read_text(encoding="utf-8")
+        self.assertIn('Phase::Listing if accepted && self.selected().is_some() => {', source)
+        self.assertIn('Phase::Confirm if accepted && d.busy.update() && d.stuck.is_none() => {', source)
+
+    def test_only_an_older_or_other_edition_uses_force(self):
+        source = (ROOT / "src/rust/crates/car-window/src/versions/parse.rs").read_text(encoding="utf-8")
+        self.assertIn('if self.has("older") || self.has("edition") {\n            args.push("-Force".into())', source)

@@ -672,12 +672,12 @@
     },
     "tests/test_gui_v0620_audit.py": {
       "class": "W-i",
-      "decision": "S6.2a",
+      "decision": "csharp1228",
       "commits": [
         "0e8c5e5c9"
       ],
-      "sha256": "aaa52a1fe0fb9fcb50cdb64993e8af3d9cf599960e0fd1d4fbbc4668b0cbc71c",
-      "keeps": "every assertion is the tag's; only the stand-in moves from runtime\\python.exe to the core's path (corestandin.place, shimmed), which refuses (exit 64) any start but `bridge ...`; ChildTree.Spared is an array that adds CodexAutoResume.exe and the alive map gains the host"
+      "sha256": "d70bd6b6c8435b0c8aa61fc1e91d9ff4941dac984811c8f4c35185a40e989b24",
+      "keeps": "S6.2a: every assertion is the tag's; only the stand-in moves from runtime\\python.exe to the core's path (corestandin.place, shimmed), which refuses (exit 64) any start but `bridge ...`; ChildTree.Spared is an array that adds CodexAutoResume.exe and the alive map gains the host csharp1228: Check the native bridge deadlines, monitor and language handoff, log overlap and published progress alongside the Rust process tests."
     },
     "tests/test_guiscan.py": {
       "class": "W-i",
@@ -1128,13 +1128,13 @@
     },
     "tests/test_gui_v0624_dashboard.py": {
       "class": "W-i",
-      "decision": "pill",
+      "decision": "csharp1228",
       "commits": [
         "9022b8f0f",
         "d0da80e95"
       ],
-      "sha256": "ac379b0bf05ee456e4094f7f8ddc5f426fe24c45a0bee58f09f2f1b53e4eb224",
-      "keeps": "every tag check of the pill (whole, not a tab, after the last tab, inside the header card, a screen reader told the edition, the standard edition named nowhere); the expected text is '0.6.24' for the 0.6.24-beta.2 the test plants",
+      "sha256": "a50f680dea7aeadbd3b17802bc3279561162cfb8e82ad77f0472669317f403ee",
+      "keeps": "pill: every tag check of the pill (whole, not a tab, after the last tab, inside the header card, a screen reader told the edition, the standard edition named nowhere); the expected text is '0.6.24' for the 0.6.24-beta.2 the test plants csharp1228: Native dimensions and day routing join mounted page, tab, pill, light and animation assertions.",
       "also": [
         "maintainerword"
       ]
@@ -2448,68 +2448,75 @@
     },
     "tests/test_gui_v0623_days.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "9acabf48be4aab9fd4f116f8d21af2f1a7b0e750a0f6995bf8b87aa8149c9be8",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "202130eb64d86dd2a2cc99bc444b261dca2a18285bc37ce097471e92735daf6b",
+      "keeps": "maintainerword: every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Compare every native calendar entry and colour with the brand and keep the popup, icon, translation and documentation checks.",
       "moved": "Keeps the one day-aware Python caller and scans the same picture-generator source, outside build output. Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_gui_v0623_motion.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "dc44d2312743399ee78da9599682cc7ca19aebc47800b559a2a0f4603fbdf0fc",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "90a76644e523bccb262aef03f718c49adc379124c8a8024192300b9e3976838d",
+      "keeps": "maintainerword: every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Panel timing stays beside native touch, well and card checks and the Rust control motion tests."
     },
     "tests/test_gui_v0623_round_two.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "6f024dd9faa9db3a4da16cf2aca23c7cb420479700fee08fd2caa7ca40b2b873",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "85af31a312be3f4751507fd0dca99e6e7c431d1cdb71462f06ea16e142a08bec",
+      "keeps": "maintainerword: every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Native switch, tab, tip and reveal tests retain the motion and cleanup checks."
     },
     "tests/test_gui_v0623_surfaces.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "b128758d4ce0ba97cd210896b3c2cf5aceee4dab27ecf9551e20b01ae6df65ba",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "c501fb66c087564188928418514fa63125043c6513b72d36f357c938b4554f5c",
+      "keeps": "maintainerword: every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: The panel and calendar checks stay and native icon frames now compare the changed body and unchanged head.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_gui_v0624_corner_frame.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "7a9d62ae8f205bfa5f15c5e1bf90f67e3c3b573ec75fac5130bcec6da3502b6f",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "fd5ec9717886fa3bba4791c1c8eea3d5bf1926e8bbff256ad835ee98d864effa",
+      "keeps": "maintainerword: every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Native frame routing complements the platform region, cloak, companion, grip and restore message tests."
     },
     "tests/test_gui_v0624_dialog_card.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "2768dd2439b2b1c6b3b0b3f31190d89bf3a3b56bd9b7ece585b94d6055798616",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "331daa61b31a62dbd42366d5cac1d1b46560c52a1fa95f0a8d98df57d354e626",
+      "keeps": "maintainerword: every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: First-frame timings stay beside native card, action, veil and owner assertions."
     },
     "tests/test_gui_v0624_dialog_corner.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "d4a4710f21644c8217a8c6185f2104254b80b04ad3672396ce54e247026a5f75",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "2b4b81ac7a1a438c892869a87833e44752c86daea8054b8df2d062daa03a63db",
+      "keeps": "maintainerword: every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: First visible companion observations stay beside native resizing, edge and pixel tests.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_gui_v0624_dialog_on_owner.py": {
@@ -2521,12 +2528,13 @@
     },
     "tests/test_gui_v0624_dialog_title_row.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "1c7ae76650625d92d285f5c0208aec79a5031e3ad6186e45a3099333dd56a475",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "c1b99e3430c2ededa366fd86add8883a5f98b81e0ec462d2a3df1f4c73b70d29",
+      "keeps": "maintainerword: every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Native strip, caption and heading checks accompany scaled geometry and drag hit tests."
     },
     "tests/test_gui_v0624_focus_visible.py": {
       "class": "W-i",
@@ -2592,7 +2600,7 @@
     },
     "tests/test_gui_v0626_window_fixes.py": {
       "class": "W-i",
-      "decision": "slow-runner",
+      "decision": "csharp1228",
       "also": [
         "maintainerword"
       ],
@@ -2600,18 +2608,18 @@
         "d0da80e95",
         "d726c9689"
       ],
-      "sha256": "3aa1931eb25677641dfbdd509682ddff396bb2d04727797bd553f451be037ece",
-      "keeps": "every test and assertion is the tag's; the dialog-fade probe samples on past its 900 ms until the dialog is opaque (10 s at most); comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "dc294c16eab3498b87340c3223adba0c44f23690d3935b3d130927004367bceb",
+      "keeps": "slow-runner: every test and assertion is the tag's; the dialog-fade probe samples on past its 900 ms until the dialog is opaque (10 s at most); comments, docstrings and messages name the maintainer where they named the owner csharp1228: Live cursor observations stay and native title, veil, placement and thread tests hold the other window checks."
     },
     "tests/test_gui_v064.py": {
       "class": "W-i",
-      "decision": "cards1227",
+      "decision": "csharp1228",
       "commits": [
         "d0da80e95",
         "a51a8ade6"
       ],
-      "sha256": "c7d31f710f79a3a0d802c667dc8c472b298469c654205ec4437a6a8a4ef6c0fa",
-      "keeps": "every test and assertion is the tag's but one: the scroll bar's handle in the light theme is held to the cards' colour, where it was held to the raised one",
+      "sha256": "f6ff8a550ac06fbfc9f6fef2d7c4563e5503e04d457b1f8f6ac2e2e60d071c4e",
+      "keeps": "cards1227: every test and assertion is the tag's but one: the scroll bar's handle in the light theme is held to the cards' colour, where it was held to the raised one csharp1228: Compare native brand tables to the panel and retain material pixel, thumb, focus and wheel checks in Rust.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout.",
       "also": [
         "maintainerword"
@@ -2619,13 +2627,13 @@
     },
     "tests/test_gui_v066_dialog.py": {
       "class": "W-i",
-      "decision": "dialog-overload",
+      "decision": "csharp1228",
       "commits": [
         "86117fb12",
         "d0da80e95"
       ],
-      "sha256": "9a010c9089d157efd446c7943f6f14d83e6ceeb0f23da1a07a9ee3fc329f407a",
-      "keeps": "every test and assertion is the tag's; the probe takes Dialog(text, affirm, away) by its three parameters where it took the first Dialog reflection listed",
+      "sha256": "86fa8ceea0d6dc9a6e898bb8c5589908f3a65860b92d5cec0452755f4ccc4555",
+      "keeps": "dialog-overload: every test and assertion is the tag's; the probe takes Dialog(text, affirm, away) by its three parameters where it took the first Dialog reflection listed csharp1228: Native action labels, safe default, notice scrolling and all catalog geometry checks replace the reflection probe.",
       "also": [
         "maintainerword"
       ],
@@ -3602,6 +3610,11 @@
   "moved": {
     "decision": "2026-12-22: the folder move: reads the same files (maintainer)\nmaintainer 2026-12-25: \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\"\nThe replay gate passed at 2e54ae3cc360d500f1faf06cc0e40a9f6b2cabb9.",
     "files": {
+      "tests/test_gui_v063.py": {
+        "decision": "csharp1228",
+        "sha256": "11f023811f9bdc17ea9f97b1b17bf992ca03b78b75e520d72670d61d7f36eef1",
+        "keeps": "csharp1228: The native gate order, labels, section routing, glow and message checks retain Python catalog and schema agreement."
+      },
       "tests/test_gui_v0611_tools.py": {"decision": "csharp1228", "sha256": "d7379bb2397573bc37e8df8127e1cf80ce6a43db16962b36ca75e9feaca2e0d1", "keeps": "csharp1228: Check notification defaults against the schema and hold tool ordering, busy and sample restrictions, log refresh and watcher words on native pages."},
       "tests/test_gui_veil_plain.py": {"decision": "csharp1228", "sha256": "2c5065904130dd7e4d3570f92295e4e474b2829862c5e1296515777bd9d32191", "keeps": "csharp1228: Use constant Windows alpha without an owner bitmap for plain veils and preserve partial corner coverage on shaped owners."},
       "tests/test_gui_layout_codex_changed.py": {"decision": "csharp1228", "sha256": "64a9f2032e70df08151e89c3e2ca2943999799729c52e441822d183ca002c3bf", "keeps": "csharp1228: Exercise changed status in all three native page audits with full header, overlay and diagnostic words plus two oversized controls."},
@@ -4407,31 +4420,37 @@
       "tests/test_gui_v0619_own_report.py": {"decision": "csharp1228", "sha256": "3f05ca9d9c494aa0403549765cc7d59503ff8280d0708a4c41d5995980b5bff8", "keeps": "csharp1228: Keep report routing, the read-only field and all catalog entries alongside exact native output and copy checks."},
       "tests/test_gui_v0624_cues_at_start.py": {"decision": "csharp1228", "sha256": "656a7ca26eca28e31fc45a4b86aa84be5048962c7ef47c4fcc70f43607a8b552", "keeps": "csharp1228: Start ordinary windows and dialogs with quiet focus even after keyboard navigation in another window."},
       "tests/test_gui_v0624_day_header.py": {
-        "sha256": "7778a6dc5be4e0f3f0eb961895e7e6635b7592b096d5a19ff6c3ae28d46b5146",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "0995e5852b2cebdace6b918d96db2b9d30e7cc5182b9601c2ff2417c453037fc",
+        "keeps": "paths csharp1228: Native day composition and refresh checks join contrast, clipping, frame cost and reply order tests."
       },
       "tests/test_gui_v0624_held_dialogs.py": {"decision": "csharp1228", "sha256": "f1905e536523e3022de466c23bb62117dc9e703e5b3f0dfbb1be6a8f59c2e406", "keeps": "csharp1228: Check both native message editors when screen bounds suppress only the clipped line finding and leave name checks active."},
       "tests/test_gui_v0624_question_words.py": {"decision": "csharp1228", "sha256": "a41e520e4c370ea7f9b9b158223d2a67a47af9346c042b374e2a4d563c89b51d", "keeps": "csharp1228: Exercise Korean word boundaries in actual native prompts at both original scales using the shared label layout."},
       "tests/test_gui_v065_controls.py": {
-        "sha256": "683092786ce61f4ee95df2b33cb5991c484562ec4cf2b2d17e6bdb6ea4f4784a",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "128e2b4b6ca18fea96f9f5fc1e2f41ba39c4f93b6a99960c75b3d39e61f07d47",
+        "keeps": "paths csharp1228: The untracked source hygiene check follows the native controls and Rust exercises keyboard, access, placement and motion."
       },
       "tests/test_gui_v065_rows.py": {
-        "sha256": "c101ff286c9c69e0b70fc5261b3b1e687aceb2eed180700ee6a8c2bf6a353cb2",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "d03e661ef486a19310511f5a18b8a4c61c6c17cc159da3d48f19f372ee44a524",
+        "keeps": "paths csharp1228: Native row paint, geometry, switch, focus and empty-state tests replace the old drawing probe."
       },
       "tests/test_gui_v065_taskbar.py": {
-        "sha256": "6ca60a24298ca264df428955b16a1063b0284b3e55342966c3f854168661fa16",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+        "decision": "csharp1228",
+        "sha256": "d0fdf8ee62982ed027c51d30f4732aff06305a55a434aed0412797e04edb19bb",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. csharp1228: Live Windows button checks remain and the native dashboard replays the same 560 tray answers checked in Python."
       },
       "tests/test_gui_v065_window.py": {
-        "sha256": "cc3fbf85e05dbee71e9345e224c48b53271dbd396b3370c0f83cbb8af2d08d30",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "9458bc6e9f89d9692c7d3bd84dcccc982bd5c00d77e84e7dca7d4daf438c0c17",
+        "keeps": "paths csharp1228: Native fit exercises all seven width vectors including the last column remainder and switch tests retain confirmation and motion checks."
       },
       "tests/test_gui_v069_idle.py": {"decision": "csharp1228", "sha256": "a348dad37460c6d27b56e6c096467fd714e494f5084db06cd8f65e00c0ef880c", "keeps": "csharp1228: Check native lists and safety checks on equal snapshots before and after one changed record."},
       "tests/test_gui_versions.py": {
-        "sha256": "32d964408fb4792d3f5014fdca7a1ce045f211893b9ad3d65070989431e7b8c3",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "f10fd917c1a9972e13c95951c48796d11c16fcdcaa58dc5886d1586a4fef15e7",
+        "keeps": "paths csharp1228: Replay every listing, pick, return and version rule in the Rust parser and retain catalog, policy and network checks."
       },
       "tests/test_gui_versions_closed.py": {"decision": "csharp1228", "sha256": "4841b67fdf017a560962cdd036843fd143d1fbcbf9b17d07e3d194d5f5d67693", "keeps": "csharp1228: Guard release of the native listing receiver and dialog-local wait on every close path before confirmation."},
       "tests/test_install_motion_clock.py": {
