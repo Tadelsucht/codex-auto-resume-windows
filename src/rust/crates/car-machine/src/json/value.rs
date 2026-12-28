@@ -14,7 +14,7 @@ pub type Map = IndexMap<Str, Value>;
 /// A JSON value, as Python's `json` module reads and writes it.
 ///
 /// Cloning and comparing one cost no stack per level (Python's `json.loads` takes nearly 17,000 levels, `json::depth`):
-/// each walks the containers with a list of its own (seat R1); [`dispose`] drops one the same way. Equality is the derived one's: an object
+/// destruction also walks nested containers iteratively. Equality is the derived one's: an object
 /// equals another with the same keys and equal values in any order (`dict.__eq__`, IndexMap's `PartialEq`), a float
 /// compares as an `f64` (a NaN equals nothing).
 #[derive(Debug)]
@@ -147,8 +147,7 @@ impl Value {
         Value::Str(Str::lit(text))
     }
 
-    /// The list it holds, taken out of it; or the value itself when it is not a list. (What a pattern does today, and
-    /// what it will not be able to do once `Value` has its `Drop`: see [`dispose`].)
+    /// The list it holds, taken out of it; or the value itself when it is not a list.
     pub fn into_array(mut self) -> Result<Vec<Value>, Value> {
         if let Value::Array(items) = &mut self {
             return Ok(std::mem::take(items));
@@ -179,43 +178,58 @@ impl Value {
         }
         Err(self)
     }
-
-    fn is_container(&self) -> bool {
-        matches!(self, Value::Array(_) | Value::Object(_))
-    }
 }
 
 /// What `Value::Null` is, as a place: `map.get(key).unwrap_or(&NULL)` for a reference that outlives its statement.
 pub static NULL: Value = Value::Null;
 
-/// Drops `value` without recursing: only the nested containers are taken out, onto a list, and each is emptied before
-/// it is dropped. The compiler's own drop glue recurses once per level (about 150 bytes of stack each), which is why a
-/// thread that may hold a 17,000-level document runs on `stack::DEEP_STACK_BYTES`; this one needs no such thread.
-/// A value with no container inside a container (every row, reply and setting) is dropped as it would be anyway.
-///
-/// Not `impl Drop for Value` (seat R1, 2026-12-01): a `Drop` impl ends constant promotion of `&Value::Null` (487 lines in
-/// 12 crates keep such a reference past their statement) and forbids moving a field out by a pattern (E0509). Each
-/// crate's seat moves to [`NULL`] and `Value::into_*`; the impl lands when none is left (RUSTIFY-DESIGN R9).
-pub fn dispose(mut value: Value) {
-    let mut pending: Vec<Value> = match &mut value {
-        Value::Array(items) if items.iter().any(Value::is_container) => std::mem::take(items),
-        Value::Object(map) if map.values().any(Value::is_container) => {
-            map.drain(..).map(|(_, item)| item).collect()
+/// A nested value costs no stack per level: its containers are taken out onto a list and emptied one by one. The
+/// compiler's own drop would go one call deeper for each, and a document may be nearly 17,000 levels deep
+/// (`json::depth`). A row of leaves is looked over once, allocates nothing and is dropped where it stands.
+impl Drop for Value {
+    #[inline]
+    fn drop(&mut self) {
+        if self.holds() {
+            self.drop_held();
         }
-        _ => return,
-    };
-    while let Some(mut each) = pending.pop() {
-        match &mut each {
+    }
+}
+
+impl Value {
+    /// Whether it is a container with something in it.
+    #[inline]
+    fn holds(&self) -> bool {
+        match self {
+            Value::Array(items) => !items.is_empty(),
+            Value::Object(map) => !map.is_empty(),
+            _ => false,
+        }
+    }
+
+    fn drop_held(&mut self) {
+        let mut pending = Vec::new();
+        self.take_held(&mut pending);
+        while let Some(mut each) = pending.pop() {
+            each.take_held(&mut pending);
+            if let Value::Object(map) = &mut each {
+                map.clear(); // here, so that its own drop has nothing left to look over
+            }
+        }
+    }
+
+    /// Moves the children that hold something themselves onto `out`. A list's leaves are dropped on the way, in the one
+    /// walk; an object's stay where they are, for taking its table apart costs more than the row.
+    #[inline]
+    fn take_held(&mut self, out: &mut Vec<Value>) {
+        match self {
             Value::Array(items) => {
-                pending.extend(items.drain(..).filter(Value::is_container));
+                out.extend(std::mem::take(items).into_iter().filter(Value::holds))
             }
-            Value::Object(map) => {
-                pending.extend(
-                    map.drain(..)
-                        .map(|(_, item)| item)
-                        .filter(Value::is_container),
-                );
-            }
+            Value::Object(map) => out.extend(
+                map.values_mut()
+                    .filter(|child| child.holds())
+                    .map(|child| std::mem::replace(child, Value::Null)),
+            ),
             _ => {}
         }
     }
