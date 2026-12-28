@@ -17,6 +17,8 @@ GET = re.compile(
     r'\(\s*&?([\w.]+),\s*("[\w.-]+"|\w+)\s*\)'
     r'|\b([\w.]+)\.(?:get|contains_key|shift_remove)\("([\w.-]+)"\)')
 DYNAMIC = {
+    # dialog_cases reads the requested fixture group in tests/data/version_dialog.json.
+    "versions/parse": "data.key",
     # Sum or display columns, selected from tables by the caller.
     "data": "w.strings.key", "display": "m.k", "own_report": "l.key row.k", "statistics": "outcomes.k map.k stats.k m.k",
     "timeline": "result.k", "actions/notes": "r.k", "actions/table": "m.field",
@@ -191,6 +193,7 @@ ABSENT = {
     "compat/model local state", "diagnostics/health error code",
     "compat/model checks protocol_queue_add_method", "data m recent",
     "diagnostics/health check blocked", "diagnostics/health check unknown_error",
+    "diagnostics/health check all_wait", "hero check all_wait",
     "diagnostics/health check unknown_label", "diagnostics/health details memory_now",
     "diagnostics/health error count", "diagnostics/health m text",
     "hero check blocked", "settings/power self.view unreadable",
@@ -199,6 +202,7 @@ EXTRA = {
     # Native extensions of Python's typed views.
     "actions/table m demo", "actions/table m row_key", "history r demo",
     "history/model m demo", "history/model m row_kind", "pending m demo",
+    "diagnostics/health check all_wait", "hero check all_wait",
     "diagnostics/health check unknown_label", "diagnostics/health details memory_now",
     "timeline m kind",
 }

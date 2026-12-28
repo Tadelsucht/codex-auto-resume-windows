@@ -60,12 +60,10 @@ fn held(transport: &Transport) -> MutexGuard<'_, Codex> {
     transport.0.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// `os.path.normcase`.
 fn normcase(path: &str) -> String {
     path.replace('/', "\\").to_lowercase()
 }
 
-/// `random.Random().random()`.
 fn draw() -> f64 {
     let bytes = car_control::host::std_random(8);
     let mut word = [0u8; 8];
@@ -75,7 +73,6 @@ fn draw() -> f64 {
     (u64::from_le_bytes(word) >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
 }
 
-/// A home's backend as the homes ask it.
 struct HomeTransport(Arc<Transport>);
 
 impl HomeBackend for HomeTransport {
@@ -99,7 +96,6 @@ pub(crate) fn served_or_plugs(served: Vec<String>, plug: &Guarded) -> Vec<String
 pub struct Joined {
     bound: Option<Bound>,
     system: Option<Arc<dyn System>>,
-    /// `self._backend`, shared with the engine built on it and its `engine_state`.
     backend: Rc<RefCell<Option<Arc<Transport>>>>,
     backend_stamp: Stamp,
     discovery: Vec<(String, Value)>,
@@ -110,7 +106,6 @@ pub struct Joined {
     layout: Option<car_codex::layout::Watch>,
     word_wait: car_engine::delivery::WordWait,
     state: Rc<RefCell<Option<String>>>,
-    /// `self._dispatch_lock`: one for every engine of this process.
     dispatch_lock: Arc<Mutex<()>>,
     /// The backends `home_backend` made, by home path, for the engine `home_engine` makes next.
     homes: HashMap<String, Arc<Transport>>,
@@ -267,8 +262,6 @@ impl Joined {
         .map_err(|error| codex_failed(&error))
     }
 
-    /// The keywords every engine of this watcher is given (`log`, `notify`, `language`, `engine_state`, `connectivity`,
-    /// `dispatch_lock`, `open_store`, `once_words`, `options`).
     fn given(
         &self,
         bound: &Bound,
@@ -343,7 +336,6 @@ impl Joined {
         })
     }
 
-    /// `_layout_look()`: never the watcher's failure.
     fn layout_look(&mut self) {
         let _ = guarded(|| {
             let bound = self.bound()?;
@@ -410,6 +402,9 @@ fn engine_state(state: Option<&str>, backend: Option<&Arc<Transport>>) -> String
 }
 
 impl EngineMaker for Joined {
+    fn unmatched(&self) -> Option<&'static str> {
+        self.backend.borrow().as_ref()?.recent_unmatched()
+    }
     fn bind(&mut self, bound: Bound) {
         self.bound = Some(bound);
     }

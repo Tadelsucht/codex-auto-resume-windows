@@ -603,3 +603,15 @@ mod projection_tests {
         assert_eq!(batch.next(), Some(Ok(changed)));
     }
 }
+
+impl Transport {
+    /// The last inventory only. A stale unpaired look cannot by itself
+    /// keep the empty-queue warning alive after the app is closed.
+    pub(super) fn recent_unmatched(&self) -> Option<&'static str> {
+        let backend = self.held();
+        let age = backend.system.monotonic() - backend.app_looked_at?;
+        (backend.app_look == Some("unmatched")
+            && (0.0..=2. * car_engine::impossible::LOOK_EVERY_SECONDS).contains(&age))
+        .then(|| backend.app_unmatched_reason())
+    }
+}

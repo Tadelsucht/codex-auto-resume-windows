@@ -32,6 +32,10 @@ fn cause(status: &StatusSnapshot, rows: &[PendingRow]) -> Option<&'static str> {
         if matches!(w.ticking(), Lax::Typed(Some(false))) {
             return Some("status.not_responding");
         }
+        if matches!(w.self_check(),Some(Value::Object(check)) if matches!(check.get("all_wait"),Some(Value::Object(_))))
+        {
+            return Some("activity.attention");
+        }
         match w.engine_state().and_then(Str::as_str) {
             Some("incompatible") => return Some("overlay.compatibility_blocked"),
             Some("failed_here") => return Some("overlay.compatibility_failed_here"),
@@ -254,6 +258,19 @@ impl Hero {
         } else {
             (activity(status, rows, count, now), "status.recovery_on")
         };
+        let wait = if recovery == "activity.attention" {
+            status.watcher().and_then(|w| {
+                let Value::Object(check) = w.self_check()? else {
+                    return None;
+                };
+                let Value::Object(cell) = check.get("all_wait")? else {
+                    return None;
+                };
+                car_surface::all_wait::line(locale, cell, now as i64)
+            })
+        } else {
+            None
+        };
         let pending = match count {
             0 => text("status.pending_none"),
             1 => text("status.pending_one"),
@@ -267,8 +284,13 @@ impl Hero {
             .filter(|s| !s.is_empty() && *s != "standard")
             .map(|s| text(&format!("edition.{s}")));
         Self {
-            headline: text(head),
-            detail: format!("{}   ·   {pending}", text(recovery)),
+            headline: wait
+                .as_ref()
+                .map_or_else(|| text(head), |w| w.summary.clone()),
+            detail: wait.map_or_else(
+                || format!("{}   ·   {pending}", text(recovery)),
+                |w| w.reason,
+            ),
             light,
             version: release(status.version().and_then(Str::as_str).unwrap_or("")).into(),
             edition,
@@ -295,6 +317,21 @@ mod tests {
         d.busy.change(true, busy);
         Hero::read("en", &d, 100.)
     }
+    #[test]
+    fn all_wait_is_attention_with_a_reason_even_without_pending_rows() {
+        let h = show(
+            r#"{"watcher_running":true,"enabled":true,"watcher":{"self_check":{"all_wait":{"cause":"history_unreadable","count":0,"since":40}}}}"#,
+            "[]",
+            false,
+        );
+        assert_eq!(h.light, State::Attention);
+        assert!(h.headline.contains(&word("en", "activity.attention")));
+        assert!(
+            h.detail
+                .contains(&word("en", "selfcheck.history_unreadable"))
+        );
+    }
+
     #[test]
     fn taskbar_uses_the_unseen_flags_and_never_the_busy_override() {
         let mut data = Data::new();

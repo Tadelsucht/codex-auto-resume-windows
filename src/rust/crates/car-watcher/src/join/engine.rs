@@ -89,6 +89,12 @@ impl TickEngine for Driven {
     fn detection_failed(&self) -> Option<bool> {
         self.0.detection_failed
     }
+    fn version_seen(&self) -> Value {
+        self.0.backend.engine_version()
+    }
+    fn reset_grace(&self) -> f64 {
+        self.0.options.reset_grace_seconds
+    }
     fn handed_waits(&self) -> Map {
         self.0.handed_waits.clone()
     }

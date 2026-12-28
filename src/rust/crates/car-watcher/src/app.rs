@@ -28,8 +28,6 @@ use crate::watchloop::{Adapter, Fired, Reload, TickEngine, World};
 pub trait EngineMaker {
     /// Told once, as App is made: what the engine and its backend are built from.
     fn bind(&mut self, _bound: crate::join::Bound) {}
-    /// `self._codex_exe_override = self._codex_exe_arg or self.settings.get("codex_exe")`, as `engine()` sets it
-    /// again once the settings were read, while no backend is held.
     fn refresh_codex_exe(&mut self, _codex_exe: Option<String>) {}
     /// `Engine(store, source, self.backend(), plug=self.plug, ...)` with `apply_policy(values, managed)`.
     fn engine(
@@ -41,6 +39,9 @@ pub trait EngineMaker {
     ) -> Res<Box<dyn TickEngine>>;
     fn engine_moved(&mut self) -> bool {
         false
+    }
+    fn unmatched(&self) -> Option<&'static str> {
+        None
     }
     fn compatibility_tick(&mut self) {}
     fn engine_state(&self) -> String {
@@ -182,8 +183,6 @@ pub struct App {
     settings: Map,
     settings_good: bool,
     settings_unread: bool,
-    /// `_settings_stamp_seen`: the file's stamp at the last good read (None inside: no file then), or None while no
-    /// read was good yet - the reference's False, which no stamp equals, so even a missing file is read then.
     settings_stamp: Rc<std::cell::Cell<Option<car_policy::settings::Stamp>>>,
     mutex: Option<car_platform::sync::Mutex>,
     stop: Option<Rc<car_platform::sync::StopEvent>>,
@@ -194,13 +193,11 @@ pub struct App {
     tray: bool,
     baseline: Option<f64>,
     pending_words: Option<crate::surface::Catalog>,
-    /// `self.settings`, as the notifier reads it on its own thread at every event.
     shared_settings: Arc<std::sync::Mutex<Map>>,
     notices: crate::plugnotices::PlugNotices,
     popup: crate::surface::Popup,
     acted: crate::surface::Acted,
     tray_control: car_control::Control,
-    /// `_watcher_toasts`, made at the first watcher notice that is not the last one.
     watcher_notices: std::sync::OnceLock<Arc<crate::notices::WatcherNotices>>,
     /// The icon's look at the demo event (`on_demo=self._demo`), while the surfaces are up.
     demo: Option<crate::demo::DemoLook>,
@@ -342,17 +339,11 @@ impl App {
         }
     }
 
-    /// The settings in force and the stored ones it was clamped from (`self.settings`, `self._stored`). Test-only:
-    /// the differential harness reads them back after each step (car-harness `app.*`, seat ui5); the product never
-    /// calls it, and nothing here changes what App does.
     #[doc(hidden)]
     pub fn harness_settings(&self) -> (&Map, &Map) {
         (&self.settings, &self.stored)
     }
 
-    /// What a test assigned of the reference App's `settings` and `_stored` (seat core5: test_watcher_health's loop
-    /// sets both before `run`), taken as that App's attributes are: the settings in force (and what the surfaces read
-    /// of them) and the stored ones, nothing read or written. Test-only, as [`App::harness_settings`].
     #[doc(hidden)]
     pub fn harness_assign_settings(&mut self, settings: Option<Map>, stored: Option<Map>) {
         if let Some(settings) = settings {
@@ -367,9 +358,6 @@ impl App {
         }
     }
 
-    /// `_show_watcher_notice(event, detail, final)` - what the watcher's own notices' queue runs for each one - for the
-    /// differential harness (car-harness `app.watcher_notice`, seat covstd); the product reaches it through
-    /// `World::watcher_notice` and its queue only.
     #[doc(hidden)]
     pub fn harness_show_watcher_notice(&self, event: &str, detail: &Map, last: bool) -> Res<bool> {
         self.route().watcher_notice(event, detail, last)
@@ -820,7 +808,16 @@ impl World for App {
         self.tray
     }
     fn update_tray(&mut self, store: &Store, blocked: bool) {
-        self.update_surfaces(store, blocked);
+        self.update_surfaces(store, blocked, Value::Null);
+    }
+    fn unmatched(&self) -> Option<&'static str> {
+        self.maker.unmatched()
+    }
+    fn previous_check(&self) -> Option<Value> {
+        crate::watchloop::all_wait::previous_check(Path::new(&self.paths.self_check_file))
+    }
+    fn update_attention(&mut self, store: &Store, blocked: bool, wait: Value) {
+        self.update_surfaces(store, blocked, wait);
     }
     fn edition_surface(&mut self, store: &Store) {
         let _ = crate::fail::guarded(|| {

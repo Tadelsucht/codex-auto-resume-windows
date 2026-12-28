@@ -83,7 +83,7 @@ fn tray_early_failure_replaces_even_the_first_popup_read() {
 }
 
 impl App {
-    pub(super) fn update_surfaces(&mut self, store: &Store, blocked: bool) {
+    pub(super) fn update_surfaces(&mut self, store: &Store, blocked: bool, wait: Value) {
         // Nothing waits for the host's word: one that says later that no icon came up is asked again at the next look.
         if self.tray && !self.events.tray_requested() {
             self.stop_tray();
@@ -99,9 +99,9 @@ impl App {
             }
         }
         crate::surface::refresh_words(&self.popup, &mut self.pending_words, &self.events);
-        self.tick_snapshot(store, blocked);
+        self.tick_snapshot(store, blocked, wait);
     }
-    pub(super) fn tick_snapshot(&mut self, store: &Store, blocked: bool) {
+    pub(super) fn tick_snapshot(&mut self, store: &Store, blocked: bool, wait: Value) {
         let before = self.acted.count();
         publish(&self.popup.clone(), &self.events.clone(), before, || {
             let look = self.tray_control.look(store)?;
@@ -131,6 +131,15 @@ impl App {
             let control = &self.tray_control;
             crate::surface::icon_answers(control, &mut snapshot);
             let now = crate::clock::wall();
+            if let Value::Object(cell) = wait
+                && let Some(line) = car_surface::all_wait::line(
+                    crate::surface::language(&self.settings),
+                    &cell,
+                    now as i64,
+                )
+            {
+                snapshot.insert("all_wait".into(), Value::from(line.joined()));
+            }
             let source = crate::surface::names(&*self.host, &self.paths.split_chains_file);
             // REVRACE F3: not behind a click's store writes - that click sends the snapshot this tick skips.
             crate::surface::tick_view(
