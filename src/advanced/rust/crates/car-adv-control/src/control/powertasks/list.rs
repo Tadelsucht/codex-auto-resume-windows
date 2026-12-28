@@ -26,8 +26,8 @@ const KEYS: [&str; 6] = [
 
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
     match value {
-        Value::Object(map) => map.get(key).unwrap_or(&Value::Null),
-        _ => &Value::Null,
+        Value::Object(map) => map.get(key).unwrap_or(&car_machine::json::NULL),
+        _ => &car_machine::json::NULL,
     }
 }
 

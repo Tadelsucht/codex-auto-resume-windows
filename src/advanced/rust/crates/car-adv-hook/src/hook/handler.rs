@@ -107,8 +107,8 @@ pub fn read_input(data: &[u8]) -> Option<Map> {
 /// `json.loads(..., object_pairs_hook=_keep_allowed)`: every object of the document, at every depth and inside every
 /// list, as only the allowed keys of it - the rest dropped as it is parsed, not only the top level's.
 fn keep_allowed(value: Value) -> Value {
-    match value {
-        Value::Object(found) => {
+    match value.into_object() {
+        Ok(found) => {
             let keep = allowed_keys(&FORMAT);
             let mut kept = Map::new();
             for (key, inner) in found {
@@ -118,8 +118,10 @@ fn keep_allowed(value: Value) -> Value {
             }
             Value::Object(kept)
         }
-        Value::Array(items) => Value::Array(items.into_iter().map(keep_allowed).collect()),
-        other => other,
+        Err(other) => match other.into_array() {
+            Ok(items) => Value::Array(items.into_iter().map(keep_allowed).collect()),
+            Err(other) => other,
+        },
     }
 }
 

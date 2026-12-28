@@ -766,7 +766,7 @@ fn every_language_says_an_update_keeps_it_on_unless_the_check_finds_a_problem() 
 
 fn read_catalog(path: &Path) -> std::collections::BTreeMap<String, String> {
     let text = std::fs::read_to_string(path).expect("a catalog");
-    let Ok(Value::Object(map)) = car_machine::json::from_str(&text) else {
+    let Ok(Value::Object(map)) = &car_machine::json::from_str(&text) else {
         panic!("{path:?} is not an object")
     };
     map.iter()

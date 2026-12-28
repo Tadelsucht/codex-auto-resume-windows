@@ -290,7 +290,9 @@ fn main() {
         _ => Vec::new(),
     };
     for step in steps {
-        let Value::Array(step) = step else { continue };
+        let Ok(step) = step.into_array() else {
+            continue;
+        };
         let op = step
             .first()
             .and_then(|op| op.as_text())
@@ -304,8 +306,8 @@ fn main() {
         };
         let out: Result<Value, String> = shared.enter(|runtime| match op.as_str() {
             "clock" => {
-                if let Some(at) = match arg(0) {
-                    Value::Float(at) => Some(at),
+                if let Some(at) = match &arg(0) {
+                    Value::Float(at) => Some(*at),
                     Value::Int(at) => at.as_i64().map(|at| at as f64),
                     _ => None,
                 } {

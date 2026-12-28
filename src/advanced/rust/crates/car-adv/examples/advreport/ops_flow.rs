@@ -90,7 +90,7 @@ impl Runtime for Stub {
         if let Some(class) = raise_of(&item) {
             return Err(class);
         }
-        let Value::Object(item) = item else {
+        let Value::Object(item) = &item else {
             return Ok(Policy::default());
         };
         Ok(Policy {

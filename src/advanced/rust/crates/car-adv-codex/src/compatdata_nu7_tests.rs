@@ -207,7 +207,7 @@ fn diagnostics_labels_the_old_document_and_reads_only() {
     // A download waiting is never adopted by a reader.
     std::fs::write(state.join(DOWNLOAD), fresh_one(9, &[])).unwrap();
     let shown = old_label(Some(&state), NOW, PRODUCT).expect("an old document is labelled");
-    let Value::Object(shown) = shown else {
+    let Value::Object(shown) = &shown else {
         panic!("an object")
     };
     let keys: Vec<&str> = shown.keys().filter_map(|key| key.as_str()).collect();

@@ -177,7 +177,7 @@ impl PowerSettings for FakePower {
             "scheme",
             Value::Array(vec![0.into(), "00112233445566778899aabbccddeeff".into()]),
         )?;
-        let Value::Array(pair) = found else {
+        let Value::Array(pair) = &found else {
             return Err(Raised);
         };
         let code = int_of(pair.first().unwrap_or(&Value::Null)) as u32;
@@ -212,7 +212,7 @@ impl PowerSettings for FakePower {
         let found = self
             .script
             .answer(which, Value::Array(vec![0.into(), 1.into()]))?;
-        let Value::Array(pair) = found else {
+        let Value::Array(pair) = &found else {
             return Err(Raised);
         };
         Ok((

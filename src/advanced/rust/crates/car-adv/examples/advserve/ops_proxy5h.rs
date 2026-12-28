@@ -127,12 +127,11 @@ pub fn power_code(paths: &Paths, session: i64, capability: &str) -> Box<dyn Code
     let (records_of, turns_of) = (capability.to_owned(), capability.to_owned());
     Box::new(PowerAfterTasks::new(
         paths.clone(),
-        Box::new(
-            move || match ask(session, &records_of, "p5h_power_records", Vec::new())? {
-                Value::Array(rows) => Ok(rows),
-                _ => Err(Raised::new("TypeError")),
-            },
-        ),
+        Box::new(move || {
+            ask(session, &records_of, "p5h_power_records", Vec::new())?
+                .into_array()
+                .map_err(|_| Raised::new("TypeError"))
+        }),
         Box::new(move || {
             let found = ask(session, &turns_of, "p5h_power_turns", Vec::new())?;
             Ok(Box::new(AskedTurns {

@@ -216,9 +216,7 @@ fn is_id(name: &str) -> bool {
 /// gave where none was handed in (`None`: the product's version could not be read, and every document is too new).
 pub fn validate(raw: &[u8], product: Option<Product>) -> Result<Document, Refused> {
     let document = decode(raw, MAX_BYTES).map_err(|error| Refused(error.code))?;
-    let Value::Object(document) = document else {
-        return Err(Refused("keys"));
-    };
+    let document = document.into_object().map_err(|_| Refused("keys"))?;
     let has_mark = document.contains_key(EDITION_KEY);
     let others = document.len() - usize::from(has_mark);
     if others != TOP_KEYS.len() || !TOP_KEYS.iter().all(|key| document.contains_key(*key)) {
@@ -600,9 +598,7 @@ pub fn table_and_lapsed_beta(
 pub fn old_label(state_dir: Option<&Path>, now: f64, product: Option<Product>) -> Option<Value> {
     let found = held_in_force(state_dir, None, now, product);
     let old = lapsed(state_dir, None, now, product, found.as_ref())?;
-    let Value::Object(summary) = summary(Some(&old)) else {
-        return None;
-    };
+    let summary = summary(Some(&old)).into_object().ok()?;
     let mut shown = Map::new();
     shown.insert("label".into(), Value::from("old"));
     for (key, value) in summary {

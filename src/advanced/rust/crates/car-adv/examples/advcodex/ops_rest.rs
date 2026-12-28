@@ -30,7 +30,7 @@ fn rollout_of(value: &Value) -> Result<tokens::Rollout, Failure> {
     let Value::Array(parts) = value else {
         return Err(bad());
     };
-    let at = |index: usize| parts.get(index).unwrap_or(&Value::Null);
+    let at = |index: usize| parts.get(index).unwrap_or(&car_machine::json::NULL);
     let changed = match at(4) {
         Value::Int(n) => n.to_string().parse::<i128>().map_err(|_| bad())?,
         _ => return Err(bad()),

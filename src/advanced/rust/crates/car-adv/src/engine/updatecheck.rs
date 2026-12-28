@@ -624,7 +624,7 @@ impl IdleUpdateCheck {
             return Ok(false);
         }
         let last = bound.read(|scoped| scoped.stamped(&word(OptionKey::LastCheck.as_str())))?;
-        if let Value::Int(last) = last
+        if let Value::Int(last) = &last
             && let Some(last) = last.as_i64()
             // One ahead of the clock (it was set back) by less than a week holds its week, by more nothing (PROM-8).
             && (now - last as f64).abs() < WEEK as f64
@@ -756,7 +756,7 @@ impl IdleUpdateCheck {
                 &bound.read(|scoped| scoped.stamped(&word(OptionKey::OfferedVersion.as_str())))?,
             );
             let at = bound.read(|scoped| scoped.stamped(&word(OptionKey::OfferedAt.as_str())))?;
-            if let (Some(kept), Value::Int(at)) = (kept, at)
+            if let (Some(kept), Value::Int(at)) = (kept, &at)
                 && let Some(at) = at.as_i64()
             {
                 let mut held = lock(&self.inner.held);

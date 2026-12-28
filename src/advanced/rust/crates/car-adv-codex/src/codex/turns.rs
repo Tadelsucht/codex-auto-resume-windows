@@ -350,7 +350,7 @@ impl Turns {
             _ => Value::Null,
         };
         let shape = car_policy::classify::failures::shape(&info, &Value::Null);
-        Ok(match shape {
+        Ok(match &shape {
             Value::Object(map) => map.get("code").cloned().unwrap_or(Value::Null),
             _ => Value::Null,
         })

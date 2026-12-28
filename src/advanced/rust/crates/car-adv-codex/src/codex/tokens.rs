@@ -172,7 +172,7 @@ fn turn_ended(line: &[u8]) -> bool {
     let Ok(text) = std::str::from_utf8(line) else {
         return false;
     };
-    let Ok(Value::Object(event)) = car_machine::compat::loads(text) else {
+    let Ok(Value::Object(event)) = &car_machine::compat::loads(text) else {
         return false;
     };
     event
@@ -228,7 +228,7 @@ pub fn watched_homes(
             car_policy::settings::homes::coerce(os, &field, &Value::Array(Vec::new()))
         })
         .unwrap_or(Value::Array(Vec::new()));
-    if let Value::Array(entries) = extra {
+    if let Value::Array(entries) = &extra {
         for entry in entries {
             if let Value::Object(entry) = entry
                 && let Some(Value::Str(path)) = entry.get("path")
@@ -412,7 +412,7 @@ fn counts(value: Option<&Value>) -> Option<[i64; 4]> {
 /// `_event(line)`: a line's (kind, payload, seconds), parsed - None for one that is not an event of the two kinds.
 fn event(line: &[u8]) -> Option<(&'static str, Map, i64)> {
     let text = std::str::from_utf8(line).ok()?;
-    let Ok(Value::Object(event)) = car_machine::compat::loads(text) else {
+    let Ok(Value::Object(event)) = &car_machine::compat::loads(text) else {
         return None;
     };
     if !event

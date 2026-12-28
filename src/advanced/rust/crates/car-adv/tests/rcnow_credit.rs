@@ -182,16 +182,15 @@ impl Home {
     }
 
     fn spends(&self) -> Vec<Value> {
-        match self.call("credit_spends", Vec::new(), Map::new()) {
-            Value::Array(items) => items,
-            other => panic!("credit_spends: {other:?}"),
-        }
+        self.call("credit_spends", Vec::new(), Map::new())
+            .into_array()
+            .expect("credit_spends")
     }
 
     fn reasons(&self) -> Vec<String> {
         let mut kwargs = Map::new();
         kwargs.insert("pending".into(), Value::Null);
-        match self.call("reset_rules", Vec::new(), kwargs) {
+        match &self.call("reset_rules", Vec::new(), kwargs) {
             Value::Array(items) => items
                 .iter()
                 .map(|rule| match rule {

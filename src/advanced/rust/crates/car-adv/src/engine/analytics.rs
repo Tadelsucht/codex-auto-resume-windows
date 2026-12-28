@@ -220,7 +220,7 @@ impl UsageAnalytics {
             let last = scoped
                 .stamped(&word(OptionKey::LastIngest.as_str()))
                 .map_err(|_| ())?;
-            if let Value::Int(last) = last
+            if let Value::Int(last) = &last
                 && let Some(last) = last.as_i64()
                 && 0.0 <= now - last as f64
                 && now - (last as f64) < INGEST_EVERY
@@ -240,7 +240,7 @@ impl UsageAnalytics {
         let key = (self.inner.source)(home)
             .and_then(|mut source| source.project_key(thread))
             .unwrap_or(Value::Null);
-        match key {
+        match &key {
             Value::Str(text) => {
                 let text = text.as_str().unwrap_or_default().to_owned();
                 if text.chars().count() >= 16 {

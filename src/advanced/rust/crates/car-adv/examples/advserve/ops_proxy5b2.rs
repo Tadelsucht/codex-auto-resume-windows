@@ -239,14 +239,14 @@ pub fn call(method: &str, line: &Value, args: &[Value]) -> Result<Value, Fault> 
             let registry = car_adv_policy::registry::shipped(false)
                 .map_err(|_| Fault::class("RegistryError"))?;
             let secrets = Secrets::new(&registry, backend.clone());
-            let Value::Object(row) = arg(args, 1) else {
+            let Value::Object(row) = &arg(args, 1) else {
                 return Ok(failure(&car_adv_courier::courier::http::Failure::raised(
                     "TypeError",
                 )));
             };
             let channel = word(&arg(args, 0)).unwrap_or_default().to_owned();
             Ok(with_smtp(line, || {
-                match channels::send(&channel, &row, &secrets, &seams) {
+                match channels::send(&channel, row, &secrets, &seams) {
                     Ok(said) => ok(text(said)),
                     Err(found) => failure(&found),
                 }
@@ -404,7 +404,7 @@ impl car_adv_courier::courier::main::World for AskedWorld {
     ) -> Result<car_adv_courier::courier::main::SharedRuntime, ()> {
         let found =
             ask(&self.asker, "runtime", vec![("home", text(&paths.home))]).map_err(|_| ())?;
-        let id = match found {
+        let id = match &found {
             Value::Int(id) => id.as_i64().ok_or(())?,
             _ => return Err(()),
         };

@@ -312,7 +312,7 @@ impl Hands for LiveHands {
         })
     }
     fn created(&self, pid: &Value) -> Result<Value, Fault> {
-        Ok(match self.system.process_identity(pid) {
+        Ok(match &self.system.process_identity(pid) {
             Ok(Value::Object(found)) => found.get("created").cloned().unwrap_or(Value::Null),
             _ => Value::Null,
         })

@@ -118,7 +118,7 @@ impl RoleHands for AskedHands {
         )
     }
     fn pid(&mut self) -> i64 {
-        match ask(&self.asker, "pid", Vec::new()) {
+        match &ask(&self.asker, "pid", Vec::new()) {
             Ok(Value::Int(pid)) => pid.as_i64().unwrap_or(0),
             _ => 0,
         }
@@ -145,13 +145,13 @@ impl Chain for AskedChain {
         cfg!(windows)
     }
     fn launcher(&mut self) -> Option<String> {
-        match ask(&self.asker, "launcher", Vec::new()) {
+        match &ask(&self.asker, "launcher", Vec::new()) {
             Ok(Value::Str(found)) => found.as_str().map(str::to_owned),
             _ => None,
         }
     }
     fn make_workdir(&mut self, prefix: &str) -> Result<String, Raised> {
-        match ask(&self.asker, "workdir", vec![("prefix", text(prefix))]) {
+        match &ask(&self.asker, "workdir", vec![("prefix", text(prefix))]) {
             Ok(Value::Str(found)) => Ok(found.as_str().unwrap_or_default().to_owned()),
             _ => Err(Raised("OSError")),
         }
@@ -222,7 +222,7 @@ pub fn call(method: &str, line: &Value, args: &[Value]) -> Result<Value, Fault> 
             ok(Value::Null)
         }
         "role" => {
-            let rest = match arg(args, 1) {
+            let rest = match &arg(args, 1) {
                 Value::Int(count) => usize::try_from(count.as_i64().unwrap_or(0)).unwrap_or(0),
                 _ => 0,
             };

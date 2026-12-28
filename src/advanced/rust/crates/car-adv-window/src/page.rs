@@ -3,7 +3,7 @@ use crate::{
     arm::{Arm, Confirmation},
     model::*,
 };
-use car_machine::json::{Map, Value};
+use car_machine::json::Map;
 use car_platform::ui::window::Event;
 use car_surface::wire::Reply;
 use car_ui::dialog::Outcome;
@@ -310,10 +310,10 @@ impl Features {
         }
         self.reconnecting = reconnected;
         let mut r = match a {
-            Ok(Reply::Ok(mut m)) => match m.shift_remove("result") {
-                Some(Value::Object(r)) => r,
-                _ => Map::new(),
-            },
+            Ok(Reply::Ok(mut m)) => m
+                .shift_remove("result")
+                .and_then(|v| v.into_object().ok())
+                .unwrap_or_default(),
             _ => Map::new(),
         };
         if cmd == "advanced-report-job" {
@@ -354,7 +354,7 @@ impl Features {
         match cmd {
             "advanced-words" => {
                 if done
-                    && let Some(Value::Object(words)) = r.shift_remove("words")
+                    && let Some(words) = r.shift_remove("words").and_then(|v| v.into_object().ok())
                     && !words.is_empty()
                 {
                     self.c.words = words;

@@ -31,7 +31,7 @@ fn line(value: &Value) -> Option<String> {
     let Value::Str(encoded) = value else {
         panic!("expected a JSON string")
     };
-    match decode(encoded.as_str().unwrap()) {
+    match &decode(encoded.as_str().unwrap()) {
         Value::Str(word) => Some(word.as_str().unwrap().to_owned()),
         Value::Null => None,
         _ => panic!("expected an encoded message"),

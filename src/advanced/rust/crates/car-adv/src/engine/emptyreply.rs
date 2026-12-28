@@ -213,16 +213,15 @@ impl Continuations<'_, '_> {
 
     /// `kept()`: every conversation kept going (keep_going's own).
     pub fn kept(&self) -> StateResult<Vec<Row>> {
-        Ok(match self.scoped.state.keep_going(&Value::Null)? {
-            Value::Array(rows) => rows
-                .into_iter()
-                .filter_map(|row| match row {
-                    Value::Object(row) => Some(row),
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
-        })
+        Ok(self
+            .scoped
+            .state
+            .keep_going(&Value::Null)?
+            .into_array()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|row| row.into_object().ok())
+            .collect())
     }
 
     /// `stop_kept(reason, *, thread_id=None)`.

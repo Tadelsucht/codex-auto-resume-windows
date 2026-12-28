@@ -510,10 +510,10 @@ pub fn edit(runtime: &dyn Context, argument: &Map) -> Result<Value> {
         Ok(row) => row,
         Err(_) => return Ok(refused_here(Refusal::StateUnavailable, runtime)),
     };
-    let Value::Object(row) = row else {
+    let Value::Object(row) = &row else {
         return Ok(refused_here(Refusal::InvalidRequest, runtime));
     };
-    if switched_off(runtime, &get(&row, "thread_id")) {
+    if switched_off(runtime, &get(row, "thread_id")) {
         return Ok(refused_here(Refusal::ConversationOff, runtime));
     }
     if car_policy::classify::continuation::validate_prompt(&words).is_err()
@@ -523,7 +523,7 @@ pub fn edit(runtime: &dyn Context, argument: &Map) -> Result<Value> {
     }
     let (mut chosen, mut made) = (None, Vec::new());
     // A message whose earlier save stopped before its pictures were in place has none to keep unsaid.
-    if get(&row, "state") == text("held") {
+    if get(row, "state") == text("held") {
         chosen = Some(Vec::new());
     }
     if argument.contains_key("images") {
@@ -577,7 +577,7 @@ pub fn edit(runtime: &dyn Context, argument: &Map) -> Result<Value> {
             // nobody, until it is edited once more or cancelled.
             images::drop_staged(folder(runtime), &made);
             if images::restore(folder(runtime), &name, &copies) {
-                let _ = runtime.state().undo_edit(&row, &kept);
+                let _ = runtime.state().undo_edit(row, &kept);
             }
             return Ok(refused_here(Refusal::StateUnavailable, runtime));
         }

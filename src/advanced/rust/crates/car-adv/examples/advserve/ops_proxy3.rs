@@ -17,10 +17,10 @@ pub fn run(op: &str, args: &[Value]) -> Result<Value, Fault> {
         "credits.details_listed" => Ok(Value::Bool(credits::details_listed(&first(args)))),
         "credits.outcome" => Ok(Value::Str(credits::outcome(&first(args)).as_str().into())),
         // `windows or ()`: no windows is none full
-        "credits.full" => match first(args) {
+        "credits.full" => match &first(args) {
             Value::Null => Ok(Value::Array(Vec::new())),
             Value::Array(windows) if windows.is_empty() => Ok(Value::Array(Vec::new())),
-            Value::Array(windows) => credits::full(&windows)
+            Value::Array(windows) => credits::full(windows)
                 .map(Value::Array)
                 .map_err(Fault::class),
             _ => Err(Fault::class("TypeError")),

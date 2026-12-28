@@ -246,7 +246,7 @@ pub fn view(
         Some((word, mask, id)) => (text(&word), mask, id),
         None => (Value::Null, Value::Null, Value::Null),
     };
-    let mut answer = match object(vec![
+    let mut answer = object(vec![
         ("done", Value::Bool(true)),
         ("refusal", Value::Null),
         ("store", word),
@@ -259,10 +259,9 @@ pub fn view(
         ("standing", Value::Bool(standing)),
         ("switch_state", switch_state),
         ("switch_mask", switch_mask),
-    ]) {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    };
+    ])
+    .into_object()
+    .unwrap_or_default();
     let now = now.unwrap_or_else(wall);
     for (key, value) in meters(runtime, store, &reading, now, usage)? {
         answer.insert(key, value);
@@ -341,7 +340,7 @@ pub fn in_use(rows: &[Map]) -> Value {
         };
         if greater {
             let id = row.get("id").cloned().unwrap_or(Value::Null);
-            picked = Some((row.get("seen_at").unwrap_or(&Value::Null), id));
+            picked = Some((row.get("seen_at").unwrap_or(&car_machine::json::NULL), id));
         }
     }
     picked.map_or(Value::Null, |(_, id)| id)
@@ -370,7 +369,7 @@ pub fn meters(
         let kept = get("usage");
         let mine = pyval::eq(&id, &in_use) && !matches!(in_use, Value::Null);
         let failed = matches!(&id, Value::Str(text) if reading.failed.iter().any(|one| text.as_str() == Some(one)));
-        let mut entry = match object(vec![
+        let mut entry = object(vec![
             ("id", id.clone()),
             ("mask", get("mask")),
             ("plan", get("plan")),
@@ -383,10 +382,9 @@ pub fn meters(
                 "unread",
                 Value::Bool(pyval::truthy(&get("unread")) || failed),
             ),
-        ]) {
-            Value::Object(map) => map,
-            _ => Map::new(),
-        };
+        ])
+        .into_object()
+        .unwrap_or_default();
         if mine {
             entry.insert(Str::new("unread"), Value::Bool(false));
             let at = field(&live, "read_at");

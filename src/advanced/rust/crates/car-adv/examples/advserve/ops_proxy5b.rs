@@ -84,7 +84,7 @@ impl Asked {
 
 impl Backend for Asked {
     fn read(&self, target: &str) -> Result<Option<String>, CredError> {
-        Ok(match self.asked("secret.read", target, vec![])? {
+        Ok(match &self.asked("secret.read", target, vec![])? {
             Value::Str(found) => found.as_str().map(str::to_owned),
             _ => None,
         })
@@ -129,7 +129,7 @@ fn card_call(method: &str, line: &Value, args: &[Value]) -> Result<Value, Fault>
     use car_adv_control::control::courier as card;
     let asker = field(line, "asker").clone();
     let shared = runtime_of(line)?;
-    let code = || match ask(&asker, "code", vec![]) {
+    let code = || match &ask(&asker, "code", vec![]) {
         Ok(Value::Str(found)) => found.as_str().unwrap_or_default().to_owned(),
         _ => String::new(),
     };
@@ -146,7 +146,7 @@ fn card_call(method: &str, line: &Value, args: &[Value]) -> Result<Value, Fault>
             vec![("extra", extra), ("timeout", Value::from(timeout))],
         )
         .ok()
-        .and_then(|found| match found {
+        .and_then(|found| match &found {
             Value::Int(code) => code.as_i64(),
             _ => None,
         })

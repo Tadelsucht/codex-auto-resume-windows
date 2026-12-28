@@ -98,7 +98,7 @@ impl account::Backend for Backend {
             .script
             .borrow_mut()
             .take("argv", Value::Array(vec![text("codex.exe")]))?;
-        match found {
+        match &found {
             Value::Array(items) => Ok(items.iter().map(car_machine::pytext::py_str).collect()),
             _ => Err(Fault::new("TypeError", "argv")),
         }
@@ -108,7 +108,7 @@ impl account::Backend for Backend {
             "env",
             Value::Array(vec![Value::Array(vec![text("CODEX_HOME"), text("h")])]),
         )?;
-        let Value::Array(pairs) = found else {
+        let Value::Array(pairs) = &found else {
             return Err(Fault::new("TypeError", "env"));
         };
         let mut env: Vec<(String, String)> = Vec::new();
@@ -510,10 +510,9 @@ impl restart::Hands for Hands {
     }
     fn inventory(&self) -> Result<Vec<Value>, Fault> {
         log(vec![text("inventory")]);
-        match self.take("inventory", Value::Array(Vec::new()))? {
-            Value::Array(rows) => Ok(rows),
-            _ => Err(Fault::new("TypeError", "not a list")),
-        }
+        self.take("inventory", Value::Array(Vec::new()))?
+            .into_array()
+            .map_err(|_| Fault::new("TypeError", "not a list"))
     }
     fn created(&self, pid: &Value) -> Result<Value, Fault> {
         log(vec![text("created"), pid.clone()]);
@@ -553,14 +552,11 @@ struct BusyStore(std::cell::RefCell<Script>);
 impl restart::BusyStore for BusyStore {
     fn pending(&self) -> Result<Vec<Value>, Fault> {
         log(vec![text("pending")]);
-        match self
-            .0
+        self.0
             .borrow_mut()
             .take("pending", Value::Array(Vec::new()))?
-        {
-            Value::Array(rows) => Ok(rows),
-            _ => Err(Fault::new("TypeError", "not a list")),
-        }
+            .into_array()
+            .map_err(|_| Fault::new("TypeError", "not a list"))
     }
     fn watcher_status(&self) -> Result<Value, Fault> {
         log(vec![text("status")]);
@@ -675,7 +671,7 @@ pub fn class_of(fault: &Fault) -> Value {
 fn main() {
     let mut raw = String::new();
     std::io::stdin().read_to_string(&mut raw).expect("stdin");
-    let Ok(Value::Object(request)) = car_machine::compat::loads(&raw) else {
+    let Ok(Value::Object(request)) = &car_machine::compat::loads(&raw) else {
         eprintln!("the request is not a JSON object");
         std::process::exit(2);
     };

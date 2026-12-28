@@ -186,9 +186,9 @@ pub fn scalar(connection: &Connection, sql: &str, parameters: &[Value]) -> Resul
 
 /// `fetchone()[0]` of a count or a PRAGMA: a whole number.
 pub fn number(connection: &Connection, sql: &str, parameters: &[Value]) -> Result<i64> {
-    Ok(match scalar(connection, sql, parameters)? {
+    Ok(match &scalar(connection, sql, parameters)? {
         Value::Int(number) => number.as_i64().unwrap_or(0),
-        Value::Float(number) => number as i64,
+        Value::Float(number) => *number as i64,
         _ => 0,
     })
 }

@@ -415,7 +415,7 @@ fn rows(shared: &Shared) -> std::collections::BTreeMap<String, Value> {
                 .get("email")
                 .cloned()
                 .unwrap_or(Value::Null);
-            let email = match email {
+            let email = match &email {
                 Value::Str(text) => text.as_str().unwrap_or_default().to_owned(),
                 _ => String::new(),
             };

@@ -137,10 +137,7 @@ pub fn view(runtime: &dyn Context, code: Option<&mut dyn Stand>) -> Result<Value
             }
         };
         let ends = code.stand(&document).map_err(|class| raised(&class))?;
-        let tasks = match field(&document, "tasks") {
-            Value::Array(tasks) => tasks,
-            _ => Vec::new(),
-        };
+        let tasks = field(&document, "tasks").into_array().unwrap_or_default();
         let tasks: Vec<Value> = tasks
             .iter()
             .zip(ends)

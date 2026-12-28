@@ -89,7 +89,7 @@ pub(super) fn anchor_shown(
     now: f64,
 ) -> Map {
     let mut shown = Map::new();
-    if let Value::Object(found) = anchor_view::view(anchored, stamped, now) {
+    if let Ok(found) = anchor_view::view(anchored, stamped, now).into_object() {
         shown.extend(found);
     }
     if anchored && let Some(last) = anchor_last(runtime) {

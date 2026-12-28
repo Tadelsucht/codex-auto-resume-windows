@@ -35,7 +35,10 @@ fn recorded(
             }
             let arg = call.argument.parse::<Json>().map_err(|_| key.to_string())?;
             let reply = answers.ask(key, Some(&arg));
-            let Ok(Value::Object(m)) = json::from_str(&reply.to_string()) else {
+            let Some(m) = json::from_str(&reply.to_string())
+                .ok()
+                .and_then(|v| v.into_object().ok())
+            else {
                 return Err(key.into());
             };
             if reply["ok"] != true {
@@ -219,9 +222,10 @@ impl crate::Advanced {
         let arg = request.argument.parse().expect("serialized locale");
         let response = a.ask(k, Some(&arg));
         let plug = Self::default();
-        if let Ok(Value::Object(words)) = json::from_str(&response["result"]["words"].to_string()) {
+        if let Ok(Value::Object(words)) = &json::from_str(&response["result"]["words"].to_string())
+        {
             use car_window::plug::WindowPlug;
-            plug.adopt_catalog(locale, &words);
+            plug.adopt_catalog(locale, words);
         }
         Box::new(plug)
     }

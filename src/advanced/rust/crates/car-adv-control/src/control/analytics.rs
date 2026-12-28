@@ -54,7 +54,7 @@ pub fn days_of(runtime: &dyn Context, value: &Value) -> Option<i64> {
     } else {
         value.clone()
     };
-    match value {
+    match &value {
         Value::Int(days) => days.as_i64().filter(|days| DAYS.contains(days)),
         _ => None,
     }
@@ -131,14 +131,11 @@ impl Labels {
         if let Some((_, found)) = self.seen.iter().find(|(each, _)| each == thread) {
             return found.clone();
         }
-        let mut found = match object(vec![
+        let mut found = blank(vec![
             ("name", Value::Null),
             ("project", Value::Null),
             ("cwd_basename", Value::Null),
-        ]) {
-            Value::Object(map) => map,
-            _ => Map::new(),
-        };
+        ]);
         for home in self.homes.clone() {
             let seen = self
                 .source(&home)
@@ -257,10 +254,7 @@ struct Project {
 }
 
 fn blank(pairs: Vec<(&str, Value)>) -> Map {
-    match object(pairs) {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    }
+    object(pairs).into_object().unwrap_or_default()
 }
 
 fn project_of<'a>(projects: &'a mut Vec<Project>, key: &Value) -> &'a mut Project {
@@ -506,9 +500,10 @@ fn paces(runtime: &dyn Context, now: f64) -> Result<Vec<Value>> {
         let minutes = |item: &Value| {
             crate::state::freshness::number_of(&field(item, "minutes")).unwrap_or(0.0)
         };
-        let bucket = |item: &Value| match field(item, "bucket") {
-            Value::Str(text) => text,
-            _ => Str::new(""),
+        let bucket = |item: &Value| {
+            field(item, "bucket")
+                .into_text()
+                .unwrap_or_else(|_| Str::new(""))
         };
         minutes(a)
             .partial_cmp(&minutes(b))
@@ -532,7 +527,7 @@ fn behind(runtime: &dyn Context, homes: &[String], now: f64) -> bool {
                 .unwrap_or(Value::Null);
             let offset =
                 if matches!(row, Value::Object(_)) && pyval::truthy(&field(&row, "thread_id")) {
-                    match field(&row, "offset") {
+                    match &field(&row, "offset") {
                         Value::Int(offset) => offset.as_i64()?,
                         _ => return None,
                     }

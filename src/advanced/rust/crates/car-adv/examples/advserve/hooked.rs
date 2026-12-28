@@ -163,9 +163,9 @@ pub fn stop_method(
             Ok(Value::Bool(stop.with(|inner| inner.notice(kind, window))))
         }
         "notices" => {
-            let now = match first {
+            let now = match &first {
                 Value::Int(whole) => whole.as_i64().unwrap_or(0) as f64,
-                Value::Float(each) => each,
+                Value::Float(each) => *each,
                 _ => return Err("TypeError".to_owned()),
             };
             Ok(Value::Array(stop.with(|inner| inner.notices(now))))

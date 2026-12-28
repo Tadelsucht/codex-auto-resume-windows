@@ -18,7 +18,7 @@ use std::collections::VecDeque;
 
 pub fn result(reply: Answer) -> Map {
     if let Ok(Reply::Ok(mut m)) = reply
-        && let Some(Value::Object(r)) = m.shift_remove("result")
+        && let Some(r) = m.shift_remove("result").and_then(|v| v.into_object().ok())
     {
         r
     } else {

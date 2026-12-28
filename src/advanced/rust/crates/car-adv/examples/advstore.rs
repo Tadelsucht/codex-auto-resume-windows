@@ -189,7 +189,7 @@ fn profiles_call(store: &Profiles, name: &str, call: Call<'_>) -> Value {
             "last_switch_at" => store.last_switch_at()?,
             "attempts" => store.attempts()?,
             "note_attempts" => {
-                let times: Vec<i64> = match arg(0, "times") {
+                let times: Vec<i64> = match &arg(0, "times") {
                     Value::Array(items) => items
                         .iter()
                         .filter_map(car_adv_store::state::py::small)
@@ -206,9 +206,9 @@ fn profiles_call(store: &Profiles, name: &str, call: Call<'_>) -> Value {
                 Value::Null
             }
             "switched_to" => Value::Bool(store.switched_to(&arg(0, "identity"), &arg(1, "after"))?),
-            "state" => match arg(0, "found") {
+            "state" => match &arg(0, "found") {
                 Value::Object(found) => text(store.state(
-                    &found,
+                    found,
                     car_adv_store::state::py::as_f64(&call.opt(Some(1), "now")),
                 )),
                 _ => Value::Null,
@@ -356,17 +356,17 @@ fn main() {
 fn run() {
     let request_path = std::env::args().nth(1).expect("a request file");
     let request = std::fs::read_to_string(&request_path).expect("the request");
-    let Value::Object(request) = car_machine::compat::loads(&request).expect("a JSON request")
+    let Value::Object(request) = &car_machine::compat::loads(&request).expect("a JSON request")
     else {
         panic!("the request is a JSON object");
     };
-    let home = PathBuf::from(car_machine::pytext::py_str(get(&request, "home")));
+    let home = PathBuf::from(car_machine::pytext::py_str(get(request, "home")));
     let clock = Arc::new(Mutex::new(
-        car_adv_store::state::py::as_f64(get(&request, "clock")).unwrap_or(0.0),
+        car_adv_store::state::py::as_f64(get(request, "clock")).unwrap_or(0.0),
     ));
-    let seed = car_adv_store::state::py::small(get(&request, "tokens")).unwrap_or(0) as u64;
+    let seed = car_adv_store::state::py::small(get(request, "tokens")).unwrap_or(0) as u64;
     let counter = Arc::new(Counter(Mutex::new(seed)));
-    let registry: Arc<Registry> = match get(&request, "registry") {
+    let registry: Arc<Registry> = match get(request, "registry") {
         Value::Str(word) if word.as_str() == Some("none") => {
             Arc::new(Registry::new(Vec::new()).expect("an empty registry"))
         }
@@ -401,7 +401,7 @@ fn run() {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
         }),
     );
-    if let (Value::Str(ready), Value::Str(go)) = (get(&request, "ready"), get(&request, "go")) {
+    if let (Value::Str(ready), Value::Str(go)) = (get(request, "ready"), get(request, "go")) {
         let _ = state.exists();
         std::fs::write(ready.as_str().unwrap_or_default(), b"ready").expect("ready");
         let go = PathBuf::from(go.as_str().unwrap_or_default());
@@ -412,17 +412,17 @@ fn run() {
     }
     let empty = Map::new();
     let mut out = String::new();
-    let ops = match get(&request, "ops") {
+    let ops = match get(request, "ops") {
         Value::Array(ops) => ops.clone(),
         _ => Vec::new(),
     };
     for op in ops {
-        let Value::Object(op) = op else { continue };
-        let args = match get(&op, "args") {
+        let Value::Object(op) = &op else { continue };
+        let args = match get(op, "args") {
             Value::Array(args) => args.clone(),
             _ => Vec::new(),
         };
-        let kwargs = match get(&op, "kwargs") {
+        let kwargs = match get(op, "kwargs") {
             Value::Object(kwargs) => kwargs.clone(),
             _ => empty.clone(),
         };
@@ -430,22 +430,22 @@ fn run() {
             args: &args,
             kwargs: &kwargs,
         };
-        let name = car_machine::pytext::py_str(get(&op, "name"));
+        let name = car_machine::pytext::py_str(get(op, "name"));
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if let Some(at) = car_adv_store::state::py::as_f64(get(&op, "clock")) {
+            if let Some(at) = car_adv_store::state::py::as_f64(get(op, "clock")) {
                 *clock
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner) = at;
                 return object(vec![("ok", Value::Null)]);
             }
-            if let Value::Str(method) = get(&op, "method") {
+            if let Value::Str(method) = get(op, "method") {
                 return answer(calls::call(
                     &state,
                     method.as_str().unwrap_or_default(),
                     call,
                 ));
             }
-            if let Value::Object(view) = get(&op, "scoped") {
+            if let Value::Object(view) = get(op, "scoped") {
                 let on_value = get(view, "on").clone();
                 let on = move || matches!(on_value, Value::Bool(true));
                 let verdicts = get(view, "verdict").clone();
@@ -476,25 +476,25 @@ fn run() {
                 };
                 return answer(calls::scoped_call(&scoped, &name, call));
             }
-            if !matches!(get(&op, "ledger"), Value::Null) {
-                return ledger_call(&state, &home, &op);
+            if !matches!(get(op, "ledger"), Value::Null) {
+                return ledger_call(&state, &home, op);
             }
-            if !matches!(get(&op, "profiles"), Value::Null) {
+            if !matches!(get(op, "profiles"), Value::Null) {
                 return profiles_call(
                     &store,
-                    &car_machine::pytext::py_str(get(&op, "profiles")),
+                    &car_machine::pytext::py_str(get(op, "profiles")),
                     call,
                 );
             }
-            if !matches!(get(&op, "images"), Value::Null) {
+            if !matches!(get(op, "images"), Value::Null) {
                 return images_call(
                     &state.directory,
                     &counter,
-                    &car_machine::pytext::py_str(get(&op, "images")),
+                    &car_machine::pytext::py_str(get(op, "images")),
                     call,
                 );
             }
-            if let Value::Str(which) = get(&op, "watchlog") {
+            if let Value::Str(which) = get(op, "watchlog") {
                 let now = *clock
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);

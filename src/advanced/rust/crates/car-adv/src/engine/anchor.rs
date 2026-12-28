@@ -281,7 +281,7 @@ pub fn windows_of(windows: &Value) -> Py<(Option<Value>, Option<Value>)> {
 fn reading_get<'a>(reading: &'a Value, name: &str) -> Py<&'a Value> {
     match reading {
         Value::Object(_) => Ok(field(reading, name)),
-        other if !sql::truthy(other) => Ok(field(&Value::Null, name)),
+        other if !sql::truthy(other) => Ok(field(&car_machine::json::NULL, name)),
         _ => Err("AttributeError"),
     }
 }

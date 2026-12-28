@@ -211,12 +211,12 @@ impl wmi_escape::RoleHands for RoleFake {
             Value::Object(map),
             timeout.into(),
         ]));
-        match self.script.answer("pwsh", 0.into()) {
+        match &self.script.answer("pwsh", 0.into()) {
             Err(_) => Err(Raised("PowerShellError")),
             Ok(Value::Str(word)) if word.as_str() == Some("timeout") => {
                 Err(Raised("TimeoutExpired"))
             }
-            Ok(code) => Ok(int_of(&code) as i32),
+            Ok(code) => Ok(int_of(code) as i32),
         }
     }
     fn sleep(&mut self, seconds: f64) {

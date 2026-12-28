@@ -113,7 +113,7 @@ fn a_sent_continuation_spends_one_in_the_same_write() {
             .continuation_moved(&key, &"sent".into(), &Value::Null, &THREAD.into())
             .unwrap();
         state.close();
-        let Value::Object(row) = state.keep_going(&THREAD.into()).unwrap() else {
+        let Value::Object(row) = &state.keep_going(&THREAD.into()).unwrap() else {
             panic!()
         };
         assert_eq!(row.get("used"), Some(&1.into()));

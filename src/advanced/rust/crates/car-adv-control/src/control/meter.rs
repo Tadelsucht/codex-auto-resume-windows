@@ -67,7 +67,7 @@ pub fn is_int(value: &Value) -> bool {
 }
 
 fn cell<'a>(row: &'a Row, name: &str) -> &'a Value {
-    row.get(&Str::new(name)).unwrap_or(&Value::Null)
+    row.get(&Str::new(name)).unwrap_or(&car_machine::json::NULL)
 }
 
 /// The option a capability's stage keeps its percentage under for a window.

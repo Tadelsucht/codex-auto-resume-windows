@@ -466,7 +466,7 @@ impl Context<'_> {
         let cli = self.seams.cli.as_mut()?;
         let arguments: Vec<String> = arguments.iter().map(|each| (*each).to_owned()).collect();
         match cli(&arguments) {
-            Ok(Value::Str(found)) => Some(py_str(&Value::Str(found))),
+            Ok(found @ Value::Str(_)) => Some(py_str(&found)),
             _ => None,
         }
     }
@@ -482,10 +482,10 @@ impl Context<'_> {
         let Some(ipc) = self.seams.ipc.as_mut() else {
             return Map::new();
         };
-        match ipc() {
-            Ok(Value::Object(found)) => found,
-            _ => Map::new(),
-        }
+        ipc()
+            .ok()
+            .and_then(|v| v.into_object().ok())
+            .unwrap_or_default()
     }
 }
 
@@ -1060,7 +1060,7 @@ fn session_error(raised: Raised) -> SessionError {
             ..
         } => SessionError::ByCodex {
             method,
-            code: match code {
+            code: match &code {
                 Value::Int(number) => number.as_i64(),
                 _ => None,
             },

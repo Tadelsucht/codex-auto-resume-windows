@@ -79,7 +79,7 @@ fn read_codes(
                 Some(Value::Object(chat)) => chat.get("id").cloned(),
                 _ => None,
             };
-            let Some(Value::Int(chat)) = chat else {
+            let Some(chat @ Value::Int(_)) = chat else {
                 continue;
             };
             if !live || !keep::is_code(&text) {
@@ -87,12 +87,12 @@ fn read_codes(
             }
             if sql::py_eq(&Value::from(keep::digest(&text)), digest) {
                 // the name kept is the old chat's: it goes with it, and the new one's is written where it has one
-                let id = car_machine::pytext::py_str(&Value::Int(chat));
+                let id = car_machine::pytext::py_str(&chat);
                 let own = [(keep::CHAT_NAME, None)];
                 match keep::change(secrets, ("telegram_chat", &id), &own) {
                     Ok(before) => {
                         chat_kept = Some(before);
-                        let named = message.get("chat").unwrap_or(&Value::Null);
+                        let named = message.get("chat").unwrap_or(&car_machine::json::NULL);
                         keep::keep_chat_name(secrets, named);
                     }
                     Err(_) => {
@@ -149,7 +149,7 @@ fn read_codes(
 /// `_updates(reply)` / `telegram.readable`: the updates of a getUpdates reply, or None for one that cannot be read as
 /// one; `Err` is the RecursionError of a reply nested too deep.
 pub fn readable(reply: &[u8]) -> Result<Option<Vec<Map>>, ()> {
-    let Some(Value::Object(found)) = crate::courier::feed::loads_bytes(reply)? else {
+    let Some(Value::Object(found)) = &crate::courier::feed::loads_bytes(reply)? else {
         return Ok(None);
     };
     if !matches!(found.get("ok"), Some(Value::Bool(true))) {

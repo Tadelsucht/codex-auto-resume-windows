@@ -57,8 +57,8 @@ impl Settings {
             && let Ok(arg) = payload.parse::<Json>()
         {
             let a = answers.ask("preview-continuation", Some(&arg));
-            if let Ok(Value::Object(m)) = car_machine::json::from_str(&a.to_string()) {
-                let read = object(&m, "result").cloned();
+            if let Ok(Value::Object(m)) = &car_machine::json::from_str(&a.to_string()) {
+                let read = object(m, "result").cloned();
                 if read != c.read {
                     c.read = read;
                     continuation::refresh(v, c.read.as_ref());

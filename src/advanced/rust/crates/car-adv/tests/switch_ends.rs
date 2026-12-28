@@ -45,7 +45,7 @@ impl Tokens for Counter {
 struct Seal(Counter, String);
 impl Host for Seal {
     fn seal(&self, data: &[u8]) -> Result<Vec<u8>, Failure> {
-        if let Value::Object(row) = json(std::str::from_utf8(data).unwrap()) {
+        if let Value::Object(row) = &json(std::str::from_utf8(data).unwrap()) {
             if self.1.starts_with("case-failed")
                 && row
                     .get("failed_at")
@@ -140,7 +140,7 @@ struct Left {
 
 fn counted(folder: &Path) -> Option<usize> {
     let data = std::fs::read(folder.join("switch.times")).ok()?;
-    let Value::Object(found) = json(std::str::from_utf8(&data["SEALED:".len()..]).unwrap()) else {
+    let Value::Object(found) = &json(std::str::from_utf8(&data["SEALED:".len()..]).unwrap()) else {
         panic!("the times");
     };
     let Some(Value::Array(times)) = found.get("times") else {

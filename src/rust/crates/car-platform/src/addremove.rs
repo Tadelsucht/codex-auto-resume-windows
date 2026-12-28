@@ -192,7 +192,7 @@ pub fn display_name(manifest_path: &Path) -> Py<Str> {
             Err(LoadsError::Recursion) => return Err("RecursionError"),
             Err(_) => return Ok(None),
         };
-        let Json::Object(top) = manifest else {
+        let Json::Object(top) = &manifest else {
             return Ok(None);
         };
         let Some(Json::Object(interface)) = top.get("interface") else {

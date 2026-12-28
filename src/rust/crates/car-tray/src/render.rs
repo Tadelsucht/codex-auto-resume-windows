@@ -41,7 +41,7 @@ fn n(v: &Value) -> i32 {
     number(v).unwrap_or_default() as i32
 }
 fn at(v: &Value, i: usize) -> &Value {
-    list(v).get(i).unwrap_or(&Value::Null)
+    list(v).get(i).unwrap_or(&car_machine::json::NULL)
 }
 fn point(v: &Value) -> Option<(i32, i32)> {
     let [a, b] = list(v) else { return None };

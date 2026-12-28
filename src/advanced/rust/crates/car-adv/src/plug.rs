@@ -181,7 +181,7 @@ impl Plug for AdvancedPlug {
         let said = self.ask(Point::Text, &[record, &Value::Str(text.clone())])?;
         Ok(match said {
             Said::Word(word) => Answer::Is(word.as_str().into()),
-            Said::Value(Value::Str(words)) => Answer::Is(words),
+            Said::Value(value) => value.into_text().map_or(Answer::Defer, Answer::Is),
             _ => Answer::Defer,
         })
     }

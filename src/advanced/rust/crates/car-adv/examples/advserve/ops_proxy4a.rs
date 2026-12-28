@@ -139,9 +139,9 @@ pub(crate) fn standin_binding(session: i64, capability: &str) -> Result<Binding,
         registry,
         Box::new(move || {
             // `scoped.now()`: the test's object's answer, a number; anything else reads as no time at all
-            match clock.call("now", Vec::new()) {
+            match &clock.call("now", Vec::new()) {
                 Ok(Value::Int(whole)) => whole.as_i64().map_or(f64::NAN, |each| each as f64),
-                Ok(Value::Float(each)) => each,
+                Ok(Value::Float(each)) => *each,
                 _ => f64::NAN,
             }
         }),
@@ -372,16 +372,12 @@ pub fn op(op: &str, args: &[Value]) -> Result<Value, Fault> {
     match op {
         // `admitted.matching(rules, code, status)`: the lowest-numbered rule that names the code and holds the status
         "proxy4a.admitted.matching" => {
-            let rules = match nth(args, 0) {
-                Value::Array(items) => items
-                    .into_iter()
-                    .map(|item| match item {
-                        Value::Object(map) => Ok(map),
-                        _ => Err(Fault::class("TypeError")),
-                    })
-                    .collect::<Result<Vec<_>, Fault>>()?,
-                _ => return Err(Fault::class("TypeError")),
-            };
+            let rules = nth(args, 0)
+                .into_array()
+                .map_err(|_| Fault::class("TypeError"))?
+                .into_iter()
+                .map(|item| item.into_object().map_err(|_| Fault::class("TypeError")))
+                .collect::<Result<Vec<_>, Fault>>()?;
             admitted::matching(&rules, &nth(args, 1), &nth(args, 2))
                 .map(|found| found.map_or(Value::Null, Value::Object))
                 .map_err(raised)
@@ -391,8 +387,8 @@ pub fn op(op: &str, args: &[Value]) -> Result<Value, Fault> {
             resetwatch_op(&op["proxy4a.resetwatch.".len()..], args)
         }
         // `resetmessage.handed(rule)`: what core is handed of one message, or None
-        "proxy4a.resetmessage.handed" => match nth(args, 0) {
-            Value::Object(rule) => car_adv::engine::resetmessage::handed(&rule)
+        "proxy4a.resetmessage.handed" => match &nth(args, 0) {
+            Value::Object(rule) => car_adv::engine::resetmessage::handed(rule)
                 .map(|found| found.unwrap_or(Value::Null))
                 .map_err(Fault::class),
             _ => Err(Fault::class("TypeError")),
@@ -414,7 +410,7 @@ pub fn op(op: &str, args: &[Value]) -> Result<Value, Fault> {
         }
         // `protocol.methods_for_capability(capability)`: a capability with no row may call nothing; `.get` of what
         // cannot be hashed raises TypeError
-        "proxy4a.protocol.methods_for_capability" => match nth(args, 0) {
+        "proxy4a.protocol.methods_for_capability" => match &nth(args, 0) {
             Value::Array(_) | Value::Object(_) => Err(Fault::class("TypeError")),
             Value::Str(capability) => Ok(methods(
                 car_adv_codex::codex::protocol::methods_for_capability(
@@ -435,9 +431,9 @@ pub fn op(op: &str, args: &[Value]) -> Result<Value, Fault> {
         )
         .map_err(Fault::class),
         // seat proxy4a2: `usage.acting(options)`; `options.get` of what is not a dict raises AttributeError
-        "proxy4a.usage.acting" => match nth(args, 0) {
+        "proxy4a.usage.acting" => match &nth(args, 0) {
             Value::Object(options) => Ok(Value::Array(
-                car_adv_control::control::meter::acting(&options)
+                car_adv_control::control::meter::acting(options)
                     .into_iter()
                     .map(|minutes| Value::Int(minutes.into()))
                     .collect(),
@@ -530,7 +526,7 @@ fn turns_op(name: &str, args: &[Value]) -> Result<Value, Fault> {
             found.map_or(Value::Null, |each| text(&each))
         }),
         "recent" => {
-            let since = match nth(args, 1) {
+            let since = match &nth(args, 1) {
                 Value::Int(whole) => whole
                     .as_i64()
                     .ok_or_else(|| Fault::class("OverflowError"))?,
@@ -698,15 +694,15 @@ fn anchor_op(name: &str, args: &[Value]) -> Result<Value, Fault> {
         "judge" => text(anchor::judge(&nth(args, 0), &nth(args, 1)).map_err(Fault::class)?),
         "signed_in" => anchor::signed_in(&nth(args, 0)).map_or(Value::Null, Value::Bool),
         "tokens_of" => {
-            let printed = match nth(args, 0) {
+            let printed = match &nth(args, 0) {
                 // bytes cross as their numbers: decoded as the reference's `decode("utf-8", "replace")`
                 Value::Array(items) => {
                     let bytes: Vec<u8> = items.iter().map(|each| integer(each) as u8).collect();
                     String::from_utf8_lossy(&bytes).into_owned()
                 }
                 // `str(printed or "")`
-                other if !car_machine::pyval::truthy(&other) => String::new(),
-                other => car_machine::pytext::py_str(&other),
+                other if !car_machine::pyval::truthy(other) => String::new(),
+                other => car_machine::pytext::py_str(other),
             };
             let [input, cached, output] = anchor::tokens_of(&printed);
             object([
