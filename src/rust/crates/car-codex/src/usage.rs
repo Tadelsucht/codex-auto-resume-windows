@@ -39,16 +39,18 @@ fn usage_epoch(value: &Value) -> Py<bool> {
 
 // All directly exposed windows must use the same units and numeric domains.
 // Percentages at or above 100 still prove exhaustion for known windows.
-fn valid_window(window: &Map) -> Py<bool> {
+// A number past every comparison is not a valid one.
+fn valid_window(window: &Map) -> bool {
+    let zero = Value::from(0);
     let used = field(window, "usedPercent");
     let duration = field(window, "windowDurationMins");
     let reset = field(window, "resetsAt");
-    Ok(pyval::is_number(used)
-        && pyval::is_finite(used)?
-        && !pyval::less(used, &Value::from(0))?
+    pyval::is_number(used)
+        && pyval::is_finite(used) == Ok(true)
+        && pyval::less(used, &zero) == Ok(false)
         && (matches!(duration, Value::Null)
-            || pyval::is_int(duration) && pyval::greater(duration, &Value::from(0))?)
-        && (matches!(reset, Value::Null) || usage_epoch(reset)?))
+            || pyval::is_int(duration) && pyval::greater(duration, &zero) == Ok(true))
+        && (matches!(reset, Value::Null) || usage_epoch(reset) == Ok(true))
 }
 
 /// `parse_usage(value)`: allowlist numeric usage fields. Never retain account IDs, banners or credits.
@@ -102,10 +104,10 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
             let Value::Object(window) = window else {
                 return Ok(unknown());
             };
-            if !valid_window(window)? {
+            let used = field(window, "usedPercent");
+            if !pyval::is_number(used) || !pyval::is_finite(used)? || !valid_window(window) {
                 return Ok(unknown());
             }
-            let used = field(window, "usedPercent");
             let duration = field(window, "windowDurationMins");
             let resets_at = field(window, "resetsAt");
             let found = entry(vec![

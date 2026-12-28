@@ -317,7 +317,7 @@ fn watch_one<H: Host>(
         return correlate(host, row, first);
     }
     if state_of(row) == Some(RecordState::WithdrawnUnconfirmed) {
-        return settle_locked(host, row, held);
+        return settle(host, row, held);
     }
     if truthy(get(row, "queue_id")) {
         let queue_id = required(get(row, "queue_id"), text_of(row, "queue_id"))
@@ -509,11 +509,7 @@ pub fn withdraw<H: Host>(host: &mut H, row: &Row, queue_ids: &[Value], reason: &
 /// For the delivery window after the withdrawal the watch keeps looking for our marker. If it appears, the
 /// continuation ran after all and is followed like any other. If it never appears and Codex's history is known to be
 /// current, nothing ran. If the history cannot be trusted, the record stays unknown - never resent.
-pub fn settle<H: Host>(host: &mut H, row: &Row) -> Py<()> {
-    settle_locked(host, row, None)
-}
-
-fn settle_locked<H: Host>(host: &mut H, row: &Row, held: stops::Dispatch<'_>) -> Py<()> {
+fn settle<H: Host>(host: &mut H, row: &Row, held: stops::Dispatch<'_>) -> Py<()> {
     let now = host.clock();
     let (thread, marker) = (thread_of(row), host.proof(row));
     let key = key_of(row);

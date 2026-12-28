@@ -29,7 +29,7 @@ pub(super) fn extra_windows_clear(bucket: &Map) -> bool {
         let Some(used) = window.get("usedPercent") else {
             return true;
         };
-        valid_window(window) == Ok(true) && pyval::less(used, &Value::from(100)) == Ok(true)
+        valid_window(window) && pyval::less(used, &Value::from(100)) == Ok(true)
     })
 }
 
