@@ -15,10 +15,7 @@ Two decisions worth stating, both learned the hard way:
   no network and installs the same bytes that were verified here.
 
 What is fixed here: file order, entry timestamps, compression level, and the absence of
-any build-host path. The two C# executables are made repeatable separately: the in-box
-compiler stamps every assembly with a fresh timestamp and module version GUID, and
-scripts/build/normalize_pe.py replaces both with values derived from the rest of the file (see
-scripts/build/make_gui.ps1). Two builds from fresh clones of one commit, on one machine with the
+any build-host path. The release checks Cargo outputs separately. Two builds on one machine with the
 same compiler, produced a byte-identical archive. That is all that has been shown: a
 build on another machine, or with another compiler build, has not been compared. Every
 archive published up to v0.5.7 was built before this and is not reproducible.
@@ -55,7 +52,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "build" / "cache"
 OUT = ROOT / "build" / "dist"
-# Where scripts/build/make_gui.ps1 leaves the executables, and where each edition's payload is staged.
+# Reference archive fixture paths.
 BUILT = ROOT / "build"
 STAGES = ROOT / "build" / "stage"
 
@@ -97,14 +94,14 @@ REQUIRED_APP_FILES = ("src/codex_auto_resume/data/codex_compat.json",
                       # Without these the panel in Codex is an empty white rectangle.
                       "src/codex_auto_resume/mcp/assets/panel.css",
                       "src/codex_auto_resume/mcp/assets/panel.js")
-# Built, not copied from the working tree: see scripts/build/make_gui.ps1.
+# The window staged by the reference archive tests.
 GUI_EXE = "CodexAutoResumeSettings.exe"
 # Codex only accepts a plugin MCP command that is a bare executable name or a path
 # inside the plugin, so the launcher ships in the plugin payload and finds the bundled
 # interpreter itself. `.mcp.json` names it by that contained path.
 MCP_EXE = "codex-auto-resume-mcp.exe"
 # v0.6.27: the launcher is car-bin's Rust one (D18), built by cargo in the standard workspace with the core it starts,
-# where it was gui/McpLauncher.cs built by make_gui.ps1. One file in both editions, as before.
+# One launcher in both editions.
 RUST_BUILT = ROOT / "src" / "rust" / "target" / "release"
 # Every top-level document the shipped README links to, so the installed copy does not
 # promise a privacy policy that is not beside it. Asserted by tests/test_plugin.py.
@@ -503,11 +500,7 @@ def check_courier_starts(stage: Path, timeout: float = 120) -> None:
 
 
 def check_built_for_this_tree(executable: Path, edition: str, kind: str) -> None:
-    """Stop, naming the executable and the command that rebuilds it, unless scripts/build/make_gui.ps1 built it
-    from this tree: its stamp beside it (scripts/build/gui_stamp.py) must hold this tree's version and the
-    digest of the sources, manifest, icon and build scripts as they are now. A local candidate whose
-    window was not rebuilt would otherwise ship the previous window inside an archive named for the
-    new version. Imported here, like make_setup, so loading this module by path needs nothing beside it."""
+    """Check the reference archive fixture. Native releases use Cargo dep-info."""
     here = str(Path(__file__).resolve().parent)
     if here not in sys.path:
         sys.path.insert(0, here)
@@ -521,20 +514,16 @@ def check_built_for_this_tree(executable: Path, edition: str, kind: str) -> None
 def collect_gui(stage: Path, edition: str = "standard") -> int:
     r"""Place the settings window beside the core it drives.
 
-    It resolves ``app\bin\codex-auto-resume.exe`` (v0.6.27, src/gui/CoreExe.cs) relative to its own directory,
+    It resolves the installed core relative to its own directory,
     so it must sit at the root of the installed home - which is where the installer
     copies the whole payload folder.
 
-    Each edition has a window of its own: `make_gui.ps1 -Edition advanced` compiles the
-    advanced one into build/advanced/, beside the standard one and never over it. The MCP
-    launcher is one file, the same in both editions: car-bin's, from the standard Rust workspace's
-    release build (RUST_BUILT), which cargo makes reproducible and make_gui.ps1 no longer stamps.
+    Each edition has a window of its own and shares the standard MCP launcher.
     """
     built = BUILT / "advanced" if edition == "advanced" else BUILT
     source = built / GUI_EXE
     if not source.is_file():
-        raise SystemExit("missing %s - run scripts/build/make_gui.ps1 -Edition %s first"
-                         % (source, edition))
+        raise SystemExit("missing %s - build the %s Rust workspace first" % (source, edition))
     check_built_for_this_tree(source, edition, "window")
     shutil.copyfile(source, stage / "payload" / GUI_EXE)
     # Required, not optional. The bootstrap's archive check names both files at the payload

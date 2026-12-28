@@ -220,9 +220,9 @@ class NoBypassTests(unittest.TestCase):
     def test_nothing_names_a_way_past_codex_s_hook_trust(self):
         """Codex's own trust prompt gates the hook; the product never bypasses it or tells anyone how."""
         found = []
-        for tree in ("src", "src/advanced/src", "src/gui", "src/advanced/gui", "build", "scripts", "skills", "src/advanced/skills"):
+        for tree in ("src", "src/advanced/src", "build", "scripts", "skills", "src/advanced/skills"):
             for path in sorted(source_tree.sources(ROOT, tree)):
-                if path.is_file() and path.suffix in (".py", ".cs", ".ps1", ".json", ".md", ".cmd", ".txt", ".toml"):
+                if path.is_file() and path.suffix in (".py", ".rs", ".cs", ".ps1", ".json", ".md", ".cmd", ".txt", ".toml"):
                     text = path.read_text(encoding="utf-8", errors="replace").lower()
                     if "bypass-hook-trust" in text or "bypass_hook_trust" in text or "hook-trust-bypass" in text:
                         found.append(path.relative_to(ROOT).as_posix())

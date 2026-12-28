@@ -1,16 +1,4 @@
-# ADVANCED-EDITION-CODE: in the advanced edition's tree, never the standard one's.
-"""Every word the advanced window asks for is one it is handed (the v0.6.22 reachability audit, M15 and M17).
-
-The window's `Word("key", "English")` reads the key from advanced-words and falls back to the English written beside it,
-so a key spelled wrong shows English in every language without any error: M15 found AdvancedChat.cs saying
-`refused.not_on` where the catalog has `page.refused.not_on`, and "Turn it on first." never reached a Korean window.
-The examples' own file was already held to this (test_advanced_examples); this holds every window source of the
-advanced edition, and the core catalog for the S("key", ...) calls the same sources make.
-
-M17: the editor's header comment said "up to four" pictures after the limits became ten of up to 20 MB each.
-
-    PYTHONPATH=src;src/advanced/src;tests python -m unittest src/advanced/tests/test_advanced_word_keys.py
-"""
+"""Literal word keys in the edition window resolve in the catalog it asks."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -24,10 +12,10 @@ from advancedcase import ROOT  # noqa: E402
 from codex_auto_resume import l10n  # noqa: E402
 from codex_auto_resume_advanced import images, statement  # noqa: E402
 
-SOURCES = sorted((ROOT / "src" / "advanced" / "gui").glob("*.cs"))
-# A literal key followed by `+` is a prefix the code finishes (Word("name." + id, ...)).
-WORD = re.compile(r'\bWord\(\s*"([^"]+)"(\s*\+)?')
-SAID = re.compile(r'\bS\(\s*"([^"]+)"(\s*\+)?')
+WINDOW = ROOT / "src/advanced/rust/crates/car-adv-window/src"
+SOURCES = sorted(WINDOW.rglob("*.rs"))
+WORD = re.compile(r'\.(?:w|fill)\(\s*"([^"]+)"(\s*\+)?')
+SAID = re.compile(r'\.s\(\s*"([^"]+)"(\s*\+)?')
 
 
 def keys(pattern, source):
@@ -45,7 +33,7 @@ class WordKeyTests(unittest.TestCase):
         missing = []
         for path in SOURCES:
             for key, line in keys(WORD, path.read_text(encoding="utf-8")):
-                if key not in words:
+                if "page." + key not in words:
                     missing.append("%s:%d %s" % (path.name, line, key))
         self.assertEqual(missing, [])
 
@@ -59,9 +47,9 @@ class WordKeyTests(unittest.TestCase):
         self.assertEqual(missing, [])
 
     def test_the_chat_says_turn_it_on_first_by_its_page_key_in_every_language(self):
-        source = (ROOT / "src" / "advanced" / "gui" / "AdvancedChat.cs").read_text(encoding="utf-8")
-        self.assertIn('Word("page.refused.not_on", "Turn it on first.")', source)
-        self.assertNotRegex(source, r'Word\("refused\.')
+        source = (WINDOW / "chat.rs").read_text(encoding="utf-8")
+        self.assertIn('c.w("refused.not_on")', source)
+        self.assertIn('self.word(&format!("page.{key}"))', (WINDOW / "model.rs").read_text(encoding="utf-8"))
         for locale in l10n.LOCALES:
             with self.subTest(locale):
                 self.assertTrue(statement.CATALOGS.words(locale).get("page.refused.not_on", "").strip())
@@ -70,10 +58,9 @@ class WordKeyTests(unittest.TestCase):
 class EditorCommentTests(unittest.TestCase):
     def test_the_editors_comment_gives_the_limits_the_images_module_holds(self):
         self.assertEqual((images.MOST_IMAGES, images.MOST_BYTES), (10, 20 * 1024 * 1024))
-        source = (ROOT / "src" / "advanced" / "gui" / "AdvancedEditor.cs").read_text(encoding="utf-8")
-        header = source[:source.index("using System")]
-        self.assertNotRegex(header, r"(?i)up to four|four pictures")
-        self.assertIn("up to ten, each of up to\n// 20 MB (images.MOST_IMAGES, MOST_BYTES)", header)
+        source = (WINDOW / "editor.rs").read_text(encoding="utf-8")
+        self.assertIn('self.images.len() >= self.limit("images")', source)
+        self.assertIn('crate::pictures::problem(file, self.limit("image_bytes")', source)
 
 
 if __name__ == "__main__":

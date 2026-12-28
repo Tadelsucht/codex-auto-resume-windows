@@ -1,24 +1,6 @@
-"""What an executable in build/ was built from, written beside it and checked before it is packed.
+"""Input digests for stand-in executables used by the reference archive tests.
 
-scripts/build/make_gui.ps1 compiles the settings window (one per edition) into build/ and build/advanced/
-(v0.6.27: the MCP launcher it also built is car-bin's Rust one, which cargo builds).
-scripts/build/make_release.py packs whatever is there. A local candidate built
-without rebuilding first would ship the previous window inside an archive named for the new
-version (2026-11-12: build/advanced/ held 0.6.22 beside a 0.6.23 tree). So make_gui.ps1 leaves a
-stamp beside each executable - `<name>.exe.stamp`, one JSON object - holding
-
-* the version plugin.json declared, and
-* a SHA-256 over everything the build reads: the sources it compiled (src/gui/window.sources and the
-  advanced overlay's list, and the files they name), the manifest and icon
-  compiled in, the two build scripts, and the three plugin.json fields the version resource is
-  made of.
-
-and `check` refuses an executable whose stamp is missing, or names another version, or another
-digest than the tree holds now. It is a check on the tree being packed, not on the compiler:
-CI builds the executables and packs them in one job, so the stamp always matches there.
-
-    python scripts/build/gui_stamp.py write --root ROOT --edition standard|advanced --kind window|host EXE
-    python scripts/build/gui_stamp.py check --root ROOT --edition standard|advanced --kind window|host EXE
+The release checks the actual Cargo dep-info in rust_release.check_cargo_built.
 """
 from __future__ import annotations
 
@@ -29,14 +11,8 @@ from pathlib import Path
 import sys
 
 STAMP_SUFFIX = ".stamp"
-# The kinds of executable make_gui.ps1 builds (v0.6.27: the launcher went to cargo; the watcher host is C#).
 KINDS = ("window", "host")
-# Fixed inputs of every executable: the manifest and icon compiled into the window, and the two
-# scripts that decide the bytes.
-BUILD_SCRIPTS = ("scripts/build/make_gui.ps1", "scripts/build/normalize_pe.py")
 ICON = "assets/codex-auto-resume.ico"
-MANIFEST = "src/gui/app.manifest"
-HOST_MANIFEST = "src/gui/host.manifest"
 
 
 class StaleBuild(Exception):
@@ -47,30 +23,20 @@ def stamp_path(exe: Path) -> Path:
     return Path(exe).with_name(Path(exe).name + STAMP_SUFFIX)
 
 
-def _source_list(root: Path, list_file: str) -> list:
-    """The sources a list names, as make_gui.ps1's Read-SourceList reads it: text after # is a
-    comment, a [group] line divides the file for the tests and means nothing to the compiler."""
-    names = []
-    for line in (root / list_file).read_text(encoding="utf-8-sig").splitlines():
-        entry = line.split("#", 1)[0].strip()
-        if entry and not entry.startswith("["):
-            names.append(entry)
-    return names
-
-
 def inputs(root: Path, edition: str, kind: str) -> list:
-    """Every file the build reads, as root-relative names in the order the compiler takes them."""
-    if kind == "host":
-        # v0.6.27: the watcher host, one file in both editions (built by the standard run only).
-        names = ["src/gui/host.sources"] + _source_list(root, "src/gui/host.sources") + [HOST_MANIFEST, ICON]
-    elif kind == "window":
-        names = ["src/gui/window.sources"] + _source_list(root, "src/gui/window.sources")
-        if edition == "advanced":
-            names += ["src/advanced/gui/window.sources"] + _source_list(root, "src/advanced/gui/window.sources")
-        names += [MANIFEST, ICON]
-    else:
-        raise ValueError("kind is window or host, not %r" % kind)
-    return names + list(BUILD_SCRIPTS)
+    """Include the shared workspace in both editions, and only the edition that uses the overlay."""
+    if kind not in KINDS:
+        raise ValueError(kind)
+    files = ["scripts/build/rust_release.py", ICON]
+    workspaces = ["src/rust"]
+    if edition == "advanced" and kind == "window":
+        workspaces.append("src/advanced/rust")
+    for name in workspaces:
+        workspace = root / name
+        files.extend([name + "/Cargo.toml", name + "/Cargo.lock"])
+        files.extend(p.relative_to(root).as_posix() for p in sorted((workspace / "crates").rglob("*"))
+                     if p.is_file() and "tests" not in p.relative_to(workspace).parts)
+    return files
 
 
 def describe(root: Path, edition: str, kind: str) -> dict:
@@ -80,7 +46,7 @@ def describe(root: Path, edition: str, kind: str) -> dict:
         edition = "standard"           # one file in both editions, built by the standard run only
     manifest = json.loads((root / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8-sig"))
     digest = hashlib.sha256()
-    # The version resource is a pure function of these three fields (make_gui.ps1).
+    # The version resource is a pure function of these three fields.
     for field in (manifest.get("version"), (manifest.get("author") or {}).get("name"),
                   (manifest.get("interface") or {}).get("displayName")):
         digest.update(("%s\0" % field).encode("utf-8"))
@@ -101,10 +67,8 @@ def write(exe: Path, root: Path, edition: str, kind: str) -> dict:
 
 
 def rebuild_command(edition: str, kind: str) -> str:
-    """What makes the executable again; the host is built by the standard run only."""
-    if kind == "host" or edition == "standard":
-        return "powershell -File scripts/build/make_gui.ps1"
-    return "powershell -File scripts/build/make_gui.ps1 -Edition %s" % edition
+    workspace = "src/advanced/rust" if edition == "advanced" and kind == "window" else "src/rust"
+    return "cargo build --release --locked --manifest-path %s/Cargo.toml" % workspace
 
 
 def check(exe: Path, root: Path, edition: str, kind: str) -> None:

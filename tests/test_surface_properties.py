@@ -332,7 +332,7 @@ class NoBrowserTests(unittest.TestCase):
 
     def test_nothing_that_ships_hosts_or_embeds_a_browser(self):
         offenders = []
-        for path in shipped("src/gui/*", "src/*", "scripts/*", "src/setup/python/*"):
+        for path in shipped("src/rust/crates/car-window/src/*", "src/*", "scripts/*", "src/setup/python/*"):
             try:
                 text = path.read_text(encoding="utf-8")
             except (UnicodeDecodeError, OSError):
@@ -353,11 +353,12 @@ class NoBrowserTests(unittest.TestCase):
             self.assertFalse((ROOT / name).exists(), name)
         self.assertNotIn("node", make_release.APP_TREES)
 
-    def test_the_window_references_only_the_three_framework_assemblies(self):
-        """What it is compiled against is what it can possibly do."""
-        script = (ROOT / "scripts" / "build" / "make_gui.ps1").read_text(encoding="utf-8")
-        references = set(re.findall(r"'(System[A-Za-z.]*\.dll)'", script))
-        self.assertEqual(references, {"System.dll", "System.Drawing.dll", "System.Windows.Forms.dll"})
+    def test_the_window_depends_only_on_the_application_crates(self):
+        cargo = (ROOT / "src/rust/crates/car-window/Cargo.toml").read_text(encoding="utf-8")
+        deps = cargo.split("[dependencies]", 1)[1].split("[dev-dependencies]", 1)[0]
+        self.assertEqual(set(re.findall(r"(?m)^([\w-]+)\s*=", deps)), {
+            "car-brand", "car-installer", "car-machine", "car-platform", "car-surface", "car-ui", "car-words"})
+        self.assertNotIn("[target.", cargo)
 
 
 class NoGuiAutomationTests(unittest.TestCase):
@@ -379,7 +380,7 @@ class NoGuiAutomationTests(unittest.TestCase):
 
     def test_nothing_that_ships_drives_a_keyboard_a_mouse_or_a_screen(self):
         offenders = []
-        for path in shipped("src/gui/*", "src/*", "scripts/*", "src/setup/python/*", "skills/*"):
+        for path in shipped("src/rust/crates/car-window/src/*", "src/*", "scripts/*", "src/setup/python/*", "skills/*"):
             try:
                 text = path.read_text(encoding="utf-8")
             except (UnicodeDecodeError, OSError):

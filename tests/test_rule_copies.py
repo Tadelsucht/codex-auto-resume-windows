@@ -17,25 +17,54 @@ from codex_auto_resume.notify import UPDATE_VERSION
 from codex_auto_resume.ownreport.document import PRODUCT_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
-GUI = ROOT / "src" / "gui"
+def native_versions():
+    """Run only the three pure parsers, without linking or starting a product program."""
+    import subprocess
+    import tempfile
+    from test_version_rule import CASES
 
+    def function(path, name):
+        text = (ROOT / "src/rust/crates" / path).read_text(encoding="utf-8")
+        start = text.index("fn " + name)
+        return text[start:text.index("\n}", start) + 2]
 
-def regex_of(source: str, field: str) -> str:
-    """The verbatim pattern the `field` Regex of a C# source is made from."""
-    found = re.search(r"Regex\s+%s\s*=\s*new\s+[\w.]*Regex\(\s*@\"([^\"]+)\"" % field, source)
-    if found is None:
-        raise AssertionError("no Regex field named %s" % field)
-    return found.group(1)
+    functions = [function("car-window/src/versions/parse.rs", name) for name in ("version(", "parts<")]
+    functions += [function("car-window/src/maintenance/answer.rs", name) for name in ("digits(", "prerelease(")]
+    functions.append(function("car-bin/version_resource.rs", "numbers("))
+    functions.append(r'''
+fn main() {
+    let input = std::io::read_to_string(std::io::stdin()).unwrap();
+    for value in input.split_terminator('\0') {
+        println!("{} {} {}", version(value).is_some(), prerelease(&format!("v{value}")).is_some(),
+                 numbers(value).is_some());
+    }
+}
+''')
+    values = [v for v, _ in CASES] + ["00.6.1", "999999.0.0", "1000000.0.0", "01.0.1-alpha"]
+    with tempfile.TemporaryDirectory() as folder:
+        exe = Path(folder) / "rules.exe"
+        options = dict(capture_output=True, timeout=120,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        compiled = subprocess.run(["rustc", "--edition=2024", "-o", str(exe), "-"],
+                                  input="\n".join(functions).encode(), **options)
+        if compiled.returncode:
+            raise AssertionError(compiled.stderr)
+        result = subprocess.run([str(exe)], input=("\0".join(values) + "\0").encode(), check=True, **options)
+    return dict(zip(values, [tuple(x == "true" for x in row.split()) for row in result.stdout.decode().splitlines()], strict=True))
 
 
 class VersionRuleCopies(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.native = native_versions()
+
     def test_any_version_the_window_reads_is_the_one_the_notice_names(self):
-        window = regex_of((GUI / "DashboardVersions.cs").read_text(encoding="utf-8"), "VersionRule")
-        self.assertEqual(window, "^" + PRODUCT_RELEASE + "(" + PRODUCT_STAGE + r")?\z")
+        for value, (pick, _, _) in self.native.items():
+            self.assertEqual(pick, bool(UPDATE_VERSION.match(value)), repr(value))
 
     def test_a_prerelease_the_window_offers_is_the_same_rule_with_the_stage_required(self):
-        window = regex_of((GUI / "DashboardMaintenance.cs").read_text(encoding="utf-8"), "PrereleaseRule")
-        self.assertEqual(window, "^" + PRODUCT_RELEASE + PRODUCT_STAGE + r"\z")
+        for value, (_, offer, _) in self.native.items():
+            self.assertEqual(offer, bool(UPDATE_VERSION.match(value)) and "-" in value, repr(value))
 
     def test_the_notice_is_built_from_the_one_source(self):
         self.assertEqual(UPDATE_VERSION.pattern, PRODUCT_RELEASE + "(" + PRODUCT_STAGE + r")?\Z")

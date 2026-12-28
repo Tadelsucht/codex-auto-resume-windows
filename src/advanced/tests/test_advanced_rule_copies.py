@@ -7,7 +7,7 @@ import unittest
 
 from codex_auto_resume_advanced.engine import anchor
 
-ANCHOR_WINDOW = Path(__file__).resolve().parents[1] / "gui" / "AdvancedAnchor.cs"
+ANCHOR_WINDOW = Path(__file__).resolve().parents[1] / "rust/crates/car-adv-window/src/usage.rs"
 
 
 class AnchorTimeEncoding(unittest.TestCase):
@@ -15,13 +15,13 @@ class AnchorTimeEncoding(unittest.TestCase):
 
     def test_the_window_shifts_a_time_as_the_engine_does(self):
         source = ANCHOR_WINDOW.read_text(encoding="utf-8")
-        shift = re.search(r"const int AnchorShift = (\d+);", source)
-        self.assertIsNotNone(shift, "the window has no AnchorShift")
+        shift = re.search(r"i64::from\(n - (\d+)\)", source)
+        self.assertIsNotNone(shift)
         self.assertEqual(int(shift.group(1)), anchor.TIME_SHIFT)
 
     def test_the_last_minute_of_the_day_is_the_engines_top_of_range(self):
         source = ANCHOR_WINDOW.read_text(encoding="utf-8")
-        self.assertIn("1439 + AnchorShift", source)
+        self.assertIn("(%d..=%d).contains(&n)" % (anchor.TIME_SHIFT, anchor.TIME_RANGE[1]), source)
         self.assertEqual(anchor.TIME_RANGE[1], 1439 + anchor.TIME_SHIFT)
 
 

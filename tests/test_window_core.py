@@ -51,7 +51,7 @@ class SourceTests(unittest.TestCase):
 
     def test_the_build_scripts_keep_the_obsolete_launchers_out(self):
         for gone in ("RuntimeChoice.cs", "McpLauncher.cs", "HookLauncher.cs"):
-            for script in ("make_gui.ps1", "gui_stamp.py"):
+            for script in ("rust_release.py", "gui_stamp.py"):
                 self.assertNotIn(gone, (ROOT / "scripts/build" / script).read_text(encoding="utf-8"))
 
     def test_setup_uses_only_the_native_carrier_and_its_manifest(self):

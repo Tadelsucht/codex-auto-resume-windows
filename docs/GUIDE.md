@@ -1001,8 +1001,8 @@ Measurements MP1 to MP3, that the Codex app shows the panel there as it should, 
 
 For development, or if you would rather build it yourself. The product is built from
 Rust: the core, the watcher's host, the settings window and the setup window in `src/rust/`, and the advanced edition's
-own parts in `src/advanced/rust/`. The C# windows of releases up to v0.6.29-beta.3 are still in `src/gui/` and `src/setup/window/`,
-where tests compile them for comparison. The release ships only Rust windows. The programs are not run from the checkout: the core
+own parts in `src/advanced/rust/`. Older window sources remain available in the release tags.
+The programs are not run from the checkout: the core
 finds its data where an installation puts it, `app\bin\` beside `app\src\codex_auto_resume\`, so what
 you build, you install. A build needs Rust 1.100.0, which `rustup` installs from `src/rust/rust-toolchain.toml`,
 with the Visual Studio C++ build tools for its `x86_64-pc-windows-msvc` target, and Python for the build scripts (CI uses 3.14.10). From Git Bash, as CI

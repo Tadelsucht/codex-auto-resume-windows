@@ -201,7 +201,6 @@ class InventoryTests(unittest.TestCase):
         self.assertTrue({PACKAGE, SKILL, SENTINEL, "AdvancedPlug"} <= tree.names)
         shipped = audit.tracked(ROOT, "src/advanced/src", "src/advanced/skills",
                                 "src/advanced/rust/crates/car-adv-window/src")
-        shipped += [name for name in audit.tracked(ROOT, "src/advanced") if name.startswith("src/advanced/gui/")]
         self.assertIn("src/advanced/rust/crates/car-adv-window/src/main.rs", shipped)
         self.assertIn("src/advanced/src/%s/plug.py" % PACKAGE, shipped)
         for name in shipped:
@@ -411,7 +410,7 @@ class FaultTests(unittest.TestCase):
 
 
 class Repository:
-    """A small repository to rebuild from, with a stand-in build: make_gui.ps1 does nothing, and
+    """A small repository with a stand-in release build.
     make_release.py zips every file of the tree it is in but the build tools, src/advanced/ included if it is
     there - so the rebuild's archive shows exactly what the tree held."""
 
@@ -420,6 +419,8 @@ class Repository:
         "root = pathlib.Path(__file__).resolve().parents[2]\n"
         "parser = argparse.ArgumentParser()\n"
         "parser.add_argument('--edition')\n"
+        "parser.add_argument('--rust', action='store_true', required=True)\n"
+        "parser.add_argument('--build', action='store_true', required=True)\n"
         "parser.add_argument('--output')\n"
         "args = parser.parse_args()\n"
         "version = json.loads((root / '.codex-plugin' / 'plugin.json').read_text())['version']\n"
@@ -443,7 +444,6 @@ class Repository:
         self.write({".codex-plugin/plugin.json": b'{"version": "9.9.9"}',
                     "src/codex_auto_resume/engine.py": b"committed = True\n",
                     "src/advanced/src/%s/plug.py" % PACKAGE: PLUG,
-                    "scripts/build/make_gui.ps1": b"param([string]$Root)\r\n",
                     "scripts/build/make_release.py": self.FAKE_RELEASE.encode()})
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "a commit to rebuild")
@@ -460,7 +460,6 @@ class Repository:
             raise AssertionError("git %s: %s" % (" ".join(args), done.stderr.decode("utf-8", "replace")))
 
 
-@unittest.skipUnless(POWERSHELL.is_file(), "the rebuild runs make_gui.ps1, which needs PowerShell")
 class RebuildTests(unittest.TestCase):
     """(e) builds from the commit, never the working tree, and never with src/advanced/ in it."""
 

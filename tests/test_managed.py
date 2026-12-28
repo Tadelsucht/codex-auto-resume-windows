@@ -510,10 +510,13 @@ class ManagedStringsTests(unittest.TestCase):
         for key in ("settings.managed", "overview.off_managed", "overview.managed", "diag.update_managed",
                     "error.managed_by_policy"):
             self.assertIn(key, english)
-        window = "".join(path.read_text(encoding="utf-8") for path in (root / "src" / "gui").glob("*.cs"))
+        native = root / "src/rust/crates"
+        catalog = json.loads((native / "car-words/locales/en.json").read_text(encoding="utf-8"))
+        window = "".join(p.read_text(encoding="utf-8") for p in (native / "car-window/src").rglob("*.rs"))
         panel = (root / "src" / "codex_auto_resume" / "mcp" / "assets" / "panel.js").read_text(encoding="utf-8")
         for key in ("settings.managed", "overview.off_managed", "overview.managed", "diag.update_managed"):
-            self.assertIn('S("%s", "%s"' % (key, english[key]), window)
+            self.assertEqual(catalog[key], english[key])
+            self.assertIn('"%s"' % key, window)
         self.assertIn("t('settings.managed', '%s')" % english["settings.managed"], panel)
 
 

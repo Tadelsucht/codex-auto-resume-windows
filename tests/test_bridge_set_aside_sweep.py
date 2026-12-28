@@ -207,9 +207,9 @@ class ServeTests(unittest.TestCase):
     def test_the_window_starts_its_bridge_through_main_with_serve(self):
         """v0.6.27: through the core's bridge role, `codex-auto-resume.exe bridge serve` - controlcli.main(["serve"]) in
         car-bin (`roles::bridge`), whose serve the sweep is the watcher's beside (S5.2)."""
-        source = (Path(__file__).resolve().parents[1] / "src" / "gui" / "Dashboard.cs").read_text(encoding="utf-8")
-        self.assertIn("info.FileName = once.Core;", source)
-        self.assertIn('info.Arguments = "bridge serve";', source)
+        source = (Path(__file__).resolve().parents[1] / "src/rust/crates/car-window/src/bridge/process.rs").read_text(encoding="utf-8")
+        self.assertIn('args.push("serve".into())', source)
+        self.assertIn('streams(Spawn::new(args))', source)
 
 
 if __name__ == "__main__":

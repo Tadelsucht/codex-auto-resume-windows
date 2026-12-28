@@ -21,7 +21,7 @@ v0.6.27 alpha and, built OFFLINE from its tag, for v0.6.26.
   files of a published (or candidate) folder. A local build is not the published bytes - the windows are C# compiled by this
   PC's csc, and two builds of the in-box compiler can emit other IL - and the size says how far apart they are (measured
   2026-12-01: v0.6.26's standard zip built here is 12,871,298 bytes, the candidate's 12,870,080).
-* `build-alpha` is the workflow's sequence for this tree: `make_gui.ps1` for both editions and `rust_release.py` for each
+* `build-alpha` is the workflow's sequence for this tree: `rust_release.py` for each edition
   with `--setup` (`--build` also builds both Rust workspaces first, the way the release run does), into `--out`.
 * `report` is the sheet: v0.6.26 -> alpha for each file, and the goals (standard zip at most 5 MiB, advanced at most 6.5
   MiB, each binary at most 6 MiB raw).
@@ -194,10 +194,6 @@ def build_tag(tag: str, out: Path, editions=EDITIONS, work: Path | None = None) 
 def build_alpha(out: Path, build: bool = False) -> None:
     """This tree's release files, by the release workflow's own sequence."""
     environment = dict(os.environ, CARGO_BUILD_JOBS=os.environ.get("CARGO_BUILD_JOBS", "2"))
-    powershell = shutil.which("powershell") or "powershell"
-    for edition in EDITIONS:
-        run([powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "build" / "make_gui.ps1")]
-            + (["-Edition", "advanced"] if edition == "advanced" else []), ROOT, environment)
     for edition in EDITIONS:
         run([sys.executable, str(ROOT / "scripts" / "build" / "rust_release.py"), "--edition", edition, "--output", str(out),
              "--setup"] + (["--build"] if build else []), ROOT, environment)

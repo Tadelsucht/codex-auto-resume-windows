@@ -14,6 +14,7 @@ Python 3.14.10 (`refpython.py`, below).
 | shim | `shim.py` | `CODEX_AR_CORE=rust`: the entry points' `main` runs the Rust binary (below) |
 | diffs | `diffs.py`, `diffs_*.py` (each seat's own: `diffs_store.py`, S1.2) | the comparisons, as unittest cases; run.py loads `diffs.py` and then every `diffs_*.py` in name order. The folder has no `__init__.py` (a namespace package) and no `test*.py`, so the lanes' discovery never enters it: it imports nothing of it and runs none of it |
 | ledger | `LEDGER` | tests that fail on Rust only for reading a Python internal, each with its reason; only shrinks; empty (S4.2: the 15 frozen modules need no entry) |
+| tray plan oracle | `planproxy.py` | The reference tray in v0.6.26 is Python. The later C# drawing comparison uses the host and driver archived together in v0.6.29. Fetch both tags for this comparison. |
 | scenario proxy | `engineproxy.py` | `CODEX_AR_CORE=rust`: the `Engine` the frozen modules build, as car-engine (S4.2) |
 | entry point | `run.py` | the one command CI and a person run |
 | soak | `soak.py`, `soak_advanced.py`, `SoakWorld.cs`, `rediff_soak.py` | gate check 6 (`DECISIONS.md`): a watcher (`--engine rust` or `python`) on a scratch home beside a stand-in Codex for `--hours`, a scripted day of events, its private commit sampled every minute, a verdict; not a diff, so `run.py` never runs it (`docs/rust/GROUNDWORK.md`, "Soak"). `--edition advanced` (`soak_advanced.py`): the same script on the advanced edition's watcher with the capabilities of its table turned on, beside v0.6.26's advanced edition; it ends at its start where the edition was not loaded ("Seat advsoak") |
@@ -173,8 +174,8 @@ Each reply line equals `json.dumps({"id": n, "reply": {"ok": true, "value": <the
 ### car-brand (`diffs_leaves_brand.py`, S1.1)
 
 `python -X utf8 tests/rustdiff/run.py -k Brand -k CssDiff -k PaletteDiff -k LightDiff -k MarkDiff -k ShapeDiff -k DaysDiff
--k TrayDiff` (8 tests, about 20 s). src/gui/Brand.cs from car-brand's `make_brand::render()` is the committed file (`git show
-HEAD:src/gui/Brand.cs`, LF) and the tag's own `scripts/build/make_brand.py` `render()`, byte for byte (149,471 bytes); every function
+-k TrayDiff` (8 tests, about 20 s). car-brand's `make_brand::render()` matches the reference file (`git show
+v0.6.26:gui/Brand.cs`, LF) and the tag's own `scripts/build/make_brand.py` `render()`, byte for byte (149,471 bytes); every function
 of brand/css.py, and the brand functions the panel, the popup and the window read, over about 88,000 generated cases,
 floats by their JSON text. The tables are the tag's, written by `gen_brand.py --write` (`--check` says whether
 `car-brand/src/tables_gen.rs` is stale). Two of Python's `math` functions are not Rust's: `math.hypot` is CPython's own

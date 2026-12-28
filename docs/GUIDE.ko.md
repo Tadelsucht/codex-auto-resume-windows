@@ -888,8 +888,7 @@ Codex 앱이 패널을 그곳에 제대로 보여 주는지 재는 측정 MP1~MP
 ## 소스에서 실행하기
 
 개발용이거나, 직접 빌드해 보고 싶을 때를 위한 방법입니다. 제품은 Rust로 빌드합니다. 코어, 워처 호스트, 설정 창, 설치 창은
-`src/rust/`에, 고급판만의 부분은 `src/advanced/rust/`에 있습니다. v0.6.29-beta.3까지의 릴리스가 쓴 C# 창은 `src/gui/`와 `src/setup/window/`에 남아 있어
-비교 테스트에서 컴파일합니다. 이번 릴리스에는 Rust로 만든 창만 들어갑니다. 프로그램들은
+`src/rust/`에, 고급판만의 부분은 `src/advanced/rust/`에 있습니다. 이전 창 소스는 릴리스 태그에서 볼 수 있습니다. 프로그램들은
 체크아웃에서 바로 실행하지 않습니다. 코어는 설치본이 두는 자리, 곧 `app\src\codex_auto_resume\` 옆의
 `app\bin\`에서 자기 데이터를 찾으므로, 빌드한 것은 설치해서 씁니다. 빌드에는 Rust 1.100.0(`rustup`이
 `src/rust/rust-toolchain.toml`을 보고 설치합니다)과 그 `x86_64-pc-windows-msvc` 대상을 위한 Visual Studio C++

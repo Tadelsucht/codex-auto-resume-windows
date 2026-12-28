@@ -24,25 +24,6 @@ from test_advanced_autoswitch_swap import ONE  # noqa: E402
 from codex_auto_resume_advanced.control import autoswitch as accounts  # noqa: E402
 from codex_auto_resume_advanced.vocabulary import Refusal  # noqa: E402
 
-CARD = ac.ROOT / "src" / "advanced" / "gui" / "AdvancedAccounts.cs"
-
-
-def card() -> str:
-    return re.sub(r"//[^\n]*", "", CARD.read_text(encoding="utf-8"))
-
-
-def method(name) -> str:
-    text = card()
-    start = text.index("private void %s(" % name) if "private void %s(" % name in text else text.index(
-        "private string %s(" % name)
-    depth, i = 0, text.index("{", start)
-    for j in range(i, len(text)):
-        depth += {"{": 1, "}": -1}.get(text[j], 0)
-        if depth == 0:
-            return text[start:j + 1]
-    raise AssertionError(name)
-
-
 class AddWhileSignedOutTests(ControlCase):
     """R4."""
 
@@ -60,14 +41,12 @@ class AddWhileSignedOutTests(ControlCase):
 
     def test_the_card_offers_add_while_signed_out_and_says_why_save_cannot(self):
         """Fails with Add enabled on "usable" alone, or the line saying "outside a file" for a signed-out Codex."""
-        buttons = method("UpdateAccountsButtons")
-        self.assertIn('bool addable = usable || (listed && Str(advancedAccounts, "store") == "no_file");', buttons)
-        self.assertIn('accountsAdd.Enabled = addable &&', buttons)
-        self.assertIn("accountsSave.Enabled = usable;", buttons)
-        line = method("AccountsStoreLine")
-        self.assertRegex(line, r'if \(store == "no_file"\)\s*return Word\("page\.accounts\.no_file"')
-        self.assertRegex(line, r'if \(store == "unreadable"\)\s*return Word\("page\.accounts\.unreadable"')
-        self.assertIn('if (store == "usable") return null;', line)
+        source = (ac.ROOT / "src/advanced/rust/crates/car-adv-window/src/accounts.rs").read_text(encoding="utf-8")
+        self.assertIn('if active && !usable {', source)
+        self.assertIn('"no_file" => "accounts.no_file"', source)
+        self.assertIn('"unreadable" => "accounts.unreadable"', source)
+        self.assertIn('(usable || get(m, "store") == "no_file") && get(m, "add_state") != "waiting"', source)
+        self.assertIn('button(v, panel, "accounts.save", &c.w("accounts.save"), usable);', source)
 
 
 class NothingSavedTests(EngineCase):
@@ -137,8 +116,13 @@ class HeldDeleteTests(ControlCase):
             holder.join()
         self.assertEqual(answer["refusal"], Refusal.ACCOUNTS_HELD)
         self.assertIn(profile_id, self.store.ids())
-        refusal = method("AccountsRefusal")
-        self.assertRegex(refusal, r'if \(refusal == "accounts_held"\)\s*return Word\("page\.refused\.accounts_held"')
+        source = (ac.ROOT / "src/advanced/rust/crates/car-adv-window/src/accounts.rs").read_text(encoding="utf-8")
+        self.assertIn('let k = get(r, "refusal");', source)
+        self.assertIn('_ => format!("refused.{k}")', source)
+        self.assertIn('let s = c.w(&key);', source)
+        import json
+        path = ac.ROOT / "src/advanced/src/codex_auto_resume_advanced/locales/en.json"
+        self.assertTrue(json.loads(path.read_text(encoding="utf-8"))["page.refused.accounts_held"])
 
 
 class SaveAsksFirstTests(unittest.TestCase):
@@ -146,9 +130,12 @@ class SaveAsksFirstTests(unittest.TestCase):
 
     def test_save_asks_once_before_it_saves(self):
         """Fails with the question taken out: Save kept a copy of the sign-in without a word."""
-        save = method("SaveAccount")
-        self.assertIn('if (!AskAdvanced(Word("page.confirm.accounts_save"', save)
-        self.assertLess(save.index("AskAdvanced("), save.index('AdvancedCall("advanced-accounts-save"'))
+        source = (ac.ROOT / "src/advanced/rust/crates/car-adv-window/src/accounts.rs").read_text(encoding="utf-8")
+        self.assertIn('"accounts.save" if active && usable => (', source)
+        self.assertIn('"advanced-accounts-save",', source)
+        self.assertIn('c.w("confirm.accounts_save"),', source)
+        self.assertIn('self.ask(cmd, args, question, c.w(label), out)', source)
+        self.assertLess(source.index('c.w("confirm.accounts_save")'), source.index("self.ask(cmd, args, question"))
 
 
 if __name__ == "__main__":

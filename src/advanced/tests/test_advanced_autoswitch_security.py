@@ -184,13 +184,8 @@ class SavedSignInsCanAlwaysGo(SwapCase):
 
     def test_the_uninstall_question_says_so_where_copies_are_kept(self):
         import json
-        source = (self.ROOT / "src" / "gui" / "InstallerWindow.cs").read_text(encoding="utf-8")
-        at = source.index('"installer.uninstall.saved_accounts"')
-        self.assertIn("if (flow.SavedAccountsThere)", source[at - 200:at])
-        for name in ("SettingsRemove.cs",):
-            self.assertIn("InstallerFlow.SavedAccountsAt(home)", (self.ROOT / "src" / "gui" / name).read_text(encoding="utf-8"))
-        self.assertIn("InstallerFlow.SavedAccountsAt(home)",
-                      (self.ROOT / "src" / "setup" / "window" / "SetupWindow.cs").read_text(encoding="utf-8"))
+        source = (self.ROOT / "src/rust/crates/car-installer/src/pages.rs").read_text(encoding="utf-8")
+        self.assertIn('if fact.accounts {\n                    r.ink(6, s("installer.uninstall.saved_accounts"))', source)
         catalogs = sorted((self.ROOT / "src" / "codex_auto_resume" / "locales").glob("*.json"))
         self.assertEqual(len(catalogs), 22)
         for catalog in catalogs:
@@ -198,12 +193,10 @@ class SavedSignInsCanAlwaysGo(SwapCase):
             self.assertIn("Codex", words["installer.uninstall.saved_accounts"], catalog.name)
 
     def test_the_card_stands_in_every_state_while_copies_are_kept(self):
-        source = (self.ROOT / "src" / "advanced" / "gui" / "AdvancedAccounts.cs").read_text(encoding="utf-8")
-        # v0.6.22 final (the maintainer, 2026-11-08): one store under both account capabilities' cards - either column shows it
-        # while that capability stands, or with copies kept in every state.
-        self.assertIn("return (id == AccountsId || id == AccountId) && (Standing(item) || AccountsKept());", source)
-        page = (self.ROOT / "src" / "advanced" / "gui" / "AdvancedPage.cs").read_text(encoding="utf-8")
-        self.assertIn("if (id == AccountsId || id == AccountId)", page)
+        source = (self.ROOT / "src/advanced/rust/crates/car-adv-window/src/accounts.rs").read_text(encoding="utf-8")
+        self.assertIn('(standing(self.row()?) || !items(m, "profiles").is_empty()).then_some(m)', source)
+        source = (self.ROOT / "src/advanced/rust/crates/car-adv-window/src/frame.rs").read_text(encoding="utf-8")
+        self.assertIn('self.saved_accounts(v, p, m);', source)
 
 
 class SavedSignInsThroughTheBridge(unittest.TestCase):
@@ -736,28 +729,20 @@ class TheCardOffTouchesNothingOfCodex(unittest.TestCase):
         self.assertTrue(left.exists(), "never swept beside a switch")
 
     def test_the_card_off_with_no_store_word_still_offers_delete(self):
-        source = (Path(__file__).resolve().parents[1] / "gui" / "AdvancedAccounts.cs").read_text(encoding="utf-8")
-        start = source.index("private void BuildAccounts(")
-        depth, at = 0, source.index("{", start)
-        for end in range(at, len(source)):
-            depth += {"{": 1, "}": -1}.get(source[end], 0)
-            if depth == 0:
-                break
-        body = source[at:end]
-        # The line about Codex's sign-in only while it stands (since the v0.6.22 final it names the real reason, R4).
-        self.assertIn('string why = standing ? AccountsStoreLine(Str(advancedAccounts, "store")) : null;', body)
-        # The last standing block holds Add and Save; the first, since the final, holds Read usage at the heading.
-        block_at = body.rindex("if (standing)" + chr(10))
-        depth, open_at = 0, body.index("{", block_at)
-        for close in range(open_at, len(body)):
-            depth += {"{": 1, "}": -1}.get(body[close], 0)
-            if depth == 0:
-                break
-        add_and_save = body[open_at:close]
-        self.assertIn("accountsAdd = CardButton(", add_and_save)
-        for button in ("accountsDelete = CardButton(", "accountsDeleteAll = CardButton("):
-            self.assertIn(button, body)
-            self.assertNotIn(button, add_and_save, "Delete and Delete all stand in every state")
+        source = (Path(__file__).resolve().parents[3] / "src/advanced/rust/crates/car-adv-window/src/accounts.rs").read_text(encoding="utf-8")
+        self.assertIn('if active && !usable {', source)
+        self.assertIn('"accounts.delete_all" if profiles(m).next().is_some()', source)
+        self.assertIn('"accounts.delete" if !picked.is_empty()', source)
+        active = source.index("if active {", source.index("c.account_state(v, panel, m, active);"))
+        end = source.index("\n        }", active)
+        for name in ("accounts.add", "accounts.save"):
+            self.assertIn(name, source[active:end])
+        outside = source[end:source.index("\n    }", end)]
+        for name in ('"accounts.delete"', '"accounts.delete_all"'):
+            self.assertNotIn(name, source[active:end])
+            self.assertIn(name + ",", outside)
+        self.assertIn("!self.picked(m).is_empty(),", outside)
+        self.assertIn("\n            any,", outside)
 
 
 class TheAppsOwnEnginesAreTheApps(SwapCase):

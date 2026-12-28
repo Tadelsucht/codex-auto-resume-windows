@@ -942,12 +942,11 @@ class DocsTests(unittest.TestCase):
     """What the pages about privacy and security say the window does with what the list holds."""
 
     def test_every_page_says_a_pre_release_is_offered_only_where_no_release_is_offered_first(self):
-        """The window offers the pre-release only where the answer is current or newer-local: where a release is
-        available it offers that, and a release declined offers nothing more. The guide said so; the privacy and
-        security pages said the window asks whenever the list holds one."""
-        window = (ROOT / "src" / "gui" / "DashboardMaintenance.cs").read_text(encoding="utf-8")
-        self.assertIn('if (answer == "available") OfferUpdate(root, script, current, latest);', window)
-        self.assertIn('else if ((answer == "current" || answer == "newer-local") && prerelease != null)', window)
+        source = (ROOT / "src/rust/crates/car-window/src/maintenance.rs").read_text(encoding="utf-8")
+        self.assertIn('} else if result.outcome == "available" {', source)
+        self.assertIn('} else if matches!(result.outcome, "current" | "newer-local")', source)
+        self.assertIn('&& let Some(v) = &result.preview', source)
+        self.assertLess(source.index('result.outcome == "available"'), source.index('&& let Some(v) = &result.preview'))
         english, korean = "no release to offer first", "먼저 제안할 릴리스가 없"
         pages = ["docs/PRIVACY.md", "docs/SECURITY.md", "docs/GUIDE.md"]
         if languages.both_languages():

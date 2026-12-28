@@ -10,7 +10,7 @@ import advancedcase as ac
 from pagecase import Bridge, PageCase, native_request
 from codex_auto_resume_advanced.control import sendnow
 
-THREAD = "00000001-0000-7000-8000-000000000001"
+THREAD = ac.THREAD
 
 ROOT = Path(__file__).resolve().parents[3]
 WINDOW = ROOT / "src/advanced/rust/crates/car-adv-window/src"

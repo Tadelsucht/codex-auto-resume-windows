@@ -38,19 +38,8 @@ properties intact.
   Dashboard with Settings), `car-adv-window` in `src/advanced/rust/` (the advanced edition's Dashboard), `car-tray` (the watcher
   host `CodexAutoResume.exe`, which loads the core's `car_core.dll`) and `car-installer` (the setup window and the setup
   program). They draw with `car-ui`, and every Windows call they make is in `car-platform`.
-- .NET Framework 4.8 (part of Windows 11 and of Windows 10 from version 1903) for the tests and the pictures that still
-  compile the C# windows of earlier releases: the window, the watcher host (`src/gui/host.sources`) and the setup
-  window (`src/setup/window/`, which `tests/csharp_setup.py` builds). No release carries them; the Rust windows are held to them.
-  From v0.6.27 the MCP launcher is a Rust program (car-bin's `codex-auto-resume-mcp.exe`). The C# window is
-  `src/gui/SettingsApp.cs` for the form and the Settings page and `src/gui/Dashboard.cs` for the
-  navigation and the Overview, Pending, History, Statistics and Diagnostics pages; the soft
-  controls both are drawn with are `src/gui/SoftTheme.cs` (the colours, sizes and motion),
-  `src/gui/SoftDepth.cs` (the shadows), `src/gui/SoftLayout.cs` (what holds what), `src/gui/SoftFields.cs`
-  (buttons, check boxes, choices and text), `src/gui/SoftCombo.cs` (the drop-down),
-  `src/gui/SoftCallout.cs` (the callout, a notice set apart), `src/gui/SoftList.cs` and `src/gui/Marks.cs`
-  (the status light); and `src/gui/Brand.cs` is the palette, generated. The compile list is
-  `src/gui/window.sources` and only there — a new window source is added to that one file, and
-  `scripts/build/make_gui.ps1` and every test read it.
+- Some tests use the .NET Framework 4.8 compiler for stand-ins and comparisons with tagged releases.
+  The Python reference for the tray is in v0.6.26. The later drawing probe reads its C# inputs from v0.6.29.
 
 Nothing here needs administrator rights, though installing the MSVC build tools may.
 
@@ -96,8 +85,7 @@ Other parts skip quietly when the tool they need is missing, so a green run is n
 full run. The schema-migration and downgrade tests build their databases from the store
 code of real tagged releases, so those tags have to be in the checkout (`git fetch --tags`;
 a shallow clone has none, which is why CI checks out the full history).
-`tests/test_mcp.py` needs Node to run the panel's own code, and `tests/test_reproducible.py`
-and `tests/test_gui_json.py` need the in-box C# compiler.
+`tests/test_mcp.py` needs Node to run the panel's own code. `tests/test_reproducible.py` uses the in-box C# compiler.
 
 What a green run does and does not establish is set out capability by capability in
 [`docs/FEATURE_MATRIX.md`](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/docs/FEATURE_MATRIX.md), and the checks
@@ -196,20 +184,9 @@ nothing out and runs nothing of the repository's.
 
 ## Measuring the window
 
-Speed is a claim like any other, and `scripts/build/measure_window.py` is how it is checked rather than
-believed. It builds `src/gui/*.cs` into a scratch folder and walks the real window page by page and
-section by section - `SettingsForm.LayoutAudit`, off screen, with no bridge and no timers - at two
-languages and two scales, and prints the medians:
-
-```bash
-py scripts/build/measure_window.py
-py scripts/build/measure_window.py --tree <another checkout>
-```
-
-Timings belong to a machine, so the suite asserts none of them; what it holds is the behaviour the
-speed comes from, such as `tests/test_gui_v069_idle.py`, which fails if an unchanged snapshot makes
-the window fill a list or rebuild the safety checks again. The v0.6.9 numbers are in that file's
-header and in the changelog.
+From `src/rust/`, run `cargo test -p car-window --lib all_catalogs_both_scales` to check layout
+at two scales across all languages. The overview and settings audits also vary DPI and text size.
+For visible timing, use the observations in `tests/data/window_screen_cases.json` on the same PC before and after a change.
 
 ## Validating plugin metadata
 
@@ -239,14 +216,12 @@ This is the release workflow's order from v0.6.29-beta.4. The first two build ev
 edition: `codex-auto-resume.exe`, `codex-auto-resume-setup.exe`, `car_core.dll` and the Dashboard
 from each workspace, and from the standard one the watcher host `CodexAutoResume.exe`, car-legacy (`python.exe` and `pythonw.exe`, the stand-ins
 earlier versions' updaters and registrations start), `codex-auto-resume-link.exe` and the MCP
-launcher `codex-auto-resume-mcp.exe`. Up to v0.6.29-beta.3 the Dashboard and the watcher host were C#
-programs, which `scripts/build/make_gui.ps1` built between the two steps; it is still what draws the
-pictures' window. `make_release.py --rust` hands the rest of its
+launcher `codex-auto-resume-mcp.exe`. The native render jobs draw the pictures.
+`make_release.py --rust` hands the rest of its
 line to `scripts/build/rust_release.py`, which assembles the payload and writes the ZIP and its SHA-256
 into `build/dist/`; with `--setup` comes each edition's setup program, linked by cargo around that ZIP,
 `CodexAutoResume-Setup-v<version>.exe` and `CodexAutoResume-Advanced-Setup-v<version>.exe`, with
-their `.sha256` files. `make_release.py` without `--rust` still builds v0.6.26's Python archive,
-downloading the pinned embeddable Python, but the release workflow no longer runs it.
+their `.sha256` files. The tests still use the Python archive layout to compare against the reference release.
 
 What an archive takes from `assets/` and `scripts/` is named file by file in `scripts/build/make_release.py`
 (`SHIPPED_ASSETS`, `SHIPPED_SCRIPTS`), so a new picture or script stays out of the release until it
@@ -476,17 +451,9 @@ the attestation records which event started the run.
 
 Colours, the icon and the generated files that carry them are covered in
 [`docs/BRAND.md`](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/docs/BRAND.md).
-The short version: the palette lives in `src/codex_auto_resume/brand/`, `src/gui/Brand.cs`
-and `assets/brand/icon.svg` are generated from it, and `tests/test_brand.py` regenerates
-both and compares. Do not write a colour literal into the window or the panel stylesheet.
-`tests/test_gui_theme.py` refuses one - a literal, a named colour, or a light brand colour
-drawn directly - in every hand-written source of the window: the `[settings]`, `[dashboard]`
-and `[controls]` groups of `src/gui/window.sources`, so a file added to a group is covered without
-an edit. The test that catches sizes written in raw pixels (`tests/test_brand.py`) reads the
-`[settings]` half only, so a raw pixel size written in the Dashboard's files is on you. Other
-tests do read those: every Paint handler must sit on a buffered control, every class that
-draws itself must be double-buffered, and the long-lived bridge's command line is executed for
-real.
+Use `car-brand` for colours and scale, and `car-ui` for shared controls. The Python reference is in
+`src/codex_auto_resume/brand/`. `tests/test_brand.py` compares the generated palette with the tagged source.
+Keep colour literals out of the controls and the panel stylesheet.
 
 ## The MCP declaration is added at build time
 
@@ -536,8 +503,7 @@ face per language: where Windows' interface font lacks one of a language's lette
 a Korean Windows - that language is set in Segoe UI on the Dashboard, the popup, the card and the
 panel alike (`win/typeface.py`). Right to left, every surface mirrors: the popup, the card and the
 panel (`tests/test_right_to_left.py`), and the Dashboard, its dialogs, the Advanced page and the setup
-window, each laid out both ways and held to its left-to-right self mirrored (`src/gui/SoftMirror.cs`,
-`tests/test_gui_mirrored_window.py`, `tests/test_setup_mirrored.py`).
+window. The native layout tests check mirrored geometry, including the caption in `car-window/tests/window_contracts.rs`.
 
 ## Branches and languages
 
@@ -657,10 +623,8 @@ closed. None of them takes the foreground - a new window otherwise does once nob
 while, and the foreground window's caption comes out active - and a picture whose caption is active
 all the same is taken again, and after five tries not kept.
 
-It needs Windows, Microsoft Edge (it is what renders the panel), and
-`build/CodexAutoResumeSettings.exe` already built — run
-`powershell -ExecutionPolicy Bypass -File scripts/build/make_gui.ps1` first. The first run also
-downloads the pinned embeddable Python into `build/cache/`.
+Use Windows with the workspace's Rust toolchain and Microsoft Edge for the panel.
+The Dashboard uses the `dashboard_job` example in `car-window`.
 
 They are pinned to light. The product follows the reader's Windows and Codex themes at
 runtime; the pictures do not, so that a gallery looks like one product and a build on a
@@ -669,9 +633,9 @@ holds for the notification card as well, which until then was pictured in both t
 is pinned the same way: every picture is Soft's but the designs' own.
 
 `assets/screenshots.json` records a digest of every input each image was rendered from.
-The window is recorded in two halves. One is the files it is compiled from — every source
-`src/gui/window.sources` compiles (one `<window sources>` input), its DPI manifest, the plugin manifest, the icon, and the capture and
-build scripts; `WINDOW_INPUTS` in `scripts/build/make_screenshots.py` is that list. The other is what
+The window has two sets of inputs. The first includes the native source files listed in
+`scripts/build/window.inputs` and the other files named by `WINDOW_INPUTS` in
+`scripts/build/make_screenshots.py`. The other is what
 the bridge tells it: the generator asks the bridge the window's own questions against a
 scratch installation, with the clock, the paths and the machine's answers pinned, and records
 a hash of the replies (`<bridge envelope:*>`). The panel is recorded as its rendered markup,
@@ -946,12 +910,8 @@ are not all one item, single modules doing two items' work, and the graph of whi
 which. A module can sit in the right layer and still belong to two items, so a new one needs a
 line there as well as in `test_layers.py`.
 
-The C# window, which the tests and the pictures still use, is held the same way. `src/gui/window.sources` is the compile list and the only
-place it is written, divided into `[settings]`, `[dashboard]`, `[controls]` and `[generated]`;
-`tests/guiscan.py` reads it, and a rule about the window's code asks for a group rather than
-naming a file, so a file added to a group joins every rule about it. `guiscan.type_body` and `guiscan.member_body`
-find a type or a member by its braces and raise where it is not there — which is what a slice
-that ended at "the next `private void`" did not.
+Register a new window module in the Rust module tree. `tests/test_guiscan.py` checks that the
+Dashboard, tray, installer and shared UI crates reach every source file under their `src/` directories.
 
 A test that asserts something about the source itself — that only the watcher sends, that the
 popup reaches nothing that can submit, that no module builds its own PowerShell command —
@@ -1030,11 +990,11 @@ The sources stood in other folders up to v0.6.29-beta.2, and a tag keeps them wh
 
 | Up to v0.6.29-beta.2 | Since |
 | --- | --- |
-| `gui/` | `src/gui/` |
+| `gui/` | `src/rust/crates/car-window/`, `car-ui/`, `car-tray/` |
 | `rust/` | `src/rust/` |
 | `advanced/` | `src/advanced/` |
 | `build/` | `scripts/build/` |
-| `build/setup/` | `src/setup/window/` |
+| `build/setup/` | `src/rust/crates/car-installer/` |
 | `build/install/` | `src/setup/python/` |
 | `build/rust_install/` | `src/setup/rust/` |
 
