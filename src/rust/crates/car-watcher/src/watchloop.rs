@@ -1,4 +1,4 @@
-//! `runtime/loop.py`: what the watcher does every few seconds, and how long it waits before doing it again.
+//! What the watcher does every few seconds, and how long it waits before doing it again.
 //!
 //! D15: the span each `try:` of the reference covers is also where a panic is caught (`fail::guarded`), so a panic
 //! in one tick costs that tick and nothing more; the newer-version errors stay typed (`Fault::is_newer`).
@@ -330,29 +330,6 @@ pub fn poll_interval(world: &mut dyn World, store: &Store, poll: Option<i64>) ->
             DEFAULT_POLL
         });
     interval.clamp(MIN_POLL, MAX_POLL)
-}
-
-/// Python integer conversion for unvalidated seam inputs. Persisted settings are already checked.
-pub fn poll_seconds(found: Option<&Value>) -> Res<i64> {
-    match found {
-        None => Err(Fault::named("KeyError", "poll_seconds")),
-        Some(Value::Bool(flag)) => Ok(i64::from(*flag)),
-        Some(Value::Int(number)) => number
-            .as_i64()
-            .ok_or_else(|| Fault::named("OverflowError", "")),
-        Some(Value::Float(number)) if number.is_finite() => Ok(number.trunc() as i64),
-        Some(Value::Float(_)) => Err(Fault::named("ValueError", "")),
-        Some(Value::Str(text)) => car_machine::pytext::parse_int(&crate::fail::lossy(text), 10)
-            .and_then(|parsed| {
-                parsed.magnitude.and_then(|magnitude| {
-                    i64::try_from(magnitude)
-                        .ok()
-                        .map(|n| if parsed.negative { -n } else { n })
-                })
-            })
-            .ok_or_else(|| Fault::named("ValueError", "")),
-        Some(_) => Err(Fault::named("TypeError", "")),
-    }
 }
 
 /// `_open_for_watcher(stop)`: the watcher's store, upgraded under the mutex it holds, retried with backoff. A Store,

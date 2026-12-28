@@ -1,4 +1,4 @@
-//! `ui/tray/model.py`: what the icon shows, as data - the snapshot it is updated from, and what the open popup says.
+//! What the icon shows, as data - the snapshot it is updated from, and what the open popup says.
 //! Read by the watcher's loop rather than by the icon itself; pure but for the store it is given.
 
 use car_machine::domain::public::eligible_at;
@@ -14,7 +14,7 @@ use crate::py::{self, object, str_of};
 use crate::seam::TrayStore;
 
 /// `popup_attention(popup)`: whether the open popup says nothing can recover until a person acts - only while it is
-/// open (`visible`, the C# host's window's).
+/// open (`visible`).
 pub fn popup_attention(popup: Option<(bool, &PopupModel)>) -> Py<bool> {
     match popup {
         Some((true, model)) => model.attention(),
@@ -170,9 +170,4 @@ impl Counts {
             || store.failure_marks(),
         )
     }
-}
-
-/// `snapshot_from(store, now)`: what the icon shows, from our own store only - no Codex read, no content.
-pub fn snapshot_from(store: &dyn TrayStore) -> Py<Value> {
-    Ok(Counts::read(store)?.to_value())
 }

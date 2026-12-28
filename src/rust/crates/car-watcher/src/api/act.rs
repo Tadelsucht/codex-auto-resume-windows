@@ -1,4 +1,4 @@
-//! Dispatch of the host's closed action table. The harness may still supply a name.
+//! Dispatch of the host's closed action table.
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,30 +21,6 @@ pub enum Act<'a> {
     Numbers(&'a Map),
 }
 
-impl<'a> Act<'a> {
-    pub fn named(name: &str, fields: &'a Map) -> Option<Self> {
-        Some(match name {
-            "tray_started" => Self::TrayStarted(fields),
-            "closed" => Self::Closed,
-            "cards_attached" => Self::CardsAttached,
-            "cards_detached" => Self::CardsDetached,
-            "toggle" => Self::Toggle(fields),
-            "stop" => Self::Stop,
-            "open_dashboard" => Self::OpenDashboard(fields),
-            "open_chat" => Self::OpenChat(fields),
-            "notice_action" => Self::NoticeAction(fields),
-            "notice_complete" => Self::NoticeComplete(fields),
-            "popup" => Self::Popup(fields),
-            "disarm_power" => Self::DisarmPower(fields),
-            "mark_seen" => Self::MarkSeen,
-            "failure_seen" => Self::FailureSeen(fields),
-            "log" => Self::Log(fields),
-            "numbers" => Self::Numbers(fields),
-            _ => return None,
-        })
-    }
-}
-
 impl Watcher {
     fn refresh_after_action(&self, control: &car_control::Control, read_rows: bool) {
         self.acted.finished();
@@ -59,26 +35,7 @@ impl Watcher {
         self.snapshot_now(control, &mut shared);
     }
 
-    /// R9 can drop the text adapter after the scripted callers move.
-    pub fn post_action(&self, action: &str, fields: &Map) -> Value {
-        if let Some(known) = Act::named(action, fields) {
-            return self.act(known);
-        }
-        crate::numbers::COUNTS.ran(crate::numbers::Work::Action);
-        let mut map = Map::new();
-        map.insert("ok".into(), Value::Bool(false));
-        map.insert("error".into(), Value::from("not_ported"));
-        Value::Object(map)
-    }
-
-    /// The host's answers to the two waits and the card stack's attachment (`tray_started`, `closed`,
-    /// `cards_attached`, `cards_detached`); `toggle`, `stop` and `disarm_power` through the control layer with the
-    /// reference's actors; `popup {call, args}` done as `perform` does it (`surface::Shared::act`) and
-    /// `failure_seen`/`mark_seen` as the icon's `_failure_seen` (`acknowledge_failure()`), each followed at once by a
-    /// snapshot drawn from the outcome; `open_dashboard` and `open_chat` as `ui/tray/dashboard.py` opens the window,
-    /// `notice_action` as `App._notice_action` (`notifier.activate`, actor "toast"); `cards_attached`/`cards_detached`
-    /// attach and detach the card stack's inbox, and `notice_complete {id, shown}` ends a card's notice
-    /// (`notifier.complete`); `numbers` is the host's part of the number line (`numbers`).
+    /// Dispatch a typed action and refresh the snapshot after changes to the tray or popup.
     pub fn act(&self, action: Act<'_>) -> Value {
         let answer = |ok: bool| Value::Object(Map::from_iter([("ok".into(), Value::Bool(ok))]));
         crate::numbers::COUNTS.acted(action);
@@ -246,9 +203,7 @@ impl Watcher {
                 }
             }
             Act::Log(fields) => {
-                // The surfaces' `log=self.logger.info` (runtime/app.py:644): one line of the watcher's log. A line
-                // the log cannot encode (a lone surrogate) is dropped, as the reference's handler drops a record it
-                // cannot write; with no home yet the host notes the line in launcher.log instead.
+                // Drop unencodable lines and let the host log until a home is available.
                 if self.paths().is_none() {
                     return answer(false);
                 }

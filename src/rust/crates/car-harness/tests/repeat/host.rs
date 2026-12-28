@@ -1,7 +1,4 @@
-//! The repeat check over a whole watcher in this process, driven through the six exports as the C# host drives them:
-//! ticks, the bridge's commands, the tray's and the popup's actions, the watcher itself started and stopped. Its Codex
-//! is this very program copied as `codex.exe`, so each tick's real processes, pipes and reader threads are repeated
-//! too; its registry is a private hive; nothing of this PC is asked.
+//! Exercise the watcher exports with a private registry hive and a local test executable.
 #![allow(dead_code)]
 
 use std::io::{BufRead, Write};
@@ -9,6 +6,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use car_machine::json::{self, Map, Value};
+use car_watcher::api::Act;
 // The watcher's loop holds its state connection, so the cache every check here takes off is SQLite's own count.
 use car_store::memprobe::page_caches as held;
 
@@ -635,8 +633,8 @@ impl Run<'_> {
                     continue;
                 };
                 match common::kind(&event).as_str() {
-                    "surfaces" => drop(watcher.post_action("tray_started", &Map::new())),
-                    "close" => drop(watcher.post_action("closed", &Map::new())),
+                    "surfaces" => drop(watcher.act(Act::TrayStarted(&Map::new()))),
+                    "close" => drop(watcher.act(Act::Closed)),
                     "snapshot" if !stopped => {
                         stopped = true;
                         watcher.stop();

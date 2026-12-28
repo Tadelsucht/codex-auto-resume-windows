@@ -433,13 +433,31 @@ mod tests {
     }
 
     #[test]
-    fn every_host_action_matches_the_named_adapter() {
+    fn every_host_action_matches_its_wire_name() {
+        use car_watcher::api::Act;
         let fields = Map::from_iter([("shown".into(), Value::Bool(true))]);
+        assert_eq!(ActionKind::ALL.len(), 16);
         for kind in ActionKind::ALL {
-            assert_eq!(
-                Some(act_of(kind, &fields)),
-                car_watcher::api::Act::named(kind.name(), &fields)
-            );
+            let expected = match kind.name() {
+                "tray_started" => Act::TrayStarted(&fields),
+                "closed" => Act::Closed,
+                "cards_attached" => Act::CardsAttached,
+                "cards_detached" => Act::CardsDetached,
+                "toggle" => Act::Toggle(&fields),
+                "stop" => Act::Stop,
+                "open_dashboard" => Act::OpenDashboard(&fields),
+                "open_chat" => Act::OpenChat(&fields),
+                "notice_action" => Act::NoticeAction(&fields),
+                "notice_complete" => Act::NoticeComplete(&fields),
+                "popup" => Act::Popup(&fields),
+                "disarm_power" => Act::DisarmPower(&fields),
+                "mark_seen" => Act::MarkSeen,
+                "failure_seen" => Act::FailureSeen(&fields),
+                "log" => Act::Log(&fields),
+                "numbers" => Act::Numbers(&fields),
+                other => panic!("unexpected action {other}"),
+            };
+            assert_eq!(act_of(kind, &fields), expected);
         }
     }
 }

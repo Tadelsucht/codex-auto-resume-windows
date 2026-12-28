@@ -10,7 +10,7 @@ use car_policy::plug::{Answer, Guarded, Hook, Plug, Surface};
 use car_policy::settings::managed::Managed;
 use car_store::session::Store;
 use car_watcher::app::{App, EngineMaker};
-use car_watcher::fail::{Failed, Res};
+use car_watcher::fail::{Fault, Res};
 use car_watcher::watchloop::{self, Loop, TickEngine};
 
 struct Questions(Arc<Mutex<Vec<Surface>>>);
@@ -39,7 +39,7 @@ impl EngineMaker for Make {
         (self.prepare)(store);
         *self.store.borrow_mut() = Rc::downgrade(store);
         if let Some(word) = self.build {
-            return Err(Failed::new(word, "detail"));
+            return Err(Fault::named(word, "detail"));
         }
         Ok(Box::new(Engine {
             store: store.clone(),
@@ -74,7 +74,7 @@ impl car_watcher::afterwork::Activity for Engine {
 impl TickEngine for Engine {
     fn tick(&mut self) -> Res<()> {
         match self.failure {
-            Some(word) => Err(Failed::new(word, "detail")),
+            Some(word) => Err(Fault::named(word, "detail")),
             None => Ok(()),
         }
     }

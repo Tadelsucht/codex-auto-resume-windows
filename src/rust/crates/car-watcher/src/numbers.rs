@@ -149,13 +149,6 @@ impl Counts {
 
     /// One action the host posted: the surfaces' own (their log lines and these numbers are none), and a card shown to
     /// its end.
-    pub fn action(&self, action: &str, fields: &Map) {
-        match crate::api::Act::named(action, fields) {
-            Some(known) => self.acted(known),
-            None => self.ran(Work::Action),
-        }
-    }
-
     pub(crate) fn acted(&self, action: crate::api::Act<'_>) {
         use crate::api::Act;
         if !matches!(action, Act::Log(_) | Act::Numbers(_)) {

@@ -1,8 +1,8 @@
-//! Records: registering one, reading them back, and the rules a change must obey (store/records.py).
+//! Records: registering one, reading them back, and the rules a change must obey.
 
 use car_machine::domain::newtypes::{HomeKey, InterruptionId};
 use car_machine::domain::record::Record;
-use car_machine::domain::states::RecordState;
+use car_machine::domain::states::{RecordState, plain_move};
 use car_machine::json::Str;
 use car_machine::json::Value;
 use rusqlite::Connection;
@@ -13,7 +13,7 @@ use crate::journal::{Event, event, finite_value};
 use crate::machine::policy::USAGE_LIMIT;
 use crate::machine::policy::gates::{Limits, birth_stop, inherited, was_resent};
 use crate::machine::vocab::{STATES, TERMINAL, WAITING};
-use crate::machine::{has, ids, plain_move_allowed};
+use crate::machine::{has, ids};
 use crate::session::Store;
 use crate::validate::{is_usage, now as check_now, validated_record};
 use crate::value::{
@@ -606,7 +606,11 @@ impl Store {
             let row = validated_record(merged)?;
             let old_state = text_of(&old, "state").expect("validated");
             let new_state = text_of(&row, "state").expect("validated");
-            if !plain_move_allowed(old_state, new_state) {
+            if old_state != new_state
+                && !RecordState::parse(old_state)
+                    .zip(RecordState::parse(new_state))
+                    .is_some_and(|(from, to)| plain_move(from, to))
+            {
                 if has(TERMINAL, old_state) {
                     return Err(Error::store("Cannot reactivate terminal interruption"));
                 }

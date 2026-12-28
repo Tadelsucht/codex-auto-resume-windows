@@ -18,10 +18,6 @@ macro_rules! commands {
                 match self { $(Self::$plain => false,)* $(Self::$arg => true,)* }
             }
         }
-
-        // R9: retire these compatibility slices when units.rs uses Command directly.
-        pub const PLAIN: &[&str] = &[$(Command::$plain.name(),)*];
-        pub const WITH_ARGUMENT: &[&str] = &[$(Command::$arg.name(),)*];
     }
 }
 
@@ -175,8 +171,20 @@ mod tests {
             "once-words",
             "home-dismiss",
         ];
-        assert_eq!(super::PLAIN, PLAIN);
-        assert_eq!(super::WITH_ARGUMENT, WITH_ARGUMENT);
+        assert!(
+            Command::ALL
+                .into_iter()
+                .filter(|cmd| !cmd.takes_argument())
+                .map(Command::name)
+                .eq(PLAIN.iter().copied())
+        );
+        assert!(
+            Command::ALL
+                .into_iter()
+                .filter(|cmd| cmd.takes_argument())
+                .map(Command::name)
+                .eq(WITH_ARGUMENT.iter().copied())
+        );
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../../tests/golden/bridge");
         for (command, name) in Command::ALL

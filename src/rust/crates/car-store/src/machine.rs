@@ -1,11 +1,4 @@
-//! What the store takes from car-machine (S1.1): the domain's states, ids, public codes and usage, in the store's own
-//! shapes - a `&str`, a [`Row`], an `f64` clock - over car-machine's Python-model functions.
-//!
-//! Nothing here is a rule: each function builds the arguments car-machine's function takes (a `Value`, the record as
-//! a dict), calls it, and turns the Python exception it names into the store's [`Error::Python`]. The lists come
-//! from car-machine's generated vocabularies, held to the reference's by `diffs_leaves_machine.py`. What the store
-//! reads of car-policy (S2.1) - the failure categories, the gates, `is_recoverable`, `postponement_problem` and the
-//! constants - is [`policy`], car-policy's own items.
+//! Convert store rows and values to domain inputs and translate failures into store errors.
 
 use car_machine::domain::{ids as domain_ids, public, states, usage as domain_usage};
 use car_machine::json::Value;
@@ -31,7 +24,7 @@ pub mod vocab {
     pub use car_policy::classify::failures::CATEGORIES;
     pub use car_policy::classify::needsyou::NOTICE_KINDS;
 
-    /// `WatcherEnd`, in order (`domain/vocabulary.py`): car-machine's enum, as words.
+    /// `WatcherEnd`, in order: car-machine's enum, as words.
     pub const WATCHER_ENDS: &[&str] = &[
         WatcherEnd::Running.as_str(),
         WatcherEnd::Clean.as_str(),
@@ -51,7 +44,7 @@ pub mod vocab {
     }
 }
 
-/// What the store reads of car-policy (S2.1): car-policy's own items, by the names the store's Python reads them.
+/// Policy rules shared with the store.
 pub mod policy {
     pub use car_policy::classify::failures::{USAGE_LIMIT, is_recoverable};
     pub use car_policy::classify::gates;
@@ -90,12 +83,6 @@ pub fn epoch_store(value: &Value) -> Result<bool> {
 /// `machine.may_be_queued(state, queue_id)`.
 pub fn may_be_queued(state: &Value, queue_id: &Value) -> Result<bool> {
     py(states::may_be_queued(state, queue_id))
-}
-
-/// `machine.plain_move_allowed(old, new)`.
-pub fn plain_move_allowed(old: &str, new: &str) -> bool {
-    // Two texts hash and compare: car-machine's only error is for a list or a dict.
-    states::plain_move_allowed(&string(old), &string(new)).unwrap_or(false)
 }
 
 /// `machine.waiting_state(record, now)`.
@@ -148,7 +135,7 @@ pub fn own_postponement(record: &Row, now: Option<f64>) -> Result<Option<f64>> {
     Ok(number(&until))
 }
 
-/// `domain/ids.py`, as the store reads it.
+/// Record identifiers used by the store.
 pub mod ids {
     use super::*;
 
@@ -195,7 +182,7 @@ pub mod ids {
     pub use domain_ids::{continuation_client_id, marker, record_markers, short_marker};
 }
 
-/// `domain/usage.py`: the last usage reading, as the watcher's heartbeat keeps it.
+/// The last usage reading, as the watcher's heartbeat keeps it.
 pub mod usage {
     use super::*;
 

@@ -1,4 +1,4 @@
-//! The kernel objects this product opens, and what Windows has wrapped it in (`win/kernel.py`).
+//! The kernel objects this product opens, and what Windows has wrapped it in.
 //!
 //! `process_context` is the one that matters: a watcher started from inside a job object that kills on close dies
 //! when whatever opened it closes, which is how Codex ends the MCP servers its plugins start. The rest are the
@@ -46,10 +46,6 @@ pub const HOST_MAX_STEPS: usize = 32;
 const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 /// 100-ns intervals between 1601-01-01 (FILETIME) and 1970-01-01 (the epoch).
 const EPOCH_AS_FILETIME: i64 = 116_444_736_000_000_000;
-pub const INSIDE: &str = HostState::Inside.as_str();
-pub const OUTSIDE: &str = HostState::Outside.as_str();
-pub const UNKNOWN: &str = HostState::Unknown.as_str();
-
 pub const ERROR_ALREADY_EXISTS: u32 = 183;
 pub const SECURITY_MANDATORY_MEDIUM_RID: u32 = 0x2000;
 const SYSTEM_MANDATORY_LABEL_ACE_TYPE: u8 = 0x11;
@@ -354,8 +350,7 @@ fn is_family(text: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }
 
-/// The three states of `host_verdict`, typed (seat R2); [`HostState::as_str`] is the word the wire and the
-/// reference carry ([`INSIDE`], [`OUTSIDE`], [`UNKNOWN`]).
+/// The possible results of walking a process ancestry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HostState {
     Inside,
@@ -381,27 +376,17 @@ impl HostState {
     }
 }
 
-/// `{"state", "family", "app"}` of `host_verdict`. `state` is the word (the shim car-control and the probe read;
-/// R9 may make the field the enum); [`HostVerdict::host_state`] is the typed answer.
+/// Host identity and the result of the lookup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostVerdict {
-    pub state: &'static str,
+    pub state: HostState,
     pub family: Option<String>,
     pub app: Option<String>,
 }
 
 impl HostVerdict {
     fn of(state: HostState, family: Option<String>, app: Option<String>) -> HostVerdict {
-        HostVerdict {
-            state: state.as_str(),
-            family,
-            app,
-        }
-    }
-
-    /// The typed state; every verdict is made from one, so this never fails.
-    pub fn host_state(&self) -> HostState {
-        HostState::parse(self.state).unwrap_or(HostState::Unknown)
+        HostVerdict { state, family, app }
     }
 }
 

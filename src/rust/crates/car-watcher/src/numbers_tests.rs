@@ -215,11 +215,12 @@ fn the_whole_line_as_it_is_written() {
     }
     let mut shown = Map::new();
     shown.insert("shown".into(), Value::Bool(true));
-    counts.action("notice_complete", &shown);
-    counts.action("notice_complete", &Map::new());
-    counts.action("popup", &Map::new());
-    counts.action("log", &Map::new());
-    counts.action("numbers", &Map::new());
+    use crate::api::Act;
+    counts.acted(Act::NoticeComplete(&shown));
+    counts.acted(Act::NoticeComplete(&Map::new()));
+    counts.acted(Act::Popup(&Map::new()));
+    counts.acted(Act::Log(&Map::new()));
+    counts.acted(Act::Numbers(&Map::new()));
     counts.reached("waiting_reset");
     counts.reached("waiting_reset");
     counts.reached("submitting");

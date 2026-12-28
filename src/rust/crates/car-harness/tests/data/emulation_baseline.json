@@ -22,7 +22,7 @@
       "car-surface": {"TypeError": 11, "Raised": 44, "Py<": 124, "unsafe": 0},
       "car-tray": {"TypeError": 0, "Raised": 3, "Py<": 0, "unsafe": 0},
       "car-ui": {"TypeError": 0, "Raised": 16, "Py<": 1, "unsafe": 0},
-      "car-watcher": {"TypeError": 10, "Raised": 94, "Py<": 122, "unsafe": 17},
+      "car-watcher": {"TypeError": 9, "Raised": 94, "Py<": 122, "unsafe": 17},
       "car-window": {"TypeError": 0, "Raised": 1, "Py<": 0, "unsafe": 0},
       "car-words": {"TypeError": 5, "Raised": 0, "Py<": 7, "unsafe": 0}
     },
