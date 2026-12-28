@@ -626,26 +626,36 @@ fn asked(w: &mut World, i: usize) {
 }
 /// The window of `class` read whole and held: each element is in it.
 fn hears(w: &mut World, class: &str) -> (isize, Vec<String>) {
-    let window = w.shown(class, 1).window;
     w.did("asked");
-    // What comes in moves a little on its way: a card for longer.
-    pause(if class == CARD { 420 } else { 190 });
-    let all = w.reader().all(window);
-    let standing = w.standing(class);
-    let own = standing.iter().find(|each| each.window == window);
-    let own = own.unwrap_or_else(|| panic!("{class} went while it was read"));
-    let [left, top, right, bottom] = own.at.map(i64::from);
-    for (said, [x, y, wide, high]) in &all {
-        assert!(
-            left <= *x && top <= *y && x + wide <= right && y + high <= bottom,
-            "{class}: {said} at {:?} is not in its window at {:?}",
-            [x, y, wide, high],
-            own.at
-        );
+    // `hover` says its word again where the tip is a second late, and that word puts a new tip in the place of the one
+    // that has come meanwhile. The one that stands is then read.
+    for _ in 0..5 {
+        if class == TIP && w.standing(TIP).is_empty() {
+            hover(w);
+        }
+        let window = w.shown(class, 1).window;
+        // What comes in moves a little on its way: a card for longer.
+        pause(if class == CARD { 420 } else { 190 });
+        let all = w.reader().all(window);
+        let standing = w.standing(class);
+        let Some(own) = standing.iter().find(|each| each.window == window) else {
+            assert_eq!(class, TIP, "went while it was read");
+            continue;
+        };
+        let [left, top, right, bottom] = own.at.map(i64::from);
+        for (said, [x, y, wide, high]) in &all {
+            assert!(
+                left <= *x && top <= *y && x + wide <= right && y + high <= bottom,
+                "{class}: {said} at {:?} is not in its window at {:?}",
+                [x, y, wide, high],
+                own.at
+            );
+        }
+        assert!(w.reader().keep(window) > 0, "{class} says nothing");
+        w.did("answered");
+        return (window, all.into_iter().map(|(said, _)| said).collect());
     }
-    assert!(w.reader().keep(window) > 0, "{class} says nothing");
-    w.did("answered");
-    (window, all.into_iter().map(|(said, _)| said).collect())
+    panic!("{class} went each time it was read")
 }
 
 /// Every surface in one process, each once and in another order each time: what only one after the other keeps.
