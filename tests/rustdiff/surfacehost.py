@@ -17,7 +17,7 @@ def executable() -> Path:
         return Path(os.environ["CODEX_AR_SURFACE_EXE"])
     workspace = ROOT / "src" / "rust"
     target = Path(os.environ.get("CARGO_TARGET_DIR") or workspace / "target").resolve()
-    subprocess.run(["cargo", "build", "--locked", "--offline", "-j", "3", "-p", "car-tray",
+    subprocess.run(["cargo", "build", "--locked", "-j", "3", "-p", "car-tray",
                     "--example", "surface_probe", "--target-dir", str(target)],
                    cwd=workspace, check=True, timeout=600, creationflags=NO_WINDOW)
     return target / "debug" / "examples" / "surface_probe.exe"

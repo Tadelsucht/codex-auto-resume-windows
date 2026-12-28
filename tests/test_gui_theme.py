@@ -84,7 +84,7 @@ class WindowThemeTests(unittest.TestCase):
             if raw is not None:
                 (config / "settings.json").write_bytes(raw)
         result = subprocess.run(
-            ["cargo", "test", "-j", "3", "--offline", "--locked", "-p", "car-window", "--lib",
+            ["cargo", "test", "-j", "3", "--locked", "-p", "car-window", "--lib",
              "python_appearance_cases", "--", "--ignored", "--nocapture"],
             cwd=RUST, env=dict(os.environ, CAR_APPEARANCE_CASES=str(cls.work)), timeout=900,
             stdout=subprocess.PIPE, text=True, encoding="utf-8", check=True,

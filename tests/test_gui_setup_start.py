@@ -75,7 +75,7 @@ def built() -> dict:
         unittest.addModuleCleanup(folder.cleanup)
         work = Path(folder.name)
         build = subprocess.run(
-            ["cargo", "test", "-j", "3", "--offline", "--locked", "--lib", "--no-run",
+            ["cargo", "test", "-j", "3", "--locked", "--lib", "--no-run",
              "-p", "car-window", "-p", "car-installer", "--message-format=json"],
             cwd=ROOT / "src/rust", check=True, stdout=subprocess.PIPE, timeout=900, creationflags=NO_WINDOW)
         hosts = {}

@@ -47,7 +47,7 @@ class FirstFrameTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         target = Path(os.environ.get("CARGO_TARGET_DIR") or WORKSPACE / "target").resolve()
-        subprocess.run(["cargo", "build", "-j", "3", "--locked", "--offline", "--release",
+        subprocess.run(["cargo", "build", "-j", "3", "--locked", "--release",
                         "-p", "car-window", "--example", "opening", "--target-dir", str(target)],
                        cwd=WORKSPACE, check=True, timeout=900, creationflags=subprocess.CREATE_NO_WINDOW)
         program = target / "release/examples/opening.exe"

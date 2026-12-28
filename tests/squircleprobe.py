@@ -15,7 +15,7 @@ def ask(lines) -> list:
     lines = list(lines)
     workspace = Path(__file__).resolve().parents[1] / "src" / "rust"
     result = subprocess.run(
-        ["cargo", "test", "--offline", "--locked", "-j", "3", "-p", "car-ui", "--lib",
+        ["cargo", "test", "--locked", "-j", "3", "-p", "car-ui", "--lib",
          "window_shadow_samples", "--", "--nocapture"],
         cwd=workspace, env=dict(os.environ, CAR_TEST_SHADOW_LINES="\n".join(lines)),
         capture_output=True, text=True, encoding="utf-8", errors="replace",
