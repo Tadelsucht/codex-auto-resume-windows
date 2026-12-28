@@ -188,3 +188,6 @@ fn personal_and_managed_quiet_hours_both_withhold_the_notice() {
         }
     }
 }
+
+#[path = "wait_warnings/labels.rs"]
+mod labels;

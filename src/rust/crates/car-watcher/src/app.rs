@@ -752,8 +752,8 @@ impl World for App {
             .notice(event, detail, last)
             .map(|_| ())
     }
-    fn queue_wait(&self, detail: Map) -> Res<bool> {
-        self.watcher_notices().notice("all_wait", detail, false)
+    fn queue_warning(&self, event: &str, detail: Map) -> Res<bool> {
+        self.watcher_notices().notice(event, detail, false)
     }
     fn numbers(&mut self) -> Option<f64> {
         let now = crate::clock::monotonic();
@@ -814,8 +814,8 @@ impl World for App {
     fn unmatched(&self) -> Option<&'static str> {
         self.maker.unmatched()
     }
-    fn save_receipts(&mut self, previous: Option<&Value>, note: &mut Map) {
-        self.notices.save_receipts(previous, note);
+    fn warning_memory(&mut self) -> Option<&mut crate::plugnotices::PlugNotices> {
+        Some(&mut self.notices)
     }
     fn previous_check(&self) -> Option<Value> {
         crate::watchloop::all_wait::previous_check(Path::new(&self.paths.self_check_file))
@@ -855,12 +855,9 @@ impl World for App {
         Ok(car_codex::layout::read(&self.paths.codex_layout_file).unwrap_or(Value::Null))
     }
     fn write_self_check(&mut self, written: &Value) -> Res<()> {
-        car_codex::compat::files::write_json_atomic(
-            &self.paths.self_check_file,
-            written,
-            "selfcheck.",
-        )
-        .map_err(|_| Fault::named("OSError", ""))
+        let path = &self.paths.self_check_file;
+        car_codex::compat::files::write_json_atomic(path, written, "selfcheck.")
+            .map_err(|_| Fault::named("OSError", ""))
     }
 }
 

@@ -319,9 +319,10 @@ impl Look {
                 .as_deref()
                 .filter(|_| due.any || old.is_some_and(|m| number(m, "count") == 0))
         };
+        let due_cause = due.cause(self.detection, unmatched, rule);
         let (cause, count) = if skip {
             ("", 0)
-        } else if self.detection.is_none() && engine.is_some() && state.labels.changed > 0 {
+        } else if due_cause.0.is_empty() && engine.is_some() && state.labels.changed > 0 {
             // Hold the previous sample between minute looks. Fast ticks and a failed
             // read must never turn one skipped conversation into three observations.
             if !self.checked_labels {
@@ -329,7 +330,7 @@ impl Look {
             }
             ("history_unreadable", state.labels.changed)
         } else {
-            due.cause(self.detection, unmatched, rule)
+            due_cause
         };
         if !self.sampled
             && matches!(cause, "locks_unread" | "stale_database" | "held_elsewhere")

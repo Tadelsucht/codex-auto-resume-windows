@@ -17,6 +17,14 @@ pub(super) enum HistoryChange {
     NeedsHistory,
 }
 
+fn timestamp(value: &Value) -> Option<f64> {
+    match value {
+        Value::Float(x) if x.is_finite() => Some(*x),
+        Value::Int(n) => n.as_i64().map(|n| n as f64),
+        _ => None,
+    }
+}
+
 fn internal(word: &str) -> bool {
     INTERNAL_THREAD_SOURCES.contains(&word)
         || matches!(word, "exec" | "review" | "internal" | "mcp" | "codex_exec")
@@ -160,7 +168,100 @@ impl LocalSource {
         before: &Value,
         known: &BTreeSet<String>,
     ) -> Result<Map> {
-        self.passed_over_with(since, before, false, known, None, None, Scan::Check)
+        let mut result =
+            self.passed_over_with(since, before, false, known, None, None, Scan::Check)?;
+        if let Some(Value::Array(rows)) = result.get_mut("passed")
+            && rows
+                .iter()
+                .any(|row| matches!(row, Value::Object(m) if m.contains_key("changed_history")))
+        {
+            // Cached ownership is only a candidate. A failed cross-check leaves
+            // the skip in Diagnostics and supplies no evidence for a warning.
+            let current = self.current_changes(rows).unwrap_or_default();
+            for row in rows {
+                if let Value::Object(m) = row
+                    && m.contains_key("changed_history")
+                    && !m
+                        .get("thread_id")
+                        .and_then(text)
+                        .is_some_and(|id| current.contains(id))
+                {
+                    m.insert("history_outdated".into(), Value::Bool(true));
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    // Only on a suspected change. Include successful and still-running turns,
+    // which the failed-turn scan cannot see. Limit both the state lookup and
+    // session header reads, and never promote an id outside this window.
+    fn current_changes(&self, rows: &[Value]) -> Result<BTreeSet<String>> {
+        let Some(start) = rows
+            .iter()
+            .filter_map(|row| match row {
+                Value::Object(m) if m.contains_key("changed_history") => {
+                    m.get("completed_at").and_then(timestamp)
+                }
+                _ => None,
+            })
+            .min_by(f64::total_cmp)
+        else {
+            return Ok(BTreeSet::new());
+        };
+        let activity = self.with_db("history", |db| {
+            Ok(sql::query(
+                db,
+                "SELECT thread_id,max(coalesce(completed_at,started_at)) AS recent
+             FROM thread_turns WHERE coalesce(completed_at,started_at)>=?
+             GROUP BY thread_id ORDER BY recent DESC LIMIT 513",
+                &[Param::Real(start)],
+            )?)
+        })?;
+        let mut current = BTreeSet::new();
+        if activity.is_empty() {
+            return Ok(current);
+        }
+        let mut times = std::collections::BTreeMap::new();
+        for row in &activity {
+            if let Some(id) = row.get("thread_id").text()
+                && let Some(at) = timestamp(&row.value("recent"))
+            {
+                times.insert(id, at);
+            }
+        }
+        let mut cutoff = if activity.len() > 512 {
+            timestamp(&activity[512].value("recent")).unwrap_or(f64::INFINITY)
+        } else {
+            f64::NEG_INFINITY
+        };
+        let args: Vec<_> = activity
+            .iter()
+            .take(512)
+            .map(|row| row.get("thread_id").param())
+            .collect();
+        let marks = vec!["?"; args.len()].join(",");
+        let state=self.with_db("state",|db| Ok(sql::query(db,&format!(
+            "SELECT id,rollout_path,source,thread_source,archived,history_mode FROM threads WHERE id IN ({marks})"),&args)?))?;
+        let empty = BTreeSet::new();
+        for row in &state {
+            let Some(id) = row.get("id").text() else {
+                continue;
+            };
+            let Some(&at) = times.get(id) else { continue };
+            if self
+                .eligible_row(id, false, &empty, None, &empty, row)?
+                .1
+                .is_none()
+            {
+                // Ties cannot establish that the change is newer.
+                cutoff = cutoff.max(at);
+            } else if self.change(id, row).is_some() {
+                current.insert(id.to_owned());
+            }
+        }
+        current.retain(|id| times[id.as_str()] > cutoff);
+        Ok(current)
     }
 
     /// What `look` finds (`owner(turns_id, turn_id)`), remembered where `remember` is set and both ids are text.
