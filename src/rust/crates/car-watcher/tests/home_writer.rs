@@ -7,7 +7,7 @@ use car_machine::json::Value;
 use car_watcher::homes::HomeBackend;
 use car_watcher::join::{codex::Transport, maker::HomeTransport};
 use desktop::{Stand, home, main_path, row};
-use std::{fs, path::PathBuf, sync::Arc};
+use std::{cell::Cell, fs, path::PathBuf, rc::Rc, sync::Arc};
 
 const THREAD: &str = "0a1b2c3d-0001-7000-8000-000000000001";
 struct Scratch(PathBuf);
@@ -28,7 +28,7 @@ fn main() {
         return;
     }
     assert!(!args.iter().any(|a| a == "queue" || a == "app-server"));
-    for name in ["codex.exe", "writer.exe", "updated\\codex.exe"] {
+    for name in ["codex.exe", "updated\\codex.exe", "writer.exe"] {
         check(name);
     }
 }
@@ -64,7 +64,10 @@ fn check(name: &str) {
     let backend = Backend::new(system.clone(), &home, &exe, true, "1");
     let id = backend.object_id();
     let transport = Arc::new(Transport::new(backend));
-    let mut run = HomeTransport::new(transport.clone());
+    let allowed = Rc::new(Cell::new(true));
+    let usage = Cell::new(Some(true));
+    let can_act = Rc::clone(&allowed);
+    let mut run = HomeTransport::new(transport.clone(), move |_| can_act.get());
     let look = || {
         transport
             .0
@@ -80,25 +83,32 @@ fn check(name: &str) {
         system.holders.lock().unwrap().clear();
         assert_eq!(run.app_identity().unwrap(), Value::Null);
     }
+    let mut refresh = |now| {
+        run.refresh(now, &mut || {
+            usage.set(None);
+            Ok(())
+        })
+        .unwrap();
+    };
     let before = system.reads.load(std::sync::atomic::Ordering::Relaxed);
     // Neither a pin nor an outstanding send may be redirected.
     transport.0.lock().unwrap().named_engine = true;
-    run.refresh(0.0);
+    refresh(0.0);
     assert_eq!(transport.0.lock().unwrap().object_id(), id);
     transport.0.lock().unwrap().named_engine = false;
     let worker = Arc::clone(&transport.0);
-    run.refresh(0.0);
+    refresh(0.0);
     assert_eq!(worker.lock().unwrap().object_id(), id);
     drop(worker);
     if name == "writer.exe" {
         system.set_lock(&lock.to_string_lossy(), vec![]);
-        run.refresh(0.0);
+        refresh(0.0);
         assert_eq!(transport.0.lock().unwrap().object_id(), id);
         system.set_lock(&lock.to_string_lossy(), vec![(30, 120)]);
-        run.refresh(1.0);
+        refresh(1.0);
         assert_eq!(transport.0.lock().unwrap().object_id(), id);
     }
-    run.refresh(60.0);
+    refresh(60.0);
     if exe == writer {
         assert_eq!(
             before,
@@ -114,6 +124,41 @@ fn check(name: &str) {
         let app = selected.recovery_identity(Some(THREAD)).unwrap();
         assert_ne!(app, Value::Null);
         assert_eq!(selected.loaded(THREAD, &app).unwrap(), "loaded");
+    }
+    let carried = usage.get();
+    assert_eq!(carried, (exe == writer).then_some(true));
+    if name.starts_with("updated") {
+        // No DB holder, both engines alive, unchanged files. Compatibility
+        // now blocks the look that would otherwise discover the new writer.
+        allowed.set(false);
+        system.set_lock(&lock.to_string_lossy(), vec![(20, 110)]);
+        usage.set(Some(false));
+        refresh(119.0);
+        assert_eq!(usage.get(), Some(false));
+        assert_eq!(transport.0.lock().unwrap().codex_exe, writer);
+        refresh(120.0);
+        let current = transport.0.lock().unwrap().codex_exe.clone();
+        assert_eq!(current, exe);
+        assert_eq!(usage.get(), None);
+        assert_ne!(look(), Value::Null);
+        // A local probe alone cannot override a blocked version. If registry
+        // evidence changes again, rediscovery is paced and can then succeed.
+        system.set_lock(&lock.to_string_lossy(), vec![(30, 120)]);
+        assert_eq!(look(), Value::Null);
+        usage.set(Some(true));
+        refresh(180.0);
+        assert_eq!(usage.get(), Some(true));
+        let reads = system.reads.load(std::sync::atomic::Ordering::Relaxed);
+        allowed.set(true);
+        refresh(299.0);
+        assert_eq!(
+            system.reads.load(std::sync::atomic::Ordering::Relaxed),
+            reads
+        );
+        assert_eq!(usage.get(), Some(true));
+        refresh(300.0);
+        assert_eq!(transport.0.lock().unwrap().codex_exe, writer);
+        assert_eq!(usage.get(), None);
     }
     system.set_lock(&lock.to_string_lossy(), vec![(30, 121)]);
     let mut selected = transport.0.lock().unwrap();

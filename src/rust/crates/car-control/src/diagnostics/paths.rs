@@ -390,12 +390,15 @@ fn prose(chars: &[char], at: usize) -> bool {
 // Extend only exported relative names. Each new word either ends the span
 // or is consumed. Never search the rest of the line for every space.
 fn report_end(chars: &[char], start: usize, mut end: usize) -> usize {
+    if matches!(before(chars, start), Some('\'' | '"')) {
+        // A slash in a following count or method does not extend the name.
+        return path_end(chars, start, end, None);
+    }
     let mut from = start;
-    let quoted = before(chars, start) == Some('\'');
     let space = |c: char| blank(c) && !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}');
     loop {
         while let Some(&c) = chars.get(end) {
-            if blank(c) || "\"<>|:*?".contains(c) || quoted && c == '\'' && ends_quote(chars, end) {
+            if blank(c) || "\"<>|:*?".contains(c) {
                 break;
             }
             end += 1;
@@ -486,7 +489,7 @@ fn ends_quote(chars: &[char], at: usize) -> bool {
 
 /// Whether the apostrophe at `at` closes a path. One within a component is legal: O'Neil, but also Users' Files, which
 /// only what comes after it tells from a closing quote. No name holds a colon.
-fn closes(chars: &[char], at: usize, separator: char) -> bool {
+fn closes(chars: &[char], at: usize, separator: Option<char>) -> bool {
     if !ends_quote(chars, at) {
         return false;
     }
@@ -500,7 +503,8 @@ fn closes(chars: &[char], at: usize, separator: char) -> bool {
         if matches!(c, '\r' | '\n' | '"') || (opens && (c == '\'' || leads(chars, later))) {
             return true;
         }
-        if c == '\\' || c == separator || (c == '\'' && ends_quote(chars, later)) {
+        if separator.is_some_and(|s| c == '\\' || c == s) || (c == '\'' && ends_quote(chars, later))
+        {
             return false;
         }
     }
@@ -518,8 +522,7 @@ pub(super) fn slashes(chars: &[char], end: usize, floor: usize) -> usize {
 
 /// Keep spaces through the closing quote or the next unambiguous boundary. In an unquoted path prefer losing extra
 /// prose to exposing a suffix; a colon and a space introduce an error message.
-fn path_end(chars: &[char], start: usize, mut end: usize) -> usize {
-    let separator = chars[end - 1];
+fn path_end(chars: &[char], start: usize, mut end: usize, separator: Option<char>) -> usize {
     let quote = before(chars, start).filter(|c| matches!(c, '"' | '\''));
     while let Some(&c) = chars.get(end) {
         if matches!(c, '\r' | '\n') {
@@ -593,7 +596,7 @@ pub(super) fn find(chars: &[char], known: &[Literal], spans: &mut Vec<Span>, exp
                 }
             }
             let most = holding(known, at).map_or(chars.len(), |literal| literal.end);
-            let end = path_end(&chars[..most], start, end);
+            let end = path_end(&chars[..most], start, end, Some(chars[end - 1]));
             if end <= at {
                 // Only the backslashes of an escaped quote.
                 at = stop(chars, at, |at| chars[at] != '\\');

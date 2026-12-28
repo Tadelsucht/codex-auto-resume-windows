@@ -7,6 +7,38 @@ fn reports_hide_whole_relative_names_and_keep_the_error() {
         user: None,
     };
     for (line, expected) in [
+        (
+            "open 'Clients/Project.docx Alice Smith.txt' failed",
+            "open '<path>' failed",
+        ),
+        (
+            r#"open "Clients\Project.docx Alice Smith.txt" failed"#,
+            r#"open "<path>" failed"#,
+        ),
+        (
+            "open 'Clients/Project failed O'Neil.txt' HTTP 503",
+            "open '<path>' HTTP 503",
+        ),
+        (
+            r#"open "Clients/Project is locked.txt" failed"#,
+            r#"open "<path>" failed"#,
+        ),
+        (
+            "open Clients/Project.docx failed 3/5",
+            "open <path> failed 3/5",
+        ),
+        (
+            "open 'Clients/Project.txt' failed 3/5",
+            "open '<path>' failed 3/5",
+        ),
+        (
+            "open 'Clients/Project.docx Alice.txt' thread/queue/add refused",
+            "open '<path>' thread/queue/add refused",
+        ),
+        (
+            "open 'Clients/Users' Files.docx Alice.txt' failed",
+            "open '<path>' failed",
+        ),
         ("failed: Clients/Project Phoenix.txt", "failed: <path>"),
         (
             "open Clients/Project Phoenix.docx failed HTTP 503",
