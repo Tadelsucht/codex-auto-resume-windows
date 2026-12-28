@@ -191,8 +191,8 @@ $script:asked
 
 class ClaimsTests(unittest.TestCase):
     def test_limits_precede_setup_in_both_readmes(self):
-        for name, words in [("README.md", ("loaded", "one real usage-limit recovery")),
-                            ("README.ko.md", ("불러온", "실제 사용량 한도 복구를 한 번"))]:
+        for name, words in [("README.md", ("loaded", "after real usage limits", "only in tests")),
+                            ("README.ko.md", ("불러온", "실제 사용량 한도에서는", "테스트로만"))]:
             opening = (ROOT / name).read_text(encoding="utf-8").split("| --- | --- |", 1)[0]
             for word in words:
                 self.assertIn(word, opening)

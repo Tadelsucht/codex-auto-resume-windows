@@ -44,7 +44,7 @@ than sends, and never resends a message that may already have been delivered.
 **Before you install**
 
 In the standard edition, Codex must have the conversation loaded. After a restart, open it again in the app.
-We have confirmed delivery in one real usage-limit recovery. Tests cover temporary errors, but we have yet to observe recovery during a real outage.
+We have confirmed delivery after real usage limits. Recovery from temporary errors has been confirmed only in tests so far, not yet during a real outage.
 
 This page is the short version. **[The full guide](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/docs/GUIDE.md)** has everything else: every
 setting, the notification, the command line, the safety model and privacy in full.

@@ -516,7 +516,7 @@ changed).
 **J3** No network claim stands without a qualifier. PRIVACY names GitHub and its third parties. The README privacy row admits the download.  
 *tested*: `test_privacy_claims.py`
 
-**J4** The roadmap is a direction, not a promise. Limitations are stated up front: the conversation has to be loaded, and the real-world evidence is one run.  
+**J4** The roadmap is a direction, not a promise. Limitations are stated up front: the conversation has to be loaded, and what has been confirmed only in tests is named as such: today, recovery from temporary errors (amended by the maintainer on 2026-12-28).  
 *docs*
 
 **J5** In live acceptance an empty directory is not a pass, a usage limit is never faked and state is never edited, every click is a person's, and the validator checks shape, not truth.  
