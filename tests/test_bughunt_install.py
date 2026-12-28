@@ -30,46 +30,7 @@ import test_rust_install as proofs  # noqa: E402
 
 @unittest.skipUnless(older_route.ON_WINDOWS, "Windows PowerShell")
 class InstallRecord(unittest.TestCase):
-    @unittest.skipUnless(signin.window_tests.CSC.is_file(), "needs the in-box C# compiler")
-    def test_setup_first_page_after_a_cut_and_on_a_healthy_installation(self):
-        # Load only the decision method. No window or installer is started.
-        with tempfile.TemporaryDirectory() as folder:
-            work = Path(folder)
-            exe = signin.window_tests._build(work)
-            cases = []
-            for name, record in (("first", "first stopped off "), ("change", "standard running on 9.9.8"),
-                                 ("healthy", None)):
-                home = work / name
-                (home / "app").mkdir(parents=True)
-                if record:
-                    for root in (home, home / "app"):
-                        (root / ".codex-auto-resume-installing").write_text(record, encoding="ascii")
-                cases.append({"name": name, "home": str(home)})
-            probe = r"""
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
-# This is the test assembly built above. Only its flow logic is needed.
-$assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($env:CAR_EXE))
-$any = [Reflection.BindingFlags]'Static,Instance,NonPublic,Public'
-$FlowType = $assembly.GetType('CodexAutoResume.InstallerFlow', $true)
-$SetupType = $assembly.GetType('CodexAutoResumeSetup.SetupWindow', $true)
-$out = @{}
-foreach ($case in (ConvertFrom-Json $env:CAR_CASES)) {
-    $argsIn = [object[]]@([string[]]@(), [string]$case.home, 'advanced', 'advanced', '9.9.9', '9.9.9')
-    $flow = $SetupType.GetMethod('FlowFor', $any).Invoke($null, $argsIn)
-    $out[[string]$case.name] = @($FlowType.GetProperty('Upgrade', $any).GetValue($flow, $null),
-        $FlowType.GetProperty('EditionChange', $any).GetValue($flow, $null),
-        $FlowType.GetField('Maintaining', $any).GetValue($flow),
-        $FlowType.GetField('StartAtSignIn', $any).GetValue($flow))
-}
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
-            done = signin.window_tests._powershell(probe, work, 300, CAR_EXE=str(exe), CAR_CASES=json.dumps(cases))
-            self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertEqual(json.loads(done.stdout), {"first": [False, False, False, False],
-                                                       "change": [True, True, False, True],
-                                                       "healthy": [True, False, True, True]})
-
+    # The first page after a cut is exercised by car-installer/tests/first_page.rs.
     def test_an_old_installer_replacing_the_tree_supersedes_the_pending_record(self):
         # Run both readers. Earlier scripts carry no tag into the new app tree.
         bootstrap = proofs.function_text(older_route.BOOTSTRAP_PS1, "Get-PendingInstall")

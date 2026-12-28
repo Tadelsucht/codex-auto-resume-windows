@@ -9,6 +9,7 @@ first, so a crash, a hang and a probe that could not start are told apart withou
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -24,6 +25,15 @@ CRASH = ("\r\nUnhandled Exception: System.AccessViolationException: Attempted to
          "   at CodexAutoResume.WindowCorner.Reshape(Size size, Int32 dpi, POINT at)\r\n")
 
 
+def missing_window(work, timeout):
+    # Exercise the loader's own failure without compiling or loading any window.
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    command = [str(shell), "-NoProfile", "-NonInteractive", "-Command",
+               "$ErrorActionPreference = 'Stop'; [Reflection.Assembly]::LoadFile($env:CAR_EXE)"]
+    return pagecase.probe(work, work / "no-window.exe", [{"kind": "run", "name": "one"}],
+                          timeout=timeout, command=command)
+
+
 class EndedTests(unittest.TestCase):
     def test_a_crash_names_its_exit_code_and_its_exception_first(self):
         run = subprocess.CompletedProcess(["powershell.exe"], -532462766, "", CRASH)
@@ -36,7 +46,7 @@ class EndedTests(unittest.TestCase):
         """A timed-out probe is killed: its exit code is the kill's, so the limit is what says what happened."""
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)
-            run, answers = pagecase.probe(work, work / "no-window.exe", [{"kind": "run", "name": "one"}], timeout=0)
+            run, answers = missing_window(work, 0)
         self.assertEqual(answers, {})
         self.assertTrue(pagecase.ended(run).startswith("the probe did not run: its process was stopped after 0 s"),
                         pagecase.ended(run))
@@ -44,7 +54,7 @@ class EndedTests(unittest.TestCase):
     def test_a_probe_that_cannot_load_the_window_says_how_it_ended(self):
         with tempfile.TemporaryDirectory() as folder:
             work = Path(folder)
-            run, answers = pagecase.probe(work, work / "no-window.exe", [{"kind": "run", "name": "one"}], timeout=120)
+            run, answers = missing_window(work, 120)
         self.assertEqual(answers, {})
         said = pagecase.ended(run)
         self.assertTrue(said.startswith("the probe did not run: its process ended with exit code 1: "), said)

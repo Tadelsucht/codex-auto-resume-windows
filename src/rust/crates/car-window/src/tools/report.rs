@@ -92,7 +92,7 @@ impl Pane for Report {
             m,
             room,
             skin,
-            &title,
+            (&title, Some("Maximize")),
             &self.locale,
             (784., self.spec.height),
         )?;
@@ -240,6 +240,7 @@ mod tests {
             let d = p
                 .build(setter, crate::page::measure(setter, r), r, skin)
                 .unwrap();
+            assert!(d.caption().maximise.is_some_and(|b| b.on));
             checks(&d, setter, skin)
         })
     }

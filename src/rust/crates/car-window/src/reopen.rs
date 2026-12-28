@@ -519,3 +519,6 @@ mod tests {
         assert_eq!((c.next(true), c.next(false)), (3, 1));
     }
 }
+
+#[cfg(test)]
+mod appearance;

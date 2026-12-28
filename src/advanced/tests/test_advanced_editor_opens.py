@@ -28,15 +28,127 @@ module at a time).
 from __future__ import annotations
 
 import copy
+import json
+import os
+import subprocess
+import tempfile
 from pathlib import Path
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import advancedcase as ac  # noqa: E402
-from pagecase import CSC, POWERSHELL, PageCase, snapshot  # noqa: E402
+from advancedcase import ROOT  # noqa: E402
+from pagecase import Bridge, PageCase, snapshot, ended, probe  # noqa: E402
+from codex_auto_resume import l10n  # noqa: E402
+import guiscan  # noqa: E402
 from codex_auto_resume_advanced import surfaces  # noqa: E402
+
+CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
+POWERSHELL = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+              / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+OVERLAY = ROOT / "src" / "advanced" / "gui" / "window.sources"
+WINDOW = "CodexAutoResumeSettings.exe"
+
+
+def overlay_sources() -> list:
+    sources = []
+    for line in OVERLAY.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line and not line.startswith("["):
+            sources.append(ROOT / line)
+    return sources
+
+
+def compile_window(folder: Path) -> Path:
+    """The advanced window, as scripts/build/make_gui.ps1 -Edition advanced compiles it (less its version resource)."""
+    exe = folder / WINDOW
+    subprocess.run([str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/out:" + str(exe),
+                    "/reference:System.dll", "/reference:System.Drawing.dll", "/reference:System.Windows.Forms.dll",
+                    *[str(path) for path in guiscan.sources()], *[str(path) for path in overlay_sources()]],
+                   creationflags=subprocess.CREATE_NO_WINDOW, check=True, capture_output=True, timeout=300)
+    return exe
+
+
+def strings(locale: str, catalog=None) -> dict:
+    """A strings reply, as the window is handed one."""
+    return {"ok": True, "language": locale, "strings": catalog or l10n.catalog(locale),
+            "endonyms": dict(l10n.ENDONYMS), "preference": locale, "system_language": locale}
+
+
+PROBE = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+[Windows.Forms.Application]::SetUnhandledExceptionMode('ThrowException')
+[Windows.Forms.Application]::EnableVisualStyles()
+[Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
+$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
+$static = [Reflection.BindingFlags]'Static,NonPublic,Public'
+$form = $assembly.GetType('CodexAutoResume.SettingsForm', $true)
+$run = $form.GetMethod('AdvancedPageRun', $static)
+if (-not $run) { throw 'SettingsForm has no AdvancedPageRun' }
+$work = [string]$env:CAR_WORK
+$utf8 = New-Object Text.UTF8Encoding $false
+function Text([string]$name) { [IO.File]::ReadAllText((Join-Path $work $name), $utf8) }
+$jobs = ConvertFrom-Json ([IO.File]::ReadAllText($env:CAR_JOBS, $utf8))
+$out = @{}
+foreach ($job in $jobs) {
+    try {
+        if ($job.kind -ne 'run') { throw 'Unknown editor job' }
+        $out[$job.name] = [string]$run.Invoke($null, [object[]]@((Text $job.strings), (Text $job.scenario)))
+    } catch {
+        # What the window threw, whole, for the one job it threw in; the others still run.
+        $thrown = $_.Exception
+        while ($thrown.InnerException) { $thrown = $thrown.InnerException }
+        $out[$job.name] = @{ error = $thrown.ToString() }
+    }
+}
+[IO.File]::WriteAllText($env:CAR_RESULT, (ConvertTo-Json $out -Depth 6 -Compress), $utf8)
+"""
+
+
+class EditorCase(PageCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.TemporaryDirectory()
+        work = Path(cls.folder.name)
+        cls.exe = compile_window(work)
+        cls.scenarios, cls.expected, jobs = {}, {}, []
+        for name in sorted(dir(cls)):
+            if name.startswith("scenario_"):
+                bridge = Bridge(work / "homes" / name)
+                try:
+                    locale, scenario, expected = getattr(cls, name)(bridge)
+                finally:
+                    bridge.close()
+                cls.expected[name] = expected
+                (work / (name + ".json")).write_text(json.dumps(scenario, ensure_ascii=False), encoding="utf-8")
+                strings_name = "strings-%s.json" % locale
+                if not (work / strings_name).is_file():
+                    (work / strings_name).write_text(json.dumps(strings(locale), ensure_ascii=False), encoding="utf-8")
+                jobs.append({"kind": "run", "name": name, "strings": strings_name, "scenario": name + ".json"})
+        script = work / "probe.ps1"
+        script.write_text(PROBE, encoding="utf-8")
+        command = [str(POWERSHELL), "-STA", "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                   "Bypass", "-File", str(script)]
+        cls.run_, answers = probe(work, cls.exe, jobs, timeout=600, command=command)
+        cls.results = {name: json.loads(found) if isinstance(found, str) else found for name, found in answers.items()}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.folder.cleanup()
+
+    def setUp(self):
+        if not self.results:
+            self.fail(ended(self.run_))
+
+    def of(self, name) -> tuple:
+        """What the page did in one scenario, and what the bridge said while it was made."""
+        found = self.results.get(name)
+        if found is None or "error" in found:
+            self.fail("%s did not run: %s" % (name, (found or {}).get("error")))
+        return found, self.expected[name]
 
 # Conversations in the picker: the Dashboard's fullest lists and this many more in History, each its own conversation.
 MORE_CONVERSATIONS = 60
@@ -48,7 +160,7 @@ OPENS = 4
 
 
 @unittest.skipUnless(CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
-class EditorOpensTests(PageCase):
+class EditorOpensTests(EditorCase):
     @classmethod
     def scenario_opens(cls, bridge):
         cls.watched(bridge, "prompt_queue", state="armed")

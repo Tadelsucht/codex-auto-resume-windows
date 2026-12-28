@@ -587,3 +587,33 @@ fn only_diagnostics_dates_the_stop_and_the_tools_follow_the_watcher() {
         );
     }
 }
+
+#[test]
+fn while_waiting_speaks_the_whole_usage_line_only_while_available() {
+    let mut d = start();
+    let mut h = Health::default();
+    let mut read = |d: &Data| {
+        h.read(
+            &Words {
+                locale: "en",
+                data: d,
+            },
+            None,
+            &Default::default(),
+        );
+        h.values[10].clone()
+    };
+    let reply = r#"{"ok":true,"status":{"watcher_running":true,"watcher":{"awake_since":1799999900,"usage":{"read_at":1799999993,"windows":[{"window_minutes":300,"used_percent":99.9,"reset_at":1800000400}]}}},"pending":[],"history":[],"week":{}}"#;
+    deliver(&mut d, Read::Dashboard, reply);
+    let line = read(&d);
+    let usage = "Codex usage, read 7s ago: 5-hour 1% left, resets 08:06";
+    assert!(line.ends_with(&format!("07:58 · {usage}")), "{line}");
+    deliver(
+        &mut d,
+        Read::Dashboard,
+        &reply.replace("true,\"watcher\"", "false,\"watcher\""),
+    );
+    assert_eq!(read(&d), usage);
+    d.complete(Read::Dashboard, Err(Error::Lost), 2);
+    assert_eq!(read(&d), "-");
+}

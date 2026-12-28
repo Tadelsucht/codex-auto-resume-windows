@@ -360,6 +360,26 @@ fn light_rendering_across_soft_classic_plain_and_reduced_motion() {
             CanvasBox { ..light_box },
             &light,
         );
+        let mut shades = vec![px_at(&t0, 32, 16, 16), px_at(&t1, 32, 16, 16)];
+        for ms in [1700, 2100, 2500, 2900, 3300] {
+            clock.tick(Duration::from_millis(ms));
+            let frame = render_on(
+                &drawing,
+                &theme,
+                &setter,
+                &clock,
+                CanvasBox { ..light_box },
+                &light,
+            );
+            let centre = px_at(&frame, 32, 16, 16);
+            if !shades.contains(&centre) {
+                shades.push(centre);
+            }
+            if !expect_glow {
+                assert_eq!(outside_non_ground(&frame, theme.colour(Token::Card)), 0);
+            }
+        }
+        assert!(shades.len() > 2, "{design:?} {shades:?}");
         assert_ne!(t0, t1, "{design:?} must breathe under Motion::All");
         let glow_px = outside_non_ground(&t0, theme.colour(Token::Card));
         assert_eq!(
@@ -562,5 +582,83 @@ fn list_rows_stay_flat_and_layout_is_independent_of_design() {
                 >= 240),
             "{design:?} missing flat row hairline"
         );
+    }
+}
+
+#[test]
+fn the_chosen_strip_and_column_draw_the_bar_only_in_classic() {
+    let drawing = Drawing::new().unwrap();
+    let setter = Typesetter::new(&drawing, "en", Reading::LeftToRight);
+    let clock = Clock::new(Motion::Nothing);
+    for design in Design::ALL {
+        for appearance in [Appearance::Light, Appearance::Dark] {
+            let theme = Theme::new(appearance, design, None);
+            let accent = theme.colour(Token::Accent);
+            for stand in [Stand::Strip, Stand::Column] {
+                let mut tab = Tab::new("", stand);
+                tab.set_chosen(&clock, true);
+                let px = render_on(
+                    &drawing,
+                    &theme,
+                    &setter,
+                    &clock,
+                    CanvasBox {
+                        flow: Flow::LeftToRight,
+                        size: (180, 48),
+                        rect: Rect::new(0., 0., 180., 48.),
+                    },
+                    &tab,
+                );
+                let vertical: Vec<_> = (0..48)
+                    .filter(|y| px_at(&px, 180, 90, *y) == accent)
+                    .collect();
+                let horizontal: Vec<_> = (0..180)
+                    .filter(|x| px_at(&px, 180, *x, 24) == accent)
+                    .collect();
+                match (design, stand) {
+                    (Design::Classic, Stand::Strip) => assert_eq!(vertical, [41, 42, 43]),
+                    (Design::Classic, Stand::Column) => assert_eq!(horizontal, [4, 5, 6]),
+                    _ => {
+                        assert!(vertical.is_empty() && horizontal.is_empty());
+                        if design == Design::Plain {
+                            assert_eq!(px_at(&px, 180, 90, 24), theme.colour(Token::AccentSoft));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn flat_checks_and_switches_use_the_palette_without_a_well() {
+    let drawing = Drawing::new().unwrap();
+    let setter = Typesetter::new(&drawing, "en", Reading::LeftToRight);
+    let clock = Clock::new(Motion::Nothing);
+    for design in [Design::Classic, Design::Plain] {
+        for appearance in [Appearance::Light, Appearance::Dark] {
+            let theme = Theme::new(appearance, design, None);
+            let palette = Token::ALL.map(|token| theme.colour(token));
+            let controls: [&dyn Widget; 2] = [&Check::new("", false), &Switch::new("", false)];
+            for control in controls {
+                let px = render_on(
+                    &drawing,
+                    &theme,
+                    &setter,
+                    &clock,
+                    CanvasBox {
+                        flow: Flow::LeftToRight,
+                        size: (70, 42),
+                        rect: Rect::new(0., 0., 70., 42.),
+                    },
+                    control,
+                );
+                let outside = (0..70 * 42)
+                    .filter(|i| !palette.contains(&px_at(&px, 70, i % 70, i / 70)))
+                    .count();
+                assert!(outside < 70 * 42 / 8, "{appearance:?} {design:?} {outside}");
+                assert!(count_colour(&px, theme.colour(Token::Card)) < 70 * 42 - 100);
+            }
+        }
     }
 }

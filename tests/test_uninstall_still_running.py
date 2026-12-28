@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import unittest
 
-import guiscan
+from pathlib import Path
 from codex_auto_resume import l10n
 
 KEY = "installer.done.still_removing"
@@ -17,10 +17,11 @@ KEY = "installer.done.still_removing"
 class SentenceTests(unittest.TestCase):
     def test_the_uninstall_has_its_own_sentence_before_the_installer_s(self):
         """Fails with the uninstall's branch taken out: it would say to look at a Dashboard that may be gone."""
-        body = guiscan.member_body("InstallerWords", "Outcome")
-        self.assertLess(body.index("code == InstallerFlow.StillRunning && mode == InstallerFlow.Uninstall"),
-                        body.index('Say("installer.done.still_running"'))
-        self.assertIn('Say("%s"' % KEY, body)
+        words = Path(__file__).resolve().parents[1] / "src/rust/crates/car-installer/src/words.rs"
+        body = words.read_text(encoding="utf-8")
+        own = f'STILL_RUNNING if f.mode == Mode::Uninstall => "{KEY}"'
+        self.assertIn(own, body)
+        self.assertLess(body.index(own), body.index('STILL_RUNNING => "installer.done.still_running"'))
 
     def test_every_language_has_it_and_it_is_not_the_installer_s(self):
         english = l10n.catalog("en")[KEY]

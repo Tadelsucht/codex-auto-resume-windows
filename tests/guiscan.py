@@ -1,24 +1,4 @@
-"""The scanner every test of the settings window reads its C# through.
-
-`tests/srcscan.py` does this for the Python package, and the reason is the same: a rule about
-the window is only as good as the list of files it was looked for in. Until v0.6.10-alpha that
-list was written out by hand in seventeen places - the build script, the release measurement,
-and fifteen tests that compile the window to look at it - so a file added to the window was a
-file added seventeen times, and a test that missed the edit went on compiling a window that
-was not the one being shipped, while passing.
-
-`src/gui/window.sources` is the one list now. This reads it, and reads the files it names.
-
-It also answers the other question those tests ask badly. Twenty test classes take a slice of
-a control source or `SettingsApp.cs` by searching for text - a declaration, then the next
-declaration - and at least two of them re-aim silently when the text between moves: a slice
-that ends at "the next `private void `" widens to the end of the file the day that string
-stops appearing, and every assertion inside it goes on passing over the wrong code. `type_body`
-and `member_body` below find a block by its braces instead, and raise where they cannot.
-
-Not named `test_guiscan.py`, so discovery does not collect it; `tests/test_guiscan.py` is the
-file that holds it to its own rules.
-"""
+"""Follow the native windows from their crate roots. Legacy callers also use the source slice reader below."""
 from __future__ import annotations
 
 from functools import lru_cache
@@ -26,9 +6,12 @@ from pathlib import Path
 import re
 import subprocess
 
+from rustscan import modules  # noqa: F401 - legacy callers
+
 ROOT = Path(__file__).resolve().parents[1]
 GUI = ROOT / "src" / "gui"
 MANIFEST = GUI / "window.sources"
+
 
 class ScanError(RuntimeError):
     """The window could not be listed. Never caught: a scan over nothing proves nothing."""
@@ -59,11 +42,16 @@ def host_group(name: str) -> tuple[str, ...]:
     return tuple(found)
 
 
-SURFACE = host_group("surface")
-# v0.6.27 (S6.2b): the host's own files - its Main, pump and the core's imports ([host]) and the contract the surfaces
-# implement ([contract]). Built into the host from src/gui/host.sources, never into the window.
-HOST = host_group("host") + host_group("contract")
-SEPARATE = HOST + SURFACE
+
+def __getattr__(name: str):
+    """Load the separate host list only for callers that actually read the host."""
+    if name == "SURFACE":
+        return host_group("surface")
+    if name in ("HOST", "SEPARATE"):
+        host = host_group("host") + host_group("contract")
+        return host if name == "HOST" else host + host_group("surface")
+    raise AttributeError(name)
+
 
 # The groups `src/gui/window.sources` divides the compile list into, and what each one means:
 #

@@ -2,7 +2,7 @@
 "팝업에서 대기중인 거 우클릭 할 때 뜨는거랑 앱 내 대기에서 우클릭 할때 뜨는 기능 양이 같으면 편할 거 같아", and for how:
 "대시보드 창 띄우기").
 
-After Hold this project for me, after a line, as src/gui/DashboardActions.cs FillRowMenu has them: Message for this
+After Hold this project for me, after a line, as the native Pending menu has them: Message for this
 conversation..., Add words for this time... (Change words for this time... when the task has some; offered while it
 waits, as Postpone is) and, only when it has some, Remove words for this time. The two that write OPEN THE DASHBOARD on
 Pending with that row and its own dialog - one dialog, none in the popup: the popup closes and asks the watcher's
@@ -31,9 +31,9 @@ from codex_auto_resume.ui.popup import window as popup_window  # noqa: E402
 from codex_auto_resume.ui.tray import dashboard  # noqa: E402
 from codex_auto_resume.win import handover  # noqa: E402
 
-import guiscan  # noqa: E402
 from test_popup_row_menu_drawn import FakeDrawn, FakeUser32, KEY, THREAD, shown_popup  # noqa: E402
 
+WINDOW = Path(_HERE).parent / "src/rust/crates/car-window/src"
 EN = l10n.catalog("en")
 NOW = 1000.0
 # A row of the shapes the product makes, for the opener, which checks them.
@@ -61,23 +61,20 @@ def keys(entries):
 
 
 def dashboard_order(worded):
-    """FillRowMenu's top-level items, by key and in its order, for a row with words for this time or without."""
-    body = guiscan.member_body("SettingsForm", "FillRowMenu")
+    """Read the native menu in order, ignoring submenu labels."""
+    menu = (WINDOW / "pending/menu.rs").read_text(encoding="utf-8")
+    entries = menu.split("fn entries(", 1)[1].split("\n}", 1)[0]
+    names = dict(re.findall(r'let mut (\w+) = Item::new\(&w.s\("([^"]+)"\)', entries))
+    body = entries.split("let mut result = vec![", 1)[1]
     order = []
-    for found in re.finditer(r'pendingMenu\.Items\.Add\(new ToolStripSeparator\(\)\)|S\("((?:menu|action)\.[a-z_]+)"', body):
-        key = found.group(1)
-        if key is None:
-            order.append(None)
-        elif key == "menu.unpostpone":
-            continue                                              # inside Postpone's submenu
-        elif key in ("menu.once_words_change", "menu.once_words_add"):
-            if key == ("menu.once_words_change" if worded else "menu.once_words_add"):
-                order.append(key)
-        elif key == "menu.once_words_remove":
-            if worded:
-                order.append(key)
-        else:
-            order.append(key)
+    for match in re.finditer(r'Item::rule\(\)|\b(postpone|tiers)\b|"((?:menu|action)\.[a-z_]+)"', body):
+        key = names[match[1]] if match[1] else match[2]
+        if key in ("menu.once_words_change", "menu.once_words_add"):
+            if key != ("menu.once_words_change" if worded else "menu.once_words_add"):
+                continue
+        if key == "menu.once_words_remove" and not worded:
+            continue
+        order.append(key)
     return order
 
 
@@ -117,11 +114,11 @@ class OfferedTests(unittest.TestCase):
 
     def test_the_dialogs_are_the_ones_the_opener_and_the_window_take(self):
         self.assertEqual(popup_model.ROW_DIALOGS, dashboard.ROW_DIALOGS)
-        self.assertIn('RowDialogs = { "message", "once_words" };', guiscan.type_body("SettingsForm", "src/gui/WindowReopen.cs"))
-
+        reopen = (WINDOW / "reopen.rs").read_text(encoding="utf-8")
+        self.assertIn('let (Some("message" | "once_words"), Some(id), Some(thread), None)', reopen)
 
 def dashboard_enabled(case, now=NOW):
-    """What FillRowMenu enables for `case` while nothing is on its way (idle), by its rules (CanPostpone, CanUnpostpone,
+    """What the native menu enables for `case` while nothing is on its way (idle), by its rules (CanPostpone, CanUnpostpone,
     CanRelease, CanAddOnceWords, the tiers' `!terminal`), as EnablementTests pins their bodies - by top-level key, and
     Don't postpone's."""
     waiting = case.get("code") in ("waiting_reset", "waiting_usage", "waiting_thread", "scheduled", "failed_retryable")
@@ -176,27 +173,29 @@ class EnablementTests(unittest.TestCase):
         self.assertTrue(release(hold="person")["enabled"])
 
     def test_the_rules_compared_are_the_dashboards(self):
-        """The rules dashboard_enabled mirrors, as the window writes them: a change there fails here first."""
-        def code(name):
-            return re.sub(r"\s+", " ", guiscan.member_body("SettingsForm", name))
-        self.assertIn('bool waiting = code == "waiting_reset" || code == "waiting_usage" || code == "waiting_thread" || '
-                      'code == "scheduled" || code == "failed_retryable"; '
-                      'return waiting && !Equals(Get(row, "cancel_requested"), true);', code("CanPostpone"))
-        self.assertIn('if (string.IsNullOrEmpty(Str(row, "hold"))) return false; '
-                      'return !Equals(Get(row, "terminal"), true) && !Equals(Get(row, "cancel_requested"), true);',
-                      code("CanRelease"))
-        self.assertIn('return CanPostpone(row, idle) && !IsDemo(row) && Number(row, "postponed_until") > now;',
-                      code("CanUnpostpone"))
-        self.assertIn("return CanPostpone(row, idle) && !IsDemo(row);", code("CanAddOnceWords"))
-        fill = code("FillRowMenu")
-        for rule in ("postpone.Enabled = CanPostpone(row, idle);", "release.Enabled = CanRelease(row, idle);",
-                     'tiers.Enabled = idle && !Equals(Get(row, "terminal"), true);', "always.Enabled = tiers.Enabled;",
-                     "never.Enabled = tiers.Enabled;", "message.Enabled = idle;",
-                     "once.Enabled = CanAddOnceWords(row, idle);", "unsay.Enabled = idle;",
-                     "unpostpone.Enabled = CanUnpostpone(row, idle, Now());"):
-            with self.subTest(rule=rule):
-                self.assertIn(rule, fill)
-
+        actions = (WINDOW / "actions.rs").read_text(encoding="utf-8")
+        waiting = actions.split("fn waiting(", 1)[1].split("\n}", 1)[0]
+        self.assertIn('"waiting_reset" | "waiting_usage" | "waiting_thread" | "scheduled" | "failed_retryable"', waiting)
+        self.assertIn('&& !yes(m, "cancel_requested")', waiting)
+        offer = re.sub(r"\s+", " ", actions.split("pub fn offered(", 1)[1].split("fn question(", 1)[0])
+        for rule in ('row.filter(|m| real(m))', 'Thread | Switch | Message => thread,',
+                     'Postpone(_) | Once => thread && waiting(r),',
+                     'Unpostpone => thread && waiting(r) && number(r, "postponed_until") > now,',
+                     'Release => { thread && text(r, "hold").is_some_and(|h| !h.is_empty()) '
+                     '&& !yes(r, "terminal") && !yes(r, "cancel_requested") }',
+                     'Tier(_) | Project(_) => thread && !yes(r, "terminal"),',
+                     'Remove => thread && yes(r, "once_words"),'):
+            self.assertIn(rule, offer)
+        menu = (WINDOW / "pending/menu.rs").read_text(encoding="utf-8")
+        for rule in ('let idle = !w.data.busy.waiting()', 'idle && action.offered(Some(r), true, w.data.now)',
+                     'postpone.enabled = idle && actions::waiting(r)', 'tiers.enabled = idle && !yes(r, "terminal")',
+                     'let worded = yes(r, "once_words")', 'item(w.s("menu.unpostpone"), Action::Unpostpone)',
+                     'item(w.s("menu.project_always"), Action::Project(true))',
+                     'item(w.s("menu.project_never"), Action::Project(false))',
+                     'item(w.s("menu.conversation_message"), Action::Message)'):
+            self.assertIn(rule, menu)
+        self.assertRegex(menu, r'if worded \{\s+"menu.once_words_change"\s+} else \{\s+"menu.once_words_add"\s+}\),\s+Action::Once')
+        self.assertRegex(menu, r'if worded \{\s+result.push\(item\(w.s\("menu.once_words_remove"\), Action::Remove')
 
 class RemoveTests(unittest.TestCase):
     def test_remove_is_the_dashboards_command_with_no_words_bound_to_the_row(self):
@@ -206,8 +205,10 @@ class RemoveTests(unittest.TestCase):
         self.assertEqual(calls, [(KEY, THREAD, None)])
         self.assertEqual(popup.busy_key(("unsay", KEY, THREAD)), ("row", KEY))
         self.assertIn("set_once_words", popup.CONTROL_CALLS)
-        body = guiscan.member_body("SettingsForm", "FillRowMenu")
-        self.assertIn("delegate { SaveOnceWords(null, row, null); }", body, "the Dashboard's: no question asked")
+        actions = (WINDOW / "actions.rs").read_text(encoding="utf-8")
+        self.assertIn('Remove => ("once-words", format!(r#"{both},"text":null"#))', actions)
+        self.assertIn('let both = format!(r#""interruption_id":{id},"thread_id":{thread}"#)', actions)
+        self.assertNotIn("Remove", actions.split("fn question(", 1)[1].split("\n    }", 1)[0])
 
     def test_a_row_that_changed_says_so_as_every_row_action_does(self):
         model = popup.PopupModel(EN)

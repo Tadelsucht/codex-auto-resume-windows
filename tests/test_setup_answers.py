@@ -33,6 +33,7 @@ if _HERE not in sys.path:
 import test_rust_install as proofs  # noqa: E402
 import test_setup as setup_tests  # noqa: E402
 
+CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL_PS1 = (ROOT / "src" / "setup" / "rust" / "install.ps1").read_text(encoding="utf-8").replace("\r\n", "\n")
 TABLE = json.loads((ROOT / "tests" / "data" / "start_refusals.json").read_text(encoding="utf-8"))
@@ -216,7 +217,7 @@ class AnswerTests(Proof):
         codex.parent.mkdir(parents=True)
         source = codex.with_name("codex.cs")
         source.write_text("static class Codex { static int Main() { return 0; } }\n", encoding="utf-8")
-        subprocess.run([str(setup_tests.CSC), "/nologo", "/out:" + str(codex), str(source)], check=True,
+        subprocess.run([str(CSC), "/nologo", "/out:" + str(codex), str(source)], check=True,
                        capture_output=True, creationflags=NO_WINDOW)
         add_line(stage, "    try { $claim = & $PayloadCore 'claim-home' 2>$null }\n", "    exit 77\n")
         setup = self.payload_core(stage).with_name("codex-auto-resume-setup.exe")
@@ -425,14 +426,14 @@ RECORDER = setup_tests.RECORDER.replace(
     "@echo off\r\n", "@echo off\r\n>>\"%%SETUP_TEST_RECORD%%\" echo handed=[%%%s%%][%%%s%%][%%%s%%]\r\n" % (HOME, CORE, TOKEN))
 
 
-@unittest.skipUnless(setup_tests.CSC.is_file(), "the in-box C# compiler is not available")
+@unittest.skipUnless(CSC.is_file(), "the in-box C# compiler is not available")
 class SetupExeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.work = Path(tempfile.mkdtemp(prefix="setup-answers-"))
         (cls.work / "asked.cs").write_text(ASKED, encoding="utf-8")
         program = cls.work / "asked.exe"
-        subprocess.run([str(setup_tests.CSC), "/nologo", "/target:winexe", "/out:" + str(program), str(cls.work / "asked.cs")],
+        subprocess.run([str(CSC), "/nologo", "/target:winexe", "/out:" + str(program), str(cls.work / "asked.cs")],
                        check=True, capture_output=True, creationflags=NO_WINDOW)
         entry = "payload/app/bin/codex-auto-resume-setup.exe"
         entries = dict(setup_tests.TEST_ENTRIES, **{"Install.cmd": RECORDER.encode("ascii"), entry: program.read_bytes()})

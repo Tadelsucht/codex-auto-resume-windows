@@ -16,11 +16,13 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+CRATES = ROOT / "src/rust/crates"
+WINDOW = CRATES / "car-window/src"
+UI = CRATES / "car-ui/src"
 for _path in (str(ROOT / "src"), str(ROOT / "scripts" / "build"), str(ROOT / "tests")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-import guiscan  # noqa: E402
 import make_motion  # noqa: E402
 import motion_plan  # noqa: E402
 import motion_window  # noqa: E402
@@ -129,18 +131,20 @@ class TheTimesShownMoveOn(unittest.TestCase):
 
 class TheWindowReadsTheFramesClock(unittest.TestCase):
     def test_now_in_a_picture_is_the_pinned_moment_and_the_frame_s_clock(self):
-        self.assertIn("if (Soft.StillNow > 0) return Soft.StillNow + renderClock;",
-                      guiscan.member_body("SettingsForm", "Now"))
+        driver = (WINDOW.parent / "examples/dashboard_job/driver.rs").read_text(encoding="utf-8")
+        self.assertIn('.frame_time(self.base + f.number("clock").unwrap_or_default() / 1000.)', driver)
 
     def test_the_render_mode_sets_the_clock_first_and_says_every_time_again_at_it(self):
-        clock = guiscan.member_body("SettingsForm", "RenderClock")
-        self.assertIn('frame.TryGetValue("clock", out given)', clock)
-        self.assertIn("/ 1000.0", clock)
-        self.assertIn("if (snapshot != null) ApplySnapshot(snapshot);", clock)
-        state = guiscan.member_body("SettingsForm", "RenderState")
-        self.assertLess(state.index("RenderClock(frame);"), state.index("ShowPage(page);"))
-        self.assertNotIn("renderClock =", guiscan.read("src/gui/DashboardData.cs"), "only the render mode sets it")
-
+        driver = (WINDOW.parent / "examples/dashboard_job/driver.rs").read_text(encoding="utf-8")
+        put = driver.split("impl Form {", 1)[1].split("fn put(", 1)[1]
+        self.assertLess(put.index(".frame_time("), put.index("self.data.show(page, 0)"))
+        self.assertLess(put.index(".frame_time("), put.index("Hero::read("))
+        data = (WINDOW / "data.rs").read_text(encoding="utf-8")
+        clock = data.split("pub fn frame_time(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("self.now = now", clock)
+        self.assertIn("self.status = StatusSnapshot::read(", clock)
+        self.assertIn("self.snapshot_revision += 1", clock)
+        self.assertNotIn('f.number("clock")', data)
 
 if __name__ == "__main__":
     unittest.main()

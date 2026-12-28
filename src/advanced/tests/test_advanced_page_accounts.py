@@ -1,13 +1,3 @@
-"""The saved-accounts card of the automatic account switch (v0.6.22, src/advanced/gui/AdvancedAccounts.cs), read as source.
-
-The card is the Settings page's own pieces - a group, help lines, flat check rows and card buttons - so it takes both
-themes, both designs and the right-to-left mirror from the page; it draws no colour, icon or tile of its own. Every
-word it says is in statement.PAGE_KEYS and every catalog, and every bridge command it sends is one control/autoswitch.py
-answers, with only the arguments the bridge takes. The capability waited hidden in registry.WAITING until MPROFILE and
-MSWAP passed (2026-11-06) and is offered now; the page audit is handed its fullest data (pagecase.audit_data).
-
-    CODEX_AR_EDITION=advanced PYTHONPATH="src;src/advanced/src" python -m unittest discover -s src/advanced/tests
-"""
 from __future__ import annotations
 
 import json
@@ -22,40 +12,23 @@ import advancedcase as ac  # noqa: E402
 from codex_auto_resume_advanced import statement, surfaces  # noqa: E402
 from codex_auto_resume_advanced.vocabulary import BridgeCommand  # noqa: E402
 
-CARD = ac.ROOT / "src" / "advanced" / "gui" / "AdvancedAccounts.cs"
-PAGE = ac.ROOT / "src" / "advanced" / "gui" / "AdvancedPage.cs"
+ROOT = Path(__file__).resolve().parents[3]
+WINDOW = ROOT / "src/advanced/rust/crates/car-adv-window/src"
 
 
-def source(path=CARD) -> str:
-    return path.read_text(encoding="utf-8")
+class NativeWindowTests(unittest.TestCase):
+    def test_only_the_open_card_with_a_listing_or_kept_profiles_is_drawn(self):
+        source = (WINDOW / "accounts.rs").read_text(encoding="utf-8")
+        self.assertIn('if !matches!(self.open.as_str(), ACCOUNT | AUTO)', source)
+        self.assertIn('let m = self.cards.get("advanced-accounts")?', source)
+        self.assertIn('(standing(self.row()?) || !items(m, "profiles").is_empty())', source)
+        self.assertIn('self.accounts.meters.retain(m)', source)
 
 
 class CardSourceTests(unittest.TestCase):
-    def test_it_is_compiled_into_the_advanced_window(self):
-        listed = [line.split("#", 1)[0].strip() for line in
-                  (ac.ROOT / "src" / "advanced" / "gui" / "window.sources").read_text(encoding="utf-8").splitlines()]
-        self.assertIn("src/advanced/gui/AdvancedAccounts.cs", listed)
-
-    def test_the_page_reads_builds_forgets_and_enables_it(self):
-        """Fails with any of the page's five hooks taken out: the card would never be read, drawn or enabled."""
-        page = source(PAGE)
-        for call in ("ReadAccounts(after)", "BuildAccounts(item)", "ForgetAccountsCard()", "UpdateAccountsButtons(idle)",
-                     "AccountsShown(item)"):
-            with self.subTest(call):
-                self.assertIn(call, page)
-
-    def test_it_draws_only_the_page_s_own_pieces(self):
-        """Flat check rows, help lines, card buttons in a group - no tile, panel, picture, icon or colour of its own."""
-        card = source()
-        for piece in ("NewGroup(", "NewCheck(", "HelpText(", "CardButton("):
-            self.assertIn(piece, card)
-        for foreign in ("new Panel", "PictureBox", "Icon", "BackColor", "Color.", "new Button", "new Label", "Tile"):
-            with self.subTest(foreign):
-                self.assertNotIn(foreign, card)
-
     def test_every_word_is_a_page_key_in_every_catalog(self):
-        card = source()
-        used = set(re.findall(r'Word\("(page\.[a-z_.]+)"', card))
+        card = (WINDOW / "accounts.rs").read_text(encoding="utf-8")
+        used = {"page." + k for k in re.findall(r'"(accounts\.[a-z_.]+)"', card)}
         self.assertTrue({"page.accounts.title", "page.accounts.not_file", "page.accounts.add", "page.accounts.save",
                          "page.accounts.delete", "page.accounts.delete_all"} <= used)
         for key in sorted(used):
@@ -69,24 +42,23 @@ class CardSourceTests(unittest.TestCase):
                     self.assertTrue(words.get(key, "").strip(), locale_file.name)
 
     def test_every_command_it_sends_is_answered_with_the_arguments_the_bridge_takes(self):
-        card = source()
-        sent = re.findall(r'AdvancedCall\("([a-z-]+)", "(.*?)"', card)
-        self.assertEqual(sorted({command for command, _argument in sent}),
-                         ["advanced-accounts", "advanced-accounts-add", "advanced-accounts-delete",
-                          "advanced-accounts-read", "advanced-accounts-save", "advanced-accounts-switch"])
-        for command, argument in sent:
+        card = (WINDOW / "accounts.rs").read_text(encoding="utf-8")
+        sent = set(re.findall(r'"(advanced-accounts(?:-[a-z]+)?)"', card))
+        self.assertEqual(sorted(sent), ["advanced-accounts", "advanced-accounts-add", "advanced-accounts-delete",
+                                        "advanced-accounts-read", "advanced-accounts-save", "advanced-accounts-switch"])
+        for command in sent:
             with self.subTest(command):
-                names = set(re.findall(r'\\"([a-z_]+)\\"', argument))
+                names = set(re.findall('"' + command + r'",\s*fields\(\[\("([a-z_]+)"', card))
                 self.assertLessEqual(names, set(surfaces.ARGUMENTS[BridgeCommand(command)]))
-        self.assertIn('"{\\"id\\":" + Json.Escape(', card, "an id goes escaped")
+        self.assertIn('fields([("id", id.into())])', card)
 
     def test_it_says_each_state_the_bridge_answers(self):
         from codex_auto_resume_advanced import profiles
-        card = source()
+        card = (WINDOW / "accounts.rs").read_text(encoding="utf-8")
+        states = card.split('let state = match get(r, "state")', 1)[1].split("};", 1)[0]
         for state in profiles.STATES:
-            with self.subTest(state):
-                self.assertIn('state == "%s"' % state if state != profiles.DAMAGED else "page.accounts.state.damaged",
-                              card)
+            self.assertIn('"' + state + '"', states)
+        self.assertIn('format!("accounts.state.{state}")', card)
 
 
 if __name__ == "__main__":

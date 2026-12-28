@@ -3,7 +3,7 @@ r"""The icon reuses the settings window that is open (v0.6.20, issue #55).
 The report: Open Dashboard, the item for what is waiting and the popup's Dashboard button each opened one more
 window beside the one already on screen. The cause was that the window has no single-instance rule of its own
 and ui/tray/dashboard.py started a process on every open. Since v0.6.20 open_dashboard asks a window of the same
-program first (win/handover.py), and the window answers (src/gui/WindowReopen.cs, TakeOpenRequest).
+program first (win/handover.py), and the window answers (car-platform, ui/window/answer.rs).
 
 The window stand-in here is a real window of this test process, off every screen and never activated, registered
 under a Windows Forms class name so the hand-over finds it the way it finds the settings window: by the program its
@@ -18,7 +18,6 @@ import itertools
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 import tempfile
 import threading
@@ -26,16 +25,12 @@ import types
 import unittest
 from unittest.mock import patch
 
-import guiscan
 from codex_auto_resume import config
 from codex_auto_resume.ui import tray
 from codex_auto_resume.ui.tray import dashboard, menu
 from codex_auto_resume.win import handover
 
 ROOT = Path(__file__).resolve().parents[1]
-CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
-POWERSHELL = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-              / "WindowsPowerShell" / "v1.0" / "powershell.exe")
 WINDOWS = os.name == "nt"
 
 _LRESULT = C.c_ssize_t
@@ -320,82 +315,46 @@ class PauseResumeTests(ScratchHome):
 
 # ------------------------------------------------------------------------- the window's side
 class WindowSideTests(unittest.TestCase):
+    """The compiled acceptance matrix runs in car-window/src/reopen.rs."""
+
     def test_the_window_takes_the_request_before_anything_else_it_handles(self):
-        body = guiscan.member_body("SettingsForm", "WndProc")
-        self.assertTrue(body.split("{", 1)[1].lstrip().startswith(
-            "if (m.Msg == WM_COPYDATA && TakeOpenRequest(ref m)) return;"), body[:300])
-        take = guiscan.member_body("SettingsForm", "TakeOpenRequest")
-        self.assertIn("if (copy.Data.ToInt64() != OpenRequestMark) return false;", take)
-        # A window nobody uses refuses, and the watcher starts one as it always did.
-        self.assertIn("if (auditing || !shown || IsDisposed || Disposing) return false;", take)
-        self.assertIn("m.Result = (IntPtr)OpenRequestTaken;", take)
-        self.assertLess(take.index("m.Result = (IntPtr)OpenRequestTaken;"), take.index("BeginInvoke("))
-        forward = guiscan.member_body("SettingsForm", "ComeForwardOn")
-        self.assertIn("ShowPage(page);", forward)
-        self.assertIn("if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;", forward)
-        self.assertIn("Activate();", forward)
-        self.assertIn("ChangeWindowMessageFilterEx(Handle, WM_COPYDATA, MessageFilterAllow, IntPtr.Zero);",
-                      guiscan.member_body("SettingsForm", "AcceptOpenRequests"))
-        # Asked as it is first shown, and from then on (a window not yet shown refuses).
-        self.assertRegex(guiscan.type_body("SettingsForm", "src/gui/SettingsApp.cs"), r"shown = true;\s*//[^\n]*\s*AcceptOpenRequests\(\);")
+        crates = ROOT / "src/rust/crates"
+        ui = crates / "car-platform/src/ui"
+        window = (ui / "window.rs").read_text(encoding="utf-8")
+        answer = (ui / "window/answer.rs").read_text(encoding="utf-8")
+        peer = (ui / "peer.rs").read_text(encoding="utf-8")
+        app = (crates / "car-window/src/app.rs").read_text(encoding="utf-8")
+        opening = (crates / "car-window/src/app/opening.rs").read_text(encoding="utf-8")
+        updates = (crates / "car-window/src/app/update.rs").read_text(encoding="utf-8")
+        self.assertEqual(re.search(r"\bWM_\w+\s*=>", answer.split("fn answer(", 1)[1])[0], "WM_COPYDATA =>")
+        handler = answer.split("WM_COPYDATA =>", 1)[1].split("WM_TIMER =>", 1)[0]
+        self.assertIn("copy.dwData != OPEN_REQUEST_MARK", peer)
+        self.assertIn("peer::received(l)", handler)
+        self.assertIn("shown(window)", handler)
+        self.assertIn("takes(&request)", handler)
+        self.assertIn("leaving.get() == Leaving::No && reopen::accepts(ask, true)", updates)
+        self.assertRegex(handler, r"if !takes \{\s*return None;")
+        # Answer while the request is still queued, before any page work.
+        self.assertIn("self.line.borrow_mut().push_back(event)", window)
+        self.assertRegex(handler, r"self.tell\(Event::Open\(request\)\);\s*self.later\(\);\s*"
+                                  r"return Some\(LRESULT\(crate::handover::OPEN_REQUEST_TAKEN as isize\)\)")
+        self.assertIn("Event::Open(ask) => opens.queue(ask)", app)
+        self.assertIn("d.show(&page, ms);", opening)
+        self.assertRegex(app, r"if opens.activate\([^\n]+\) \{\s*window.come_forward\(\);")
+        self.assertIn("ShowWindow(window, SW_RESTORE)", peer)
+        self.assertIn("SetForegroundWindow(window)", peer)
+        self.assertIn("ChangeWindowMessageFilterEx(window, WM_COPYDATA, MSGFLT_ALLOW, None)", peer)
+        self.assertIn("peer::hear(self.handle());", window)
+        self.assertRegex(app, r"Shown::Yes => \{\s*window.drawn\(\);\s*if first \{\s*"
+                              r"window.open_to_others\(updates.accepts\(\)\);")
 
     def test_the_mark_and_the_answer_are_the_same_on_both_sides(self):
-        window = guiscan.type_body("SettingsForm", "src/gui/WindowReopen.cs")
-
-        def constant(name):
-            found = re.search(r"internal const (?:int|long) %s = (0x[0-9A-Fa-f]+);" % name, window)
+        text = (ROOT / "src/rust/crates/car-platform/src/handover.rs").read_text(encoding="utf-8")
+        self.assertEqual(handover.WM_COPYDATA, 0x004A)
+        for name in ("OPEN_REQUEST_MARK", "OPEN_REQUEST_TAKEN"):
+            found = re.search(r"pub const %s: usize = (0x[\da-fA-F_]+);" % name, text)
             self.assertIsNotNone(found, name)
-            return int(found.group(1), 16)
-
-        self.assertEqual(constant("WM_COPYDATA"), handover.WM_COPYDATA)
-        self.assertEqual(constant("OpenRequestMark"), handover.OPEN_REQUEST_MARK)
-        self.assertEqual(constant("OpenRequestTaken"), handover.OPEN_REQUEST_TAKEN)
-
-
-PROBE = r"""
-$ErrorActionPreference = 'Stop'
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$form = $assembly.GetType('CodexAutoResume.SettingsForm', $true)
-$page = $form.GetMethod('OpenRequestPage', [Reflection.BindingFlags]'Static,NonPublic,Public')
-if (-not $page) { throw 'SettingsForm has no OpenRequestPage' }
-$out = New-Object System.Collections.ArrayList
-foreach ($text in @('overview', 'pending', 'history', 'statistics', 'diagnostics', 'settings', '', 'advanced',
-                    'Pending', '--page=pending', 'x')) {
-    $answer = $page.Invoke($null, [object[]]@([string]$text))
-    # Pairs, not a hashtable: PowerShell's keys ignore case, and 'Pending' would overwrite 'pending'.
-    [void]$out.Add(@($text, $(if ($answer -eq $null) { '<null>' } else { [string]$answer })))
-}
-[void]$out.Add(@('<null>', $(if ($page.Invoke($null, [object[]]@($null)) -eq $null) { '<null>' } else { 'taken' })))
-ConvertTo-Json -InputObject $out -Compress
-"""
-
-
-@unittest.skipUnless(CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
-class WindowDecisionTests(unittest.TestCase):
-    """The compiled window's own rule for what it takes, called through reflection: no window is made."""
-
-    def test_the_window_takes_its_pages_or_none_and_nothing_else(self):
-        import json
-        with tempfile.TemporaryDirectory() as folder:
-            exe = Path(folder) / "CodexAutoResumeSettings.exe"
-            subprocess.run([str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/out:" + str(exe),
-                            "/reference:System.dll", "/reference:System.Drawing.dll",
-                            "/reference:System.Windows.Forms.dll", *[str(path) for path in guiscan.sources()]],
-                           check=True, capture_output=True, timeout=300,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            probe = Path(folder) / "probe.ps1"
-            probe.write_text(PROBE, encoding="utf-8")
-            result = subprocess.run([str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                                     "-File", str(probe)], capture_output=True, text=True, encoding="utf-8",
-                                    errors="replace", timeout=300, env=dict(os.environ, CAR_EXE=str(exe)),
-                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
-        answer = dict(json.loads(result.stdout))
-        for page in tray.PAGES:
-            self.assertEqual(answer[str(page)], str(page))
-        self.assertEqual(answer[""], "")
-        for refused in ("advanced", "Pending", "--page=pending", "x", "<null>"):
-            self.assertEqual(answer[refused], "<null>", refused)
+            self.assertEqual(int(found[1], 16), getattr(handover, name))
 
 
 if __name__ == "__main__":

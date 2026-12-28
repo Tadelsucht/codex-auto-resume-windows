@@ -2,7 +2,7 @@ use super::*;
 use std::path::Path;
 
 #[derive(Default)]
-struct StandIn {
+pub(super) struct StandIn {
     starts: usize,
     writes: Vec<String>,
     once: Vec<(String, u64)>,
@@ -67,14 +67,14 @@ fn ok(id: u32) -> String {
     format!(r#"{{"id":{id},"reply":{{"ok":true}}}}"#)
 }
 type Pipe = Owner<StandIn>;
-fn pipe() -> Pipe {
+pub(super) fn pipe() -> Pipe {
     Owner::new(
         StandIn::default(),
         mpsc::channel().0,
         Arc::new(AtomicBool::new(false)),
     )
 }
-fn ask(p: &mut Pipe, now: u64, c: Call) -> mpsc::Receiver<Answer> {
+pub(super) fn ask(p: &mut Pipe, now: u64, c: Call) -> mpsc::Receiver<Answer> {
     let (tx, rx) = mpsc::channel();
     p.step(
         now,
@@ -280,24 +280,32 @@ fn owner_serves_a_queue_and_stop_does_not_wait_for_the_child() {
         ..StandIn::default()
     })
     .unwrap();
+    let start = Instant::now();
     let (tx, rx) = mpsc::channel();
     for i in 0..7 {
         let tx = tx.clone();
         client
             .ask(Call::read("status"), move |a| {
-                tx.send((i, a.is_ok())).unwrap()
+                tx.send((i, a.is_ok(), std::thread::current().id()))
+                    .unwrap()
             })
             .unwrap();
     }
+    let mut worker = None;
     for i in 0..7 {
-        assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), (i, true))
+        let (index, ok, id) = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!((index, ok), (i, true));
+        assert_eq!(*worker.get_or_insert(id), id);
     }
+    assert!(start.elapsed() < Duration::from_secs(2));
     let client = Client::start(StandIn::default()).unwrap();
     let (tx, rx) = mpsc::channel();
     client
         .ask(Call::read("dashboard"), move |a| tx.send(a).unwrap())
         .unwrap();
+    let closing = Instant::now();
     drop(client);
+    assert!(closing.elapsed() < Duration::from_millis(1500));
     assert!(matches!(
         rx.recv_timeout(Duration::from_secs(3)),
         Ok(Err(Error::Closed))
@@ -546,3 +554,5 @@ fn changing_a_dashboard_reply_never_reuses_a_cut_or_displaced_member() {
         }
     }
 }
+
+mod late;

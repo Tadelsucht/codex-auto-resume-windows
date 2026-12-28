@@ -29,7 +29,10 @@ ROOT = HERE.parents[1]
 BASE = "v0.6.26"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 GUI_LOCK = ROOT.parent / "plans" / "proof" / "gui_lock.sh"
-SCOPE = ["src/advanced/tests/pagecase.py", "src/advanced/gui", "gui", "src/advanced/src/codex_auto_resume_advanced/surfaces.py",
+# Historical paths remain necessary when comparing two older tags.
+SCOPE = ["src/advanced/tests/pagecase.py", "src/advanced/gui", "gui", "src/gui",
+         "src/advanced/rust/crates/car-adv-window", "src/rust/crates/car-window", "src/rust/crates/car-ui",
+         "src/advanced/src/codex_auto_resume_advanced/surfaces.py",
          "src/advanced/src/codex_auto_resume_advanced/control", "src/codex_auto_resume/controlcli.py",
          "src/codex_auto_resume/control"]
 

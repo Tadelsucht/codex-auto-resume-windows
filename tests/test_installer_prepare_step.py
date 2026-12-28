@@ -3,14 +3,13 @@
 install.ps1's "Installing program files" / "Updating program files" and its later "Copying the program files into place"
 both showed "Copying the program files", so the label came twice with the watcher and the Dashboard steps between
 them. The early milestone is the `prepare` step now ("Preparing the program files"), in the Installing and Updating
-tables (src/gui/InstallerFlow.cs InstallerProgress), with its words in every catalog. Pure Python: the tables are read from
+tables (car-installer/src/progress.rs), with its words in every catalog. Pure Python: the tables are read from
 the source the window compiles, and replayed as InstallerProgress.Advance does.
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
-import re
 import sys
 import unittest
 
@@ -19,10 +18,9 @@ for _path in (str(ROOT / "src"), str(ROOT / "tests")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-import guiscan  # noqa: E402
+from setup_native import milestones as table, source  # noqa: E402
 from codex_auto_resume import l10n  # noqa: E402
 
-FLOW = (ROOT / "src" / "gui" / "InstallerFlow.cs").read_text(encoding="utf-8")
 LOCALES = ROOT / "src" / "codex_auto_resume" / "locales"
 
 # A first installation over an older one, and an update through the bootstrap, as the scripts print them.
@@ -41,22 +39,11 @@ UPDATING = ["  Asking github.com which release is newest", "  Downloading v9.9.9
             "  Checking the installation"]
 
 
-def table(name: str) -> list:
-    """(starts, place, step) of one of InstallerProgress's tables, in its order."""
-    body = guiscan.type_body("InstallerProgress", FLOW)
-    body = body[body.index("Milestone[] %s =" % name):]
-    body = body[:body.index("};")]
-    return [(starts, float(at), step) for starts, at, step in
-            re.findall(r'new Milestone\("([^"]+)", ([0-9.]+), "([a-z_]+)"\)', body)]
-
-
 def step_words() -> dict:
-    """InstallerWords' step table: key -> English."""
-    body = guiscan.type_body("InstallerWords", FLOW)
-    body = body[body.index("private static readonly string[] Steps ="):]
-    body = body[:body.index("};")]
-    pairs = re.findall(r'"([a-z_]+)", "([^"]+)"', body)
-    return dict(pairs)
+    """The native step lookup uses installer.step.<key> in the shared catalog."""
+    catalog = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
+    return {key.removeprefix("installer.step."): value for key, value in catalog.items()
+            if key.startswith("installer.step.")}
 
 
 def steps(name: str, lines: list) -> list:
@@ -118,8 +105,8 @@ class PrepareStepTests(unittest.TestCase):
                 prepare = catalog.get("installer.step.prepare", "")
                 self.assertTrue(prepare.strip())
                 self.assertNotEqual(prepare, catalog["installer.step.files"])
-        english = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
-        self.assertEqual(english["installer.step.prepare"], step_words()["prepare"])
+        self.assertIn('format!("installer.step.{key}")', source("words"))
+        self.assertIn("l10n::text(&key, self.0, &[])", source("words"))
 
 
 if __name__ == "__main__":
