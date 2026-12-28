@@ -34,6 +34,7 @@ use crate::values::{
 use crate::workspace;
 
 mod batch;
+pub use batch::HistorySample;
 mod chain;
 mod failed;
 mod projections;

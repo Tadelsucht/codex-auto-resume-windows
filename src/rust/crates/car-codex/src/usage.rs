@@ -46,6 +46,7 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
     let mut windows: Vec<Value> = Vec::new();
     let mut blocked: Vec<Map> = Vec::new();
     let (mut spending, mut explicit_limit, mut named) = (false, false, !buckets.is_empty());
+    let mut understood = true;
     for (word, bucket) in &buckets {
         let word = *word;
         let Some(wire::Bucket(bucket)) = bucket.typed() else {
@@ -60,24 +61,24 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
         if !matches!(
             field(bucket, "spendControlReached"),
             Value::Null | Value::Bool(_)
-        ) || !matches!(
-            field(bucket, "rateLimitReachedType"),
-            Value::Null | Value::Str(_)
         ) {
             return Ok(unknown());
         }
         spending |= matches!(bucket.get("spendControlReached"), Some(Value::Bool(true)));
-        explicit_limit |= pyval::is(field(bucket, "rateLimitReachedType"), "rate_limit_reached");
-        if [
-            "workspace_owner_credits_depleted",
-            "workspace_member_credits_depleted",
-            "workspace_owner_usage_limit_reached",
-            "workspace_member_usage_limit_reached",
-        ]
-        .iter()
-        .any(|word| pyval::is(field(bucket, "rateLimitReachedType"), word))
-        {
-            spending = true;
+        understood &= wire::extra_windows_clear(bucket);
+        match field(bucket, "rateLimitReachedType") {
+            Value::Null => {}
+            Value::Str(kind) => match kind.as_str() {
+                Some("rate_limit_reached") => explicit_limit = true,
+                Some(
+                    "workspace_owner_credits_depleted"
+                    | "workspace_member_credits_depleted"
+                    | "workspace_owner_usage_limit_reached"
+                    | "workspace_member_usage_limit_reached",
+                ) => spending = true,
+                _ => understood = false,
+            },
+            _ => return Ok(unknown()),
         }
         for slot in ["primary", "secondary"] {
             let window = field(bucket, slot);
@@ -169,6 +170,10 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
             ("reason", Value::lit("server_reports_rate_limit_reached")),
             ("windows", windows_value),
         ]));
+    }
+    // Preserve a proven block. No partially understood reply can grant availability.
+    if !understood && any_windows {
+        return Ok(unknown());
     }
     if any_windows {
         return Ok(entry(vec![

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use car_machine::compat::{LoadsError, loads};
-use car_machine::json::{Map, Str, Value};
+use car_machine::json::{Str, Value};
 use car_machine::pytext::is_space;
 use car_machine::pyval::{self, Py};
 use car_platform::spawn::{Spawn, Stream};
@@ -75,78 +75,26 @@ fn get<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
     }
 }
 
-fn is_dict(value: Option<&Value>) -> bool {
-    matches!(value, Some(Value::Object(_)))
-}
-
 /// `_definition(document, name)`.
 pub fn definition<'a>(document: &'a Value, name: &[u8]) -> Option<&'a Value> {
-    let table = get(document, "definitions")?;
-    let Value::Object(map) = table else {
-        return None;
-    };
-    let lookup = |map: &'a Map| {
-        map.iter()
-            .find(|(key, _)| key.as_bytes() == name)
-            .map(|(_, value)| value)
-    };
-    let mut found = lookup(map);
-    if !is_dict(found) {
-        found = match map.get("v2") {
-            Some(Value::Object(nested)) => lookup(nested),
-            _ => None,
+    for name_table in ["definitions", "$defs"] {
+        let Some(table) = get(document, name_table) else {
+            continue;
         };
-    }
-    found.filter(|value| matches!(value, Value::Object(_)))
-}
-
-/// `_reference(document, schema)`: `schema` followed through a `$ref` to what it names.
-pub fn reference<'a>(document: &'a Value, schema: Option<&'a Value>) -> Option<&'a Value> {
-    let target = schema.and_then(|schema| get(schema, "$ref"));
-    match target {
-        Some(Value::Str(target)) => {
-            let bytes = target.as_bytes();
-            let tail = match bytes.iter().rposition(|b| *b == b'/') {
-                Some(at) => &bytes[at + 1..],
-                None => bytes,
-            };
-            definition(document, tail)
-        }
-        _ => schema.filter(|schema| matches!(schema, Value::Object(_))),
-    }
-}
-
-/// `_properties(document, schema, depth)`: the field names `schema` has, through `$ref` and its alternatives; none where
-/// it describes no object at all.
-pub fn properties(
-    document: &Value,
-    schema: Option<&Value>,
-    depth: usize,
-) -> Py<Option<Vec<Vec<u8>>>> {
-    let Some(schema) = reference(document, schema) else {
-        return Ok(None);
-    };
-    if depth > 6 {
-        return Ok(None);
-    }
-    let mut found: Option<Vec<Vec<u8>>> = match get(schema, "properties") {
-        Some(Value::Object(map)) => Some(map.keys().map(|key| key.as_bytes().to_vec()).collect()),
-        _ => None,
-    };
-    for keyword in ["anyOf", "oneOf", "allOf"] {
-        for item in items(get(schema, keyword))? {
-            if let Some(inner) = properties(document, Some(&item), depth + 1)? {
-                let held = found.get_or_insert_with(Vec::new);
-                for name in inner {
-                    if !held.contains(&name) {
-                        held.push(name);
-                    }
-                }
+        for table in [Some(table), get(table, "v2")] {
+            if let Some(Value::Object(map)) = table
+                && let Some((_, found @ Value::Object(_))) =
+                    map.iter().find(|(key, _)| key.as_bytes() == name)
+            {
+                return Some(found);
             }
         }
     }
-    Ok(found)
+    None
 }
+
+mod pointer;
+pub use pointer::{properties, reference};
 
 /// `_variants(schema, depth)`: the words `schema`'s value may be.
 pub fn variants(schema: Option<&Value>, depth: usize, words: &mut Vec<Vec<u8>>) -> Py<()> {
@@ -187,13 +135,16 @@ pub fn variants(schema: Option<&Value>, depth: usize, words: &mut Vec<Vec<u8>>) 
 
 /// `_offered(document, name)`: `{method: its params' schema, or None}` of the union `name`, in the order first named.
 pub fn offered(document: &Value, name: &str) -> Py<Vec<(Vec<u8>, Value)>> {
-    let union = definition(document, name.as_bytes());
+    let union = reference(document, definition(document, name.as_bytes()));
     let mut found: Vec<(Vec<u8>, Value)> = Vec::new();
     for item in items(union.and_then(|union| get(union, "oneOf")))? {
-        let Some(properties @ Value::Object(_)) = get(&item, "properties") else {
+        let Some(item) = reference(document, Some(&item)) else {
             continue;
         };
-        let Some(Value::Object(method)) = get(properties, "method") else {
+        let Some(properties @ Value::Object(_)) = get(item, "properties") else {
+            continue;
+        };
+        let Some(Value::Object(method)) = reference(document, get(properties, "method")) else {
             continue;
         };
         if let Some(Value::Array(words)) = method.get("enum") {
@@ -287,13 +238,62 @@ pub struct Asks<'a> {
     pub feature: Option<&'a str>,
 }
 
-/// `judge_row(row, document, client, server, features)`: (the verdict, the names of this row that are gone).
+// Older compatibility reports also describe concrete fields declared directly in a
+// named parameter object. Some whole tables were wrapped in v2 without rebasing
+// their flat names. Never use this convention for queue admission, follow a second
+// reference here, or substitute a different table for a missing nested path.
+fn reported_fields(document: &Value, params: &Value) -> Option<Vec<Vec<u8>>> {
+    if reference(document, Some(params)).is_some() {
+        return None;
+    }
+    let Value::Str(target) = get(params, "$ref")? else {
+        return None;
+    };
+    let name = target.as_str()?.strip_prefix("#/definitions/")?;
+    if name.contains(['/', '~']) {
+        return None;
+    }
+    let Value::Object(table) = get(document, "definitions")? else {
+        return None;
+    };
+    let named = match table.get(name) {
+        Some(schema) => schema,
+        None if table.len() == 1 => {
+            let wrapped = table.get("v2")?;
+            get(wrapped, "ClientRequest")?;
+            get(wrapped, name)?
+        }
+        _ => return None,
+    };
+    if let Some(Value::Str(link)) = get(named, "$ref")
+        && link.as_str()?.contains(['/', '#', ':', '\\', '.'])
+    {
+        return None;
+    }
+    let Value::Object(fields) = get(named, "properties")? else {
+        return None;
+    };
+    Some(fields.keys().map(|k| k.as_bytes().to_vec()).collect())
+}
+
+/// Judge the declarations a check asks for.
 pub fn judge_asks(
     row: &Asks<'_>,
     document: &Value,
     client: &[(Vec<u8>, Value)],
     server: &[(Vec<u8>, Value)],
     features: Option<&str>,
+) -> Py<(Judged, Vec<String>)> {
+    judge(row, document, client, server, features, true)
+}
+
+fn judge(
+    row: &Asks<'_>,
+    document: &Value,
+    client: &[(Vec<u8>, Value)],
+    server: &[(Vec<u8>, Value)],
+    features: Option<&str>,
+    report: bool,
 ) -> Py<(Judged, Vec<String>)> {
     let lookup = |table: &'_ [(Vec<u8>, Value)], name: &str| {
         table
@@ -313,7 +313,8 @@ pub fn judge_asks(
         let Some(params) = lookup(client, method) else {
             continue;
         };
-        match properties(document, Some(&params), 0)? {
+        let fields = properties(document, Some(&params), 0)?;
+        match fields.or_else(|| report.then(|| reported_fields(document, &params)).flatten()) {
             None => unknown = true,
             Some(fields) if !fields.iter().any(|name| name == field.as_bytes()) => {
                 gone.push(format!("{method}.{field}"));
@@ -413,7 +414,7 @@ pub fn queue_add_verdict(document: &Value) -> &'static str {
             params: &params,
             ..Asks::default()
         };
-        Ok(match judge_asks(&asks, document, &client, &[], None)?.0 {
+        Ok(match judge(&asks, document, &client, &[], None, false)?.0 {
             Judged::Pass => PASS,
             Judged::Fail => FAIL,
             Judged::Unknown => UNAVAILABLE,
@@ -425,6 +426,7 @@ pub fn queue_add_verdict(document: &Value) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use car_machine::json::Map;
 
     fn method(name: &str, params: Option<Value>) -> Value {
         let mut properties = Map::new();

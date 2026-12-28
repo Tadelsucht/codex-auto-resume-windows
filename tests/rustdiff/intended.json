@@ -75914,20 +75914,6 @@
      }
     }
    },
-   "send, error -32600 #2 backend.send": {
-    "reference": {
-     "ok": {
-      "error_code": "queue_preflight_failed",
-      "outcome": "not_started"
-     }
-    },
-    "rust": {
-     "ok": {
-      "error_code": "queue_add_refused",
-      "outcome": "not_started"
-     }
-    }
-   },
    "send, error -32600 #3 backend.state": {
     "reference": {
      "ok": {
@@ -909185,5 +909171,37 @@
    }
   },
   "summary": "J10 names the saved message retained by a settings reset."
+ },
+ {
+  "id": "queue-add-uncertain-request",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_codex_nu11",
+  "test": "RouteSendDiff.test_every_answer_to_the_add",
+  "cases": {
+   "send, error -32600 #2 backend.send": {
+    "reference": {"ok": {"error_code": "queue_preflight_failed", "outcome": "not_started"}},
+    "rust": {"ok": {"error_code": "queue_result_unknown", "outcome": "unknown"}}
+   }
+  },
+  "summary": "An invalid request reply can arrive during processing, so the add stays uncertain and awaits queue or history evidence."
+ },
+ {
+  "id": "usage-unknown-limit-kind",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_pure",
+  "test": "PureDiff.test_reset_and_usage",
+  "cases": {
+   "reset and usage: [\"codex.parse_usage\", {\"rateLimitsByLimitId\": {\"codex_other\": {\"primary\": {\"resetsAt\": null, \"usedPercent\": 0, \"windowDurationMins\": null}, \"rateLimitReachedType\": \"other\", \"secondary\": null}}}]": {
+    "reference": {"ok": {"available": true, "reset_at": null, "limit_type": "exposed_windows", "reason": "exposed_windows_available_specific_model_bucket_not_guaranteed", "windows": [{"bucket": "other", "window": "primary", "used_percent": 0, "window_minutes": null, "reset_at": null}]}},
+    "rust": {"ok": {"available": null, "reset_at": null, "limit_type": "unknown", "reason": "usage_snapshot_unknown"}}
+   }
+  },
+  "summary": "A new limit kind can denote a block even with an empty usage window, so the reading no longer authorizes a send."
  }
 ]

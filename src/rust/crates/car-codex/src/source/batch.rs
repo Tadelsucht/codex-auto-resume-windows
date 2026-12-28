@@ -3,6 +3,9 @@ use super::*;
 use car_platform::files::file_identity;
 use std::time::Duration;
 
+mod history;
+pub use history::HistorySample;
+
 pub(super) struct Checked {
     name: String,
     path: String,
@@ -339,10 +342,22 @@ pub(super) struct Rows {
 /// The same generation and first-on-tie rules as newest_generation, for
 /// the two adjacent checks after eligibility. Never retain a listing.
 fn newest_pair(source: &LocalSource) -> Option<[String; 2]> {
+    newest_pair_within(source, usize::MAX)
+}
+
+fn newest_pair_within(source: &LocalSource, limit: usize) -> Option<[String; 2]> {
+    let [history, state] = newest_files(source, limit)?;
+    Some([history?, state?])
+}
+
+fn newest_files(source: &LocalSource, limit: usize) -> Option<[Option<String>; 2]> {
     use crate::paths::{generation, kind};
     let kinds = [kind("history")?, kind("state")?];
     let mut best: [Option<(String, String)>; 2] = [None, None];
-    for entry in std::fs::read_dir(&source.home).ok()? {
+    for (i, entry) in std::fs::read_dir(&source.home).ok()?.enumerate() {
+        if i == limit {
+            return None;
+        }
         let name = entry.ok()?.file_name();
         let name = name.to_string_lossy();
         for (slot, spec) in best.iter_mut().zip(kinds) {
@@ -360,8 +375,7 @@ fn newest_pair(source: &LocalSource) -> Option<[String; 2]> {
             }
         }
     }
-    let [history, state] = best;
-    Some([history?.1, state?.1])
+    Some(best.map(|entry| entry.map(|(_, path)| path)))
 }
 
 impl Rows {

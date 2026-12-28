@@ -2,7 +2,71 @@
 //! the databases is diagnostic and may be different on the very next look.
 use super::*;
 
+// Only cache evidence of the convention, never the answer about a conversation.
+// The server on recovery_identity is deliberately null. Use the fresh pairing.
+pub(super) struct LockCheck {
+    folder: String,
+    app: Value,
+    started: u64,
+    at: f64,
+    missing: bool,
+    thread: String,
+}
+
+fn created(row: &Value) -> Option<u64> {
+    let Value::Int(time) = index(row, "created").ok()? else {
+        return None;
+    };
+    u64::try_from(time.as_i64()?).ok().filter(|at| *at > 0)
+}
+
 impl Backend {
+    fn missing_locks(&mut self, folder: &str, app: &Value, thread: &str) -> bool {
+        let Ok(server) = index(app, "server") else {
+            return false;
+        };
+        let started = if matches!(server, Value::Null) {
+            // Several possible servers. Evidence must postdate every candidate.
+            self.rows()
+                .unwrap_or_default()
+                .iter()
+                .filter(|row| pairing::engine_row(self.system.as_ref(), row))
+                .try_fold(0, |latest, row| Some(latest.max(created(row)?)))
+                .filter(|at| *at > 0)
+        } else {
+            created(server)
+        };
+        let Some(started) = started else { return false };
+        let now = self.system.monotonic();
+        if let Some(check) = &self.lock_check
+            && check.folder == folder
+            && check.app == *app
+            && check.started == started
+            && (check.missing || check.thread == thread)
+            && (0.0..pairing::INVENTORY_SECONDS).contains(&(now - check.at))
+        {
+            return check.missing;
+        }
+        let missing = check_folder(folder, started, || {
+            crate::source::LocalSource::new(
+                Arc::new(crate::system::PolicyOs),
+                &self.codex_home,
+                None,
+            )
+            .ok()?
+            .written_without_lock(thread, folder, started)
+        });
+        self.lock_check = Some(LockCheck {
+            folder: folder.into(),
+            app: app.clone(),
+            started,
+            at: now,
+            missing,
+            thread: thread.into(),
+        });
+        missing
+    }
+
     fn lock_path(&self, thread_id: &str) -> String {
         winpath::path_str(&winpath::join(
             &winpath::join(&self.codex_home, "thread-writer-locks"),
@@ -37,6 +101,7 @@ impl Backend {
             return Ok("unknown");
         }
         let folder = winpath::join(&self.codex_home, "thread-writer-locks");
+        // A home without the folder has never said which conversation is open.
         if !std::path::Path::new(&folder).is_dir() {
             return Ok("unknown");
         }
@@ -58,14 +123,18 @@ impl Backend {
             self.served_elsewhere = vec![path];
             return Ok("unknown");
         }
-        if !self
+        let Some(app) = self
             .app_identity()?
-            .is_some_and(|app| pairing::same_process(&app, app_identity))
-        {
+            .filter(|app| pairing::same_process(app, app_identity))
+        else {
             return Ok("unknown");
-        }
+        };
         if users.is_empty() {
-            return Ok("notLoaded");
+            return Ok(if !self.missing_locks(&folder, &app, thread_id) {
+                "notLoaded"
+            } else {
+                "unknown"
+            });
         }
         if users.len() == 1
             && self.server_holds == Some(true)
@@ -128,4 +197,26 @@ impl Backend {
         }
         Ok(app)
     }
+}
+
+// Only desktop writes without corresponding locks can contradict an idle folder.
+fn check_folder(folder: &str, started: u64, read: impl FnOnce() -> Option<bool>) -> bool {
+    match std::fs::symlink_metadata(folder) {
+        Ok(dir)
+            if dir.is_dir()
+                && dir.file_attributes() & 0x400 == 0
+                && dir.creation_time().max(dir.last_write_time()) < started => {}
+        _ => return false,
+    }
+    read().unwrap_or(false)
+}
+
+#[test]
+fn a_touched_directory_needs_zero_database_reads() {
+    let mut reads = 0;
+    assert!(!check_folder(".", 1, || {
+        reads += 1;
+        Some(true)
+    }));
+    assert_eq!(reads, 0);
 }
