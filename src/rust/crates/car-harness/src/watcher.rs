@@ -30,6 +30,7 @@ use crate::object;
 mod batch;
 mod check;
 mod launch;
+mod warnings;
 pub use batch::batch;
 pub use launch::run as launcher;
 
@@ -252,6 +253,7 @@ impl PowerPort for NoPower {
 }
 
 struct ScriptWorld {
+    warnings: car_watcher::plugnotices::PlugNotices,
     home: String,
     state_dir: String,
     status_file: String,
@@ -268,13 +270,13 @@ struct ScriptWorld {
 
 impl HomesApp for ScriptWorld {
     fn values(&self) -> Value {
-        let values = field(&self.whole, "values");
-        if let Value::Object(own) = values
+        let values = self.scripted_settings();
+        if let Value::Object(own) = &values
             && self.whole.contains_key("admin")
         {
             return Value::Object(car_policy::settings::managed::clamp(own, &self.managed()));
         }
-        values.clone()
+        values
     }
     fn info(&self, line: &str) {
         self.lines
@@ -331,24 +333,6 @@ impl HomesApp for ScriptWorld {
 }
 
 impl ScriptWorld {
-    fn queue(&self, event: &str, detail: Map, last: bool) -> Res<bool> {
-        call(
-            &self.calls,
-            vec![
-                "notice".into(),
-                event.into(),
-                Value::Object(detail),
-                Value::Bool(last),
-            ],
-        );
-        // F15: a scripted notice that raises (the reference's notifier failing once), after the call is recorded.
-        let answer = self.script.next("notices", Value::Null);
-        match raised(&answer) {
-            Some(failed) => Err(failed),
-            None => Ok(answer != Value::Bool(false)),
-        }
-    }
-
     fn enter(&mut self, what: &str) -> Result<(), Adapter> {
         let answer = self.script.next(what, Value::from("ok"));
         call(&self.calls, vec!["enter".into(), what.into()]);
@@ -510,6 +494,9 @@ impl World for ScriptWorld {
     fn refresh_settings(&mut self, _engine: Option<Reload<'_>>) {
         call(&self.calls, vec!["refresh".into()]);
     }
+    fn refresh_homes(&self, homes: &mut car_watcher::homes::Homes) {
+        self.add_scripted_homes(homes);
+    }
     fn engine_state(&self) -> String {
         "unknown".into()
     }
@@ -561,14 +548,22 @@ impl World for ScriptWorld {
     fn watcher_notice(&self, event: &str, detail: Map, last: bool) -> Res<()> {
         self.queue(event, detail, last).map(|_| ())
     }
-    fn queue_wait(&self, detail: Map) -> Res<bool> {
-        self.queue("all_wait", detail, false)
+    fn queue_warning(&self, event: &str, detail: Map) -> Res<bool> {
+        self.queue(event, detail, false)
     }
     fn start_tray(&mut self) -> bool {
         false
     }
     fn update_tray(&mut self, _store: &Store, _blocked: bool) {}
-    fn edition_surface(&mut self, _store: &Store) {}
+    fn edition_surface(&mut self, _store: &Store) {
+        self.offer_warnings();
+    }
+    fn warning_memory(&mut self) -> Option<&mut car_watcher::plugnotices::PlugNotices> {
+        Some(&mut self.warnings)
+    }
+    fn previous_check(&self) -> Option<Value> {
+        self.previous_warning_note()
+    }
     fn stop_tray(&mut self) {}
     fn os(&self) -> Arc<dyn Os + Send + Sync> {
         Arc::clone(&self.os)
@@ -665,6 +660,7 @@ pub fn run_loop(request: &Map) -> Value {
     let lines: Rc<RefCell<Vec<Value>>> = Rc::default();
     let clock = Clock(Rc::new(RefCell::new(number(field(&script, "clock")))));
     let mut world = ScriptWorld {
+        warnings: Default::default(),
         home: home.clone(),
         status_file: format!("{state_dir}\\status.json"),
         self_check_file: format!("{state_dir}\\selfcheck.json"),

@@ -150,8 +150,8 @@ pub trait World: crate::homes::HomesApp {
     fn new_waking(&mut self) -> Option<Waking>;
     fn new_afterwork(&mut self) -> Res<AfterWork>;
     fn watcher_notice(&self, event: &str, detail: Map, last: bool) -> Res<()>;
-    fn queue_wait(&self, detail: Map) -> Res<bool> {
-        self.watcher_notice("all_wait", detail, false).map(|_| true)
+    fn queue_warning(&self, event: &str, detail: Map) -> Res<bool> {
+        self.watcher_notice(event, detail, false).map(|_| true)
     }
     /// The watcher's number line (`numbers`), written when it is due, between two ticks: the seconds until the next one,
     /// or None in a world that keeps none (every stand-in).
@@ -173,7 +173,9 @@ pub trait World: crate::homes::HomesApp {
     fn unmatched(&self) -> Option<&'static str> {
         None
     }
-    fn save_receipts(&mut self, _previous: Option<&Value>, _note: &mut Map) {}
+    fn warning_memory(&mut self) -> Option<&mut crate::plugnotices::PlugNotices> {
+        None
+    }
     fn previous_check(&self) -> Option<Value> {
         None
     }
@@ -828,14 +830,8 @@ fn run_loop(
             health.as_ref(),
         );
         if !once {
-            self_check(
-                world,
-                state,
-                &store,
-                engine.as_mut(),
-                started,
-                afterwork.as_ref().is_some_and(AfterWork::counting),
-            );
+            let power = afterwork.as_ref().is_some_and(AfterWork::counting);
+            self_check(world, state, &store, engine.as_mut(), started, power);
         }
         status(world, health.as_mut(), &store, true);
         if !once {
@@ -892,6 +888,9 @@ fn run_loop(
                 seen.record_failure("letting this PC sleep", &failed);
             }
         }
+    }
+    if !once && end == Some("clean") {
+        flush_receipts(world, state);
     }
     if icon {
         world.stop_tray();

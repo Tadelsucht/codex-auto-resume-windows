@@ -214,7 +214,17 @@ impl PlugNotices {
 
     // The existing self-check note has a 4096-byte read limit. Never store
     // the underlying names, and restore only on the first look.
-    pub(crate) fn save_receipts(&mut self, previous: Option<&Value>, note: &mut Map) {
+    pub(crate) fn label_seen(&self, key: &str) -> bool {
+        receipt(&Str::from(key)).is_some_and(|id| self.receipts.contains(&id))
+    }
+
+    pub(crate) fn accepted_label(&mut self, key: &str) {
+        if let Some(id) = receipt(&Str::from(key)) {
+            remember(&mut self.receipts, id);
+        }
+    }
+
+    pub(crate) fn restore_receipts(&mut self, previous: Option<&Value>) {
         if let Some(Value::Array(saved)) = previous.and_then(|v| get(v, "warning_receipts")) {
             self.receipts = saved
                 .iter()
@@ -226,6 +236,9 @@ impl PlugNotices {
                 .cloned()
                 .collect();
         }
+    }
+
+    pub(crate) fn save_receipts(&self, note: &mut Map) {
         if !self.receipts.is_empty() {
             note.insert(
                 "warning_receipts".into(),
@@ -274,7 +287,7 @@ mod tests {
     #[test]
     fn a_restart_without_admission_still_offers_a_current_warning() {
         let mut restarted = PlugNotices::new();
-        restarted.save_receipts(Some(&Value::Object(Map::new())), &mut Map::new());
+        restarted.restore_receipts(Some(&Value::Object(Map::new())));
         assert_eq!(told(&mut restarted, &warning("fresh", Some(990.))), 1);
     }
 
@@ -305,9 +318,9 @@ mod tests {
                 })
                 .unwrap();
             let mut note = Map::new();
-            notices.save_receipts(None, &mut note);
+            notices.save_receipts(&mut note);
             let mut restart = PlugNotices::new();
-            restart.save_receipts(Some(&Value::Object(note)), &mut Map::new());
+            restart.restore_receipts(Some(&Value::Object(note)));
             assert_eq!(told(&mut restart, &added), usize::from(now < 1060.));
         }
         assert_eq!(attempts, [1000., 1060.]);
@@ -325,7 +338,7 @@ mod tests {
         assert_eq!(notices.receipts.len(), SHOWN_KEYS);
         let keys = Value::Array(vec![Value::from("a".repeat(32)); 48]);
         let mut note = detail([("all_wait", Value::Object(detail([("told", keys)])))]);
-        notices.save_receipts(None, &mut note);
+        notices.save_receipts(&mut note);
         let serialized = car_machine::json::to_string(
             &Value::Object(note),
             &car_machine::json::Options::wire().separators(",", ":"),
@@ -340,9 +353,9 @@ mod tests {
         let mut before = PlugNotices::new();
         assert_eq!(told(&mut before, &warning("codex:300:1", Some(990.0))), 1);
         let mut note = Map::new();
-        before.save_receipts(None, &mut note);
+        before.save_receipts(&mut note);
         let mut restarted = PlugNotices::new();
-        restarted.save_receipts(Some(&Value::Object(note)), &mut Map::new());
+        restarted.restore_receipts(Some(&Value::Object(note)));
         assert_eq!(
             told(&mut restarted, &warning("codex:300:1", Some(990.0))),
             0

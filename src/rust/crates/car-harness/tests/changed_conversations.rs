@@ -434,3 +434,6 @@ fn prior_acceptance_belongs_to_the_home_and_a_manual_exclusion_wins() {
     store.check_changed_threads(&home_key, &mut ids).unwrap();
     assert!(!ids[ID]);
 }
+
+#[path = "changed_conversations/current.rs"]
+mod current;
