@@ -48,6 +48,10 @@ pub struct PlugNotices {
     /// The keys shown, per memory (`_near_limit_shown`, `_update_shown`, `_account_shown`, `_autoswitch_shown`),
     /// oldest first.
     shown: Vec<(&'static str, Vec<Str>)>,
+    /// When this watcher started. A notice that says it was made `at` a time before that was shown by the watcher
+    /// before this one: the meter's warnings are kept in the state and stand for 15 minutes, a restart does not say
+    /// them again. None (a harness) shows every key once, as v0.6.26.
+    since: Option<f64>,
 }
 
 fn get<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
@@ -59,6 +63,14 @@ fn get<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
 
 fn field(notice: &Value, key: &str) -> Value {
     get(notice, key).cloned().unwrap_or(Value::Null)
+}
+
+/// Whether the notice says it was made before `since`.
+fn made_before(notice: &Value, since: Option<f64>) -> bool {
+    match (get(notice, "at"), since) {
+        (Some(Value::Float(at)), Some(since)) => *at < since,
+        _ => false,
+    }
 }
 
 fn detail<const N: usize>(pairs: [(&str, Value); N]) -> Map {
@@ -78,6 +90,7 @@ impl PlugNotices {
     pub fn of(events: &crate::events::Events) -> PlugNotices {
         PlugNotices {
             clicks: events.clicks(),
+            since: Some(crate::clock::wall()),
             ..PlugNotices::default()
         }
     }
@@ -214,10 +227,63 @@ impl Iterator for Unshown<'_> {
             while shown.len() > SHOWN_KEYS {
                 shown.remove(0);
             }
-            if new {
+            if new && !made_before(&notice, self.owner.since) {
                 return Some(notice);
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn warning(key: &str, at: Option<f64>) -> Answer<Value> {
+        let mut notice = detail([
+            ("key", Value::from(key)),
+            ("window_minutes", Value::from(300)),
+        ]);
+        if let Some(at) = at {
+            notice.insert("at".into(), Value::Float(at));
+        }
+        let notices = detail([("notices", Value::Array(vec![Value::Object(notice)]))]);
+        Answer::Is(Value::Object(detail([("meter", Value::Object(notices))])))
+    }
+
+    fn told(notices: &mut PlugNotices, added: &Answer<Value>) -> usize {
+        let mut count = 0;
+        notices
+            .edition_notices(added, &mut |event, _| {
+                assert_eq!(event, "near_limit");
+                count += 1;
+                Ok(())
+            })
+            .expect("told");
+        count
+    }
+
+    #[test]
+    fn a_restarted_watcher_does_not_say_the_last_ones_warning_again() {
+        let mut restarted = PlugNotices {
+            since: Some(1000.0),
+            ..PlugNotices::default()
+        };
+        assert_eq!(
+            told(&mut restarted, &warning("codex:300:1", Some(990.0))),
+            0
+        );
+        assert_eq!(
+            told(&mut restarted, &warning("codex:300:2", Some(1000.0))),
+            1
+        );
+        assert_eq!(
+            told(&mut restarted, &warning("codex:300:2", Some(1000.0))),
+            0
+        );
+        // A notice that does not say when it was made is shown once, as it was.
+        assert_eq!(told(&mut restarted, &warning("codex:300:3", None)), 1);
+        let mut first = PlugNotices::new();
+        assert_eq!(told(&mut first, &warning("codex:300:1", Some(990.0))), 1);
     }
 }

@@ -524,7 +524,6 @@ pub fn meter_view(runtime: &dyn Live) -> Result<Map> {
         let recent = crate::state::freshness::number_of(&warned)
             .is_some_and(|at| 0.0 <= now - at && now - at < NOTICE_FOR);
         if acts
-            && !matches!(warned, Value::Null)
             && recent
             && pyval::eq(&get(row, "warned_reset_at"), &reset)
             && !matches!(reset, Value::Null)
@@ -541,6 +540,7 @@ pub fn meter_view(runtime: &dyn Live) -> Result<Map> {
                 ("used_percent", get(row, "used_percent")),
                 ("reset_at", reset),
                 ("kind", text("warn")),
+                ("at", warned),
             ]));
         }
     }

@@ -194,7 +194,11 @@ fn runtime(base: &Path) -> Arc<Shared> {
 
 /// window_anchor turned on as a person does it in the Dashboard, the warnings it shows confirmed.
 fn arm(shared: &Shared) {
-    let definition = shared.enter(|runtime| runtime.registry.get(CAP).expect("shipped").clone());
+    arm_it(shared, CAP);
+}
+
+fn arm_it(shared: &Shared, id: &str) {
+    let definition = shared.enter(|runtime| runtime.registry.get(id).expect("shipped").clone());
     let answer = shared.enter(|runtime| {
         let warnings = Value::Array(
             runtime
@@ -213,7 +217,7 @@ fn arm(shared: &Shared) {
         runtime
             .arming()
             .arm(&ArmRequest {
-                capability: Value::from(CAP),
+                capability: Value::from(id),
                 state: Value::from("armed"),
                 revision: Value::from(definition.revision),
                 generation,
@@ -380,5 +384,49 @@ fn on_and_never_started_carries_no_key() {
     let shown = status(&shared);
     assert!(shown.get(CAP).is_some(), "the view is there");
     assert_eq!(shown.get(ANCHOR_LAST), None);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// The meter's warning says when it was made, so a watcher that started later knows it was shown (plugnotices.rs).
+#[test]
+fn the_meter_s_warning_says_when_it_was_made() {
+    let base = home("warning-at");
+    let shared = runtime(&base);
+    arm_it(&shared, "usage_meter");
+    let (codex, five_hours, reset) = (Value::from("codex"), int(300), int(T0 as i64 + 3600));
+    let window = object(&[
+        ("bucket", codex.clone()),
+        ("window_minutes", five_hours.clone()),
+        ("used_percent", int(91)),
+        ("reset_at", reset.clone()),
+    ]);
+    let made = Value::Float(T0 - 60.0);
+    let meter = || {
+        shared.enter(|runtime| {
+            car_adv_control::surfaces::meter_view(runtime)
+                .expect("meter")
+                .get("meter")
+                .cloned()
+                .expect("on")
+        })
+    };
+    shared.enter(|runtime| {
+        let windows = Value::Array(vec![window]);
+        runtime.state.save_meter(&windows, &made).expect("saved");
+    });
+    assert_eq!(get(&meter(), "notices"), Some(&Value::Array(Vec::new())));
+    shared.enter(|runtime| {
+        let null = Value::Null;
+        let marked = runtime
+            .state
+            .mark_meter(&codex, &five_hours, &reset, &null, &null, &made);
+        assert!(marked.expect("marked"));
+    });
+    let shown = meter();
+    let Some(Value::Array(notices)) = get(&shown, "notices") else {
+        panic!("no notices");
+    };
+    assert_eq!(notices.len(), 1);
+    assert_eq!(get(&notices[0], "at"), Some(&made));
     let _ = std::fs::remove_dir_all(&base);
 }
