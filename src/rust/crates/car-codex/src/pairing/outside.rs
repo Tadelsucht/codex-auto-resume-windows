@@ -106,11 +106,15 @@ pub(crate) fn discover(system: &dyn System, rows: &[Value], home: &str) -> Optio
     let app = live_main(system, rows).ok()?;
     let folder = std::path::Path::new(home).join("thread-writer-locks");
     let mut locks = Vec::new();
-    for entry in std::fs::read_dir(&folder).ok()?.take(256).flatten() {
+    for (index, entry) in std::fs::read_dir(&folder).ok()?.enumerate() {
+        if index == 256 {
+            return None;
+        }
+        let entry = entry.ok()?;
         let name = entry.file_name();
         if let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".lock"))
             && crate::transport::canonical_uuid(id).is_ok()
-            && entry.file_type().is_ok_and(|kind| kind.is_file())
+            && entry.file_type().ok()?.is_file()
         {
             locks.push(entry.path().to_str()?.to_owned());
         }

@@ -271,3 +271,19 @@ fn chatgpt_1215(home: &str) {
         );
     }
 }
+
+#[test]
+fn lock_batches_never_report_database_holders() {
+    use car_codex::system::System;
+    let stand = Stand::new(vec![row(30, 1, "database.exe", 300, false)], &[30]);
+    stand.set_lock("first.lock", vec![(20, 200)]);
+    stand.set_lock("second.lock", vec![(21, 210), (20, 200)]);
+    let users = |names: &[&str]| {
+        stand
+            .resource_users(&names.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+            .unwrap()
+    };
+    assert_eq!(users(&["first.lock", "empty.lock"]), users(&["first.lock"]));
+    assert_eq!(users(&["first.lock", "second.lock"]).len(), 2);
+    assert!(users(&["empty.lock", "other.lock"]).is_empty());
+}
