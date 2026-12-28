@@ -15,11 +15,9 @@ import datetime
 import json
 from pathlib import Path
 import re
-import tempfile
 import unittest
 from unittest import mock
 
-import guiscan
 import languages
 from codex_auto_resume import brand, l10n
 from codex_auto_resume.brand import days as brand_days
@@ -27,8 +25,6 @@ from codex_auto_resume.ui import popup as tray_popup
 from codex_auto_resume.ui.popup import window as popup_window
 from codex_auto_resume.ui.tray import animation
 from codex_auto_resume.ui.tray.motion import IconFrames
-from test_gui_v0611_access import compile_window, run_probe
-from test_gui_v0623_motion import PROBE_HEAD, PROBE_HELPERS, PROBE_TAIL
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -72,13 +68,25 @@ class TableTests(unittest.TestCase):
         self.assertIsNone(brand.day_look_at(datetime.datetime(2026, 9, 7, 0, 0, 1).timestamp()))
 
     def test_the_window_has_the_same_table(self):
-        method = guiscan.member_body("Brand", "DayLook")
-        for month, day, key in brand.FIXED_DAYS:
-            first, last, _ = brand.DAY_LOOKS[key]
-            self.assertIn('if (yearly == %d) { look = "%s"; top = "%s"; bottom = "%s"; return true; }' % (month * 100 + day, key, first, last), method)
+        crates = ROOT / "src/rust/crates"
+        theme = (crates / "car-ui/src/theme.rs").read_text(encoding="utf-8")
+        self.assertIn("car_brand::days::day_look(year, month, day)?", theme)
+        table = (crates / "car-brand/src/tables_gen.rs").read_text(encoding="utf-8")
+
+        def entries(name):
+            line = table.split("pub static " + name + ": ", 1)[1].split(";", 1)[0]
+            return re.findall(r'Num::I\((\d+)\)|D::S\("([^"]+)"\)', line)
+
+        self.assertEqual(entries("FIXED_DAYS"), [
+            pair for month, day, key in brand.FIXED_DAYS
+            for pair in ((str(month), ""), (str(day), ""), ("", key))])
+        expected = []
         for key, dates in brand.LUNAR_DAYS:
-            for year, month, day in dates:
-                self.assertIn("whole == %d" % (year * 10000 + month * 100 + day), method)
+            expected.append(("", key))
+            expected.extend((str(n), "") for date in dates for n in date)
+        self.assertEqual(entries("LUNAR_DAYS"), expected)
+        for key, colours in brand.DAY_LOOKS.items():
+            self.assertIn('("%s", D::L(&[%s]))' % (key, ", ".join('D::S("%s")' % c for c in colours)), table)
 
 
 class SceneTests(unittest.TestCase):
@@ -426,210 +434,15 @@ class PopupSceneTests(unittest.TestCase):
         self.renderer.draw(vm, plan, frame=tray_popup.halo("monitoring", 0.0), scene_ms=0.0)
 
 
-PROBE = r"""
-$run = Make 'PressRun'
-$at = 0.0
-$said = @()
-foreach ($gap in 0, 1800, 1800, 1800, 1800) { $at += $gap; $said += [bool](Call $run 'Press' @([double]$at)) }
-$out.five = $said
-$at += 1800
-$out.sixth = [bool](Call $run 'Press' @([double]$at))
-$at += 1800
-$out.seventh = [bool](Call $run 'Press' @([double]$at))
-$late = Make 'PressRun'
-$at = 0.0
-$said = @()
-foreach ($gap in 0, 1000, 1000, 1801, 1000, 1000, 1000, 1000) { $at += $gap; $said += [bool](Call $late 'Press' @([double]$at)) }
-$out.broken = $said
-
-function ArcAt([double]$ms) {
-    $call = [object[]]@($ms, [double]0, [double]0)
-    $null = (T 'HaloDot').GetMethod('ArcAt', $static).Invoke($null, $call)
-    return @([double]$call[1], [double]$call[2])
-}
-function RingAt([double]$ms) {
-    $call = [object[]]@($ms, [double]0, [double]0)
-    $null = (T 'HaloDot').GetMethod('RingAt', $static).Invoke($null, $call)
-    return @([double]$call[1], [double]$call[2])
-}
-$out.arc = @((ArcAt 0), (ArcAt 735), (ArcAt 900), (ArcAt 1050))
-$out.ring = @((RingAt -1), (RingAt 0), (RingAt 450), (RingAt 900))
-$dot = Make 'HaloDot'; Place $dot 20 20 28 44; Pump 30
-function Centre {
-    $bitmap = New-Object Drawing.Bitmap $dot.Width, $dot.Height
-    $g = [Drawing.Graphics]::FromImage($bitmap)
-    $e = New-Object Windows.Forms.PaintEventArgs $g, $dot.ClientRectangle
-    $null = Call $dot 'OnPaint' @($e)
-    $g.Dispose()
-    $pixel = Argb $bitmap.GetPixel([int]($dot.Width / 2), [int]($dot.Height / 2))
-    $bitmap.Dispose()
-    return $pixel
-}
-$before = Centre
-$null = Call $dot 'Sweep' @()
-$out.sweep = @{ running = [bool](P $dot 'Sweeping'); length = [int](F (F $dot 'sweep') 'length'); scale = [double](P $dot 'SweepScale'); before = $before }
-Pump 300
-$out.sweep.during = Centre
-$out.sweep.reach = [double](P $dot 'SweepScale') * 27.0
-$out.sweep.room = [math]::Min($dot.Width, $dot.Height) / 2.0
-Pump 2000
-$out.sweep.after = [bool](P $dot 'Sweeping')
-$out.sweep.stateAfter = (P $dot 'State')
-Reduce $true
-$null = Call $dot 'Sweep' @()
-$out.sweep.reduced = [bool](P $dot 'Sweeping')
-Reduce $false
-
-# A light that holds still (idle), so what is shown before and after is one colour.
-$dot.GetType().GetProperty('State', [Reflection.BindingFlags]'Instance,NonPublic').SetValue($dot, 'idle', $null)
-Pump 400
-$own = Centre
-$null = Call $dot 'RunColours' @()
-$out.colours = @{ running = [bool](P $dot 'ColoursRunning'); before = $own }
-Pump 600
-$out.colours.during = Centre
-Pump 2200
-$out.colours.after = [bool](P $dot 'ColoursRunning')
-$out.colours.back = Centre
-Reduce $true
-$null = Call $dot 'RunColours' @()
-$out.colours.reduced = [bool](P $dot 'ColoursRunning')
-Reduce $false
-
-$line = Make 'AsideLabel'; $line.Text = 'What it said'; Place $line 20 100 300 24; Pump 20
-$null = Call $line 'Aside' @('A sentence', [int]250, [int]500)
-$out.line = @{ waiting = [string]$line.Text; saying = [bool](P $line 'Saying') }
-$line.Text = 'Told meanwhile'
-$out.line.notYet = [string]$line.Text
-Pump 350
-$out.line.during = [string]$line.Text
-$out.line.saying2 = [bool](P $line 'Saying')
-$out.line.length = [int](F (F $line 'fade') 'length')
-Pump 700
-$out.line.after = [string]$line.Text
-$out.line.done = [bool](P $line 'Saying')
-$out.line.outLength = [int](F (F $line 'fade') 'length')
-$null = Call $line 'Aside' @('At once', [int]250, [int]300)
-Pump 350
-Pump 500
-Reduce $true
-$null = Call $line 'Aside' @('Reduced', [int]0, [int]200)
-$out.line.reducedAt = @([string]$line.Text, [bool](P $line 'Fading'))
-Pump 400
-$out.line.reducedBack = @([string]$line.Text, [bool](P $line 'Fading'))
-Reduce $false
-
-$out.table = @()
-$method = (T 'Brand').GetMethod('DayLook', $static)
-foreach ($date in @(20260906, 20260907, 20270101, 20281003, 20281004, 20401225, 20410212, 20400212, 20330908)) {
-    $call = [object[]]@([int][math]::Floor($date / 10000), [int][math]::Floor(($date % 10000) / 100), [int]($date % 100), $null, $null, $null)
-    $found = $method.Invoke($null, $call)
-    $out.table += ,@($date, [bool]$found, $call[3], $call[4], $call[5])
-}
-"""
-
-
-class PressAndLightTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.folder = tempfile.TemporaryDirectory()
-        work = Path(cls.folder.name)
-        exe = compile_window(work)
-        cls.answer = run_probe(PROBE_HEAD + PROBE_HELPERS + PROBE + PROBE_TAIL, work, 200, CAR_EXE=str(exe))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def test_six_presses_each_within_the_gap_say_so_once(self):
-        """The maintainer, 2026-11-16: "6번" - the sixth press in a row plays a special egg (one press: "이스터에그 버전 알약 한번만
-        눌러도 뜨게 하자", the one-press egg, every time)."""
-        self.assertEqual(self.answer["five"], [False] * 5, "five presses never play a special egg")
-        self.assertTrue(self.answer["sixth"])
-        self.assertFalse(self.answer["seventh"], "and it starts again")
-
-    def test_a_press_too_late_starts_the_count_again(self):
-        self.assertEqual(self.answer["broken"], [False] * 8)
-
-    def test_the_light_runs_its_colours_once_and_comes_back(self):
-        colours = self.answer["colours"]
-        self.assertTrue(colours["running"])
-        self.assertNotEqual(colours["during"], colours["before"], "another colour on its way")
-        self.assertFalse(colours["after"])
-        self.assertEqual(colours["back"], colours["before"], "back to its own")
-        self.assertFalse(colours["reduced"], "with motion reduced, no colours")
-
-    def test_the_arc_sweeps_once_in_the_mocks_time_and_fades(self):
-        start, end, fading, gone = self.answer["arc"]
-        self.assertEqual(start, [0.0, 1.0])
-        self.assertEqual(end, [1.0, 1.0])
-        self.assertGreater(fading[1], 0.0)
-        self.assertLess(fading[1], 1.0)
-        self.assertEqual(gone[1], 0.0)
-
-    def test_a_ring_spreads_and_fades_in_nine_tenths_of_a_second(self):
-        before, start, middle, end = self.answer["ring"]
-        self.assertEqual(before[1], 0.0)
-        self.assertAlmostEqual(start[1], 0.65)
-        self.assertGreater(middle[0], 0.5)
-        self.assertLess(middle[1], 0.65)
-        self.assertEqual(end[1], 0.0)
-
-    def test_the_run_is_the_arc_then_two_rings_and_ends(self):
-        sweep = self.answer["sweep"]
-        self.assertTrue(sweep["running"])
-        self.assertEqual(sweep["length"], 1900, "the second ring starts at 1 s and takes 0.9 s")
-        self.assertFalse(sweep["after"])
-
-    def test_nothing_is_clipped(self):
-        sweep = self.answer["sweep"]
-        self.assertLess(sweep["reach"] + 1.0, sweep["room"] + 0.01, "the outermost ring within what the control paints")
-
-    def test_the_light_keeps_its_colour(self):
-        self.assertEqual(self.answer["sweep"]["during"], self.answer["sweep"]["before"])
-        self.assertEqual(self.answer["sweep"]["stateAfter"], "idle")
-
-    def test_with_motion_reduced_no_sweep(self):
-        self.assertFalse(self.answer["sweep"]["reduced"])
-
-    def test_the_sentence_comes_after_the_wait_and_fades_in(self):
-        line = self.answer["line"]
-        self.assertEqual(line["waiting"], "What it said")
-        self.assertFalse(line["saying"])
-        self.assertEqual(line["during"], "A sentence")
-        self.assertTrue(line["saying2"])
-        self.assertEqual(line["length"], 450)
-
-    def test_what_it_is_told_meanwhile_waits_and_it_returns_the_same_way(self):
-        line = self.answer["line"]
-        self.assertEqual(line["after"], "Told meanwhile")
-        self.assertFalse(line["done"])
-        self.assertEqual(line["outLength"], 400)
-
-    def test_reduced_the_sentence_shows_and_returns_without_the_fade(self):
-        self.assertEqual(self.answer["line"]["reducedAt"], ["Reduced", False])
-        self.assertFalse(self.answer["line"]["reducedBack"][1])
-        self.assertNotEqual(self.answer["line"]["reducedBack"][0], "Reduced")
-
-    def test_the_windows_table_answers_as_brands_does(self):
-        for date, found, look, top, bottom in self.answer["table"]:
-            key = brand.day_look(date // 10000, date // 100 % 100, date % 100)
-            self.assertEqual(found, key is not None, date)
-            if key:
-                self.assertEqual((look, top, bottom), (key,) + brand.DAY_LOOKS[key][:2], date)
-
-
 class WiringTests(unittest.TestCase):
-    def test_the_label_counts_presses_and_keeps_all_else(self):
-        self.assertIn("versionText.MouseDown +=", guiscan.settings())
-
-    def test_it_sends_nothing_writes_nothing_and_says_it_with_or_without_motion(self):
-        body = guiscan.member_body("SettingsForm", "VersionPressed")
-        self.assertIn("stateDot.Sweep();", body)
-        self.assertIn('detail.Aside(S("status.aside",', body)
-        self.assertIn("stateDot.Sweeping ? AsideAfterMs : 0", body)
-        for never in ("Send(", "CallAsync", "bridge", "Save", "File.", "Log", "Motion.Allowed"):
-            self.assertNotIn(never, body)
+    def test_the_version_press_stays_local_and_respects_motion(self):
+        path = ROOT / "src/rust/crates/car-window/src/app/arrival.rs"
+        body = path.read_text(encoding="utf-8").split("pub(super) fn press(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("let Some(n @ (1 | 6)) = self.pressed.press(ms)", body)
+        self.assertIn("s.clock.motion() != Motion::Nothing", body)
+        self.assertIn("sweep(s)", body)
+        for forbidden in ("std::fs", "File::", "bridge.", "save(", "write(", "log("):
+            self.assertNotIn(forbidden, body)
 
     def test_the_sentence_is_in_every_catalog(self):
         for locale in ("en", "ko", "ar", "de", "es", "fr", "he", "id", "it", "ja", "pl", "pt-BR", "ru", "tr", "uk", "vi", "zh-CN", "zh-TW"):
