@@ -170,6 +170,10 @@ class BridgeBase(Base):
             marker = "config/homes-lost.txt"
             if marker in mine or marker in theirs:
                 intended.held(self, label + ": homes lost", theirs.pop(marker, None), mine.pop(marker, None))
+            # The first guarded settings write marks even an existing, empty config directory.
+            owner = "config/.owned-by-codex-auto-resume"
+            if (owner in mine) != (owner in theirs):
+                intended.held(self, label + ": config owner", theirs.pop(owner, None), mine.pop(owner, None))
             self.assertEqual(sorted(mine), sorted(theirs), "%s: the files written differ" % label)
             for name, data in theirs.items():
                 self.assertEqual(mine[name], data, "%s: %s differs" % (label, name))

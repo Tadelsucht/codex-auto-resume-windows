@@ -907778,5 +907778,73 @@
    }
   },
   "summary": "When several engines could serve the app or the databases give repeated evidence, recovery keeps the checked main without naming a server. A second home still needs positive proof. The exclusive live writer determines which conversation is open."
+ },
+ {
+  "id": "settings-ownership-before-restore",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_review_bridge",
+  "test": "ReplaceDiff.test_a_dangling_junction_at_the_first_set_aside_name",
+  "cases": {
+   "defaults beside a dangling junction: config owner": {
+    "reference": null,
+    "rust": {
+     "$bytes": "4372656174656420627920636f6465782d6175746f2d726573756d652e2044656c6574696e6720746869732066696c65206d616b65732060756e696e7374616c6c6020736b69702074686973206469726563746f72792e0d0a"
+    }
+   }
+  },
+  "summary": "e832ceaa3 checks and marks the settings directory before locking it so uninstall can identify files of this installation, even when the first backup name is taken."
+ },
+ {
+  "id": "settings-ownership-junction",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_review_bridge",
+  "test": "ReplaceDiff.test_settings_saved_over_a_dangling_junction",
+  "cases": {
+   "update and defaults over a settings junction / line 1": {
+    "reference": {
+     "$bytes": "7b226964223a20312c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a202263616e6e6f7420736176652073657474696e6773222c20226572726f725f636f6465223a2022726571756573745f6661696c6564227d7d0a"
+    },
+    "rust": {
+     "$bytes": "7b226964223a20312c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a20227468652073746174652069732062757379222c20226572726f725f636f6465223a202273746174655f62757379227d7d0a"
+    }
+   },
+   "update and defaults over a settings junction / line 2": {
+    "reference": {
+     "$bytes": "7b226964223a20322c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a202263616e6e6f7420736176652073657474696e6773222c20226572726f725f636f6465223a2022726571756573745f6661696c6564227d7d0a"
+    },
+    "rust": {
+     "$bytes": "7b226964223a20322c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a20227468652073746174652069732062757379222c20226572726f725f636f6465223a202273746174655f62757379227d7d0a"
+    }
+   }
+  },
+  "summary": "e832ceaa3 refuses a link at the settings path before taking the write lock. Both edits report busy before a save can be attempted."
+ },
+ {
+  "id": "standards-retry-wait-plug",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_corpus_with_a_deferring_plug",
+  "cases": {
+   "Retry now in a waiting turn": {
+    "reference": [
+     "NoneType",
+     null
+    ],
+    "rust": [
+     "str",
+     "{\"retry_now_at\":1788628071.0}"
+    ]
+   }
+  },
+  "summary": "074fd1f83 preserves the time of a Retry now click across gate refreshes with a deferring plug too."
  }
 ]

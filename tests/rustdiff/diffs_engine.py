@@ -540,6 +540,7 @@ CHAIN_COLUMN = [column["name"] for column in _SCHEMA["fresh"]["tables"]["interru
 
 # FLOW-6 (v0.6.29): a later reset read while a usage limit waits is written into its record, so the rest of a trace may
 # differ in `reset_at` alone: held to intended.json the same way (case "<scenario>: reset_at", entry FLOW-6).
+GATE_COLUMN = [column["name"] for column in _SCHEMA["fresh"]["tables"]["interruptions"]["columns"]].index("gate_eval")
 RESET_COLUMN = [column["name"] for column in _SCHEMA["fresh"]["tables"]["interruptions"]["columns"]].index("reset_at")
 # CORE-4 (v0.6.29): a withdrawn continuation whose conversation's history is seen behind its rollout keeps that on its row
 # (`withdraw_reason` says "projection_stale"), so a watcher started since ends it as uncertain too: held the same way.
@@ -631,8 +632,7 @@ class EngineTraceDiff(unittest.TestCase):
         problems = []
         for name in scenarios:
             if name == "s_retry_now_reads_usage":
-                columns = _SCHEMA["fresh"]["tables"]["interruptions"]["columns"]
-                retry_stamp.trace(self, expected[name], actual[name], [c["name"] for c in columns].index("gate_eval"))
+                retry_stamp.trace(self, expected[name], actual[name], GATE_COLUMN)
             found = first_difference(expected.get(name), actual.get(name))
             if found and links_only(self, name, expected.get(name), actual.get(name)):
                 found = None

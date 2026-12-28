@@ -328,6 +328,8 @@ class EnginePlugDiff(unittest.TestCase):
         steps = sends = asked = 0
         problems = []
         for name in found:
+            if name == "pd_s_retry_now_reads_usage":
+                diffs_engine.retry_stamp.trace(self, expected[name], actual[name], diffs_engine.GATE_COLUMN)
             difference = diffs_engine.first_difference(expected.get(name), actual.get(name))
             if difference and diffs_engine.links_only(self, name, expected.get(name), actual.get(name)):
                 difference = None  # issue #73: the chain's links alone, held to intended.json
