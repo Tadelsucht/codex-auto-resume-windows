@@ -288,6 +288,7 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
     {
         say(machine, io, "conflict");
         io.say(&format!("  {conflict}"));
+        io.say("  setup --replace-existing");
         return Ok(EXIT_ERROR);
     }
     if let Some(other) = claim::second(machine, &home) {

@@ -37,6 +37,20 @@ fn usage_epoch(value: &Value) -> Py<bool> {
     states::epoch(value, low, high, true, false)
 }
 
+// All directly exposed windows must use the same units and numeric domains.
+// Percentages at or above 100 still prove exhaustion for known windows.
+fn valid_window(window: &Map) -> Py<bool> {
+    let used = field(window, "usedPercent");
+    let duration = field(window, "windowDurationMins");
+    let reset = field(window, "resetsAt");
+    Ok(pyval::is_number(used)
+        && pyval::is_finite(used)?
+        && !pyval::less(used, &Value::from(0))?
+        && (matches!(duration, Value::Null)
+            || pyval::is_int(duration) && pyval::greater(duration, &Value::from(0))?)
+        && (matches!(reset, Value::Null) || usage_epoch(reset)?))
+}
+
 /// `parse_usage(value)`: allowlist numeric usage fields. Never retain account IDs, banners or credits.
 pub fn parse_usage(value: &Value) -> Py<Map> {
     let Value::Object(reply) = value else {
@@ -88,24 +102,12 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
             let Value::Object(window) = window else {
                 return Ok(unknown());
             };
+            if !valid_window(window)? {
+                return Ok(unknown());
+            }
             let used = field(window, "usedPercent");
-            // `type(used) not in (int, float) or not math.isfinite(used) or used < 0`
-            if !matches!(used, Value::Int(_) | Value::Float(_))
-                || !pyval::is_finite(used)?
-                || pyval::less(used, &Value::from(0))?
-            {
-                return Ok(unknown());
-            }
             let duration = field(window, "windowDurationMins");
-            if !matches!(duration, Value::Null)
-                && (!pyval::is_int(duration) || !pyval::greater(duration, &Value::from(0))?)
-            {
-                return Ok(unknown());
-            }
             let resets_at = field(window, "resetsAt");
-            if !matches!(resets_at, Value::Null) && !usage_epoch(resets_at)? {
-                return Ok(unknown());
-            }
             let found = entry(vec![
                 ("bucket", Value::from(safe_id)),
                 ("window", Value::from(slot)),

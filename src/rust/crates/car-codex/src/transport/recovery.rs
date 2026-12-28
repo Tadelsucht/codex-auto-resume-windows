@@ -2,15 +2,13 @@
 //! the databases is diagnostic and may be different on the very next look.
 use super::*;
 
-// Only cache evidence of the convention, never the answer about a conversation.
+// Only a veto survives a look. Permission always needs a fresh read.
 // The server on recovery_identity is deliberately null. Use the fresh pairing.
 pub(super) struct LockCheck {
     folder: String,
     app: Value,
     started: u64,
     at: f64,
-    missing: bool,
-    thread: String,
 }
 
 fn created(row: &Value) -> Option<u64> {
@@ -21,6 +19,15 @@ fn created(row: &Value) -> Option<u64> {
 }
 
 impl Backend {
+    /// `app_unmatched_reason`.
+    pub fn app_unmatched_reason(&self) -> &'static str {
+        if self.app_look_why == Some("named_engine") {
+            UNMATCHED_NAMED_ENGINE
+        } else {
+            UNMATCHED
+        }
+    }
+
     fn missing_locks(&mut self, folder: &str, app: &Value, thread: &str) -> bool {
         let Ok(server) = index(app, "server") else {
             return false;
@@ -42,10 +49,9 @@ impl Backend {
             && check.folder == folder
             && check.app == *app
             && check.started == started
-            && (check.missing || check.thread == thread)
             && (0.0..pairing::INVENTORY_SECONDS).contains(&(now - check.at))
         {
-            return check.missing;
+            return true;
         }
         let missing = check_folder(folder, started, || {
             crate::source::LocalSource::new(
@@ -56,13 +62,11 @@ impl Backend {
             .ok()?
             .written_without_lock(thread, folder, started)
         });
-        self.lock_check = Some(LockCheck {
+        self.lock_check = missing.then(|| LockCheck {
             folder: folder.into(),
             app: app.clone(),
             started,
             at: now,
-            missing,
-            thread: thread.into(),
         });
         missing
     }
@@ -120,6 +124,9 @@ impl Backend {
                 .iter()
                 .any(|p| p.to_lowercase() == path.to_lowercase()))
             .then(|| (path.clone(), system.monotonic()));
+            if self.require_holder {
+                self.writer_thread = Some(thread_id.into());
+            }
             self.served_elsewhere = vec![path];
             return Ok("unknown");
         }
@@ -152,6 +159,57 @@ impl Backend {
             return Ok("elsewhere");
         }
         Ok("unknown")
+    }
+
+    // A later home-wide look may lose the path. Keep one thread to ask
+    // about again, never the answer that it was loaded.
+    pub fn home_writer_pending(&self) -> bool {
+        self.writer_thread.is_some() || self.served_elsewhere.len() == 1
+    }
+
+    /// Reprove the exact lock, or the desktop engine holding this home's databases.
+    pub fn home_writer(&mut self, config: &car_config::Os) -> Option<Self> {
+        if !self.require_holder || self.named_engine || !self.home_writer_pending() {
+            return None;
+        }
+        let system = self.system.as_ref();
+        let rows = pairing::inventory(system).ok()?;
+        let writer = self.writer_thread.as_ref().and_then(|thread| {
+            let main = pairing::live_main(system, &rows).ok()?;
+            pairing::conversation_writer(system, &rows, &main, &self.lock_path(thread))
+                .ok()?
+                .0
+        });
+        let path = if let Some(path) = writer.as_ref() {
+            path
+        } else {
+            let [hint] = self.served_elsewhere.as_slice() else {
+                self.writer_thread = None;
+                return None;
+            };
+            pairing::bind_desktop(system, &rows, hint, &self.codex_home, true, &mut Map::new())
+                .ok()?;
+            hint
+        };
+        if car_config::paths::engine_refused(config, path) {
+            return None;
+        }
+        let mut next = Self::new(
+            Arc::clone(&self.system),
+            &self.codex_home,
+            path,
+            true,
+            &self.product_version,
+        );
+        if next.codex_home != self.codex_home
+            || next.codex_exe.to_lowercase() != path.to_lowercase()
+            || next.codex_exe.to_lowercase() == self.codex_exe.to_lowercase()
+            || car_config::paths::engine_refused(config, &next.codex_exe)
+        {
+            return None;
+        }
+        next.compatible().ok()?;
+        Some(next)
     }
 
     // Keep a writer's build across other looks until engine_moved takes it.
@@ -204,13 +262,14 @@ impl Backend {
 // Only desktop writes without corresponding locks can contradict an idle folder.
 fn check_folder(folder: &str, started: u64, read: impl FnOnce() -> Option<bool>) -> bool {
     match std::fs::symlink_metadata(folder) {
-        Ok(dir)
-            if dir.is_dir()
-                && dir.file_attributes() & 0x400 == 0
-                && dir.creation_time().max(dir.last_write_time()) < started => {}
-        _ => return false,
+        Ok(dir) if dir.is_dir() && dir.file_attributes() & 0x400 == 0 => {
+            if dir.creation_time().max(dir.last_write_time()) >= started {
+                return false;
+            }
+        }
+        _ => return true,
     }
-    read().unwrap_or(false)
+    read().unwrap_or(true)
 }
 
 #[test]

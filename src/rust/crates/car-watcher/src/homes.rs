@@ -1,13 +1,6 @@
-//! `runtime/homes.py`: the Codex homes a watcher holds beside the default one (v0.6.15-beta), each recovered by an
-//! engine of its own.
-//!
-//! Up to three more are named in Settings, and each one this watcher can lock gets a [`HomeRun`]: a reader of that
-//! home, a backend whose CODEX_HOME is that home (one codex.exe for all), a home lock on it held for the run's life,
-//! and an engine with the NULL plug, the watcher's one dispatch lock and the home's key. A home whose lock is busy,
-//! whose folder cannot be read, or that is the same folder as one already watched is not watched at all, and is
-//! tried again every RETRY_SECONDS. A home taken out of Settings has every record waiting in it cancelled, final
-//! (`home_removed`), and its run kept - detecting and sending nothing - until none of its records may still be in
-//! Codex's queue; only then is its lock let go. Whatever goes wrong with another home costs that home alone.
+//! Each extra home keeps its own lock, reader and engine with the watcher's dispatch lock.
+//! Busy, duplicate or unreadable homes retry every RETRY_SECONDS. On removal, cancel waiting
+//! records and retain the lock without new sends until everything already queued has settled.
 
 use car_machine::json::{Map, Str, Value};
 use car_machine::vocab_gen::domain_states::{OBSERVING, WAITING, WATCHED};
@@ -44,7 +37,7 @@ pub trait HeldLock {
 
 /// A home's backend, as the homes ask it.
 pub trait HomeBackend {
-    /// `backend.app_identity()`.
+    fn refresh(&mut self, _now: f64) {}
     fn app_identity(&mut self) -> Res<Value>;
 }
 
@@ -360,6 +353,9 @@ impl Homes {
                 run.engine.set_retiring(run.retiring);
                 run.engine.set_removal_pending(self.saved.busy);
                 run.alias = alias.clone();
+                if !run.retiring {
+                    run.backend.refresh(now);
+                }
                 if now - run.asked_at >= RETRY_SECONDS {
                     run.asked_at = now;
                     let asked = guarded(|| {
