@@ -907778,5 +907778,34 @@
    }
   },
   "summary": "When several engines could serve the app or the databases give repeated evidence, recovery keeps the checked main without naming a server. A second home still needs positive proof. The exclusive live writer determines which conversation is open."
+ },
+ {
+  "id": "F3-first-launch-status",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_stdfix_launcher",
+  "test": "HeldWordDiff.test_the_held_word_is_a_word_as_python_reads_letters",
+  "cases": {
+   "held 'not_armed'": {"reference": null, "rust": "4242 not_armed\r\n"},
+   "held 'a_'": {"reference": null, "rust": "4242 a_\r\n"},
+   "held '_a'": {"reference": null, "rust": "4242 _a\r\n"},
+   "held '?'": {"reference": null, "rust": "4242 ?\r\n"},
+   "held '?'": {"reference": null, "rust": "4242 ?\r\n"},
+   "held '??'": {"reference": null, "rust": "4242 ??\r\n"},
+   "held '??'": {"reference": null, "rust": "4242 ??\r\n"},
+   "held '??'": {"reference": null, "rust": "4242 ??\r\n"},
+   "held '?stanbul'": {"reference": null, "rust": "4242 ?stanbul\r\n"},
+   "held 'state_busy'": {"reference": null, "rust": "4242 state_busy\r\n"},
+   "held 'check_failed'": {"reference": null, "rust": "4242 check_failed\r\n"},
+   "held '?'": {"reference": null, "rust": "4242 ?\r\n"},
+   "held '?'": {"reference": null, "rust": "4242 ?\r\n"},
+   "held '?'": {"reference": null, "rust": "4242 ?\r\n"},
+   "held '?_?'": {"reference": null, "rust": "4242 ?_?\r\n"},
+   "held '?'": {"reference": null, "rust": "4242 ?\r\n"},
+   "held 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'": {"reference": null, "rust": "4242 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n"}
+  },
+  "summary": "F3 (e832ceaa3) creates and marks the logs directory before writing startup files. On first launch the Dashboard can read the reason even before the first error log creates that directory in v0.6.26."
  }
 ]
