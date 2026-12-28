@@ -96,6 +96,8 @@ class SourceTests(unittest.TestCase):
         # still 0622dbeb3's.
         # From 838bbae96 (v0.6.30, standards J10): the notes of reset-budget.json and retry-now.json say that every safety
         # check still applies - no key added, taken away or moved, every other bridge golden still 6fdd5812e's.
+        # From b11752c54 (v0.6.30, Discussion #84): strings.json carries the three words a sorted heading says to a screen
+        # reader - added words of the strings reply, every other bridge golden still 838bbae96's.
         # 609cd9c39 moved the consumer check to Rust and split out the field list. From 202852a71 (v0.6.30) that list names
         # two fields of the shared wait (all_wait in Diagnostics and in the heading), carried by the Rust core alone.
         for consumer, seen in (("tests/test_consumer_fields.py", "609cd9c39"), ("tests/native_fields.py", "202852a71")):
@@ -105,11 +107,11 @@ class SourceTests(unittest.TestCase):
                 self.skipTest("git could not compare with the seat's base: " + base.stderr.decode(errors="replace")[-200:])
             self.assertEqual((ROOT / consumer).read_bytes().replace(b"\r\n", b"\n"), base.stdout, consumer)
 
-        done = subprocess.run(["git", "diff", "--quiet", "838bbae96", "--", "tests/golden/bridge"], cwd=ROOT,
+        done = subprocess.run(["git", "diff", "--quiet", "b11752c54", "--", "tests/golden/bridge"], cwd=ROOT,
                               capture_output=True, timeout=60, creationflags=NO_WINDOW)
         if done.returncode not in (0, 1):
             self.skipTest("git could not compare with the seat's base: " + done.stderr.decode(errors="replace")[-200:])
-        self.assertEqual(done.returncode, 0, "tests/golden/bridge changed since 838bbae96")
+        self.assertEqual(done.returncode, 0, "tests/golden/bridge changed since b11752c54")
 
 
 if __name__ == "__main__":
