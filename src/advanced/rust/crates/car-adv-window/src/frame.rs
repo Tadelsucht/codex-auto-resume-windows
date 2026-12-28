@@ -683,14 +683,13 @@ impl Features {
         if let Some(s) = chosen {
             self.open(s, out)
         }
-        if used && let Some(l) = v.tree.get::<List>(id) {
-            if self.list_top != Some(l.first_row())
-                || !matches!(e, Event::Pointer(Pointer::Moved(_)))
-            {
-                let scrolling =
-                    matches!(e, Event::Pointer(Pointer::Wheel { .. } | Pointer::Moved(_)));
-                self.remember_top(l, scrolling);
-            }
+        if used
+            && let Some(l) = v.tree.get::<List>(id)
+            && (self.list_top != Some(l.first_row())
+                || !matches!(e, Event::Pointer(Pointer::Moved(_))))
+        {
+            let scrolling = matches!(e, Event::Pointer(Pointer::Wheel { .. } | Pointer::Moved(_)));
+            self.remember_top(l, scrolling);
         }
         used
     }
