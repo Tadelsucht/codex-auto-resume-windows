@@ -4602,8 +4602,9 @@
         "keeps": "paths"
       },
       "tests/test_feature_matrix.py": {
-        "sha256": "74d7a9ab3e23f8f3d3819f6a574e4e1436ae4266b2631c823d20692e60af9764",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "929bc74dc5b311fce717917620bd9b9e4a3d854de0b2af78ca47acc417b1df0d",
+        "keeps": "csharp1228: Every check on both pages stays. A citation of a Rust test is held too: its file must be there and have that function."
       },
       "tests/test_glyph_coverage.py": {
         "sha256": "f881d513996d0c2584d1f0b47e47aee288197d06e41ac46e0bbbc959bd6e549c",
