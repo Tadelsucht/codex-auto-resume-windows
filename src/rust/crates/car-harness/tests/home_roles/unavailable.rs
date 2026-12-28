@@ -232,7 +232,7 @@ fn a_resend_cannot_collect_words_left_by_a_plain_send() {
 }
 
 #[test]
-fn two_homes_share_one_deadline_and_the_next_readable_record_uses_its_words() {
+fn two_homes_have_independent_deadlines_and_the_next_readable_record_uses_its_words() {
     let w = scratch("words-shared");
     let [a, b] = ["a", "b"].map(|name| Side::at(&w.store.state_dir.join(name), BASE));
     let folder = "a".repeat(64);
@@ -270,11 +270,15 @@ fn two_homes_share_one_deadline_and_the_next_readable_record_uses_its_words() {
     assert_eq!(sent(&a) + sent(&b), 0);
     b.clock.turn(60.);
     other.tick().unwrap();
-    assert_eq!(sent(&b), 1);
+    assert_eq!(sent(&b), 0);
     a.clock.turn(300.);
     first.tick().unwrap();
     assert_eq!(sent(&a), 1);
     assert_eq!(kept.get(), 1);
+    b.clock.turn(240.);
+    other.tick().unwrap();
+    assert_eq!(sent(&b), 1);
+    assert_eq!(kept.get(), 2);
     drop(locked);
     let now = a.clock.now();
     let next = &a.own[2];
@@ -375,4 +379,81 @@ fn a_busy_file_after_a_long_gap_gets_its_own_grace() {
     engine.tick().unwrap();
     assert_eq!(sent(&side), 1);
     assert!(message(&side).contains("At night"));
+}
+
+#[test]
+fn empty_expansion_is_spent_by_the_plain_send() {
+    let w = scratch("empty-expansion");
+    let a = Side::at(&w.store.state_dir.join("a"), BASE);
+    let thread = fail(&a);
+    let mut e = reader(&w, &a, &"a".repeat(64), "");
+    e.tick().unwrap();
+    draft(&w, &w.record(thread), "{attempt}");
+    a.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    a.clock.turn(130.);
+    e.tick().unwrap();
+    assert_eq!(sent(&a), 1);
+    assert!(!message(&a).contains("{attempt}"));
+    assert!(
+        !fs::read_to_string(w.store.state_dir.join("once-words.json"))
+            .unwrap_or_default()
+            .contains("{attempt}")
+    );
+}
+#[test]
+fn long_poll_keeps_the_original_grace() {
+    let w = scratch("long-poll");
+    let a = Side::at(&w.store.state_dir.join("a"), BASE);
+    fail(&a);
+    let mut e = reader(&w, &a, &"a".repeat(64), "");
+    let clock = a.clock.clone();
+    e.monotonic = Box::new(move || clock.now());
+    e.tick().unwrap();
+    fs::create_dir(w.store.state_dir.join("once-words.json")).unwrap();
+    a.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    a.clock.turn(130.);
+    e.tick().unwrap();
+    assert_eq!(sent(&a), 0);
+    a.clock.turn(601.);
+    e.tick().unwrap();
+    assert_eq!(sent(&a), 1);
+}
+#[test]
+fn replacement_after_a_spent_refusal_gets_its_own_attempt() {
+    let w = scratch("new-draft");
+    let a = Side::at(&w.store.state_dir.join("a"), BASE);
+    let thread = fail(&a);
+    let mut e = reader(&w, &a, &"a".repeat(64), "");
+    let clock = a.clock.clone();
+    e.monotonic = Box::new(move || clock.now());
+    e.tick().unwrap();
+    let id = w.record(thread);
+    draft(&w, &id, "Original");
+    let path = w.store.state_dir.join("once-words.json");
+    let mut handle = None;
+    e.log_sink = Box::new(move |_, event, _| {
+        if event == "queue_submission_started" {
+            if !path.exists() {
+                fs::write(&path, "{}").unwrap();
+            }
+            handle.get_or_insert_with(|| {
+                fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(0)
+                    .open(&path)
+                    .unwrap()
+            });
+        }
+    });
+    a.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    a.clock.turn(130.);
+    e.tick().unwrap();
+    assert_eq!(sent(&a), 0);
+    e.log_sink = Box::new(|_, _, _| {});
+    draft(&w, &id, "Replacement");
+    a.clock.turn(300.);
+    e.tick().unwrap();
+    assert_eq!(sent(&a), 1);
+    assert!(message(&a).contains("Replacement"));
+    assert!(!message(&a).contains("Original"));
 }

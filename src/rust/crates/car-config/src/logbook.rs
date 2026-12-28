@@ -434,6 +434,10 @@ impl Logbook {
 
     /// `logger.info(line)`: one formatted line, rolled over first where it would reach the cap.
     pub fn info(&self, line: &str, clock: &dyn Clock) {
+        self.emit(line, clock);
+    }
+
+    fn emit(&self, line: &str, clock: &dyn Clock) -> bool {
         let now = clock.now();
         let stamp = whole_seconds(now)
             .and_then(|seconds| clock.utc_offset(seconds).map(|offset| (seconds, offset)))
@@ -447,7 +451,7 @@ impl Logbook {
             if let Some(console) = &self.console {
                 console(&format!("{message}\n"));
             }
-            return;
+            return true;
         }
         let mut stream = self
             .stream
@@ -462,15 +466,17 @@ impl Logbook {
         if Path::new(&self.file).is_file() && size + adding >= MAX_BYTES {
             self.rollover(&mut stream, adding);
         }
-        if let Some(open) = stream.as_mut() {
+        let written = stream.as_mut().is_some_and(|open| {
             // The handler's text stream: every "\n" of the record and its terminator written as "\r\n".
-            let _ = open.write_all(format!("{message}\n").replace('\n', "\r\n").as_bytes());
-            let _ = open.flush();
-        }
+            open.write_all(format!("{message}\n").replace('\n', "\r\n").as_bytes())
+                .and_then(|_| open.flush())
+                .is_ok()
+        });
         drop(stream);
         if let Some(console) = &self.console {
             console(&format!("{message}\n"));
         }
+        written
     }
 
     fn already_said(&mut self) -> &mut Vec<(String, String)> {
@@ -530,7 +536,9 @@ impl Logbook {
             (Value::Null, detail.clone())
         };
         for line in render(thread_id, code, &reason, &detail, clock)?.split('\n') {
-            self.info(line, clock);
+            if !self.emit(line, clock) && text(code) == Some("reconciliation_unavailable") {
+                return Err("OSError");
+            }
         }
         Ok(())
     }

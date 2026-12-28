@@ -268,7 +268,7 @@ impl Engine {
         };
         let lock = self.dispatch_lock.clone();
         let _held = lock.as_ref().map(|lock| lock.lock());
-        if self.after_resume(current, &response).is_err() {
+        if self.after_resume(current, &claim, &response).is_err() {
             self.log(
                 Some(&s(current, "thread_id")),
                 "post_send_bookkeeping_failed",
@@ -336,12 +336,12 @@ impl Engine {
     }
 
     /// `_after_resume(row, response)`: what came of a route (P16).
-    fn after_resume(&mut self, row: &Row, response: &Map) -> Py<()> {
+    fn after_resume(&mut self, row: &Row, claim: &Row, response: &Map) -> Py<()> {
         let key = s(row, "interruption_id");
         let thread = s(row, "thread_id");
         let outcome = text(get(response, "outcome")).map(str::to_owned);
         self.finish_once_words(&key, outcome.as_deref() == Some("not_started"));
-        let reserved = self.store.get(&key)?.ok_or("TypeError")?;
+        let reserved = self.settlement_row(&key, claim, response)?;
         if crate::rec::state_of(&reserved) != Some(crate::RecordState::Submitting) {
             return Ok(());
         }

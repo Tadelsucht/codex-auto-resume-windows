@@ -279,10 +279,9 @@ impl Joined {
         home_lock: Box<dyn Fn() -> car_machine::pyval::Py<bool>>,
         plug: Arc<Guarded>,
     ) -> Res<Given> {
-        let log = bound.log.clone();
         let notifier = self.source(bound, home)?;
         let announce = Arc::clone(&bound.announce);
-        let toast_log = log.clone();
+        let toast_log = bound.log.clone();
         let toasts = crate::toasts::Toasts::new(
             Arc::new(move |event: &str, detail: &Map| {
                 let identity = || {
@@ -310,9 +309,7 @@ impl Joined {
         Ok(Given {
             dispatch_lock: Some(Arc::clone(&self.dispatch_lock)),
             clock: Box::new(crate::clock::wall),
-            log: Some(Box::new(move |thread, code, detail| {
-                log.engine(thread, code, detail);
-            })),
+            log: Some(bound.log.sink()),
             options,
             notify: Some(Box::new(move |event, detail| {
                 toasts.call(event, detail);
@@ -453,6 +450,7 @@ impl EngineMaker for Joined {
         );
         engine.default_home_key = key;
         engine.word_wait = self.word_wait.clone();
+        engine.reconciliation_log = Some(bound.log.reconciliation());
         engine.monotonic = Box::new(crate::clock::monotonic);
         engine.apply_policy(&Value::Object(values.clone()), Some(managed.clone()));
         Ok(Box::new(Driven(engine)))
@@ -603,6 +601,7 @@ impl EngineMaker for Joined {
             given,
         );
         engine.word_wait = self.word_wait.clone();
+        engine.reconciliation_log = Some(bound.log.reconciliation());
         engine.monotonic = Box::new(crate::clock::monotonic);
         engine.apply_policy(&Value::Object(values.clone()), Some(managed.clone()));
         Ok(Box::new(Driven(engine)))
