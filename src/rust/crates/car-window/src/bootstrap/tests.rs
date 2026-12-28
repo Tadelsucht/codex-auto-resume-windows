@@ -347,3 +347,43 @@ fn the_verified_download_waits_for_one_explicit_install_answer() {
     assert_eq!(card.matches("Effect::Setup(").count(), 1);
     assert_eq!(card.matches("worker::update(").count(), 1);
 }
+
+#[test]
+fn both_install_routes_forward_only_a_page_the_dashboard_can_reopen() {
+    let root = Path::new(r"D:\Example Folder");
+    let shell = Path::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+    let mut data = Data::new();
+    for (name, edition, expected) in [
+        ("overview", false, None),
+        ("pending", false, Some("pending")),
+        ("history", false, Some("history")),
+        ("statistics", false, Some("statistics")),
+        ("diagnostics", false, Some("diagnostics")),
+        ("settings", false, Some("settings")),
+        ("advanced", false, None),
+        ("chat", false, None),
+        ("advanced", true, Some("advanced")),
+        ("chat", true, Some("chat")),
+        ("pending --uninstall", true, None),
+        ("", true, None),
+    ] {
+        if edition {
+            data.extra_pages = vec!["advanced", "chat"];
+        }
+        data.page = name.into();
+        assert_eq!(page(&data).as_deref(), expected);
+        let mut version = pick(&["-Pick", "2"]);
+        version.page = page(&data);
+        for request in [Request::update("2", false, page(&data)), version] {
+            let start = plan(shell, root, &request, None).unwrap();
+            let pages: Vec<_> = start
+                .env()
+                .unwrap()
+                .iter()
+                .filter(|(key, _)| key.eq_ignore_ascii_case("CODEX_AUTO_RESUME_UPDATING_PAGE"))
+                .map(|(_, value)| value.to_str().unwrap())
+                .collect();
+            assert_eq!(pages.as_slice(), expected.as_slice(), "{name}");
+        }
+    }
+}

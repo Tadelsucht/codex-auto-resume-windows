@@ -277,6 +277,18 @@ fn only_the_part_that_failed_is_unreadable_and_shows_no_stale_rows() {
                 if failed {
                     let said = d.word("en", d.unreadable());
                     assert_eq!(said, "This cannot be read right now");
+                    let empty = s.nodes.id("records.empty").unwrap();
+                    let mut visible = false;
+                    s.tree.walk(|node| {
+                        if node.id == empty {
+                            assert_eq!(
+                                node.widget.unwrap().name(),
+                                "This cannot be read right now"
+                            );
+                            visible = true;
+                        }
+                    });
+                    assert!(visible, "{page} {errors}");
                 }
             }
         });
@@ -296,6 +308,10 @@ fn a_budget_reset_explains_when_the_conversation_is_still_off() {
     };
     let row = record(r#""code":"exhausted","budget_resets_left":2"#);
     let given = format!("{} {}", w.s("history.reset_done"), w.s("retry.next_poll"));
+    assert_eq!(
+        w.s("history.reset_thread_off"),
+        "Automatic recovery is off for this conversation; switch it on before recovery can run."
+    );
     let off = format!("{given}\r\n\r\n{}", w.s("history.reset_thread_off"));
     for (result, body) in [
         (r#"{"ok":true,"result":{}}"#, Some(given.as_str())),

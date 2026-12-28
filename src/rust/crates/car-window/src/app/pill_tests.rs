@@ -171,6 +171,7 @@ fn the_pill_leaves_a_pre_releases_word_out() {
         ("0.6.27-beta", "0.6.27"),
         ("0.6.27-alpha", "0.6.27"),
         ("0.6.27-beta.2", "0.6.27"),
+        ("0.6.27-beta.2+build.5", "0.6.27"),
         ("0.6.27-rc.1", "0.6.27"),
         ("0.6.27", "0.6.27"),
         ("1.2-x-y", "1.2"),
@@ -288,3 +289,6 @@ fn the_tabs_stand_closer_only_as_much_as_the_pill_needs() {
     }
     assert!(widest > 5 && between > 5, "{widest} {between}");
 }
+
+#[path = "pill_room_tests.rs"]
+mod room;

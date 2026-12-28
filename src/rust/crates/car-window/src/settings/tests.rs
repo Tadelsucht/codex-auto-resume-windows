@@ -195,10 +195,9 @@ fn defaults_require_acceptance_and_both_fresh_reads() {
     let mut d = data(0);
     let mut s = settings(&d);
     s.model.set("reduce_motion", true.into());
-    assert!(matches!(
-        send(&mut s, &d, Message::Press("restore")).as_slice(),
-        [Effect::Ask("restore", _)]
-    ));
+    let ask = send(&mut s, &d, Message::Press("restore"));
+    assert!(matches!(ask.as_slice(), [Effect::Ask("restore", _)]));
+    crate::actions::questions::check(ask, "Restore defaults", "Cancel", true);
     assert!(send(&mut s, &d, no_to("restore")).is_empty());
     assert!(s.dirty());
     send(&mut s, &d, Message::Press("restore"));
@@ -687,3 +686,6 @@ fn mend_restore_after_initial_describe_failure() {
     d.complete(Read::Settings, golden("settings"), 0);
     assert!(!d.settings_failed);
 }
+
+#[path = "only_edit.rs"]
+mod only_edit;

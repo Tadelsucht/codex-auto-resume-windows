@@ -244,3 +244,10 @@ pub fn still(
     }
     Ok(result)
 }
+
+#[cfg(test)]
+impl Layers {
+    pub(crate) fn uncut_for_test(&self) -> Vec<u8> {
+        self.base.clone()
+    }
+}

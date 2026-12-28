@@ -43,7 +43,7 @@ mod value;
 mod write;
 
 pub use depth::{DUMPS_LIST_LEVELS, DUMPS_OBJECT_LEVELS};
-pub use read::{ReadError, from_slice, from_str};
+pub use read::{ReadError, from_slice, from_slice_bounded, from_str};
 pub use text::Str;
 pub use value::{Int, Map, NULL, Value, dispose};
 pub use write::{Error, MAX_INT_DIGITS, Options, to_string};

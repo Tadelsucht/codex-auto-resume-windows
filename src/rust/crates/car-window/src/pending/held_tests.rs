@@ -47,7 +47,7 @@ fn a_weekly_limit_is_said_only_while_its_reset_is_ahead_with_the_credit_sentence
         ] {
             let mut d = data("pending");
             let raw = format!(
-                r#"{{"ok":true,"status":{{"enabled":true,"watcher_running":true,"watcher":{{"usage":{{"windows":[{{"window_minutes":{minutes},"used_percent":{used},"reset_at":{}}}]}}}}}},"pending":[],"week":{{}},"history":[]}}"#,
+                r#"{{"ok":true,"status":{{"enabled":true,"watcher_running":true,"watcher":{{"usage":{{"read_at":1799136000,"windows":[{{"window_minutes":{minutes},"used_percent":{used},"reset_at":{}}}]}}}}}},"pending":[],"week":{{}},"history":[]}}"#,
                 now + ahead
             );
             let reply = Reply::read(json::from_str(&raw).unwrap()).unwrap();
@@ -72,6 +72,8 @@ fn a_weekly_limit_is_said_only_while_its_reset_is_ahead_with_the_credit_sentence
                 "{minutes} {used} {ahead}: {body}"
             );
             assert_eq!(body.contains(&credit), said);
+            assert_eq!(body.contains(&block), said);
+            assert!(body.contains("Codex usage, read 10d ago"), "{body}");
             // Another reason to wait says nothing of it.
             let row = map(
                 r#"{"interruption_id":"a","thread_id":"t","code":"scheduled","category":"network","gates":{}}"#,

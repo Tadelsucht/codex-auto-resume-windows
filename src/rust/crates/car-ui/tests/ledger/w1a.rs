@@ -271,3 +271,52 @@ fn edit_menu_windows_words_have_six_single_mnemonic_labels() {
         );
     }
 }
+
+#[test]
+fn edit_menu_selection_before_typing_and_after_recreating_the_field() {
+    for _ in 0..2 {
+        let mut edit = Editor::new(Field::new(Kind::Multi, "text"));
+        edit.load("one two");
+        edit.select(0, 4);
+        assert_eq!(enabled(&edit, true), [false, true, true, true, true, true]);
+        assert_eq!(
+            enabled(&edit, false),
+            [false, true, true, false, true, true]
+        );
+        edit.select(0, 7);
+        assert_eq!(
+            enabled(&edit, false),
+            [false, true, true, false, true, false]
+        );
+        edit.select(4, 4);
+        assert_eq!(
+            enabled(&edit, true),
+            [false, false, false, true, false, true]
+        );
+        let mut clip = FakeClipboard::default();
+        assert!(edit.run(Action::All, &mut clip));
+        assert_eq!(edit.selection().range(), 0..7);
+        edit.select(0, 4);
+        assert!(edit.run(Action::Delete, &mut clip));
+        assert_eq!(edit.value(), "two");
+        assert!(edit.run(Action::Undo, &mut clip));
+        assert_eq!(edit.value(), "one two");
+    }
+    let mut secret = Editor::new(Field::new(Kind::Password, "secret"));
+    secret.load("test");
+    assert!(secret.type_char('!'));
+    secret.select(0, 2);
+    // A password field does not keep undo history, even after typing.
+    assert!(!secret.can_undo());
+    assert_eq!(
+        enabled(&secret, true),
+        [false, false, false, true, true, true]
+    );
+    let mut log = Editor::new(Field::new(Kind::Log, "log"));
+    log.load("text");
+    log.select(1, 1);
+    assert_eq!(
+        enabled(&log, false),
+        [false, false, false, false, false, true]
+    );
+}

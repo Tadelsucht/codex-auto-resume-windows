@@ -66,3 +66,22 @@ fn the_least_width_only_grows() {
         0
     );
 }
+
+#[test]
+fn oversized_opening_and_restore_keep_the_visible_frame_in_the_work_area() {
+    let work = Pixels::new(-1280, 40, 1280, 720);
+    for dpi in [Dpi::new(192), Dpi::new(216)] {
+        assert_eq!(opening(work, dpi, &Request::default(), 5000), work);
+        let mut request = Request {
+            bounds: Some(Pixels::new(100, 300, 8000, 6000)),
+            ..Request::default()
+        };
+        assert_eq!(opening(work, dpi, &request, 0), work);
+        // Only invisible resize borders may extend past the monitor.
+        request.frame = [12, 0, 12, 12];
+        assert_eq!(
+            opening(work, dpi, &request, 0),
+            Pixels::new(-1292, 40, 1304, 732)
+        );
+    }
+}

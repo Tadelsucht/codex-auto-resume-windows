@@ -287,3 +287,6 @@ fn the_pointer_is_an_arrow_again_when_a_wait_ends() {
         assert!(look(s, false) == Cursor::Hand);
     })
 }
+
+#[path = "save_edit_tests.rs"]
+mod edits;

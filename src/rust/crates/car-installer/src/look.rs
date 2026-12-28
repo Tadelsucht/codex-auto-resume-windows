@@ -592,3 +592,34 @@ fn setup_and_removal_read_only_user_preferences_before_the_first_frame() {
         }
     }
 }
+
+#[test]
+fn setup_uses_the_current_display_and_caps_text_at_the_work_area() {
+    use car_platform::ui::{Pixels, dpi::Dpi, screen::Screens};
+    let screens = Screens::now();
+    let here = screens
+        .of(desktop::pointer())
+        .expect("display at the pointer");
+    // DirectWrite uses DIPs. No system-font or sign-in DPI multiplier.
+    let dots = here.dpi.dots();
+    assert!(dots > 0);
+    assert_eq!(Look::scale(here, TextSize::default()), dots as f32 / 96.);
+
+    // At 150% a 600-DIP side takes 900 pixels before text enlargement.
+    // The taskbar can consume either dimension. Never shrink below 100% text.
+    for (width, height, pixels) in [
+        (2400, 1125, 1125),
+        (1350, 1800, 1350),
+        (2400, 2160, 2025),
+        (1024, 768, 900),
+    ] {
+        let monitor = Monitor {
+            dpi: Dpi::new(144),
+            first: false,
+            whole: Pixels::new(-2400, 0, 2400, 2160),
+            work: Pixels::new(-2400, 0, width, height),
+        };
+        let scale = Look::scale(&monitor, TextSize::new(2.25));
+        assert_eq!((600. * scale).round() as i32, pixels);
+    }
+}

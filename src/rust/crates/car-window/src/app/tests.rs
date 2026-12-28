@@ -618,3 +618,8 @@ fn the_status_light_speaks_every_new_headline() {
 
 #[path = "dismiss_tests.rs"]
 mod dismiss_tests;
+
+#[path = "first_frame_tests.rs"]
+mod first_frame_tests;
+#[path = "switch_tests.rs"]
+mod switch_tests;

@@ -396,3 +396,116 @@ fn branches_follow_the_record() {
     assert_eq!(items[7].label, w.s("menu.conversation_message"));
     assert_eq!(actions.last(), Some(&Action::Remove));
 }
+
+#[cfg(test)]
+#[test]
+fn adding_is_for_waiting_rows_but_removing_is_still_offered_after_submission() {
+    for (code, cancel, busy, can_add) in [
+        ("scheduled", false, false, true),
+        ("scheduled", true, false, false),
+        ("submitted", false, false, false),
+        ("scheduled", false, true, false),
+    ] {
+        let mut data = Data::new();
+        data.busy.change(false, busy);
+        let w = Words {
+            data: &data,
+            locale: "en",
+        };
+        for worded in [false, true] {
+            let mut row = crate::tools::tests::row();
+            row.insert("code".into(), code.into());
+            row.insert("once_words".into(), worded.into());
+            row.insert("cancel_requested".into(), cancel.into());
+            let items = entries(&w, &row, &mut vec![]);
+            let end = items[7..]
+                .iter()
+                .map(|i| i.label.as_str())
+                .collect::<Vec<_>>();
+            if worded {
+                assert_eq!(
+                    end,
+                    [
+                        "Message for this conversation...",
+                        "Change words for this time...",
+                        "Remove words for this time"
+                    ]
+                );
+                assert_eq!(items[9].enabled, !busy);
+            } else {
+                assert_eq!(
+                    end,
+                    [
+                        "Message for this conversation...",
+                        "Add words for this time..."
+                    ]
+                );
+            }
+            assert_eq!(
+                items[8].enabled, can_add,
+                "{code} cancel={cancel} busy={busy}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn undo_only_a_live_personal_postponement_and_never_act_on_a_sample() {
+    use crate::actions::tests::map;
+    for (until, code, cancel, demo, busy, allowed) in [
+        (101, "scheduled", false, false, false, true),
+        (100, "scheduled", false, false, false, false),
+        (0, "waiting_reset", false, false, false, false),
+        (101, "scheduled", true, false, false, false),
+        (101, "recovered", false, false, false, false),
+        (101, "scheduled", false, true, false, false),
+        (101, "scheduled", false, false, true, false),
+    ] {
+        let mut d = Data::new();
+        d.now = 100.;
+        if busy {
+            d.busy.change(false, true);
+        }
+        let w = Words {
+            locale: "en",
+            data: &d,
+        };
+        let row = map(&format!(
+            r#"{{"interruption_id":"a","thread_id":"b","code":"{code}",
+            "reset_at":120,"postponed_until":{until},"cancel_requested":{cancel},"demo":{demo}}}"#
+        ));
+        let items = entries(&w, &row, &mut vec![]);
+        let undo = items[0].children.last().unwrap();
+        assert_eq!(undo.label, w.s("menu.unpostpone"));
+        assert_eq!(
+            undo.enabled, allowed,
+            "{until} {code} {cancel} {demo} {busy}"
+        );
+        for (index, key) in [
+            (0, "menu.postpone"),
+            (1, "action.continue"),
+            (3, "menu.tier"),
+            (5, "menu.project_never"),
+            (7, "menu.conversation_message"),
+        ] {
+            assert_eq!(items[index].label, w.s(key));
+        }
+        if demo {
+            for action in [
+                Action::Timeline,
+                Action::Switch,
+                Action::Thread,
+                Action::Message,
+                Action::Cancel,
+                Action::Retry,
+            ] {
+                assert!(!action.offered(Some(&row), true, d.now));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "menu_paint.rs"]
+mod menu_paint;

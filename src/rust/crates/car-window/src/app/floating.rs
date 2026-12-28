@@ -48,7 +48,7 @@ pub(super) fn place(
         field,
         room.flow,
         count,
-        8,
+        10,
         line,
         widest,
     )
@@ -358,7 +358,7 @@ fn a_layer_on_a_negative_monitor_maps_back_to_the_scaled_owner() {
         180.,
     )
     .unwrap();
-    assert!(d.above && d.card.bottom() < 920 && d.card.x < 0 && d.rows == 8);
+    assert!(d.above && d.card.bottom() < 920 && d.card.x < 0 && d.rows == 10);
     let p = client(
         Point::new(42., 36.),
         1.25,

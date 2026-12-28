@@ -477,3 +477,72 @@ fn a_slow_one_shot_answer_holds_no_other_read() {
     fallback(Ok(Reply::Ok(Default::default())));
     assert!(a.try_recv().unwrap().is_ok());
 }
+
+#[test]
+fn replies_accept_sixty_four_levels_and_reject_the_next_one_as_unreadable() {
+    let nested = |levels| format!("{}{}", "[".repeat(levels), "]".repeat(levels));
+    let wrapped = |levels| {
+        format!(
+            r#"{{"id":1,"reply":{{"ok":true,"data":{}}}}}"#,
+            nested(levels)
+        )
+    };
+    assert!(envelope(&wrapped(62), 1).is_ok());
+    assert!(matches!(envelope(&wrapped(63), 1), Err(Error::Unreadable)));
+    assert!(document(nested(64).as_bytes()).is_some());
+    assert!(document(nested(65).as_bytes()).is_none());
+    // Ordinary machine data keeps the shared reader's own limit.
+    assert!(json::from_slice(nested(65).as_bytes()).is_ok());
+    assert!(json::from_str(&nested(65)).is_ok());
+    for (last, accepted) in [("2.5", true), ("{}", false), ("[]", false), ("null", true)] {
+        let text = format!("{}{last}{}", "[".repeat(64), "]".repeat(64));
+        assert_eq!(document(text.as_bytes()).is_some(), accepted, "{last}");
+    }
+    for levels in [64, 65] {
+        let object = format!("{}0{}", r#"{"a":"#.repeat(levels), "}".repeat(levels));
+        assert_eq!(document(object.as_bytes()).is_some(), levels == 64);
+    }
+    std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(|| {
+            for bad in [
+                "[".repeat(20_000),
+                r#"{"a":"#.repeat(20_000),
+                r#"{"a": [1, 2"#.into(),
+                r#"{"a": "abc"#.into(),
+            ] {
+                assert!(document(bad.as_bytes()).is_none());
+            }
+            let answer =
+                document(br#"{"ok":true,"strings":{"x":"\uc790\ub3d9"},"n":[1,2.5,-3]}"#).unwrap();
+            assert!(matches!(Reply::read(answer), Some(Reply::Ok(_))));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn changing_a_dashboard_reply_never_reuses_a_cut_or_displaced_member() {
+    let row = r#"{"name":"a \"quoted\" {name}, [with] \\ and 한국어 \n","at":1.5,"due":null,"on":true,"gates":{"usage":["PASS","ok"],"none":[]}}"#;
+    let rows = |n| std::iter::repeat_n(row, n).collect::<Vec<_>>().join(",");
+    let history = rows(30);
+    for (tick, count) in [(100, 30), (100, 30), (101, 30), (102, 29), (103, 30)] {
+        let pending = rows(count);
+        let status = format!(r#"{{"watcher":{{"last_tick_at":{tick}}},"text":"}}]\\"}}"#);
+        let reply = format!(
+            r#"{{"ok":true,"status":{status},"pending":[{pending}],"history":[{history}],"week":{{}},"none":null}}"#
+        );
+        let expected = json::from_str(&reply).unwrap();
+        let compact = format!(r#"{{"id":7,"reply":{reply}}}"#);
+        let reversed = format!(r#" {{ "reply" : {{ "none": null, "week": {{}}, "history": [{history}], "pending": [{pending}], "status": {status}, "ok": true }}, "id": 7 }} "#)
+            .replace("한국어", r#"\ud55c\uad6d\uc5b4"#);
+        for line in [&compact, &reversed] {
+            assert!(matches!(envelope(line, 8), Err(Error::Unreadable)));
+            for (cut, _) in line.char_indices().step_by(611) {
+                assert!(matches!(envelope(&line[..cut], 7), Err(Error::Unreadable)));
+                assert_eq!(envelope(line, 7).unwrap().into_value(), expected);
+            }
+        }
+    }
+}

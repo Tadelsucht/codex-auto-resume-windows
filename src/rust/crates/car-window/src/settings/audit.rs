@@ -17,6 +17,7 @@ use car_ui::{
 use car_words::l10n;
 
 mod geometry;
+mod wrapping;
 
 struct Audit<'a> {
     locale: &'a str,

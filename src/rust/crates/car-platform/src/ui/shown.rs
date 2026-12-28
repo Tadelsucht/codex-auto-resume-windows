@@ -27,7 +27,7 @@ fn breaks_anywhere(c: char) -> bool {
 fn breaks_after(c: char) -> bool {
     matches!(
         c,
-        '-' | '/' | '|' | '?' | '!' | '%' | '\\' | '\u{00AD}' | '\u{2010}' | '\u{2012}'
+        '}' | '-' | '/' | '|' | '?' | '!' | '%' | '\\' | '\u{00AD}' | '\u{2010}' | '\u{2012}'
             ..='\u{2014}' | '\u{2026}'
     )
 }
@@ -48,7 +48,7 @@ fn joins(a: char, b: char) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
     units: Vec<u16>,
-    /// The offsets of the given text a joiner stands before, in order.
+    /// The offsets of the given text a break hint stands before, in order.
     joined: Vec<usize>,
 }
 
@@ -56,7 +56,7 @@ pub struct Shown {
 pub(super) const JOINER: u16 = 0x2060;
 
 impl Shown {
-    /// `text` with a joiner wherever a line of Korean may not end; text with no Korean in it is itself.
+    /// `text` with Korean break hints; text with no Korean in it is itself.
     pub fn of(text: &str) -> Shown {
         if !text.chars().any(is_hangul) {
             return Shown {
@@ -69,7 +69,12 @@ impl Shown {
         let mut before = None;
         let mut at = 0;
         for c in text.chars() {
-            if before.is_some_and(|a| joins(a, c)) {
+            // DirectWrite may keep a slash command with the preceding word
+            // even across a space. Let that space break, keeping the command whole.
+            if before == Some(' ') && c == '/' {
+                units.push(0x200B);
+                joined.push(at);
+            } else if before.is_some_and(|a| joins(a, c)) {
                 units.push(JOINER);
                 joined.push(at);
             }
@@ -85,19 +90,19 @@ impl Shown {
         &self.units
     }
 
-    /// Where the unit at `at` of the given text is in what is shown: past the joiner before it.
+    /// Where the unit at `at` of the given text is in what is shown: past the hint before it.
     pub(super) fn forward(&self, at: usize) -> usize {
         at + self.joined.partition_point(|&joined| joined <= at)
     }
 
-    /// The same for the end of a run: before the joiner that follows it.
+    /// The same for the end of a run: before the hint that follows it.
     pub(super) fn forward_end(&self, at: usize) -> usize {
         at + self.joined.partition_point(|&joined| joined < at)
     }
 
-    /// The offset in the given text of the shown unit at `at`; a joiner's own is the letter's after it.
+    /// The offset in the given text of the shown unit at `at`; a hint's own is the letter's after it.
     pub(super) fn back(&self, at: usize) -> usize {
-        // Joiner number k stands at joined[k] + k.
+        // Hint number k stands at joined[k] + k.
         let (mut low, mut high) = (0, self.joined.len());
         while low < high {
             let middle = (low + high) / 2;

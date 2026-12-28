@@ -672,3 +672,5 @@ mod snapshot;
 mod waits;
 mod writing;
 pub(crate) use behavior::{draw, view};
+
+mod checked_rows;

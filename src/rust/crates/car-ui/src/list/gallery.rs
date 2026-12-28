@@ -517,8 +517,9 @@ fn a_rows_hairline_crosses_the_whole_row_in_both_directions() {
     let drawing = Drawing::new().unwrap();
     let clock = Clock::new(Motion::Nothing);
     let skin = Skin::new(&drawing, Theme::new(Appearance::Light, Design::Soft, None));
-    for lang in ["en", "ar"] {
+    for lang in ["en", "ar", "he", "fa"] {
         let flow = Flow::of(lang);
+        assert_eq!(flow == Flow::RightToLeft, lang != "en");
         let reading = if flow == Flow::RightToLeft {
             Reading::RightToLeft
         } else {
@@ -527,7 +528,7 @@ fn a_rows_hairline_crosses_the_whole_row_in_both_directions() {
         let setter = Typesetter::new(&drawing, lang, reading);
         for scale in [1., 1.5, 2.] {
             setter.set_scale(scale);
-            let rect = Rect::new(0., 0., 300., 110.);
+            let rect = Rect::new(0., 0., 300., 160.);
             let at = Where {
                 clock: &clock,
                 rect,
@@ -540,7 +541,7 @@ fn a_rows_hairline_crosses_the_whole_row_in_both_directions() {
             let mut target = Bitmap::new(
                 &drawing,
                 width,
-                (110. * scale) as u32,
+                (160. * scale) as u32,
                 scale,
                 Ground::Opaque,
             )
@@ -566,8 +567,9 @@ fn a_rows_hairline_crosses_the_whole_row_in_both_directions() {
             let bytes = target.pixels().unwrap();
             let px = |v: f32| (v * scale).round_ties_even() as usize;
             let line = skin.colour(Token::Line);
-            // The first two rows: the chosen one and one that is not.
-            for row in 0..2 {
+            // The chosen row and the two below it.
+            assert!(v.body.w > 200.);
+            for row in 0..3 {
                 let area = v.cell(row, v.body);
                 assert_eq!((area.x, area.w), (v.body.x, v.body.w));
                 let y = px(area.end_y()) - 1;

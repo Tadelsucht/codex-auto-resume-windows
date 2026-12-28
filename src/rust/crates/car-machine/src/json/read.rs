@@ -42,13 +42,19 @@ impl std::error::Error for ReadError {}
 /// `json.loads(text)`.
 pub fn from_str(text: &str) -> Result<Value, ReadError> {
     let mut parser = serde_json::Deserializer::from_str(text);
-    finish(read(&mut parser), parser)
+    finish(read(&mut parser, u8::MAX), parser)
 }
 
 /// `json.loads(bytes)` for UTF-8 bytes.
 pub fn from_slice(bytes: &[u8]) -> Result<Value, ReadError> {
+    from_slice_bounded(bytes, u8::MAX)
+}
+
+/// As in [`from_slice`], with a caller-specified maximum number of
+/// nested arrays and objects. The parser's own recursion limit still applies.
+pub fn from_slice_bounded(bytes: &[u8], levels: u8) -> Result<Value, ReadError> {
     let mut parser = serde_json::Deserializer::from_slice(bytes);
-    finish(read(&mut parser), parser)
+    finish(read(&mut parser, levels), parser)
 }
 
 /// `serde_json::from_str`'s own steps: the value, then nothing but white space after it.
@@ -66,9 +72,10 @@ fn finish<'de, R: serde_json::de::Read<'de>>(
 
 fn read<'de, R: serde_json::de::Read<'de>>(
     parser: &mut serde_json::Deserializer<R>,
+    levels: u8,
 ) -> Result<(Value, bool), serde_json::Error> {
     let long_int = Cell::new(false);
-    let value = Seed(&long_int).deserialize(parser)?;
+    let value = Seed(&long_int, levels).deserialize(parser)?;
     Ok((value, long_int.get()))
 }
 
@@ -95,7 +102,18 @@ const NUMBER_TOKEN: &str = "$serde_json::private::Number";
 /// Reads one value straight into [`Value`] (seat R1: once, where the reader before it built serde_json's tree and
 /// converted it). It notes in the cell that an integer past the digit limit was read, and keeps it: the limit is
 /// checked over the finished value, as the conversion checked it.
-struct Seed<'a>(&'a Cell<bool>);
+#[derive(Clone, Copy)]
+struct Seed<'a>(&'a Cell<bool>, u8);
+
+impl Seed<'_> {
+    fn inside<E: de::Error>(self) -> Result<Self, E> {
+        let left = self
+            .1
+            .checked_sub(1)
+            .ok_or_else(|| E::custom("nesting limit exceeded"))?;
+        Ok(Seed(self.0, left))
+    }
+}
 
 impl<'de> DeserializeSeed<'de> for Seed<'_> {
     type Value = Value;
@@ -145,8 +163,9 @@ impl<'de> Visitor<'de> for Seed<'_> {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<Value, A::Error> {
+        let child = self.inside()?;
         let mut list = Vec::with_capacity(items.size_hint().unwrap_or(0));
-        while let Some(item) = items.next_element_seed(Seed(self.0))? {
+        while let Some(item) = items.next_element_seed(child)? {
             list.push(item);
         }
         Ok(Value::Array(list))
@@ -155,16 +174,18 @@ impl<'de> Visitor<'de> for Seed<'_> {
     fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Value, A::Error> {
         // serde_json's own Value visitor: the first key decides whether this is a number kept as written.
         let Some(Key(first)) = entries.next_key()? else {
+            self.inside()?;
             return Ok(Value::Object(Map::new()));
         };
         if first.as_bytes() == NUMBER_TOKEN.as_bytes() {
             let NumberText(literal) = entries.next_value()?;
             return Ok(number_of(&literal, self.0));
         }
+        let child = self.inside()?;
         let mut map = Map::new();
-        map.insert(first, entries.next_value_seed(Seed(self.0))?);
+        map.insert(first, entries.next_value_seed(child)?);
         while let Some(Key(key)) = entries.next_key()? {
-            let item = entries.next_value_seed(Seed(self.0))?;
+            let item = entries.next_value_seed(child)?;
             map.insert(key, item);
         }
         Ok(Value::Object(map))

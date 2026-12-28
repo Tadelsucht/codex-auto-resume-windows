@@ -279,3 +279,33 @@ mod tests {
         assert!(book.setup.is_none());
     }
 }
+
+#[cfg(test)]
+#[test]
+fn only_the_bootstrap_start_line_can_identify_a_setup_window() {
+    use car_installer::lines::handed_folder;
+    for drive in ["C", "d"] {
+        let root = format!(
+            r"{drive}:\Users\Example User\AppData\Local\Temp\codex-auto-resume-0123456789abcdef0123456789abcdef\unpacked"
+        );
+        let start = format!(r"setup: start {root}\payload\app\bin\codex-auto-resume-setup.exe");
+        for args in [
+            "-Handover update -Edition standard",
+            "-Handover another -Edition advanced -SkipStartup",
+        ] {
+            let good = format!("{start} {args}");
+            assert_eq!(handed_folder(&good), Some(root.as_str()));
+            for bad in [
+                format!("[ok] {good}"),
+                good.replace("abcdef0", "abcde0"),
+                good.replace("unpacked", "other"),
+                good.replace(&format!("{drive}:"), ""),
+            ] {
+                assert_eq!(handed_folder(&bad), None, "{bad}");
+            }
+        }
+        assert_eq!(handed_folder(&format!("{start} -Silent")), None);
+    }
+    assert_eq!(handed_folder("setup: start "), None);
+    assert_eq!(handed_folder(""), None);
+}

@@ -139,7 +139,7 @@ pub(super) fn repair_with(
                 && Path::new(&s)
                     .join(".codex-auto-resume")
                     .as_os_str()
-                    .eq_ignore_ascii_case(root.as_os_str())
+                    .eq_ignore_ascii_case(root.components().as_path().as_os_str())
         })
     {
         answer.no_entry = !car_platform::addremove::kept_uninstaller_present(root);

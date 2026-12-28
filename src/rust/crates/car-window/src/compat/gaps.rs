@@ -495,3 +495,6 @@ fn a_refresh_holds_every_value_in_its_bar_until_its_answer() {
         assert_eq!(waiting(s), [false; 8]);
     })
 }
+
+#[path = "report_tests.rs"]
+mod reports;
