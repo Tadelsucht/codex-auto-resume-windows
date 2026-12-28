@@ -35,7 +35,7 @@ to the default folder or a list of folders lost when settings were reset.
   Windows 11 PC in daily use with the advanced edition.
 - **The Dashboard opens sooner.** On one PC at 150 % scaling, *Overview* with its data was drawn about 0.1 seconds after the program
   started, where the C# window took about 0.6 (the middle of several starts, with recorded answers in place of the core's, so the time the
-  core takes to answer comes on top of both). On the PC in daily use it held about 39 MB when it opened instead of 54, and about 71
+  core takes to answer comes on top of both). On the PC in daily use it held about 39 MB when it opened instead of 54, and about 50
   instead of 57 once every page had been shown.
 - **The watcher's memory grows far less as your history gets longer.** At each check the watcher read every recovery it had kept, all at
   once. It now reads them one at a time and holds only what it needs. Over 16 simulated days, what the standard edition held grew by about
@@ -122,7 +122,7 @@ to the default folder or a list of folders lost when settings were reset.
 - **Codex tells you when older recoveries may be missing.** Lists that include finished recoveries omit entries you cleared. Starting the watcher from Codex answers within about 45 seconds.
 - **The Dashboard keeps unfinished edits and waits for a save before closing.** A refresh preserves text still being
   composed. Opening the page again retries a failed settings read. Only failures you saw are marked as seen.
-  A maximised window reopens on the same monitor. (updated since beta.4)
+  When the app reopens the Dashboard itself, after an update for example, a maximised window comes back on the same monitor. (updated since beta.4)
 - **The windows keep up with the pointer and the wheel.** In v0.6.29-beta.4, the light under the pointer and the scrolling
   page could come up to half a second late, and stay late until the window was closed. (new since beta.4)
 - **The icon reflects changes right away.** *Show the icon in the notification area* takes effect without restarting the watcher, a cancel on a card is in the popup at once, and
