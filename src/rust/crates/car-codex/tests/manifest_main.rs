@@ -1,12 +1,15 @@
 //! Only the registered package's own application may move the desktop main.
 #[path = "support/desktop.rs"]
 mod desktop;
+#[path = "support/package_looks.rs"]
+mod package_looks;
 
 use car_codex::{pairing, system::PackageRecord};
 use desktop::{Stand, home, main_path, row};
 use std::{fs, path::PathBuf};
 
 struct Scratch(PathBuf);
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 impl Drop for Scratch {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).unwrap();
@@ -15,6 +18,7 @@ impl Drop for Scratch {
 
 #[test]
 fn only_the_store_application_is_a_main_after_a_move() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let scratch = Scratch(home());
     let root = scratch
         .0
@@ -38,7 +42,9 @@ fn only_the_store_application_is_a_main_after_a_move() {
         from_store: true,
     };
     let write = |entries: &str| {
-        pairing::forget_inventory();
+        // Each mutation simulates a fresh installation. A real package
+        // version never replaces its own manifest in place.
+        pairing::reset();
         fs::write(
             &manifest,
             format!(
@@ -101,6 +107,7 @@ fn only_the_store_application_is_a_main_after_a_move() {
         .rows
         .push(row(30, 1, other.to_str().unwrap(), 120, true));
     stand.rows.push(row(40, 30, &engine, 210, true));
+    stand.elapsed += 3;
     pairing::forget_inventory();
     assert_eq!(pairing::app_mains(&stand, &stand.rows).unwrap().len(), 2);
     assert!(pairing::server_engines(&stand, &stand.rows).is_err());
@@ -131,7 +138,10 @@ fn only_the_store_application_is_a_main_after_a_move() {
         &stand,
         &row(10, 1, &renamed, 100, true)
     ));
-    assert_eq!(pairing::package_engines(&stand).unwrap(), [engine.clone()]);
+    assert_eq!(
+        pairing::package_engines(&stand).unwrap(),
+        std::slice::from_ref(&engine)
+    );
     // A helper in the main image must not get a second chance as a renamed writer.
     stand.rows = vec![
         row(10, 1, &renamed, 100, true),
@@ -149,8 +159,12 @@ fn only_the_store_application_is_a_main_after_a_move() {
             .0
             .is_none()
     );
+    let conflict = format!(r#"{entry}<Application Id="Other" Executable="app\BrowserHost.exe"/>"#);
+    write(&conflict);
+    assert!(is_main(&stand, &moved, true));
+    assert!(!is_main(&stand, &helper, true));
     for bad in [
-        format!(r#"{entry}<Application Id="Other" Executable="app\BrowserHost.exe"/>"#),
+        conflict.replace("Id='App'", "Id='Another'"),
         entry.replace("desktop", r"app\..\desktop"),
         entry.replace("Application ", "Extension "),
         entry.replace("Application ", "Application xmlns='urn:another' "),
@@ -177,12 +191,12 @@ fn only_the_store_application_is_a_main_after_a_move() {
             ..package.clone()
         }],
     ] {
-        pairing::forget_inventory();
+        pairing::reset();
         stand.packages = Some(packages);
         assert!(!is_main(&stand, &moved, true));
     }
     stand.packages = Some(vec![package]);
-    pairing::forget_inventory();
+    pairing::reset();
     fs::write(&manifest, vec![b' '; 1024 * 1024 + 1]).unwrap();
     assert!(!is_main(&stand, &moved, true));
 

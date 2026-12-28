@@ -63,6 +63,10 @@ pub trait System: Send + Sync {
     fn package_records(&self, _family: &str) -> Result<Vec<PackageRecord>> {
         Err(Error::Os)
     }
+    /// Open the package's local manifest. The reader limits the bytes consumed.
+    fn open_manifest(&self, file: &str) -> std::io::Result<std::fs::File> {
+        std::fs::File::open(file)
+    }
     /// v0.6.27 beta.2 (seat nufix, REVIEW-nu NUR-N2): who signed the file at `path` as a whole - the signing
     /// certificate's entire subject and the subjects of its chain to a root this PC trusts (car-platform
     /// `authenticode::signer_identity`) - with [`System::signer`]'s refusals. The default can read none (fail closed).

@@ -135,7 +135,6 @@ pub fn forget_inventory() {
     let mut held = state();
     held.listed = None;
     held.forgotten += 1;
-    manifest::forget();
     reported::forget();
 }
 
@@ -530,17 +529,15 @@ pub fn app_process(system: &dyn System, row: &Value) -> bool {
     if named_codex(&path) && !manifest::named_main(system, &path) {
         return false;
     }
-    if package_app(system, &path) && manifest::main(system, &path).is_none() {
-        return true;
-    }
     let family = match field(row, "family") {
         Value::Str(text) => Some(lossy(text)),
         _ => None,
     };
-    family.is_some_and(|family| {
+    (family.is_some_and(|family| {
         refold::casefold_points(&points(&family))
             == refold::casefold_points(&points(&codex_app_family()))
-    }) && package_file(system, &path)
+    }) && package_file(system, &path))
+        || (package_app(system, &path) && manifest::main(system, &path).is_none())
 }
 
 /// `_born(row)`: the creation time, `None` where it could not be read, `Untimed` where the row carries none.
@@ -595,7 +592,7 @@ pub fn app_mains<'a>(system: &dyn System, rows: &'a [Value]) -> Result<Vec<&'a V
     let mut mains = Vec::new();
     for row in apps {
         let path = path_text(row).unwrap_or_default();
-        if !main_place(system, &path) {
+        if manifest::resource(&path) {
             continue;
         }
         let parent = field(row, "parent");
@@ -605,6 +602,7 @@ pub fn app_mains<'a>(system: &dyn System, rows: &'a [Value]) -> Result<Vec<&'a V
             mains.push(row);
         }
     }
+    manifest::select(system, rows, &mut mains);
     desktop::roots(system, rows, mains)
 }
 

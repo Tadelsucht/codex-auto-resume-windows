@@ -141,7 +141,9 @@ pub fn snapshot(
             {
                 continue;
             }
-            let place = pairing::main_place(system, &path_of(row).unwrap_or_default());
+            let path = path_of(row).unwrap_or_default();
+            let place = main.is_some_and(|app| get(app, "path") == get(row, "path"))
+                || pairing::main_place(system, &path);
             let under = match main {
                 Some(main) if !place => {
                     pairing::under_app(system, &rows, row, pyval_index(main, "pid")?)?

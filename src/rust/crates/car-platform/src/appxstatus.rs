@@ -6,9 +6,8 @@
 use windows::Management::Deployment::PackageManager;
 use windows::core::HSTRING;
 
-/// Read just the sole application entry. A family and image do not say which
-/// application was activated when the package declares several. Parse only
-/// the supplied text, with no DTD or external resource resolution.
+/// Ignore resource helpers and coalesce aliases of the same executable.
+/// Only the App id resolves different application images.
 pub fn application_executable(xml: &str) -> Option<String> {
     use windows::Data::Xml::Dom::{XmlDocument, XmlElement, XmlLoadSettings};
     use windows::core::Interface;
@@ -27,15 +26,39 @@ pub fn application_executable(xml: &str) -> Option<String> {
          /*[local-name()='Application' and namespace-uri()='{ns}']"
     );
     let entries = document.SelectNodes(&HSTRING::from(query.as_str())).ok()?;
-    if entries.Length().ok()? != 1 {
+    let count = entries.Length().ok()?;
+    if count > 256 {
         return None;
     }
-    let entry = entries.Item(0).ok()?.cast::<XmlElement>().ok()?;
-    if entry.GetAttribute(&HSTRING::from("Id")).ok()?.is_empty() {
-        return None;
+    let id_key = HSTRING::from("Id");
+    let exe_key = HSTRING::from("Executable");
+    let mut first = None;
+    let mut app = None;
+    let mut different = false;
+    for index in 0..count {
+        let entry = entries.Item(index).ok()?.cast::<XmlElement>().ok()?;
+        let id = entry.GetAttribute(&id_key).ok()?;
+        let path = entry
+            .GetAttribute(&exe_key)
+            .ok()?
+            .to_string_lossy()
+            .replace('/', "\\");
+        if id.is_empty() || path.is_empty() {
+            return None;
+        }
+        if path
+            .split('\\')
+            .any(|part| part.eq_ignore_ascii_case("resources"))
+        {
+            continue;
+        }
+        if id == "App" && app.replace(path.clone()).is_some() {
+            return None;
+        }
+        let original = first.get_or_insert_with(|| path.clone());
+        different |= !original.eq_ignore_ascii_case(&path);
     }
-    let path = entry.GetAttribute(&HSTRING::from("Executable")).ok()?;
-    (!path.is_empty()).then(|| path.to_string_lossy())
+    if different { app } else { first }
 }
 
 /// The package of this user with this full name (`Name_Version_Arch_ResourceId_PublisherId`) is there and its status
