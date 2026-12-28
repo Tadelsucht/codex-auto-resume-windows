@@ -211,6 +211,7 @@ pub(super) struct Look {
     pub detection: Option<&'static str>,
     pub rule: Option<&'static str>,
     pub sampled: bool,
+    pub checked_labels: bool,
     pub power: bool,
 }
 
@@ -278,6 +279,13 @@ impl Look {
         };
         let (cause, count) = if skip {
             ("", 0)
+        } else if self.detection.is_none() && engine.is_some() && state.labels.changed > 0 {
+            // Hold the previous sample between minute looks. Fast ticks and a failed
+            // read must never turn one skipped conversation into three observations.
+            if !self.checked_labels {
+                return Ok(None);
+            }
+            ("history_unreadable", state.labels.changed)
         } else {
             due.cause(self.detection, unmatched, rule)
         };

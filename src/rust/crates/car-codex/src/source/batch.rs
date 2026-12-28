@@ -492,6 +492,16 @@ impl Candidates {
         at: usize,
         turn: Option<&str>,
     ) -> Result<Owned> {
+        self.inspect(source, at, turn, None)
+    }
+
+    pub(super) fn inspect(
+        &mut self,
+        source: &LocalSource,
+        at: usize,
+        turn: Option<&str>,
+        change: Option<&mut HistoryChange>,
+    ) -> Result<Owned> {
         let id = &self.ids[at];
         if !is_uuid(id) {
             return source.owner(None, turn);
@@ -504,7 +514,7 @@ impl Candidates {
             && !stamp.readable()
         {
             self.matches.clear();
-            return source.owner(Some(id), turn);
+            return source.inspect_owner(Some(id), turn, change);
         }
         let Some((_, rows)) = self.matches.get(
             &mut ReadBatch::once(source),
@@ -513,19 +523,12 @@ impl Candidates {
             "SELECT t.id,t.rollout_path,t.source,t.thread_source,t.archived,t.history_mode,w.pos
              FROM wanted w JOIN threads t ON t.id=w.key OR instr(t.rollout_path,w.key)>0",
         ) else {
-            return source.owner(Some(id), turn);
+            return source.inspect_owner(Some(id), turn, change);
         };
         if let [row] = rows.as_slice()
             && row.at(0).text() == Some(id)
         {
-            let verdict = source.eligible_row(
-                id,
-                false,
-                &source.session_kinds,
-                turn,
-                &source.widened,
-                row,
-            )?;
+            let verdict = source.inspect_row(id, turn, row, change)?;
             if projections::split(id, verdict.0.as_deref()) {
                 self.matches.clear();
             }
@@ -534,7 +537,7 @@ impl Candidates {
         // Distinct owners, collisions, named_after, extension and latest turn:
         // execute the scalar algorithm once, in history order.
         self.matches.clear();
-        source.owner_from(id, turn, &rows)
+        source.owner_from(id, turn, &rows, change)
     }
 }
 

@@ -55,7 +55,20 @@ pub(super) fn self_check(
                     }
                     judge.look(now, runs == Some(true), &facts);
                     state.unknown_error = unknown_errors(&mut ***engine, now, &state.unknown_error);
-                    state.unknown_label = unknown_labels(&mut ***engine, now, &state.unknown_label);
+                    let main = guarded(|| unknown_labels(&mut ***engine, store, now, ""));
+                    if let Ok(mut labels) = main {
+                        // The label detail is the default home's as before. As for due
+                        // waits, count failures in every active home, independently.
+                        for run in state.homes.runs.iter_mut().filter(|run| !run.retiring) {
+                            if let Ok(other) =
+                                guarded(|| unknown_labels(&mut *run.engine, store, now, &run.key))
+                            {
+                                labels.changed += other.changed;
+                            }
+                        }
+                        state.labels = labels;
+                        look.checked_labels = true;
+                    }
                 }
             }
         }
@@ -75,11 +88,13 @@ pub(super) fn self_check(
     let word = judge.word(now).map_or(Value::Null, Value::from);
     state.judge = Some(judge);
     let label = labelled(
-        &state.unknown_label,
+        &state.labels.newest,
         &engine_word,
         world.edition_badge().is_some(),
     );
-    told_label(world, state, &label);
+    if !state.labels.covered {
+        told_label(world, state, &label);
+    }
     let Ok(mut written) = car_machine::domain::public::self_check_note_with_label(
         &Value::Float(started),
         &word,
@@ -199,12 +214,53 @@ fn layout_said(world: &mut dyn World) -> Res<(Value, Value, Value)> {
 /// NU5 (v0.6.27 beta.2): `_unknown_labels(engine, now)`: the newest label of Codex's (a `thread_source` or an
 /// originator) that no list of this version knows, among the conversations passed over for their kind in the last day,
 /// with how many conversations carry it - `{kind, word, count}` - or null. A look that fails keeps what was kept.
-fn unknown_labels(engine: &mut dyn TickEngine, now: f64, kept: &Value) -> Value {
-    let Ok(rows) = guarded(|| engine.passed_over((now - 86_400.0).max(0.0))) else {
-        return kept.clone();
+pub(super) struct Labels {
+    newest: Value,
+    pub(super) changed: i64,
+    covered: bool,
+}
+
+impl Default for Labels {
+    fn default() -> Self {
+        Self {
+            newest: Value::Null,
+            changed: 0,
+            covered: false,
+        }
+    }
+}
+
+fn unknown_labels(engine: &mut dyn TickEngine, store: &Store, now: f64, home: &str) -> Res<Labels> {
+    use car_codex::unknown;
+    use car_machine::pyval::text;
+    let rows = engine.passed_over((now - 86_400.0).max(0.0))?;
+    let newest = if home.is_empty() {
+        unknown::newest(&rows)
+    } else {
+        None
     };
-    car_codex::unknown::newest(&rows)
-        .map_or(Value::Null, |counted| car_codex::unknown::cell(&counted))
+    let mut candidates = BTreeMap::new();
+    for row in &rows {
+        if let Value::Object(row) = row
+            && let Some(Value::Bool(proved)) = row.get("changed_history")
+            && let Some(id) = row.get("thread_id").and_then(text)
+            && candidates.len() < 999_999
+        {
+            *candidates.entry(id).or_insert(false) |= *proved;
+        }
+    }
+    store.check_changed_threads(home, &mut candidates)?;
+    // Keep the label in Diagnostics, but do not toast the same failure twice.
+    let covered = newest.as_ref().is_some_and(|top| rows.iter().any(|row| {
+        matches!(row, Value::Object(m) if m.get("thread_id").and_then(text)
+            .is_some_and(|id| candidates.get(id) == Some(&true))
+            && m.get("kind").and_then(text).and_then(unknown::unknown_label).as_ref() == Some(&top.label))
+    }));
+    Ok(Labels {
+        newest: newest.as_ref().map_or(Value::Null, unknown::cell),
+        changed: candidates.values().filter(|v| **v).count() as i64,
+        covered,
+    })
 }
 
 /// NU5: the note's `unknown_label` - the count's `{kind, word, count}` with the Codex version it was seen on and whether

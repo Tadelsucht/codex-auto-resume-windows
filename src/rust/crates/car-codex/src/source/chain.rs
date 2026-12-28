@@ -292,6 +292,15 @@ impl LocalSource {
         turns_id: Option<&str>,
         turn_id: Option<&str>,
     ) -> Result<(Option<String>, Option<Why>, usize)> {
+        self.inspect_owner(turns_id, turn_id, None)
+    }
+
+    pub(super) fn inspect_owner(
+        &self,
+        turns_id: Option<&str>,
+        turn_id: Option<&str>,
+        change: Option<&mut HistoryChange>,
+    ) -> Result<Owned> {
         let unknown = (None, Some(Why::new(skips_unknown(), None)), 0);
         let Some(turns_id) = turns_id.filter(|each| is_uuid(each)) else {
             return Ok(unknown);
@@ -303,7 +312,7 @@ impl LocalSource {
                 &[Param::Text(turns_id), Param::Text(turns_id)],
             )?)
         })?;
-        self.owner_from(turns_id, turn_id, &rows)
+        self.owner_from(turns_id, turn_id, &rows, change)
     }
 
     pub(super) fn owner_from(
@@ -311,6 +320,7 @@ impl LocalSource {
         turns_id: &str,
         turn_id: Option<&str>,
         rows: &[Row],
+        change: Option<&mut HistoryChange>,
     ) -> Result<Owned> {
         let unknown = (None, Some(Why::new(skips_unknown(), None)), 0);
         // `{row[0] for row in ...}`: a set - equal values once.
@@ -341,7 +351,10 @@ impl LocalSource {
         else {
             return Ok(unknown);
         };
-        let verdict = self.eligibility(owner, false, None, turn_id, None)?;
+        let verdict = match self.thread_row(owner)? {
+            Some(row) => self.inspect_row(owner, turn_id, &row, change)?,
+            None => (None, Some(Why::new(skips_unknown(), None))),
+        };
         self.place_owner(owner, turns_id, turn_id, verdict)
     }
 

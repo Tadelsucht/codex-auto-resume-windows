@@ -104,7 +104,7 @@ impl Source for CodexSource {
         ))
     }
     fn passed_over_remembered(&self, since: f64, before: f64, known: &BTreeSet<String>) -> Py<Map> {
-        codex(LocalSource::passed_over_remembered(
+        codex(LocalSource::watch_skips(
             &self.0,
             &Value::Float(since),
             &Value::Float(before),

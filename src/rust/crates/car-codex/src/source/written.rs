@@ -177,17 +177,20 @@ impl LocalSource {
         if !is_uuid(thread_id) {
             return Ok(not(skips_unknown(), None));
         }
-        let row = self.with_db("state", |connection| {
+        let Some(row) = self.thread_row(thread_id)? else {
+            return Ok(not(skips_unknown(), None));
+        };
+        self.eligible_row(thread_id, strict, kinds, turn_id, widened, &row)
+    }
+
+    pub(super) fn thread_row(&self, thread_id: &str) -> Result<Option<Row>> {
+        self.with_db("state", |connection| {
             Ok(sql::first(
                 connection,
                 "SELECT rollout_path,source,thread_source,archived,history_mode FROM threads WHERE id=?",
                 &[Param::Text(thread_id)],
             )?)
-        })?;
-        let Some(row) = row else {
-            return Ok(not(skips_unknown(), None));
-        };
-        self.eligible_row(thread_id, strict, kinds, turn_id, widened, &row)
+        })
     }
 
     pub(super) fn eligible_row(
