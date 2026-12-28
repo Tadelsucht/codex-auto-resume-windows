@@ -106,6 +106,8 @@
   구별하는 수정을 보내 주셨습니다([#81](https://github.com/songyb111-gachon/codex-auto-resume-windows/pull/81)).
 - [@dombrovsky](https://github.com/dombrovsky) 님은 VS Code의 Agents 창에서 시작한 대화도 복구해 달라고, 어디를 보면 되는지 알려 주는 링크와 함께
   청해 주셨고, 쓰는 VS Code의 정확한 빌드와 그 세션을 어떻게 시작했는지도 알려 주셨습니다([#83](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues/83)).
+- [@qweenhool](https://github.com/qweenhool) 님은 Codex 앱이 업데이트된 뒤 여러 Codex 서버를 함께 돌리면서 복구가 멈춘다는 것을 알려 주셨고, 업데이트 전후의
+  프로세스 구성을 견주어 어디에서 서버를 찾지 못하는지 보여 주셨습니다([#85](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues/85)).
 
 ## AI 기여자에 대한 참고
 

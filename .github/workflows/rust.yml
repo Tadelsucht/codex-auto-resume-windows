@@ -150,7 +150,10 @@ jobs:
           echo "RUSTFLAGS=$RUSTFLAGS" >> "$GITHUB_ENV"
 
       - name: cargo fmt --check
-        run: cargo fmt --check
+        # Crate by crate: one call names every file of the workspace, and on the runner's path that is a longer command
+        # line than Windows takes (os error 206).
+        shell: bash
+        run: for crate in crates/*/; do cargo fmt --check -p "$(basename "$crate")"; done
 
       - name: cargo clippy
         # `--all-targets` passes over a test a plain `cargo test` leaves out (`test = false`): those are named

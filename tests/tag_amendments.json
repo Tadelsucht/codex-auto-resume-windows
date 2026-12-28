@@ -2,6 +2,7 @@
   "about": "v0.6.26's own test files that differ from the tag on the Rust branch, each by a maintainer decision (DECISIONS.md 'Gate check 2 and the tag's edited tests', maintainer 2026-11-29; plans/v0627-rust/TEST-EDITS.md). tests/test_tag_amendments.py holds every tag file under tests/ and advanced/tests/ (tests/rustdiff excluded) to this list. sha256 is of the file with CRLF read as LF: a later edit fails until the entry is updated on purpose.",
   "tag": "v0.6.26",
   "decisions": {
+    "csharp1228": "Retire managed windows while retaining each observable contract on the Rust windows or shipped artifacts (maintainer 2026-12-25).",
     "D8": "the Python picker is retired in the Rust edition (DECISIONS.md D8, P7 Q1 (a))",
     "D16": "CI in stages: rust.yml beside test.yml (DECISIONS.md D16)",
     "D18": "the MCP launcher is Rust (car-bin) in the alpha, not the C# one (DECISIONS.md D18)",
@@ -1669,12 +1670,13 @@
     },
     "advanced/tests/test_advanced_shots_render.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "a0e4816cc"
       ],
-      "sha256": "13ded352815cfcef3e857b843979e569b54a6b21ba69c21c05ae9c99909f4ebc",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "2c6911d93da9622d09d494edc1c53912a95da675023bf43c744eec536563e5da",
+      "keeps": "csharp1228: Only the docstring follows the switch to Cargo for offscreen rendering, keeping every assertion.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "advanced/tests/test_advanced_silent_continuation.py": {
