@@ -10,6 +10,51 @@ const ROOTS: [&str; 13] = [
     "home", "mnt", "users", "root", "tmp", "var", "etc", "opt", "usr", "srv", "media", "private",
     "run",
 ];
+/// The words Codex's App Server spells its methods with (`thread/queue/add`). A report without them says of a refusal
+/// only that there was one, and nobody's folder can be told from them.
+const METHOD: [&str; 41] = [
+    "account",
+    "add",
+    "call",
+    "compact",
+    "completed",
+    "config",
+    "consume",
+    "delete",
+    "get",
+    "goal",
+    "hook",
+    "hooks",
+    "interrupt",
+    "item",
+    "list",
+    "loaded",
+    "login",
+    "logout",
+    "mcpServerStatus",
+    "model",
+    "plugin",
+    "queue",
+    "rateLimitResetCredit",
+    "rateLimits",
+    "read",
+    "refresh",
+    "requestApproval",
+    "resources",
+    "resume",
+    "set",
+    "settings",
+    "start",
+    "started",
+    "steer",
+    "templates",
+    "thread",
+    "tools",
+    "turn",
+    "unsubscribe",
+    "update",
+    "write",
+];
 /// The longest name of one folder.
 const LONGEST: usize = 255;
 
@@ -253,6 +298,16 @@ fn leads(chars: &[char], at: usize) -> bool {
     at < chars.len() && (lead(chars, at).is_some() || web(chars, at).is_some())
 }
 
+/// `thread/queue/add`, or `3/5`: words of [`METHOD`] alone, or numbers alone.
+fn said_by_codex(chars: &[char]) -> bool {
+    let mut each = chars.split(|c| *c == '/');
+    each.clone().all(|word| {
+        METHOD
+            .iter()
+            .any(|known| word.iter().copied().eq(known.chars()))
+    }) || each.all(|word| !word.is_empty() && word.iter().all(char::is_ascii_digit))
+}
+
 /// Unlike a backslash, a slash also joins words, fractions, media types and
 /// host names. A file operation or a known file suffix disambiguates it.
 fn relative(chars: &[char], at: usize, export: bool) -> Option<usize> {
@@ -274,9 +329,9 @@ fn relative(chars: &[char], at: usize, export: bool) -> Option<usize> {
     if end == first {
         return None;
     }
-    // A report may leave this PC. Hide even a pair of ambiguous words there.
+    // A report may leave this PC. Hide even a pair of ambiguous words there, but not Codex's own methods or a count.
     if export {
-        return Some(end);
+        return (!said_by_codex(&chars[at..end])).then_some(end);
     }
     let follows = |prefix: &str| {
         at.checked_sub(prefix.len())

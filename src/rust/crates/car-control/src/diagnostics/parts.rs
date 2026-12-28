@@ -247,6 +247,27 @@ fn reports_hide_relative_folders_even_without_a_file_suffix() {
         redact.redacted(&fields),
         car_machine::json::from_str(r#"{"<path>":["<path>"]}"#).unwrap()
     );
+    // What Codex refused stays readable, and so does a count. A name among those words is a folder's again.
+    for said in [
+        "thread/queue/add refused (-32600)",
+        "account/rateLimits/read: timed out",
+        "try 3/5",
+    ] {
+        assert_eq!(redact.report_text(said), said);
+    }
+    for hidden in [
+        "thread/Acme/add",
+        "account/private",
+        "turn/",
+        "Thread/queue",
+    ] {
+        let shown = redact.report_text(hidden);
+        assert_eq!(
+            shown,
+            if hidden == "turn/" { hidden } else { "<path>" },
+            "{hidden}"
+        );
+    }
 }
 
 #[test]
