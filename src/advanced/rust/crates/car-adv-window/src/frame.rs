@@ -6,7 +6,7 @@ use car_ui::{
     access::Act,
     controls::{By, Control, Focus, Input, Key as ButtonKey, Where, button::Weight, chip::Chip},
     layout::{Edges, Kind, Place, Style},
-    list::{Column, List, Row, providers::Part},
+    list::{Column, Event as Hit, List, providers::Part},
     scroll::Wheel,
     theme::{Role, Token},
     tree::{Change, NodeId as Id, Widget},
@@ -64,6 +64,7 @@ impl Widget for Rail {
     }
 }
 pub const LIST: Key = "advanced.list";
+pub(crate) mod order;
 const COMMANDS: [Key; 4] = ["turn_on", "watch", "turn_off", "all_off"];
 pub fn column(gap: f32) -> Style {
     Style::of(Kind::Column {
@@ -182,19 +183,7 @@ impl Features {
     fn list(&self, v: &mut View<'_>, p: Id) {
         let c = &self.c;
         let m = v.measure;
-        let rows: Vec<_> = c
-            .rows()
-            .map(|r| {
-                let id = get(r, "id");
-                let mut row = Row::new(id, vec![c.name(id), c.state(r)]);
-                row.chip = Some(match get(r, "state") {
-                    "armed" => Token::Success,
-                    "shadow" => Token::Waiting,
-                    _ => Token::Paused,
-                });
-                row
-            })
-            .collect();
+        let rows = self.feature_rows();
         let width = |s: &str| {
             Label::new(s, Role::Body, Token::Ink)
                 .one_line()
@@ -232,6 +221,7 @@ impl Features {
             List::header_height(&m),
             m.measure.font_height(Role::Body.style(m.text)),
         );
+        self.headings(&mut list);
         list.locale = v.locale.into();
         list.left_chips = true;
         list.reveal_on_click = false;
@@ -376,9 +366,12 @@ impl Features {
             v.tree.change::<List>(id, |l| {
                 // Choosing before layout used a one-row viewport. Restore the list independently of the cards.
                 l.set_first_row(place, self.list_top.unwrap_or(0));
-                if self.list_top.is_none() {
+                let row = order::chosen(l);
+                // Sorted by state, a change can move the chosen row. One that stayed leaves the scroll to the person.
+                if self.list_top.is_none() || self.order.is_some() && self.list_row != row {
                     l.reveal_selection(place);
                 }
+                self.list_row = row;
                 Some(Change::Look)
             });
             if let Some(scroll) = v.nodes.scroll {
@@ -569,9 +562,13 @@ impl Features {
         let pos = at(v, id);
         let mut selected = None;
         v.tree.change::<List>(id, |l| {
-            let choose = matches!(act, Act::Choose | Act::Press);
-            l.perform(pos, part.as_ref(), if choose { Act::Choose } else { act });
-            if choose {
+            let choose =
+                matches!(act, Act::Choose | Act::Press) && !matches!(part, Some(Part::Heading(_)));
+            if let Some(Hit::Heading(i)) =
+                l.perform(pos, part.as_ref(), if choose { Act::Choose } else { act })
+            {
+                self.sort(l, pos, i);
+            } else if choose {
                 selected = l.selected().map(|r| r.key.clone())
             }
             Some(Change::Look)
@@ -618,7 +615,9 @@ impl Features {
                 }) if self.held => {
                     self.held = false;
                     out.push(Effect::Capture(false));
-                    l.handle(pos, Input::Up(at));
+                    if let Some(Hit::Heading(i)) = l.handle(pos, Input::Up(at)).event {
+                        self.sort(l, pos, i);
+                    }
                 }
                 Event::Pointer(Pointer::Wheel {
                     at,

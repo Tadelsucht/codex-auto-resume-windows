@@ -49,6 +49,8 @@ pub(crate) struct Features {
     pub held: bool,
     pub reveal: bool,
     pub list_top: Option<i32>,
+    pub list_row: Option<usize>,
+    pub order: Option<(usize, bool)>,
     pub scroll_top: bool,
     /// Open the notices card was pressed (AdvancedRemote.cs OpenNoticesCard): the column goes to the courier's card once it
     /// has been read.
@@ -163,6 +165,7 @@ impl Features {
         self.draft.reset_power();
         self.fields.close_list();
         self.c.select(id);
+        self.remember_view();
         self.list_top = None;
         self.prune_secrets();
         self.scroll_top = true;
@@ -468,7 +471,7 @@ impl Page for Features {
     fn build(&mut self, v: &mut View<'_>) {
         self.hidden = false;
         self.prune_secrets();
-        self.shared = crate::lists::shared(v);
+        self.attach_view(v);
         self.c.locale = v.locale.into();
         self.c.preference = preference(v.data, v.locale);
         if let Some(feed) = v.plug.shared_flag("feed") {
@@ -480,6 +483,7 @@ impl Page for Features {
         if let Some(id) = v.plug.take_target("advanced") {
             self.c.requested = Some(id)
         }
+        self.remember_view();
         if self.c.words.is_empty() {
             self.c.words = v.plug.catalog().unwrap_or_default();
         }
