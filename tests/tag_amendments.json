@@ -2714,12 +2714,16 @@
     },
     "tests/test_motion_card.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
+      "decision": "slow-runner",
+      "also": [
+        "maintainerword"
       ],
-      "sha256": "8c74f2545124ffe5e91cc9f53216cdf8571161351c8a02fd2a8bd1c800e72857",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
+      "commits": [
+        "d0da80e95",
+        "746825e11"
+      ],
+      "sha256": "c6bd9b0b61773cb16960a8e83f9f80c4d2f9db333a7270c6d1ae65a3168a24e9",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window. A card of the motion must still be, to the byte, a card of the README: both are drawn again where DirectWrite went over to its other edge of a letter between the two.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_motion_card_strip.py": {
