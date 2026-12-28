@@ -57,9 +57,9 @@ subprocess.check_output = answer
                 output = Path(folder) / "output"
                 output.touch()
                 env = dict(os.environ, GITHUB_OUTPUT=str(output), ANSWER=raw, GITHUB_REPOSITORY=REPO, GITHUB_SHA=SHA)
-                subprocess.run([sys.executable, "-"], input=prefix + script, text=True, check=True, env=env,
-                               capture_output=True, timeout=30)
-                return "reuse=true" in output.read_text().splitlines()
+                subprocess.run([sys.executable, "-"], input=prefix + script, encoding="utf-8", errors="replace", check=True,
+                               env=env, capture_output=True, timeout=30)
+                return "reuse=true" in output.read_text(encoding="utf-8").splitlines()
 
         for attempt in (1, 2):
             self.assertTrue(accepts(json.dumps({"workflow_runs": [good | {"run_attempt": attempt}]})))
