@@ -907778,5 +907778,15 @@
    }
   },
   "summary": "When several engines could serve the app or the databases give repeated evidence, recovery keeps the checked main without naming a server. A second home still needs positive proof. The exclusive live writer determines which conversation is open."
+ },
+ {
+  "id": "H7-reload-observe-only",
+  "source": {"file":"AUDIT-v0628.md","text":"v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_watcher_reload",
+  "test": "ReloadDiff.test_reload",
+  "cases": {
+   "engine returns: observe_only": {"reference":0,"rust":1}
+  },
+  "summary": "H7 (6861aa45c) restores Observe only in the state when the engine returns, even if the settings file has not changed since the missed write."
  }
 ]

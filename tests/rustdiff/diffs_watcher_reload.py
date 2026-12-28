@@ -15,8 +15,7 @@ and every log line the step wrote, in order.
 
 The scenarios: two homes, Observe only turned on and off by the file, the administrator's pause set (written as a
 Pause, and made good again on an unchanged reload after a person re-armed) and cleared (nothing switched back on),
-ForceObserveOnly set and cleared, a reload adopted with no engine (nothing written, and nothing on the next unchanged
-reload either), MaxRecoveryAttempts handed to every engine; a home whose engine refuses (the reload ends there: the
+ForceObserveOnly set and cleared, a reload adopted with no engine (Rust catches up on the next unchanged reload), MaxRecoveryAttempts handed to every engine; a home whose engine refuses (the reload ends there: the
 later homes are not handed it, nothing is written, nothing is said, and the next unchanged reload does not do it again
 - but a Pause the keys hold is made good then); a state row the writes cannot read (both writes recorded as failures);
 no other homes at all; and a settings file never read well (no JSON) that then goes away: the reference's stamp
@@ -174,7 +173,7 @@ SCENARIOS = [
         {"arm": True, "managed": OBSERVE},                      # ForceObserveOnly: Observe only in force and written
         {"managed": {}},                                        # and cleared
         {"settings": {"observe_only": True}, "engine": False},  # adopted with no engine: nothing written
-        {},                                                     # unchanged with an engine: still nothing written
+        {},                                                     # unchanged with an engine: Rust catches up
         {"settings": {"observe_only": False}},                  # the file again: written back
         {"managed": {"max_recovery_attempts": 3}},              # a ceiling handed to every engine
         {"settings": {"observe_only": True}, "managed": PAUSE},  # both at once
@@ -317,6 +316,9 @@ class ReloadDiff(diffs.Base):
                         fields = ("adopted", "applied", "homes_applied", "lines")
                         intended.held(self, "personal quiet hours " + ("added" if index == 1 else "removed"),
                                       {k: theirs.pop(k) for k in fields}, {k: mine.pop(k) for k in fields})
+                    if number == 0 and index == 10:
+                        intended.held(self, "engine returns: observe_only", theirs["row"][3], mine["row"][3])
+                        mine["row"][3] = theirs["row"][3]
                     if diffs.encode(mine) != diffs.encode(theirs):
                         apart = {field: [theirs.get(field), mine.get(field)] for field in sorted(set(mine) | set(theirs))
                                  if diffs.encode(mine.get(field)) != diffs.encode(theirs.get(field))}
