@@ -613,18 +613,12 @@ fn recovery_facts(
     watch: &mut history::Watch,
 ) -> Res<RecoveryFacts> {
     use car_engine::impossible::{ELSEWHERE_REASONS, Look, USAGE_BROKEN_REASONS, history_wait};
-    let states: Vec<String> = car_machine::vocab_gen::domain_states::WAITING
-        .iter()
-        .map(|each| (*each).to_owned())
-        .collect();
-    let mut waiting: Vec<(Option<String>, Option<String>)> = store
-        .records_in(&states, Some(""))?
-        .into_iter()
-        .map(|row| {
-            let text = |key: &str| row.get(key).and_then(super::text).map(str::to_owned);
-            (text("thread_id"), text("last_error"))
-        })
-        .collect();
+    let mut waiting = Vec::new();
+    let pending = store.visit_default_waits(
+        crate::clock::wall(),
+        engine.reset_grace(),
+        |thread, reason| waiting.push((Some(thread.to_owned()), Some(reason.to_owned()))),
+    )?;
     // Review V6: and every record the running edition's plug handed over that waits now (sorted by conversation).
     for (thread, reason) in engine.handed_waits() {
         if let (Some(thread), Value::Str(reason)) = (thread.as_str(), &reason)
@@ -643,7 +637,7 @@ fn recovery_facts(
         .any(|each| reasons.contains(*each));
     facts.insert("usage_protocol", Some(usage));
     if !reasons.iter().any(|reason| history_wait(reason)) {
-        if waiting.is_empty() && engine.detection_failed() == Some(false) {
+        if !pending && waiting.is_empty() && engine.detection_failed() == Some(false) {
             if let Some(stale) = watch.silent(transport, system) {
                 facts.insert("stale_database", Some(stale));
                 return Ok((Some(true), facts));

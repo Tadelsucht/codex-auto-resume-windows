@@ -89,9 +89,44 @@ impl App {
     /// `_edition_notices(added)`: the plug's notices, each shown once in this watcher's life.
     pub(super) fn edition_notices(&mut self, added: &car_policy::plug::Answer<Value>) -> Res<()> {
         let notices = self.watcher_notices();
-        let mut notice = |event: &str, detail: Map| -> Res<()> {
-            notices.notice(event, detail, false).map(|_| ())
+        let now = crate::clock::wall();
+        let mut notice = |event: &str, detail: Map| -> Res<bool> {
+            if !car_policy::settings::notification_enabled(
+                &Value::Object(self.settings.clone()),
+                crate::notices::governing(event),
+            )
+            .unwrap_or(false)
+                || (event == "near_limit"
+                    && crate::watchloop::all_wait::quiet_now(
+                        &Value::Object(self.stored.clone()),
+                        &self.managed,
+                        now,
+                    ))
+            {
+                return Ok(false);
+            }
+            notices.notice(event, detail, false)
         };
-        self.notices.edition_notices(added, &mut notice)
+        self.notices.offer(added, now, &mut notice)
+    }
+}
+
+impl App {
+    pub(super) fn offer_surface(&mut self, store: &Store) {
+        let _ = crate::fail::guarded(|| {
+            if self.plug.is_null() {
+                return Ok(());
+            }
+            let snapshot = StoreTray(store).snapshot()?;
+            let added = self
+                .plug
+                .surface(car_policy::plug::Surface::Tray, &snapshot);
+            self.edition_notices(&added)
+        });
+    }
+
+    #[doc(hidden)]
+    pub fn harness_show_watcher_notice(&self, event: &str, detail: &Map, last: bool) -> Res<bool> {
+        self.route().watcher_notice(event, detail, last)
     }
 }

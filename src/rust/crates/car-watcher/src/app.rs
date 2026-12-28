@@ -358,11 +358,6 @@ impl App {
         }
     }
 
-    #[doc(hidden)]
-    pub fn harness_show_watcher_notice(&self, event: &str, detail: &Map, last: bool) -> Res<bool> {
-        self.route().watcher_notice(event, detail, last)
-    }
-
     pub(crate) fn control(&self) -> car_control::Control {
         car_control::Control::new(
             self.paths.clone(),
@@ -695,6 +690,9 @@ impl World for App {
     fn managed(&self) -> Managed {
         self.managed.clone()
     }
+    fn personal_settings(&self) -> Value {
+        Value::Object(self.stored.clone())
+    }
     fn settings_good(&self) -> bool {
         self.settings_good
     }
@@ -753,6 +751,9 @@ impl World for App {
         self.watcher_notices()
             .notice(event, detail, last)
             .map(|_| ())
+    }
+    fn queue_wait(&self, detail: Map) -> Res<bool> {
+        self.watcher_notices().notice("all_wait", detail, false)
     }
     fn numbers(&mut self) -> Option<f64> {
         let now = crate::clock::monotonic();
@@ -813,6 +814,9 @@ impl World for App {
     fn unmatched(&self) -> Option<&'static str> {
         self.maker.unmatched()
     }
+    fn save_receipts(&mut self, previous: Option<&Value>, note: &mut Map) {
+        self.notices.save_receipts(previous, note);
+    }
     fn previous_check(&self) -> Option<Value> {
         crate::watchloop::all_wait::previous_check(Path::new(&self.paths.self_check_file))
     }
@@ -820,16 +824,7 @@ impl World for App {
         self.update_surfaces(store, blocked, wait);
     }
     fn edition_surface(&mut self, store: &Store) {
-        let _ = crate::fail::guarded(|| {
-            if self.plug.is_null() {
-                return Ok(());
-            }
-            let snapshot = StoreTray(store).snapshot()?;
-            let added = self
-                .plug
-                .surface(car_policy::plug::Surface::Tray, &snapshot);
-            self.edition_notices(&added)
-        });
+        self.offer_surface(store);
     }
     fn stop_tray(&mut self) {
         if let Some(look) = self.demo.take() {

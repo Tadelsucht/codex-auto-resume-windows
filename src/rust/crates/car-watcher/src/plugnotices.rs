@@ -47,11 +47,9 @@ pub struct PlugNotices {
     clicks: Arc<Clicks>,
     /// The keys shown, per memory (`_near_limit_shown`, `_update_shown`, `_account_shown`, `_autoswitch_shown`),
     /// oldest first.
-    shown: Vec<(&'static str, Vec<Str>)>,
-    /// When this watcher started. A notice that says it was made `at` a time before that was shown by the watcher
-    /// before this one: the meter's warnings are kept in the state and stand for 15 minutes, a restart does not say
-    /// them again. None (a harness) shows every key once, as v0.6.26.
-    since: Option<f64>,
+    shown: std::collections::BTreeMap<&'static str, Memory>,
+    // Only timestamped warnings survive a restart at the source.
+    receipts: Vec<Value>,
 }
 
 fn get<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
@@ -65,12 +63,22 @@ fn field(notice: &Value, key: &str) -> Value {
     get(notice, key).cloned().unwrap_or(Value::Null)
 }
 
-/// Whether the notice says it was made before `since`.
-fn made_before(notice: &Value, since: Option<f64>) -> bool {
-    match (get(notice, "at"), since) {
-        (Some(Value::Float(at)), Some(since)) => *at < since,
-        _ => false,
+#[derive(Clone, Debug, Default)]
+struct Memory {
+    keys: Vec<Str>,
+    refused: Vec<(Str, f64)>,
+}
+
+fn remember<T>(items: &mut Vec<T>, item: T) {
+    if items.len() == SHOWN_KEYS {
+        items.remove(0);
     }
+    items.push(item);
+}
+
+fn receipt(key: &Str) -> Option<Value> {
+    use car_machine::hash::{hex, sha256};
+    Some(Value::from(hex(&sha256(key.as_str()?.as_bytes())[..8])))
 }
 
 fn detail<const N: usize>(pairs: [(&str, Value); N]) -> Map {
@@ -90,7 +98,6 @@ impl PlugNotices {
     pub fn of(events: &crate::events::Events) -> PlugNotices {
         PlugNotices {
             clicks: events.clicks(),
-            since: Some(crate::clock::wall()),
             ..PlugNotices::default()
         }
     }
@@ -103,6 +110,17 @@ impl PlugNotices {
         &mut self,
         added: &Answer<Value>,
         notice: &mut dyn FnMut(&str, Map) -> Res<()>,
+    ) -> Res<()> {
+        self.offer(added, crate::clock::wall(), &mut |event, detail| {
+            notice(event, detail).map(|_| true)
+        })
+    }
+
+    pub(crate) fn offer(
+        &mut self,
+        added: &Answer<Value>,
+        now: f64,
+        notice: &mut dyn FnMut(&str, Map) -> Res<bool>,
     ) -> Res<()> {
         let found = match added {
             Answer::Is(value @ Value::Object(_)) => get(value, "notice").cloned(),
@@ -123,115 +141,105 @@ impl PlugNotices {
         let Answer::Is(added) = added else {
             return Ok(());
         };
-        // _near_limit
-        for shown in self.unshown(added, "meter", "_near_limit_shown") {
-            notice(
-                "near_limit",
-                detail([
-                    ("minutes", field(&shown, "window_minutes")),
-                    ("percent", field(&shown, "used_percent")),
-                    ("reset_at", field(&shown, "reset_at")),
-                    ("kind", field(&shown, "kind")),
-                ]),
-            )?;
-        }
-        // _update_offered
-        for shown in self.unshown(added, "update", "_update_shown") {
-            notice(
-                "update_offered",
-                detail([
-                    ("version", field(&shown, "version")),
-                    (
-                        "prerelease",
-                        Value::Bool(matches!(get(&shown, "prerelease"), Some(Value::Bool(true)))),
-                    ),
-                ]),
-            )?;
-        }
-        // _account_changed
-        for shown in self.unshown(added, "account", "_account_shown") {
-            notice(
-                "account_changed",
-                detail([("count", field(&shown, "count"))]),
-            )?;
-        }
-        for shown in self.unshown(added, "autoswitch", "_autoswitch_shown") {
-            notice(
-                "accounts_exhausted",
-                detail([("why", field(&shown, "why"))]),
-            )?;
+        for (part, name, event) in [
+            ("meter", "_near_limit_shown", "near_limit"),
+            ("update", "_update_shown", "update_offered"),
+            ("account", "_account_shown", "account_changed"),
+            ("autoswitch", "_autoswitch_shown", "accounts_exhausted"),
+        ] {
+            let Some(Value::Array(items)) = get(added, part).and_then(|p| get(p, "notices")) else {
+                continue;
+            };
+            let memory = self.shown.entry(name).or_default();
+            for item in items {
+                let Some(Value::Str(key)) = get(item, "key") else {
+                    continue;
+                };
+                if let Some(at) = memory.keys.iter().position(|k| k == key) {
+                    let seen = memory.keys.remove(at);
+                    memory.keys.push(seen);
+                    continue;
+                }
+                if let Some(at) = memory.refused.iter().position(|(k, _)| k == key) {
+                    let last = memory.refused[at].1;
+                    if now >= last && now - last < car_engine::impossible::LOOK_EVERY_SECONDS {
+                        continue;
+                    }
+                    memory.refused.remove(at);
+                }
+                let stamp = if part == "meter"
+                    && matches!(get(item, "at"), Some(Value::Float(_) | Value::Int(_)))
+                {
+                    receipt(key)
+                } else {
+                    None
+                };
+                if stamp.as_ref().is_some_and(|r| self.receipts.contains(r)) {
+                    remember(&mut memory.keys, key.clone());
+                    continue;
+                }
+                let fields = match event {
+                    "near_limit" => detail([
+                        ("minutes", field(item, "window_minutes")),
+                        ("percent", field(item, "used_percent")),
+                        ("reset_at", field(item, "reset_at")),
+                        ("kind", field(item, "kind")),
+                    ]),
+                    "update_offered" => detail([
+                        ("version", field(item, "version")),
+                        (
+                            "prerelease",
+                            Value::Bool(matches!(get(item, "prerelease"), Some(Value::Bool(true)))),
+                        ),
+                    ]),
+                    "account_changed" => detail([("count", field(item, "count"))]),
+                    _ => detail([("why", field(item, "why"))]),
+                };
+                match notice(event, fields) {
+                    Ok(true) => {
+                        remember(&mut memory.keys, key.clone());
+                        if let Some(stamp) = stamp {
+                            remember(&mut self.receipts, stamp);
+                        }
+                    }
+                    failed => {
+                        remember(&mut memory.refused, (key.clone(), now));
+                        failed?;
+                    }
+                }
+            }
         }
         Ok(())
     }
 
-    /// `_unshown(owner, added, part, shown_name)`: the notices under `part` not shown yet, by their keys, each
-    /// marked shown. Python's generator marks each one as it is reached; a notice that raised ends the iteration,
-    /// so the ones after it are not marked. Here they are taken in order and each marked before it is handed on,
-    /// and the caller stops at the first that raised - the same marks.
-    fn unshown(&mut self, added: &Value, part: &str, name: &'static str) -> Unshown<'_> {
-        let notices = match get(added, part).and_then(|found| get(found, "notices")) {
-            Some(Value::Array(items)) => items.clone(),
-            _ => Vec::new(),
-        };
-        if !self.shown.iter().any(|(each, _)| *each == name) {
-            self.shown.push((name, Vec::new()));
+    // The existing self-check note has a 4096-byte read limit. Never store
+    // the underlying names, and restore only on the first look.
+    pub(crate) fn save_receipts(&mut self, previous: Option<&Value>, note: &mut Map) {
+        if let Some(Value::Array(saved)) = previous.and_then(|v| get(v, "warning_receipts")) {
+            self.receipts = saved
+                .iter()
+                .take(SHOWN_KEYS)
+                .filter(|v| {
+                    car_machine::pyval::text(v)
+                        .is_some_and(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                })
+                .cloned()
+                .collect();
         }
-        Unshown {
-            owner: self,
-            name,
-            notices: notices.into_iter(),
+        if !self.receipts.is_empty() {
+            note.insert(
+                "warning_receipts".into(),
+                Value::Array(self.receipts.clone()),
+            );
         }
     }
 
     /// The keys a memory holds, oldest first (for tests and the diffs).
     pub fn keys(&self, name: &str) -> Vec<Str> {
         self.shown
-            .iter()
-            .find(|(each, _)| *each == name)
-            .map(|(_, keys)| keys.clone())
+            .get(name)
+            .map(|m| m.keys.clone())
             .unwrap_or_default()
-    }
-}
-
-/// The generator: each notice whose key is new, after its key is marked.
-struct Unshown<'a> {
-    owner: &'a mut PlugNotices,
-    name: &'static str,
-    notices: std::vec::IntoIter<Value>,
-}
-
-impl Iterator for Unshown<'_> {
-    type Item = Value;
-
-    fn next(&mut self) -> Option<Value> {
-        for notice in self.notices.by_ref() {
-            let Some(Value::Str(key)) = get(&notice, "key") else {
-                continue;
-            };
-            let key = key.clone();
-            let shown = &mut self
-                .owner
-                .shown
-                .iter_mut()
-                .find(|(each, _)| *each == self.name)
-                .expect("made by unshown")
-                .1;
-            let new = match shown.iter().position(|each| *each == key) {
-                Some(at) => {
-                    shown.remove(at);
-                    false
-                }
-                None => true,
-            };
-            shown.push(key);
-            while shown.len() > SHOWN_KEYS {
-                shown.remove(0);
-            }
-            if new && !made_before(&notice, self.owner.since) {
-                return Some(notice);
-            }
-        }
-        None
     }
 }
 
@@ -264,11 +272,77 @@ mod tests {
     }
 
     #[test]
+    fn a_restart_without_admission_still_offers_a_current_warning() {
+        let mut restarted = PlugNotices::new();
+        restarted.save_receipts(Some(&Value::Object(Map::new())), &mut Map::new());
+        assert_eq!(told(&mut restarted, &warning("fresh", Some(990.))), 1);
+    }
+
+    #[test]
+    fn a_failed_warning_has_no_receipt() {
+        let mut notices = PlugNotices::new();
+        let added = warning("fresh", Some(990.));
+        assert!(
+            notices
+                .edition_notices(&added, &mut |_, _| Err(crate::fail::Fault::named(
+                    "OSError", ""
+                )))
+                .is_err()
+        );
+        assert!(notices.keys("_near_limit_shown").is_empty());
+    }
+
+    #[test]
+    fn refused_warning_retries_once_per_minute_and_only_admission_survives_restart() {
+        let mut notices = PlugNotices::new();
+        let added = warning("fresh", Some(990.));
+        let mut attempts = vec![];
+        for now in [1000., 1005., 1059., 1060., 1120.] {
+            notices
+                .offer(&added, now, &mut |_, _| {
+                    attempts.push(now);
+                    Ok(now >= 1060.)
+                })
+                .unwrap();
+            let mut note = Map::new();
+            notices.save_receipts(None, &mut note);
+            let mut restart = PlugNotices::new();
+            restart.save_receipts(Some(&Value::Object(note)), &mut Map::new());
+            assert_eq!(told(&mut restart, &added), usize::from(now < 1060.));
+        }
+        assert_eq!(attempts, [1000., 1060.]);
+    }
+
+    #[test]
+    fn receipts_fit_beside_a_full_wait_memory_and_do_not_store_names() {
+        let mut notices = PlugNotices::new();
+        for n in 0..100 {
+            assert_eq!(
+                told(&mut notices, &warning(&format!("private-{n}"), Some(990.))),
+                1
+            );
+        }
+        assert_eq!(notices.receipts.len(), SHOWN_KEYS);
+        let keys = Value::Array(vec![Value::from("a".repeat(32)); 48]);
+        let mut note = detail([("all_wait", Value::Object(detail([("told", keys)])))]);
+        notices.save_receipts(None, &mut note);
+        let serialized = car_machine::json::to_string(
+            &Value::Object(note),
+            &car_machine::json::Options::wire().separators(",", ":"),
+        )
+        .unwrap();
+        assert!(serialized.len() < 3200);
+        assert!(!serialized.contains("private"));
+    }
+
+    #[test]
     fn a_restarted_watcher_does_not_say_the_last_ones_warning_again() {
-        let mut restarted = PlugNotices {
-            since: Some(1000.0),
-            ..PlugNotices::default()
-        };
+        let mut before = PlugNotices::new();
+        assert_eq!(told(&mut before, &warning("codex:300:1", Some(990.0))), 1);
+        let mut note = Map::new();
+        before.save_receipts(None, &mut note);
+        let mut restarted = PlugNotices::new();
+        restarted.save_receipts(Some(&Value::Object(note)), &mut Map::new());
         assert_eq!(
             told(&mut restarted, &warning("codex:300:1", Some(990.0))),
             0
