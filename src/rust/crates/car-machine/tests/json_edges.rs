@@ -245,7 +245,7 @@ fn integers_of_any_size() {
 
 #[test]
 fn nesting_past_the_depth_is_refused() {
-    // A value this deep is dropped by a thread that has the stack for it (car_machine::stack).
+    // Dropping costs no stack per level. The writer goes a call deeper for each.
     car_machine::stack::run_deep(|| {
         let levels = DUMPS_LIST_LEVELS as usize;
         let mut value = Value::Array(vec![1.into()]);
