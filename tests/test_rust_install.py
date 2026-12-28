@@ -65,8 +65,7 @@ PYTHON_FILES = ("python.exe", "pythonw.exe", "python3.dll", "python%d%d.dll" % s
 ENTRY = {"standard": "CodexAutoResume", "advanced": "CodexAutoResumeAdvanced"}
 INSTALL_LOCK = "'Local\\CodexAutoResume.Install'"
 
-# The installers' reach outside the home, stood in (see the module's docstring). Functions with no param block take
-# whatever they are called with.
+# Stand-ins for both installers, including the tag's unfiltered inventory.
 STAND_INS = {
     "Resolve-OutsideRun": "function Resolve-OutsideRun { return $null }\n",
     "Get-CodexCli": "function Get-CodexCli { return 'C:\\car-double\\codex.exe' }\n",
@@ -75,12 +74,11 @@ STAND_INS = {
     $said = (@($Arguments) -join ' ')
     Add-Content -LiteralPath $env:CAR_DOUBLE_CODEX_LOG -Value $said -Encoding UTF8
     $app = Join-Path $env:CODEX_AUTO_RESUME_PLUGIN_HOME 'app'
-    $out = ''
-    if ($said -ceq 'plugin list --json') {
+    if ($said -cin 'plugin list --json', 'plugin list --json --marketplace codex-auto-resume-windows') {
         $out = ConvertTo-Json -Compress -Depth 6 @{ installed = @(@{ name = 'codex-auto-resume'; marketplaceName = 'codex-auto-resume-windows'; source = @{ path = $app } }) }
     } elseif ($said -ceq 'plugin marketplace list --json') {
         $out = ConvertTo-Json -Compress -Depth 6 @{ marketplaces = @(@{ name = 'codex-auto-resume-windows'; root = $app }) }
-    }
+    } else { $out = '' }
     return @{ Code = 0; Out = $out; Err = '' }
 }
 """,
@@ -651,6 +649,7 @@ class InstallerProofs(unittest.TestCase):
         registry = self.scratch.registered()
         self.assertEqual((registry["run"], registry["protocol"], registry["entries"]), (None, None, {}))
         codex = self.scratch.codex_log.read_text(encoding="utf-8-sig")
+        self.assertIn("plugin list --json --marketplace codex-auto-resume-windows", codex)
         self.assertIn("plugin remove codex-auto-resume@codex-auto-resume-windows", codex)
 
         done = self.scratch.install(rust, "-Silent")

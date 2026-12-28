@@ -88,6 +88,7 @@ struct World {
     writes: Cell<usize>,
     lock: Option<Arc<Mutex<()>>>,
     locked_deletes: Cell<usize>,
+    pause_during_delete: Cell<bool>,
     fresh: Cell<bool>,
     undetermined: Cell<bool>,
     released: Cell<usize>,
@@ -256,16 +257,7 @@ impl Host for Core {
         &self.world
     }
     fn delete_queue(&self, _: &str, queue_id: &str) -> Py<Value> {
-        if self
-            .world
-            .lock
-            .as_ref()
-            .is_some_and(|lock| lock.try_lock().is_err())
-        {
-            self.world
-                .locked_deletes
-                .set(self.world.locked_deletes.get() + 1);
-        }
+        self.world.during_delete();
         self.world.deleted.set(self.world.deleted.get() + 1);
         let mut deletes = self.world.deletes.borrow_mut();
         let done = if deletes.is_empty() {

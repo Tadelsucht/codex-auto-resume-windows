@@ -5,6 +5,13 @@ pub(crate) fn until(
     child: &mut Child,
     end: Instant,
 ) -> std::io::Result<Option<std::process::ExitStatus>> {
+    until_with(end, |limit| child.wait_timeout(limit))
+}
+
+pub(crate) fn until_with(
+    end: Instant,
+    mut wait: impl FnMut(Duration) -> std::io::Result<Option<std::process::ExitStatus>>,
+) -> std::io::Result<Option<std::process::ExitStatus>> {
     loop {
         // Child truncates to milliseconds. Never give a positive remainder
         // a zero wait or mistake an early timer tick for the deadline.
@@ -13,7 +20,7 @@ pub(crate) fn until(
             .as_nanos()
             .div_ceil(1_000_000)
             .min(u128::from(u32::MAX - 1));
-        let answer = child.wait_timeout(Duration::from_millis(millis as u64))?;
+        let answer = wait(Duration::from_millis(millis as u64))?;
         if answer.is_some() || Instant::now() >= end {
             return Ok(answer);
         }

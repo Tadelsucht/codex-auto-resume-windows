@@ -1,5 +1,35 @@
 use super::*;
 
+impl World {
+    pub(super) fn during_delete(&self) {
+        let Some(lock) = &self.lock else { return };
+        let Ok(_held) = lock.try_lock() else {
+            self.locked_deletes.set(self.locked_deletes.get() + 1);
+            return;
+        };
+        if self.pause_during_delete.get() {
+            self.enabled.set(false);
+            self.rows
+                .borrow_mut()
+                .get_mut(KEY)
+                .unwrap()
+                .insert("withdraw_reason".into(), "paused".into());
+        }
+    }
+}
+
+#[test]
+fn a_pause_during_delete_is_not_overwritten_by_the_old_receipt() {
+    let mut core = Core::new(stub(true).0);
+    core.world.lock = Some(Arc::new(Mutex::new(())));
+    core.world.pause_during_delete.set(true);
+    core.queued(&[]);
+    core.at(WINDOW + 1.);
+    assert_eq!(core.world.deleted.get(), 1);
+    assert_eq!(text_of(&core.row(), "withdraw_reason"), Some("paused"));
+    assert_eq!(core.world.released.get(), 0);
+}
+
 impl Source for World {
     fn marker_rows(&self, _: &str, proof: &str) -> Py<Vec<Map>> {
         if self.outage.get() {
@@ -90,6 +120,30 @@ fn successful_duplicate_cleanup_does_not_keep_writing_delete_deadlines() {
     }
     assert_eq!(core.world.deleted.get(), 1);
     assert_eq!(core.world.writes.get(), 1);
+}
+
+#[test]
+fn ordinary_and_returned_items_leave_dispatch_free_during_delete() {
+    for outage in [false, true] {
+        let mut core = Core::new(Guarded::null());
+        core.world.lock = Some(Arc::new(Mutex::new(())));
+        core.queued(&[]);
+        let original = core.world.queue.borrow().clone();
+        core.at(1.);
+        assert_eq!(core.world.deleted.get(), 0);
+        core.world.enabled.set(false);
+        core.world.outage.set(outage);
+        core.at(2.);
+        assert_eq!(core.state(), "withdrawn_unconfirmed");
+        assert_eq!(core.world.deleted.get(), 1);
+        assert_eq!(core.world.locked_deletes.get(), 0);
+        *core.world.queue.borrow_mut() = original;
+        core.at(30.);
+        assert_eq!(core.world.deleted.get(), 2);
+        assert_eq!(core.world.locked_deletes.get(), 0);
+        assert_eq!(core.state(), "submission_unknown");
+        assert_eq!(core.world.released.get(), 0);
+    }
 }
 
 #[test]

@@ -60,6 +60,7 @@ pub(crate) struct Features {
     reading: Option<Key>,
     owner: String,
     again: bool,
+    read_recent: bool,
     queue: VecDeque<(Key, Map)>,
     retry: Option<Arm>,
     need: Option<String>,
@@ -165,6 +166,7 @@ impl Features {
         self.draft.reset_power();
         self.fields.close_list();
         self.c.select(id);
+        self.read_recent = true;
         self.remember_view();
         self.list_top = None;
         self.prune_secrets();
@@ -208,6 +210,9 @@ impl Features {
             self.queue.push_back(("advanced-watch-log", c.capability()));
         }
         c.tail(m, &mut self.queue);
+        if c.open == "prompt_queue" && standing(m) && std::mem::take(&mut self.read_recent) {
+            self.queue.push_back(("advanced-conversations", Map::new()));
+        }
     }
     // An entire card may vanish between a read and rebuilding the tree.
     // A bound press which then has no handler still needs a refusal.
@@ -344,6 +349,10 @@ impl Features {
         self.reading = None;
         if let Some(s) = &self.shared {
             s.borrow_mut().adopt(cmd, &r, d)
+        }
+        if cmd == "advanced-conversations" {
+            self.next(d, out);
+            return;
         }
         if cmd == "advanced-power-tasks" && car_window::display::object(&r, "armed").is_some() {
             self.draft.reset_power();
@@ -580,6 +589,7 @@ impl Page for Features {
                 if matches!(m, Message::Shown) || self.revision != d.snapshot_revision =>
             {
                 self.revision = d.snapshot_revision;
+                self.read_recent |= matches!(m, Message::Shown);
                 self.counts(out);
                 self.refresh(out);
                 if self.seen != self.seen(d) {

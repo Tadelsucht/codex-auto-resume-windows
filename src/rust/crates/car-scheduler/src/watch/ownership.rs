@@ -130,10 +130,9 @@ pub fn handover<H: Host>(host: &mut H, row: &Row) -> Py<bool> {
     }
     // A second deletion must never start a fresh release window.
     if stops::settling(row) {
-        return Ok(
-            stops::returned_checked(host, row, &items, true).map_err(|e| e.class())?
-                && host.watch_source().queued_rows(&thread, &proof)?.is_empty(),
-        );
+        return Ok(stops::returned_checked(host, row, &items, true, None)
+            .map_err(|e| e.class())?
+            && host.watch_source().queued_rows(&thread, &proof)?.is_empty());
     }
     let reason = stops::requested(host, row)
         .map_err(|e| e.class())?
@@ -145,12 +144,13 @@ pub fn handover<H: Host>(host: &mut H, row: &Row) -> Py<bool> {
             }
             .to_owned()
         });
-    withdraw_checked(
+    stops::withdraw_checked(
         host,
         row,
         std::slice::from_ref(get(item, "id")),
         &reason,
         true,
+        None,
     )
     .map_err(|fault| fault.class())?;
     Ok(host.watch_store().get(&key_of(row))?.is_some_and(|after| {

@@ -1273,9 +1273,8 @@ function Get-InstalledPluginSource {
     param([string]$Exe, [string]$Plugin, [string]$Marketplace)
     $script:CodexTimedOut = $false
     $script:CodexWaitSeconds = $CodexListSeconds
-    try { $result = Invoke-Codex $Exe @('plugin', 'list', '--json') } finally { $script:CodexWaitSeconds = 0 }
-    # Read by the key: under the bootstrap's Set-StrictMode 2.0 a missing property throws, and an answer made
-    # without the key (an earlier Invoke-Codex's shape, the installer doubles') is one that did not time out.
+    try { $result = Invoke-Codex $Exe @('plugin', 'list', '--json', '--marketplace', $Marketplace) } finally { $script:CodexWaitSeconds = 0 }
+    # A missing key means no timeout. Indexing also works under the bootstrap's Set-StrictMode 2.0.
     if ($result['TimedOut']) { $script:CodexTimedOut = $true; return $null }
     if ($result.Code -ne 0 -or [string]::IsNullOrWhiteSpace($result.Out)) { return $null }
     try { $parsed = $result.Out | ConvertFrom-Json } catch { return $null }
