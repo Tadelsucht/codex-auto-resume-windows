@@ -103,7 +103,25 @@ class ListTests(unittest.TestCase):
     def test_the_list_names_test_files_there_are_once_each_in_order(self):
         names = listed()
         self.assertEqual(names, sorted(set(names)))
-        self.assertGreater(len(names), 20, "the list lost most of the window modules")
+        # The former size floor predates the migration. Pin every remaining compiler
+        # consumer and count the mixed modules in the scanner's coverage check.
+        expected = {
+            "src/advanced/tests/test_advanced_editor_opens.py",
+            *("tests/test_gui_%s.py" % stem for stem in (
+                "bridge_fallback_unlocked", "chrome_frame", "chrome_hit", "chrome_window",
+                "day_icons_follow", "pending_before_read", "pill_settles", "raise_without_focus",
+            )),
+            *("tests/test_gui_%s_audit_%d.py" % (kind, share)
+              for kind in ("layout", "text_size") for share in (2, 3, 4)),
+        }
+        self.assertEqual(set(names), expected)
+        mixed = set(windowscan.mixed_modules(self.answers))
+        self.assertEqual(mixed, {"tests/test_%s.py" % stem for stem in (
+            "build_tooling_audit", "gui_advanced_reconnect", "gui_layout", "gui_v0611_access",
+            "gui_v0624_dialog_card", "gui_v0624_dialog_corner", "gui_v0626_window_fixes",
+            "gui_v065_taskbar", "language_faces", "reproducible",
+        )})
+        self.assertGreater(len(set(names) | mixed), 20, "the scan lost most of the window modules")
         for name in names:
             with self.subTest(name):
                 self.assertTrue((ROOT / name).is_file())

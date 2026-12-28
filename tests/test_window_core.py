@@ -54,6 +54,14 @@ class SourceTests(unittest.TestCase):
             for script in ("make_gui.ps1", "gui_stamp.py"):
                 self.assertNotIn(gone, (ROOT / "scripts/build" / script).read_text(encoding="utf-8"))
 
+    def test_setup_uses_only_the_native_carrier_and_its_manifest(self):
+        builder = (ROOT / "scripts/build/make_setup.py").read_text(encoding="utf-8")
+        self.assertIn('workspace, "-p", "car-installer", "--bin", "car-setup-carrier"', builder)
+        self.assertIn('NATIVE_MANIFEST = "src/rust/crates/car-installer/setup.manifest"', builder)
+        for obsolete in ("src/gui/", "src/setup/window/", "csc.exe", "System.Windows.Forms.dll"):
+            with self.subTest(obsolete=obsolete):
+                self.assertFalse(obsolete in builder, obsolete)
+
     def test_the_wire_the_window_reads_is_untouched(self):
         """D12: the replies are the bridge's, byte for byte; the consumer-fields test is the reference's and unchanged."""
         # From 0622dbeb3 (S6.3): the consumer-field scan leaves the host's surfaces out, which read the core's events

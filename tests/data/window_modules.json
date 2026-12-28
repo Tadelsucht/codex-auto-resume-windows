@@ -7,7 +7,6 @@
     "tests/test_gui_chrome_hit.py",
     "tests/test_gui_chrome_window.py",
     "tests/test_gui_day_icons_follow.py",
-    "tests/test_gui_finished_page.py",
     "tests/test_gui_layout_audit_2.py",
     "tests/test_gui_layout_audit_3.py",
     "tests/test_gui_layout_audit_4.py",
