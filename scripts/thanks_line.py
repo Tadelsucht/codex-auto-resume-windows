@@ -19,7 +19,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 PAIRS = (("README.md", "docs/CONTRIBUTORS.md"), ("README.ko.md", "docs/CONTRIBUTORS.ko.md"))
-PERSON = re.compile(r"\[@([A-Za-z0-9-]{1,39})\]\(https://github\.com/\1\)")
+PROFILE = "https://github.com/"
+PERSON = re.compile(r"\[@([A-Za-z0-9-]{1,39})\]\(" + re.escape(PROFILE) + r"\1\)")
 BULLET = re.compile(r"^- " + PERSON.pattern, re.MULTILINE)
 
 
@@ -30,7 +31,7 @@ def people(contributors: str) -> list[str]:
 
 def joined(names: list[str], korean: bool) -> str:
     """The names as links: commas in Korean, commas and one "and" before the last in English."""
-    links = ["[@%s](https://github.com/%s)" % (name, name) for name in names]
+    links = ["[@%s](%s%s)" % (name, PROFILE, name) for name in names]
     if korean or len(links) < 2:
         return ", ".join(links)
     return "%s and %s" % (", ".join(links[:-1]), links[-1])
