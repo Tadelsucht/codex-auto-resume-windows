@@ -8,6 +8,7 @@
 use std::io::Read;
 
 use car_config::Paths;
+use car_watcher::handover::Reader;
 
 use crate::cli::{CliError, Io, Machine};
 use crate::setup::{EXIT_ERROR, EXIT_OK, runtime_home};
@@ -73,9 +74,11 @@ fn entered(machine: &Machine, previous: &str) -> Result<&'static str, CliError> 
 /// The installed core is asked under the installation lock, after its watcher has stopped.
 /// An unknown argument, an unverified home or a concurrent watcher vetoes replacement.
 pub fn prepare(machine: &Machine, argv: &[String], io: &mut Io, _stdin: &mut dyn Read) -> i32 {
-    let older = match argv {
-        [mode] if mode == "older" || mode == "schema5" => true,
-        [mode] if mode == "edition" => false,
+    let reader = match argv {
+        [mode] if mode == "older" || mode == "schema5" => Reader::Older,
+        [mode] if mode == "edition" => Reader::Edition,
+        [mode] if mode == "stops" => Reader::Stops,
+        [mode] if mode == "edition-stops" => Reader::EditionStops,
         _ => return 2,
     };
     let Ok(home) = runtime_home(machine) else {
@@ -97,7 +100,7 @@ pub fn prepare(machine: &Machine, argv: &[String], io: &mut Io, _stdin: &mut dyn
         ready(
             machine,
             paths.clone(),
-            older,
+            reader,
             &machine.host.codex_home(),
             None,
         )
@@ -133,7 +136,7 @@ pub fn prepare(machine: &Machine, argv: &[String], io: &mut Io, _stdin: &mut dyn
 fn ready(
     machine: &Machine,
     paths: Paths,
-    older: bool,
+    reader: Reader,
     codex_home: &str,
     codex_exe: Option<&str>,
 ) -> bool {
@@ -145,7 +148,7 @@ fn ready(
         codex_exe,
         plug,
         machine.host.clone(),
-        older,
+        reader,
     )
 }
 
@@ -166,7 +169,7 @@ pub(crate) fn downgrade(app: &crate::cli::App, target: i64) -> car_store::Result
             ready(
                 &app.machine,
                 app.paths.clone(),
-                true,
+                Reader::Older,
                 &app.codex_home,
                 app.codex_exe_override.as_deref(),
             )

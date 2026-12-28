@@ -83,6 +83,46 @@ $env:CODEX_AR_HANDOVER_UPDATE = 'another'
         self.run_body(h.INSTALL, body, expected=1)
 
 
+class StartOwed(h.Scratch):
+    success = h.region(h.script, "    # The new setup has run:", "    foreach ($name in @($PickRecord,")
+    finish = h.region(h.script, "    Write-Host 'or use Start Menu > Codex Auto Resume.'", "    exit 0\n} finally")
+    running = h.Install.prelude + """
+$upgrade = $keepStartup = $watcherWasRunning = $SkipStartup = $true
+Save-PendingInstall -Version '1' -From standard -Running $true
+$watcherUnconfirmed = $false
+"""
+
+    def test_restart_during_registration_keeps_a_confirmed_start(self):
+        got = self.run_body(h.INSTALL, self.running + """
+$previousWatcherStillRunning = $false
+""" + self.success + """
+# Power goes away before the installation tag does. No watcher on this boot.
+$watcherWasRunning = $false
+if (-not (Get-PendingInstall $OwnedHome)) { throw 'lost install tag' }
+""" + h.Install.decision + h.Install.args + """
+$setupArgs -join ' '
+""")
+        self.assertIn("setup --keep-state --no-startup", got)
+        self.assertNotIn("--watcher-was-stopped", got)
+
+    def test_the_old_watcher_cannot_confirm_its_successor(self):
+        stop = h.region(h.script, "    $previousWatcherStillRunning = $false", "    # The Dashboard, as the watcher")
+        stop = stop.replace("[Diagnostics.Stopwatch]::StartNew()", "[pscustomobject]@{ElapsedMilliseconds=60000}")
+        got = self.run_body(h.INSTALL, self.running + """
+$candidates = @([pscustomobject]@{Name='CodexAutoResume.exe'})
+function Get-OwnedWatcherProcess { return ,$candidates }
+function Invoke-InstalledEngine { return 0 }
+""" + stop + self.success + self.finish + """
+# The previous watcher exits just after setup accepted already-running.
+$candidates = @()
+if (Get-PendingInstall $OwnedHome) { throw 'setup still pending' }
+""" + h.Install.decision + h.Install.args + """
+$setupArgs -join ' '
+""")
+        self.assertIn("setup --keep-state --no-startup", got)
+        self.assertNotIn("--watcher-was-stopped", got)
+
+
 class PendingChoice(h.Scratch):
     def test_old_readers_accept_each_new_choice_and_this_reader_recovers_it(self):
         for choice in ("Fresh", "Keep"):
@@ -234,6 +274,26 @@ foreach ($pass in 1,2) {
 
 
 class ExistingLocation(h.Scratch):
+    def test_removal_counts_a_synced_file_and_skips_links(self):
+        check = h.region(h.script, "        $accounts = Join-Path $InstallHome", "        $current = @($rootStamp")
+        self.run_body(h.INSTALL, r"""
+$folder = [IO.Directory]::CreateDirectory((Join-Path $InstallHome 'accounts')).FullName
+[IO.File]::WriteAllText((Join-Path $folder 'sample.DAT'), 'sample')
+function Get-Item {
+    [pscustomobject]@{ Attributes = 'ReparsePoint'; LinkType = $folderKind }
+}
+function Get-ChildItem {
+    if ($folderKind) { throw 'followed a junction' }
+    [pscustomobject]@{ Extension = '.DAT'; Attributes = 'ReparsePoint'; LinkType = $fileKind }
+}
+foreach ($folderKind in $null, 'Junction') {
+    foreach ($fileKind in $null, 'SymbolicLink') {
+""" + check + """
+        if ($saved -ne (-not ($fileKind -or $folderKind))) { throw "wrong: $fileKind $folderKind" }
+    }
+}
+""")
+
     def test_appdata_is_only_a_barrier_to_a_new_home(self):
         self.run_body(h.INSTALL, r"""
 foreach ($folder in @($env:LOCALAPPDATA, $env:APPDATA, (Join-Path $OwnedHome 'AppData'))) {

@@ -15,6 +15,14 @@ use car_store::{
 use crate::homes::{Homes, HomesApp};
 use crate::watchloop::World;
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Reader {
+    Older,
+    Edition,
+    Stops,
+    EditionStops,
+}
+
 pub fn prepare(
     paths: car_config::Paths,
     project_root: &str,
@@ -22,10 +30,13 @@ pub fn prepare(
     codex_exe: Option<&str>,
     plug: Arc<Guarded>,
     host: Arc<dyn car_control::host::Host>,
-    older: bool,
+    reader: Reader,
 ) -> bool {
     let state = std::path::PathBuf::from(&paths.state_dir);
-    let inspect = || outgoing(&state, &crate::app::Probe, older);
+    let inspect = || match reader {
+        Reader::Stops => Ok(Outgoing::Idle),
+        _ => outgoing(&state, &crate::app::Probe, reader == Reader::Older),
+    };
     let clear = match inspect() {
         Ok(Outgoing::Idle) => true,
         Ok(Outgoing::InFlight)
@@ -36,12 +47,12 @@ pub fn prepare(
         }
         _ => return false,
     };
-    if clear && !older {
+    if clear && reader == Reader::Edition {
         return true;
     }
     with_work(
         &state,
-        older,
+        reader,
         clear,
         Duration::from_secs(50),
         |store, rows, deadline| {
@@ -104,15 +115,17 @@ pub fn prepare(
 
 fn with_work(
     state: &std::path::Path,
-    older: bool,
+    reader: Reader,
     clear: bool,
     budget: Duration,
     run: impl FnOnce(Rc<Store>, Vec<car_store::Row>, Instant) -> bool,
 ) -> bool {
+    let older = reader == Reader::Older;
     match state.join("state.sqlite").try_exists() {
         Ok(true) => {}
         Ok(false) => {
-            return clear && Store::finish_usage_requests_at(state, &crate::app::Probe).is_ok();
+            return clear
+                && (!older || Store::finish_usage_requests_at(state, &crate::app::Probe).is_ok());
         }
         Err(_) => return false,
     }
@@ -127,18 +140,23 @@ fn with_work(
         return false;
     }
     let store = Rc::new(store);
-    if !older {
+    if reader == Reader::Edition {
         return !budget.is_zero() && run(store, Vec::new(), Instant::now() + budget);
     }
     let now = Value::Float(car_store::session::wall_clock());
     let window = Value::Float(car_engine::Options::default().unknown_reconcile_window_seconds);
     let mut count = 0;
     let Ok(rows) = store.records_where(WATCHED, None, &mut |row| {
-        if !car_scheduler::watch::fingerprinted(row) {
+        use car_machine::domain::states::{RecordState, held_stop};
+        let field = |key: &str| row.get(key).and_then(car_machine::pyval::text);
+        let state = field("state").and_then(RecordState::parse);
+        let held = state != Some(RecordState::WithdrawnUnconfirmed)
+            && held_stop(state, field("withdraw_reason")).is_some();
+        if !held && !(older && car_scheduler::watch::fingerprinted(row)) {
             return false;
         }
         // The ordinary watcher has already stopped following these claims.
-        if row.get("state").and_then(car_machine::pyval::text) == Some("submission_unknown")
+        if state == Some(RecordState::SubmissionUnknown)
             && car_machine::domain::states::still_followed(
                 &Value::Object(row.clone()),
                 &now,
@@ -152,7 +170,13 @@ fn with_work(
     }) else {
         return false;
     };
-    if count > 32 {
+    // No digest means no authority to withdraw a person's words. Let the
+    // installed watcher finish following that stop before replacing it.
+    if count > 32
+        || rows
+            .iter()
+            .any(|row| !car_scheduler::watch::fingerprinted(row))
+    {
         return false;
     }
     if rows.is_empty() && clear {
@@ -173,7 +197,7 @@ fn a_slow_open_does_not_exhaust_the_queue_budget_when_nothing_is_waiting() {
     ).unwrap();
     drop(open()); // Validate the entire history first.
     // No queue time left, as if validation had taken the entire allowance.
-    let done = with_work(&state, true, true, Duration::ZERO, |_, _, _| {
+    let done = with_work(&state, Reader::Older, true, Duration::ZERO, |_, _, _| {
         panic!("no queue work")
     });
     std::fs::remove_dir_all(state).unwrap();

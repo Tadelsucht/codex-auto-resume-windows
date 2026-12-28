@@ -2605,7 +2605,10 @@ if ($Uninstall) {
         }
         $accounts = Join-Path $InstallHome 'accounts'
         $saved = (Test-Path -LiteralPath $accounts -PathType Container -ErrorAction Stop) -and
-            @(Get-ChildItem -LiteralPath $accounts -File -Force -ErrorAction Stop | Where-Object { $_.Extension -ieq '.dat' } | Select-Object -First 1).Count -gt 0
+            -not (Get-Item -LiteralPath $accounts -Force -ErrorAction Stop).LinkType -and
+            @(Get-ChildItem -LiteralPath $accounts -File -Force -ErrorAction Stop | Where-Object {
+                $_.Extension -ieq '.dat' -and $_.LinkType -notin 'SymbolicLink','Junction'
+            } | Select-Object -First 1).Count -gt 0
         $current = @($rootStamp,$stamp,$kind,[string](Get-AppVersion -Root $AppDir),[int]$saved,[int][bool]$Purge) -join '|'
         $proof = $env:CODEX_AR_REMOVE_CONFIRM -split '\|',2
         if ($proof.Count -ne 2 -or $proof[0] -cnotmatch '^\d+-\d+-\d+$' -or $proof[1] -cne $current) {
@@ -3862,7 +3865,9 @@ try {
     }
     # Even if the health check never finishes, the choices now belong to the installed
     # edition. Replaying a first setup would enable recovery and register startup again.
-    $needStart = -not $keepStartup -or ($watcherWasRunning -and $watcherUnconfirmed)
+    # A confirmed start is good for this boot. Until registration finishes,
+    # a retry on another boot must still honour the original running choice.
+    $needStart = -not $keepStartup -or $watcherWasRunning
     Save-PendingInstall -Version (Get-AppVersion -Root $AppDir) -From $edition -Running $needStart
 
     if ($canRestore) { & $registerPlugin }
@@ -3961,7 +3966,9 @@ try {
     Write-Host ''
     Write-Host 'To change anything: open Codex and ask "open auto resume settings",'
     Write-Host 'or use Start Menu > Codex Auto Resume.'
-    if (-not ($needStart -and $watcherUnconfirmed)) { Complete-InstallRecord }
+    # The outgoing watcher can still be the one holding the mutex, even
+    # after the final health check. Keep the start for a retry in that case.
+    if (-not ($needStart -and ($watcherUnconfirmed -or $previousWatcherStillRunning))) { Complete-InstallRecord }
     elseif (-not (Remove-OwnedItem $installTag)) { Warn 'A temporary installation tag could not be removed.' }
     exit 0
 } finally {

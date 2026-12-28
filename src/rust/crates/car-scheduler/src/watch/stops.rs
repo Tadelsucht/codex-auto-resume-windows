@@ -4,13 +4,11 @@ use super::*;
 // These stops are final even if the switch has since changed. Starting
 // another withdrawal for one of them can never release a second send.
 pub(super) fn retained_stop(row: &Row) -> Option<&str> {
-    match (state_of(row), text_of(row, "withdraw_reason")) {
-        (
-            Some(RecordState::SubmissionUnknown),
-            Some(reason @ ("paused_unknown" | "observe_only_unknown" | "projection_stale")),
-        ) => Some(reason),
-        _ => None,
-    }
+    held(row).filter(|reason| !matches!(*reason, "paused" | "observe_only"))
+}
+
+fn held(row: &Row) -> Option<&str> {
+    car_machine::domain::states::held_stop(state_of(row), text_of(row, "withdraw_reason"))
 }
 
 pub(super) fn requested<H: Host>(host: &H, row: &Row) -> Result<Option<String>, Fault> {
@@ -27,7 +25,7 @@ pub(super) fn requested<H: Host>(host: &H, row: &Row) -> Result<Option<String>, 
         return take("thread_disabled");
     }
     let settings = host.watch_store().settings().map_err(Fault::from_class)?;
-    let retained = text_of(row, "withdraw_reason");
+    let retained = held(row);
     // A late reappearance after an unconfirmed withdrawal cannot turn it
     // back into an ordinary queue entry, even if its original switch is off.
     if let Some(reason) = retained_stop(row) {

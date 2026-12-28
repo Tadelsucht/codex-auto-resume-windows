@@ -43,8 +43,11 @@ impl Defaults {
 
 impl Store {
     fn default_homes(&self) -> Result<(PathBuf, Defaults)> {
-        let path = self.state_dir.join(FILE);
-        if self.links.is_name_surrogate(&path) {
+        Self::read_homes(self.state_dir.join(FILE), &*self.links)
+    }
+
+    fn read_homes(path: PathBuf, links: &dyn crate::session::Links) -> Result<(PathBuf, Defaults)> {
+        if links.is_name_surrogate(&path) {
             return Err(Error::store("State paths must not be symbolic links"));
         }
         let said = match car_machine::pyfile::read(&path) {
@@ -75,6 +78,44 @@ impl Store {
             }
         }
         Ok((path, homes))
+    }
+
+    /// Leave the old reader's bounded exceptions for a returning watcher.
+    /// An additional home already carries its proof in home_key. Never
+    /// displace another record's proof or rely on the clock to infer one.
+    pub(crate) fn keep_waiting_homes(
+        state: &std::path::Path,
+        links: &dyn crate::session::Links,
+        db: &Connection,
+    ) -> Result<()> {
+        let (path, mut homes) = Self::read_homes(state.join(FILE), links)?;
+        let room = OWNERS.saturating_sub(homes.changes.len() + homes.owners.len());
+        if room == 0
+            || links.is_name_surrogate(&path.with_extension(format!("{}.tmp", std::process::id())))
+        {
+            return Ok(());
+        }
+        let waiting = words(WAITING);
+        let query = format!("SELECT interruption_id,folder FROM interruptions JOIN record_folders
+            USING(interruption_id) WHERE home_key='' AND state IN ({}) ORDER BY detected_at DESC LIMIT {OWNERS}",
+            marks(waiting.len()));
+        let before = homes.owners.len();
+        for pair in crate::value::tuples(db, &query, &waiting)? {
+            if homes.owners.len() - before == room {
+                break;
+            }
+            if let (Some(id), Some(key)) = (text(&pair[0]), text(&pair[1]))
+                && ids::is_digest_text(id)
+                && ids::is_digest_text(key)
+                && !homes.owners.iter().any(|(known, _)| known == id)
+            {
+                homes.owners.push((id.to_owned(), key.to_owned()));
+            }
+        }
+        if homes.owners.len() != before {
+            Self::write_homes(path, homes)?;
+        }
+        Ok(())
     }
 
     /// The record `id`, made at `detected`, is the folder's of `key`. Written only where the lines of the changes say

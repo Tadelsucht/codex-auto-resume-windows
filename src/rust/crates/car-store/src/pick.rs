@@ -28,7 +28,13 @@ pub(crate) fn reduced(store: &Store, version: i64) -> bool {
     }
     store.state_dir.parent().is_some_and(|home| {
         match read(store, &home.join(RECORD)) {
-            Ok(record) => record.get("form") == Some(&Value::from(crate::folders::owners::VERSION)),
+            Ok(record) => {
+                // Purge can remove both the program and its backups before
+                // the archive retires the root record. New state is then ours.
+                record.get("form") == Some(&Value::from(crate::folders::owners::VERSION))
+                    && (home.join("app").try_exists().unwrap_or(true)
+                        || !matches!(backup(store, &record), Err(e) if e.kind() == io::ErrorKind::NotFound))
+            }
             // A temporary hold must not let the watcher commit to the reduced copy.
             Err(e) => !matches!(
                 e.kind(),
@@ -108,7 +114,7 @@ fn backup(store: &Store, record: &Map) -> io::Result<PathBuf> {
             return Err(refused());
         }
     }
-    found.ok_or_else(refused)
+    found.ok_or_else(|| io::ErrorKind::NotFound.into())
 }
 
 pub(crate) fn restore(store: &Store) -> io::Result<()> {

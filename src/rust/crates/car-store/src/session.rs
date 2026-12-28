@@ -206,15 +206,16 @@ impl Store {
         if version > SCHEMA_VERSION && readable_from(self.connection(), version)? > SCHEMA_VERSION {
             return Err(newer());
         }
-        if migrate_allowed && crate::pick::reduced(self, version) {
+        let reduced = crate::pick::reduced(self, version);
+        if !migrate_allowed && (reduced || (1..SCHEMA_VERSION).contains(&version)) {
+            return Err(pending());
+        }
+        if reduced {
             self.close();
             crate::pick::restore(self).map_err(|_| pending())?;
             return self.opening(false, check);
         }
         if (1..SCHEMA_VERSION).contains(&version) {
-            if !migrate_allowed {
-                return Err(pending());
-            }
             self.forensic_copy(version)?;
         }
         let marking = migrate_allowed && version == SCHEMA_VERSION && !marked(self.connection())?;
@@ -299,7 +300,6 @@ impl Store {
         Ok(())
     }
 
-    /// `close()`.
     pub fn close(&mut self) {
         self.connection = None;
     }
