@@ -425,3 +425,38 @@ fn different_engine_paths_are_resolved_only_by_the_homes_unique_desktop_holder()
         assert!(checked.contains(&expected.to_lowercase()));
     }
 }
+
+#[test]
+fn recovery_can_reach_the_lock_and_rediscover_its_build_without_overriding_a_pin() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let world = world("writer");
+    world.list(Listed::Rows(vec![
+        row(10, 1, &world.main),
+        row(20, 10, &world.bin),
+        row(21, 10, &world.package),
+    ]));
+    let local = world.stand.local.clone();
+    let env = |name: &str| (name == "LOCALAPPDATA").then(|| local.clone());
+    let os = car_config::Os::here(false, Arc::new(NoLinks));
+    let choose = |explicit: Option<&str>, desired: Option<&str>| {
+        car_codex::compat::probes::discover_for_recovery(
+            (&world.stand, &world.root.join("home").to_string_lossy()),
+            explicit,
+            &|_| Ok(()),
+            desired,
+            &env,
+            &os,
+        )
+        .0
+        .unwrap()
+    };
+    let first = choose(None, None);
+    assert!(same(&first, &world.bin) || same(&first, &world.package));
+    for path in [&world.bin, &world.package] {
+        assert!(same(&choose(None, Some(&path.to_lowercase())), path));
+    }
+    assert!(same(
+        &choose(Some(&world.bin), Some(&world.package)),
+        &world.bin
+    ));
+}

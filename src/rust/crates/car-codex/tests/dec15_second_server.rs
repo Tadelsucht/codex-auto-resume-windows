@@ -20,6 +20,50 @@ use desktop::{Stand, home, main_path, row};
 const ENGINE: &str =
     "C:\\Users\\ExampleUser\\AppData\\Local\\OpenAI\\Codex\\bin\\0a1b2c\\codex.exe";
 
+#[test]
+fn the_writer_can_be_below_an_engine_but_not_below_a_shell() {
+    let app = main_path("26.1218.6710.0");
+    let stand = Stand::new(vec![], &[]);
+    let conflict = [
+        row(10, 1, &app, 100, true),
+        row(10, 1, ENGINE, 150, false),
+        row(11, 10, &app, 105, true),
+    ];
+    let mut stale = conflict.clone();
+    stale[2] = row(11, 10, &app, 99, true);
+    assert_eq!(pairing::app_mains(&stand, &stale).unwrap().len(), 2);
+    let mut missing = row(12, 10, ENGINE, 120, false);
+    let mut child = row(20, 12, ENGINE, 150, false);
+    if let (Value::Object(m), Value::Object(c)) = (&mut missing, &mut child) {
+        m.insert("pid".into(), Value::Null);
+        c.insert("parent".into(), Value::Null);
+    }
+    assert!(
+        !pairing::under_app(
+            &stand,
+            &[conflict[0].clone(), missing],
+            &child,
+            &Value::from(10)
+        )
+        .unwrap()
+    );
+    for (parent, when, valid) in [
+        (ENGINE, 140, true),
+        (ENGINE, 201, false),
+        (r"C:\Windows\System32\cmd.exe", 140, false),
+    ] {
+        let rows = [
+            row(10, 1, &app, 100, true),
+            row(12, 10, parent, when, false),
+            row(20, 12, ENGINE, 200, false),
+        ];
+        assert_eq!(
+            pairing::under_app(&stand, &rows, &rows[2], &Value::from(10)).unwrap(),
+            valid
+        );
+    }
+}
+
 fn pair(stand: &Stand, home: &str) -> std::result::Result<(i64, Map), String> {
     pair_rows(stand, home, &stand.rows, ENGINE)
 }
@@ -74,14 +118,10 @@ fn the_second_server_is_the_cloud_exec_server_and_the_pairing_takes_the_database
     );
     assert_eq!(pair(&stand, &home).map(|(pid, _)| pid), Ok(20));
 
-    // None of the two can be told apart - no holder, or both holding: fail closed, nothing paired.
+    // No holder, or both holding: name neither server. The live main is still the same app.
     for holders in [&[][..], &[20, 21][..]] {
         let stand = Stand::new(layout.clone(), holders);
-        assert_eq!(
-            pair(&stand, &home).map(|(pid, _)| pid),
-            Err("desktop_server_missing_or_ambiguous".to_owned()),
-            "holders {holders:?}"
-        );
+        unnamed(&stand, &home, ENGINE, !holders.is_empty());
     }
 
     // Codex 26.1117 (#67): the app-server runs under one of the app's helpers, the exec-server under the main.
@@ -102,6 +142,24 @@ fn the_second_server_is_the_cloud_exec_server_and_the_pairing_takes_the_database
 
     chatgpt_1215(&home);
     let _ = std::fs::remove_dir_all(&scratch);
+}
+
+fn unnamed(stand: &Stand, home: &str, engine: &str, proven: bool) {
+    use car_codex::system::System;
+    let mut facts = Map::new();
+    let mut app = stand.process_identity(&Value::from(10)).unwrap();
+    if let Value::Object(map) = &mut app {
+        map.insert("server".into(), Value::Null);
+    }
+    assert_eq!(
+        pairing::bind_desktop(stand, &stand.rows, engine, home, false, &mut facts).unwrap(),
+        app
+    );
+    assert_eq!(facts.get("server_holds"), Some(&Value::Bool(proven)));
+    assert_eq!(
+        pairing::bind_desktop(stand, &stand.rows, engine, home, true, &mut facts).is_ok(),
+        proven
+    );
 }
 
 fn chatgpt_1215(home: &str) {
@@ -152,7 +210,12 @@ fn chatgpt_1215(home: &str) {
     extra.push(row(22, 11, &bundled, 180, true));
     assert_eq!(matched(&extra, &[20]), Ok(20));
     for holders in [&[][..], &[20, 21], &[20, 22]] {
-        assert_eq!(matched(&extra, holders), ambiguous);
+        unnamed(
+            &Stand::new(extra.clone(), holders),
+            home,
+            &bundled,
+            !holders.is_empty(),
+        );
     }
     let mut foreign = layout.clone();
     foreign[1] = row(11, 10, r"C:\unrelated\ChatGPT.exe", 110, false);
@@ -178,7 +241,7 @@ fn chatgpt_1215(home: &str) {
     assert_eq!(matched(&alone, &[20]), Ok(20));
     // The same process can be listed for each file. Two candidates still require unique proof.
     assert_eq!(matched(&alone, &[20, 20]), Ok(20));
-    assert_eq!(matched(&layout, &[20, 20]), ambiguous);
+    unnamed(&Stand::new(layout.clone(), &[20, 20]), home, &bundled, true);
     assert_eq!(lone(&alone), (20, Some(Value::Bool(false))));
     let mut conflict = alone.clone();
     conflict.push(row(20, 1, r"C:\unrelated\worker.exe", 150, false));

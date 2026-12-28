@@ -332,7 +332,7 @@ impl Engine {
         if let Some((movement, gate, reason)) = self.not_ones_own(&record, latest.as_ref())? {
             return self.record_told(&record, movement, Some((gate, reason)));
         }
-        let app = self.backend.app_identity()?;
+        let app = self.backend.app_for_thread(&thread)?;
         if !pyval::truthy(&app) {
             let reason = self.no_app_reason();
             return self.record_waits(&record, "thread_available", &reason);
@@ -508,7 +508,7 @@ impl Engine {
                 "released_before_send",
             )));
         }
-        if !crate::py::eq(&self.backend.app_identity()?, app)
+        if !crate::py::eq(&self.backend.app_for_thread(&thread)?, app)
             || pyval::text(&self.backend.loaded(&thread, app)?) != Some("loaded")
         {
             return Ok(Some((

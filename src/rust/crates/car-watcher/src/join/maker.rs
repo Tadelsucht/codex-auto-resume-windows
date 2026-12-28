@@ -87,8 +87,6 @@ impl HomeBackend for HomeTransport {
     }
 }
 
-/// `served or plug.served_elsewhere`: the engines core's own pairing saw the app main run instead, else - where it looked
-/// at none - those the edition plug's own looks found (v0.6.26 final S5; NULL none, a plug that fails none).
 pub(crate) fn served_or_plugs(served: Vec<String>, plug: &Guarded) -> Vec<String> {
     if served.is_empty() {
         plug.served_elsewhere()
@@ -97,7 +95,6 @@ pub(crate) fn served_or_plugs(served: Vec<String>, plug: &Guarded) -> Vec<String
     }
 }
 
-/// The product's engine maker.
 #[derive(Default)]
 pub struct Joined {
     bound: Option<Bound>,
@@ -150,7 +147,6 @@ impl Joined {
             || std::env::var(car_config::paths::ENV_CODEX_EXE).is_ok_and(|found| !found.is_empty())
     }
 
-    /// `App.backend()`.
     fn backend(&mut self) -> Res<Arc<Transport>> {
         if let Some(found) = self.backend.borrow().as_ref() {
             return Ok(Arc::clone(found));
@@ -182,13 +178,16 @@ impl Joined {
         };
         let env = |name: &str| std::env::var(name).ok();
         let config = car_config::Os::here(false, Arc::new(crate::app::Probe));
-        // Decision 16: the app is asked which engine it runs whenever it runs, its first discovery included.
-        let (chosen, asked) = car_codex::compat::probes::discover_asking_app(
+        let preferred = self
+            .elsewhere_seen
+            .first()
+            .filter(|_| self.elsewhere_seen.len() == 1)
+            .map(|p| p.0.as_str());
+        let (chosen, asked) = car_codex::compat::probes::discover_for_recovery(
             (system.as_ref(), &bound.codex_home),
             bound.codex_exe.as_deref(),
             &compatible,
-            !self.elsewhere_seen.is_empty(),
-            true,
+            preferred,
             &env,
             &config,
         );
@@ -231,7 +230,6 @@ impl Joined {
         Ok(transport)
     }
 
-    /// `_served_elsewhere()`.
     fn served_elsewhere(&mut self) -> BTreeSet<(String, (u64, u128))> {
         let Some(bound) = self.bound.as_ref() else {
             return BTreeSet::new();

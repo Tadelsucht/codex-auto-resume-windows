@@ -32,6 +32,7 @@ use crate::system::{System, object};
 use crate::usage::parse_usage;
 
 mod output;
+mod recovery;
 mod route;
 mod telemetry;
 pub use output::offers;
@@ -368,13 +369,18 @@ impl Backend {
 
     /// `app_identity()`: the paired app and server, or None.
     pub fn app_identity(&mut self) -> Result<Option<Value>> {
-        self.served_elsewhere = Vec::new();
         self.app_look = None;
         self.app_look_why = None;
         self.server_holds = None;
         self.layout = None;
+        let previous = std::mem::take(&mut self.served_elsewhere);
         match self.identity() {
-            Ok(found) => Ok(Some(found)),
+            Ok(found) => {
+                if !previous.is_empty() {
+                    self.retain_writer(previous);
+                }
+                Ok(Some(found))
+            }
             Err(Error::Adapter(_) | Error::Os | Error::Python("KeyError" | "TypeError")) => {
                 Ok(None)
             }
@@ -421,81 +427,6 @@ impl Backend {
             }
             Err(other) => Err(other),
         }
-    }
-
-    fn lock_path(&self, thread_id: &str) -> String {
-        winpath::path_str(&winpath::join(
-            &winpath::join(&self.codex_home, "thread-writer-locks"),
-            &format!("{thread_id}.lock"),
-        ))
-    }
-
-    fn users(&self, thread_id: &str) -> Result<Vec<Value>> {
-        self.system.resource_users(&[self.lock_path(thread_id)])
-    }
-
-    /// `loaded(thread_id, app_identity)`: "loaded", "notLoaded", "elsewhere" or "unknown".
-    pub fn loaded(&mut self, thread_id: &str, app_identity: &Value) -> Result<&'static str> {
-        self.session_holder = None;
-        match self.loaded_inner(thread_id, app_identity) {
-            Ok(word) => Ok(word),
-            Err(
-                Error::Adapter(_)
-                | Error::Os
-                | Error::Python("ValueError" | "KeyError" | "TypeError"),
-            ) => Ok("unknown"),
-            Err(other) => Err(other),
-        }
-    }
-
-    fn same_identity(&mut self, app_identity: &Value) -> Result<bool> {
-        Ok(match self.app_identity()? {
-            Some(found) => pyval::eq(&found, app_identity),
-            None => matches!(app_identity, Value::Null),
-        })
-    }
-
-    fn loaded_inner(&mut self, thread_id: &str, app_identity: &Value) -> Result<&'static str> {
-        canonical_uuid(thread_id)?;
-        self.compatible()?;
-        if !pyval::truthy(app_identity) || !self.same_identity(app_identity)? {
-            return Ok("unknown");
-        }
-        let folder = winpath::join(&self.codex_home, "thread-writer-locks");
-        if !std::path::Path::new(&folder).is_dir() {
-            return Ok("unknown");
-        }
-        let users = self.users(thread_id)?;
-        if users.is_empty() {
-            return Ok("notLoaded");
-        }
-        let server = index(app_identity, "server")?;
-        let expected = object(vec![
-            ("pid", index(server, "pid")?.clone()),
-            ("created", index(server, "created")?.clone()),
-        ]);
-        let only = users.len() == 1 && pyval::eq(&users[0], &expected);
-        if only && self.same_identity(app_identity)? {
-            return Ok("loaded");
-        }
-        if users.len() == 1
-            && !only
-            && self.same_identity(app_identity)?
-            && self.server_holds == Some(true)
-            && pairing::session_kind(
-                self.system.as_ref(),
-                self.rows.as_deref(),
-                &users[0],
-                &self.codex_exe,
-            )?
-        {
-            self.session_holder = Some((
-                index(&users[0], "pid")?.clone(),
-                index(&users[0], "created")?.clone(),
-            ));
-            return Ok("elsewhere");
-        }
-        Ok("unknown")
     }
 
     /// `holder(thread_id)`: "none", "session", "ours" or "unknown".

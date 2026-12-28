@@ -64,7 +64,7 @@ impl Engine {
         if matches!(app, Value::Null) {
             return Ok(self.unheld_now(thread_id, false));
         }
-        if !py::eq(&self.backend.app_identity()?, app) {
+        if !py::eq(&self.backend.app_for_thread(thread_id)?, app) {
             return Ok(false);
         }
         let loaded = self.backend.loaded(thread_id, app)?;
@@ -134,7 +134,7 @@ impl Engine {
     /// `_unheld_now(thread_id, ours)`: whether the Codex app is still not running and nothing holds `thread_id`.
     pub(crate) fn unheld_now(&self, thread_id: &str, ours: bool) -> bool {
         let look = || -> Py<bool> {
-            if !matches!(self.backend.app_identity()?, Value::Null) {
+            if !matches!(self.backend.app_for_thread(thread_id)?, Value::Null) {
                 return Ok(false);
             }
             let holder = self.holder(thread_id)?;
@@ -234,7 +234,7 @@ impl Engine {
                     if matches!(app, Value::Null) {
                         return Ok(self.unheld_now(&thread_id, true));
                     }
-                    Ok(py::eq(&self.backend.app_identity()?, app)
+                    Ok(py::eq(&self.backend.app_for_thread(&thread_id)?, app)
                         && pyval::is(&self.backend.loaded(&thread_id, app)?, "notLoaded"))
                 };
                 look() == Ok(true) && authorized() == Ok(true)
