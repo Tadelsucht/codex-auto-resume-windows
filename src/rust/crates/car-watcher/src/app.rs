@@ -630,15 +630,9 @@ impl World for App {
         }
         let keys_changed = held != self.managed;
         if keys_changed {
-            let codes = held.codes();
-            self.info(&format!(
-                "administrator's policy keys: {}",
-                if codes.is_empty() {
-                    "none".to_owned()
-                } else {
-                    codes.join(", ")
-                }
-            ));
+            let codes = held.codes().join(", ");
+            let keys = if codes.is_empty() { "none" } else { &codes };
+            self.info(&format!("administrator's policy keys: {keys}"));
             self.managed = held.clone();
         }
         let mut quiet_changed = false;
@@ -684,8 +678,13 @@ impl World for App {
     fn engine_state(&self) -> String {
         self.maker.engine_state()
     }
-    fn refresh_homes(&self, homes: &mut crate::homes::Homes) {
-        homes.apply_policy(&Value::Object(self.stored.clone()), &self.managed);
+    fn refresh_built(&mut self, mut reload: Reload<'_>) {
+        // Discovery can outlast a settings edit. Existing homes also need edits read before the build.
+        let homes = reload.homes.take();
+        self.refresh_settings(Some(reload));
+        if let Some(homes) = homes {
+            homes.apply_policy(&self.personal_settings(), &self.managed);
+        }
     }
     fn managed(&self) -> Managed {
         self.managed.clone()

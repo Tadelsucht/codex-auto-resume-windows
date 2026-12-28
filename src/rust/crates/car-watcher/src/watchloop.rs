@@ -133,7 +133,7 @@ pub trait World: crate::homes::HomesApp {
     fn compatibility_tick(&mut self);
     /// Adopt edits, update engines and persist Observe only and the administrator's pause.
     fn refresh_settings(&mut self, engine: Option<Reload<'_>>);
-    fn refresh_homes(&self, _homes: &mut Homes) {}
+    fn refresh_built(&mut self, _reload: Reload<'_>) {}
     fn engine_state(&self) -> String;
     fn managed(&self) -> car_policy::settings::managed::Managed;
     fn personal_settings(&self) -> Value {
@@ -645,44 +645,42 @@ fn tick_body(
     store: &Rc<Store>,
     engine: &mut Option<Box<dyn TickEngine>>,
     last_enabled: &mut Option<bool>,
-    waking: Option<&mut Waking>,
+    mut waking: Option<&mut Waking>,
 ) -> Res<()> {
     if store.schema_version()? > car_store::SCHEMA_VERSION
         && store.readable_from()? > car_store::SCHEMA_VERSION
     {
         return Err(Fault::named("StateFromNewerVersion", "newer schema"));
     }
-    if engine.is_some() && world.engine_moved() {
+    let building = engine.is_none() || world.engine_moved();
+    if building {
         *engine = None;
-    }
-    if engine.is_none() {
         let built = guarded(|| world.engine(store));
         world.compatibility_tick();
         *engine = Some(built?);
-        world.refresh_homes(&mut state.homes);
-    } else if let Some(held) = engine.as_mut() {
-        world.refresh_settings(Some(Reload {
-            engine: &mut **held,
-            store: Some(store.as_ref()),
-            homes: Some(&mut state.homes),
-        }));
+    }
+    let engine = engine.as_mut().expect("built above");
+    let reload = Reload {
+        engine: &mut **engine,
+        store: Some(store),
+        homes: Some(&mut state.homes),
+    };
+    if building {
+        world.refresh_built(reload);
+    } else {
+        world.refresh_settings(Some(reload));
         world.compatibility_tick();
     }
     let enabled = store.settings_facts()?.enabled;
     if Some(enabled) != *last_enabled {
-        world.info(&format!(
-            "auto-resume is {}",
-            if enabled {
-                "enabled"
-            } else {
-                "disabled (kill switch active; no submissions)"
-            }
-        ));
+        world.info(if enabled {
+            "auto-resume is enabled"
+        } else {
+            "auto-resume is disabled (kill switch active; no submissions)"
+        });
         *last_enabled = Some(enabled);
     }
-    let engine = engine.as_mut().expect("built above");
     // Before any gate runs: what fell due during a long sleep waits for a person first.
-    let mut waking = waking;
     let mut slept_first = |world: &dyn HomesApp, engine: &mut dyn TickEngine, homes: &mut Homes| {
         let Some(waking) = waking.as_deref_mut() else {
             return Ok(());

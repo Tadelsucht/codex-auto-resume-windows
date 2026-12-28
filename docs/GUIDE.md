@@ -342,6 +342,9 @@ If a waiting task changed from the main folder to an additional one or the other
 The switch also waits if the app cannot tell whether it can safely withdraw a queued message. It leaves messages
 you edited alone.
 
+If your first installation was interrupted and v0.6.29-beta, v0.6.29-beta.2 or v0.6.29-beta.3 cannot read the
+installation record, finish the installation with the installer you started with, then use **Install another version...**.
+
 **Pre-releases too.** Pre-releases are offered as releases are, older and newer, in either edition: one
 you pick by name and confirm is installed as a release would be, an older one with your state converted
 first where it needs that. *Check for updates* still offers only the newest pre-release newer than both
