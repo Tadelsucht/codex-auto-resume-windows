@@ -58,9 +58,14 @@ pub trait System: Send + Sync {
     fn package_roots(&self, family: &str) -> Result<Vec<String>>;
     /// v0.6.27 beta.2 (seat nufix, REVIEW-nu NUR-N1): [`System::package_roots`] with each package's identity name and
     /// whether the Store installed it (not a developer-mode registration, not sideloaded) - what NU8's trust in the
-    /// app's signer rests on. The default knows none, so a stand-in that does not answer trusts nothing (fail closed).
+    /// app's signer rests on. Distinguish an older inventory without package data
+    /// from an explicit empty list. Neither can establish a new path or signer.
     fn package_records(&self, _family: &str) -> Result<Vec<PackageRecord>> {
-        Ok(Vec::new())
+        Err(Error::Os)
+    }
+    /// Open the package's local manifest. The reader limits the bytes consumed.
+    fn open_manifest(&self, file: &str) -> std::io::Result<std::fs::File> {
+        std::fs::File::open(file)
     }
     /// v0.6.27 beta.2 (seat nufix, REVIEW-nu NUR-N2): who signed the file at `path` as a whole - the signing
     /// certificate's entire subject and the subjects of its chain to a root this PC trusts (car-platform

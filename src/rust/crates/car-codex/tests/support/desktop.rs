@@ -28,6 +28,11 @@ pub struct Stand {
     pub holders: Mutex<Vec<i64>>,
     locks: Mutex<std::collections::BTreeMap<String, Holders>>,
     pub signed_engines: Vec<String>,
+    pub packages: Option<Vec<car_codex::system::PackageRecord>>,
+    pub native: Option<String>,
+    pub elapsed: u64,
+    /// Package records, manifest opens, root lists and path resolutions.
+    pub questions: Mutex<[usize; 4]>,
     pub switch: Mutex<Option<(i64, Value)>>,
     changed: Mutex<Option<(i64, Value)>>,
 }
@@ -45,6 +50,10 @@ impl Stand {
             holders: Mutex::new(holders.to_vec()),
             locks: Mutex::default(),
             signed_engines: Vec::new(),
+            packages: None,
+            native: None,
+            elapsed: 0,
+            questions: Mutex::default(),
             switch: Mutex::default(),
             changed: Mutex::default(),
         }
@@ -78,7 +87,7 @@ impl System for Stand {
             return self.profile.clone();
         }
         name.eq_ignore_ascii_case("ProgramW6432")
-            .then(|| NATIVE.to_owned())
+            .then(|| self.native.as_deref().unwrap_or(NATIVE).to_owned())
     }
     fn processes_named(&self, _names: &[&str], _families: &[&str]) -> Result<Vec<Value>> {
         let mut rows = self.rows.clone();
@@ -167,16 +176,32 @@ impl System for Stand {
         4242
     }
     fn monotonic(&self) -> f64 {
-        1000.0
+        1000.0 + self.elapsed as f64
     }
     fn resolve(&self, text: &str) -> Option<String> {
+        self.questions.lock().unwrap()[3] += 1;
         Some(text.to_owned())
     }
     fn restart_manager_available(&self) -> bool {
         true
     }
     fn package_roots(&self, _family: &str) -> Result<Vec<String>> {
-        Ok(Vec::new())
+        self.questions.lock().unwrap()[2] += 1;
+        Ok(self
+            .packages
+            .iter()
+            .flatten()
+            .map(|p| p.root.clone())
+            .collect())
+    }
+    fn package_records(&self, family: &str) -> Result<Vec<car_codex::system::PackageRecord>> {
+        self.questions.lock().unwrap()[0] += 1;
+        assert_eq!(family, codex_app_family());
+        self.packages.clone().ok_or(Error::Os)
+    }
+    fn open_manifest(&self, file: &str) -> std::io::Result<std::fs::File> {
+        self.questions.lock().unwrap()[1] += 1;
+        std::fs::File::open(file)
     }
 }
 

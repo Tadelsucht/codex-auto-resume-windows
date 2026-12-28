@@ -113,9 +113,12 @@ impl Backend {
             if path.to_lowercase() == self.codex_exe.to_lowercase() {
                 return Ok("loaded");
             }
-            // A refreshed inventory can disprove a descendant immediately.
-            // Only a writer absent from the tree needs a short-lived hint.
-            let descendants = pairing::server_engines(system, &rows)?;
+            // The unscoped inventory cannot name a build across several
+            // roots. Keep only a short-lived hint from the verified lock.
+            let descendants = match pairing::server_engines(system, &rows) {
+                Err(Error::Adapter("desktop_main_missing_or_ambiguous")) => Vec::new(),
+                result => result?,
+            };
             self.writer_hint = (!descendants
                 .iter()
                 .any(|p| p.to_lowercase() == path.to_lowercase()))
@@ -177,14 +180,18 @@ impl Backend {
             map.insert("server".into(), Value::Null);
             return Ok(app);
         }
-        // A second home without a database holder must prove this very conversation.
+        // A second home without a database holder, or several app roots,
+        // must prove this very conversation.
         // Never carry the proof over to another thread or a home-wide query.
         let (Some(id), Some("unmatched"), Some(rows)) =
             (thread, self.app_look, self.rows.as_deref())
         else {
             return Ok(Value::Null);
         };
-        let Ok(mut app) = pairing::live_main(self.system.as_ref(), rows) else {
+        let Ok(mut app) = pairing::live_main(self.system.as_ref(), rows, || {
+            canonical_uuid(id)?;
+            self.users(id)
+        }) else {
             return Ok(Value::Null);
         };
         if self.loaded(id, &app)? != "loaded" {
