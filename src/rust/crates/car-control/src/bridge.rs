@@ -1,4 +1,4 @@
-//! `controlcli.py`: the JSON bridge over the shared control layer - its commands, its framing and its refusals.
+//! The JSON bridge over the shared control layer - its commands, its framing and its refusals.
 //!
 //! The standalone window drives the product through this, so it re-implements no validation, defaults or
 //! persistence. Two ways to call it, one set of commands:
@@ -25,7 +25,7 @@ use crate::layer::Control;
 
 pub mod command;
 pub mod reply;
-pub use command::{Asked, Command, Given, PLAIN, WITH_ARGUMENT, given};
+pub use command::{Asked, Command, Given, given};
 pub use reply::Reply;
 
 /// Big enough for the largest Save the settings layer accepts (`MAX_LINE`), counted in characters.

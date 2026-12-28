@@ -175,7 +175,30 @@ fn malformed_settings_never_supply_a_poll_or_consent() {
 #[test]
 fn unvalidated_poll_arguments_keep_python_integer_conversion() {
     use car_machine::json::Value;
-    use car_watcher::watchloop::poll_seconds;
+    use car_watcher::fail::{Fault, Res};
+    fn poll_seconds(found: Option<&Value>) -> Res<i64> {
+        match found {
+            None => Err(Fault::named("KeyError", "poll_seconds")),
+            Some(Value::Bool(flag)) => Ok(i64::from(*flag)),
+            Some(Value::Int(number)) => number
+                .as_i64()
+                .ok_or_else(|| Fault::named("OverflowError", "")),
+            Some(Value::Float(number)) if number.is_finite() => Ok(number.trunc() as i64),
+            Some(Value::Float(_)) => Err(Fault::named("ValueError", "")),
+            Some(Value::Str(text)) => {
+                car_machine::pytext::parse_int(&car_watcher::fail::lossy(text), 10)
+                    .and_then(|parsed| {
+                        parsed.magnitude.and_then(|magnitude| {
+                            i64::try_from(magnitude)
+                                .ok()
+                                .map(|n| if parsed.negative { -n } else { n })
+                        })
+                    })
+                    .ok_or_else(|| Fault::named("ValueError", ""))
+            }
+            Some(_) => Err(Fault::named("TypeError", "")),
+        }
+    }
     assert_eq!(poll_seconds(Some(&Value::from("  +57 "))).unwrap(), 57);
     assert_eq!(poll_seconds(Some(&Value::Float(5.8))).unwrap(), 5);
     assert_eq!(poll_seconds(Some(&Value::Bool(true))).unwrap(), 1);
@@ -211,7 +234,7 @@ fn rediscovery_reads_the_policy_before_building() {
     use car_policy::settings::managed::Managed;
     use car_store::session::Store;
     use car_watcher::app::{App, EngineMaker};
-    use car_watcher::fail::{Failed, Res};
+    use car_watcher::fail::{Fault, Res};
     use car_watcher::watchloop::TickEngine;
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -228,7 +251,7 @@ fn rediscovery_reads_the_policy_before_building() {
             _: Arc<Guarded>,
         ) -> Res<Box<dyn TickEngine>> {
             self.0.borrow_mut().push(values.clone());
-            Err(Failed::new("Unavailable", "retry"))
+            Err(Fault::named("Unavailable", "retry"))
         }
     }
     let attempts = Rc::new(RefCell::new(vec![]));

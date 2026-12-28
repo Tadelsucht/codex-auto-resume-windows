@@ -58,7 +58,10 @@ fn tray_disarm_only_applies_to_the_batch_in_the_open_menu() {
         assert_eq!(control.read_power_action().unwrap().0, "ok");
     };
     let press = |nonce: &str| {
-        watcher.post_action("disarm_power", &Map::from([("nonce".into(), nonce.into())]))
+        watcher.act(Act::DisarmPower(&Map::from([(
+            "nonce".into(),
+            nonce.into(),
+        )])))
     };
     arm("aaaaaaaaaaaaaaaa");
     let mut displayed = Map::new();
@@ -141,10 +144,10 @@ fn tray_late_card_cancel_refreshes_both_views() {
     // The first cancellation happened in another view. The card is still on screen.
     store.cancel_interruption(&key, 101., "gui").unwrap();
     let uri = car_surface::notice_uris::cancel_uri(&Value::from(key.as_str()));
-    let Value::Object(reply) = &watcher.post_action(
-        "notice_action",
-        &Map::from([("uri".into(), Value::from(uri))]),
-    ) else {
+    let Value::Object(reply) = &watcher.act(Act::NoticeAction(&Map::from([(
+        "uri".into(),
+        Value::from(uri),
+    )]))) else {
         panic!()
     };
     assert_eq!(reply.get("result"), Some(&Value::from("already_finished")));

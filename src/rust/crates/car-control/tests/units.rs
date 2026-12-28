@@ -3,7 +3,7 @@
 
 use car_control::aside::stamp;
 use car_control::bridge::{
-    DAYS, GENERIC_ERROR, PLAIN, WITH_ARGUMENT, encode, flag, payload, rejected, statistics_days,
+    Command, DAYS, GENERIC_ERROR, encode, flag, payload, rejected, statistics_days,
 };
 use car_control::error::{
     Failure, MAX_BUDGET_RESETS, REFUSALS_RESTORE, interruption_id, refusal, thread_id,
@@ -21,9 +21,16 @@ fn object(pairs: &[(&str, Value)]) -> Map {
 
 #[test]
 fn the_command_lists_are_the_references() {
-    assert_eq!(PLAIN.len(), 23);
-    assert_eq!(WITH_ARGUMENT.len(), 28);
-    assert!(PLAIN.iter().all(|name| !WITH_ARGUMENT.contains(name)));
+    let (plain, with_argument): (Vec<_>, Vec<_>) = Command::ALL
+        .into_iter()
+        .partition(|cmd| !cmd.takes_argument());
+    assert_eq!(plain.len(), 23);
+    assert_eq!(with_argument.len(), 28);
+    assert!(
+        plain
+            .iter()
+            .all(|cmd| with_argument.iter().all(|other| cmd.name() != other.name()))
+    );
 }
 
 #[test]

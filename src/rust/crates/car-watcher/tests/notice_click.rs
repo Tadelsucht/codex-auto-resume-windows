@@ -49,7 +49,7 @@ impl EngineMaker for Keeps {
         _managed: &car_policy::settings::managed::Managed,
         _plug: Arc<Guarded>,
     ) -> car_watcher::fail::Res<Box<dyn TickEngine>> {
-        Err(car_watcher::fail::Failed::new("EngineNotJoined", ""))
+        Err(car_watcher::fail::Fault::named("EngineNotJoined", ""))
     }
 }
 

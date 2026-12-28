@@ -12,7 +12,7 @@ impl HomesApp for Reopen<'_> {
         Value::Null
     }
     fn info(&self, _: &str) {}
-    fn record_failure(&self, _: &str, _: &Failed) {
+    fn record_failure(&self, _: &str, _: &Fault) {
         assert!(self.broken)
     }
     fn now(&mut self) -> f64 {
@@ -43,7 +43,7 @@ impl HomesApp for Reopen<'_> {
     }
     fn home_backend(&mut self, _: &str, _: &str) -> Res<Box<dyn HomeBackend>> {
         if self.broken {
-            return Err(Failed::named("OSError", "unavailable"));
+            return Err(Fault::named("OSError", "unavailable"));
         }
         Ok(Box::new(Asked))
     }

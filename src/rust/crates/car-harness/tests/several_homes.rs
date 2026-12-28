@@ -16,7 +16,7 @@ use std::sync::atomic::Ordering;
 use car_machine::json::Value;
 use car_policy::plug::Guarded;
 use car_store::Store;
-use car_watcher::fail::{Failed, Res};
+use car_watcher::fail::{Fault, Res};
 use car_watcher::homes::{EveryHome, HeldLock, HomeBackend, HomeRun, Homes, HomesApp};
 use car_watcher::join::engine::Driven;
 use car_watcher::waking::Sleeper;
@@ -221,7 +221,7 @@ impl HomesApp for App {
         Value::Null
     }
     fn info(&self, _: &str) {}
-    fn record_failure(&self, label: &str, failed: &Failed) {
+    fn record_failure(&self, label: &str, failed: &Fault) {
         panic!("{label}: {}", failed.class());
     }
     fn now(&mut self) -> f64 {
@@ -393,7 +393,7 @@ impl HomesApp for With {
         Value::Object([("codex_homes".into(), homes)].into_iter().collect())
     }
     fn info(&self, _: &str) {}
-    fn record_failure(&self, label: &str, failed: &Failed) {
+    fn record_failure(&self, label: &str, failed: &Fault) {
         panic!("{label}: {failed:?}");
     }
     fn now(&mut self) -> f64 {

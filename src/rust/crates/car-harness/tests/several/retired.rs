@@ -26,7 +26,7 @@ impl HomesApp for SimApp<'_> {
         self.settings.values()
     }
     fn info(&self, _: &str) {}
-    fn record_failure(&self, label: &str, failed: &Failed) {
+    fn record_failure(&self, label: &str, failed: &Fault) {
         panic!("{label}: {failed:?}")
     }
     fn now(&mut self) -> f64 {

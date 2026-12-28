@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use car_machine::json::{Map, Value};
-use car_watcher::api::Watcher;
+use car_watcher::api::{Act, Watcher};
 
 const ENDS_WITHIN: Duration = Duration::from_secs(30);
 
@@ -111,10 +111,10 @@ fn pump(watcher: &Watcher, mut act: impl FnMut(&Watcher) -> bool) -> Option<i64>
         };
         match kind(&event).as_str() {
             "surfaces" => {
-                watcher.post_action("tray_started", &Map::new());
+                watcher.act(Act::TrayStarted(&Map::new()));
             }
             "close" => {
-                watcher.post_action("closed", &Map::new());
+                watcher.act(Act::Closed);
             }
             "ended" => {
                 watcher.join();

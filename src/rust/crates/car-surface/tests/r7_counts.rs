@@ -3,7 +3,7 @@ use car_machine::domain::record::Record;
 use car_machine::json::{Map, Value};
 use car_machine::lax::Lax;
 use car_surface::seam::TrayStore;
-use car_surface::tray::model::{Counts, snapshot_from};
+use car_surface::tray::model::Counts;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
@@ -63,9 +63,9 @@ fn unmatched_candidates_share_one_disabled_read() {
     .unwrap();
     assert_eq!(typed.unmatched, 2);
     assert_eq!(typed.next_at.to_value(), Value::from(23));
-    assert_eq!(snapshot_from(&tray).unwrap(), typed.to_value());
+    assert_eq!(Counts::read(&tray).unwrap().to_value(), typed.to_value());
     assert_eq!(tray.reads.get(), 1);
     tray.rows.clear();
-    snapshot_from(&tray).unwrap();
+    Counts::read(&tray).unwrap().to_value();
     assert_eq!(tray.reads.get(), 1);
 }

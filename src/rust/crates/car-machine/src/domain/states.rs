@@ -1,13 +1,4 @@
-//! `domain/states.py`: the recovery state machine, the states a record may be stored in and the moves allowed.
-//!
-//! The groups of states (`WAITING`, `CLAIMED`, ...) and `PLAIN_MOVES` are generated into
-//! [`crate::vocab_gen::domain_states`] from the tag. Seat R1 types them over [`RecordState`]: each group a `const fn`,
-//! the moves a `match` over every state ([`RecordState::may_move_to`], [`plain_move`]), held to the tables by the tests.
-//!
-//! The functions taking a [`Value`] are the shims of the untyped callers (car-store, car-engine, car-scheduler,
-//! the other edition): they answer the reference's exception for a value of the wrong kind, then ask the typed core. Each
-//! caller's seat (R3, R6, R8) moves to the typed API; R9 removes a shim nobody calls. They are not `#[deprecated]`:
-//! under `clippy -D warnings` that would need an allow in 25 call sites of crates other seats are editing.
+//! Recovery states and transitions, checked against the generated vocabulary.
 
 use crate::json::Value;
 use crate::pyval::{self, Num, Py, compare, get, is, minus, truthy};
@@ -198,7 +189,7 @@ impl RecordState {
     }
 }
 
-/// `plain_move_allowed(old, new)` for typed states: staying is always allowed, else `PLAIN_MOVES`.
+/// A record may stay in place or follow a listed transition.
 pub const fn plain_move(old: RecordState, new: RecordState) -> bool {
     old as u8 == new as u8 || old.may_move_to(new)
 }
@@ -246,19 +237,6 @@ pub fn still_followed(row: &Value, now: &Value, window: &Value) -> Py<bool> {
     let elapsed = minus(now, sent)?;
     let limit = Num::of(window).ok_or("TypeError")?.as_f64();
     Ok(elapsed <= limit)
-}
-
-/// `plain_move_allowed(old, new)`: whether `Store.update` may move a record from `old` to `new`. Equal values (any
-/// kind) may always stay; then an unhashable value raises; then two state words ask [`plain_move`]. The shim of it.
-pub fn plain_move_allowed(old: &Value, new: &Value) -> Py<bool> {
-    if pyval::eq(old, new) {
-        return Ok(true);
-    }
-    let (from, to) = (state_of(old)?, state_of(new)?);
-    Ok(match (from, to) {
-        (Some(from), Some(to)) => from.may_move_to(to),
-        _ => false,
-    })
 }
 
 /// `epoch(value, low, high, integer=, exact=, finite=)`: whether `value` is a plausible time. A boolean is never a
@@ -313,14 +291,24 @@ mod tests {
     use crate::json::from_str;
     use crate::vocab_gen::domain_states as table;
 
+    fn move_values(old: &Value, new: &Value) -> Py<bool> {
+        if pyval::eq(old, new) {
+            return Ok(true);
+        }
+        Ok(match (state_of(old)?, state_of(new)?) {
+            (Some(from), Some(to)) => plain_move(from, to),
+            _ => false,
+        })
+    }
+
     fn v(text: &str) -> Value {
         from_str(text).unwrap()
     }
 
     #[test]
     fn moves_and_queues() {
-        assert!(plain_move_allowed(&v("\"queued\""), &v("\"turn_started\"")).unwrap());
-        assert!(!plain_move_allowed(&v("\"failed\""), &v("\"queued\"")).unwrap());
+        assert!(move_values(&v("\"queued\""), &v("\"turn_started\"")).unwrap());
+        assert!(!move_values(&v("\"failed\""), &v("\"queued\"")).unwrap());
         assert!(may_be_queued(&v("\"submitting\""), &Value::Null).unwrap());
         assert!(!may_be_queued(&v("\"submission_unknown\""), &Value::Null).unwrap());
         assert!(may_be_queued(&v("[]"), &Value::Null).is_err());
@@ -376,7 +364,7 @@ mod tests {
                         .any(|each| each.as_str() == Some(new.as_str()))
                 });
                 assert_eq!(old.may_move_to(*new), in_table, "{old:?} -> {new:?}");
-                let shim = plain_move_allowed(&Value::lit(old.as_str()), &Value::lit(new.as_str()));
+                let shim = move_values(&Value::lit(old.as_str()), &Value::lit(new.as_str()));
                 assert_eq!(shim, Ok(plain_move(*old, *new)), "{old:?} -> {new:?}");
                 allowed += usize::from(plain_move(*old, *new));
                 for queue_id in [Value::Null, Value::lit("q")] {
@@ -390,20 +378,16 @@ mod tests {
         }
         // 27 stays, and the moves the table lists between two different states.
         assert_eq!(allowed, 27 + 2 * 4 + 7 + 6 + 4 + 7 * 11 + 6);
-        assert_eq!(
-            plain_move_allowed(&v("\"nope\""), &v("\"queued\"")),
-            Ok(false)
-        );
-        assert_eq!(
-            plain_move_allowed(&v("\"queued\""), &v("\"nope\"")),
-            Ok(false)
-        );
-        assert_eq!(plain_move_allowed(&v("[1]"), &v("[1]")), Ok(true));
+        assert_eq!(move_values(&v("\"nope\""), &v("\"queued\"")), Ok(false));
+        assert_eq!(move_values(&v("\"queued\""), &v("\"nope\"")), Ok(false));
+        assert_eq!(move_values(&v(r#""nope""#), &v(r#""nope""#)), Ok(true));
+        assert_eq!(move_values(&v("[1]"), &v("[1]")), Ok(true));
         // An unhashable value raises what hashing it raises.
         let unhashable = pyval::hashable(&v("[1]")).map(|()| false);
         assert!(unhashable.is_err());
-        assert_eq!(plain_move_allowed(&v("[1]"), &v("\"queued\"")), unhashable);
-        assert_eq!(plain_move_allowed(&v("1"), &v("\"queued\"")), Ok(false));
+        assert_eq!(move_values(&v(r#""nope""#), &v(r#""nope""#)), Ok(true));
+        assert_eq!(move_values(&v("[1]"), &v("\"queued\"")), unhashable);
+        assert_eq!(move_values(&v("1"), &v("\"queued\"")), Ok(false));
         assert_eq!(may_be_queued(&v("{}"), &Value::Null), unhashable);
         assert_eq!(may_be_queued(&v("7"), &Value::Null), Ok(false));
     }

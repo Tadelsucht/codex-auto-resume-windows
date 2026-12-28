@@ -304,16 +304,31 @@ fn the_host_walk_and_the_owner_rule() {
     );
     let verdict = kernel::host_verdict(10, &table, None);
     assert_eq!(
-        (verdict.state, verdict.app.as_deref()),
+        (verdict.state.as_str(), verdict.app.as_deref()),
         ("inside", Some("OpenAI.Codex"))
     );
+    assert_eq!(
+        kernel::host_verdict(99, &table, None).state,
+        kernel::HostState::Unknown
+    );
+    assert_eq!(
+        kernel::host_verdict(10, &HashMap::from([(10, (0, 300, None))]), None)
+            .state
+            .as_str(),
+        "outside"
+    );
+    assert_eq!(kernel::HostState::Unknown.as_str(), "unknown");
+    assert_eq!(kernel::HostState::parse("unsupported"), None);
     // a parent created after its child is not its parent
     let reused = HashMap::from([
         (10, (20, 100, None)),
         (20, (0, 200, Some("A_b".to_string()))),
     ]);
     assert_eq!(kernel::decide_host(10, &reused), None);
-    assert_eq!(kernel::host_verdict(99, &table, None).state, "unknown");
+    assert_eq!(
+        kernel::host_verdict(99, &table, None).state.as_str(),
+        "unknown"
+    );
     assert!(kernel::trusted_owner(
         Some("S-1-5-32-544"),
         Some("S-1-5-21-1")

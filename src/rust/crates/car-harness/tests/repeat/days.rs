@@ -27,7 +27,7 @@ use car_store::Store;
 use car_watcher::afterwork::{Activity, AfterWork, ThisPowerdown};
 use car_watcher::app::{App, EngineMaker, Start};
 use car_watcher::events::Events;
-use car_watcher::fail::{Failed, Res};
+use car_watcher::fail::{Fault, Res};
 use car_watcher::health::{Health, ThisProcess};
 use car_watcher::homes::{HeldLock, HomeBackend, HomesApp};
 use car_watcher::join::{Bound, engine::Driven};
@@ -954,7 +954,7 @@ impl HomesApp for Turned {
     fn info(&self, line: &str) {
         self.app.info(line);
     }
-    fn record_failure(&self, label: &str, failed: &Failed) {
+    fn record_failure(&self, label: &str, failed: &Fault) {
         *self
             .recorded
             .borrow_mut()

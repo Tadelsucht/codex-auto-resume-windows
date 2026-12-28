@@ -1,9 +1,4 @@
-//! The probe `tests/rustdiff/platform_diffs.py` asks its questions of (dev only, an example, never shipped).
-//!
-//! JSON lines in, JSON lines out, one reply per request, framing as `car-harness serve`. A request names an `op` and
-//! its arguments; the reply is `{"ok": <value>}` or `{"error": <text>}`. The probe never writes the real registry
-//! (every registry op runs on `FakeRegistry`), never starts anything but through the recording starter, and never
-//! acts on power (`refuse_power_actions` first). Named objects are made in the scratch home the request names.
+//! Test probe for platform operations with a fake registry, recorded launches and power actions refused.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -478,7 +473,7 @@ fn host_table(rows: &Json) -> HashMap<u32, kernel::HostRow> {
 }
 
 fn verdict_json(verdict: &kernel::HostVerdict) -> Json {
-    json!({"state": verdict.state, "family": verdict.family, "app": verdict.app})
+    json!({"state": verdict.state.as_str(), "family": verdict.family, "app": verdict.app})
 }
 
 fn entries(request: &Json, key: &str) -> Vec<acl::Entry> {

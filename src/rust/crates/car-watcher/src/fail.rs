@@ -1,7 +1,4 @@
-//! What a call of the watcher raised, as Python names it: the exception's class and `str(exc)`. The watcher's
-//! `_record_failure(label)` writes the class alone into the main log, so the class is what every port keeps; and
-//! D15's one catcher (car-machine `caught`) turns a panic into the same thing at every boundary the reference
-//! catches `Exception` at.
+//! The watcher logs the fault class and keeps the message for callers.
 
 use car_machine::caught::{Payload, catch, class_of, raised};
 use car_store::errors::Kind;
@@ -104,11 +101,6 @@ impl Fault {
             classified => classified,
         }
     }
-
-    /// R9 removes this constructor with the old name.
-    pub fn new(class: &str, message: impl Into<String>) -> Self {
-        Self::named(class, message)
-    }
 }
 
 // As before, two exceptions with the same class and text compare equal whatever raised them.
@@ -124,9 +116,6 @@ impl std::fmt::Display for Fault {
         write!(formatter, "{}: {}", self.class(), self.message())
     }
 }
-
-/// Compatibility for scripted engines and tests until R9.
-pub type Failed = Fault;
 
 impl From<car_store::errors::Error> for Fault {
     fn from(error: car_store::errors::Error) -> Fault {
