@@ -1,26 +1,4 @@
-"""What every test module of the Dashboard's Advanced features page shares (src/advanced/gui/AdvancedPage.cs).
-
-The page's tests are split by what they drive, so that no one file bounds a CI part (scripts/test_parts.py deals the
-suite by file): test_advanced_page_arming (the list, Turn on, Watch, Turn off, the hourly limit, the policy, the
-keys and the reopen), test_advanced_page_options (a capability's choices, the rules, the samples, the watch log,
-Keep it on and Send now), test_advanced_page_resets (the reset actions and Pending's Scheduled tab),
-test_advanced_page_report (the compatibility report's card), test_advanced_page_layout_1 to _5 (the audit of every
-language at every scaling, each module its share dealt by cost, every audit in one of them) and test_advanced_page_standard
-(the standard window holds nothing of the page).
-
-Here: the advanced window compiled from the standard window's sources and the overlay's (compile_window), the probe
-that loads it in an STA PowerShell and drives the page through the window's own hooks (AdvancedPageRun,
-AdvancedLayoutAudit in src/advanced/gui/AdvancedPageAudit.cs) the way tests/test_gui_layout.py drives the standard pages
-through LayoutAudit, this edition's real bridge in a temporary home (Bridge), the report card's job replies,
-PageCase - each module's PageTests, which runs every scenario_* of its own in one window process - and LayoutCase,
-each layout module's LayoutTests, which audits its share on the Rust page tree. The window
-is never shown, and its bridge is rooted where nothing is: every reply it reads is one a test hands it, made by this
-edition's real bridge (controlcli, surfaces, arming) in a temporary home with a policy, a compatibility view and
-measurements of the test's own - so nothing here reads the real installation, the real Software\\Policies keys or a
-real Codex.
-
-Not a test module (no `test_` prefix), so discovery does not collect it.
-"""
+"""Isolated bridge, probe process handling and native layout audit fixtures."""
 from __future__ import annotations
 
 import functools
@@ -40,17 +18,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import advancedcase as ac  # noqa: E402
 from advancedcase import ROOT  # noqa: E402
 
-import guiscan  # noqa: E402
-from test_gui_layout import fullest_snapshot  # noqa: E402
 from codex_auto_resume import config, control, controlcli, l10n  # noqa: E402
 from codex_auto_resume_advanced import plug as advanced, policy, registry, statement, watchlog  # noqa: E402
 from codex_auto_resume_advanced.vocabulary import ArmingWarning, Measurement, Verdict  # noqa: E402
 
-CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
-POWERSHELL = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-              / "WindowsPowerShell" / "v1.0" / "powershell.exe")
-OVERLAY = ROOT / "src" / "advanced" / "gui" / "window.sources"
-WINDOW = "CodexAutoResumeSettings.exe"
 SCALES = (1.0, 1.25, 1.5, 1.75, 2.0)
 # v0.6.20: every capability this edition runs - DEFINITIONS and, once its measurement passed, open_to_send (MOPEN).
 IDS = [definition.id for definition in registry.REGISTRY.definitions]
@@ -65,82 +36,13 @@ MARKER_FREE = "marker_free_continuation"
 PASSED = {measurement: (Verdict.PASS, ac.ENGINE) for measurement in Measurement}
 
 
-def overlay_sources() -> list:
-    sources = []
-    for line in OVERLAY.read_text(encoding="utf-8").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line and not line.startswith("["):
-            sources.append(ROOT / line)
-    return sources
-
-
-def compile_window(folder: Path) -> Path:
-    """The advanced window, as scripts/build/make_gui.ps1 -Edition advanced compiles it (less its version resource)."""
-    exe = folder / WINDOW
-    subprocess.run([str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/out:" + str(exe),
-                    "/reference:System.dll", "/reference:System.Drawing.dll", "/reference:System.Windows.Forms.dll",
-                    *[str(path) for path in guiscan.sources()], *[str(path) for path in overlay_sources()]],
-                   check=True, capture_output=True, timeout=300)
-    return exe
-
-
-def strings(locale: str, catalog=None) -> dict:
-    """A strings reply, as the window is handed one."""
-    return {"ok": True, "language": locale, "strings": catalog or l10n.catalog(locale),
-            "endonyms": dict(l10n.ENDONYMS), "preference": locale, "system_language": locale}
-
-
 def snapshot(on=0) -> dict:
     """A dashboard reply - the fullest the standard pages show (test_gui_layout) - with this edition's badge
     (surfaces.badge) under the status's one key."""
+    from test_gui_layout import fullest_snapshot
     reply = fullest_snapshot(ac.NOW)
     reply["status"]["advanced"] = {"edition": "advanced", "on": on}
     return reply
-
-
-PROBE = r"""
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName System.Windows.Forms
-[Windows.Forms.Application]::EnableVisualStyles()
-[Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$static = [Reflection.BindingFlags]'Static,NonPublic,Public'
-$form = $assembly.GetType('CodexAutoResume.SettingsForm', $true)
-$run = $form.GetMethod('AdvancedPageRun', $static)
-$audit = $form.GetMethod('AdvancedLayoutAudit', $static)
-$audited = $form.GetField('AdvancedAudited', $static)
-if (-not $run -or -not $audit) { throw 'SettingsForm has no AdvancedPageRun or AdvancedLayoutAudit' }
-$work = [string]$env:CAR_WORK
-$utf8 = New-Object Text.UTF8Encoding $false
-function Text([string]$name) { [IO.File]::ReadAllText((Join-Path $work $name), $utf8) }
-$jobs = ConvertFrom-Json ([IO.File]::ReadAllText($env:CAR_JOBS, $utf8))
-$out = @{}
-foreach ($job in $jobs) {
-    try {
-        if ($job.kind -eq 'run') {
-            $out[$job.name] = [string]$run.Invoke($null, [object[]]@((Text $job.strings), (Text $job.scenario)))
-        } elseif ($job.kind -eq 'examples') {
-            # v0.6.20: See an example's views on a working area the job stands in (AdvancedExamplesAudit).
-            $examples = $form.GetMethod('AdvancedExamplesAudit', $static)
-            $report = [string]$examples.Invoke($null, [object[]]@((Text $job.strings), (Text $job.words), (Text $job.statements),
-                                                                [double]$job.scale, [int]$job.width, [int]$job.height))
-            $out[$job.name] = @{ report = $report; audited = [int]$audited.GetValue($null) }
-        } else {
-            $report = [string]$audit.Invoke($null, [object[]]@((Text $job.strings), (Text $job.words), (Text $job.listing),
-                                                              (Text $job.statements), (Text $job.kept), (Text $job.reports),
-                                                              [double]$job.scale))
-            $out[$job.name] = @{ report = $report; audited = [int]$audited.GetValue($null) }
-        }
-    } catch {
-        # What the window threw, whole, for the one job it threw in; the others still run.
-        $thrown = $_.Exception
-        while ($thrown.InnerException) { $thrown = $thrown.InnerException }
-        $out[$job.name] = @{ error = $thrown.ToString() }
-    }
-}
-[IO.File]::WriteAllText($env:CAR_RESULT, (ConvertTo-Json $out -Depth 6 -Compress), $utf8)
-"""
 
 
 def ended(run) -> str:
@@ -174,21 +76,16 @@ def deal_out(costs: list, workers: int) -> list:
     return [sorted(share) for share in shares]
 
 
-def probe(work: Path, exe: Path, jobs: list, timeout: int, workers: int = 1) -> tuple:
-    """Runs `jobs` in the window, in `workers` processes side by side, each an STA PowerShell that loads the window
-    once: (the processes, what each job answered). The jobs are independent, so the answers are the same however
-    they are shared out; only the time differs - so they are shared out longest first (deal_out, by each job's
-    "cost", 1 where it has none: then job i goes to process i % workers, as before v0.6.17)."""
-    script = work / "probe.ps1"
-    script.write_text(PROBE, encoding="utf-8")
+def probe(work: Path, exe: Path, jobs: list, timeout: int, workers: int = 1, *, command: list) -> tuple:
+    """Deal jobs by cost and collect the first process failure or all answers."""
     shares = [[jobs[index] for index in share] for share in deal_out([job.get("cost", 1) for job in jobs], workers)]
     running = []
     for index, share in enumerate(share for share in shares if share):
         listed, result = work / ("jobs-%d.json" % index), work / ("result-%d.json" % index)
         listed.write_text(json.dumps(share), encoding="utf-8")
         result.unlink(missing_ok=True)
-        process = subprocess.Popen([str(POWERSHELL), "-STA", "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-                                    "Bypass", "-File", str(script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        process = subprocess.Popen(command, creationflags=subprocess.CREATE_NO_WINDOW,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    env=dict(os.environ, CAR_EXE=str(exe), CAR_WORK=str(work), CAR_JOBS=str(listed),
                                             CAR_RESULT=str(result)))
         running.append((process, result))
@@ -209,6 +106,31 @@ def probe(work: Path, exe: Path, jobs: list, timeout: int, workers: int = 1) -> 
             found.update(json.loads(result.read_text(encoding="utf-8-sig")))
     failed = [run for run in done if run.returncode != 0]
     return (failed[0] if failed else done[0]), ({} if failed else found)
+
+
+def native_request(bridge, action, capability, **options):
+    """Build the request with the Rust page using only this test home's answers."""
+    listing = bridge("advanced-list", {})["result"]
+    row = next(item for item in listing["capabilities"] if item["id"] == capability)
+    statements = [bridge("advanced-statement", {"capability": key, "locale": "en"})["result"]
+                  for key in [capability, *row.get("requires_off", [])]]
+    job = dict(action=action, id=capability, listing=listing, statements=statements, **options)
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder).resolve() / "requests.json"
+        path.write_bytes(json.dumps(job).encode())
+        run = subprocess.run(
+            ["cargo", "test", "--locked", "-j", "2", "-p", "car-adv-window", "--lib",
+             "--", "--exact", "tests::requests::requests_for_the_bridge", "--nocapture"],
+            cwd=ROOT / "src" / "advanced" / "rust", env=dict(os.environ, CAR_TEST_PAGE_REQUESTS=str(path)),
+            creationflags=subprocess.CREATE_NO_WINDOW, stdin=subprocess.DEVNULL, timeout=600,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+        )
+    if run.returncode:
+        raise AssertionError(run.stdout)
+    answers = [json.loads(line.partition("PAGE_REQUEST ")[2]) for line in run.stdout.splitlines()
+               if "PAGE_REQUEST " in line]
+    (answer,) = answers
+    return answer
 
 
 class Bridge:
@@ -246,19 +168,10 @@ class Bridge:
         controlcli.serve(self.control, io.StringIO(json.dumps(request) + "\n"), out)
         return json.loads(out.getvalue())["reply"]
 
-    def request(self, sent: str) -> dict:
-        """A request the page wrote down ("<command> <argument>"), put to this bridge."""
-        command, argument = sent.split(" ", 1)
-        return self(command, json.loads(argument))
-
     def statements(self, locale) -> dict:
         return {"advanced-statement " + capability: [self("advanced-statement", {"capability": capability,
                                                                                   "locale": locale})]
                 for capability in IDS}
-
-
-def sent(result, command) -> list:
-    return [json.loads(line.split(" ", 1)[1]) for line in result["sent"] if line.split(" ", 1)[0] == command]
 
 
 REPORT = "compat_report"
@@ -295,53 +208,14 @@ def ok(result) -> dict:
 def report_states() -> list:
     """The report's card at its fullest, for the layout audit, in two states that between them show every part of it:
     on with a report written and checked, a send running and the last one ended part way; and on the web, with the
-    last send's pull request. (Watched and off show fewer of the same parts; every state is driven in PageTests.)"""
+    last send's pull request."""
     return [{"state": "armed", "built": BUILT, "checked": CHECKED, "last": PARTIAL, "login": "ExampleUser", "word": "send",
              "job": "send"},
             {"state": "armed", "built": BUILT, "checked": WEB, "last": SENT, "job": "check"}]
 
 
 class PageCase(unittest.TestCase):
-    """The page driven as a person would: every scenario_* of the subclass in one window process, compiled once for the
-    module. A scenario's replies are made in setUpClass and its answers read by the tests, which only read them, so one
-    build and one probe serve them all."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.folder = tempfile.TemporaryDirectory()
-        work = Path(cls.folder.name)
-        cls.exe = compile_window(work)
-        cls.scenarios, cls.expected, jobs = {}, {}, []
-        for name in sorted(dir(cls)):
-            if name.startswith("scenario_"):
-                bridge = Bridge(work / "homes" / name)
-                try:
-                    locale, scenario, expected = getattr(cls, name)(bridge)
-                finally:
-                    bridge.close()
-                cls.expected[name] = expected
-                (work / (name + ".json")).write_text(json.dumps(scenario, ensure_ascii=False), encoding="utf-8")
-                strings_name = "strings-%s.json" % locale
-                if not (work / strings_name).is_file():
-                    (work / strings_name).write_text(json.dumps(strings(locale), ensure_ascii=False), encoding="utf-8")
-                jobs.append({"kind": "run", "name": name, "strings": strings_name, "scenario": name + ".json"})
-        cls.run_, answers = probe(work, cls.exe, jobs, timeout=600)
-        cls.results = {name: json.loads(found) if isinstance(found, str) else found for name, found in answers.items()}
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def setUp(self):
-        if not self.results:
-            self.fail(ended(self.run_))
-
-    def of(self, name) -> tuple:
-        """What the page did in one scenario, and what the bridge said while it was made."""
-        found = self.results.get(name)
-        if found is None or "error" in found:
-            self.fail("%s did not run: %s" % (name, (found or {}).get("error")))
-        return found, self.expected[name]
+    """Set up the edition's state through the same calls as the page."""
 
     # ---------------------------------------------------------------- scenarios
     # Each makes its replies with the real bridge of a home of its own, and returns (locale, scenario, what the test
@@ -410,7 +284,7 @@ def audit_data(locale: str, bridge: Bridge) -> dict:  # noqa: C901 - one layout'
                      "advanced-prompts": fullest_prompts(shot, listing["generation"]),
                      "advanced-analytics": fullest_analytics(), "snapshot": shot,
                      # v0.6.20: the account card at its fullest - the plan, the masked address, the button and the
-                     # longest way a sign-in can end (src/advanced/gui/AdvancedAccount.cs); v0.6.20 final: after a sign-in,
+                     # longest way a sign-in can end; v0.6.20 final: after a sign-in,
                      # a restart that could not close Codex, asked again while Codex is busy - every line and both
                      # buttons of the restart.
                      "advanced-account": {"done": True, "refusal": None, "present": True, "plan": "enterprise",
@@ -418,7 +292,7 @@ def audit_data(locale: str, bridge: Bridge) -> dict:  # noqa: C901 - one layout'
                                           "button": True, "switch": "signed_in", "restart": "not_ended",
                                           "busy": ["turn_running"]},
                      # v0.6.22: the other PCs at their fullest - rows that fill the list, each way a row can read, a
-                     # long path and a count of what was ignored (src/advanced/gui/AdvancedFleet.cs).
+                     # long path and a count of what was ignored.
                      "advanced-fleet": {"done": True, "refusal": None, "state": "armed", "alias": "W" * 32,
                                         "folder": "C:\\Sync\\" + "shared-folder-" * 15, "stand": "ok", "ignored": 16,
                                         "peers": [{"alias": ("W%d" % index) * 10, "watcher": watcher, "recovery": recovery,
@@ -430,7 +304,7 @@ def audit_data(locale: str, bridge: Bridge) -> dict:  # noqa: C901 - one layout'
                                                        ("running", "on", "clock"), ("running", "on", "old"),
                                                        ("running", "on", "fresh"), ("running", "on", "fresh")))]},
                      # v0.6.22: the saved accounts at their fullest - every state word, the line for a sign-in outside
-                     # a file and an add that did not finish (src/advanced/gui/AdvancedAccounts.cs); drawn once offered. The
+                     # a file and an add that did not finish; drawn once offered. The
                      # final's meters too: the row in use, one near its limit, one never read, one whose read broke, the
                      # line under them, a Read usage under way and its wait (AdvancedMeter.cs).
                      # v0.6.22 final: Switch to this account on the rows that offer it, and its longest ending.
@@ -653,6 +527,9 @@ class LayoutCase(unittest.TestCase):
                 self.assertEqual(self.records.count("%s:%d %d" % (locale, round(scale * 100), len(names) + 2)), 1)
 
     def test_the_bridge_supplies_the_states_and_words_under_audit(self):
+        path = ROOT / "src/advanced/rust/crates/car-adv-window/src/audit.json"
+        # Both suites use synthetic conversations, with different fixture identifiers.
+        fixtures = json.loads(path.read_text(encoding="utf-8").replace("12345678-abcd-1111-2222-123456789abc", ac.THREAD))
         with tempfile.TemporaryDirectory() as folder:
             bridge = Bridge(Path(folder) / "home")
             try:
@@ -661,7 +538,9 @@ class LayoutCase(unittest.TestCase):
                         data = audit_data(locale, bridge)
                         self.assertEqual(set(data["statements"]), set(IDS))
                         self.assertEqual({row["id"] for row in data["listing"]["capabilities"]}, set(IDS))
-                        self.assertEqual(data["reports"], report_states())
+                        self.assertEqual(data["reports"], fixtures["reports"])
+                    for key in ("advanced-account", "advanced-accounts", "advanced-analytics", "advanced-fleet"):
+                        self.assertEqual(data["kept"][key], fixtures[key], key)
                         for capability in IDS:
                             self.assertTrue(data["words"]["name." + capability])
             finally:

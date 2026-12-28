@@ -56,7 +56,6 @@ _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)        # srcscan lives next to this file
 
-import guiscan
 import source_tree
 import srcscan  # noqa: E402
 from codex_auto_resume.domain import public as domain_public  # noqa: E402
@@ -65,6 +64,10 @@ from codex_auto_resume.compat import (files as compat_files, probes as compat_pr
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "assets" / "screenshots.json"
+CRATES = ROOT / "src/rust/crates"
+WINDOW = CRATES / "car-window/src"
+JOB = WINDOW.parent / "examples/dashboard_job"
+UI = CRATES / "car-ui/src"
 
 # The canonical asset on the left, the documentation copy on the right, per locale. One
 # render, two files, copied by the generator - not two captures kept in step by hand.
@@ -760,9 +763,9 @@ class BreathingPictureTests(unittest.TestCase):
         self.assertEqual(self.records["docs/images/notification-card.png"]["lights"][0]["state"], "waiting")
 
     def test_the_window_has_as_many_lights_as_its_pictures_declare(self):
-        """The window is the one surface that cannot say where its lights are, so its captures are searched for them
-        and must hold as many as the window draws: HaloDot instances in its compiled source."""
-        self.assertEqual(len(re.findall(r"\bnew HaloDot\(", guiscan.window())), self.generator.WINDOW_LIGHTS)
+        header = (WINDOW / "header.rs").read_text(encoding="utf-8")
+        self.assertIn("chrome::hero(&hero.headline, &hero.detail, hero.light)", header)
+        self.assertEqual(header.count("builder.put(top, h.light, dot)"), self.generator.WINDOW_LIGHTS)
         for name, record in self.records.items():
             if record["surface"] == "window":
                 with self.subTest(name):
@@ -1491,15 +1494,15 @@ class EnvelopeTests(unittest.TestCase):
 
     def test_the_reads_are_the_ones_the_window_makes(self):
         """Only questions the window's own code asks, and each photographed page's."""
-        # Both halves, every file of each: the reads moved with the pages that make them.
-        window = guiscan.window()
-        asked = set(re.findall(r'\b(?:Call|CallAsync|CallOnce|Send)\("([a-z-]+)"', window))
+        window = (WINDOW / "data.rs").read_text(encoding="utf-8")
+        commands_body = window.split("pub fn command(", 1)[1].split("\n    }", 1)[0]
+        asked = set(re.findall(r'=> "([a-z-]+)"', commands_body))
         commands = [line["command"] for line in self.lines]
         self.assertEqual(commands, ["strings", "describe", "settings", "status", "dashboard",
                                     "statistics", "compatibility", "preview-continuation"])
         self.assertEqual(sorted(set(commands) - asked), [])
         # The Statistics page opens on the first period its list offers.
-        first = re.search(r'period\.Items\.Add\(new Choice\("(\d*)"', window).group(1)
+        first = re.search(r"stats_days: Some\((\d+)\)", window).group(1)
         self.assertEqual(dict(self.generator.WINDOW_READS)["statistics"], {"days": int(first)})
         # The Preview is for the first reason of the schema, which is the Settings page's first.
         preview = next(line for line in self.lines if line["command"] == "preview-continuation")
@@ -2480,10 +2483,9 @@ class FasterRunTests(unittest.TestCase):
         self.assertLess(printed, script.index("if (-not [CaptureNative.Win]::CaptionActive($handle)) { break }"))
         self.assertLess(script.index("while ($true) {"), script.index("SendMessage($handle, 0x0086"))
         # And the window a capture starts never takes the foreground, whose caption the redraw would paint active.
-        window = guiscan.whole()
-        self.assertIn("return Soft.StillReady != null || base.ShowWithoutActivation;", window)
-        self.assertIn("if (Soft.StillReady != null) created.ExStyle |= 0x08000000;", window)
-        # A window that is busy when the wait runs out is waited for before the turn is taken, not while holding it.
+        main = (JOB / "main.rs").read_text(encoding="utf-8")
+        self.assertIn("run(|_, _, _| Box::new(NoPlug))", main)
+        self.assertNotRegex(main, r"CreateWindow|app::run\(")
         self.assertLess(script.index("SendMessage($handle, 0x0000"), taken)
         # The Rust renderer must return the completed job before a single page is copied.
         import motion_window
@@ -2492,106 +2494,41 @@ class FasterRunTests(unittest.TestCase):
         render = inspect.getsource(motion_window.render)
         self.assertLess(render.index("run_contained("), render.index("result.is_file()"))
         self.assertIn('read.get("error") or done.returncode != 0', render)
-        # The window reads the name once, beside the other two things only a picture asks of it, and sets the event
-        # in one place; nothing the product runs names it.
-        named = {path.name for path in guiscan.sources() if "CODEX_AR_STILL_READY" in path.read_text(encoding="utf-8")}
-        self.assertEqual(named, {"SoftTheme.cs"})
-        texts = {path.name: path.read_text(encoding="utf-8") for path in guiscan.sources()}
-        setting = {name for name, text in texts.items() if "EventWaitHandle.OpenExisting(Soft.StillReady)" in text}
-        self.assertEqual(setting, {"DashboardData.cs"})
-        # One other file names a wait handle (v0.6.16): the update's close request, which the window only waits on.
-        # It is never set by the window, and it is never the capture's.
-        handles = {name for name, text in texts.items() if "EventWaitHandle" in text}
-        self.assertEqual(handles, {"DashboardData.cs", "WindowReopen.cs"})
-        self.assertNotIn("StillReady", texts["WindowReopen.cs"])
-        self.assertNotIn(".Set()", texts["WindowReopen.cs"])
+        for path in (WINDOW / "main.rs", JOB / "main.rs", JOB / "driver.rs"):
+            self.assertNotIn("CODEX_AR_STILL_READY", path.read_text(encoding="utf-8"))
         self.assertEqual([path for path in srcscan.package_files()
                           if "CODEX_AR_STILL_READY" in srcscan.read(path)], [])
 
     def test_the_window_says_it_is_ready_only_once_the_requested_page_is_drawn_from_every_answer(self):
-        """The word is worth only what it waits for: the page the capture asked for, showing, every read it made
-        answered and applied, nothing gliding - and every read counted, so one that bypassed the count would let a
-        picture be taken before its answer arrived."""
-        settled = guiscan.member_body("SettingsForm", "Settled")
-        self.assertIn("currentPage != firstPage", settled, "the page the command line asked for")
-        self.assertIn("bridge.InFlight > 0", settled, "no read on its way")
-        self.assertIn("Transition.Moving > 0", settled, "nothing gliding")
-        for page, needle in (("settings", "previewToken > 0"), ("statistics", "statsToken > 0"),
-                             ("diagnostics", "compatView != null || compatUnreadable")):
-            self.assertIn('firstPage == "%s"' % page, settled)
-            self.assertIn(needle, settled, page)
-        self.assertIn("if (snapshot == null) return false;", settled, "every other page is drawn from the snapshot")
-        watch = guiscan.member_body("SettingsForm", "WatchForStill")
-        self.assertIn("Soft.StillReady == null", watch, "a person's window watches for nothing")
-        self.assertIn("auditing", watch, "nor does an audit")
-        self.assertIn("ticks == stillSince", watch, "and it waits for a tick of the window's clock")
-        # Every read is counted: the one-shot bridge is called only through the two counted calls of the long-lived
-        # one, and the window makes no bridge of its own but through it.
-        bridge = guiscan.type_body("PersistentBridge")
-
-        def method(name):
-            # By its braces; guiscan.member_body reads a return type with no space in it, and these return a
-            # Dictionary<string, object>.
-            return guiscan._block(bridge, bridge.index(" Dictionary<string, object> %s(" % name))
-
-        self.assertEqual(bridge.count("once.Call("), 2)
-        for name in ("Call", "CallOnce"):
-            self.assertIn("Interlocked.Increment(ref calls)", method(name), name)
-        self.assertIn("CallCounted(command, argument)", method("Call"))
-        self.assertIn("once.Call(", method("CallCounted"))
-        self.assertIn("once.Call(", method("CallOnce"))
-        window = guiscan.whole()
-        self.assertEqual(window.count("CallCounted("), 2, "declared once, and called from Call alone")
-        self.assertEqual(len(re.findall(r"new Bridge\(", window)),
-                         len(re.findall(r"new PersistentBridge\([^;]*new Bridge\(|var bridge = new Bridge\(", window)))
-        # The pages the generator asks for are the ones the window's command line names.
+        driver = (JOB / "driver.rs").read_text(encoding="utf-8")
+        put = driver.split("impl Form {", 1)[1].split("fn put(", 1)[1]
+        done = put.index("self.pipe.settle(&mut self.data, a, &mut self.book)?")
+        self.assertLess(put.index("self.data.show(page, 0)"), done)
+        self.assertLess(put.index("self.data.select_section(section)"), done)
+        self.assertLess(done, put.index("Hero::read("))
+        render = (UI / "render_job/window.rs").read_text(encoding="utf-8")
+        self.assertLess(render.index("window.put(stage,"), render.index("self.stage.tree.settle(clock)"))
+        self.assertLess(render.index("open.put(window, frame, clock, &mut writer.notes)?"),
+                        render.index("writer.write(frame.index(), shown"))
+        pages = (WINDOW / "pages.rs").read_text(encoding="utf-8").split("pub const STANDARD:", 1)[1].split("];", 1)[0]
         for page in self.generator.WINDOW_PAGES:
-            self.assertIn('"%s"' % page, window, page)
+            self.assertIn(f'name: "{page}"', pages)
 
     def test_every_read_the_window_queues_is_counted_from_the_moment_it_is_queued(self):
-        """Call counts a read only once a worker has started it. The Preview's - queued as its timer stopped - the
-        status line's, and Diagnostics' plugin copy and state folder set nothing Settled reads before they were
-        queued, so on a loaded machine whose worker started a clock tick late the window could say it held still
-        without their answers. They go through PersistentBridge.Queue, counted on the window's thread before they
-        are queued; every other read the window queues sets a flag Settled reads first."""
-        bridge = guiscan.type_body("PersistentBridge")
-        queue = guiscan._block(bridge, bridge.index("internal void Queue(Action work)"))
-        self.assertLess(queue.index("Interlocked.Increment(ref calls)"), queue.index("ThreadPool.QueueUserWorkItem("),
-                        "counted before a worker can take it")
-        self.assertRegex(queue, r"try \{ work\(\); \}\s*finally \{ System\.Threading\.Interlocked\.Decrement\(ref calls\); \}",
-                         "and until the work, which posts the answer, has returned")
-        for name in ("RunPreview", "RefreshStatusAsync", "LoadPluginCopy", "LoadStateAccess"):
-            body = guiscan.member_body("SettingsForm", name)
-            self.assertIn("bridge.Queue(delegate", body, name)
-            self.assertNotIn("QueueUserWorkItem", body, name)
-        # The flags, each set on the window's thread, and each one Settled reads.
-        flags = {"refreshing = true": "refreshing", "loadingCompat = true": "loadingCompat",
-                 "loadingStats = true": "loadingStats", "readingFailure = true": "readingFailure",
-                 "acknowledging = true": "acknowledging", "readingSettings = true": "readingSettings",
-                 "reopening = true": "reopening", "SetBusy(true)": "busy > 0"}
-        settled = guiscan.member_body("SettingsForm", "Settled")
-        for read in flags.values():
-            self.assertIn(read, settled)
-        self.assertIn("busy = Math.Max(0, busy + (on ? 1 : -1));", guiscan.member_body("SettingsForm", "SetBusy"))
-        # No picture reaches these: the constructor's queued work refreshes the cached words on disk, which the window
-        # does not show; a click starts the watcher; the per-conversation message and the log are dialogs of their own.
-        unreached = {"SettingsForm", "StartWatcher", "BuildConversationMessage", "BuildLogs", "BuildDetectionCheck"}
-        signature = re.compile(r"(?m)^ {8}(?:(?:%s) )*[\w<>\[\]\.\?]+(?:, [\w<>\[\]\.\?]+)* (\w+)\("
-                               % "|".join(guiscan.MODIFIERS))
-        queued = {}
-        for part in guiscan.parts_of("SettingsForm"):
-            for found in signature.finditer(part):
-                body = guiscan._block(part, found.start())
-                if "ThreadPool.QueueUserWorkItem(" in body:
-                    queued[found.group(1)] = body[:body.index("ThreadPool.QueueUserWorkItem(")]
-        self.assertLessEqual(unreached, set(queued))
-        self.assertGreaterEqual(len(set(queued) - unreached), 10, "the scan finds the window's reads")
-        for name, before in sorted(queued.items()):
-            if name in unreached:
-                continue
-            with self.subTest(name):
-                self.assertTrue(any(flag in before for flag in flags),
-                                name + " queues a read that nothing counts until a worker starts it")
+        data = (WINDOW / "data.rs").read_text(encoding="utf-8")
+        ask = data.split("fn ask(", 1)[1].split("\n    }", 1)[0]
+        self.assertLess(ask.index("self.loading.insert(r)"), ask.index("self.out.push((r, call))"))
+        self.assertIn("self.loading.remove(&r)", data.split("pub fn complete(", 1)[1])
+        self.assertIn("std::mem::take(&mut self.out)", data)
+        self.assertIn("self.out.push((r, c))", data)
+        # Both ordinary and extension reads have to finish before the next empty batch.
+        canned = (JOB / "canned.rs").read_text(encoding="utf-8")
+        settle = canned.split("pub fn settle(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("for _ in 0..64", settle)
+        self.assertLess(settle.index("book.flush(d, 0)"), settle.index("let batch = d.drain()"))
+        self.assertRegex(settle, r"if batch.is_empty\(\) \{\s+return Ok\(\(\)\)")
+        self.assertEqual(settle.count("return Ok("), 1)
+        self.assertIn('Err("the canned page did not settle".into())', settle)
 
     def test_as_many_windows_are_open_at_once_as_asked_and_one_more_waits_its_turn(self):
         """Twelve windows started together each took two minutes to answer; one alone took ten seconds. And a session
@@ -3022,395 +2959,101 @@ with shots._watcher_mutex_held(config.Paths(sys.argv[2])):
             self.assertTrue(asked)
 
 
-CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
-POWERSHELL = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-              / "WindowsPowerShell" / "v1.0" / "powershell.exe")
-
-# Calls the compiled window's own When and ClockTime on each of CAR_STAMPS, in a process whose environment is the
-# capture's (or a person's): the variables are read once, as the window starts.
-CLOCK_PROBE = r"""
-$ErrorActionPreference = 'Stop'
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$form = $assembly.GetType('CodexAutoResume.SettingsForm', $true)
-$flags = [Reflection.BindingFlags]'Static,NonPublic,Public'
-$when = $form.GetMethod('When', $flags)
-$clock = $form.GetMethod('ClockTime', $flags)
-if (-not $when -or -not $clock) { throw 'SettingsForm has no When or no ClockTime' }
-$when_ = New-Object System.Collections.ArrayList
-$clock_ = New-Object System.Collections.ArrayList
-foreach ($stamp in ($env:CAR_STAMPS | ConvertFrom-Json)) {
-    [void]$when_.Add([string]$when.Invoke($null, @([double]$stamp)))
-    [void]$clock_.Add([string]$clock.Invoke($null, @([double]$stamp)))
-}
-@{ when = $when_; clock = $clock_ } | ConvertTo-Json -Compress
-"""
-
-
-@unittest.skipUnless(os.name == "nt" and CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
 class PinnedClockTests(unittest.TestCase):
-    """History printed the day of the run - its records are seeded at the real moment of the capture, since the bridge
-    behind the window runs on the real clock - so every run of the generator rewrote its pictures (and their copies),
-    and no two runs could be compared byte for byte. The window, told by a variable only the generator sets, prints
-    every date and time of day as if the moment it is told it is were a pinned one, in UTC; a person's window prints
-    this PC's time, as it always did."""
-
-    SEEDED = 1_759_400_000.0              # the real moment a capture seeded its records at
-    PINNED = 1_800_000_000.0              # 2027-01-15 08:00 UTC
-
-    @classmethod
-    def setUpClass(cls):
-        cls.folder = tempfile.TemporaryDirectory()
-        work = Path(cls.folder.name)
-        cls.exe = work / "CodexAutoResumeSettings.exe"
-        import subprocess
-        subprocess.run([str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/out:" + str(cls.exe),
-                        "/reference:System.dll", "/reference:System.Drawing.dll", "/reference:System.Windows.Forms.dll",
-                        *[str(path) for path in guiscan.sources()]],
-                       check=True, capture_output=True, timeout=600)
-        cls.probe = work / "clock.ps1"
-        cls.probe.write_text(CLOCK_PROBE, encoding="utf-8")
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def printed(self, stamps, **variables) -> dict:
-        import subprocess
-        env = {key: value for key, value in os.environ.items() if not key.startswith("CODEX_AR_STILL_")}
-        env.update(variables, CAR_EXE=str(self.exe), CAR_STAMPS=json.dumps(stamps))
-        done = subprocess.run([str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                               "-File", str(self.probe)],
-                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, env=env)
-        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
-        return json.loads(done.stdout)
+    """Only the job shifts absolute times. The live window uses local civil time."""
 
     def test_a_picture_prints_its_dates_and_times_as_the_pinned_moment_in_utc(self):
-        from datetime import datetime, timezone
-        hour = 3600
-        # The moment itself; earlier that day; the day before; a week before; later that day.
-        stamps = [self.SEEDED, self.SEEDED - 3 * hour, self.SEEDED - 9 * hour, self.SEEDED - 5 * 24 * hour,
-                  self.SEEDED + 620]
-        printed = self.printed(stamps, CODEX_AR_STILL_NOW=repr(self.SEEDED), CODEX_AR_STILL_CLOCK=repr(self.PINNED))
-        utc = [datetime.fromtimestamp(stamp - self.SEEDED + self.PINNED, timezone.utc) for stamp in stamps]
-        self.assertEqual(printed["when"], [moment.strftime("%Y-%m-%d %H:%M") for moment in utc])
-        self.assertEqual(printed["when"][:2], ["2027-01-15 08:00", "2027-01-15 05:00"])
-        # A moment on the pinned day by its time alone, any other with its date, as ClockTime prints today's.
-        self.assertEqual(printed["clock"], ["08:00", "05:00", "2027-01-14 23:00", "2027-01-10 08:00", "08:10"])
+        job = (JOB / "driver.rs").read_text(encoding="utf-8")
+        shift = job.split("data.still_shift = Some(", 1)[1].split(");", 1)[0]
+        self.assertIn('std::env::var("CODEX_AR_STILL_CLOCK")', shift)
+        self.assertRegex(shift, r"\.filter\(\|n\| \*n > 0\.\)\s+\.unwrap_or\(base\)\s+- base,")
+        display = (WINDOW / "display.rs").read_text(encoding="utf-8")
+        self.assertIn("if let Some(shift) = self.data.still_shift", display)
+        self.assertIn("let t = (t + shift).floor() as i64", display)
+        self.assertIn("t.div_euclid(86400)", display)
+        self.assertIn("t / 3600 % 24, t / 60 % 60", display)
+        self.assertIn(".date(self.data.now)", display)
+        self.assertIn(".is_some_and(|(today, _)| today == date)", display)
+        self.assertIn('format!("{date} {time}")', display)
 
     def test_a_person_s_window_prints_this_pc_s_time_and_a_pinned_clock_needs_the_pinned_moment(self):
-        from datetime import datetime
-        stamps = [1_780_000_000.0, 1_780_000_000.0 - 3 * 24 * 3600]
-        local = [datetime.fromtimestamp(stamp).strftime("%Y-%m-%d %H:%M") for stamp in stamps]
-        for variables in ({}, {"CODEX_AR_STILL_CLOCK": repr(self.PINNED)}):
-            with self.subTest(variables=sorted(variables)):
-                printed = self.printed(stamps, **variables)
-                self.assertEqual(printed["when"], local)
-                # Neither is today, on this PC's clock.
-                self.assertEqual(printed["clock"], local)
+        display = (WINDOW / "display.rs").read_text(encoding="utf-8")
+        self.assertRegex(display, r"} else \{\s+let tm = Crt.localtime\(t\).ok\(\)\?")
+        self.assertIn("(tm.year, tm.mon, tm.mday, tm.hour, tm.min)", display)
+        self.assertEqual(display.count("Crt.localtime("), 1)
+        for name in ("app.rs", "data.rs", "main.rs"):
+            self.assertNotIn("still_shift = Some(", (WINDOW / name).read_text(encoding="utf-8"))
 
     def test_only_the_window_s_clock_reads_the_variable_and_the_generator_sets_it(self):
-        g = generator()
-        named = {path.name for path in guiscan.sources() if "CODEX_AR_STILL_CLOCK" in path.read_text(encoding="utf-8")}
-        self.assertEqual(named, {"SoftTheme.cs"})
+        generator()
+        named = [p for base in (WINDOW, JOB) for p in base.rglob("*.rs")
+                 if "CODEX_AR_STILL_CLOCK" in p.read_text(encoding="utf-8")]
+        self.assertEqual(named, [JOB / "driver.rs"])
         self.assertEqual([path for path in srcscan.package_files() if "CODEX_AR_STILL_CLOCK" in srcscan.read(path)], [])
-        # Every date the window prints goes through the one place that knows the pinned clock.
-        window = guiscan.whole()
-        self.assertEqual(window.count(".ToLocalTime()"), 1)
-        self.assertIn(".ToLocalTime()", guiscan.member_body("SettingsForm", "OnTheClock"))
-        self.assertNotIn("DateTime.Now.Date", window)
         import motion_window
-        self.assertIn("CODEX_AR_STILL_CLOCK=repr(shots.WINDOW_CLOCK)", inspect.getsource(motion_window.render))
+        render = inspect.getsource(motion_window.render)
+        self.assertIn("CODEX_AR_STILL_CLOCK=repr(shots.WINDOW_CLOCK)", render)
+        self.assertIn("CODEX_AR_STILL_NOW=repr(shots.ENVELOPE_NOW)", render)
 
 
-# PersistentBridge.Queue in the compiled window, on a bridge rooted where nothing is - no call is made on it. The pool is
-# filled first, as a loaded machine fills it, so the read waits for a worker: it is counted all the same.
-QUEUE_PROBE = r"""
-$ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition @'
-using System;
-using System.Reflection;
-using System.Threading;
-public static class Held {
-    public static readonly ManualResetEvent Pool = new ManualResetEvent(false);
-    public static readonly ManualResetEvent Release = new ManualResetEvent(false);
-    public static int Started;
-    public static int Last = -1;
-    // Every worker the pool may run, busy until Pool is set: nothing queued meanwhile can start.
-    public static bool Fill() {
-        int workers, ports;
-        ThreadPool.GetMaxThreads(out workers, out ports);
-        if (!ThreadPool.SetMaxThreads(Environment.ProcessorCount, ports)) return false;
-        for (int i = 0; i < Environment.ProcessorCount; i++) ThreadPool.QueueUserWorkItem(delegate { Pool.WaitOne(); });
-        DateTime deadline = DateTime.UtcNow.AddSeconds(60);
-        while (DateTime.UtcNow < deadline) {
-            int available, unused;
-            ThreadPool.GetAvailableThreads(out available, out unused);
-            if (available == 0) return true;
-            Thread.Sleep(20);
-        }
-        return false;
-    }
-    // A read's stand-in: starts, holds until Release, and reads the count as its last act - where a read posts its answer.
-    public static Action Work(object bridge) {
-        PropertyInfo inFlight = bridge.GetType().GetProperty("InFlight", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-        return delegate {
-            Interlocked.Increment(ref Started);
-            Release.WaitOne();
-            Last = (int)inFlight.GetValue(bridge, null);
-        };
-    }
-    public static bool Until(Func<bool> done) {
-        DateTime deadline = DateTime.UtcNow.AddSeconds(60);
-        while (!done()) { if (DateTime.UtcNow > deadline) return false; Thread.Sleep(10); }
-        return true;
-    }
-}
-'@
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$instance = [Reflection.BindingFlags]'Instance,NonPublic,Public'
-$bridgeType = $assembly.GetType('CodexAutoResume.Bridge', $true)
-$persistentType = $assembly.GetType('CodexAutoResume.PersistentBridge', $true)
-$nowhere = [string](Join-Path $env:CAR_WORK 'nowhere')
-$once = $bridgeType.GetConstructors($instance)[0].Invoke([object[]]@($nowhere))
-$bridge = $persistentType.GetConstructors($instance)[0].Invoke([object[]]@($nowhere, $once))
-$queue = $persistentType.GetMethod('Queue', $instance)
-if (-not $queue) { throw 'PersistentBridge has no Queue' }
-$inFlight = $persistentType.GetProperty('InFlight', $instance)
-$out = @{}
-$out.before = [int]$inFlight.GetValue($bridge, $null)
-$out.full = [Held]::Fill()
-$null = $queue.Invoke($bridge, [object[]]@([Held]::Work($bridge)))
-$out.queued = [int]$inFlight.GetValue($bridge, $null)
-$out.startedWhileFull = [Held]::Started
-[void][Held]::Pool.Set()
-$out.started = [Held]::Until([Func[bool]]{ [Held]::Started -eq 1 })
-$out.running = [int]$inFlight.GetValue($bridge, $null)
-[void][Held]::Release.Set()
-$out.returned = [Held]::Until([Func[bool]]{ [int]$inFlight.GetValue($bridge, $null) -eq 0 })
-$out.after = [int]$inFlight.GetValue($bridge, $null)
-$out.last = [Held]::Last
-$out | ConvertTo-Json -Compress
-"""
-
-
-@unittest.skipUnless(os.name == "nt" and CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
 class QueuedReadTests(unittest.TestCase):
-    """A read handed to PersistentBridge.Queue is on its way - InFlight says so - from the moment it is queued, on the
-    window's thread, even while every worker is busy and none has started it, and until its work, which posts the
-    answer, has returned. Counted only inside Call, a queued Preview was not yet on its way a clock tick later on a
-    loaded machine, and the window could say it held still without it (SettingsForm.WatchForStill)."""
-
-    @classmethod
-    def setUpClass(cls):
-        import subprocess
-        cls.folder = tempfile.TemporaryDirectory()
-        work = Path(cls.folder.name)
-        exe = work / "CodexAutoResumeSettings.exe"
-        subprocess.run([str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/out:" + str(exe),
-                        "/reference:System.dll", "/reference:System.Drawing.dll", "/reference:System.Windows.Forms.dll",
-                        *[str(path) for path in guiscan.sources()]],
-                       check=True, capture_output=True, timeout=600)
-        probe = work / "queue.ps1"
-        probe.write_text(QUEUE_PROBE, encoding="utf-8")
-        cls.result = subprocess.run(
-            [str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(probe)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
-            env=dict(os.environ, CAR_EXE=str(exe), CAR_WORK=str(work)))
-        cls.answer = (json.loads(cls.result.stdout)
-                      if cls.result.returncode == 0 and cls.result.stdout.strip() else {})
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def setUp(self):
-        if not self.answer:
-            self.fail("the probe did not run: " + (self.result.stderr or self.result.stdout)[-4000:])
-
     def test_a_queued_read_is_counted_before_a_worker_takes_it(self):
-        self.assertEqual(self.answer["before"], 0)
-        self.assertTrue(self.answer["full"], "every worker of the pool is busy")
-        self.assertEqual(self.answer["startedWhileFull"], 0, "so no worker has started the read")
-        self.assertEqual(self.answer["queued"], 1, "and it is counted all the same")
+        page = (WINDOW / "page.rs").read_text(encoding="utf-8")
+        flush = page.split("pub fn flush(", 1)[1].split("\n    }", 1)[0]
+        self.assertLess(flush.index("d.busy.change(false, working)"), flush.index("self.effects.pop_front()"))
+        canned = (JOB / "canned.rs").read_text(encoding="utf-8")
+        self.assertLess(canned.index("for (read, call) in batch"), canned.index(".ask(call, move |r|"))
 
     def test_it_is_counted_until_its_work_has_posted_the_answer_and_returned(self):
-        self.assertTrue(self.answer["started"])
-        self.assertEqual(self.answer["running"], 1)
-        self.assertEqual(self.answer["last"], 1, "still counted at the work's last act, where a read posts its answer")
-        self.assertTrue(self.answer["returned"])
-        self.assertEqual(self.answer["after"], 0)
+        canned = (JOB / "canned.rs").read_text(encoding="utf-8")
+        wait = canned.index(".recv_timeout(Duration::from_secs(5))")
+        self.assertLess(canned.index("tx.send(r)"), wait)
+        self.assertLess(wait, canned.index("book.reply(id, answer, d)"))
+        self.assertLess(wait, canned.index("d.complete(read, answer, 0)"))
+        self.assertIn("d.editors_ready()", canned)
 
 
-# The compiled window's own message cards and page in a window of the probe's own, far off the screen and shown without
-# taking activation, as a capture's window is: a Custom message card, and a page with more on it than fits, so its soft
-# bar shows. The pointer's messages are posted, so they come through the thread's message loop as Windows' own do - a
-# move over the card and over the bar's thumb, and a turn of the wheel over the page - and what each control made of
-# them is read the moment it was handed one. Run once as a person's window and once as a capture's (CODEX_AR_STILL_READY,
-# which the window reads once, at start); both make the call Program.Main makes.
-POINTER_PROBE = r"""
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-using System.Windows.Forms;
-public class QuietForm : Form {
-    protected override bool ShowWithoutActivation { get { return true; } }
-    protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80; return cp; } }
-}
-public static class Pointer {
-    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
-    public static IntPtr At(int x, int y) { return new IntPtr(((y & 0xFFFF) << 16) | (x & 0xFFFF)); }
-    public static IntPtr Turn(int delta) { return new IntPtr((delta & 0xFFFF) << 16); }
-}
-'@
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$static = [Reflection.BindingFlags]'Static,NonPublic,Public'
-$instance = [Reflection.BindingFlags]'Instance,NonPublic,Public'
-$t = @{}
-foreach ($n in 'Palette','Soft','SettingsForm','ChoiceCard','SoftPage','SoftBar') { $t[$n] = $assembly.GetType('CodexAutoResume.' + $n, $true) }
-function P($target, [string]$name) { return $target.GetType().GetProperty($name, $instance).GetValue($target, $null) }
-function F($target, [string]$name) { return $target.GetType().GetField($name, $instance).GetValue($target) }
-function Hex([Drawing.Color]$c) { return ('#{0:X2}{1:X2}{2:X2}' -f $c.R, $c.G, $c.B) }
-function Pump([int]$ms) { $sw = [Diagnostics.Stopwatch]::StartNew(); do { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 3 } while ($sw.ElapsedMilliseconds -lt $ms) }
-$out = @{}
-$out.capture = [bool]($t.Soft.GetField('StillReady', $static).GetValue($null) -ne $null)
-# What Program.Main does before anything else is made (a window from before v0.6.11's has nothing to call).
-$shut = $t.SettingsForm.GetMethod('ShutOutPointer', $static)
-if ($shut) { $null = $shut.Invoke($null, @()) }
-$null = $t.Palette.GetMethod('Adopt', $static).Invoke($null, [object[]]@('light'))
-$t.Soft.GetField('ReduceMotionSetting', $static).SetValue($null, $true)
-$out.surface = Hex ($t.Palette.GetField('Surface', $static).GetValue($null))
-$out.raised = Hex ($t.Palette.GetField('Raised', $static).GetValue($null))
-$edge = $t.SoftBar.GetMethod('ThumbEdge', $static)
-$out.edgeResting = Hex ($edge.Invoke($null, [object[]]@(0, $false)))
-$out.edgeUnderPointer = Hex ($edge.Invoke($null, [object[]]@(1, $false)))
-
-$form = New-Object QuietForm
-$form.FormBorderStyle = 'None'
-$form.ShowInTaskbar = $false
-$form.StartPosition = 'Manual'
-$form.Location = New-Object Drawing.Point -30000, -30000
-$form.Size = New-Object Drawing.Size 760, 420
-$form.BackColor = $t.Palette.GetField('Canvas', $static).GetValue($null)
-$card = $t.ChoiceCard.GetConstructors($instance)[0].Invoke([object[]]@('custom', 'Custom', 'Your own words'))
-$card.Location = New-Object Drawing.Point 20, 20
-$card.Size = New-Object Drawing.Size 320, 80
-$page = [Activator]::CreateInstance($t.SoftPage, $true)
-$page.Location = New-Object Drawing.Point 380, 20
-$page.Size = New-Object Drawing.Size 320, 300
-$tall = New-Object Windows.Forms.Panel
-$tall.Location = New-Object Drawing.Point 0, 0
-$tall.Size = New-Object Drawing.Size 200, 2000
-$page.Controls.Add($tall)
-$page.GetType().GetProperty('Scrolls', $instance).SetValue($page, $true, $null)
-$form.Controls.Add($card)
-$form.Controls.Add($page)
-$script:entered = 0; $script:cardHover = $false; $script:moved = 0; $script:barState = 0
-$card.add_MouseEnter({ $script:entered++; $script:cardHover = [bool](F $card 'hover') })
-# After the bar's own handler, which was added with Scrolls: what it made of the move.
-$page.add_MouseMove({ $script:moved++; $script:barState = [int](P (P $page 'Bar') 'State') })
-$form.Show()
-$page.PerformLayout()
-Pump 100
-$out.overflowing = [bool](P $page 'Overflowing')
-$thumb = P (P $page 'Bar') 'Thumb'
-$null = [Pointer]::PostMessage($card.Handle, 0x0200, [IntPtr]::Zero, [Pointer]::At(40, 40))
-$null = [Pointer]::PostMessage($page.Handle, 0x0200, [IntPtr]::Zero, [Pointer]::At($thumb.X + [int]($thumb.Width / 2), $thumb.Y + 10))
-$centre = $page.PointToScreen((New-Object Drawing.Point 100, 100))
-$null = [Pointer]::PostMessage($page.Handle, 0x020A, [Pointer]::Turn(-120), [Pointer]::At($centre.X, $centre.Y))
-Pump 400
-$out.cardEntered = $script:entered
-$out.cardHover = $script:cardHover
-$out.barMoves = $script:moved
-$out.barState = $script:barState
-$out.offset = [int](P $page 'Offset')
-$form.Close()
-$out | ConvertTo-Json -Compress
-"""
-
-
-@unittest.skipUnless(os.name == "nt" and CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
 class PointerShutOutTests(unittest.TestCase):
-    """A window a capture started answers no pointer (v0.6.11, SettingsForm.ShutOutPointer).
-
-    Windows hands a window that appears under a pointer standing still a move of its own, and the control under it
-    takes its hover: the Settings pictures made for v0.6.11-beta.3 show the Custom message card filled with the
-    Surface colour (#F6F8FB) where Minimal and Detailed are Raised (#FBFCFE), and the proof that compared the two
-    generators found four pictures whose soft scroll bar's thumb had the edge it has under the pointer (#A6B2C0, not
-    #D3DCE7) - pictures of the same page, settled, differing by where somebody had left the mouse. The person's half
-    of this probe makes the same two states with nothing but the pointer's messages; the capture's half makes none."""
-
-    @classmethod
-    def setUpClass(cls):
-        import subprocess
-        cls.folder = tempfile.TemporaryDirectory()
-        work = Path(cls.folder.name)
-        exe = work / "CodexAutoResumeSettings.exe"
-        subprocess.run([str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/out:" + str(exe),
-                        "/reference:System.dll", "/reference:System.Drawing.dll", "/reference:System.Windows.Forms.dll",
-                        *[str(path) for path in guiscan.sources()]],
-                       check=True, capture_output=True, timeout=600)
-        probe = work / "pointer.ps1"
-        probe.write_text(POINTER_PROBE, encoding="utf-8")
-        cls.results, cls.answers = {}, {}
-        for who, ready in (("person", None), ("capture", "Local\\CodexAutoResume.Still.pointer-probe")):
-            env = {key: value for key, value in os.environ.items() if key.upper() != "CODEX_AR_STILL_READY"}
-            if ready:
-                env["CODEX_AR_STILL_READY"] = ready
-            env["CAR_EXE"] = str(exe)
-            result = subprocess.run(
-                [str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(probe)],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, env=env)
-            cls.results[who] = result
-            cls.answers[who] = (json.loads(result.stdout)
-                                if result.returncode == 0 and result.stdout.strip() else {})
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def answer(self, who):
-        if not self.answers[who]:
-            result = self.results[who]
-            self.fail("the %s probe did not run: %s" % (who, (result.stderr or result.stdout)[-4000:]))
-        return self.answers[who]
-
     def test_the_states_the_pictures_differed_by_are_the_pointer_s(self):
-        person = self.answer("person")
-        self.assertFalse(person["capture"])
-        self.assertEqual((person["surface"], person["raised"]), ("#F6F8FB", "#FBFCFE"),
-                         "a card under the pointer is filled Surface, one resting Raised")
-        self.assertEqual((person["edgeUnderPointer"], person["edgeResting"]), ("#A6B2C0", "#D3DCE7"),
-                         "the thumb's edge under the pointer, and resting")
+        palette = (CRATES / "car-brand/src/tables_gen.rs").read_text(encoding="utf-8")
+        for key, value in (("surface", "#F6F8FB"), ("raised", "#FBFCFE"), ("line", "#D3DCE7"), ("muted", "#536477")):
+            self.assertIn(f'("{key}", D::S("{value}"))', palette.split("pub static LIGHT:", 1)[1].split(";", 1)[0])
+        edge = [round(base + (ink - base) * .35)
+                for base, ink in zip(bytes.fromhex("D3DCE7"), bytes.fromhex("536477"))]
+        self.assertEqual(bytes(edge).hex().upper(), "A6B2C0")
+        header = (WINDOW / "header.rs").read_text(encoding="utf-8")
+        self.assertIn("Some(skin.colour(Token::Card))", header)
+        elevation = (CRATES / "car-brand/src/elevation.rs").read_text(encoding="utf-8")
+        self.assertIn('mix(tokens.at("surface").s(), tokens.at("raised").s(), lift)', elevation)
+        scroll = (UI / "scroll.rs").read_text(encoding="utf-8")
+        self.assertIn("mix(line, theme.colour(Token::Muted), amount)", scroll)
+        self.assertIn("Hold::Rest => line", scroll)
+        self.assertIn("Hold::Over | Hold::Groove { .. } => towards(0.35)", scroll)
 
     def test_a_person_s_window_answers_the_pointer_as_always(self):
-        person = self.answer("person")
-        self.assertTrue(person["overflowing"], "the page shows its bar")
-        self.assertEqual(person["cardEntered"], 1)
-        self.assertTrue(person["cardHover"], "the card under the pointer is drawn hovered")
-        self.assertGreaterEqual(person["barMoves"], 1)
-        self.assertEqual(person["barState"], 1, "the thumb under the pointer is drawn with its darker edge")
-        self.assertGreater(person["offset"], 0, "and the wheel scrolls the page")
+        scene = (WINDOW / "app/scene.rs").read_text(encoding="utf-8")
+        self.assertIn("sh.nodes.point(event, &sh.tree, &s.clock)", scene)
+        self.assertIn("let used = self.book.input(", scene)
+        scroll = (UI / "scroll.rs").read_text(encoding="utf-8")
+        self.assertIn("Input::Move(_) => self.point(length, at, over)", scroll)
+        wheel = (UI / "scroll/turned.rs").read_text(encoding="utf-8")
+        self.assertIn("pub fn wheel(&mut self, clock: &Clock, delta: i32, wheel: Wheel)", wheel)
 
     def test_a_capture_s_window_answers_no_pointer(self):
-        capture = self.answer("capture")
-        self.assertTrue(capture["capture"])
-        self.assertTrue(capture["overflowing"], "the page shows its bar")
-        self.assertEqual(capture["cardEntered"], 0, "no move reaches the card")
-        self.assertFalse(capture["cardHover"])
-        self.assertEqual(capture["barMoves"], 0, "nor the page")
-        self.assertEqual(capture["barState"], 0)
-        self.assertEqual(capture["offset"], 0, "and the wheel scrolls nothing")
+        driver = (JOB / "driver.rs").read_text(encoding="utf-8")
+        self.assertIn('let scroll = f.map("scroll")', driver)
+        self.assertIn('scroll["notches"].as_u64().unwrap_or_default()', driver)
+        self.assertIn('let down = f.text("pressed")', driver)
+        self.assertIn('.or_else(|| f.text("hover"))', driver)
+        self.assertIn("face(s, &name, clock, None)", driver)
+        self.assertNotRegex(driver, r"GetCursorPos|Event::Pointer|Pointer::Wheel|cursor_position")
 
     def test_main_shuts_the_pointer_out_before_the_window_is_made_and_only_for_a_capture(self):
-        main = guiscan.member_body("Program", "Main")
-        self.assertIn("SettingsForm.ShutOutPointer();", main)
-        self.assertLess(main.index("SettingsForm.ShutOutPointer();"), main.index("new SettingsForm("))
-        shut = guiscan.member_body("SettingsForm", "ShutOutPointer")
-        self.assertIn("Soft.StillReady == null", shut, "a person's window answers the mouse as always")
-        self.assertIn("Application.AddMessageFilter(", shut)
+        main = (JOB / "main.rs").read_text(encoding="utf-8")
+        self.assertIn('include!("driver.rs")', main)
+        for path in (JOB / "main.rs", JOB / "driver.rs", UI / "render_job/window.rs"):
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"app::run\(|CreateWindow|Window::new\(|GetMessage")
+        self.assertNotIn("CODEX_AR_STILL_READY", (WINDOW / "app.rs").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

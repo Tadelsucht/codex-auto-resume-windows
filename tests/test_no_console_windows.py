@@ -50,7 +50,7 @@ for _path in (str(HERE), str(ROOT / "src")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-import guiscan  # noqa: E402
+import rustscan  # noqa: E402
 import srcscan  # noqa: E402
 from codex_auto_resume import config, control, startup  # noqa: E402
 from codex_auto_resume.win import kernel  # noqa: E402
@@ -524,18 +524,17 @@ class WindowStartTests(unittest.TestCase):
         crates = ROOT / "src" / "rust" / "crates"
         roots = [crates / name for name in ("car-window", "car-tray", "car-ui", "car-installer")]
         roots.append(ROOT / "src" / "advanced" / "rust" / "crates" / "car-adv-window")
-        cls.sources = {}
-        for root in roots:
-            for path in guiscan.modules(root / "src"):
-                base = crates if path.is_relative_to(crates) else root.parent
-                cls.sources[path.relative_to(base).as_posix()] = path.read_text(encoding="utf-8")
+        cls.sources = {
+            path.relative_to(crates if path.is_relative_to(crates) else root.parent).as_posix():
+            path.read_text(encoding="utf-8") for root in roots for path in rustscan.modules(root / "src")
+        }
 
     def test_the_scan_finds_the_windows_starts(self):
         self.assertEqual({name for name, text in self.sources.items() if "SystemStarter" in text}, {
-            "car-installer/src/contracts.rs", "car-installer/src/carrier/tests.rs",
-            "car-installer/src/dashboard.rs", "car-installer/src/install.rs", "car-installer/src/remove.rs",
-            "car-installer/src/start.rs", "car-window/src/app/replacement.rs", "car-window/src/bootstrap.rs",
-            "car-window/src/bootstrap/tests.rs", "car-window/src/bridge/process.rs", "car-window/src/maintenance/worker.rs",
+            "car-installer/src/contracts.rs", "car-installer/src/carrier/tests.rs", "car-installer/src/dashboard.rs",
+            "car-installer/src/install.rs", "car-installer/src/remove.rs", "car-installer/src/start.rs",
+            "car-window/src/app/replacement.rs", "car-window/src/bootstrap.rs", "car-window/src/bootstrap/tests.rs",
+            "car-window/src/bridge/process.rs", "car-window/src/maintenance/worker.rs",
         })
 
     def test_the_window_starts_no_interpreter_and_no_c_sharp_launcher_is_left(self):

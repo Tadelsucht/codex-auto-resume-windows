@@ -90,6 +90,114 @@
       "sha256": "3dd0e2425e30ded10150575547ab444f89f2b9a214acdf717bbe437de1c7b2a0",
       "keeps": "csharp1228: Replace compilation with a comparison of both sets of catalogs while car-window exercises the same input sequences."
     },
+    "tests/test_setup_words.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "dbf666ce2"
+      ],
+      "sha256": "28dec369907017004fceb1c79dbfa53f30e17cfca1b62eae3c1462768b76cdaf",
+      "keeps": "csharp1228: Keep all setup wording checks and use the unchanged native walker in rustscan to exclude the English override from the windows."
+    },
+    "tests/test_setup_handover.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "617719eb068031382c882ff52a039bbbfd3a5df00f53e2d280316dbcd1d5fff1",
+      "keeps": "csharp1228: Keep the bootstrap and picker runs and check paired native update and pick outcomes, reserved codes, log retention and close paths."
+    },
+    "tests/test_setup_capture.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2e54ae3cc"
+      ],
+      "sha256": "46ca677744f08adf168ce0439f84aaf5a874211765375813d8286f0b7a59be55",
+      "keeps": "csharp1228: Check that the setup picture job accepts only its file and draws offscreen with no activation or live window."
+    },
+    "tests/test_settings.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "2294363ca2afbcdc2048da78f4c4853857aa9b9abeddb46f63e7fdc5658c7fc1",
+      "keeps": "csharp1228: Keep the schema and persistence tests and compare all offered help keys with the native settings rows."
+    },
+    "tests/test_retry_now_note_review.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "6abf2345e95d0c331dcb70543ff52244dafbec466cfd1fc20d175dfbab7baec0",
+      "keeps": "csharp1228: Keep the selected action reply in the Pending label and the older usage reading in its separate explanation."
+    },
+    "tests/test_pinned_header_held.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "5758ad51bb530f8b780b27a201fdd158fcbced76f8efa235c1044d4cba949028",
+      "keeps": "csharp1228: Check that the native list owns the measured header at job scale and uses it for the first row on every layout."
+    },
+    "tests/test_motion_window_scenes.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "c6a0b2f5f"
+      ],
+      "sha256": "64469e5bbd2e4bc6eeed55e8bb6ef4e053a8bd3d7e568f6080d39019a4ece9a3",
+      "keeps": "csharp1228: Keep the scene jobs and follow the shared timeline, centering, busy state and checks scroll in the native driver."
+    },
+    "tests/test_motion_window.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "c6a0b2f5f"
+      ],
+      "sha256": "4b21648839342bd71f23b9bc58ba9468b54779a8d47bb9f20f4dcfec7e0aca8d",
+      "keeps": "csharp1228: Keep job preparation, compiler diagnostics and offscreen checks and guard the separate job entry, canned transport, glides and per-frame lights."
+    },
+    "tests/test_motion_readme_sweep.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "0f1646892d52629d99080eb0a41d19f1b53ade0b7cc2de56e8c887445deff2d2",
+      "keeps": "csharp1228: Compare both languages of the README plans with the native sweep, arrival, state transition and dialog veil."
+    },
+    "tests/test_motion_fades.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "14000297ab7873a1ac84b89a7f56a08b4d246f94f953c86b655b68506749dbd1",
+      "keeps": "csharp1228: Keep the plan and answer checks and follow the native dropdown, menu, timeline and one-time recorded retry paths."
+    },
+    "tests/test_motion_face_pinned.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2e54ae3cc"
+      ],
+      "sha256": "5820b24519b54e6b3b942f76a45dee9c1d1ba38c1449d5d0e0b8da2cc3b60a5f",
+      "keeps": "csharp1228: Trace both native picture jobs to the default text size, supplied scale and shared Segoe UI and script face selection."
+    },
+    "tests/test_installer_page_swap.py": {
+      "class": "W-i",
+      "decision": "csharp1228",
+      "commits": [
+        "2acbb7cd1"
+      ],
+      "sha256": "a648dc7a7efe10acc91a3856cf6bcafc1f7c600e9c54857d15ca7267bac3edeb",
+      "keeps": "csharp1228: Retain whole page swaps and a stable room via the single native frame submission and car-installer/src/frames.rs page sequence."
+    },
     "tests/test_tray_reuses_window.py": {
       "class": "W-i",
       "decision": "csharp1228",
@@ -134,14 +242,14 @@
     },
     "advanced/tests/test_advanced_page_resets.py": {
       "class": "W-d",
-      "decision": "D8",
+      "decision": "csharp1228",
       "commits": [
         "acf64574b",
         "d0da80e95",
         "ef23a5a16"
       ],
-      "sha256": "2aad44db2392336edc007f046522d9334fd0f5d612258286906bb91c377b5215",
-      "keeps": "every reset-page scenario and assertion but the retired Python version card's (scenario_python_limits and its one test) is the tag's; and, under decision 'resetname': the reset card's count line is read as 'Banked resets: 3 · ' where the tag read 'Reset credits: 3 · ', the same assertion on the new words",
+      "sha256": "13ed03147833c7caacac5665fa173de9186f55b071c119615db933539c710ede",
+      "keeps": "D8: every reset-page scenario and assertion but the retired Python version card's (scenario_python_limits and its one test) is the tag's; and, under decision 'resetname': the reset card's count line is read as 'Banked resets: 3 · ' where the tag read 'Reset credits: 3 · ', the same assertion on the new words csharp1228: Exercise the native add, cancel, resume and use requests with the isolated bridge and keep the full-window guard.",
       "twin": "none: the Python version card is gone by D8 (P7 Q1 (a))",
       "also": [
         "maintainerword"
@@ -196,7 +304,7 @@
     },
     "tests/guiscan.py": {
       "class": "H",
-      "decision": "rustwindows",
+      "decision": "csharp1228",
       "commits": [
         "c2db2ba59",
         "d3ef8a263",
@@ -205,8 +313,8 @@
         "e44a74af2",
         "793a74402"
       ],
-      "sha256": "35ef9c038d7b34e52e19fa8ea05405d017537627c1aa469bf207feec048e0ee0",
-      "keeps": "Before v0.6.29 (D18): every reader of the window's sources is the tag's; SEPARATE names gui/host.sources' groups instead of the two retired C# launchers (host_group added); WINDOW_CS still reads every tracked gui/*.cs; rustwindows (v0.6.29): Use a shared Rust module walker for product checks. Read legacy lists only on demand.",
+      "sha256": "3a5292b961317ee939f34cd35e669b76e3e84f292b0a196a07e0f8cf3ae952cc",
+      "keeps": "Before v0.6.29 (D18): every reader of the window's sources is the tag's; SEPARATE names gui/host.sources' groups instead of the two retired C# launchers (host_group added); WINDOW_CS still reads every tracked gui/*.cs; rustwindows (v0.6.29): Use a shared Rust module walker for product checks. Read legacy lists only on demand. csharp1228: Keep the module walker available to older callers and move its implementation unchanged to rustscan.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/released.py": {
@@ -641,8 +749,8 @@
         "fa2358bdb", "2de97b537",
         "8b2d023a8"
       ],
-      "sha256": "fd550dba2a1890ce245f34c85451121012db9b0eccf4cede4ab9ed996d6b93df",
-      "keeps": "Before v0.6.29 (S6.2a): every start in the window's sources still carries CREATE_NO_WINDOW; the four core starts replace the McpLauncher.cs/Dashboard.cs python starts and the launcher's build line is Rust's SystemStarter.start_listed (seat spawnfix); make_gui places the Rust launcher and builds no C# one (D18; the main session's wording, Integration 16); the setup's Dashboard start goes through HandOver.OpenOnce, whose one start is HostApp.StartInFront with no Process.Start (under decision 'open-once', fa2358bdb; stricter); and, under decision 'nopowershell': the one-file Setup's source check held one start, cmd.exe's, and now holds two, each with no shell and no window set before it starts; and, under decision 'rustwindows', the shipped setup program is still a Windows program, now by its Rust source and by the reader that refuses a console build, and its build's one start still has CREATE_NO_WINDOW, now cargo's in rust_release.standard_build; Setup.cs's and make_gui.ps1's own checks are untouched; rustwindows (v0.6.29): Check all five native crate trees, every starter site, flags, the launcher subsystems, setup and Dashboard handoff. Keep the full Python and PowerShell checks. csharp1228: Check all launch sites including the borrowed Dashboard command and restrict fixture exceptions to the two isolated counters and the test composer.",
+      "sha256": "4253de826abf328f391f254a7d6208067fbf596f76a04d157a632aa66ed24493",
+      "keeps": "Before v0.6.29 (S6.2a): every start in the window's sources still carries CREATE_NO_WINDOW; the four core starts replace the McpLauncher.cs/Dashboard.cs python starts and the launcher's build line is Rust's SystemStarter.start_listed (seat spawnfix); make_gui places the Rust launcher and builds no C# one (D18; the main session's wording, Integration 16); the setup's Dashboard start goes through HandOver.OpenOnce, whose one start is HostApp.StartInFront with no Process.Start (under decision 'open-once', fa2358bdb; stricter); and, under decision 'nopowershell': the one-file Setup's source check held one start, cmd.exe's, and now holds two, each with no shell and no window set before it starts; and, under decision 'rustwindows', the shipped setup program is still a Windows program, now by its Rust source and by the reader that refuses a console build, and its build's one start still has CREATE_NO_WINDOW, now cargo's in rust_release.standard_build; Setup.cs's and make_gui.ps1's own checks are untouched; rustwindows (v0.6.29): Check all five native crate trees, every starter site, flags, the launcher subsystems, setup and Dashboard handoff. Keep the full Python and PowerShell checks. csharp1228: Check all launch sites including the borrowed Dashboard command and restrict fixture exceptions to the two isolated counters and the test composer. csharp1228: Follow every native module with the same walker in rustscan and keep every launch check.",
       "also": [
         "maintainerword"
       ],
@@ -740,7 +848,7 @@
     },
     "tests/test_reproducible.py": {
       "class": "W-d",
-      "decision": "D18",
+      "decision": "csharp1228",
       "commits": [
         "604c87c20",
         "0c4eab0b5",
@@ -750,8 +858,8 @@
         "ffa59f109",
         "8b2d023a8"
       ],
-      "sha256": "4c19ea2f3137583610e80115a4a2c27c2d443107029da6784418a9434dd2bd9f",
-      "keeps": "the window's version resource, stamp and two-builds checks are the tag's (and the host's added); the launcher is no longer make_gui.ps1's; and, under decision 'rustwindows', both editions' programs are still built twice and compared by the one list and by folder: both whole cargo workspaces, the second time into empty folders, every program and DLL and not only the four listed; the C# version-resource, host and normalize_pe tests are untouched",
+      "sha256": "a945db5e58015c0457cc748b2910ffcbe2fd60d7af74fcd991d72a969057ab3b",
+      "keeps": "the window's version resource, stamp and two-builds checks are the tag's (and the host's added); the launcher is no longer make_gui.ps1's; and, under decision 'rustwindows', both editions' programs are still built twice and compared by the one list and by folder: both whole cargo workspaces, the second time into empty folders, every program and DLL and not only the four listed; the C# version-resource, host and normalize_pe tests are untouched csharp1228: Keep PE normalization, compiler fixtures, version resources and both release builds and check the native host is among their outputs instead of compiling retired window sources.",
       "twin": "rust/crates/car-bin/build.rs writes car-bin's codex-auto-resume-mcp.exe a version resource from the manifest (the tag's fields and 'Codex Auto Resume MCP launcher'), read from the built exe by rust/crates/car-bin/tests/mcp_launcher_image.rs and through FileVersionInfo by tests/test_rust_launcher_twins.py; its stamp (a stale launcher refused) is seat gate2ci's",
       "moved": "Checks that the same executables are built, listed and compared twice, with their checkout-relative names in both passes. Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
@@ -793,12 +901,12 @@
     },
     "tests/test_structural_invariants.py": {
       "class": "W-d",
-      "decision": "S6.2a",
+      "decision": "csharp1228",
       "commits": [
         "01107f390"
       ],
-      "sha256": "80b695e2c94024deace344c9e1810ab27106579421d9ce123635c9ffdd2cb8a3",
-      "keeps": "every other row is the tag's; the window's strings cache is asserted to stamp no .py file",
+      "sha256": "186ae98759a7f71fbab5ff1f060193a2dcad6ef39c5513dc373e51f6fd460255",
+      "keeps": "every other row is the tag's; the window's strings cache is asserted to stamp no .py file csharp1228: Keep pinned paths and guard the native strings request against a cache tied to Python sources.",
       "twin": "none: the controlcli/mcpserver entry points called from C# are gone by S6.2a; the window's cache key is held by tests/test_window_core.py",
       "moved": "Scans the same core and advanced product source files for conversation injection."
     },
@@ -1053,12 +1161,12 @@
     },
     "tests/test_wrap_measure_cache.py": {
       "class": "W-i",
-      "decision": "rtl-wrap",
+      "decision": "csharp1228",
       "commits": [
         "8ce1e279f"
       ],
-      "sha256": "a8e64c69f1933d0661856b0103d672723d51cc228a2cbee85871de790d2e20c4",
-      "keeps": "every tag check: each remembered answer equals a fresh Label's for every case the cache serves, a label asked twice answers alike, the asked-once and bounded tests; the right-to-left 'reading' cases are counted apart and a new test holds they are exactly that variant and never reach Label (stricter)"
+      "sha256": "fca2b9bcd573b158526b96b00de6a10a2ec4df6de3f0bba00e60ddffeb822475",
+      "keeps": "every tag check: each remembered answer equals a fresh Label's for every case the cache serves, a label asked twice answers alike, the asked-once and bounded tests; the right-to-left 'reading' cases are counted apart and a new test holds they are exactly that variant and never reach Label (stricter) csharp1228: Keep the four language samples and compare fresh and shared DirectWrite measurements, widths, styles, reading directions and bounds in ui/text/wrapping.rs."
     },
     "tests/test_locale.py": {
       "class": "W-i",
@@ -1097,21 +1205,21 @@
     },
     "advanced/tests/test_advanced_page_accounts.py": {
       "class": "W-i",
-      "decision": "beta-features",
+      "decision": "csharp1228",
       "commits": [
         "86d9012f2"
       ],
-      "sha256": "83dca0d3541c175b6a07240e1d591e315a466ca800b8f4a0f698d677a4709459",
-      "keeps": "every test is the tag's; CardSourceTests.test_every_word_is_a_page_key_in_every_catalog also takes #74's page.option.full_email_note, the note under Show full email addresses that the Rust build adds to the page keys (seat acctmask, DECISIONS.md 'Issue #74: saved accounts told apart under the mask, and a switch that shows full addresses'); the key is still required in every catalog."
+      "sha256": "66c36994fe52f4835e6e43d69665c9ffc83b35430f41a7a0a4626f74949f949f",
+      "keeps": "every test is the tag's; CardSourceTests.test_every_word_is_a_page_key_in_every_catalog also takes #74's page.option.full_email_note, the note under Show full email addresses that the Rust build adds to the page keys (seat acctmask, DECISIONS.md 'Issue #74: saved accounts told apart under the mask, and a switch that shows full addresses'); the key is still required in every catalog. csharp1228: Check only the open card with a listing or kept profiles is drawn against the native window with its behavior exercised in ledger_tests/accounts.rs."
     },
     "advanced/tests/test_advanced_page_account_meters.py": {
       "class": "W-i",
-      "decision": "beta-features",
+      "decision": "csharp1228",
       "commits": [
         "894125ff7"
       ],
-      "sha256": "381d45ab6d8327a765dba03d4aa4b1f6a74b1dffdc11731f44b36a05d105eaa3",
-      "keeps": "every test is the tag's; MeterTests.test_every_word_is_a_page_key_in_every_catalog also takes #74's page.option.full_email_note, the note under Show full email addresses that AdvancedAccounts.cs draws and the Rust build adds to the page keys (seat acctmask, DECISIONS.md 'Issue #74: saved accounts told apart under the mask, and a switch that shows full addresses'), as test_advanced_page_accounts counts it; the key is still required in every catalog."
+      "sha256": "109b171bd8c42876ddd1fbfffcaddef7b6628f58673d502dd89ad77f27df3f56",
+      "keeps": "every test is the tag's; MeterTests.test_every_word_is_a_page_key_in_every_catalog also takes #74's page.option.full_email_note, the note under Show full email addresses that AdvancedAccounts.cs draws and the Rust build adds to the page keys (seat acctmask, DECISIONS.md 'Issue #74: saved accounts told apart under the mask, and a switch that shows full addresses'), as test_advanced_page_accounts counts it; the key is still required in every catalog. csharp1228: Keep the meter fields against the bridge and the words against each language beside the native drawing and header checks."
     },
     "advanced/tests/test_advanced_matrix_stop_reset.py": {
       "class": "W-i",
@@ -1128,15 +1236,15 @@
     },
     "advanced/tests/pagecase.py": {
       "class": "H",
-      "decision": "rustwindows",
+      "decision": "csharp1228",
       "also": [
         "maintainerword"
       ],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "b6d6e4f0421dd67f566e7e0e93e035c4b865a8efcdb6af2104d08a2fc8049b36",
-      "keeps": "Before v0.6.29 (maintainerword): every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; rustwindows (v0.6.29): LayoutCase passes the same five shares to car-adv-window's retained-tree audit. Other scenarios still use PageCase.",
+      "sha256": "58f18447985609a9fa4575e70a473243f4143f1c8bac0d32ae5b85bb851500cf",
+      "keeps": "rustwindows: Before v0.6.29 (maintainerword): every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; rustwindows (v0.6.29): LayoutCase passes the same five shares to car-adv-window's retained-tree audit. Other scenarios still use PageCase. csharp1228: Build requests with the Rust page for isolated bridge tests and confine the remaining legacy driver to the editor timing module.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "advanced/tests/test_advanced_account_narrowing.py": {
@@ -1196,12 +1304,13 @@
     },
     "advanced/tests/test_advanced_busy_light.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "90809f9aff8966a515214890a75020e7f0ca802accf6ac7b1bf3c3d095919656",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "d2a233425e59b90cdd1956a7e402e3a6a3aff6b381ffd56d68d66e9b445e1a43",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check a running watcher shows work only while busy against the native window with its behavior exercised in car-window/src/hero.rs."
     },
     "advanced/tests/test_advanced_capability_pairs.py": {
       "class": "W-i",
@@ -1223,12 +1332,13 @@
     },
     "advanced/tests/test_advanced_chat_light.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "f851703367a4d63a0894e1c87cd47efcba6b6ef968c8e48ca307680bba78d78f",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "f3c56e547e64c23a144ec5d7087d9b67bee9acfd5d4a06440fa925ab64ca73cf",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check a waiting message and one in flight have distinct words against the native window with its behavior exercised in work_tests.rs."
     },
     "advanced/tests/test_advanced_chat_paused_queue.py": {
       "class": "W-i",
@@ -1268,12 +1378,13 @@
     },
     "advanced/tests/test_advanced_examples.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "7ae6e075d5935ab1ff5939f7051e181b55cfa9aa9860afa7f80e715cf5ec79c2",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "58c18fa081057ce79aaab4b902cb9d126ce7f5c4f3caf8e4c394afd25c07c406",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Retain registry coverage, reserved examples, fixture restrictions, both panes, row vocabulary and all language checks against the Rust scenes."
     },
     "advanced/tests/test_advanced_failed_measurement_words.py": {
       "class": "W-i",
@@ -1440,12 +1551,13 @@
     },
     "advanced/tests/test_advanced_meter_glide.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "3be455cd9d2ba71aab3a6cd80c86f2196d79fec47bd95710d018ecaec18beb80",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "bb4a0555709b4e6a8d375405bbbdb32e8b18693c4d4538ab35a15e367f9b9cbf",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check each meter glides from its own previous share against the native window with its behavior exercised in meter_tests.rs."
     },
     "advanced/tests/test_advanced_narrowing_parts.py": {
       "class": "W-i",
@@ -1494,154 +1606,168 @@
     },
     "advanced/tests/test_advanced_page_account_switch.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "aa72e66bfe2127734bdc6bd46119db2b8138fd690ab9a57ab72bfa0abd040c66",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "e05819dd39a79108b318b739a54e8c9b3098a6a6abc8218ecef7901a80bb7612",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check a switch uses the offered row under either card against the native window with its behavior exercised in ledger_tests/accounts.rs."
     },
     "advanced/tests/test_advanced_page_analytics.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "d88dfb424ddcc051d7a2ed5eff9b6a1aba6bd7642cf9531e02e49777c32fe6a5",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "bba32c83124f5f515f4c8bd159a3021c7103f891dbe9d3af3403ef6f0a06647e",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check pace and tokens need a reading and projects open on request against the native window with its behavior exercised in ledger_tests/cards.rs."
     },
     "advanced/tests/test_advanced_page_arming.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "6e3986a2098c63db274c120c7ac7881f7f66c2d25add0a95f8215da29961c3b7",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "dc57bc21b0ab6fc3228423636c80e3a181b56493c053a3ef38c84dd1ea2bc4ce",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Send the native confirmation and ceiling requests to the isolated bridge and verify warnings, dependencies, stale answers and both choices."
     },
     "advanced/tests/test_advanced_page_chat.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "2df27c4d8491732cfa62f7438d7b1251cd5191a1fb4077bbc81c129f774268c7",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "01f9d7b29d9a81654178c84a3bdcf2a2bf9b11c357b1657b8dadf919052cd68e",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check the card has an open action against the native window with its behavior exercised in ledger_tests/window.rs."
     },
     "advanced/tests/test_advanced_page_early.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "67e6325721d6603f360fafca52b37d29ed4554a6ccfe4389d0a66843ee8c7d11",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "fde12ae2cb02e1895b402f3ca4eae385df3e89c44eeeb63daeaba5f0e225f36a",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check one read without a row when enabled against the native window with its behavior exercised in status.rs."
     },
     "advanced/tests/test_advanced_page_editor.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "ff8a8a5aab71457ecfcaaa428786901b96853c4b6e6883f80f54c1c9dc4aad63",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "0796389531742f9bab796b9d8b46c49e649c3dacb2644cdf8a03f305f160592f",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check the message uses reading type and the dialog grows with the fields against the native window with its behavior exercised in compose_tests.rs."
     },
     "advanced/tests/test_advanced_page_examples.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "738f36019511a486c34f180d14037a223d1674cf955afdff771cd34bc8c6dbcc",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "83e9c7c943000afbf23d85003bfec58444fd2546752713dbf7aa5f6c302f3195",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check about ends in an example against the native window with its behavior exercised in audit.rs."
     },
     "advanced/tests/test_advanced_page_failed_measurement.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "55e38105f08021ff14403abc185e279add6e8f42c518a3d5444140bb2e8f5c30",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "3cf76442fabbcfe2c9c40fefefcd8052517d29ef80eadff8d8d5adaf43a62b08",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check failed and unmeasured account against the native window with its behavior exercised in ledger_tests/cards.rs."
     },
     "advanced/tests/test_advanced_page_find.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "37db7869b0987dca52fcdbcf99a9a4c8bc181f5e8792cfd33a8c591757485d45",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "a302c4c9097c2af763a850cf8fae4fc549d90f6873156e4b1a90c548f5265286",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check only a chosen row can be used against the native window with its behavior exercised in find_tests.rs.",
       "moved": "Reads the same AdvancedFind.cs relative to the advanced source root and holds the same layout assertions."
     },
     "advanced/tests/test_advanced_page_follow.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95",
         "ff64463c0"
       ],
-      "sha256": "9b491e03b6d4c20a6ead77b58a5aae2cde4e541a978ed682c83811a4ee1363bf",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; and, under decision '#76' (ff64463c0, seat hist76): History is one timeline, so the rows the tests choose and read are found by their kind (the page audit's history_select with kind and nth, history_selected) instead of by their place after the recoveries - every assertion kept, each also checking that the row found is the one meant"
+      "sha256": "a9b790a2b41c1689d7c2926540c3d981de81c6403b71cc30ba2193aac67c2a0c",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; and, under decision '#76' (ff64463c0, seat hist76): History is one timeline, so the rows the tests choose and read are found by their kind (the page audit's history_select with kind and nth, history_selected) instead of by their place after the recoveries - every assertion kept, each also checking that the row found is the one meant csharp1228: Check only exact link claims delivery started the turn against the native window with its behavior exercised in work_tests/opening.rs."
     },
     "advanced/tests/test_advanced_page_no_footer.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "1b4daae08508f7928162edeb0c61bcdeafef38ef1c3c7f9b4b3645a010d0af34",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "dab9aa66b17e2213112e3352cc04a89afa391c15d83ac9a33ef496d2638a1181",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check that only Settings reserves the save bar and both edition pages use the released space in the native layout."
     },
     "advanced/tests/test_advanced_page_options.py": {
       "class": "W-i",
-      "decision": "asked1227",
+      "decision": "csharp1228",
       "commits": [
         "d0da80e95",
         "3aaa18392"
       ],
-      "sha256": "a6622f08e3312ef4d1d39330e4f8db017d05724d8bbec789bfb5ad9a73f3168c",
-      "keeps": "every test and assertion is the tag's; the question before Send now is held with the name of the conversation it sends to, which it did not say before; comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "c0c9dbf2defef11ce1e05b2b70a5e4d137e3782ec6739c2f56d162711afea27e",
+      "keeps": "asked1227: every test and assertion is the tag's; the question before Send now is held with the name of the conversation it sends to, which it did not say before; comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check native choices, rule changes and waiting record requests with the isolated bridge and keep the conversation name in the confirmation.",
       "also": [
         "maintainerword"
       ]
     },
     "advanced/tests/test_advanced_page_scheduled.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95",
         "ff64463c0"
       ],
-      "sha256": "7a7e632671deaa805ad8e48c72ed346cc97f5fc6a0632af5816201e5459ef677",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; and, under decision '#76' (ff64463c0, seat hist76): History is one timeline, so the rows the tests choose and read are found by their kind (the page audit's history_select with kind and nth, history_selected) instead of by their place after the recoveries - every assertion kept, each also checking that the row found is the one meant"
+      "sha256": "4bfd62c42a9bc59a2e11473c04e6a34ec1674a37c2ce60496364279128a85ca3",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; and, under decision '#76' (ff64463c0, seat hist76): History is one timeline, so the rows the tests choose and read are found by their kind (the page audit's history_select with kind and nth, history_selected) instead of by their place after the recoveries - every assertion kept, each also checking that the row found is the one meant csharp1228: Check native button spacing, saved selection and chronology, validate request identities and revisions, and exercise editing and clearing through the isolated reference bridge."
     },
     "advanced/tests/test_advanced_page_steer.py": {
       "class": "W-i",
-      "decision": "#76",
+      "decision": "csharp1228",
       "commits": [
         "ff64463c0"
       ],
-      "sha256": "457ff5a954854d95687e266b1030de71260766fc0d5e7b0f0ae7f0be2b07fb68",
-      "keeps": "History is one timeline, so the History test finds each steer's row by its kind (the page audit's history_select with kind and nth, history_selected) instead of by its place after the recoveries; every assertion is the tag's, with the steers' count, every recovery beside them and each steer chosen in turn checked as well"
+      "sha256": "dec45cc3452c05298f4e7153f2eb68ff155679cbec9ff74a346dcc9efddee6e4",
+      "keeps": "#76: History is one timeline, so the History test finds each steer's row by its kind (the page audit's history_select with kind and nth, history_selected) instead of by its place after the recoveries; every assertion is the tag's, with the steers' count, every recovery beside them and each steer chosen in turn checked as well csharp1228: Keep native confirmation, draft and timeline checks and verify the three request fields against the isolated bridge for a running turn and a completed one."
     },
     "advanced/tests/test_advanced_page_usage.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "62f9253da810dbf4442c5428536db59a15774ffb2af8052ba0f7eebb489d7711",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "2c9ffab99d5d12eeb42baa6ca7e1fe5bb0b4f3fe571708d8cff1cc5cbf2b74a1",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Send the weekly wording from the native form to the bridge and retain bounds, cancellation and blank wording checks."
     },
     "advanced/tests/test_advanced_page_watched.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "fd00140b56f7ca32c3a55685acf1bbbbea8d4e29f16dbfa68c7c41eeebc57361",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "6b38d84be75032ffd61c970ddbbd179b415af99c6bfd9d5c04a079cd804faf26",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check each native setup card in the watched, armed and off states."
     },
     "advanced/tests/test_advanced_prompt_images_v022.py": {
       "class": "W-i",
@@ -2507,22 +2633,21 @@
     },
     "tests/test_gui_window_corner.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "23b671a99ad00b92cc96b76d16ba16885f79af741c05b2ab9263da0d8b2d5af2",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
-      "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+      "sha256": "8186937bd90df7c023e4c1bc681b2f7244a3ca1547c86e12f534defdb8050bf1",
+      "keeps": "csharp1228: Keep the still, frame, capture and brand checks against car-ui while car-platform tests edge pixels, region ownership and the corner decision table."
     },
     "tests/test_gui_window_corner_sync.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "866aca242d28d2972f76084e0c58cddda7be9b5cf70de625e3f4a14166567505",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "2e92d322db2f9d2c53d83541424e51cccbd229d5699c7180e84094331dbe362b",
+      "keeps": "csharp1228: Keep ownership, high contrast and visibility checks on the native message path alongside car-platform movement and restore tests."
     },
     "tests/test_install_motion_window.py": {
       "class": "W-i",
@@ -2573,12 +2698,13 @@
     },
     "tests/test_installer_window_answers.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "c921e100d05e782afe3354dc69ef29eb55f9a6ea540aa8780abdddd1493666a2",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "60677b180f3688e502f48be54adbcc41366111dc21d425e5a4b80dabb73ed91c",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep progress before worker dispatch, bounded FIFO delivery, ordered log filtering and the native 100 ms probe exercised in car-installer/src/live/answers.rs."
     },
     "tests/test_inventory_once.py": {
       "class": "W-i",
@@ -2601,12 +2727,13 @@
     },
     "tests/test_l10n.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "df9bf041f34f6eb61b842831f8cecab15670abc1efd41a88a6cd04b599cdf879",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "a4eb67afd36dce57c72fe1292f9e2662bd5bc7fa39d2b51238a9e25798d60c97",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Check native English catalog fallback, tray literals and advanced page keys while preserving all language, panel and Python assertions.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_launcher_supervisor.py": {
@@ -2641,12 +2768,13 @@
     },
     "tests/test_motion_cadence.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "db622db65c44de1ec9c611fad4f5ddbae537d90d41ec2a17e1f718eb943e31ca",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "bcdf9e168f4379857607362c84919ab7c2a14385797295cf1eced395aa9f6f1b",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep exact 15 ms picture samples, native 16 ms animation scheduling, shared light and transition times and every plan budget.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_motion_card.py": {
@@ -2681,12 +2809,13 @@
     },
     "tests/test_motion_menu.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "46c89febe1c25ccf29da6d4257dabfd94a860dff5387e4dc63c8a5cabc699b1a",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
+      "sha256": "09dcd67a4a5ec062a2ccb9956b05ca28e72e8bf5ff8d611f16bc68dfeb2677a1",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window. csharp1228: Keep menu frames and storyboard assertions and follow selected row, popup state, hover and painting into the native menu.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_motion_plan.py": {
@@ -2721,12 +2850,13 @@
     },
     "tests/test_motion_time_flows.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "0e374f48c0c889e091c3a1b1444511033ea64c09b5abba79e04a1252f3118633",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "27394d096afba93169ac7ee58999c7bc21ee5869517ac382842c496b2951bf32",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep all plan clocks and countdowns and verify native frame time precedes the page and refreshes the status snapshot.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_motion_tray_story.py": {
@@ -2741,12 +2871,13 @@
     },
     "tests/test_motion_window_icon.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "b4c84f2d354dda0e253afaa8a4b9ed21b39a5162262cb48c3766d169d91e917b",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows, the picture executable still has the product icon beside it and the native Windows loader must return the same 24 px image, within two channel levels. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
+      "sha256": "0b05bfb322af949645c57fd151f280baf596eafd1b29abe75a651fc978e48f68",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows, the picture executable still has the product icon beside it and the native Windows loader must return the same 24 px image, within two channel levels. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window. csharp1228: Keep the installed 24 px icon pixel comparison and check the main icon and icon-free timeline in the native window and renderer.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout. Names the relocated render tool. The icon checks are unchanged."
     },
     "tests/test_not_resumed_notice.py": {
@@ -2769,12 +2900,13 @@
     },
     "tests/test_notice_stay.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "d3d4a5e3d756d179aa02f14743ca38da6ea23f9fd65bf433b6cbad8839128517",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "30cc246b2a5e78994ffc9c8d6d90bd095f4455268f3dad5bb2f1d8e3a09be28c",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep per-kind settings, toast and card tests and check native notification switches, labels, choice lists and selected ids."
     },
     "tests/test_notifier_show_lookup.py": {
       "class": "W-i",
@@ -2859,7 +2991,7 @@
     },
     "tests/test_pinned_stills.py": {
       "class": "W-i",
-      "decision": "picspeed",
+      "decision": "csharp1228",
       "also": [
         "maintainerword"
       ],
@@ -2867,8 +2999,8 @@
         "d0da80e95",
         "be8523c87"
       ],
-      "sha256": "9cd77ff8495a48f569b3e280027db47d6b0bc5b5bd0327012e323049d03ef9a7",
-      "keeps": "every test and assertion is the tag's; comments, docstrings and messages name the maintainer where they named the owner (maintainerword); the pinned-scale source check follows the stills' DPI refusal from make_motion.py into build/motion_pass.py, where seat picspeed moved the motion scheduling - make_motion, motion_pass and advanced_shots read no system DPI, motion_pass and advanced_shots refuse stills of another DPI Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
+      "sha256": "777d1a24cb4cada3ca4a4726b58ef7199eda6e66b3ee4686fec5fb42a02fb235",
+      "keeps": "every test and assertion is the tag's; comments, docstrings and messages name the maintainer where they named the owner (maintainerword); the pinned-scale source check follows the stills' DPI refusal from make_motion.py into build/motion_pass.py, where seat picspeed moved the motion scheduling - make_motion, motion_pass and advanced_shots read no system DPI, motion_pass and advanced_shots refuse stills of another DPI Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window. csharp1228: Keep generator and manifest checks and follow pinned scales, default text, shared corner coverage and client-only stills in the two native jobs.",
       "moved": "Checks the same source trees for readers of the removed title-bar frame tool. Keeps the test cases and their assertions on the same source inputs in the new layout. Checks the retired frame sources are absent from the current tool directory and still checks source references."
     },
     "tests/test_popup_card_still.py": {
@@ -2900,12 +3032,13 @@
     },
     "tests/test_popup_row_menu_parity.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "6ab96856e2ba37cf5c7615e436d596d0177bb4ab3aa51417f4d94f7ea335b9a5",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "094a761895e5b2825bf20a96db1470fbae0ad7cd1a35a54f4f670aa65dee8002",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Compare popup actions with native menu order, row permissions, dialog routing and explicit removal while keeping the Python behavior checks."
     },
     "tests/test_ports.py": {
       "class": "W-i",
@@ -3051,12 +3184,13 @@
     },
     "tests/test_screenshots.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "387b3d71dd1f9cbb8a4a99c9c7753a9f21a72c87e93a12d2a1649bcbe7454ee0",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window.",
+      "sha256": "2aa00dc0e0e191634e09a3e6ba8f9cb9d9566aaccb61cca75091502c92e9ef63",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window. csharp1228: Keep the pictures, capture script, generator and envelope contracts and check native job isolation, queued reads, page readiness, pointer state and pinned clocks.",
       "moved": "Keeps the window source and bridge input checks in their original source scopes and stats the same published files around an audit render. Keeps the test cases and their assertions on the same source inputs in the new layout. Uses the current tools directory for the digest and scheduling fixtures. Their assertions are unchanged."
     },
     "tests/test_send_command_line.py": {
@@ -3097,12 +3231,13 @@
     },
     "tests/test_setup_watcher_wait.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "82710aa7d2577ca5ea88ec67fe45515f649f0a6377cc86c55c1f611609df4401",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "63a11e0e02fc300b15649b38a566b8523e27f009f39d3fc3f60fce370a6d48af",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep the watcher timing cases and verify the native one-shot timeout, start guard and checking state before dispatch."
     },
     "tests/test_social_motion.py": {
       "class": "W-i",
@@ -3134,12 +3269,13 @@
     },
     "tests/test_squircle_parity.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "c431f4fc93bea768119fe9c1f41ed2afb7c64848764b9230cb29b5eeae0d8667",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "9fe5850a2652b43bb4cc723d7b7d0ceb393aa5ba7bb508cb44b5be503de50d19",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Compare the same outlines and full profiles in ShapeDiff and check native theme selection, pill limits, outline conversion and scene clipping."
     },
     "tests/test_squircle_shape.py": {
       "class": "W-i",
@@ -3224,12 +3360,13 @@
     },
     "tests/test_tray_popup.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "ff16c59d79b9b60e7b07e2dd822a80f989a605b487229fb682c729e379036ee6",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "1735cac642dee43a5b6370e3dfd3da00a1132dd238baea84c74d078e3e0f4e9a",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep the Python face candidates and panel stack and check the native script fallback and DirectWrite weights."
     },
     "tests/test_tray_shape.py": {
       "class": "W-i",
@@ -3260,12 +3397,13 @@
     },
     "tests/test_typeface.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "1ad151461eb74d625495196a856f8f043762d7651951ca2c2eeeefa5e0b13726",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "d1a80ddec5e990553f5ffcc9b3e7d0f4a3c3298b2d7d211814ee3853783df638",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep script selection and role size checks and compare catalog letters, missing glyphs and face fallback through the platform probe.",
       "moved": "Checks the same shipped roots for bundled font files. Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_unknown_code_count.py": {
@@ -3291,22 +3429,24 @@
     },
     "tests/test_upgrade_handover.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "ea937499d92a347ea8dcb69209836a91d7b0a73bb6b9f0ab64cf677db12d7faa",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "sha256": "0bac2448983464dd16f0d77b64c3819cc6deaded828adcf4411222a0e4fb433b",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep the installer handover, record and script cases against the native parser, owner, update pump and reset rules.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_usage_clicks_window.py": {
       "class": "W-i",
-      "decision": "maintainerword",
+      "decision": "csharp1228",
+      "also": ["maintainerword"],
       "commits": [
         "d0da80e95"
       ],
-      "sha256": "05212027c3c9638de1163a47d311bd34e99a0cd6396ae7f6acefeb6d0a194368",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "sha256": "c89f28c94707e905ecd1826ef1f3fd4820239f00eeb6fef184a451e2567409ed",
+      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep the bridge and engine checks with the native action goldens and move the click, confirmation, notes and readings to car-window actions and pending tests."
     },
     "tests/test_usage_left.py": {
       "class": "W-i",
@@ -3374,14 +3514,13 @@
     },
     "tests/test_host_app.py": {
       "class": "W-i",
-      "decision": "open-once",
+      "decision": "csharp1228",
       "commits": [
         "6587077ac",
         "dfc93365f"
       ],
-      "sha256": "dde7a08b7d0768e79bf261b407514416b6f46a665f5e4d9a89960941f91c6078",
-      "keeps": "the setup's and the window's Dashboard start have no Process.Start and start in front through HostApp.StartInFront, now through HandOver.OpenOnce, which is held to the same (stricter)",
-      "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+      "sha256": "0cea32181b6fec4dfc223ac61d7ed3e5038ef09df3b4ea106f38e941800c03ad",
+      "keeps": "csharp1228: Keep process tables, PowerShell gates, relay, bootstrap and catalog assertions while native startup, maintenance and foreground tests exercise the windows."
     },
     "tests/test_signed_engine.py": {
       "class": "W-i",
@@ -3496,6 +3635,46 @@
         "sha256": "64c3c5e6da6cd1dbe4e9ca70f4deb9067fcef382d3f4ad887943b34ce43af75d",
         "keeps": "csharp1228: Move the inactive taskbar flag, foreground acknowledgement and bounded reread checks to the Rust Dashboard and keep the core assertions."
       },
+      "advanced/tests/test_advanced_layout_deal.py": {
+        "decision": "csharp1228",
+        "sha256": "e284eb583b2130d2080876b4313c71c69493018be84f97da444f063b5d14b8d3",
+        "keeps": "csharp1228: Keep the exact load distribution test on the shared job runner with a stand-in command."
+      },
+      "advanced/tests/test_advanced_probe_ended.py": {
+        "decision": "csharp1228",
+        "sha256": "aa7b73ebcd6c98f4dcb9d3b8b441445fbcaded4a89bb5c5df706e3461b19110f",
+        "keeps": "csharp1228: Exercise real timeout and missing assembly failures without loading the old forms driver."
+      },
+      "tests/test_light_parity.py": {
+        "decision": "csharp1228",
+        "sha256": "a185927ea97a009b39555a763c770c62f1923c252ebb38da3240866134f1009c",
+        "keeps": "csharp1228: Keep all popup and panel vectors and compare the native headline, taskbar and exact two facts against the same catalog causes as the panel."
+      },
+      "tests/test_timeline_order.py": {
+        "decision": "csharp1228",
+        "sha256": "ad7399c2c16c844c70ed1617850862168f99a493e8388939b839d0a8aef531d9",
+        "keeps": "csharp1228: The same three delivery placements and empty input run in native Journal tests with stable sorting after both input lists."
+      },
+      "tests/test_managed_ceiling.py": {
+        "decision": "csharp1228",
+        "sha256": "fa315198372970ef692386a5211e128237980c72910d5e71e64280e17e693316",
+        "keeps": "csharp1228: Keep schema and panel tests with native editable bounds, managed lock and ceiling label checked in settings."
+      },
+      "tests/test_mcpui_compat.py": {
+        "decision": "csharp1228",
+        "sha256": "6eb712c89f5411b16028df9d5dedbd9faf1d6a5396d389e424b17e543179f46b",
+        "keeps": "csharp1228: All panel and server questions stay and the cache caveats must match the native card."
+      },
+      "tests/test_header_loading_words.py": {
+        "decision": "csharp1228",
+        "sha256": "a2de6aa5f6a1df6e98fb90bb8c39d8a725b44dc005c03df6ca723ccb21715023",
+        "keeps": "csharp1228: The native first headline uses the catalog in each language, with the English fallback and translations still checked."
+      },
+      "tests/test_uninstall_still_running.py": {
+        "decision": "csharp1228",
+        "sha256": "c9326e92f298d457d8fb12300f64d7931f9ada26d24c8ee2dfb9c28de9e6ced1",
+        "keeps": "csharp1228: Verify the native uninstall branch precedes the installer fallback and keep distinct wording in every language."
+      },
       "advanced/tests/advancedcase.py": {
         "sha256": "f3067bcdee54f840d3e841ece8568458c0f6a0633a74f6fffe42910f69e12493",
         "keeps": "paths"
@@ -3581,12 +3760,14 @@
         "keeps": "paths"
       },
       "advanced/tests/test_advanced_chat_reads.py": {
-        "sha256": "7489f88b95f92d6021362ef38fc2fd4dd1fe33106d2ba296728ec6e88f1f1bd3",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "fd6d60187d0bc6c523a34d11ae684541b627074cca5cca9ef6fa9ab25dc28fea",
+        "keeps": "paths csharp1228: Check one read at a time and a missed answer keeps the view against the native window with its behavior exercised in work_tests.rs."
       },
       "advanced/tests/test_advanced_chat_tab_room.py": {
-        "sha256": "0557bfdcc543f268b70f57987a61909a586c1b1369feaf025a6f89d193e50fcf",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "3d39917f3f37917f85891bbd5fd616a6ef1c8119b66fa158206006cb303a75f9",
+        "keeps": "paths csharp1228: Check chat is held only until the listing arrives against the native window with its behavior exercised in held_tests.rs."
       },
       "advanced/tests/test_advanced_codex_reads.py": {
         "sha256": "ff6f975837c734642f0b1644d2d5f72a7ba24ec7cbaf2032174dffc30e888441",
@@ -3645,8 +3826,9 @@
         "keeps": "paths"
       },
       "advanced/tests/test_advanced_editor_opens.py": {
-        "sha256": "6aa422221b173bfa8364eee134a40483f0b6fbbbdacb9dcb9bb20798aacf22d0",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "95556edc05cb4f5ece4bd12c3fb99a4a51d3e1b592029e1a5919814c723ce4f9",
+        "keeps": "paths csharp1228: Keep the original timing and pointer checks with their sole remaining window driver in the same module."
       },
       "advanced/tests/test_advanced_empty_response.py": {
         "sha256": "a2da359e978aa75c225bae22ddccb8328c1a0a9aa53ca0ad8835a5437e9a8a42",
@@ -3693,8 +3875,9 @@
         "keeps": "paths"
       },
       "advanced/tests/test_advanced_late_words_locale.py": {
-        "sha256": "7d3f003bfa210dfbad8ee3163ebd4ddff8ccabaf81084a868d790e5f760e5133",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "97742575bf29257d8c69d3e7a6d3710d3e0e0a18a271f90e95a9836041b82e43",
+        "keeps": "paths csharp1228: Check only the displayed language can supply the preference against the native window with its behavior exercised in held_tests.rs."
       },
       "advanced/tests/test_advanced_ledger.py": {
         "sha256": "b8f577315c7fdfc4d2d5fea0fb29073b96fa5a54ec14a7a23b34499d2920f998",
@@ -3773,40 +3956,49 @@
         "keeps": "paths"
       },
       "advanced/tests/test_advanced_page_account.py": {
-        "sha256": "a2a3cbc29db8b7fe5f3fa5382a3755a111645f45bd45d93065d8e4be0aea0881",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "2277d1d405f386ed3312d9e22d4f62fea10b261dae02c20d69aea0fa3e3e269b",
+        "keeps": "paths csharp1228: Check a standing account can ask for a switch only once against the native window with its behavior exercised in ledger_tests/accounts.rs."
       },
       "advanced/tests/test_advanced_page_anchor.py": {
-        "sha256": "0bbf6c258cd58da59be66b4a991569a478204afe5d2b8b8fd3954d1e053cb3b7",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "9f592400a8d18bc4c7de010232ec5d25ae5a2336a17d178fb5cc257bc1ee8e4f",
+        "keeps": "paths csharp1228: Check off and the whole day are available against the native window with its behavior exercised in ledger_tests/cards.rs."
       },
       "advanced/tests/test_advanced_page_anchor_hint.py": {
-        "sha256": "eb5bb793b66c4653b4214fa4870e1719c575fab5fb1e3ee2ba01ac3a0bdb4cea",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "72832115c7ff4934c140816b8a48128866fe4eb051bfa9a82879f8770355f347",
+        "keeps": "paths csharp1228: Check the hint requires no time and an explicit off against the native window with its behavior exercised in status.rs."
       },
       "advanced/tests/test_advanced_page_auto_check.py": {
-        "sha256": "8a85c6a88b3580001da20cf5672c2eab41478b10f405b317fa5f6bf4cc05de67",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "d5200ea17a3a1cbceac154b0127d55f4a7f45e1aefe9f0fadd9613ef67b6f867",
+        "keeps": "paths csharp1228: Check versioned and whole checks in the question against the native window with its behavior exercised in ledger_tests/cards.rs."
       },
       "advanced/tests/test_advanced_page_courier.py": {
-        "sha256": "73bd42963b53c2c352a6f9f0dc44d027b7707157d346284ed87a79a310ed6412",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "11b94ed856ffb37e9ce9cd21d4a60432eabf555e103cc2e45e28bd9705e20f3f",
+        "keeps": "paths csharp1228: Check send only the channel being saved and clear its fields against the native window with its behavior exercised in courier.rs."
       },
       "advanced/tests/test_advanced_page_examples_layout.py": {
-        "sha256": "a1d9cd9aefcc398e36155a5ee87cb5e0388138daf69c9b3aac63e6c74e5db36d",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "f13abfa5656b46bd54da1309ecdd40101bd5f94ba3a6605e6f26bc03a3819b4a",
+        "keeps": "paths csharp1228: Check all native examples against the original desktop sizes and the deliberately undersized work area."
       },
       "advanced/tests/test_advanced_page_feed_refresh.py": {
-        "sha256": "e49445a173d0395eb8a4b352de8a6e4011649fa0bad1a25182f19f3c3b98960a",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "3570dbf43a862e23f169067e879617f07407f13bbfbf5cf259c0f596950b39fb",
+        "keeps": "paths csharp1228: Check only when armed and only once and no error on the answer against the native window with its behavior exercised in tests.rs."
       },
       "advanced/tests/test_advanced_page_fleet.py": {
-        "sha256": "a95068033f81690668b274cb0b30a4e1f5ad5a93222d7adbdad3a97f308abc44",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "42b07b2b82cad9284d8ae0987f33aea184e81c38297bf8a5c6d94d19f348b181",
+        "keeps": "paths csharp1228: Check read only when enabled and due against the native window with its behavior exercised in ledger_tests/fleet.rs."
       },
       "advanced/tests/test_advanced_page_images.py": {
-        "sha256": "234d87956a6cfd47eed333efdd49d067267b1e1e68fb3f0c31ab00a4227be4e1",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "ecac760f385013baf8fd8727507497b98fc4c90263b0203b583ef67b50b719dd",
+        "keeps": "paths csharp1228: Check each picture has a thumbnail and remove button in input order against the native window with its behavior exercised in compose_tests.rs."
       },
       "advanced/tests/test_advanced_page_layout_1.py": {
         "sha256": "d01836b87abacfaf193ee2250493f06238f4fcec249313991f1d9476a4a5551c",
@@ -3829,28 +4021,34 @@
         "keeps": "paths; rustwindows (v0.6.29): Retain this exact share, checking every capability, the web report and unread state at each scale. Demand all three planted overflows."
       },
       "advanced/tests/test_advanced_page_mirrored.py": {
-        "sha256": "6d9410bdd1de419a3a1603e813a67db09d88846668d96eccd69803ac423d5ed5",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "9e280bcf02ee5fb9458bbb535c54ea0f981e0be2b2e502bbe865e2ec7b130d39",
+        "keeps": "paths csharp1228: Compare every visible node on each native page in both reading directions at the two original scales."
       },
       "advanced/tests/test_advanced_page_remote.py": {
-        "sha256": "168105ec379e891507ae3bf2513c40f912f2f736caf8dc9ac23c947699ecde9b",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "1f48c67cf34d652fcdb0ba48cd7ff299756d9c04388e80a6e26db88609c2fada",
+        "keeps": "paths csharp1228: Keep the private clipboard, current address, confirmation and pairing checks on the native cards."
       },
       "advanced/tests/test_advanced_page_report.py": {
-        "sha256": "e7ad22224a36b5c0cbaaca76f1dc7238badc9ef7a19c028d5d726b6e5211fc2f",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "47c632cf58461e4a45129effaffe2dc355245ddcb1a38f21af5fec0e037975a2",
+        "keeps": "paths csharp1228: Check native arguments against the bridge with jobs disabled and retain the exact confirmation, checked writes and result views."
       },
       "advanced/tests/test_advanced_page_requirement_refused.py": {
-        "sha256": "67ff394d5cbd83ffeadfb66f3db167a148c3d95ff1f7c940a42b21e48fb6b4b1",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "d34bf100dc0f517e98557fc8924dd769d2236a95bd282e859926fc136b06ecea",
+        "keeps": "paths csharp1228: Check the real bridge refusal and the message after three native confirmation rounds."
       },
       "advanced/tests/test_advanced_page_runs.py": {
-        "sha256": "71a0b73cac4bbe7077b236ac7268e5f3b048d32c548ab60c38af345ceca31b10",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "5e87514e1943fd0d00312d2eecf7c7110062fe80a654f3b4b4a12a414fb69103",
+        "keeps": "paths csharp1228: Check confirmation against the selected active run and retain the distinct hints for pending and completed work."
       },
       "advanced/tests/test_advanced_page_standard.py": {
-        "sha256": "afea17bfe9d8a48c535fcc3dc607bdb2d16e6ea7e10574816fcc73ecc3c7ce68",
-        "keeps": "Builds the standard window after removing only the advanced source tree. Keeps the test cases and their assertions on the same source inputs in the new layout."
+        "decision": "csharp1228",
+        "sha256": "9be6bc0c942ce25a2939587262d9352b7e1c80be31b5c0d7640dc323da4f9786",
+        "keeps": "Builds the standard window after removing only the advanced source tree. Keeps the test cases and their assertions on the same source inputs in the new layout. csharp1228: Check native window literals in both encodings and require the release audit and byte comparison with and without the other edition."
       },
       "advanced/tests/test_advanced_parallel.py": {
         "sha256": "e13777903c2d5efc0de2f15f27ee2931cbd123c6063218e4ae1ae23067504a5a",
@@ -3953,8 +4151,9 @@
         "keeps": "paths"
       },
       "advanced/tests/test_advanced_rows.py": {
-        "sha256": "2a8f67a444680f97d60b2995a99937a7ed600f808ce6768b607ddf8ec725f419",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "ec05c47117286f3882ae6d68e4c2c909d36dc9e6c85dd111f94addff23a570fa",
+        "keeps": "paths csharp1228: Keep the original store, status and translation checks and verify native cell placement and the single stop action."
       },
       "advanced/tests/test_advanced_rules.py": {
         "sha256": "39fd8cc6188895a20617ddc93f356740c190ee06401625c3c414ed15678b4f54",
@@ -3965,8 +4164,9 @@
         "keeps": "Uses the permanent historical layout reader for the same tagged schema checks."
       },
       "advanced/tests/test_advanced_second_round_words.py": {
-        "sha256": "1b77f46c70194c43533918e434d7b97213728f9a4042e341b19fb1b783ded1c7",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "a670def0b327c9cd5251bd24057f2f60dca413fd319b7cc6cf8f448bddf7e7ab",
+        "keeps": "paths csharp1228: Keep the registry and catalog assertions and check the native limit and unverified switch branches."
       },
       "advanced/tests/test_advanced_send_now.py": {
         "sha256": "5a86f563d63533a2534231989d68b477aaf4afbc20a1c6fc5dd22bb841730f7a",
@@ -4266,10 +4466,6 @@
         "sha256": "951d0d284df54bf52d181820cf6a48e6b3346db51c43ec20374f73830a55df67",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
-      "tests/test_installer_page_swap.py": {
-        "sha256": "369d234d3a643edc1fe4f179be03abbc159dcb03ab95bf8f36a450a47ff533f0",
-        "keeps": "paths"
-      },
       "tests/test_installer_prepare_step.py": {
         "sha256": "a4c0162f4f4aea21f381d5fabf2a918d4674c1adef5ffc1c67d5a9064d1dbbb0",
         "keeps": "paths; rustwindows (v0.6.29): Keep both script transcripts and step labels in every catalog against the native milestone table."
@@ -4338,14 +4534,6 @@
         "sha256": "566528255e15fcf996610186064e82c7b840d91c546c3f809c8e058300dc3976",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
-      "tests/test_motion_face_pinned.py": {
-        "sha256": "564f98b1629dacec9bf3fc5bc62078de74ea57f310970a717c5e31142a106547",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
-      "tests/test_motion_fades.py": {
-        "sha256": "6d848cec057649fc973341a9a444a7303725b96c5d950e6fc8a2a50e1597ccbe",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
       "tests/test_motion_fades_render.py": {
         "sha256": "d97e6de93152bf7f8fc08c656774ad57fdd311abca1722bd55b732cd304812cc",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements."
@@ -4366,24 +4554,12 @@
         "sha256": "05f775e646ec599d6f0d8c268c95336cb08a56d68c1f034766dd819fbc651b15",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, Cargo builds the installer picture job on Windows for the same frame and behaviour checks."
       },
-      "tests/test_motion_readme_sweep.py": {
-        "sha256": "6ec68134a6efc32f232629230efe982dd2e094fcd0e9b425ff8602a998f9d77d",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
       "tests/test_motion_render_clock.py": {
         "sha256": "68c76f1941ff19ecfc4c0715c81bf2b306a2bb4b20d2576104a7d5291b9c44d7",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements."
       },
       "tests/test_motion_veil_edge.py": {
         "sha256": "c001fcd07b63498dd97868fcf8c5b41ad93be76b4fdd73af71cc165422ed341c",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements."
-      },
-      "tests/test_motion_window.py": {
-        "sha256": "e22d2d12f0b22408aadb1666c700c4b9936472e9351e985abb8586610548073d",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements."
-      },
-      "tests/test_motion_window_scenes.py": {
-        "sha256": "ccd85f25ab56b089dc25ba1adf96a13631ae35aba823b826cb686460818c6658",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements."
       },
       "tests/test_motion_window_sweep.py": {
@@ -4417,10 +4593,6 @@
       "tests/test_picture_popup_face_pinned.py": {
         "sha256": "ca248ff9089b74c02b21e49ba8c90148a472f36f384cba3eb8a919d8a9070a7f",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window."
-      },
-      "tests/test_pinned_header_held.py": {
-        "sha256": "08e2a6f3a35c79011e1976b5ab4c4cb5600bc14229b9822a85749624ebe721d7",
-        "keeps": "paths"
       },
       "tests/test_pinned_render_size.py": {
         "sha256": "4c146b066ce4840f97a866511540d97b6444e99d3e0a7155f655fe686fc0c8cb",
@@ -4486,10 +4658,6 @@
         "sha256": "32498bccc4de91823f9ecf9fa627c71d6ee7a189e11ce55e2d7ed084d55b5d0f",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
-      "tests/test_retry_now_note_review.py": {
-        "sha256": "4ba3a0ad0e7669aaf8362c8646afcd41ad35f2d404f568249e93b391cb22cdd7",
-        "keeps": "paths"
-      },
       "tests/test_rtl_values_kept.py": {
         "sha256": "278b7dd275bf3402e158d6d801b105a990c00c393709943768714523e46bb536",
         "keeps": "Builds the same planted GUI and empty overlay in the new scanner layout and keeps both expected findings."
@@ -4498,29 +4666,13 @@
         "sha256": "bcab8ec16b2d967e62aa158380380ef8a78e8da163fa6f43aa174c198006fd0b",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
-      "tests/test_settings.py": {
-        "sha256": "af6840fdc5f1b6b44171615b55f4cacef7425e340dba0aedf0572a2e0d29071b",
-        "keeps": "paths"
-      },
       "tests/test_settings_size.py": {
         "sha256": "0972bbefb1ed047bece46471e33334e9f3183c71bc7184ffb25d36b5e6680dd5",
         "keeps": "Reads the same C# settings bound and compares it to the Python limit."
       },
-      "tests/test_setup_capture.py": {
-        "sha256": "367c184b4b20b54f7bfbcb8e46e7c91e19194947faf80ea1a34984d7b030f13d",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
-      "tests/test_setup_handover.py": {
-        "sha256": "31868f2a8aa2037c6480b0bd00d0227525946eda379cd448d38264314e916aee",
-        "keeps": "paths"
-      },
       "tests/test_setup_mirrored.py": {
         "sha256": "bc9ce1e1e1c2e5ba5f55e2f573d74a796e35314df208c2bc3b37aea5539623d0",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout.; rustwindows (v0.6.29): car-installer/tests/audit.rs measures both directions for every page and finish, with all RTL catalog names checked here"
-      },
-      "tests/test_setup_words.py": {
-        "sha256": "f96b9eddbca6e77df2bf638cca1cce42c55f99b528dbd398153d7a3985b29554",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout.; rustwindows (v0.6.29): Keep all script and language checks. Read the native repair outcome and check every standard window module for the private environment variable."
       },
       "tests/test_shipped_readme_links.py": {
         "sha256": "61342cd5735fb4865812890ce35650735ad7d339e206402a019a1b506624ab30",
@@ -4555,8 +4707,9 @@
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
       "tests/test_update_event_squat.py": {
-        "sha256": "aae64f78927e537bdd816fa599b6235f75b406bb74d1071a0c045042390b22bc",
-        "keeps": "paths"
+        "decision": "csharp1228",
+        "sha256": "ed09c39e42cefc2bdba34c0bf2d6b58e3994f04ffcf345ffce5967cb1ea07295",
+        "keeps": "paths csharp1228: The native listener is checked before polling and car-platform/tests/squatted.rs exercises all owner cases and both event labels."
       },
       "tests/test_version_picker_advanced_readable.py": {
         "sha256": "b6f509fa09cc2c4e0166eefbd1e122830fa076e05ec34587805f7c32c8252639",
@@ -4571,8 +4724,9 @@
         "keeps": "paths"
       },
       "tests/test_window_open_findings.py": {
-        "sha256": "1ec3c70a15f23c08d1e3dd84bf9ebbb942b945523ba53d860118a192236b8666",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
+        "decision": "csharp1228",
+        "sha256": "6838e4738fc880d6e264f699e21e49b2dd8b91007f565b7b3cde5b9fb6d2d581",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. csharp1228: Native slow-script and spoken-state tests hold the waits, cleanup and announcement, and faults.rs tests the five-per-minute rule behind the checked startup and pump."
       },
       "tests/wiregolden.py": {
         "sha256": "353f7e182ba4bfe0024ef4982e085235b2e5265b6ecdfd537d26c2c67483c5ef",

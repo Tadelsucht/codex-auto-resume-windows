@@ -38,14 +38,13 @@ fn check(f: Features, locale: &str, room: Room, skin: &Skin, setter: &Typesetter
         skin.theme().design()
     );
 }
-fn findings(
-    mut f: Features,
+fn arranged(
+    f: &mut Features,
     locale: &str,
     room: Room,
     skin: &Skin,
     setter: &Typesetter,
-    canary: bool,
-) -> Vec<String> {
+) -> (Tree, Nodes) {
     let mut data = Data::default();
     data.now = 1800000000.;
     let plug = Advanced::default();
@@ -70,6 +69,21 @@ fn findings(
     f.update(&mut view);
     tree.arrange(room, m);
     crate::frame::fit(&mut tree, &nodes, room, m);
+    (tree, nodes)
+}
+
+mod geometry;
+
+fn findings(
+    mut f: Features,
+    locale: &str,
+    room: Room,
+    skin: &Skin,
+    setter: &Typesetter,
+    canary: bool,
+) -> Vec<String> {
+    let (mut tree, nodes) = arranged(&mut f, locale, room, skin, setter);
+    let m = measure(setter, room);
     let scroll = nodes.scroll.unwrap();
     let clip = tree.pixels(scroll);
     let list_id = nodes.id(crate::frame::LIST).unwrap();

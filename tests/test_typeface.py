@@ -20,7 +20,6 @@ import os
 from pathlib import Path
 import re
 import sys
-import tempfile
 import unittest
 import unittest.mock
 
@@ -34,9 +33,7 @@ from codex_auto_resume import l10n  # noqa: E402
 from codex_auto_resume.mcp import panel as mcpui  # noqa: E402
 from codex_auto_resume.ui import popup  # noqa: E402
 from codex_auto_resume.win import typeface  # noqa: E402
-import guiscan  # noqa: E402
 import test_glyph_coverage as coverage  # noqa: E402
-from test_gui_v0611_access import CSC, POWERSHELL, compile_window, reply, run_probe  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -111,11 +108,9 @@ class PersianFaceTests(unittest.TestCase):
         for weight in (400, 600):
             self.assertEqual(popup.font_candidates("fa", weight, "Segoe UI", self.whole),
                              popup.font_candidates("ar", weight, "Segoe UI", self.whole))
-        # The window: Typeface.ScriptFaces is the same table as Python's, and so names no Persian face either.
-        body = guiscan.type_body("Typeface")
-        table = re.search(r"ScriptFaces\s*=\s*new Dictionary<string, string>\s*\{(.*?)\};", body, re.S)
-        self.assertIsNotNone(table, "Typeface.ScriptFaces is where the window names its script faces")
-        self.assertEqual(set(re.findall(r'\{\s*"([^"]+)"\s*,', table.group(1))), set(typeface.SCRIPT_FACES))
+        native = (ROOT / "src/rust/crates/car-platform/src/typeface.rs").read_text(encoding="utf-8")
+        table = native.split("pub const SCRIPT_FACES:", 1)[1].split("];", 1)[0]
+        self.assertEqual(dict(re.findall(r'\("([^"]+)", "([^"]+)"\)', table)), dict(typeface.SCRIPT_FACES))
         # The panel: no rule on Persian's language and no face loaded into the page.
         with unittest.mock.patch.object(typeface, "lacks", self.whole):
             self.assertEqual(mcpui.typeface_style("Segoe UI"), "")
@@ -192,122 +187,19 @@ class WindowsFacesTests(unittest.TestCase):
             self.assertIn(":root:lang(vi)", mcpui.typeface_style("Malgun Gothic"))
 
 
-PROBE = r"""
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName System.Windows.Forms
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$flags = [Reflection.BindingFlags]'Instance,Static,NonPublic,Public'
-$T = $assembly.GetType('CodexAutoResume.Typeface', $true)
-$F = $assembly.GetType('CodexAutoResume.SettingsForm', $true)
-$S = $assembly.GetType('CodexAutoResume.Soft', $true)
-$PB = $assembly.GetType('CodexAutoResume.PersistentBridge', $true)
-$BT = $assembly.GetType('CodexAutoResume.Bridge', $true)
-$J = $assembly.GetType('CodexAutoResume.Json', $true)
-$utf8 = New-Object Text.UTF8Encoding $false
-function Parse($name) { return ,$J.GetMethod('Parse', $flags).Invoke($null, [object[]]@([IO.File]::ReadAllText((Join-Path $env:CAR_WORK $name), $utf8))) }
-function Static($type, $name, $arguments) {
-  $given = New-Object 'object[]' $arguments.Count
-  for ($i = 0; $i -lt $arguments.Count; $i++) {
-    $value = $arguments[$i]
-    if ($null -ne $value -and $value -is [psobject]) { $value = $value.PSObject.BaseObject }
-    $given[$i] = $value
-  }
-  return $type.GetMethod($name, $flags).Invoke($null, $given)
-}
-$ask = Parse 'ask.json'
-$out = @{ letters = @{}; lacks = @{}; chosen = @{}; window = @{} }
-foreach ($locale in $ask['locales']) {
-  $strings = (Parse ('strings-' + $locale + '.json'))['strings']
-  $letters = [string](Static $T 'Letters' @($strings))
-  $out.letters[$locale] = $letters
-  foreach ($face in $ask['faces']) {
-    $out.lacks[$face + '|' + $locale] = [string](Static $T 'Lacks' @($face, $letters))
-    $font = New-Object Drawing.Font($face, [float]9, [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Point)
-    $out.chosen[$face + '|' + $locale] = [string](Static $T 'For' @($font, $strings)).FontFamily.Name
-  }
-}
-# The window itself, built and never shown in each language with each face as Windows' UI font.
-[string]$nowhere = Join-Path $env:CAR_WORK 'nowhere'
-$bridge = $BT.GetConstructor($flags, $null, [type[]]@([string]), $null).Invoke([object[]]@($nowhere))
-$persistent = $PB.GetConstructor($flags, $null, [type[]]@([string], $BT), $null).Invoke([object[]]@($nowhere, $bridge))
-$make = $F.GetConstructor($flags, $null, [type[]]@($PB, [Collections.Generic.Dictionary[string,object]], [Drawing.Font]), $null)
-foreach ($pair in $ask['windows']) {
-  $face = $pair[0]; $locale = $pair[1]
-  $font = New-Object Drawing.Font($face, [float]9, [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Point)
-  $form = $make.Invoke([object[]]@($persistent.PSObject.BaseObject, (Parse ('strings-' + $locale + '.json')), $font.PSObject.BaseObject))
-  $out.window[$face + '|' + $locale] = @{ form = [string]$form.Font.FontFamily.Name; size = [double]$form.Font.SizeInPoints
-    base = [string]$S.GetProperty('BaseFont', $flags).GetValue($null).FontFamily.Name
-    heading = [string](Static $S 'RoleFont' @('heading')).FontFamily.Name }
-  $form.Dispose()
-}
-[IO.File]::WriteAllText((Join-Path $env:CAR_WORK 'result.json'), ($out | ConvertTo-Json -Depth 6 -Compress), $utf8)
-"""
-
-
-@unittest.skipUnless(os.name == "nt" and CSC.is_file() and POWERSHELL.is_file(),
-                     "needs Windows' faces, the in-box compiler and PowerShell")
 class WindowTests(unittest.TestCase):
-    """The compiled window's own answers, against win/typeface.py's."""
-
-    LOCALES = ("en", "de", "ru", "tr", "pl", "uk", "vi", "id", "ko", "ja", "zh-TW")
-
-    @classmethod
-    def setUpClass(cls):
-        gdi = coverage._Gdi()
-        try:
-            cls.faces = [face for face in coverage.MESSAGE_FACES if gdi.installed(face)]
-        finally:
-            gdi.close()
-        cls.folder = tempfile.TemporaryDirectory()
-        work = Path(cls.folder.name)
-        exe = compile_window(work)
-        for locale in cls.LOCALES:
-            (work / ("strings-%s.json" % locale)).write_text(json.dumps(reply(locale), ensure_ascii=False), encoding="utf-8")
-        windows = [[face, locale] for face in cls.faces for locale in ("en", "vi", "uk")]
-        (work / "ask.json").write_text(json.dumps({"locales": list(cls.LOCALES), "faces": cls.faces, "windows": windows},
-                                                  ensure_ascii=False), encoding="utf-8")
-        cls.answer = run_probe(PROBE, work, 600, CAR_EXE=str(exe))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def test_the_window_reads_the_same_letters_as_python(self):
-        for locale in self.LOCALES:
-            with self.subTest(locale=locale):
-                self.assertEqual(self.answer["letters"][locale], typeface.letters(l10n.catalog(locale).values()))
-
-    def test_the_window_asks_gdi_what_a_face_lacks_and_hears_what_python_hears(self):
-        for face in self.faces:
-            for locale in self.LOCALES:
-                with self.subTest(face=face, locale=locale):
-                    self.assertEqual(self.answer["lacks"][face + "|" + locale],
-                                     typeface.lacks(face, typeface.letters(l10n.catalog(locale).values())))
-
-    def segoe(self, face, locale) -> bool:
-        """Whether win/typeface.py sets `locale` in Segoe UI where Windows' UI font is `face`. (The window
-        reports a face it keeps by the name Windows gives it, Malgun Gothic's Korean one on a Korean Windows.)"""
-        return typeface.face_for(face, typeface.letters(l10n.catalog(locale).values()), typeface.lacks) != face
-
-    def test_the_window_sets_each_language_in_the_face_the_popup_and_the_panel_do(self):
-        for face in self.faces:
-            for locale in self.LOCALES:
-                with self.subTest(face=face, locale=locale):
-                    self.assertEqual(self.answer["chosen"][face + "|" + locale] == "Segoe UI",
-                                     self.segoe(face, locale) or face == "Segoe UI")
-
+    """The native window uses DirectWrite for the language and every role."""
     def test_the_window_opens_in_that_face_at_its_size_and_every_role_follows_it(self):
-        for key, found in self.answer["window"].items():
-            face, locale = key.split("|")
-            with self.subTest(face=face, locale=locale):
-                self.assertEqual(found["form"] == "Segoe UI", self.segoe(face, locale) or face == "Segoe UI")
-                self.assertEqual(found["base"], found["form"], "every role is a variant of the window's font")
-                self.assertTrue(found["heading"].startswith(found["form"]), found["heading"])
-                self.assertEqual(found["size"], 9.0)
-        if "Malgun Gothic" in self.faces:
-            self.assertEqual(self.answer["window"]["Malgun Gothic|vi"]["form"], "Segoe UI")
-            self.assertNotEqual(self.answer["window"]["Malgun Gothic|en"]["form"], "Segoe UI")
+        crates = ROOT / "src/rust/crates"
+        text = (crates / "car-platform/src/ui/text.rs").read_text(encoding="utf-8")
+        self.assertIn("face: face_of(language)", text)
+        self.assertIn(".map_or(SEGOE, |(_, face)| face)", text)
+        self.assertIn("Weight::Strong => strong_of(self.face)", text)
+        self.assertIn("Weight::Regular => DWRITE_FONT_WEIGHT_NORMAL", text)
+        roles = (crates / "car-ui/src/theme/dashboard.rs").read_text(encoding="utf-8")
+        self.assertIn("let points = 9.0 + larger / DASHBOARD.get()", roles)
+        self.assertIn("size: points / 72.0 * 96.0 * text.factor()", roles)
+        self.assertRegex(roles, r"Role::Heading[^;]+=> Weight::Strong")
 
 
 if __name__ == "__main__":

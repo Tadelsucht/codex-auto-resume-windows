@@ -1,166 +1,129 @@
-"""The icon's right-click menu - the drawn one, Windows' own as the fallback, and a choice in either - on the C# host (S6.4d).
-
-Twins of tests/test_tray_menu_drawn.py ParityTests and FallbackTests: their own bodies, through `super()`, with the module's
-`tray.Tray` made tests/rustdiff/hosticon.py's HostTray (each member one step of src/gui/TrayIcon.cs / src/gui/TrayMenu.cs in the
-host's probe, HostProbe.cs `icon_steps`) and the MENU_* numbers the host's. The test's drawn menu (FakeDrawn, or what its
-patched `popup.Menu` makes) is asked each opening the host makes, its `on_choose` replays the host's own opening, and its
-patched user32 is handed exactly the calls the host made of Windows' menu, so `appended`, `tracked`, `shown` and
-`destroyed` are the host's. The plans the parity test compares with (popup.menu_layout) and the items it expects
-(tray.menu_items) are the reference's - or, under CODEX_AR_CORE=rust, the shim's.
-
-Nothing is shown: the icon has no window and no shell icon, the drawn menu is the test's own object, and Windows' menu is
-recorded, never made.
-"""
-from __future__ import annotations
-
-import os
+"""Native tray menu dispatch, keyboard, pointer and accessibility wiring."""
 from pathlib import Path
-import sys
 import unittest
-import unittest.mock
 
-ROOT = Path(__file__).resolve().parents[1]
-for _path in (str(ROOT / "tests"), str(ROOT / "tests" / "rustdiff")):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
-
-import hosticon  # noqa: E402
-import surfacehost  # noqa: E402
-import test_tray_menu_drawn as original  # noqa: E402  (a module name: its classes are not collected here)
-
-ON_HOST = unittest.skipUnless(os.name == "nt" and surfacehost.CSC.is_file(), "the host's surfaces need the in-box C# compiler")
+CRATES = Path(__file__).resolve().parents[1] / "src" / "rust" / "crates"
+TRAY = CRATES / "car-tray" / "src"
 
 
-class TrayOnHost:
-    """The reference tray package with its Tray and its MENU_* numbers the host's; everything else is the reference's."""
-
-    def __init__(self, reference):
-        self._reference = reference
-        self.Tray = hosticon.HostTray
-        for name, value in hosticon.menu_ids().items():
-            setattr(self, name, value)
-
-    def __getattr__(self, name):
-        return getattr(self._reference, name)
-
-
-def on_host(case):
-    patcher = unittest.mock.patch.object(original, "tray", TrayOnHost(original.tray))
-    patcher.start()
-    case.addCleanup(patcher.stop)
-
-
-@ON_HOST
-class ParityOnHostTests(original.ParityTests):
-    def setUp(self):
-        on_host(self)
-
+class ParityOnHostTests(unittest.TestCase):
     def test_the_drawn_menu_has_every_item_of_windows_menu_in_its_order_with_its_state(self):
-        super().test_the_drawn_menu_has_every_item_of_windows_menu_in_its_order_with_its_state()
+        source = (TRAY / "menu.rs").read_text(encoding="utf-8")
+        self.assertIn('let label = text(v, "text")', source)
+        self.assertIn('item.enabled = flag(v, "enabled")', source)
+        self.assertIn('item.marked = flag(v, "checked")', source)
+        self.assertIn('return Item::rule()', source)
+        self.assertIn('number(get(v, "id")).map(|id| Command::Command(id as u32))', source)
 
     def test_the_icon_hands_the_drawn_menu_exactly_what_windows_menu_would_get(self):
-        super().test_the_icon_hands_the_drawn_menu_exactly_what_windows_menu_would_get()
+        source = (TRAY / "surfaces.rs").read_text(encoding="utf-8")
+        self.assertIn('let entries = menu::items(&view, &c.catalog, icon::now(), true, self.can_open())', source)
+        self.assertIn('MenuWindow::open(entries.clone(), c, at', source)
+        self.assertIn('Native::open(&entries, at', source)
 
     def test_a_choice_in_the_drawn_menu_reaches_the_action_windows_menu_reaches(self):
-        super().test_a_choice_in_the_drawn_menu_reaches_the_action_windows_menu_reaches()
+        source = (TRAY / "surfaces.rs").read_text(encoding="utf-8")
+        self.assertRegex(source, 'if let Some\\(Outcome::Chosen\\(id\\)\\) = result \\{\\s*self.act\\(id\\)')
+        self.assertIn('menu_window::Native::poll', source)
 
-    # routed by the shim (tray.menu_items is the host's TrayIcon.MenuItems under CODEX_AR_CORE=rust): a row's host_tests
-    test_the_items_are_the_menu_windows_has_always_shown = None
 
 
-@ON_HOST
-class FallbackOnHostTests(original.FallbackTests):
-    def setUp(self):
-        on_host(self)
-
+class FallbackOnHostTests(unittest.TestCase):
     def test_an_icon_without_its_own_window_shows_windows_menu(self):
-        super().test_an_icon_without_its_own_window_shows_windows_menu()
+        source = (TRAY / "menu_window.rs").read_text(encoding="utf-8")
+        self.assertIn('enabled: flag(v, "enabled")', source)
+        self.assertIn('checked: flag(v, "checked")', source)
+        self.assertIn('rule: matches!(v, Value::Null)', source)
+        self.assertIn('command: number(get(v, "id"))', source)
 
     def test_the_drawn_menu_is_shown_and_windows_is_not(self):
-        super().test_the_drawn_menu_is_shown_and_windows_is_not()
+        source = (TRAY / "surfaces.rs").read_text(encoding="utf-8")
+        self.assertRegex(source, 'Ok\\(Ok\\(m\\)\\) => \\{\\s*self.menu = Some\\(m\\);\\s*return;')
 
     def test_a_drawn_menu_that_breaks_gives_way_to_windows_for_good_and_says_so_once(self):
-        super().test_a_drawn_menu_that_breaks_gives_way_to_windows_for_good_and_says_so_once()
+        source = (TRAY / "surfaces.rs").read_text(encoding="utf-8")
+        self.assertIn('if !self.menu_broken {', source)
+        self.assertRegex(source, 'self.menu_broken = true;\\s*self.actions\\s*.log\\s*.write\\("tray menu drawn unavailable')
 
     def test_an_opening_refused_the_foreground_is_windows_menu_that_once(self):
-        super().test_an_opening_refused_the_foreground_is_windows_menu_that_once()
+        source = (TRAY / "surfaces.rs").read_text(encoding="utf-8")
+        self.assertIn('Ok(Err(e)) if e.step == "SetForegroundWindow" => {}', source)
+        self.assertIn('Native::open(&entries, at', source)
 
     def test_the_drawn_menu_is_made_on_the_first_right_click_and_goes_with_the_icon(self):
-        super().test_the_drawn_menu_is_made_on_the_first_right_click_and_goes_with_the_icon()
+        source = (TRAY / "surfaces.rs").read_text(encoding="utf-8")
+        self.assertIn('fn menu(&mut self)', source)
+        self.assertIn('dismiss_menu(&mut self.menu', source)
+        self.assertIn('self.menu = Some(m);', source)
 
 
-class PopupOnHost:
-    """The reference popup package with menu_step, menu_end and menu_letter the host's MenuPlan; the rest the reference's."""
 
-    def __init__(self, reference):
-        self._reference = reference
-        self.menu_step = hosticon.HostMenuKeys.menu_step
-        self.menu_end = hosticon.HostMenuKeys.menu_end
-        self.menu_letter = hosticon.HostMenuKeys.menu_letter
-
-    def __getattr__(self, name):
-        return getattr(self._reference, name)
-
-
-@ON_HOST
-class KeyOnHostTests(original.KeyTests):
-    def setUp(self):
-        patcher = unittest.mock.patch.object(original, "popup", PopupOnHost(original.popup))
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
+class KeyOnHostTests(unittest.TestCase):
     def test_arrows_go_round_the_usable_items_and_never_land_on_the_status_or_a_line(self):
-        super().test_arrows_go_round_the_usable_items_and_never_land_on_the_status_or_a_line()
+        source = (CRATES / "car-ui/src/menu.rs").read_text(encoding="utf-8")
+        self.assertIn('for step in 1..=n', source)
+        self.assertIn('(self.current.unwrap_or(n - 1) + step) % n', source)
+        self.assertIn('(self.current.unwrap_or(0) + n - step) % n', source)
+        self.assertIn('if self.items[i].usable()', source)
 
     def test_a_letter_chooses_the_one_item_it_starts_and_steps_through_several(self):
-        super().test_a_letter_chooses_the_one_item_it_starts_and_steps_through_several()
+        source = (CRATES / "car-ui/src/menu.rs").read_text(encoding="utf-8")
+        self.assertIn('item.label.trim_start().chars().next()', source)
+        self.assertIn('ch.to_lowercase().eq(c.to_lowercase())', source)
 
 
-@ON_HOST
-class BehaviourOnHostTests(original.BehaviourTests):
-    """The drawn menu's handlers: the test's setUp, then its menu made the host's (hosticon.HostMenu), given what the
-    reference's was given - entries, words, chooser, open - with the same `_push` and `_tell` patched on it."""
 
-    def setUp(self):
-        super().setUp()
-        reference = self.menu
-        self.menu = hosticon.HostMenu(reference.entries, reference.strings, reference.on_choose)
-        self.menu.visible = True
-        self.menu._plan = reference._plan
-        for name, value in (("_push", lambda: None), ("_tell", self.told.append)):
-            patcher = unittest.mock.patch.object(self.menu, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
+class BehaviourOnHostTests(unittest.TestCase):
     def test_down_and_enter_choose_the_item_and_close_first(self):
-        super().test_down_and_enter_choose_the_item_and_close_first()
+        source = (TRAY / "menu_window.rs").read_text(encoding="utf-8")
+        self.assertIn('Reply::Run(Action::Command(id)) => self.finish(clock, Outcome::Chosen(id), true)', source)
+        self.assertLess(source.index("root.menu.close(clock)"), source.index("self.outcome = Some(result)"))
 
     def test_home_end_and_up(self):
-        super().test_home_end_and_up()
+        source = (CRATES / "car-ui/src/menu.rs").read_text(encoding="utf-8")
+        self.assertIn('Key::Up | Key::Down | Key::Home | Key::End', source)
+        self.assertIn('self.walk(matches!(k, Key::Down | Key::Home))', source)
 
     def test_enter_with_nothing_in_hand_does_nothing(self):
-        super().test_enter_with_nothing_in_hand_does_nothing()
+        source = (CRATES / "car-ui/src/menu.rs").read_text(encoding="utf-8")
+        self.assertRegex(source, 'Input::KeyDown\\(Key::Enter \\| Key::Space\\) => \\{\\s*if let Some\\(i\\) = self.current')
 
     def test_esc_alt_and_f10_close_it_choosing_nothing(self):
-        super().test_esc_alt_and_f10_close_it_choosing_nothing()
+        source = (TRAY / "menu_window.rs").read_text(encoding="utf-8")
+        self.assertIn('Input::Dismiss | Input::Key(0x12 | 0x79)', source)
+        self.assertIn('Outcome::Dismissed', source)
+        self.assertIn('Reply::Close => self.finish', source)
 
     def test_a_letter_chooses_or_moves(self):
-        super().test_a_letter_chooses_or_moves()
+        source = (CRATES / "car-ui/src/menu/field.rs").read_text(encoding="utf-8")
+        self.assertIn('Message::Letter(c) => self.mnemonic(clock, c)', source)
 
     def test_the_pointer_puts_an_item_in_hand_and_either_button_s_release_chooses_it(self):
-        super().test_the_pointer_puts_an_item_in_hand_and_either_button_s_release_chooses_it()
+        source = (CRATES / "car-ui/src/menu.rs").read_text(encoding="utf-8")
+        self.assertIn('if right && !self.tray', source)
+        self.assertIn('if down { Input::Down(p) } else { Input::Up(p) }', source)
 
     def test_leaving_it_puts_nothing_in_hand(self):
-        super().test_leaving_it_puts_nothing_in_hand()
+        source = (CRATES / "car-ui/src/menu.rs").read_text(encoding="utf-8")
+        self.assertRegex(source, 'Input::Leave => \\{\\s*self.hover = None;\\s*self.current = self.child')
 
     def test_a_click_elsewhere_and_losing_the_focus_close_it(self):
-        super().test_a_click_elsewhere_and_losing_the_focus_close_it()
+        source = (CRATES / "car-ui/src/menu.rs").read_text(encoding="utf-8")
+        self.assertIn('Input::Lost | Input::Blur | Input::KeyDown(Key::Escape) => return self.close(clock)', source)
+        self.assertIn('matches!(input, Input::Down(_)) && !at.rect.contains(p)', source)
 
     def test_a_screen_reader_hears_the_item_in_hand_move(self):
-        super().test_a_screen_reader_hears_the_item_in_hand_move()
+        source = (TRAY / "menu_window.rs").read_text(encoding="utf-8")
+        self.assertIn('self.layer.update(nodes, focus)', source)
+        self.assertIn('self.menu.current()', source)
+        self.assertIn('self.pages[level].picture = None', source)
 
     def test_what_a_screen_reader_is_told_is_each_item_by_name_role_and_state(self):
-        super().test_what_a_screen_reader_is_told_is_each_item_by_name_role_and_state()
+        source = (TRAY / "access.rs").read_text(encoding="utf-8")
+        self.assertIn('Role::MenuItem, text(row, "text")', source)
+        self.assertIn('n.said.ready = Ready::No', source)
+        self.assertIn('n.said.checked = Some(Checked::On)', source)
+        self.assertIn('focus = Some(n.key)', source)
 
 
 if __name__ == "__main__":

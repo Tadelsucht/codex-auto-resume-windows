@@ -1,95 +1,62 @@
-"""The standard window holds nothing of the Dashboard's Advanced features page.
-
-Built as a release builds each (scripts/build/make_gui.ps1), the standard executable holds none of the overlay's names or
-literals, which the advanced one holds - the release audit's own check (d), with the repository's real advanced
-tree; and the standard window from a tree without src/advanced/gui at all is the same file, byte for byte.
-
-GUI test module: compiles real executables, so it runs on its own.
-
-    PYTHONPATH=src;src/advanced/src python -m unittest discover -s src/advanced/tests -p test_advanced_page_standard.py
-"""
-from __future__ import annotations
-
+from dataclasses import replace
 from pathlib import Path
-import shutil
-import subprocess
 import sys
-import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts/build"))
+import rust_edition_audit as audit
 
-from advancedcase import ROOT  # noqa: E402
+ROOT = Path(__file__).resolve().parents[3]
+WINDOW = ROOT / "src/advanced/rust/crates/car-adv-window/src"
 
-if str(ROOT / "scripts" / "build") not in sys.path:
-    sys.path.insert(0, str(ROOT / "scripts" / "build"))
 
-import edition_audit  # noqa: E402
-from pagecase import CSC, POWERSHELL, WINDOW  # noqa: E402
+class NativeWindowTests(unittest.TestCase):
+    def test_the_standard_window_is_required_in_the_byte_comparison(self):
+        source = (ROOT / "src/advanced/rust/tools/check_rebuild.sh").read_text(encoding="utf-8")
+        self.assertIn('build "$work/with/${prefix}rust"', source)
+        self.assertIn('build "$work/without/${prefix}rust"', source)
+        self.assertIn('compare "$work/with/${prefix}rust" "$work/without/${prefix}rust" codex-auto-resume-mcp.exe CodexAutoResumeSettings.exe', source)
+        self.assertIn('sha256sum "$1/target/release/$name"', source)
+        self.assertIn('sha256sum "$2/target/release/$name"', source)
 
 
 class StandardWindowTests(unittest.TestCase):
-    """The standard window holds nothing of the page: built as a release builds each (scripts/build/make_gui.ps1), the
-    standard executable holds none of the overlay's names or literals, which the advanced one holds - the release
-    audit's own check (d), with the repository's real advanced tree."""
-
-    @classmethod
-    def setUpClass(cls):
-        if not (CSC.is_file() and POWERSHELL.is_file()):
-            raise unittest.SkipTest("needs the in-box compiler and PowerShell")
-        cls.work = Path(tempfile.mkdtemp(prefix="advanced-page-"))
-        root = cls.work / "root"
-        shutil.copytree(ROOT / "src" / "gui", root / "src" / "gui")
-        shutil.copytree(ROOT / "src" / "advanced" / "gui", root / "src" / "advanced" / "gui")
-        for name in (".codex-plugin/plugin.json", "assets/codex-auto-resume.ico", "scripts/build/make_gui.ps1",
-                     "scripts/build/normalize_pe.py", "scripts/build/gui_stamp.py"):
-            (root / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / name, root / name)
-        cls.runs = [subprocess.run([str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                                    "-File", str(root / "scripts" / "build" / "make_gui.ps1"), "-Root", str(root), *arguments],
-                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
-                    for arguments in ((), ("-Edition", "advanced"))]
-        cls.root = root
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.work, ignore_errors=True)
-
-    def setUp(self):
-        for run in self.runs:
-            if run.returncode != 0:
-                self.fail("scripts/build/make_gui.ps1 failed:\n" + (run.stderr or run.stdout)[-2000:])
-        self.standard = (self.root / "build" / WINDOW).read_bytes()
-        self.advanced = (self.root / "build" / "advanced" / WINDOW).read_bytes()
-        self.launcher = (self.root / "build" / "codex-auto-resume-mcp.exe").read_bytes()
-
-    def test_the_standard_window_holds_no_name_and_no_literal_of_the_page(self):
-        tree = edition_audit.inventory(ROOT)
-        for name in ("AdvancedPageRun", "AdvancedLayoutAudit", "ArmAdvanced", "advancedList"):
-            self.assertIn(name, tree.window)
-        for literal in ("advanced-words", "advanced-arm", "advanced-disarm-all", "page.confirm.changed"):
+    def test_the_release_audit_rejects_window_literals_in_the_standard_binary(self):
+        literals = set()
+        for source in WINDOW.rglob("*.rs"):
+            _, declared = audit.rust_declared(source.read_text(encoding="utf-8"))
+            literals.update(declared)
+        tree = audit.audit.Inventory.build({})
+        tree = replace(tree, literals=frozenset(
+            key for key in literals if key.startswith("advanced-") or len(key.strip()) >= audit.RUST_LITERAL
+        ))
+        core = audit.core(ROOT)
+        window = audit.audit.WINDOW
+        clean = dict.fromkeys(audit.RUST_EXECUTABLES, b"")
+        # rust_lanes --must-run requires the launcher in the release job.
+        release = ROOT / "src/rust/target/release"
+        for entry in (window, audit.audit.LAUNCHER):
+            binary = release / Path(entry).name
+            if binary.is_file():
+                clean[entry] = binary.read_bytes()
+                self.assertTrue(clean[entry].startswith(b"MZ"), binary)
+        self.assertEqual(audit.check_executables(clean, tree, core)[0], [])
+        # The common window requests the catalog and the bundled changelog names the report command.
+        shared = {"advanced-words", "advanced-report-check"}
+        self.assertLessEqual(shared, tree.literals)
+        self.assertEqual(core.rust_all(shared), shared)
+        for literal in ("advanced-arm", "advanced-disarm-all", "advanced-prompts-clear-done"):
             self.assertIn(literal, tree.literals)
-        executables = dict(zip(edition_audit.EXECUTABLES, (self.standard, self.launcher)))
-        self.assertEqual(edition_audit.check_executables(executables, tree), [])
-        found = edition_audit.check_executables(dict(executables, **{edition_audit.WINDOW: self.advanced}), tree)
-        self.assertIn("(d) %s holds ArmAdvanced" % edition_audit.WINDOW, found)
-        self.assertIn("(d) %s holds the literal 'advanced-arm'" % edition_audit.WINDOW, found)
+            for encoding in ("utf-8", "utf-16-le"):
+                with self.subTest(literal=literal, encoding=encoding):
+                    planted = {**clean, window: clean[window] + b"\0" + literal.encode(encoding)}
+                    found, _ = audit.check_executables(planted, tree, core)
+                    self.assertIn(f"(d) {window} holds the literal {literal!r}", found)
 
-    def test_the_standard_window_is_the_one_its_own_sources_make(self):
-        """Its build never reads the overlay: the standard window from a tree without src/advanced/gui at all is the same
-        file, byte for byte."""
-        bare = self.work / "bare"
-        shutil.copytree(self.root, bare, ignore=shutil.ignore_patterns("build"))
-        shutil.rmtree(bare / "src" / "advanced")
-        (bare / "scripts" / "build").mkdir(parents=True)
-        for name in ("make_gui.ps1", "normalize_pe.py", "gui_stamp.py"):
-            shutil.copyfile(self.root / "scripts" / "build" / name, bare / "scripts" / "build" / name)
-        run = subprocess.run([str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                              "-File", str(bare / "scripts" / "build" / "make_gui.ps1"), "-Root", str(bare)],
-                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
-        self.assertEqual(run.returncode, 0, (run.stderr or run.stdout)[-2000:])
-        self.assertEqual((bare / "build" / WINDOW).read_bytes(), self.standard)
-        self.assertNotEqual(self.advanced, self.standard)
+    def test_ci_runs_both_window_comparisons(self):
+        workflow = (ROOT / ".github/workflows/rust.yml").read_text(encoding="utf-8")
+        self.assertIn("run: bash src/advanced/rust/tools/check_rebuild.sh HEAD", workflow)
+        self.assertIn("run: python scripts/build/rust_edition_audit.py --dist build/dist/rust", workflow)
 
 
 if __name__ == "__main__":

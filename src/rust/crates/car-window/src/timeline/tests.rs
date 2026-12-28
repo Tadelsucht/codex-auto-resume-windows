@@ -342,3 +342,32 @@ fn journal_keeps_the_event_and_state_in_every_language() {
         }
     }
 }
+
+#[test]
+fn the_delivery_stands_between_events_even_when_a_line_has_no_time() {
+    let d = data("history");
+    let w = Words {
+        locale: "en",
+        data: &d,
+    };
+    let row = map(r#"{"thread_id":"t","interruption_id":"r"}"#);
+    for [a, b, c, receipt] in [
+        [36000, 36840, 36900, 36420],
+        [100, 200, 200, 150],
+        [100, 300, 0, 200],
+    ] {
+        let result = map(&format!(
+            r#"{{"events":[{{"at":{a}}},{{"at":{b}}},{{"at":{c}}}],"receipts":[{{"kind":"seen","at":{receipt}}}]}}"#
+        ));
+        let journal = Journal::read(&row, &result, &w);
+        assert_eq!(
+            journal
+                .lines
+                .iter()
+                .map(|l| l.row.key.as_str())
+                .collect::<Vec<_>>(),
+            ["0", "3", "1", "2"]
+        );
+    }
+    assert!(Journal::read(&row, &Map::new(), &w).lines.is_empty());
+}

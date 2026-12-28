@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CRATES = ROOT / "src/rust/crates"
 ADVANCED = ROOT / "src/advanced/rust/crates/car-adv-window"
 sys.path.insert(0, str(ROOT / "tests"))
-import guiscan  # noqa: E402
+import rustscan  # noqa: E402
 
 
 class NativeWindowTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class NativeWindowTests(unittest.TestCase):
                 if crate == ADVANCED:
                     # Both editions compile the same gap scanner in their tests.
                     expected.add(CRATES / "car-window/src/display/scan_gaps.rs")
-                self.assertEqual(guiscan.modules(folder), expected)
+                self.assertEqual(rustscan.modules(folder), expected)
 
     def test_the_panel_and_all_native_list_paths_allow_ten_rows(self):
         for assets in (ROOT / "src/codex_auto_resume/mcp/assets", CRATES / "car-control/assets"):
@@ -56,7 +56,7 @@ class NativeWindowTests(unittest.TestCase):
         interpreters = {}
         shells = {}
         for root in [CRATES / name for name in ("car-window", "car-ui", "car-tray", "car-installer")] + [ADVANCED]:
-            for path in guiscan.modules(root / "src"):
+            for path in rustscan.modules(root / "src"):
                 name = path.relative_to(CRATES if path.is_relative_to(CRATES) else ADVANCED.parent).as_posix()
                 text = path.read_text(encoding="utf-8")
                 code = re.sub(r"\s+", "", text)

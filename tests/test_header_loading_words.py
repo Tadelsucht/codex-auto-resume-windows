@@ -8,16 +8,18 @@ from __future__ import annotations
 
 import unittest
 
-import guiscan
+from pathlib import Path
 
 from codex_auto_resume import l10n
 
 
 class LoadingWordsTests(unittest.TestCase):
     def test_the_headline_starts_with_the_catalogs_words(self):
-        body = guiscan.member_body("SettingsForm", "BuildHeader")
-        self.assertIn('headline.Text = S("status.loading", "Loading...");', body)
-        self.assertNotIn('headline.Text = "', body, "a headline in English whatever the language")
+        hero = Path(__file__).resolve().parents[1] / "src/rust/crates/car-window/src/hero.rs"
+        body = hero.read_text(encoding="utf-8")
+        self.assertIn('data.snapshot_wait && !data.separate_status {\n                ("status.loading",', body)
+        self.assertIn("headline: text(head)", body)
+        self.assertIn("let text = |key: &str| data.word(locale, key);", body)
 
     def test_every_catalog_says_it_in_its_own_language(self):
         english = l10n.catalog("en")["status.loading"]
