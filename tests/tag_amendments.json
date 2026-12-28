@@ -622,14 +622,18 @@
     "tests/test_once_words_engine.py": {
       "class": "W-i",
       "decision": "sending1228",
-      "commits": [],
+      "commits": [
+        "64163483b"
+      ],
       "sha256": "a7b607fca91d0435a2dabc8b620b773279f55dfe2262b8d525a068167c78d85d",
       "keeps": "Keep removal failing until the plain send, check that no words go, one kept notice is logged and the next look prunes the draft. The Python store's retained cooldown is isolated as in UnreadableLookTests. Rust waits through 299 seconds and sends at 300. Python keeps its immediate send."
     },
     "tests/test_once_words_unreadable_look.py": {
       "class": "W-i",
       "decision": "sending1228",
-      "commits": [],
+      "commits": [
+        "64163483b"
+      ],
       "sha256": "94b3aaebe818987df88988d294e44656c60f0709a3971982a2e803dec1c4e1ac",
       "keeps": "The first refused look still prevents a send. Continued unreadability must allow one plain send at 300 seconds on Rust, never at 299. The reference keeps its original poll bound and a transient failure still preserves the new words."
     },
@@ -638,7 +642,8 @@
       "decision": "rust twins",
       "commits": [
         "f9c8483b8",
-        "640238e0c"
+        "640238e0c",
+        "64163483b"
       ],
       "sha256": "202534e4ae7602c171350fd16879c90c90b26f776f0b4fb3356d9e4ab682a046",
       "keeps": "every assertion is the tag's; the pre-send, errand and consent rows inject through the test's Codex home, store and the engine's home lock (PATCH/LEDGER, f9c8483b8); MovedTests test_null_is_never_told (Guarded.moved patched) is skipped on the Rust core alone (W-d). Under sending1228, correlate the queued turn before counting P6. The watch must reach turn_started and the outcome must still reach recovered with exactly zero switch calls and SQL reads for NULL and one each for a plug.",
