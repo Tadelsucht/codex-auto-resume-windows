@@ -91,7 +91,7 @@ def all_that_differs(workspace, ran) -> tuple[dict, dict]:
 
 class CliBase(ActingBase):
     def run_cli(self, argv, *, kind="acts", world=None, tune=None, mode="dispatch", label="", stdin=b"", tree=None,
-                meant=""):
+                meant="", compare_enable=None):
         """`meant`: the case's name in the intended differences, for a run whose whole answer is meant to be another: all
         that differs is held to the entry at once (`all_that_differs`), and the rest is the same as everywhere."""
         ran = []
@@ -130,6 +130,8 @@ class CliBase(ActingBase):
         if b"Traceback" not in err:
             self.assertEqual(err2.decode("utf-8", "replace"), err.decode("utf-8", "replace"),
                              "%s: stderr differs" % label)
+        if compare_enable is not None:
+            compare_enable(label, files, files2, calls, calls2)
         for what, mine, theirs in (("the files written", files2, files), ("the state written", state2, state),
                                    ("the Host and Outside calls", calls2, calls)):
             if what == "the Host and Outside calls" and stop_asking(asked):

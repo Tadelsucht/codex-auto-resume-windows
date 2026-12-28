@@ -165,6 +165,10 @@ class McpBase(ActingBase):
                           expected[max(0, at - 300):at + 300].decode("utf-8", "replace"),
                           actual[max(0, at - 300):at + 300].decode("utf-8", "replace")))
         self.assertEqual(code2, code, "%s: the exit code differs (reference stderr %r)" % (label, err[-600:]))
+        if label in ("home empty", "home fresh"):
+            marker = "home/config/.owned-by-codex-auto-resume"
+            intended.held(self, label + ": " + marker,
+                          *(side.pop(marker).decode("utf-8") if marker in side else None for side in (files, files2)))
         for what, mine, theirs in (("the files written", files2, files), ("the state written", state2, state),
                                    ("the Host calls", calls2, calls)):
             if mine != theirs:

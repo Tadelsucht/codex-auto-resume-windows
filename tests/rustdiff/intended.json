@@ -907778,5 +907778,179 @@
    }
   },
   "summary": "When several engines could serve the app or the databases give repeated evidence, recovery keeps the checked main without naming a server. A second home still needs positive proof. The exclusive live writer determines which conversation is open."
+ },
+ {
+  "id": "F3-first-launch-status",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_stdfix_launcher",
+  "test": "HeldWordDiff.test_the_held_word_is_a_word_as_python_reads_letters",
+  "cases": {
+   "held 'not_armed'": {"reference": null, "rust": "4242 not_armed\r\n"},
+   "held 'a_'": {"reference": null, "rust": "4242 a_\r\n"},
+   "held '_a'": {"reference": null, "rust": "4242 _a\r\n"},
+   "held 'ǅ'": {"reference": null, "rust": "4242 ǅ\r\n"},
+   "held 'ʰ'": {"reference": null, "rust": "4242 ʰ\r\n"},
+   "held '中文'": {"reference": null, "rust": "4242 中文\r\n"},
+   "held '한글'": {"reference": null, "rust": "4242 한글\r\n"},
+   "held '𝒳'": {"reference": null, "rust": "4242 𝒳\r\n"},
+   "held 'İstanbul'": {"reference": null, "rust": "4242 İstanbul\r\n"},
+   "held 'state_busy'": {"reference": null, "rust": "4242 state_busy\r\n"},
+   "held 'check_failed'": {"reference": null, "rust": "4242 check_failed\r\n"},
+   "held 'ß'": {"reference": null, "rust": "4242 ß\r\n"},
+   "held 'ﬁ'": {"reference": null, "rust": "4242 ﬁ\r\n"},
+   "held 'ª'": {"reference": null, "rust": "4242 ª\r\n"},
+   "held 'ǆ_ǅ'": {"reference": null, "rust": "4242 ǆ_ǅ\r\n"},
+   "held 'ᾈ'": {"reference": null, "rust": "4242 ᾈ\r\n"},
+   "held 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'": {"reference": null, "rust": "4242 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n"}
+  },
+  "summary": "F3 (e832ceaa3) creates and marks the logs directory before writing startup files. On first launch the Dashboard can read the reason even before the first error log creates that directory in v0.6.26."
+ },
+ {
+  "id": "F3-mcp-settings-owner",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_mcp",
+  "test": "ToolsDiff.test_homes_and_policies",
+  "cases": {
+   "home empty: home/config/.owned-by-codex-auto-resume": {"reference": null, "rust": "Created by codex-auto-resume. Deleting this file makes `uninstall` skip this directory.\r\n"},
+   "home fresh: home/config/.owned-by-codex-auto-resume": {"reference": null, "rust": "Created by codex-auto-resume. Deleting this file makes `uninstall` skip this directory.\r\n"}
+  },
+  "summary": "F3 (e832ceaa3) marks the settings directory before the first write so removal can distinguish owned data."
+ },
+ {
+  "id": "H14-sleep-probes",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_watcher_pieces",
+  "test": "AfterWorkDiff.test_afterwork",
+  "cases": {
+   "sleep checks by case and tick": {
+    "reference": {"sessions": {}, "activity": {}},
+    "rust": {
+     "sessions": {
+      "1": [0, 1, 2, 3], "2": [0, 1], "3": [0, 1], "4": [0, 1, 2],
+      "5": [0, 1, 2, 3], "6": [0, 3], "10": [0, 2, 4, 5],
+      "13": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], "14": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+     },
+     "activity": {"13": [8], "14": [8]}
+    }
+   }
+  },
+  "summary": "H14 (6861aa45c, rev-stb 3 and 9) checks other sessions before idle time for sleep and rechecks activity immediately before acting so another session or newly queued work can prevent sleep."
+ },
+ {
+  "id": "H14-grace-delivery",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_covstd",
+  "test": "WatcherNoticeDiff.test_watcher_notices",
+  "cases": {
+   "grace 17": {"reference": [true, 1, 0], "rust": [true, 0, 1]},
+   "grace 18": {"reference": [true, 0, 1], "rust": [false, 0, 0]},
+   "grace 19": {"reference": [true, 0, 1], "rust": [false, 0, 0]},
+   "grace 21": {"reference": [true, 1, 0], "rust": [true, 0, 1]},
+   "grace 23": {"reference": [true, 1, 0], "rust": [true, 0, 1]}
+  },
+  "summary": "H14 (6861aa45c, rev-stb 2) requires a visible countdown warning. A queued card cannot confirm delivery, and a locked session or disabled sender cannot authorize the action. Each triple records success, cards and toast calls."
+ },
+ {
+  "id": "J7-5-interrupted-save",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_advstore",
+  "test": "ScriptDiff.test_script",
+  "cases": {
+   "script#6fd79c6d92e2": {"reference": "{\"ok\": true}", "rust": "{\"ok\": false}"},
+   "script 207 row 3 state": {"reference": "waiting", "rust": "held"}
+  },
+  "summary": "J7-5 (828a19033) keeps a hold without a reason in place because an older writer may have stopped before saving the pictures. Releasing it could send text alone."
+ },
+ {
+  "id": "J7-1-installed-manifest",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_portfixc",
+  "test": "DeepManifest.test_manifest_below_the_limit_names_the_edition",
+  "cases": {
+   "setup, a manifest of 2000 lists": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 5000 lists": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 14000 lists": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 2000 objects": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 5000 objects": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 14000 objects": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]}
+  },
+  "summary": "J7-1 (b37f02181 and 6861aa45c) keeps the existing recovery setting on reinstall. Skipping enable removes its log line and its watcher probe, preserving a person's pause."
+ },
+ {
+  "id": "J7-1-oversize-manifest",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_portfixc",
+  "test": "DeepManifest.test_manifest_past_the_limit",
+  "cases": {
+   "setup, a manifest of 20000 lists": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 40000 lists": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 20000 objects": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 40000 objects": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]}
+  },
+  "summary": "J7-1 (b37f02181 and 6861aa45c) keeps the existing recovery setting on reinstall. Skipping enable removes its log line and its watcher probe, preserving a person's pause."
+ },
+ {
+  "id": "F3-foreign-handler",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_covinst",
+  "test": "RegistrationsDiff.test_install",
+  "cases": {
+   "foreign-handler": {
+    "reference": {
+     "action": "registered",
+     "root": {"": ["URL:Codex Auto Resume", 1], "URL Protocol": ["", 1]},
+     "command": {"": ["\"<home>\\app\\bin\\codex-auto-resume.exe\" \"--home\" \"<home>\" \"activate\" \"%1\"", 1]}
+    },
+    "rust": {
+     "action": "unavailable (Cannot register the URL protocol for the current user)",
+     "root": {},
+     "command": {"": ["\"C:\\Other\\x.exe\" \"%1\"", 1]}
+    }
+   }
+  },
+  "summary": "F3 (e832ceaa3) refuses to replace a URL handler belonging to another program and reports the unavailable registration."
+ },
+ {
+  "id": "single-home-record-owners",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_records",
+  "test": "EngineRecordsDiff.test_records_and_ledger",
+  "cases": {
+   "pr_sent_then_delivered: usage-answers.sqlite": {"reference": [], "rust": [3, 4, 5, 6, 7, 8, 9, 10]},
+   "pr_ledger_hold_raise_defer: usage-answers.sqlite": {"reference": [], "rust": [7, 8, 9]},
+   "pr_paused: usage-answers.sqlite": {"reference": [], "rust": [3, 4, 5]},
+   "pr_observe_only_noted_once: usage-answers.sqlite": {"reference": [], "rust": [3, 4, 5, 6, 7]},
+   "pr_send_raise: usage-answers.sqlite": {"reference": [], "rust": [4, 5, 6]},
+   "pr_send_unknown: usage-answers.sqlite": {"reference": [], "rust": [4, 5, 6]},
+   "pr_sent_then_paused: usage-answers.sqlite": {"reference": [], "rust": [3, 4, 5, 6, 7, 8, 9, 10]}
+  },
+  "summary": "109976658 records the original home alongside single-home records so a later change of home cannot misassign them. The main database stays readable by older versions. Each list names the steps with the ownership file."
  }
 ]

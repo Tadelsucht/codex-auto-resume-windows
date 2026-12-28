@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import unittest
 
-from rustdiff import diffs_engine, diffs_engine_plug
+from rustdiff import diffs_engine, diffs_engine_plug, intended
 
 T1, T2 = diffs_engine.T1, diffs_engine.T2
 EVERY = diffs_engine_plug.EVERY + ["records", "claim_ledger"]
@@ -118,7 +118,19 @@ class EngineRecordsDiff(unittest.TestCase):
     check = diffs_engine_plug.EnginePlugDiff.check
 
     def test_records_and_ledger(self):
-        self.check(scenarios(), "P2 records and P11's ledger")
+        def receipts(trace):
+            steps = []
+            for index, step in enumerate(trace):
+                files = step["state"]["files"]
+                if files == ["usage-answers.sqlite"]:
+                    steps.append(index)
+                    step["state"]["files"] = []
+            return steps
+
+        def compare_files(name, expected, actual):
+            intended.held(self, name + ": usage-answers.sqlite", receipts(expected), receipts(actual))
+
+        self.check(scenarios(), "P2 records and P11's ledger", compare_files=compare_files)
 
 
 if __name__ == "__main__":

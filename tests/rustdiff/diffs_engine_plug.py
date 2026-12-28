@@ -318,7 +318,7 @@ class EnginePlugDiff(unittest.TestCase):
 
     maxDiff = None
 
-    def check(self, found: dict, label: str, tag=None):
+    def check(self, found: dict, label: str, tag=None, compare_files=None):
         import time
         started = time.monotonic()
         if ONLY:
@@ -328,6 +328,8 @@ class EnginePlugDiff(unittest.TestCase):
         steps = sends = asked = 0
         problems = []
         for name in found:
+            if compare_files is not None:
+                compare_files(name, expected[name], actual[name])
             difference = diffs_engine.first_difference(expected.get(name), actual.get(name))
             if difference and diffs_engine.links_only(self, name, expected.get(name), actual.get(name)):
                 difference = None  # issue #73: the chain's links alone, held to intended.json
