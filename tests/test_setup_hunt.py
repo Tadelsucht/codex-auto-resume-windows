@@ -566,6 +566,10 @@ function Remove-UninstallEntry {
 function Invoke-Codex($Exe, $Arguments) {
     $call = $Arguments -join ' '
     Write-Host "$call wait=$script:CodexWaitSeconds"
+    if ($env:CASE -eq 'older') {
+        if ($call -like '*--marketplace*') { return @{ Code=2; Out='' } }
+        if ($call -eq 'plugin list --json') { $call += ' --marketplace market' }
+    }
     if ($call -eq 'plugin list --json --marketplace market') {
         $item = @{ name='plugin'; marketplaceName='market'; source=@{path=$AppDir} }
         return @{ Code=0; Out=(ConvertTo-Json -Depth 5 @{installed=@($item)}) }
@@ -622,6 +626,12 @@ function Invoke-Codex($Exe, $Arguments) {
         self.assertIn("plugin remove plugin@market wait=9", got)
         self.assertIn("plugin marketplace list --json wait=9", got)
         self.assertIn("plugin marketplace remove market wait=9", got)
+
+    def test_an_older_codex_is_asked_for_the_whole_list(self):
+        got = self.remove("older", 0)
+        self.assertLess(got.index("plugin list --json --marketplace market wait=9"), got.index("plugin list --json wait=9"))
+        self.assertIn("plugin remove plugin@market wait=9", got)
+        self.assertNotIn("plugin list --json wait=9", self.remove("ok", 0))
 
     def test_marketplace_no_answer(self):
         for case in ("timeout", "error", "empty", "bad", "shape"):

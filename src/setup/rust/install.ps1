@@ -1273,7 +1273,11 @@ function Get-InstalledPluginSource {
     param([string]$Exe, [string]$Plugin, [string]$Marketplace)
     $script:CodexTimedOut = $false
     $script:CodexWaitSeconds = $CodexListSeconds
-    try { $result = Invoke-Codex $Exe @('plugin', 'list', '--json', '--marketplace', $Marketplace) } finally { $script:CodexWaitSeconds = 0 }
+    try {
+        $result = Invoke-Codex $Exe @('plugin', 'list', '--json', '--marketplace', $Marketplace)
+        # An older Codex does not know --marketplace and says so at once (exit code 2): it is asked for the whole list.
+        if (-not $result['TimedOut'] -and $result.Code -eq 2) { $result = Invoke-Codex $Exe @('plugin', 'list', '--json') }
+    } finally { $script:CodexWaitSeconds = 0 }
     # A missing key means no timeout. Indexing also works under the bootstrap's Set-StrictMode 2.0.
     if ($result['TimedOut']) { $script:CodexTimedOut = $true; return $null }
     if ($result.Code -ne 0 -or [string]::IsNullOrWhiteSpace($result.Out)) { return $null }
