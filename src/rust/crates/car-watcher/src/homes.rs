@@ -37,7 +37,9 @@ pub trait HeldLock {
 
 /// A home's backend, as the homes ask it.
 pub trait HomeBackend {
-    fn refresh(&mut self, _now: f64) {}
+    fn refresh(&mut self, _now: f64, _rebuild: &mut dyn FnMut() -> Res<()>) -> Res<()> {
+        Ok(())
+    }
     fn app_identity(&mut self) -> Res<Value>;
 }
 
@@ -337,25 +339,28 @@ impl Homes {
             self.exe = Some(exe.clone());
             for run in &mut self.runs {
                 run.backend = app.home_backend(&run.path, exe)?;
-                run.engine = app.home_engine(
-                    store,
-                    &run.path,
-                    exe,
-                    &run.key,
-                    std::rc::Rc::clone(&run.lock),
-                )?;
+                run.engine =
+                    app.home_engine(store, &run.path, exe, &run.key, Rc::clone(&run.lock))?;
                 run.engine.set_retiring(run.retiring);
                 run.engine.set_removal_pending(self.saved.busy);
             }
         }
         for (key, (path, alias)) in &wanted {
             if let Some(run) = self.runs.iter_mut().find(|run| &run.key == key) {
+                run.alias = alias.clone();
+                if !run.retiring
+                    && let Some(exe) = &self.exe
+                {
+                    run.backend.refresh(now, &mut || {
+                        run.engine =
+                            app.home_engine(store, &run.path, exe, key, Rc::clone(&run.lock))?;
+                        run.other_home = false;
+                        run.asked_at = f64::NEG_INFINITY;
+                        Ok(())
+                    })?;
+                }
                 run.engine.set_retiring(run.retiring);
                 run.engine.set_removal_pending(self.saved.busy);
-                run.alias = alias.clone();
-                if !run.retiring {
-                    run.backend.refresh(now);
-                }
                 if now - run.asked_at >= RETRY_SECONDS {
                     run.asked_at = now;
                     let asked = guarded(|| {

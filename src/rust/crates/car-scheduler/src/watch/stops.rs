@@ -8,25 +8,39 @@ pub(super) fn acquire(lock: &Mutex<()>) -> MutexGuard<'_, ()> {
     lock.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-// The receipt is durable and the record is still not sendable. Only the
-// backend wait runs outside dispatch. Never apply it over a changed claim,
-// including a stop recorded while the backend was answering.
+// A switch can change the stop reason while dispatch is free. The receipt
+// still belongs to this submission, never to a replacement or a later state.
 fn deleting<H: Host, T>(
     host: &mut H,
     key: &str,
     dispatch: &mut Dispatch<'_>,
     work: impl FnOnce(&mut H) -> T,
-) -> Result<Option<T>, Fault> {
-    let Some((lock, held)) = dispatch.take() else {
-        return Ok(Some(work(host)));
-    };
+) -> Result<Option<(T, Row)>, Fault> {
     let Some(before) = host.watch_store().get(key)? else {
         return Ok(None);
     };
-    drop(held);
+    let lock = dispatch.take().map(|(lock, _)| lock);
     let answer = work(host);
-    *dispatch = Some((lock, acquire(lock)));
-    Ok((host.watch_store().get(key)? == Some(before)).then_some(answer))
+    *dispatch = lock.map(|lock| (lock, acquire(lock)));
+    let Some(after) = host.watch_store().get(key)? else {
+        return Ok(None);
+    };
+    let same = [
+        "state",
+        "queue_id",
+        "attempt_count",
+        "submitted_at",
+        "last_claim_at",
+        "thread_id",
+        "home_key",
+        "marker",
+        "recovery_turn_id",
+        "withdrawn_at",
+        "withdraw_deleted",
+    ]
+    .iter()
+    .all(|field| get(&before, field) == get(&after, field));
+    Ok(same.then_some((answer, after)))
 }
 
 // These stops are final even if the switch has since changed. Starting
@@ -199,7 +213,7 @@ pub(super) fn returned_checked<H: Host>(
     )
     .map_err(Fault::from_class)?;
     let thread = thread_of(row);
-    let Some(failed) = deleting(host, &key_of(row), &mut dispatch, |host| {
+    let Some((failed, _)) = deleting(host, &key_of(row), &mut dispatch, |host| {
         let mut failed = false;
         for item in queued {
             failed |= !delete(host, row, &thread, get(item, "id"), strict);
@@ -312,7 +326,7 @@ pub(super) fn withdraw_checked<H: Host>(
     let now = host.clock();
     let (thread, marker) = (thread_of(row), host.proof(row));
     let key = key_of(row);
-    let Some(results) = deleting(host, &key, &mut dispatch, |host| {
+    let Some((results, current)) = deleting(host, &key, &mut dispatch, |host| {
         queue_ids
             .iter()
             .map(|id| delete(host, row, &thread, id, strict))
@@ -321,6 +335,16 @@ pub(super) fn withdraw_checked<H: Host>(
     else {
         return Ok(());
     };
+    // A concurrent stop wins over a releasable reason, but can never
+    // convert an uncertain or duplicate submission into a releasable one.
+    let reason = if truthy(get(&current, "cancel_requested")) {
+        "cancel".to_owned()
+    } else if RELEASABLE_WITHDRAWALS.contains(&reason.as_str()) {
+        held(&current).map_or(reason, str::to_owned)
+    } else {
+        reason
+    };
+    let row = &current;
     let told = |reason: &str| {
         let mut told = row.clone();
         told.insert(Str::lit("withdraw_reason"), Value::from(reason));

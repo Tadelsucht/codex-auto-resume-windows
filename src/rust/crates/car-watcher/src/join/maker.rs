@@ -10,6 +10,7 @@ use car_codex::system::System;
 use car_codex::transport::Backend as Codex;
 use car_engine::{Engine, Given};
 use car_machine::json::{Map, Value};
+use car_platform::paths::normcase;
 use car_policy::plug::Guarded;
 use car_policy::settings::managed::Managed;
 use car_store::Store;
@@ -60,10 +61,6 @@ fn codex_failed(error: &car_codex::errors::Error) -> Fault {
 
 fn held(transport: &Transport) -> MutexGuard<'_, Codex> {
     transport.0.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn normcase(path: &str) -> String {
-    path.replace('/', "\\").to_lowercase()
 }
 
 fn draw() -> f64 {
@@ -560,7 +557,7 @@ impl EngineMaker for Joined {
         let transport = Arc::new(Transport::new(backend));
         self.homes.retain(|_, t| Arc::strong_count(t) > 1);
         self.homes.insert(path.to_owned(), Arc::clone(&transport));
-        Ok(Box::new(HomeTransport::new(transport)))
+        Ok(Box::new(self.home_transport(transport)))
     }
     fn home_engine(
         &mut self,

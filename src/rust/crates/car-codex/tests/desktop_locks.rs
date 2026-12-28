@@ -41,7 +41,7 @@ fn main() {
     let file = scratch.join("codex.exe");
     std::fs::copy(std::env::current_exe().unwrap(), &file).unwrap();
     let path = file.to_string_lossy();
-    let second = scratch.join("updated").join("codex.exe");
+    let second = scratch.join("UpDaTeD").join("codex.exe");
     std::fs::create_dir(second.parent().unwrap()).unwrap();
     std::fs::copy(&file, &second).unwrap();
     let updated = second.to_string_lossy();

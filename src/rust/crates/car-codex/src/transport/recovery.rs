@@ -1,6 +1,7 @@
 //! A recovery keeps the main's identity through the launch guard. A server named by
 //! the databases is diagnostic and may be different on the very next look.
 use super::*;
+use car_platform::paths::normcase;
 
 // Only a veto survives a look. Permission always needs a fresh read.
 // The server on recovery_identity is deliberately null. Use the fresh pairing.
@@ -222,7 +223,7 @@ impl Backend {
     // Keep a writer's build across other looks until engine_moved takes it.
     pub(super) fn retain_writer(&mut self, mut previous: Vec<String>) {
         if let Some((path, at)) = &self.writer_hint
-            && previous.contains(path)
+            && previous.iter().any(|p| normcase(p) == normcase(path))
             && (0.0..=pairing::INVENTORY_SECONDS).contains(&(self.system.monotonic() - at))
         {
             self.served_elsewhere = vec![path.clone()];
@@ -230,7 +231,7 @@ impl Backend {
             && let Some(rows) = self.rows()
             && let Ok(paths) = pairing::server_engines(self.system.as_ref(), rows)
         {
-            previous.retain(|path| paths.contains(path));
+            previous.retain(|path| paths.iter().any(|p| normcase(p) == normcase(path)));
             self.served_elsewhere = previous;
         }
     }

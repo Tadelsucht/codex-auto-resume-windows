@@ -7,6 +7,9 @@ impl World {
             self.locked_deletes.set(self.locked_deletes.get() + 1);
             return;
         };
+        if let Some(change) = self.between.take() {
+            change(self);
+        }
         if self.pause_during_delete.get() {
             self.enabled.set(false);
             self.rows

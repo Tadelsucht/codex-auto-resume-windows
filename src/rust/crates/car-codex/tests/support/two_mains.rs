@@ -87,6 +87,30 @@ pub fn check(home: &Path, path: &str, updated: &str) {
         Value::Null
     );
     assert_eq!(backend.served_elsewhere, vec![updated.to_owned()]);
+    // A remains discoverable in bin even though the second main owns the lock.
+    let ordinary = Path::new(home).join(r"OpenAI\Codex\bin\abc\codex.exe");
+    std::fs::create_dir_all(ordinary.parent().unwrap()).unwrap();
+    std::fs::write(&ordinary, []).unwrap();
+    let config = car_config::Os::here(false, Arc::new(NoLinks));
+    let choose = |previous| {
+        car_codex::compat::probes::discover_for_recovery(
+            (stand.as_ref(), home),
+            None,
+            &|_| Ok(()),
+            previous,
+            &|name| (name == "LOCALAPPDATA").then(|| home.to_owned()),
+            &config,
+        )
+        .0
+        .unwrap()
+        .to_lowercase()
+    };
+    assert_eq!(choose(None), ordinary.to_string_lossy().to_lowercase());
+    let hint = backend.served_elsewhere[0].to_lowercase();
+    let chosen = choose(Some(&hint));
+    assert_eq!(chosen, hint);
+    assert_eq!(choose(Some(updated)), hint);
+    assert_eq!(choose(Some(&hint.replace('\\', "/"))), hint);
     let mut other = Backend::new(stand.clone(), home, updated, true, "test");
     assert_eq!(other.recovery_identity(Some(THREAD)).unwrap(), selected);
     rows.push(row(30, 1, &next, 151, true));
@@ -96,4 +120,12 @@ pub fn check(home: &Path, path: &str, updated: &str) {
         backend.recovery_identity(Some(THREAD)).unwrap(),
         Value::Null
     );
+}
+
+#[derive(Debug)]
+struct NoLinks;
+impl car_config::Links for NoLinks {
+    fn is_symlink(&self, _: &Path) -> bool {
+        false
+    }
 }

@@ -1,10 +1,5 @@
-//! P23 at core level (v0.6.27 beta, seat GF1; GOAL-FALLBACK-DESIGN 2.3 E3-E8, 5.1 F2/F6/F7): the watch over a world
-//! of its own - a store with the reference's release checks, Codex's queue and history, a delete that answers as each
-//! case scripts - and car-policy's real `Guarded` holding a stub plug that answers P23. What the watch does with a
-//! NOT_CONFIRMED is core's existing machinery, used exactly as `queue_for_open` uses it: the take-back, the paced
-//! deletes, the settle, the release. These cases hold that the stub drives it, that the stored word is
-//! `not_delivered_on_open`, and that nothing here can send (the watch has no send at all; the ordinary continuation
-//! after a release is the tick's, as for any waiting record).
+//! Queue settlement with synthetic receipts, a real policy adapter and a store
+//! that rechecks the release proofs. The watch itself has no send operation.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -66,6 +61,8 @@ impl Plug for Stub {
     }
 }
 
+#[path = "channel/interleaved.rs"]
+mod interleaved;
 #[path = "channel/receipts.rs"]
 mod receipts;
 
@@ -89,6 +86,7 @@ struct World {
     lock: Option<Arc<Mutex<()>>>,
     locked_deletes: Cell<usize>,
     pause_during_delete: Cell<bool>,
+    between: Cell<Option<fn(&World)>>,
     fresh: Cell<bool>,
     undetermined: Cell<bool>,
     released: Cell<usize>,

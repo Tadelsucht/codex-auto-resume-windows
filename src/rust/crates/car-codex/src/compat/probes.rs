@@ -9,6 +9,7 @@ use car_config::winpath;
 use car_machine::compat::model::{REPORT_MAX_AGE, safe_version};
 use car_machine::json::{Map, Str, Value};
 use car_machine::pyval;
+use car_platform::paths::normcase;
 
 use super::cache::coerce;
 use super::files::path_digest;
@@ -479,17 +480,17 @@ fn recover(
         || ordinary
             .0
             .as_ref()
-            .is_ok_and(|path| previous.is_none_or(|hint| path.to_lowercase() == hint))
+            .is_ok_and(|path| previous.is_none_or(|hint| normcase(path) == normcase(hint)))
     {
         return ordinary;
     }
     let (system, home) = desktop;
     if let Ok(rows) = pairing::inventory(system)
         && let Some(image) = pairing::outside::discover(system, &rows, home)
-        && (ordinary.0.is_err() || previous == Some(image.as_str()))
+        && (ordinary.0.is_err() || previous.is_some_and(|hint| normcase(hint) == normcase(&image)))
     {
         let check = |path: &str| {
-            if path.to_lowercase() != image.to_lowercase() || !system.private_image(path) {
+            if normcase(path) != normcase(&image) || !system.private_image(path) {
                 return Err("unsupported_codex_location".to_owned());
             }
             probe(path, true)
@@ -526,7 +527,7 @@ fn ordinary_recovery(
         && paths.len() > 1
     {
         let wanted =
-            previous.and_then(|hint| paths.iter().find(|path| path.to_lowercase() == hint));
+            previous.and_then(|hint| paths.iter().find(|path| normcase(path) == normcase(hint)));
         let running = if let Some(path) = wanted {
             vec![path.clone()]
         } else {
@@ -536,7 +537,7 @@ fn ordinary_recovery(
         let first = RefCell::new(None);
         let check = |path: &str| {
             compatible(path)?;
-            if running.iter().any(|p| p.eq_ignore_ascii_case(path)) {
+            if running.iter().any(|p| normcase(p) == normcase(path)) {
                 first.borrow_mut().get_or_insert_with(|| path.to_owned());
             }
             Ok(())
