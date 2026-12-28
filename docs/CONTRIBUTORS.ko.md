@@ -56,7 +56,8 @@
   주셨고([토론 #76](https://github.com/songyb111-gachon/codex-auto-resume-windows/discussions/76)), 업데이트하는 동안 백신이 새 Rust 프로그램을 치운 일을 설치가
   멈춘 줄까지 정확히 적어 알려 주셨습니다([#80](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues/80)). 예약 메시지를
   2,000자보다 길게 쓸 수 있는지도 물어 주셔서, 두 메시지 편집창이 더 긴 메시지를 켜는 곳을 알려 주게
-  되었습니다([토론 #84](https://github.com/songyb111-gachon/codex-auto-resume-windows/discussions/84)).
+  되었습니다. 고급 기능 목록을 머리글을 눌러 정렬하자고도 제안해 주셨고, 이제 그렇게
+  됩니다([토론 #84](https://github.com/songyb111-gachon/codex-auto-resume-windows/discussions/84)).
 - [@barkshah2002-pixel](https://github.com/barkshah2002-pixel) 님은 감지되지 않은 사용량 한도 중단을
   알렸고([#27](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues/27)), 워처가 이어 가지 않은 실패한 턴을 이유와 함께 기록하자고 제안했습니다.
 - [@ZionZhang42](https://github.com/ZionZhang42) 님은 그 감지 누락의 원인을 증명했습니다([#27](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues/27)).
