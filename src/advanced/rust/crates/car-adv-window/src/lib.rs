@@ -95,6 +95,14 @@ fn thread_id(s: &str) -> bool {
         })
 }
 impl WindowPlug for Advanced {
+    fn replacement_state(&self) -> Option<String> {
+        self.lists.shared.borrow().view.encode()
+    }
+    fn restore_view(&self, state: &str) {
+        if let Some(view) = frame::order::Bookmark::decode(state) {
+            self.lists.shared.borrow_mut().view = view;
+        }
+    }
     fn split_page(&self, page: &str) -> bool {
         page == "advanced"
     }

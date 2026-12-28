@@ -335,6 +335,7 @@ fn begin(args: &[String], plug: &dyn WindowPlug) -> i32 {
         );
         return 1;
     }
+    replacement::restore(plug, &request);
     match open(root, request, plug, view, first, None) {
         Ok(code) => code,
         Err(e) => {

@@ -16,6 +16,7 @@ pub fn shared(v: &View<'_>) -> Option<Shared> {
 }
 #[derive(Default)]
 pub struct State {
+    pub view: crate::frame::order::Bookmark,
     pub c: Catalog,
     pub status: Map,
     pub prompts: Map,

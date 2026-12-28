@@ -93,6 +93,11 @@ pub trait WindowPlug {
     fn reopen_arguments(&self, _request: &Request) -> Vec<String> {
         vec![]
     }
+    /// Transient view state for a live replacement only, never installer arguments.
+    fn replacement_state(&self) -> Option<String> {
+        None
+    }
+    fn restore_view(&self, _state: &str) {}
     fn render_state(&self, _name: &str) -> bool {
         false
     }

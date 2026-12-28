@@ -11,6 +11,16 @@ use car_platform::{
 use car_ui::theme::Theme;
 use preferences::string;
 
+// A language change replaces the process. Consume the view before starting any children.
+const VIEW: &str = "CAR_WINDOW_REPLACEMENT_VIEW";
+pub(super) fn restore(plug: &dyn WindowPlug, request: &Request) {
+    if request.generation != 0
+        && let Some(state) = car_platform::spawn::take_from_environment(VIEW)
+    {
+        plug.restore_view(&state);
+    }
+}
+
 fn drawn(theme: &Theme, language: Option<String>) -> Look {
     Look {
         language,
@@ -249,9 +259,13 @@ impl Follow {
             data.stuck.is_some(),
             self.check.late,
         ));
-        let child = SystemStarter
-            .launch(&Spawn::new(args).with_cwd(exe.parent()?))
-            .ok()?;
+        let mut spawn = Spawn::new(args).with_cwd(exe.parent()?);
+        if let Some(state) = plug.replacement_state() {
+            let mut env: Vec<_> = std::env::vars_os().collect();
+            env.push((VIEW.into(), state.into()));
+            spawn = spawn.with_env(env);
+        }
+        let child = SystemStarter.launch(&spawn).ok()?;
         Some(Replacement {
             child,
             path,
