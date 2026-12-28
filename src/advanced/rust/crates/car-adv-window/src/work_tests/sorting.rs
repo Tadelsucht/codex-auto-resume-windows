@@ -14,6 +14,58 @@ use car_ui::{
 };
 use car_window::page::View;
 
+fn key(f: &mut Features, v: &mut View<'_>, code: u16, back: bool) -> bool {
+    let mut k = car_platform::ui::window::Key {
+        code,
+        down: true,
+        again: false,
+        held: Default::default(),
+    };
+    k.held.shift = back;
+    f.input(&Event::Key(k), Some(LIST), v, &mut vec![])
+}
+
+#[test]
+fn headings_before_rows_follow_the_visible_direction() {
+    for (locale, next) in [("en", 39), ("ar", 37)] {
+        show(&mut sample(), locale, |f, v| {
+            v.nodes.focused = v.nodes.id(LIST);
+            assert!(key(f, v, 9, true));
+            assert!(key(f, v, next, false));
+            for (code, keys, arrow) in [
+                (32, "cbda", Some((1, false))),
+                (13, "abdc", Some((1, true))),
+                (32, "abcd", None),
+            ] {
+                assert!(key(f, v, code, false));
+                check(v, keys, arrow);
+                let mut p = Providers::default();
+                let (nodes, focused) = p.read(v.tree, v.clock, "", v.nodes.focused, v.room.flow);
+                let n = nodes.iter().find(|n| Some(n.key) == focused).unwrap();
+                assert_eq!(p.target(n.key).unwrap().1, &Part::Heading(1));
+                let status = match arrow {
+                    Some((_, false)) => "sort.ascending",
+                    Some((_, true)) => "sort.descending",
+                    None => "sort.default",
+                };
+                assert_eq!(
+                    n.said.item_status,
+                    car_words::l10n::text(status, locale, &[]).unwrap()
+                );
+            }
+            assert!(key(f, v, 36, false));
+            assert_eq!(list(v).heading_focus, Some(0));
+            assert!(key(f, v, 35, false));
+            assert_eq!(list(v).heading_focus, Some(1));
+            assert!(key(f, v, 9, false));
+            assert!(!key(f, v, 9, false));
+            assert!(key(f, v, 9, true));
+            assert!(key(f, v, 27, false));
+            assert!(!key(f, v, 27, false));
+        });
+    }
+}
+
 fn sample() -> Features {
     let mut f = Features::default();
     f.c.words = map(r#"{"name.a":"Zulu","name.b":"apple","name.c":"Beta","name.d":"APPLE"}"#);
@@ -178,6 +230,41 @@ fn a_refresh_leaves_a_sorted_list_where_the_person_scrolled_it() {
         }
     }
 }
+#[test]
+fn sorted_refresh_keeps_the_feature_at_the_scroll_position() {
+    let mut f = sample();
+    let listing = |state: &str| {
+        let rows = (0..28)
+            .map(|n| format!(r#",{{"id":"r{n}","state":"off"}}"#))
+            .collect::<String>();
+        map(&format!(
+            r#"{{"done":true,"capabilities":[{{"id":"a","state":"armed"}}{rows},{{"id":"b","state":"{state}"}}]}}"#
+        ))
+    };
+    f.c.adopt(listing("off"));
+    let mut first = String::new();
+    show(&mut f, "en", |f, v| {
+        press(f, v, 1);
+        f.list_access(Act::ScrollTo(0.5), None, v, &mut vec![]);
+        let l = list(v);
+        assert!(l.first_row() > 0);
+        first = l.rows()[l.first_row() as usize].key.clone();
+    });
+    for state in ["armed", "off", "shadow"] {
+        f.c.adopt(listing(state));
+        show(&mut f, "en", |_, v| {
+            let l = list(v);
+            assert_eq!(l.rows()[l.first_row() as usize].key, first);
+            assert_eq!(l.selected().unwrap().key, "a");
+        });
+    }
+    show(&mut f, "en", |f, v| {
+        f.list_access(Act::ScrollTo(0.), None, v, &mut vec![]);
+    });
+    f.c.adopt(listing("off"));
+    assert_eq!(list_first(&mut f), 0);
+}
+
 fn list_first(f: &mut Features) -> i32 {
     let mut first = 0;
     show(f, "en", |_, v| first = list(v).first_row());

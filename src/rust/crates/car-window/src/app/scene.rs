@@ -219,6 +219,7 @@ impl Scene {
         s.tree.change::<Spoken<Light>>(s.light, |l| {
             l.0.set(&self.clock, &hero.headline, hero.light)
         });
+        s.labels_changed |= self.hero.headline != hero.headline || self.hero.detail != hero.detail;
         for (id, text) in s.labels.into_iter().zip([&hero.headline, &hero.detail]) {
             s.tree.change::<Label>(id, |l| l.set_text(text))
         }
@@ -423,6 +424,9 @@ impl Surface<'_> {
         if shell.tree.is_stale(self.room) {
             shell.tree.arrange_slots(self.room, measure, &shell.slots);
             shell.place_day(self.skin.theme(), measure);
+        }
+        if shell.labels_changed {
+            shell.header_tips(&measure, &s.clock);
         }
         if let Some(id) = shell.pill {
             let theme = self.skin.theme();

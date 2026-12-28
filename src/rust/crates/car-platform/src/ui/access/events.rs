@@ -190,6 +190,23 @@ pub(super) fn replaced<'a>(
 }
 
 #[test]
+fn sort_changes_tell_item_status_without_changing_the_name() {
+    use windows::Win32::UI::Accessibility::UIA_ItemStatusPropertyId;
+    let heading = |order: &'static str| Said {
+        item_status: order.into(),
+        ..Said::new(super::Role::Text, "State")
+    };
+    let mut changes = vec![];
+    compared(
+        Key(1),
+        &heading("Ascending"),
+        &heading("Descending"),
+        &mut changes,
+    );
+    assert!(matches!(&changes[..], [Tale::Property {id, ..}] if *id == UIA_ItemStatusPropertyId));
+}
+
+#[test]
 fn progress_tells_both_the_percent_description_and_the_range() {
     use super::{Edit, Role, Value};
     use windows::Win32::UI::Accessibility::{

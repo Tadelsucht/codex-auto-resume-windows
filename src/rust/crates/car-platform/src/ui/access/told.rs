@@ -8,8 +8,9 @@ use super::{Checked, Chosen, Edit, Focus, Live, Node, Opened, Ready, Role, Said,
 use crate::ui::Pixels;
 
 /// The properties of an element's own words and states that a client is told of when they change.
-pub(super) const TOLD: [UIA_PROPERTY_ID; 14] = [
+pub(super) const TOLD: [UIA_PROPERTY_ID; 15] = [
     UIA_NamePropertyId,
+    UIA_ItemStatusPropertyId,
     UIA_HelpTextPropertyId,
     UIA_FullDescriptionPropertyId,
     UIA_ControlTypePropertyId,
@@ -84,6 +85,7 @@ pub(super) fn property(said: &Said<'_>, id: UIA_PROPERTY_ID) -> VARIANT {
     let given = |words: &str| (!words.is_empty()).then(|| text(words));
     let found = match id {
         UIA_ControlTypePropertyId => Some(control(said.role).0.into()),
+        UIA_ItemStatusPropertyId => given(&said.item_status),
         UIA_NamePropertyId => given(&said.name),
         UIA_HelpTextPropertyId | UIA_FullDescriptionPropertyId => given(&said.help),
         UIA_IsEnabledPropertyId => Some((said.ready == Ready::Yes).into()),

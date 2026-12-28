@@ -49,6 +49,7 @@ pub(crate) struct Features {
     pub held: bool,
     pub reveal: bool,
     pub list_top: Option<i32>,
+    pub list_anchor: Option<String>,
     pub list_row: Option<usize>,
     pub order: Option<(usize, bool)>,
     pub scroll_top: bool,
@@ -169,6 +170,7 @@ impl Features {
         self.read_recent = true;
         self.remember_view();
         self.list_top = None;
+        self.list_anchor = None;
         self.prune_secrets();
         self.scroll_top = true;
         self.landing = Landing::No;

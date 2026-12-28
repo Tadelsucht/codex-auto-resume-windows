@@ -100,6 +100,77 @@ impl Features {
             col.descending = self.order.filter(|&(j, _)| i == j).map(|(_, down)| down);
         }
     }
+    pub(super) fn remember_top(&mut self, list: &List, scrolling: bool) {
+        let first = list.first_row();
+        if scrolling {
+            self.list_row = None;
+        }
+        self.list_anchor = if self.order.is_some() && first > 0 {
+            list.rows().get(first as usize).map(|r| r.key.clone())
+        } else {
+            None
+        };
+        self.list_top = Some(first);
+    }
+
+    pub(super) fn restore_top(&mut self, list: &mut List, pos: Where<'_>) {
+        let row = chosen(list);
+        let first = self.list_top.unwrap_or(0);
+        let anchor = self
+            .list_anchor
+            .as_ref()
+            .filter(|_| first > 0)
+            .and_then(|key| list.rows().iter().position(|r| r.key == *key));
+        list.set_first_row(pos, anchor.map_or(first, |i| i as i32));
+        // A selection revealed by sorting follows its own moves until the person scrolls.
+        if self.list_top.is_none()
+            || self.order.is_some() && self.list_row.is_some() && self.list_row != row
+        {
+            list.reveal_selection(pos);
+            self.list_row = row;
+        }
+        self.remember_top(list, false);
+    }
+
+    pub(super) fn heading_key(
+        &mut self,
+        list: &mut List,
+        pos: Where<'_>,
+        k: car_platform::ui::window::Key,
+    ) -> bool {
+        let Some(i) = list.heading_focus else {
+            list.focus_heading(pos, 0);
+            return true;
+        };
+        let last = list.columns.len() - 1;
+        match k.code {
+            9 if k.held.shift => {
+                list.heading_focus = None;
+                return false;
+            }
+            9 | 27 => list.heading_focus = None,
+            13 | 32 => {
+                if !k.again {
+                    self.sort(list, pos, i);
+                }
+            }
+            36 => list.focus_heading(pos, 0),
+            35 => list.focus_heading(pos, last),
+            37 | 39 => {
+                let forward = (k.code == 39) != (pos.flow == car_ui::layout::Flow::RightToLeft);
+                list.focus_heading(
+                    pos,
+                    if forward {
+                        (i + 1).min(last)
+                    } else {
+                        i.saturating_sub(1)
+                    },
+                );
+            }
+            _ => return false,
+        }
+        true
+    }
     pub(super) fn sort(&mut self, list: &mut List, pos: Where<'_>, i: usize) {
         self.order = match self.order {
             Some((j, down)) if i == j => (!down).then_some((i, true)),

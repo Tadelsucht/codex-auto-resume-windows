@@ -17,6 +17,16 @@ pub struct Nodes {
     pub hover: Option<(NodeId, car_platform::ui::Point)>,
 }
 impl Nodes {
+    pub(crate) fn tip(&mut self, id: NodeId, text: String, auto_pop: Duration, clock: &Clock) {
+        if let Some(tip) = self.tips.get_mut(&id) {
+            return tip.reword(text);
+        }
+        let mut tip = Tip::new(text, auto_pop);
+        if self.hover.is_some_and(|(n, _)| n == id) {
+            tip.enter(clock, car_ui::tip::DELAY)
+        }
+        self.tips.insert(id, tip);
+    }
     pub fn key(&self, id: NodeId) -> Option<Key> {
         self.named.iter().find(|(_, node)| *node == id).map(|p| p.0)
     }
