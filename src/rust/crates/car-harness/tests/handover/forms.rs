@@ -214,7 +214,13 @@ fn to_five(dir: &Path) {
         result.1.contains("downgrade: converted 1 0 0 0 0"),
         "{result:?}"
     );
-    let store = Store::open(dir, Arc::new(Plain)).unwrap();
+    // Only the old reader can use the reduced database without recovery.
+    // Check it in isolation from the outgoing program's installation record.
+    assert!(Store::open(dir, Arc::new(Plain)).is_err());
+    let isolated = dir.join("reader");
+    fs::create_dir(&isolated).unwrap();
+    fs::copy(dir.join("state.sqlite"), isolated.join("state.sqlite")).unwrap();
+    let store = Store::open(&isolated, Arc::new(Plain)).unwrap();
     assert_eq!(store.schema_version().unwrap(), 5);
     assert_eq!(store.all_records().unwrap().len(), 1);
 }
@@ -489,3 +495,119 @@ fn an_archive_purge_keeps_proof_when_the_installed_core_removes_it() {
     car_store::downgrade::downgrade_state(&dir, 3, &Plain).unwrap();
     script(&dir, "previous-core");
 }
+
+fn queued_five(name: &str) -> World {
+    let mut w = World::new(name, &|_, _, _| Arc::new(car_policy::plug::Guarded::null()));
+    let thread = w.new_conversation();
+    w.codex(|home| home.fail_usage(&thread, BASE, BASE + 60.));
+    w.tick(1.);
+    w.sim
+        .outcome
+        .store(super::world::QUEUED, std::sync::atomic::Ordering::SeqCst);
+    w.tick(130.);
+    assert_eq!(w.state(&thread).0, "queued");
+    assert_eq!(w.store.schema_version().unwrap(), 5);
+    w
+}
+
+#[test]
+fn both_older_readers_respect_a_stop_on_an_inherited_queue_item() {
+    let _guard = private();
+    let w = queued_five("held-legacy");
+    for observe in [false, true] {
+        let dir = installation(&w, if observe { "observe" } else { "pause" });
+        let root = dir.parent().unwrap();
+        fs::remove_file(root.join(".codex-auto-resume-pick.json")).unwrap();
+        fs::write(root.join(MARKER), "").unwrap();
+        car_store::session::connect(&dir.join("state.sqlite"))
+            .unwrap()
+            .execute_batch("UPDATE interruptions SET gate_eval=NULL")
+            .unwrap();
+        assert_eq!(command(&dir, &["prepare-change", "older"]).0, 0);
+        let store = Store::open(&dir, Arc::new(Plain)).unwrap();
+        if observe {
+            store.set_observe_only(true).unwrap();
+            store.set_observe_only(false).unwrap();
+        } else {
+            store.set_enabled(false, BASE + 150.).unwrap();
+            store.set_enabled(true, BASE + 151.).unwrap();
+        }
+        drop(store);
+        for reader in ["older", "stops", "edition-stops"] {
+            let answer = command(&dir, &["prepare-change", reader]);
+            assert_eq!(answer.0, 1, "{reader} {answer:?}");
+        }
+    }
+}
+
+#[test]
+fn beta_four_also_checks_stops_on_five() {
+    let _guard = private();
+    let w = queued_five("held-beta");
+    let dir = installation(&w, "beta");
+    fs::remove_file(dir.parent().unwrap().join(".codex-auto-resume-pick.json")).unwrap();
+    script(&dir, "0.6.29-beta.4");
+    fs::write(dir.parent().unwrap().join(MARKER), "").unwrap();
+    // Beta four already knows ordinary receipts. Only the remembered
+    // pause requires reconciliation, impossible with no Codex here.
+    for mode in ["stops", "edition-stops"] {
+        assert_eq!(command(&dir, &["prepare-change", mode]).0, 0);
+    }
+    let store = Store::open(&dir, Arc::new(Plain)).unwrap();
+    store.set_enabled(false, BASE + 150.).unwrap();
+    store.set_enabled(true, BASE + 151.).unwrap();
+    drop(store);
+    for mode in ["stops", "edition-stops"] {
+        assert_eq!(command(&dir, &["prepare-change", mode]).0, 1);
+    }
+}
+
+#[test]
+fn one_home_can_go_back_with_its_wait_unchanged_and_no_codex() {
+    let _guard = private();
+    let mut w = World::new("one-wait", &|_, _, _| {
+        Arc::new(car_policy::plug::Guarded::null())
+    });
+    let thread = w.new_conversation();
+    w.codex(|home| home.fail_usage(&thread, BASE, BASE + 7200.));
+    w.tick(1.);
+    assert_eq!(w.state(&thread).0, "waiting_reset");
+    assert_eq!(w.store.schema_version().unwrap(), 5);
+    let dir = installation(&w, "one");
+    let root = dir.parent().unwrap();
+    fs::remove_file(root.join(".codex-auto-resume-pick.json")).unwrap();
+    fs::write(root.join(MARKER), "").unwrap();
+    let db = dir.join("state.sqlite");
+    let original = fs::read(&db).unwrap();
+    for mode in ["stops", "older"] {
+        assert_eq!(command(&dir, &["prepare-change", mode]).0, 0);
+        assert_eq!(fs::read(&db).unwrap(), original);
+    }
+}
+
+#[test]
+fn pause_after_conversion_survives_sign_in_and_repair() {
+    let _guard = private();
+    let w = switched("pause-pick");
+    let dir = installation(&w, "interrupted");
+    to_five(&dir);
+    let paused = command(
+        &dir,
+        &["--home", dir.parent().unwrap().to_str().unwrap(), "disable"],
+    );
+    assert_eq!(paused.0, 0, "{paused:?}");
+    for repair in [false, true] {
+        if repair {
+            script(&dir, "installer");
+        }
+        let store = sign_in(&dir).unwrap();
+        assert_eq!(store.schema_version().unwrap(), 6);
+        assert!(!car_machine::pyval::truthy(
+            &store.settings().unwrap()["enabled"]
+        ));
+        assert_eq!(store.all_records().unwrap().len(), 1);
+    }
+}
+
+#[path = "roles.rs"]
+mod roles;

@@ -102,7 +102,7 @@ pub fn downgrade_after(
         return Err(Error::store("Cannot open valid auto-resume state"));
     }
     let connection = connect(&path)?;
-    let outcome = downgrade_open(&connection, state_dir, target, now, prepare);
+    let outcome = downgrade_open(&connection, state_dir, target, now, links, prepare);
     drop(connection);
     match outcome {
         Err(Error::Sqlite(_)) => Err(Error::store("The state could not be downgraded")),
@@ -122,6 +122,7 @@ fn downgrade_open(
     state_dir: &Path,
     target: i64,
     now: f64,
+    links: &dyn Links,
     prepare: impl FnOnce() -> bool,
 ) -> Result<Row> {
     execute(connection, "PRAGMA trusted_schema=OFF", &[])?;
@@ -139,6 +140,7 @@ fn downgrade_open(
     }
     if folders {
         crate::schema::validate_schema(connection, true)?;
+        check_waiting_roles(connection)?;
     }
     if (version == 5 || folders) && !prepare() {
         return Err(Error::store("The state could not be downgraded"));
@@ -162,6 +164,9 @@ fn downgrade_open(
         let mut report = Row::new();
         report.insert(Str::lit("changed"), Value::Bool(true));
         if folders {
+            // The copy keeps all owners. A returning watcher can also use
+            // the ordinary default-home notes when they can be written.
+            let _ = crate::Store::keep_waiting_homes(state_dir, links, connection);
             execute(connection, "DROP TABLE record_folders", &[])?;
         }
         if target == 5 {
@@ -207,6 +212,40 @@ fn downgrade_open(
             Err(error)
         }
     }
+}
+
+// A promoted or demoted wait keeps its original id. Earlier watchers
+// recompute it from today's home_key, then reject a replacement as drift.
+// Never rewrite an id that may also name a marker, draft or receipt.
+fn check_waiting_roles(connection: &Connection) -> Result<()> {
+    let waiting = words(WAITING);
+    let mut compatible = true;
+    crate::value::each_row(
+        connection,
+        &format!(
+            "SELECT interruption_id,thread_id,turn_id,completed_at,ordinal,home_key
+         FROM interruptions WHERE state IN ({})",
+            marks(waiting.len())
+        ),
+        &waiting,
+        |row| {
+            compatible = compatible
+                && car_machine::domain::ids::interruption_id(
+                    get(&row, "thread_id"),
+                    get(&row, "turn_id"),
+                    get(&row, "completed_at"),
+                    get(&row, "ordinal"),
+                    get(&row, "home_key"),
+                )
+                .as_deref()
+                .ok()
+                    == text_of(&row, "interruption_id");
+        },
+    )?;
+    if !compatible {
+        return Err(Error::store("The state could not be downgraded"));
+    }
+    Ok(())
 }
 
 fn count(report: &Row, name: &str) -> i64 {

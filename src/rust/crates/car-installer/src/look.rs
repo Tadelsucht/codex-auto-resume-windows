@@ -13,10 +13,27 @@ use car_ui::{
 use std::{fs, os::windows::fs::MetadataExt, path::Path};
 
 pub(crate) fn ordinary(path: &Path, file: bool) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| {
-        m.file_attributes() & 0x400 == 0 && if file { m.is_file() } else { m.is_dir() }
-    })
+    fs::symlink_metadata(path)
+        .is_ok_and(|m| ordinary_kind(m.file_attributes(), m.is_symlink(), file))
 }
+
+fn ordinary_kind(attributes: u32, link: bool, file: bool) -> bool {
+    // symlink_metadata distinguishes name surrogates from cloud files.
+    const DIRECTORY: u32 = 0x10;
+    !link && (attributes & DIRECTORY == 0) == file
+}
+
+#[test]
+fn synced_files_count_but_links_do_not() {
+    const REPARSE: u32 = 0x400;
+    const DIRECTORY: u32 = 0x10;
+    assert!(ordinary_kind(REPARSE | 0x20, false, true));
+    assert!(ordinary_kind(REPARSE | DIRECTORY, false, false));
+    assert!(!ordinary_kind(REPARSE | DIRECTORY, false, true));
+    assert!(!ordinary_kind(REPARSE | 0x20, true, true));
+    assert!(!ordinary_kind(REPARSE | DIRECTORY, true, false));
+}
+
 pub fn accounts(root: &Path) -> bool {
     let dir = root.join("accounts");
     ordinary(&dir, false)

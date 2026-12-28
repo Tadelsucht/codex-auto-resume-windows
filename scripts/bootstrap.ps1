@@ -2528,8 +2528,9 @@ function Confirm-OlderReader {
         $core = Join-Path $Home_ 'app\bin\codex-auto-resume.exe'
         if ($Mode -eq 'pictures') {
             try { if (-not (Test-BetaFourIdle $Home_ $Mode)) { return $false } } catch { return $false }
-            if ((Get-StateForm (Join-Path $Home_ 'config\state.sqlite')) -ne 6) { return $true }
-            $Mode = 'older'
+            $state = Join-Path $Home_ 'config\state.sqlite'
+            if (-not (Test-Path -LiteralPath $state)) { return $true }
+            $Mode = if ((Get-StateForm $state) -eq 6) { 'older' } else { 'stops' }
         }
         if ($Was -ceq '0.6.29-beta.4') {
             $source = Join-Path $Home_ 'app\scripts\bootstrap.ps1'
@@ -3524,9 +3525,14 @@ try {
         (Compare-ProductVersion -Left $foundVersion -Right '0.6.29-beta.4') -ge 0) {
         if ($target -cne '0.6.29-beta.4' -or ($foundVersion -cne $target -and
             (Get-StateForm (Join-Path $installHome 'config\state.sqlite')) -eq 6)) { $check = 'older' }
-        elseif ($foundEdition -ceq 'advanced' -and $targetEdition -ceq 'standard') { $check = 'edition' }
+        elseif ($foundEdition -ceq 'advanced' -and $targetEdition -ceq 'standard') {
+            $check = if ($foundVersion -cne $target) { 'edition-stops' } else { 'edition' }
+        }
         elseif ($targetEdition -ceq 'advanced' -and $foundVersion -cne $target -and
                 (Test-Path -LiteralPath (Join-Path $installHome 'config\advanced\advanced.sqlite'))) { $check = 'pictures' }
+        elseif ($foundVersion -cne $target -and (Test-Path -LiteralPath (Join-Path $installHome 'config\state.sqlite'))) {
+            $check = 'stops'
+        }
     }
     if ($check -and -not (Confirm-OlderReader -Home_ $installHome -Was $foundVersion -Edition $foundEdition -Mode $check)) {
         Fail 'The state could not be converted for that version, so it is as it was.'

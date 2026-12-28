@@ -18,6 +18,19 @@ use crate::vocab_gen::domain_vocabulary::FailureCategory;
 /// words cannot drift from the tag's, because `tests` holds each one to the generated `domain_states` tables.
 pub use crate::vocab_gen::domain_vocabulary::RecordState;
 
+/// A switch already released can still hold a submission. Older readers
+/// only consult the current switches, so handover needs the same answer.
+pub fn held_stop(state: Option<RecordState>, reason: Option<&str>) -> Option<&str> {
+    match (state, reason) {
+        (_, Some(reason @ ("paused" | "observe_only")))
+        | (
+            Some(RecordState::SubmissionUnknown),
+            Some(reason @ ("paused_unknown" | "observe_only_unknown" | "projection_stale")),
+        ) => Some(reason),
+        _ => None,
+    }
+}
+
 impl RecordState {
     /// `WAITING`.
     pub const fn is_waiting(self) -> bool {

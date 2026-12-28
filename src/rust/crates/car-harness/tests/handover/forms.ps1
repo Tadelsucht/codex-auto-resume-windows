@@ -29,7 +29,7 @@ function Get-EditionRelease { @{ archive = 'archive.zip' } }
 function Get-PinnedDigest { 'sum' }
 function Get-PendingInstall {}
 function Get-InstalledEdition { 'standard' }
-function Test-Ready { $global:LASTEXITCODE = 0 }
+function Test-Ready { $script:checked = $args[1]; $global:LASTEXITCODE = 0 }
 function Convert-StateForOlder {
     param($Home_, $To)
     $script:asked = $To
@@ -46,6 +46,10 @@ if ($Mode -like '0.6.*') {
     $end = $text.IndexOf('    # The handover:', $gate)
     . ([scriptblock]::Create($text.Substring($gate,$end-$gate)))
     if ($ReaderLock) { $ReaderLock.Dispose() }
+    if ((Get-StateForm (Join-Path $Config 'state.sqlite')) -eq 5) {
+        if ($checked -ne 'stops' -or $asked) { throw 'unchecked form five' }
+        exit 0
+    }
     if ($asked -ne 5) { throw "$Mode cannot go on to schema 3" }
     exit 0
 }
