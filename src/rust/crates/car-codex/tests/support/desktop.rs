@@ -15,17 +15,19 @@ pub fn main_path(version: &str) -> String {
     format!("{NATIVE}\\WindowsApps\\OpenAI.Codex_{version}_x64__2p2nqsd0c76g0\\app\\ChatGPT.exe")
 }
 
+type Holders = Vec<(i64, i64)>;
+
 pub struct Stand {
-    pub peer: Option<(u32, u32)>,
+    /// Ordered (connecting client, listener).
+    pub client_listener: Option<(u32, u32)>,
     pub refused: Option<u32>,
     pub writable: bool,
     pub profile: Option<String>,
     pub unlisted: Option<i64>,
     pub rows: Vec<Value>,
     pub holders: Mutex<Vec<i64>>,
-    pub locks: Mutex<Vec<(i64, i64)>>,
+    locks: Mutex<std::collections::BTreeMap<String, Holders>>,
     pub signed_engines: Vec<String>,
-    pub only_lock: Option<String>,
     pub switch: Mutex<Option<(i64, Value)>>,
     changed: Mutex<Option<(i64, Value)>>,
 }
@@ -34,7 +36,7 @@ impl Stand {
     pub fn new(rows: Vec<Value>, holders: &[i64]) -> Stand {
         pairing::reset();
         Stand {
-            peer: None,
+            client_listener: None,
             refused: None,
             writable: false,
             profile: None,
@@ -43,10 +45,13 @@ impl Stand {
             holders: Mutex::new(holders.to_vec()),
             locks: Mutex::default(),
             signed_engines: Vec::new(),
-            only_lock: None,
             switch: Mutex::default(),
             changed: Mutex::default(),
         }
+    }
+
+    pub fn set_lock(&self, path: &str, users: Holders) {
+        self.locks.lock().unwrap().insert(path.into(), users);
     }
 
     fn created(&self, pid: i64) -> Option<(String, i64)> {
@@ -85,32 +90,32 @@ impl System for Stand {
         Ok(rows)
     }
     fn resource_users(&self, paths: &[String]) -> Result<Vec<Value>> {
-        if let [path] = paths
-            && path.ends_with(".lock")
-        {
-            if self.only_lock.as_ref().is_some_and(|lock| lock != path) {
-                return Ok(Vec::new());
-            }
+        let mut users = Vec::new();
+        if paths.iter().any(|path| path.ends_with(".lock")) {
             *self.changed.lock().unwrap() = self.switch.lock().unwrap().take();
-            return Ok(self
-                .locks
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|&(pid, created)| {
-                    object(vec![
-                        ("pid", Value::from(pid)),
-                        ("created", Value::from(created)),
-                    ])
-                })
-                .collect());
+            let locks = self.locks.lock().unwrap();
+            for path in paths {
+                if let Some(owners) = locks.get(path) {
+                    for owner in owners {
+                        if !users.contains(owner) {
+                            users.push(*owner);
+                        }
+                    }
+                }
+            }
         }
-        Ok(self
-            .holders
-            .lock()
-            .unwrap()
-            .iter()
-            .filter_map(|pid| self.created(*pid).map(|(_, created)| (*pid, created)))
+        if paths.iter().any(|path| !path.ends_with(".lock")) {
+            // Preserve deliberately repeated database rows in the pairing tests.
+            users.extend(
+                self.holders
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|pid| self.created(*pid).map(|(_, created)| (*pid, created))),
+            );
+        }
+        Ok(users
+            .into_iter()
             .map(|(pid, created)| {
                 object(vec![
                     ("pid", Value::from(pid)),
@@ -146,7 +151,7 @@ impl System for Stand {
         !self.writable
     }
     fn connected(&self, main: u32, writer: u32) -> bool {
-        self.peer == Some((main, writer))
+        self.client_listener == Some((main, writer))
     }
     fn signer(&self, path: &str) -> std::result::Result<String, Option<&'static str>> {
         if self

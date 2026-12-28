@@ -158,18 +158,12 @@ impl Joined {
 
     fn discover(&mut self, system: &Arc<dyn System>, bound: &Bound) -> Res<Arc<Transport>> {
         let version = Self::version(bound);
-        let record: RefCell<Vec<(String, Value)>> = RefCell::new(Vec::new());
-        let compatible = |path: &str| -> Result<(), String> {
+        let compatible = |path: &str| {
             let mut probe =
                 Codex::new(Arc::clone(system), &bound.codex_home, path, false, &version);
             let answer = probe.compatible();
             let checks = probe.last_checks().map_or(Value::Null, Value::Object);
-            let mut kept = record.borrow_mut();
-            match kept.iter_mut().find(|(each, _)| each == path) {
-                Some(slot) => slot.1 = checks,
-                None => kept.push((path.to_owned(), checks)),
-            }
-            answer.map_err(|error| error.message())
+            (answer.map_err(|error| error.message()), checks)
         };
         let env = |name: &str| std::env::var(name).ok();
         let config = car_config::Os::here(false, Arc::new(crate::app::Probe));
@@ -178,15 +172,15 @@ impl Joined {
             .first()
             .filter(|_| self.elsewhere_seen.len() == 1)
             .map(|p| p.0.as_str());
-        let (chosen, asked) = car_codex::compat::probes::discover_for_recovery(
+        let ((chosen, asked), record) = car_codex::compat::probes::recorded_recovery(
             (system.as_ref(), &bound.codex_home),
             bound.codex_exe.as_deref(),
-            &compatible,
+            compatible,
             preferred,
             &env,
             &config,
         );
-        self.discovery = record.into_inner();
+        self.discovery = record;
         if asked {
             bound.log.info("the ChatGPT app was asked which Codex server it runs; where more than one official Codex engine passes the engine checks, the one it runs is the one driven");
         }
@@ -669,13 +663,12 @@ fn recovery_facts(
     let home = backend.codex_home.clone();
     drop(backend);
     let os = car_control::host::PlatformOs;
-    let mut newest: Vec<(&str, Option<String>)> = Vec::new();
-    for kind in ["queue", "state"] {
-        let found = car_codex::paths::newest_generation(&os, &home, kind)
-            .map_err(|error| codex_failed(&error))?;
-        newest.push((kind, found));
-    }
-    let paths: Vec<String> = newest.iter().filter_map(|(_, path)| path.clone()).collect();
+    let files = car_codex::paths::desktop_databases(&os, &home)
+        .map_err(|_| codex_failed(&car_codex::errors::Error::Os))?;
+    let paths: Vec<String> = files
+        .iter()
+        .filter_map(|file| file.newest.clone())
+        .collect();
     let database_holders = system.resource_users(&paths).ok().map(|users| pids(&users));
     let locks = car_codex::paths::child(&home, "thread-writer-locks");
     let mut lock_holders: Vec<i64> = Vec::new();
@@ -694,8 +687,8 @@ fn recovery_facts(
     lock_holders.sort_unstable();
     lock_holders.dedup();
     let mut older: Vec<Vec<i64>> = Vec::new();
-    for (kind, path) in &newest {
-        let Some(path) = path else { continue };
+    for file in &files {
+        let Some(path) = &file.newest else { continue };
         if database_holders.is_none() {
             continue;
         }
@@ -705,35 +698,10 @@ fn recovery_facts(
         if !users.is_empty() {
             continue;
         }
-        let Some(found) = car_codex::paths::kind(kind) else {
-            continue;
-        };
-        let Ok(entries) = std::fs::read_dir(&home) else {
-            continue;
-        };
-        let mut others = Vec::new();
-        let mut failed = false;
-        for entry in entries {
-            let Ok(entry) = entry else {
-                failed = true;
-                break;
-            };
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let full = car_codex::paths::child(&home, &name);
-            if car_codex::paths::generation(&name, found).is_some()
-                && full != *path
-                && Path::new(&full).is_file()
-                && !car_platform::links::is_symlink(Path::new(&full))
-            {
-                others.push(full);
-            }
-        }
-        if failed {
-            continue;
-        }
+        let others = &file.older;
         if others.is_empty() {
             older.push(Vec::new());
-        } else if let Ok(users) = system.resource_users(&others) {
+        } else if let Ok(users) = system.resource_users(others) {
             older.push(pids(&users));
         }
     }

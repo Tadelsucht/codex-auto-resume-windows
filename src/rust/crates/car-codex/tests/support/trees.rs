@@ -90,7 +90,7 @@ pub fn trees(signed: &str) {
             _ => engines.iter().map(|&i| pid(i)).collect(),
         };
         let mut stand = Stand::new(rows, &holders);
-        *stand.locks.lock().unwrap() = locks;
+        stand.set_lock("thread.lock", locks);
         let id = pairing::bind_inventory(&stand, &stand.rows, path, false, &mut Map::new(), || {
             stand.resource_users(&["state_5.sqlite".into()])
         });
@@ -111,12 +111,19 @@ pub fn trees(signed: &str) {
             stand.rows.pop();
             stand.rows.push(row(90, 1, signed, 900, false));
             stand.signed_engines.push(signed.into());
-            stand.peer = Some((10, 90));
+            stand.client_listener = Some((10, 90));
             let app = stand.process_identity(&10.into()).unwrap();
-            for fault in 0..4 {
+            for fault in 0..5 {
                 stand.refused = (fault == 1).then_some(90);
-                stand.peer = Some((if fault == 2 { 11 } else { 10 }, 90));
-                *stand.locks.lock().unwrap() = vec![(90, if fault == 3 { 901 } else { 900 })];
+                stand.client_listener = Some(if fault == 4 {
+                    (90, 10)
+                } else {
+                    (if fault == 2 { 11 } else { 10 }, 90)
+                });
+                stand.set_lock(
+                    "thread.lock",
+                    vec![(90, if fault == 3 { 901 } else { 900 })],
+                );
                 let (writer, _) =
                     pairing::conversation_writer(&stand, &stand.rows, &app, "thread.lock").unwrap();
                 assert_eq!(

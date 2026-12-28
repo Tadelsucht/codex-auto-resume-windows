@@ -41,17 +41,20 @@ impl Backend {
             return Ok("unknown");
         }
         let system = self.system.as_ref();
-        let (writer, users) = pairing::conversation_writer(
-            system,
-            &pairing::inventory(system)?,
-            app_identity,
-            &self.lock_path(thread_id),
-        )?;
+        let rows = pairing::inventory(system)?;
+        let (writer, users) =
+            pairing::conversation_writer(system, &rows, app_identity, &self.lock_path(thread_id))?;
         if let Some(path) = writer {
             if path.to_lowercase() == self.codex_exe.to_lowercase() {
                 return Ok("loaded");
             }
-            self.writer_hint = Some((path.clone(), system.monotonic()));
+            // A refreshed inventory can disprove a descendant immediately.
+            // Only a writer absent from the tree needs a short-lived hint.
+            let descendants = pairing::server_engines(system, &rows)?;
+            self.writer_hint = (!descendants
+                .iter()
+                .any(|p| p.to_lowercase() == path.to_lowercase()))
+            .then(|| (path.clone(), system.monotonic()));
             self.served_elsewhere = vec![path];
             return Ok("unknown");
         }

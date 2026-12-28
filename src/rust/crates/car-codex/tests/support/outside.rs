@@ -50,21 +50,25 @@ pub fn check(home: &Path, path: &str) {
         );
         let image = if case == "renamed IDE" {
             ide.as_ref()
-        } else if case == "renamed" {
+        } else if package || case == "renamed" {
             renamed.as_ref()
         } else {
             path
         };
-        let parent = if case == "broker" {
+        let parent = if package {
+            10
+        } else if case == "broker" {
             33
         } else if case == "own helper" {
             4242
         } else {
             1
         };
+        // The app starts its own writer, any other may have been there first.
+        let since = if package { 105 } else { 90 };
         let mut rows = vec![
             row(10, 1, &main, 100, true),
-            row(20, parent, image, 90, package),
+            row(20, parent, image, since, package),
         ];
         if case == "broker" {
             rows[1] = row(20, 33, image, 130, false);
@@ -92,7 +96,7 @@ pub fn check(home: &Path, path: &str) {
             stand.signed_engines.push(image.into());
         }
         if !package && case != "unrelated cli" {
-            stand.peer = Some((if case == "wrong main" { 11 } else { 10 }, 20));
+            stand.client_listener = Some((if case == "wrong main" { 11 } else { 10 }, 20));
         }
         if case == "renamed" {
             stand.unlisted = Some(20);
@@ -105,16 +109,22 @@ pub fn check(home: &Path, path: &str) {
         }
         stand.profile = Some(home.to_string_lossy().into_owned());
         stand.writable = case == "writable";
-        if case == "different home" {
-            stand.only_lock = Some("another home".into());
-        }
-        *stand.locks.lock().unwrap() = match case {
-            "no lock" => vec![],
-            "two holders" => vec![(20, 90), (21, 110)],
-            "reused" => vec![(20, 91)],
-            "broker" => vec![(20, 130)],
-            _ => vec![(20, 90)],
+        let lock = if case == "different home" {
+            home.join("another home.lock")
+        } else {
+            home.join("thread-writer-locks")
+                .join(format!("{THREAD}.lock"))
         };
+        stand.set_lock(
+            &lock.to_string_lossy(),
+            match case {
+                "no lock" => vec![],
+                "two holders" => vec![(20, 90), (21, 110)],
+                "reused" => vec![(20, 91)],
+                "broker" => vec![(20, 130)],
+                _ => vec![(20, since)],
+            },
+        );
         if case == "changed main" {
             *stand.switch.lock().unwrap() = Some((10, row(10, 1, &main, 101, true)));
         }
@@ -152,6 +162,11 @@ impl car_config::Links for NoLinks {
 }
 
 pub fn discovery(home: &Path, current: &str) {
+    let lock = home
+        .join("thread-writer-locks")
+        .join(format!("{THREAD}.lock"))
+        .to_string_lossy()
+        .into_owned();
     let writer = home.join("writer.exe").to_string_lossy().into_owned();
     let main = main_path("26.1218.6710.0");
     let mut stand = Stand::new(
@@ -159,7 +174,7 @@ pub fn discovery(home: &Path, current: &str) {
         &[20],
     );
     stand.signed_engines = vec![writer.clone(), current.into()];
-    stand.peer = Some((10, 20));
+    stand.client_listener = Some((10, 20));
     stand.unlisted = Some(20);
     let os = car_config::Os::here(false, Arc::new(NoLinks));
     let choose = |hint: Option<&str>, explicit: Option<&str>, pass: bool| {
@@ -187,7 +202,7 @@ pub fn discovery(home: &Path, current: &str) {
         None,
         "a stale hint is no proof"
     );
-    *stand.locks.lock().unwrap() = vec![(20, 90)];
+    stand.set_lock(&lock, vec![(20, 90)]);
     assert_eq!(
         choose(None, None, true),
         Some(expected.clone()),
@@ -203,9 +218,9 @@ pub fn discovery(home: &Path, current: &str) {
         Some(current.to_lowercase())
     );
     assert_eq!(choose(None, None, false), None);
-    *stand.locks.lock().unwrap() = vec![(20, 90), (30, 110)];
+    stand.set_lock(&lock, vec![(20, 90), (30, 110)]);
     assert_eq!(choose(None, None, true), None);
-    *stand.locks.lock().unwrap() = vec![(20, 90)];
+    stand.set_lock(&lock, vec![(20, 90)]);
     let stand = Arc::new(stand);
     let mut backend = Backend::new(stand, &home.to_string_lossy(), current, false, "1");
     assert_eq!(
@@ -215,4 +230,40 @@ pub fn discovery(home: &Path, current: &str) {
     assert_eq!(backend.served_elsewhere, vec![expected.clone()]);
     assert_eq!(backend.recovery_identity(None).unwrap(), Value::Null);
     assert_eq!(backend.served_elsewhere, vec![expected]);
+}
+
+pub fn refreshed_descendants(home: &Path, current: &str, updated: &str) {
+    let main = main_path("26.1218.6710.0");
+    let desktop = |running: bool| {
+        let mut rows = vec![
+            row(10, 1, &main, 100, true),
+            row(20, 10, current, 110, false),
+        ];
+        if running {
+            rows.push(row(21, 10, updated, 120, false));
+        }
+        let mut stand = Stand::new(rows, &[20]);
+        stand.signed_engines = vec![current.into(), updated.into()];
+        if running {
+            let lock = home
+                .join("thread-writer-locks")
+                .join(format!("{THREAD}.lock"));
+            stand.set_lock(&lock.to_string_lossy(), vec![(21, 120)]);
+        }
+        Arc::new(stand)
+    };
+    let mut backend = Backend::new(desktop(true), &home.to_string_lossy(), current, false, "1");
+    let app = backend.app_identity().unwrap().unwrap();
+    assert_eq!(backend.loaded(THREAD, &app).unwrap(), "unknown");
+    assert_eq!(backend.served_elsewhere, [updated]);
+    assert_eq!(backend.app_identity().unwrap(), Some(app.clone()));
+    assert_eq!(backend.served_elsewhere, [updated]);
+    backend.system = desktop(false);
+    car_codex::pairing::forget_inventory();
+    assert!(Path::new(updated).is_file());
+    assert_eq!(backend.app_identity().unwrap(), Some(app));
+    assert!(
+        backend.served_elsewhere.is_empty(),
+        "stopped descendant survived the new inventory"
+    );
 }

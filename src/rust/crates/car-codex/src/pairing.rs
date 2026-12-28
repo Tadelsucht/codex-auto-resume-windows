@@ -368,19 +368,9 @@ fn lower(text: &str) -> Vec<u32> {
 
 /// The newest generation of a database kind; `Err(true)` where the home is no folder, `Err(false)` for another OSError.
 fn databases(codex_home: &str) -> std::result::Result<Vec<String>, bool> {
-    if let Err(error) = std::fs::read_dir(codex_home) {
-        return Err(matches!(error.raw_os_error(), Some(2 | 3 | 267)));
-    }
-    let os = PolicyOs;
-    let mut found = Vec::new();
-    for kind in ["queue", "state"] {
-        match crate::paths::newest_generation(&os, codex_home, kind) {
-            Ok(Some(path)) => found.push(path),
-            Ok(None) => {}
-            Err(_) => return Err(false),
-        }
-    }
-    Ok(found)
+    let files = crate::paths::desktop_databases(&PolicyOs, codex_home)
+        .map_err(|error| matches!(error.raw_os_error(), Some(2 | 3 | 267)))?;
+    Ok(files.into_iter().filter_map(|file| file.newest).collect())
 }
 
 /// `_database_holders(codex_home)`: who holds the home's newest queue or state database open, this process left out.

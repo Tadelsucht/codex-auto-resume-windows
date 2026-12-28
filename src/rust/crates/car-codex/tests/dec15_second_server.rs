@@ -24,6 +24,9 @@ const ENGINE: &str =
 fn the_writer_can_be_below_an_engine_but_not_below_a_shell() {
     let app = main_path("26.1218.6710.0");
     let stand = Stand::new(vec![], &[]);
+    let service = row(50, 1, r"C:\Windows\System32\services.exe", 80, false);
+    let remote = row(20, 50, ENGINE, 90, true);
+    assert!(!pairing::under_app(&stand, &[service], &remote, &10.into()).unwrap());
     let conflict = [
         row(10, 1, &app, 100, true),
         row(10, 1, ENGINE, 150, false),
@@ -270,4 +273,20 @@ fn chatgpt_1215(home: &str) {
             Err("process_identity_changed".to_owned())
         );
     }
+}
+
+#[test]
+fn lock_batches_never_report_database_holders() {
+    use car_codex::system::System;
+    let stand = Stand::new(vec![row(30, 1, "database.exe", 300, false)], &[30]);
+    stand.set_lock("first.lock", vec![(20, 200)]);
+    stand.set_lock("second.lock", vec![(21, 210), (20, 200)]);
+    let users = |names: &[&str]| {
+        stand
+            .resource_users(&names.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+            .unwrap()
+    };
+    assert_eq!(users(&["first.lock", "empty.lock"]), users(&["first.lock"]));
+    assert_eq!(users(&["first.lock", "second.lock"]).len(), 2);
+    assert!(users(&["empty.lock", "other.lock"]).is_empty());
 }

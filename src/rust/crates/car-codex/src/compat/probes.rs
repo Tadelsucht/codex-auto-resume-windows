@@ -404,8 +404,42 @@ pub fn official<'a>(
         .filter(move |path| pairing::official_engine(system, path).0)
 }
 
-/// Only the watcher needs a compatible starting point to reach a conversation's lock.
-/// A previous writer's file must still be in this app's tree and pass discovery again.
+type Choice = (
+    std::result::Result<String, car_config::codex::DiscoverError>,
+    bool,
+);
+
+/// The watcher supplies each engine check and reports the candidates seen.
+pub fn recorded_recovery(
+    desktop: (&dyn System, &str),
+    explicit: Option<&str>,
+    probe: impl Fn(&str) -> (std::result::Result<(), String>, Value),
+    previous: Option<&str>,
+    env: car_config::winpath::Env,
+    config: &car_config::Os,
+) -> (Choice, Discovery) {
+    let record = RefCell::new(Discovery::new());
+    let compatible = |path: &str, outside: bool| {
+        let (answer, checks) = probe(path);
+        // Only the selected writer is an additional candidate. Ordinary
+        // failures still explain why a configured or installed engine failed.
+        if outside && answer.is_err() {
+            return answer;
+        }
+        let mut kept = record.borrow_mut();
+        match kept.iter_mut().find(|(each, _)| each == path) {
+            Some(slot) => slot.1 = checks,
+            None => kept.push((path.to_owned(), checks)),
+        }
+        answer
+    };
+    let choice = recover(desktop, explicit, compatible, previous, env, config);
+    (choice, record.into_inner())
+}
+
+/// Keep ordinary discovery's exact result unless a proven writer passes.
+/// An explicit path is final. A previous outside writer can supersede a
+/// working build only when its lock and relationship are proved again.
 pub fn discover_for_recovery(
     desktop: (&dyn System, &str),
     explicit: Option<&str>,
@@ -413,73 +447,113 @@ pub fn discover_for_recovery(
     previous: Option<&str>,
     env: car_config::winpath::Env,
     config: &car_config::Os,
-) -> (
-    std::result::Result<String, car_config::codex::DiscoverError>,
-    bool,
-) {
+) -> Choice {
+    recover(
+        desktop,
+        explicit,
+        |path, _| compatible(path),
+        previous,
+        env,
+        config,
+    )
+}
+
+fn recover(
+    desktop: (&dyn System, &str),
+    explicit: Option<&str>,
+    probe: impl Fn(&str, bool) -> std::result::Result<(), String>,
+    previous: Option<&str>,
+    env: car_config::winpath::Env,
+    config: &car_config::Os,
+) -> Choice {
+    let ordinary = ordinary_recovery(
+        desktop,
+        explicit,
+        &|path| probe(path, false),
+        previous,
+        env,
+        config,
+    );
+    if explicit.is_some_and(|s| !s.is_empty())
+        || env(car_config::paths::ENV_CODEX_EXE).is_some_and(|s| !s.is_empty())
+        || ordinary
+            .0
+            .as_ref()
+            .is_ok_and(|path| previous.is_none_or(|hint| path.to_lowercase() == hint))
+    {
+        return ordinary;
+    }
+    let (system, home) = desktop;
+    if let Ok(rows) = pairing::inventory(system)
+        && let Some(image) = pairing::outside::discover(system, &rows, home)
+        && (ordinary.0.is_err() || previous == Some(image.as_str()))
+    {
+        let check = |path: &str| {
+            if path.to_lowercase() != image.to_lowercase() || !system.private_image(path) {
+                return Err("unsupported_codex_location".to_owned());
+            }
+            probe(path, true)
+        };
+        if let Ok(found) = car_config::codex::discover_codex_exe(
+            Some(&image),
+            &check,
+            None,
+            false,
+            false,
+            env,
+            config,
+        ) {
+            return (Ok(found), true);
+        }
+    }
+    ordinary
+}
+
+fn ordinary_recovery(
+    desktop: (&dyn System, &str),
+    explicit: Option<&str>,
+    compatible: car_config::codex::Compatible,
+    previous: Option<&str>,
+    env: car_config::winpath::Env,
+    config: &car_config::Os,
+) -> Choice {
     let named = explicit.is_some_and(|s| !s.is_empty())
         || env(car_config::paths::ENV_CODEX_EXE).is_some_and(|s| !s.is_empty());
     let (system, home) = desktop;
     if !named
         && let Ok(rows) = pairing::inventory(system)
         && let Ok(paths) = pairing::server_engines(system, &rows)
+        && paths.len() > 1
     {
-        // A moved writer can be absent even from the package inventory.
-        // Never accept the stale path itself or bypass the configured pin.
-        if (paths.is_empty()
-            || previous.is_some_and(|hint| !paths.iter().any(|p| p.to_lowercase() == hint)))
-            && let Some(image) = pairing::outside::discover(system, &rows, home)
-            && previous.is_none_or(|hint| paths.is_empty() || image.to_lowercase() == hint)
-        {
-            let check = |path: &str| {
-                if path.to_lowercase() != image.to_lowercase() || !system.private_image(path) {
-                    return Err("unsupported_codex_location".to_owned());
-                }
-                compatible(path)
-            };
-            if let Ok(found) = car_config::codex::discover_codex_exe(
-                Some(&image),
-                &check,
-                None,
-                false,
-                false,
-                env,
-                config,
-            ) {
-                return (Ok(found), true);
+        let wanted =
+            previous.and_then(|hint| paths.iter().find(|path| path.to_lowercase() == hint));
+        let running = if let Some(path) = wanted {
+            vec![path.clone()]
+        } else {
+            pairing::paths_for_home(system, &rows, Some(home)).unwrap_or_default()
+        };
+        // Use only paths that passed the same file, signature and interface checks.
+        let first = RefCell::new(None);
+        let check = |path: &str| {
+            compatible(path)?;
+            if running.iter().any(|p| p.eq_ignore_ascii_case(path)) {
+                first.borrow_mut().get_or_insert_with(|| path.to_owned());
             }
-        }
-        if paths.len() > 1 {
-            let wanted =
-                previous.and_then(|hint| paths.iter().find(|path| path.to_lowercase() == hint));
-            let running = if let Some(path) = wanted {
-                vec![path.clone()]
-            } else {
-                pairing::paths_for_home(system, &rows, Some(home)).unwrap_or_default()
-            };
-            // Use only paths that passed the same file, signature and interface checks.
-            let first = RefCell::new(None);
-            let check = |path: &str| {
-                compatible(path)?;
-                if running.iter().any(|p| p.eq_ignore_ascii_case(path)) {
-                    first.borrow_mut().get_or_insert_with(|| path.to_owned());
-                }
-                Ok(())
-            };
-            let choice = car_config::codex::discover_codex_exe(
-                None,
-                &check,
-                Some(&|| Some(running.clone())),
-                true,
-                true,
-                env,
-                config,
-            );
-            return (
-                choice.or_else(|error| first.into_inner().ok_or(error)),
-                true,
-            );
-        }
+            Ok(())
+        };
+        let choice = car_config::codex::discover_codex_exe(
+            None,
+            &check,
+            Some(&|| Some(running.clone())),
+            true,
+            true,
+            env,
+            config,
+        );
+        return (
+            choice.or_else(|error| first.into_inner().ok_or(error)),
+            true,
+        );
     }
     discover_asking_app(
         desktop,

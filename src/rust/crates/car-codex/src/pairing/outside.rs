@@ -1,9 +1,12 @@
-//! A lock proves the conversation and home, never the client. Accept a writer
-//! outside the known tree only if Windows puts the live main and writer at
-//! opposite ends of one established local connection, or puts the writer in
-//! the app package and names it alone on the home's newest databases.
-//! Database ownership alone cannot distinguish a terminal running the same
-//! signed file. Reject IDE builds even if renamed. Both endpoints must pass
+//! A lock proves the conversation and home, never the client. A terminal
+//! engine can connect to tools hosted by the desktop. Require the app main
+//! to be the client of a listening writer on the same loopback connection.
+//! A package alias also carries the family and can own the databases alone
+//! during a restart. For that proof require a verified app ancestor, which a
+//! renamed writer still has. A missing parent could be an exited shell, and
+//! Windows refuses an ordinary process the path of its service manager, so
+//! no other origin can be verified.
+//! Reject IDE builds even if renamed. Both endpoints must pass
 //! the pipe server's account, session and integrity checks. Recheck the lock
 //! and both lifetimes after collecting evidence. No hint authorizes a send:
 //! the backend still probes that file and repeats pairing at the launch guard.
@@ -84,7 +87,10 @@ pub(super) fn writer(
     {
         return None;
     }
-    if !(row.is_some_and(packaged) && database_proof(system, locks.first()?, user)
+    let package_origin = row.is_some_and(|row| {
+        packaged(row) && under_app(system, rows, row, field(app, "pid")).unwrap_or(false)
+    });
+    if !(package_origin && database_proof(system, locks.first()?, user)
         || system.connected(main, id))
     {
         return None;
@@ -106,11 +112,15 @@ pub(crate) fn discover(system: &dyn System, rows: &[Value], home: &str) -> Optio
     let app = live_main(system, rows).ok()?;
     let folder = std::path::Path::new(home).join("thread-writer-locks");
     let mut locks = Vec::new();
-    for entry in std::fs::read_dir(&folder).ok()?.take(256).flatten() {
+    for (index, entry) in std::fs::read_dir(&folder).ok()?.enumerate() {
+        if index == 256 {
+            return None;
+        }
+        let entry = entry.ok()?;
         let name = entry.file_name();
         if let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".lock"))
             && crate::transport::canonical_uuid(id).is_ok()
-            && entry.file_type().is_ok_and(|kind| kind.is_file())
+            && entry.file_type().ok()?.is_file()
         {
             locks.push(entry.path().to_str()?.to_owned());
         }
@@ -122,5 +132,13 @@ pub(crate) fn discover(system: &dyn System, rows: &[Value], home: &str) -> Optio
     let [user] = users.as_slice() else {
         return None;
     };
+    // Ordinary discovery has already judged the desktop engines. A failed
+    // child must not get a second probe as an outside candidate.
+    if let Some(row) = rows.iter().find(|row| pid(row) == pid(user))
+        && engine_row(system, row)
+        && under_app(system, rows, row, field(&app, "pid")).ok()?
+    {
+        return None;
+    }
     writer(system, rows, &app, user, &locks)
 }

@@ -35,6 +35,7 @@ pub trait System: Send + Sync {
     fn private_image(&self, _path: &str) -> bool {
         false
     }
+    /// Both established endpoints, with the writer listening and the main connecting.
     fn connected(&self, _main: u32, _writer: u32) -> bool {
         false
     }
