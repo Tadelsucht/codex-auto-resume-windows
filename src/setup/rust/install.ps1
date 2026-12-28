@@ -3120,6 +3120,10 @@ if ($why) {
     exit 1
 }
 if ($LASTEXITCODE -ne 0) {
+    if (@($claim)[0] -eq 'second-installation') {
+        $claim | Select-Object -Skip 1 | ForEach-Object { Write-Host $_ }
+        exit 1
+    }
     Write-NotOurs -Names @($claim | Select-Object -Skip 2)
     exit 1
 }
