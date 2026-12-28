@@ -124,6 +124,8 @@ Beyond code review, three empirical techniques were used:
 
 ## Release checks
 
+Every day, Codex early check tries the latest npm release and newest alpha twice on Windows. To check one build, run the workflow on main with its exact version. Each attempt uses an empty home without signing in or sending a message. The check compares the command line, server and local storage with the app's requirements. A database or lock folder that never appears remains untested. Only a person should change the last passing version in `tests/data/codex_early.json` by committing reviewed evidence. It lives with test data so a warning cannot change the compatibility registry. The job can open one public issue per UTC day and skips changes already reported, even in closed issues. A clean result cannot prove that recovery works in the desktop app.
+
 A public release reuses a successful `test.yml` run only for a push to this repository's `main` at the exact
 tagged commit. The release still runs the tag readers with all tags and history, builds and verifies the
 artifacts, audits both editions, checks the older bootstraps, runs rustdiff and scans the files.
