@@ -42,9 +42,11 @@ v0.6.29 is the safer choice.
 - **Removing the app no longer waits long for Codex.** It asks Codex about this plugin alone, not about every plugin there is.
 - **A diagnostics report hides folder names written with slashes.** Full paths were hidden already; now a relative one such as
   `client/project` is too, and so is a file name with spaces in it. The names of Codex's own requests stay readable.
-- **The new windows lose four small faults.** The frame around the chosen button shows only while you use the keyboard. A hidden window no
+- **The new windows lose five small faults.** The frame around the chosen button shows only while you use the keyboard. A hidden window no
   longer plays its movements. Korean text does not break inside a command. One card that cannot be drawn no longer holds up the
-  pages after it.
+  pages after it. A screen reader says which page is open.
+- **Quiet hours saved while the app starts count at once.** For a moment after a start, a recovery that was due could still go out by
+  the hours from before.
 - **What Codex is told about a retry and about restoring settings is more exact.** A retry says that every safety check still applies,
   and restoring defaults says that your saved messages and waiting recoveries stay.
 
@@ -57,7 +59,7 @@ v0.6.29 is the safer choice.
 - **A usage warning is shown once, also when the watcher restarts.** The usage meter's warning could come a second time when the
   watcher was started again within 15 minutes, for example by an update.
 - **A message can be scheduled for a new conversation.** The list to choose from shows your recent conversations, not only those with a
-  recovery behind them. *Pause* no longer waits while a message is being taken back from Codex's queue.
+  recovery behind them, and tells two conversations of the same name apart. *Pause* no longer waits while a message is being taken back from Codex's queue.
 
 ### For developers
 
