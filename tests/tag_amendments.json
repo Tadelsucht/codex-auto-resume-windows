@@ -113,7 +113,8 @@
       "class": "W-i",
       "decision": "asked1227",
       "commits": [
-        "363895566"
+        "363895566",
+        "ba00d3f32"
       ],
       "sha256": "cb81e3f7cf79f50ff8d94fa282689d79622bcf0b3d78fee5f05a4c0e9b40a303",
       "keeps": "every test and assertion is the tag's, on the same source inputs in the new layout; the purge KeepDataKeepsTheLogTests makes says --purge to the Rust core, whose bare uninstall keeps the data csharp1228: bootstrap.rs decodes both streams as UTF-8."
@@ -229,7 +230,8 @@
       "class": "W-d",
       "decision": "rust twins",
       "commits": [
-        "e1a65dbd1"
+        "e1a65dbd1",
+        "ba00d3f32"
       ],
       "sha256": "4a4bbf6dd904d721a267df5c0423d91b1763b465693853b6dbf5e2598a944e69",
       "keeps": "every check is the tag's on the Python lane; on the Rust core WiringTests' two read-backs of the Apps entry from the test's FakeWinreg after the engine's uninstall (its exit code still checked) are skipped csharp1228: start.rs and car-installer/remove.rs reject foreign uninstall requests in the installer.",
@@ -262,7 +264,8 @@
       "commits": [
         "9975cbd2a",
         "bdf2e56cf",
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "31c5a28040478f50eb58775714e253ec6ce35b847f43659d371a347a101ce333",
       "keeps": "the sweep's assertions are the tag's; the Dashboard.cs anchor is the core's bridge serve start (S6.2a, 9975cbd2a); on the Rust core ServeTests' check that patches controlcli.sweep_soon and serve is skipped (W-d) csharp1228: bridge/process.rs starts the serving core.",
@@ -276,7 +279,8 @@
       "decision": "D8",
       "commits": [
         "1104dd6ea",
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "60ffe2165e225631f08f806b2caec6f1880eeb4e7a70a93a364f7eb4d3e3174a",
       "keeps": "the Python ReaderTests are the tag's; gui/RuntimeChoice.cs's absence is asserted csharp1228: Scan native windows and release script for the removed interpreter choice.",
@@ -435,7 +439,8 @@
       "commits": [
         "1ac72804a",
         "2cf52fda9",
-        "68f499ad4"
+        "68f499ad4",
+        "ba00d3f32"
       ],
       "sha256": "72b13d5968261408c1bf65d122d0a70d4277f458f60658d3ec59e74975a6b473",
       "keeps": "every check is the tag's on the Python lane; on the Rust core EditionFromTests' four checks that hand install a Python Plug through edition.plug are skipped; and (first-beta-release, 2cf52fda9) the release's advanced tests are rust.yml's (called) and the rest's, run with the release lane's own suite environments, which the test still checks, before a build that needs [rust, test] (the commits before 68f499ad4 under rust twins); from the switch (B) each edition's lane is rust.yml's rust-core matrix and its suite step, test.yml calling rust.yml csharp1228: Keep every package name accounted for and prove the CI probe is absent from both release lists.",
@@ -491,7 +496,8 @@
       "class": "W-i",
       "decision": "S6.2a",
       "commits": [
-        "0e8c5e5c9"
+        "0e8c5e5c9",
+        "ba00d3f32"
       ],
       "sha256": "c8ab26f3c72ddbbdb010793187361e817f318bedf047914fd181a312385e040c",
       "keeps": "every assertion is the tag's; only the stand-in moves from runtime\\python.exe to the core's path (corestandin.place, shimmed), which refuses (exit 64) any start but `bridge ...` csharp1228: Edition requests stay on the persistent connection. See car-window bridge/tests.rs and bridge/tests/late.rs."
@@ -500,7 +506,8 @@
       "class": "W-i",
       "decision": "S6.2a",
       "commits": [
-        "0e8c5e5c9"
+        "0e8c5e5c9",
+        "ba00d3f32"
       ],
       "sha256": "24cf674fa859f126707d0d118ce3c24d58fc543071acac6b9f1f78ff0f6c8956",
       "keeps": "every assertion is the tag's; only the stand-in moves from runtime\\python.exe to the core's path (corestandin.place, shimmed), which refuses (exit 64) any start but `bridge ...` csharp1228: The live transport behind bridge/tests.rs::a_slow_one_shot_answer_holds_no_other_read."
@@ -533,7 +540,8 @@
       "decision": "csharp1228",
       "commits": [
         "23aacba3b",
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "c54703dbae19dae9e92b11b8206ee4b875dbf21995cb39e8815805006b5db916",
       "keeps": "csharp1228: Test native opening dimensions, fresh catalog selection, snapshot reuse, page layout and bridge input while retaining the shared layout audit. csharp1228: car-window/src/app/tests.rs exercises the layout matrix alongside the opening height bound, full snapshot and both bridge runs.",
@@ -567,7 +575,8 @@
       "class": "W-i",
       "decision": "csharp1228",
       "commits": [
-        "5037352fd"
+        "5037352fd",
+        "ba00d3f32"
       ],
       "sha256": "0b75bcb84a24a5176c6e8183c84683e54976ffb416f4475856f6bc34342f9b9f",
       "keeps": "csharp1228: Check native scale fitting, spoken names and usage with the shared text size audit still available to its callers. csharp1228: overview/states.rs exercises the native matrix alongside text scaling, shared wording and the independent probe runner."
@@ -724,7 +733,8 @@
       "commits": [
         "b7edb2d51",
         "d0da80e95",
-        "300d4ca36"
+        "300d4ca36",
+        "ba00d3f32"
       ],
       "sha256": "6bcc1eb6cbd24a306b1116f3235dcbc0c5fbd717ab4f9a203739f4cd0485a532",
       "keeps": "the tag's scan; gui/host.manifest's identity codexautoresume.host and 1.0.0.0 are allowlisted; and, under decision 'setup-progress' (300d4ca36): CODE_NAMES carries window.code, the end code gui/SetupHandover.cs reads from the setup program's handover window, as it carries ended.code and error.code - every host rule and every other name unchanged csharp1228: The bare host scan covers native windows and setup with explicit field, version, manifest and fixture exceptions. Scan the CI script too and allow its exact registry host only there.",
@@ -756,7 +766,8 @@
         "2e54ae3cc",
         "2bc363f31",
         "52d3ab696",
-        "2acbb7cd1"
+        "2acbb7cd1",
+        "ba00d3f32"
       ],
       "sha256": "790e99a0c66999d438217d0ec93c84d902e9c80a297d6db05b9e43e057996c4b",
       "keeps": "the tag's checks, and v0.6.26, the v0.6.27 pre-releases through beta.9, v0.6.27, v0.6.28-beta, v0.6.28-beta.2, v0.6.28 and v0.6.29-beta join the shipped tags whose changelog entries must exist (stricter); the manifest namespaces also take Windows' SMI/2020/WindowsSettings, which the watcher host's manifest (gui/host.manifest, seat memfix2) names for its heapType - a name compared, never fetched, as the tag's 2005 and 2016 ones; every other address check stays exact v0.6.29-beta.2, v0.6.29-beta.3 and v0.6.29-beta.4 join the shipped tags too. csharp1228: Privacy rules cover native sources, pin exact scene URLs and keep the CI probe outside shipped code. Check the exact two CI URLs and single networking import separately from the payload.",
@@ -766,7 +777,8 @@
       "class": "W-d",
       "decision": "S6.2a",
       "commits": [
-        "01107f390"
+        "01107f390",
+        "ba00d3f32"
       ],
       "sha256": "b6f25844545e660c78ac2a7077e9472165f29976d603f00979a5b468d7192646",
       "keeps": "the Python and PowerShell starts keep the option first, and the runtime tests are the tag's; the window starts no interpreter at all (stronger than the tag's six C# start sites) csharp1228: Scan the native window launchers and setup for interpreter launches.",
@@ -778,7 +790,8 @@
       "decision": "repository-shape",
       "commits": [
         "b7edb2d51",
-        "cb264c5ef"
+        "cb264c5ef",
+        "ba00d3f32"
       ],
       "sha256": "e4140a12b479cceabff5ca5e13b176b0071138da2439d286aa879df634e9f7cf",
       "keeps": "the tag's scan; gui/host.manifest joins the GUID allowlist (the compatibility GUIDs), and so do the three manifests of the Rust windows, host and setup program that took the C# ones' place (v0.6.29) csharp1228: GUID exceptions shrink and the hygiene checks follow native sources. Resolve test references within their crate as well.",
@@ -794,7 +807,8 @@
         "607c9d598",
         "91ae9dd0d",
         "ffa59f109",
-        "8b2d023a8"
+        "8b2d023a8",
+        "ba00d3f32"
       ],
       "sha256": "d5d07d4838883252b6d7a7649554d99d88393a822e45b959ae558e97da8d2eba",
       "keeps": "the window's version resource, stamp and two-builds checks are the tag's (and the host's added); the launcher is no longer make_gui.ps1's; and, under decision 'rustwindows', both editions' programs are still built twice and compared by the one list and by folder: both whole cargo workspaces, the second time into empty folders, every program and DLL and not only the four listed; the C# version-resource, host and normalize_pe tests are untouched csharp1228: Keep PE normalization, compiler fixtures, version resources and both release builds and check the native host is among their outputs instead of compiling retired window sources. csharp1228: Keep independent PE normalization, test_rust_version_resources, test_launcher_provenance and the rebuild comparison while checking both native size commands.",
@@ -858,7 +872,8 @@
         "607c9d598",
         "d0da80e95",
         "68f499ad4",
-        "8b2d023a8"
+        "8b2d023a8",
+        "ba00d3f32"
       ],
       "sha256": "c0b1a0ef13d5799e9f9b0d4a8346662e764f905b3707f38c08f8c3dd1900660b",
       "keeps": "the tooling checks are the tag's; a missing launcher is refused and the host is stamped -Kind 'host' (the commits before 68f499ad4 under D18); from the switch (B) the CLI smoke whose every exit code counts is rust.yml's, run against a stand-in of the program with the registry guard set; both the old and the new shape are refused without the check; and, under decision 'rustwindows', both editions are still built in the build job ahead of each packing, now by cargo in each workspace, whose .d record is what the packing is held to in place of the stamp; records are still no executables to the comparison; make_gui.ps1's own stamp tests are untouched csharp1228: Native archive hashes and test_launcher_provenance detect stale binaries while the child creation guard covers the active release script.",
@@ -1263,7 +1278,8 @@
       "class": "W-i",
       "decision": "maintainerword",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "d7a94237f99df8024cf5c7e518458d3b24d0d238ceff2c04b7202290def23c55",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: car-installer, ledger_tests/accounts.rs and saved_accounts preserve uninstall and deletion while inactive, including both enabled states.",
@@ -1735,7 +1751,8 @@
       ],
       "commits": [
         "d0da80e95",
-        "ff64463c0"
+        "ff64463c0",
+        "ba00d3f32"
       ],
       "sha256": "f2bfcd4d871d6638aca723b0f0f2e6a719d820d2fe8bb9388a4b0f8945a669c5",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; and, under decision '#76' (ff64463c0, seat hist76): History is one timeline, so the rows the tests choose and read are found by their kind (the page audit's history_select with kind and nth, history_selected) instead of by their place after the recoveries - every assertion kept, each also checking that the row found is the one meant csharp1228: Check native button spacing, saved selection and chronology, validate request identities and revisions, and exercise editing and clearing through the isolated reference bridge. csharp1228: Use the shared fixture conversation for the same native requests and replies."
@@ -1744,7 +1761,8 @@
       "class": "W-i",
       "decision": "csharp1228",
       "commits": [
-        "ff64463c0"
+        "ff64463c0",
+        "ba00d3f32"
       ],
       "sha256": "08a1fcff173937adc8a9c9fd5e2b697fa5f9cfc8d3b12b72d61edba55283cdde",
       "keeps": "#76: History is one timeline, so the History test finds each steer's row by its kind (the page audit's history_select with kind and nth, history_selected) instead of by its place after the recoveries; every assertion is the tag's, with the steers' count, every recovery beside them and each steer chosen in turn checked as well csharp1228: Keep native confirmation, draft and timeline checks and verify the three request fields against the isolated bridge for a running turn and a completed one. csharp1228: Use the shared fixture conversation for the same native requests and replies."
@@ -2041,7 +2059,8 @@
       "class": "W-i",
       "decision": "maintainerword",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "e7e4806387065bf2d7f4d6da2b0d790a93fd99362f16ed79aa9b174d4263843c",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: ledger_tests/window.rs pendings_buttons_are_in_the_language_of_the_words_that_came_late exercises the update."
@@ -2078,7 +2097,8 @@
       "class": "W-i",
       "decision": "maintainerword",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "37163b6d1809279fbcfb5a09ee7f1b74c4ff7bdeb1f4a1756397dab146bb1174",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: bridge.rs bounds the one-shot call in seconds."
@@ -2277,7 +2297,8 @@
       "class": "W-i",
       "decision": "maintainerword",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "2117f73fadf9af667c2825636fd7ca49266ae94e5682903099cca2efc558b8e8",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: window_contracts.rs and w1d.rs hold mirrored geometry while days/tests.rs and caption_contrast.rs sample all three commands on every scene in both directions."
@@ -2474,7 +2495,8 @@
       "class": "W-i",
       "decision": "maintainerword",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "444efae6e66198a12152241b05f7c7dd55e40473b5101687431b414d9bd81f17",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: paint/depth/tests.rs checks the unlit edge and the scan confines it to the scroll pill."
@@ -2567,7 +2589,8 @@
         "maintainerword"
       ],
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "1570d73b1f06ebe12c7964af8071a0612e79aade088fb3f2c3e4dda6a098e6c5",
       "keeps": "maintainerword: every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: First-frame timings stay beside native card, action, veil and owner assertions. csharp1228: Retain the native assertions and pin the former desktop observations in window_screen_cases."
@@ -2579,7 +2602,8 @@
         "maintainerword"
       ],
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "a1af5c3917bff9ae8c46d38ab25cde365625dfc0f89e67012796d601f78a70fe",
       "keeps": "maintainerword: every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: First visible companion observations stay beside native resizing, edge and pixel tests. csharp1228: Retain the native assertions and pin the former desktop observations in window_screen_cases.",
@@ -2686,7 +2710,8 @@
       ],
       "commits": [
         "d0da80e95",
-        "d726c9689"
+        "d726c9689",
+        "ba00d3f32"
       ],
       "sha256": "4b9f4aa35fa34a701be13515650d71f7a5bc40f8c63149ef234bad698ce334bb",
       "keeps": "slow-runner: every test and assertion is the tag's; the dialog-fade probe samples on past its 900 ms until the dialog is opaque (10 s at most); comments, docstrings and messages name the maintainer where they named the owner csharp1228: Live cursor observations stay and native title, veil, placement and thread tests hold the other window checks. csharp1228: Retain the native assertions and pin the former desktop observations in window_screen_cases."
@@ -3205,7 +3230,8 @@
       "class": "W-i",
       "decision": "maintainerword",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "440642455f8b72465f682bcd8512642dbcc302ce4687ff77b714e70d95bd8f6e",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Both native readers use the bounded listing."
@@ -3242,7 +3268,8 @@
       "class": "W-i",
       "decision": "maintainerword",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "784a02b9ce5ac6187dc69ce2792e1f7ed4bb7dfe3b4147b252ccd14022e3b230",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Native bootstrap timeouts still bracket the listing budget."
@@ -3252,7 +3279,8 @@
       "decision": "nosizelimit",
       "commits": [
         "d0da80e95",
-        "5865c1521"
+        "5865c1521",
+        "ba00d3f32"
       ],
       "sha256": "09ceff0d3f9762431418ffa2342b003487423a4ffe4ced7f057e638a3aa980b4",
       "keeps": "every test and assertion but BudgetTests' two (the app's packed bytes inside tests/data/release_budget.json) is the tag's; besides, only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Installer archive and installed notes readers select their own version.",
@@ -3431,7 +3459,8 @@
       "class": "W-i",
       "decision": "maintainerword",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "b4067a9fb6d26b71bd36956d152fa59b5c9b9730e33556ae1dffe38d7047e3a8",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Native ICON_MOTION carries the same timings independent of the status light."
@@ -3518,7 +3547,8 @@
         "maintainerword"
       ],
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "64cddd0b9be738c09fd1f3b8d35d1fe1c67cbc02ee238ba0226752cd8cd54276",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: Keep script selection and role size checks and compare catalog letters, missing glyphs and face fallback through the platform probe. csharp1228: Scan both native workspaces for bundled fonts.",
@@ -3574,7 +3604,8 @@
       "class": "W-i",
       "decision": "maintainerword",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "e7c69c845e149e46823931327873181a1f61817f662ac949b34c4f3571ab6bf4",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: window_contracts.rs verifies the arithmetic and the dashboard uses the catalog and remaining share."
@@ -3621,7 +3652,8 @@
       "class": "W-i",
       "decision": "maintainerword",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "ba00d3f32"
       ],
       "sha256": "e8dee78b43f068b5accca99aef701a71a88398b9b79b4a68a5589c25e8aa2feb",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner csharp1228: carrier.rs recognises the same unattended switch.",
@@ -3660,7 +3692,8 @@
       "decision": "tests-rust-centred",
       "commits": [
         "68f499ad4",
-        "3deb42a69"
+        "3deb42a69",
+        "ba00d3f32"
       ],
       "keeps": "every tag check; from the switch (B) the time limits are test.yml's rest (150) and tooling (30) and sync-ko's fetch (15) where the Python test and main-tree jobs were, and the durations comment names the counts the refresh passes; and (commit C, the maintainer's 2026-12-07 answer) python-lanes.yml's lanes 150 and start 5 csharp1228: Both native build scripts require the manifest and window_resource.rs embeds the icon at compile time.",
       "sha256": "30f99c0728d9b1f0fa77b8d4eb8b108c7efbcce7c17350d3b9b280d0645bad3a",
@@ -3679,7 +3712,8 @@
       "class": "H",
       "decision": "csharp1228",
       "commits": [
-        "2acbb7cd1"
+        "2acbb7cd1",
+        "ba00d3f32"
       ],
       "sha256": "3da852220a7996bfbb3d0db0edbd28cf1da0ab6f23fbfc17fe08f90b4c43ea29",
       "keeps": "csharp1228: Compare the Rust painter mask and blurred alpha with the same independent sixteen-sample and convolution grids. csharp1228: Keep the Rust comparison probe and its no-window flag."
@@ -3841,7 +3875,8 @@
       "class": "W-i",
       "decision": "csharp1228",
       "commits": [
-        "b6cba3ee9"
+        "b6cba3ee9",
+        "ba00d3f32"
       ],
       "sha256": "9b66fc3ae182ffb886eda7c0f526c5c4e97999b82e1ee4af738c38ec24af5711",
       "keeps": "csharp1228: Verify both newline digests for every native edition window source and every remaining managed source alongside package and skill files. csharp1228: The reconstruction fixture requires both Rust build switches and no legacy compiler."
