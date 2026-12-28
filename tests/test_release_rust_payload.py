@@ -13,7 +13,7 @@ it; without --rust each is what it was (EntryPointTests).
 The maintainer's decision of 2026-11-28 (plans/v0627-rust/DECISIONS.md, "Audit draft answers and the private release run"): in
 the private repository that builds the v0.6.27 pre-releases, the release run does not repeat the suite - the public
 repository's CI runs it on the same commit - and builds and checks only; in the public repository (the final) the suite's
-six parts run first, as before. Both are held here, the conditions evaluated as the runner reads them.
+suite must pass here or on main at this commit. Both are held here, the conditions evaluated as the runner reads them.
 
 Nothing here runs a workflow, builds Rust or reaches the network.
 """
@@ -67,11 +67,12 @@ def _condition(job: str) -> str | None:
 
 
 def _evaluate(condition: str, private=False, test="success", build="success", cancelled=False, event="push",
-              tagged=True, rust="success", tested="true", rustdiff=None, rustdiff_tested=None) -> bool:
+              tagged=True, rust="success", tested="true", rustdiff=None, rustdiff_tested=None, reuse="") -> bool:
     """A job condition as the runner reads it (tests/workflow_conditions.py: read, never run as code), for the values
     given: the repository's `private`, the needed jobs' results, whether the run was cancelled, the event, whether
     the ref is a v-tag, and the Rust call's result and its `tested` word (rust.yml's release-gate)."""
-    values = {"github.event.repository.private": private, "needs.test.result": test, "needs.build.result": build,
+    values = {"needs.previous.outputs.reuse": reuse,
+              "github.event.repository.private": private, "needs.test.result": test, "needs.build.result": build,
               "cancelled()": cancelled, "github.event_name": event,
               "github.ref": "refs/tags/v1.2.3" if tagged else "refs/heads/main",
               "needs.rust.result": rust, "needs.rust.outputs.tested": tested,
@@ -332,7 +333,10 @@ class ThePrivateRunBuildsAndChecksOnlyTests(unittest.TestCase):
         for name in ("rust", "test"):
             with self.subTest(job=name):
                 condition = _condition(self.jobs[name])
-                self.assertEqual(condition, "github.event.repository.private != true")
+                suffix = " && needs.previous.outputs.reuse != 'true'" if name == "test" else ""
+                self.assertEqual(condition, "github.event.repository.private != true" + suffix)
+                self.assertEqual(_evaluate(condition, reuse="true"), name == "rust")
+                self.assertFalse(_evaluate(condition, private=True, reuse="true"))
                 self.assertTrue(_evaluate(condition, private=False))
                 self.assertFalse(_evaluate(condition, private=True))
         self.assertIn("part: [1, 2]", self.jobs["test"])
@@ -358,6 +362,11 @@ class ThePrivateRunBuildsAndChecksOnlyTests(unittest.TestCase):
                 (False, "skipped", "", "skipped", False, False),
                 (False, "skipped", "", "success", False, False),
                 (False, "success", "true", "skipped", False, False),
+                (False, "success", "main", "skipped", False, True),
+                (False, "success", "main", "skipped", True, False),
+                (False, "success", "main", "failure", False, False),
+                (False, "failure", "main", "skipped", False, False),
+                (False, "success", "", "skipped", False, False),
                 (True, "skipped", "", "skipped", False, True),
                 (True, "skipped", "", "skipped", True, False),
                 (True, "failure", "", "skipped", False, False),

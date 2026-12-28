@@ -16,6 +16,11 @@ static BLOCKS: AtomicI64 = AtomicI64::new(0);
 static BYTES: AtomicI64 = AtomicI64::new(0);
 /// Whether a new block's stack is written down.
 static NAMING: AtomicBool = AtomicBool::new(false);
+
+pub fn naming() -> bool {
+    NAMING.load(Ordering::Relaxed)
+}
+
 /// Which call is being written down.
 static CALL: AtomicUsize = AtomicUsize::new(0);
 static STACKS: Mutex<Option<Stacks>> = Mutex::new(None);

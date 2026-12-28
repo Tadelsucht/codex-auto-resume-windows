@@ -379,13 +379,16 @@ class EveryOtherWorkflowStaysInThePublicRepositoryTests(unittest.TestCase):
                     self.assertIn(GUARD, _condition(block))
         # From the v0.6.27 first beta the release's tests are rust.yml's jobs (`rust`) and the rest of the release lane
         # (`test`): both are the public repository's only, and the build in a private one waits for neither.
-        for name in ("rust", "test"):
-            with self.subTest(job=name):
-                self.assertEqual(_condition(_jobs("release.yml")[name]), "${{ github.event.repository.private != true }}")
-        self.assertEqual(_condition(_jobs("release.yml")["build"]),
-                         "${{ !cancelled() && ((needs.rust.result == 'success' && needs.rust.outputs.tested == 'true' "
-                         "&& needs.test.result == 'success') || (needs.rust.result == 'skipped' && needs.test.result == "
-                         "'skipped' && github.event.repository.private == true)) }}")
+        jobs = _jobs("release.yml")
+        for name in ("previous", "rust"):
+            self.assertEqual(_condition(jobs[name]), "${{ github.event.repository.private != true }}")
+        self.assertEqual(_condition(jobs["test"]),
+                         "${{ github.event.repository.private != true && needs.previous.outputs.reuse != 'true' }}")
+        self.assertEqual(_condition(jobs["build"]),
+                         "${{ !cancelled() && ((needs.rust.result == 'success' && ((needs.rust.outputs.tested == 'true' "
+                         "&& needs.test.result == 'success') || (needs.rust.outputs.tested == 'main' && needs.test.result "
+                         "== 'skipped'))) || (needs.rust.result == 'skipped' && needs.test.result == 'skipped' "
+                         "&& github.event.repository.private == true)) }}")
 
 
 class TheProductNamesThePublicRepositoryWhereverItWasBuiltTests(unittest.TestCase):

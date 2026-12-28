@@ -69,7 +69,7 @@ class TheLanesInRustYmlTests(unittest.TestCase):
         for name in ("rust-build", "rust-core", "rust-proxy"):
             with self.subTest(job=name):
                 self.assertIn(name, self.jobs)
-                self.assertRegex(self.jobs[name], r"(?m)^    if: %s\s*$" % re.escape(GUARD))
+                self.assertEqual(_if(self.jobs[name]), GUARD + ("" if name == "rust-build" else " && !inputs.reuse"))
         for name in ("rust-core", "rust-proxy"):
             with self.subTest(job=name):
                 self.assertRegex(self.jobs[name], r"(?m)^    needs: rust-build\s*$")
@@ -527,20 +527,17 @@ class ReleaseCallTests(unittest.TestCase):
                                                      and name not in MAIN_VIEW))
         for name in ("rust", "rebuild", "package", "rust-build", "rust-core", "rust-proxy"):
             self.assertIn(name, _needs(gate))
-        # In a release's call every job runs: no condition of rust.yml is false there, but main's view's, which a
-        # release's tree (main's own) has no use for.
+        # Every lane runs on a fresh release. test_release_reuse varies every dependency on both paths.
+        values = {"github.repository": PUBLIC, "inputs.release": True, "inputs.reuse": False,
+                  "inputs.main_view": None, "cancelled()": False}
+        values.update({f"needs.{name}.result": "success" for name in _needs(gate)})
         for name, block in jobs.items():
-            with self.subTest(job=name):
-                runs = conditions.evaluate(_if(block), {"github.repository": PUBLIC, "inputs.release": True,
-                                                        "inputs.main_view": None})
-                self.assertEqual(bool(runs), name not in MAIN_VIEW)
-        # The gate runs only in a release's call, only in the public repository, and only when every job it needs passed:
-        # no status function in its condition, so a failed or skipped job skips it and its word is never said.
-        self.assertFalse(conditions.evaluate(_if(gate), {"github.repository": PUBLIC, "inputs.release": None}))
-        self.assertFalse(conditions.evaluate(_if(gate), {"github.repository": "someone/fork", "inputs.release": True}))
-        self.assertNotRegex(_if(gate), r"always\(|cancelled\(|failure\(|success\(")
+            self.assertEqual(bool(conditions.evaluate(_if(block), values)), name not in MAIN_VIEW, name)
+        self.assertFalse(conditions.evaluate(_if(gate), values | {"inputs.release": None}))
+        self.assertFalse(conditions.evaluate(_if(gate), values | {"github.repository": "someone/fork"}))
         self.assertIn("      tested: ${{ steps.passed.outputs.tested }}\n", gate)
-        self.assertIn('        run: echo "tested=true" >> "$GITHUB_OUTPUT"\n', gate + "\n")
+        self.assertIn("          VERDICT: ${{ inputs.reuse && 'main' || 'true' }}\n", gate)
+        self.assertIn('        run: echo "tested=$VERDICT" >> "$GITHUB_OUTPUT"\n', gate + "\n")
         self.assertRegex(jobs["rust-core"], r"(?m)^        edition: \[standard, advanced\]\s*$")
         for name in ("rust", "rust-core", "rust-proxy"):
             with self.subTest(matrix=name):
@@ -570,11 +567,10 @@ class ReleaseCallTests(unittest.TestCase):
 
     def test_a_private_copy_runs_neither_test_job(self):
         jobs = _release_jobs()
-        for name in ("rust", "test"):
-            with self.subTest(job=name):
-                self.assertEqual(_if(jobs[name]), "${{ github.event.repository.private != true }}")
-                self.assertTrue(conditions.evaluate(_if(jobs[name]), {"github.event.repository.private": False}))
-                self.assertFalse(conditions.evaluate(_if(jobs[name]), {"github.event.repository.private": True}))
+        for name in ("previous", "rust", "test"):
+            for private in (True, False):
+                values = {"github.event.repository.private": private, "needs.previous.outputs.reuse": ""}
+                self.assertEqual(conditions.evaluate(_if(jobs[name]), values), not private, name)
 
     def test_no_release_can_be_cancelled_by_a_later_run(self):
         self.assertRegex(_release_text(), r"(?m)^concurrency:\n  group: release-\$\{\{ github\.ref \}\}\n"
