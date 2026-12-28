@@ -119,8 +119,8 @@ pub fn next_message<R: Read>(
     }
     if line.last() == Some(&'\n') || line.len() <= LINE_LIMIT {
         return Ok(match loads(&text_of(&line)) {
-            Ok(Value::Object(map)) => Message::Value(map),
-            Ok(_) | Err(LoadsError::Value | LoadsError::IntTooLong) => Message::Skipped,
+            Ok(value) => value.into_object().map_or(Message::Skipped, Message::Value),
+            Err(LoadsError::Value | LoadsError::IntTooLong) => Message::Skipped,
             Err(LoadsError::Recursion) => Message::TooDeep,
         });
     }

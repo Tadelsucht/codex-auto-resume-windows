@@ -244,7 +244,7 @@ impl Homes {
             {
                 continue;
             }
-            match guarded(|| self.start(app, store, &key, &path, &Value::Null, exe)) {
+            match guarded(|| self.start(app, store, &key, &path, &car_machine::json::NULL, exe)) {
                 Ok("watched") => {
                     let run = self.runs.last_mut().expect("just started");
                     run.retiring = true;

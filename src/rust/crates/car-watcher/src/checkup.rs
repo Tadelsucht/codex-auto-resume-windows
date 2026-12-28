@@ -10,7 +10,7 @@
 
 mod logs;
 
-use car_machine::json::{Map, Value};
+use car_machine::json::{Map, NULL, Value};
 use car_machine::pyval;
 
 /// How far back conversations are looked at, and how many at most.
@@ -39,7 +39,6 @@ fn t(key: &str, locale: &str, fields: &[(&str, String)]) -> String {
 }
 
 fn get<'a>(value: &'a Value, key: &str) -> &'a Value {
-    static NULL: Value = Value::Null;
     match value {
         Value::Object(map) => map.get(key).unwrap_or(&NULL),
         _ => &NULL,
@@ -660,8 +659,8 @@ pub fn sources_for(control: &Control) -> Result<Vec<(Value, LocalSource)>, Raise
         .ok()
         .and_then(|values| values.get(car_policy::settings::homes::FIELD).cloned())
         .unwrap_or(Value::Null);
-    if let Value::Array(entries) = named {
-        for (number, entry) in (2i64..).zip(&entries) {
+    if let Value::Array(entries) = &named {
+        for (number, entry) in (2i64..).zip(entries) {
             if let Value::Object(entry) = entry
                 && let Some(Value::Str(path)) = entry.get("path")
             {
@@ -717,8 +716,8 @@ pub fn presence(found: &Map) -> Value {
 
 /// This PC's `_presence()`: the probes read now under the product's AUMID.
 pub fn system_presence() -> Result<Value, Raised> {
-    match crate::notices::presence().map_err(|_| Raised::new("OSError", ""))? {
-        Value::Object(found) => Ok(presence(&found)),
+    match &crate::notices::presence().map_err(|_| Raised::new("OSError", ""))? {
+        Value::Object(found) => Ok(presence(found)),
         _ => Err(Raised::new("TypeError", "")),
     }
 }
@@ -840,7 +839,7 @@ fn conversations(
                     remaining.push(Value::from(why.as_str()));
                 }
                 for record in &records {
-                    let of = |name: &str| record.get(name).unwrap_or(&Value::Null);
+                    let of = |name: &str| record.get(name).unwrap_or(&NULL);
                     if pyval::eq(of("thread_id"), &field("thread_id"))
                         && pyval::eq(of("turn_id"), &field("turn_id"))
                     {
@@ -1066,14 +1065,14 @@ fn codex_of(compat: &Value) -> Value {
     };
     let engine = compat.get("engine").cloned().unwrap_or(Value::Null);
     let engine = if pyval::truthy(&engine) {
-        match engine {
-            Value::Object(map) => map,
-            _ => return fallback(),
-        }
+        let Ok(engine) = engine.into_object() else {
+            return fallback();
+        };
+        engine
     } else {
         Map::new()
     };
-    let found = pyval::truthy(engine.get("found").unwrap_or(&Value::Null));
+    let found = pyval::truthy(engine.get("found").unwrap_or(&NULL));
     Value::Object(obj(vec![
         (
             "version",

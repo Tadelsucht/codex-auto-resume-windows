@@ -627,7 +627,7 @@ fn recovery_facts(
         .collect();
     // Review V6: and every record the running edition's plug handed over that waits now (sorted by conversation).
     for (thread, reason) in engine.handed_waits() {
-        if let (Some(thread), Value::Str(reason)) = (thread.as_str(), reason)
+        if let (Some(thread), Value::Str(reason)) = (thread.as_str(), &reason)
             && let Some(reason) = reason.as_str()
         {
             waiting.push((Some(thread.to_owned()), Some(reason.to_owned())));

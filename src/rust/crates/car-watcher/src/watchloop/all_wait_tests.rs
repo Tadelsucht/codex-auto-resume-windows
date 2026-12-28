@@ -28,7 +28,7 @@ fn tick(
 fn restart(note: &Map) -> Map {
     let s = to_string(&Value::Object(note.clone()), &Default::default()).unwrap();
     assert!(s.len() < 3200);
-    let Value::Object(m) = from_str(&s).unwrap() else {
+    let Ok(m) = from_str(&s).unwrap().into_object() else {
         panic!()
     };
     m

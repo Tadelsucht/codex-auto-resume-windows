@@ -46,7 +46,7 @@ fn last_context(path: &str, start: u64) -> std::io::Result<Option<Map>> {
         // `whole`: this piece starts a line, rather than going on with one too long to read or cut by the window.
         if whole && ended && contains(&line, b"\"turn_context\"") {
             let event = std::str::from_utf8(&line).ok().and_then(json_text);
-            if let Some(Value::Object(event)) = event
+            if let Some(Value::Object(event)) = &event
                 && event
                     .get("type")
                     .is_some_and(|kind| pyval::is(kind, "turn_context"))

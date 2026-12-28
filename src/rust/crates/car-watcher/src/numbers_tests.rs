@@ -102,10 +102,10 @@ fn host(managed: i64, collections: i64, popups: i64) -> Map {
 }
 
 fn parsed(line: &str) -> Map {
-    match car_machine::compat::loads(line).expect("JSON") {
-        Value::Object(map) => map,
-        other => panic!("no object: {other:?}"),
-    }
+    car_machine::compat::loads(line)
+        .expect("JSON")
+        .into_object()
+        .unwrap_or_else(|other| panic!("no object: {other:?}"))
 }
 
 fn whole(map: &Map, name: &str) -> Option<i64> {
@@ -470,7 +470,7 @@ fn the_watcher_s_own_paths_count_their_work() {
         ),
         crate::clock::LogClock::here(),
     );
-    log.engine(None, "recovered", &Value::Null);
+    log.engine(None, "recovered", &car_machine::json::NULL);
     let after = COUNTS.now();
     let ran = |work: Work| after.ran[work as usize] - before.ran[work as usize];
     assert!(ran(Work::Settings) >= 1);

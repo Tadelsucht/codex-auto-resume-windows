@@ -120,7 +120,7 @@ impl ChainMemory {
         let Ok(text) = String::from_utf8(bytes) else {
             return Ok(None);
         };
-        let Ok(Value::Object(document)) = loads(&text) else {
+        let Ok(Value::Object(document)) = &loads(&text) else {
             return Ok(None);
         };
         // `found.get("format") == FORMAT`: 1 is 1.0 is True.

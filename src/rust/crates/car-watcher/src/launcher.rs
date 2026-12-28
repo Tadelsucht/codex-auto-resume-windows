@@ -274,7 +274,7 @@ fn unsupervised(world: &dyn LauncherWorld, home: &Path, word: Option<&str>) {
 
 /// `_why_held(home)`: why the start question named no supervisor, a closed word, or None.
 fn why_held(world: &mut dyn LauncherWorld, home: &Path) -> Option<String> {
-    match world.supervise_held(home) {
+    match &world.supervise_held(home) {
         Value::Str(word) => word.as_str().and_then(|word| {
             // `word.replace("_", "").isalpha()`: Python's letters (L*), not Rust's Alphabetic (REVIEW-std N2).
             let letters: String = word.chars().filter(|c| *c != '_').collect();
@@ -513,9 +513,7 @@ pub fn main(world: &mut dyn LauncherWorld, argv: &[String]) -> i32 {
     let config = (|| -> Option<(Map, PathBuf)> {
         let raw = car_machine::pyfile::read(here.join(CONFIG_NAME)).ok()?;
         let text = std::str::from_utf8(&raw).ok()?;
-        let Ok(Value::Object(config)) = car_machine::json::from_str(text) else {
-            return None;
-        };
+        let config = car_machine::json::from_str(text).ok()?.into_object().ok()?;
         let home = match config.get("home") {
             Some(Value::Str(home)) => PathBuf::from(home.as_str()?),
             _ => return None,

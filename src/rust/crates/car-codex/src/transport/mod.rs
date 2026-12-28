@@ -702,10 +702,7 @@ fn not_started(code: &str) -> Map {
 }
 
 fn answer(pairs: Vec<(&str, Value)>) -> Map {
-    match object(pairs) {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    }
+    object(pairs).into_object().unwrap_or_default()
 }
 
 /// What a send answers once the guard was left: the receipt of a process that exists (or the add's answer), else

@@ -193,7 +193,7 @@ impl Route {
             &speech,
             &Value::from(event),
             &Value::Object(detail.clone()),
-            &Value::Null,
+            &car_machine::json::NULL,
             false,
             // About the watcher itself: it has no conversation that a click could open elsewhere.
             car_surface::notifier::click_destination(&values, false),
@@ -208,7 +208,7 @@ impl Route {
             use car_surface::notice_presence::{
                 APP_ENABLED, MODE_UNRESTRICTED, QUNS_ACCEPTS_NOTIFICATIONS,
             };
-            let Ok(Value::Object(facts)) = presence() else {
+            let Ok(Value::Object(facts)) = &presence() else {
                 return Ok(false);
             };
             if facts.get("notification_state") != Some(&Value::from(QUNS_ACCEPTS_NOTIFICATIONS))
@@ -349,7 +349,7 @@ mod tests {
         let second = events
             .next(std::time::Duration::from_millis(10))
             .expect("the second");
-        let Value::Object(second) = second else {
+        let Value::Object(second) = &second else {
             unreachable!()
         };
         let Some(Value::Object(card)) = second.get("notice") else {
@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn presence_answers_the_six_names_card_allowed_reads() {
-        let Ok(Value::Object(map)) = presence() else {
+        let Ok(Value::Object(map)) = &presence() else {
             panic!()
         };
         let names: Vec<&str> = map.keys().filter_map(|key| key.as_str()).collect();
@@ -438,8 +438,12 @@ fn card_for(event: &str, last: bool, values: &Value) -> bool {
 }
 #[test]
 fn grace_cannot_depend_on_an_unacknowledged_card() {
-    assert!(!card_for(crate::afterwork::GRACE, false, &Value::Null));
-    assert!(card_for("ordinary", false, &Value::Null));
+    assert!(!card_for(
+        crate::afterwork::GRACE,
+        false,
+        &car_machine::json::NULL
+    ));
+    assert!(card_for("ordinary", false, &car_machine::json::NULL));
 }
 
 #[test]

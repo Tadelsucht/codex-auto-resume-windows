@@ -315,7 +315,7 @@ mod tests {
             },
             count: 3,
         };
-        let Value::Object(map) = cell(&counted) else {
+        let Value::Object(map) = &cell(&counted) else {
             panic!()
         };
         let names: Vec<&str> = map.keys().filter_map(|key| key.as_str()).collect();

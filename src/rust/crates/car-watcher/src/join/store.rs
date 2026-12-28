@@ -429,6 +429,7 @@ impl car_engine::Store for EngineStore {
 mod tests {
     use super::*;
     use car_engine::Store as _;
+    use car_machine::json::NULL;
     use car_scheduler::Store as _;
     use car_store::records::Register;
     use std::{
@@ -562,7 +563,7 @@ mod tests {
         ] {
             let key = digit.repeat(64);
             assert_eq!(store.usage_check_asked(&key, NOW).unwrap(), expected);
-            assert_eq!(map.get(key.as_str()).unwrap_or(&Value::Null), &expected);
+            assert_eq!(map.get(key.as_str()).unwrap_or(&NULL), &expected);
         }
         fs::write(folder.join(&id), "14.5 rescan").unwrap();
         assert_eq!(store.usage_check_asked(&id, NOW), Ok(Value::Float(14.5)));

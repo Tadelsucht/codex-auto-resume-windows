@@ -1,6 +1,7 @@
 //! The loop's self-check between ticks and the layout it says (`_self_check`, `_layout_said`).
 
 use super::*;
+use car_machine::json::NULL;
 
 /// `_self_check(store, engine, started)`: one tick of the watcher's judge of its own looks, and what it says written
 /// beside the heartbeat, only when that changed.
@@ -153,13 +154,12 @@ pub(super) fn self_check(
 /// beta.2, the Codex engine's version as the same look says it (the engine a label was seen on), or null.
 fn layout_said(world: &mut dyn World) -> Res<(Value, Value, Value)> {
     let kept = world.layout()?;
-    let Value::Object(kept) = kept else {
+    let Value::Object(kept) = &kept else {
         return Ok((Value::Null, Value::Null, Value::Null));
     };
-    let engine = car_machine::domain::public::version_word(
-        kept.get("engine_version").unwrap_or(&Value::Null),
-    )
-    .map_or(Value::Null, Value::from);
+    let engine =
+        car_machine::domain::public::version_word(kept.get("engine_version").unwrap_or(&NULL))
+            .map_or(Value::Null, Value::from);
     let found = match kept.get("layout") {
         Some(Value::Object(found)) => found.clone(),
         _ => Map::new(),
@@ -174,10 +174,10 @@ fn layout_said(world: &mut dyn World) -> Res<(Value, Value, Value)> {
             _ => false,
         });
     let untested = if app_open && matches!(kept.get("catalogued"), Some(Value::Bool(false))) {
-        car_machine::domain::public::version_word(kept.get("app_version").unwrap_or(&Value::Null))
+        car_machine::domain::public::version_word(kept.get("app_version").unwrap_or(&NULL))
             .or_else(|| {
                 car_machine::domain::public::version_word(
-                    kept.get("engine_version").unwrap_or(&Value::Null),
+                    kept.get("engine_version").unwrap_or(&NULL),
                 )
             })
             .map_or(Value::Null, Value::from)
@@ -310,7 +310,7 @@ mod nu5_tests {
     #[test]
     fn nu5_a_counted_label_carries_its_engine_and_the_editions_pointer() {
         let said = labelled(&counted(), &Value::from("26.1.2"), true);
-        let Value::Object(cell) = said else {
+        let Value::Object(cell) = &said else {
             panic!("a counted label is an object");
         };
         assert_eq!(cell.get("kind"), Some(&Value::from("thread_source")));
@@ -318,19 +318,16 @@ mod nu5_tests {
         assert_eq!(cell.get("count"), Some(&Value::from(3_i64)));
         assert_eq!(cell.get("engine"), Some(&Value::from("26.1.2")));
         assert_eq!(cell.get("pointer"), Some(&Value::Bool(true)));
-        let plain = labelled(&counted(), &Value::Null, false);
-        let Value::Object(cell) = plain else {
+        let plain = labelled(&counted(), &NULL, false);
+        let Value::Object(cell) = &plain else {
             panic!("a counted label is an object");
         };
-        assert_eq!(cell.get("engine"), Some(&Value::Null));
+        assert_eq!(cell.get("engine"), Some(&NULL));
         assert_eq!(cell.get("pointer"), Some(&Value::Bool(false)));
     }
 
     #[test]
     fn nu5_nothing_counted_is_no_label() {
-        assert_eq!(
-            labelled(&Value::Null, &Value::from("26.1.2"), true),
-            Value::Null
-        );
+        assert_eq!(labelled(&NULL, &Value::from("26.1.2"), true), Value::Null);
     }
 }

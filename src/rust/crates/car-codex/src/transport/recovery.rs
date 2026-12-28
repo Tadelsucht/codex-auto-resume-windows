@@ -171,9 +171,11 @@ impl Backend {
     }
 
     pub fn recovery_identity(&mut self, thread: Option<&str>) -> Result<Value> {
-        if let Some(Value::Object(mut app)) = self.app_identity()? {
-            app.insert("server".into(), Value::Null);
-            return Ok(Value::Object(app));
+        if let Some(mut app) = self.app_identity()?
+            && let Value::Object(map) = &mut app
+        {
+            map.insert("server".into(), Value::Null);
+            return Ok(app);
         }
         // A second home without a database holder must prove this very conversation.
         // Never carry the proof over to another thread or a home-wide query.

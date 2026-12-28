@@ -462,7 +462,7 @@ mod tests {
             backend.session_holder(),
             Value::Array(vec![Value::from(7), Value::from(1.5)])
         );
-        let Value::Object(kept) = backend.protocol_results() else {
+        let Value::Object(kept) = &backend.protocol_results() else {
             panic!("a dict of the helper's answers");
         };
         assert_eq!(
@@ -510,7 +510,7 @@ mod tests {
         let answer = backend
             .send("not-a-uuid", &Str::from("go on"), &guard)
             .unwrap();
-        let Value::Object(answer) = answer else {
+        let Value::Object(answer) = &answer else {
             panic!("a dict");
         };
         assert_eq!(answer.get("outcome"), Some(&Value::from("not_started")));

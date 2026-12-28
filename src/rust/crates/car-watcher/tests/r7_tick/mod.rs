@@ -142,7 +142,7 @@ pub fn check_with(
     if code == 0 {
         let mut snapshots = 0;
         let mut unavailable = 0;
-        while let Some(Value::Object(event)) = events.next(std::time::Duration::ZERO) {
+        while let Some(Value::Object(event)) = &events.next(std::time::Duration::ZERO) {
             if event.get("kind") == Some(&Value::from("snapshot")) {
                 if event.get("snapshot")
                     == Some(&Value::Object(Map::from([(

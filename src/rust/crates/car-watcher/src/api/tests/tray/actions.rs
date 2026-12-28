@@ -34,7 +34,7 @@ fn tray_starting_hidden_can_attach_once_after_a_reload() {
     app.update_tray(&store, false);
     app.update_tray(&store, false);
     for kind in ["surfaces", "snapshot", "snapshot"] {
-        let Some(Value::Object(event)) = events.next(Duration::ZERO) else {
+        let Some(Value::Object(event)) = &events.next(Duration::ZERO) else {
             panic!("missing {kind}")
         };
         assert_eq!(event.get("kind"), Some(&kind.into()));
@@ -93,7 +93,7 @@ fn tray_disarm_only_applies_to_the_batch_in_the_open_menu() {
     );
     let mut now = Map::new();
     crate::surface::icon_answers(&control, &mut now);
-    assert_eq!(now.get("power_armed"), Some(&Value::Null));
+    assert_eq!(now.get("power_armed"), Some(&car_machine::json::NULL));
     let _ = std::fs::remove_dir_all(base);
 }
 
@@ -141,14 +141,14 @@ fn tray_late_card_cancel_refreshes_both_views() {
     // The first cancellation happened in another view. The card is still on screen.
     store.cancel_interruption(&key, 101., "gui").unwrap();
     let uri = car_surface::notice_uris::cancel_uri(&Value::from(key.as_str()));
-    let Value::Object(reply) = watcher.post_action(
+    let Value::Object(reply) = &watcher.post_action(
         "notice_action",
         &Map::from([("uri".into(), Value::from(uri))]),
     ) else {
         panic!()
     };
     assert_eq!(reply.get("result"), Some(&Value::from("already_finished")));
-    let Some(Value::Object(event)) = watcher.events.next(std::time::Duration::ZERO) else {
+    let Some(Value::Object(event)) = &watcher.events.next(std::time::Duration::ZERO) else {
         panic!("no fresh snapshot")
     };
     assert!(event.contains_key("popup") && event.contains_key("snapshot"));

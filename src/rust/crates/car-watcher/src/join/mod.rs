@@ -16,7 +16,7 @@ pub mod store;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use car_config::logbook::Logbook;
-use car_machine::json::{Map, Value};
+use car_machine::json::{Map, NULL, Value};
 
 use crate::clock::LogClock;
 use crate::fail::{Fault, Res};
@@ -50,7 +50,7 @@ fn registered_states_and_events_keep_their_original_codes() {
 fn unregistered_event_text_cannot_make_a_watcher_log_line() {
     let path = std::env::temp_dir().join(format!("car-watch-code-{}.log", std::process::id()));
     let book = Logbook::open(path.to_str().unwrap(), "", &[]);
-    SharedLog::new(book, LogClock::here()).engine(None, "untrusted\nsecond", &Value::Null);
+    SharedLog::new(book, LogClock::here()).engine(None, "untrusted\nsecond", &NULL);
     let said = std::fs::read_to_string(&path).unwrap();
     std::fs::remove_file(path).unwrap();
     assert_eq!(said.lines().count(), 1);
@@ -82,7 +82,7 @@ impl SharedLog {
 
     fn reconciliation(&self) -> car_engine::ReconciliationLog {
         let log = self.clone();
-        Box::new(move |thread, code| log.engine(Some(thread), code, &Value::Null))
+        Box::new(move |thread, code| log.engine(Some(thread), code, &NULL))
     }
 
     /// `EngineLog(logger)(thread_id, code, detail)`.

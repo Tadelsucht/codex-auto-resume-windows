@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use car_machine::json::{Int, Map, Value};
+use car_machine::json::{Int, Map, NULL, Value};
 use car_machine::pyval;
 use car_policy::settings::memguard;
 use car_policy::settings::os::Os;
@@ -175,7 +175,7 @@ impl Health {
         let heartbeat = store.watcher_status()?.unwrap_or_default();
         let enabled = settings.enabled;
         let observe_only = settings.observe_only
-            || pyval::truthy(pyval::get(values, "observe_only").unwrap_or(&Value::Null));
+            || pyval::truthy(pyval::get(values, "observe_only").unwrap_or(&NULL));
         let rows = Value::Array(store.pending()?.into_iter().map(Value::Object).collect());
         let reading = heartbeat.get("usage").cloned().unwrap_or(Value::Null);
         let content = statusfile::content(

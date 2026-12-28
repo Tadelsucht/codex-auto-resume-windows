@@ -48,10 +48,10 @@ pub fn show(
     {
         return Ok(false);
     }
-    let answers = match probe() {
-        Ok(Value::Object(found)) => found,
-        _ => Map::new(),
-    };
+    let answers = probe()
+        .ok()
+        .and_then(|value| value.into_object().ok())
+        .unwrap_or_default();
     if !car_surface::notice_presence::card_allowed(
         &car_surface::notice_presence::Answers::from_probes(&answers),
     ) {
@@ -242,7 +242,7 @@ mod tests {
         // Every answer the card's: one `demo` event with the made-up card, ended once by notice_complete.
         assert!(show(&events, &values(Value::Bool(true)), 1.8e9, &card_answers).unwrap());
         let found = events.next(Duration::ZERO).expect("the demo event");
-        let Value::Object(found) = found else {
+        let Value::Object(found) = &found else {
             panic!("an object")
         };
         assert_eq!(found.get("kind"), Some(&Value::from("demo")));

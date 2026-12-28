@@ -91,9 +91,9 @@ impl<R: Read> PopupControl for ControlPopup<'_, R> {
             .postpone(
                 interruption_id,
                 thread_id,
-                &Value::Null,
+                &car_machine::json::NULL,
                 preset,
-                &Value::Null,
+                &car_machine::json::NULL,
                 "gui",
             )
             .map_err(raised)

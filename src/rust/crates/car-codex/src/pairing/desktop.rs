@@ -84,7 +84,7 @@ fn checked_pair(
     {
         return Err(Error::Adapter("process_parent_identity_invalid"));
     }
-    let Value::Object(mut paired) = app else {
+    let Ok(mut paired) = app.into_object() else {
         return Err(Error::Adapter("process_identity_changed"));
     };
     paired.insert(Str::from("server"), server);
@@ -307,7 +307,7 @@ fn match_desktop(
             {
                 return Err(ambiguous());
             }
-            let Value::Object(mut app) = checked_identity(system, main)? else {
+            let Ok(mut app) = checked_identity(system, main)?.into_object() else {
                 return Err(ambiguous());
             };
             app.insert("server".into(), Value::Null);
