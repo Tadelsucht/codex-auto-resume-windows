@@ -27,13 +27,21 @@ v0.6.29 is the safer choice.
   notifications switch.
 - **When Codex answers in a way the app does not know, it waits instead of guessing.** A limit it has no name for no longer reads as
   usage being free. An unclear refusal of a queued message counts as uncertain, so the message is never sent twice. When Codex's history
-  stands still while a conversation goes on, the app says so.
-- **Codex's server is found under another name too.** If a Codex update renames the program that has your conversation open, the
-  watcher still finds it, as long as it is signed by OpenAI and belongs to the app.
+  stands still while a conversation goes on, or Codex starts to write conversations in a form the app cannot read, it says so. Right
+  before a message goes out, the conversation is read again; if that fails, the app waits.
+- **Codex is found under another name or in another place too.** If a Codex update renames or moves the app or the program that has
+  your conversation open, the watcher still finds it, as long as it is OpenAI's own. Two versions running side by side during an update
+  no longer stop a recovery, and each of several Codex homes finds its own server.
+- **The Dashboard opens where you closed it.** Its place, its size and whether it filled the screen come back. If that monitor is gone,
+  it opens in the middle as before.
+- **The icon and the Dashboard say the important thing first.** A failure you have not seen comes before the reason for waiting, and a
+  pause shows as paused at once.
 - **Setup notices another installation in more cases.** It used to look only at what starts with Windows. It now also looks at the
   usual folder, the installed apps list and what is running, and it no longer stops at the remains of an installation that is gone.
+  A sign-in command that belongs to another program is never replaced unless you ask for it.
+- **Removing the app no longer waits long for Codex.** It asks Codex about this plugin alone, not about every plugin there is.
 - **A diagnostics report hides folder names written with slashes.** Full paths were hidden already; now a relative one such as
-  `client/project` is too. The names of Codex's own requests stay readable.
+  `client/project` is too, and so is a file name with spaces in it. The names of Codex's own requests stay readable.
 - **The new windows lose four small faults.** The frame around the chosen button shows only while you use the keyboard. A hidden window no
   longer plays its movements. Korean text does not break inside a command. One card that cannot be drawn no longer holds up the
   pages after it.
@@ -43,10 +51,13 @@ v0.6.29 is the safer choice.
 ### Advanced edition
 
 - **Click a heading to sort the list of advanced features.** *Feature* sorts by name and *State* puts what is on first. A second
-  click turns the order round and a third brings back the usual one, which is also what you see until you click.
+  click turns the order round and a third brings back the usual one, which is also what you see until you click. It works with the
+  keyboard too - Tab reaches the headings, Enter or Space sorts - and a screen reader says the order.
   (suggested by [@cervinho](https://github.com/cervinho), [Discussion #84](https://github.com/songyb111-gachon/codex-auto-resume-windows/discussions/84))
 - **A usage warning is shown once, also when the watcher restarts.** The usage meter's warning could come a second time when the
   watcher was started again within 15 minutes, for example by an update.
+- **A message can be scheduled for a new conversation.** The list to choose from shows your recent conversations, not only those with a
+  recovery behind them. *Pause* no longer waits while a message is being taken back from Codex's queue.
 
 ### For developers
 

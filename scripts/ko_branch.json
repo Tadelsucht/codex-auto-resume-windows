@@ -44,7 +44,8 @@
     "skills/codex-auto-resume/SKILL.md": "Instructions Codex reads to operate the plugin, not prose a person reads. Translating it would make the two branches behave differently, which is exactly what generating ko from main exists to prevent.",
     "docs/WINGET.md": "A maintainer's note on submitting the winget manifests, read by the one person who submits them, who reads English; the files it describes are English.",
     ".github/GENERATED-BRANCH.md": "Written by the generator, for maintainers, and only exists on ko.",
-    "tests/rustdiff/README.md": "The Rust port's differential harness: its commands and recorded runs, read by the developers who port the core beside the test code it describes; nothing a user reads, and never on main before the port is."
+    "tests/rustdiff/README.md": "The Rust port's differential harness: its commands and recorded runs, read by the developers who port the core beside the test code it describes; nothing a user reads, and never on main before the port is.",
+    "tests/measure/README.md": "How the developers time two installed versions side by side, read beside the script it describes; nothing a user reads."
   },
   "_reviewed_comment": [
     "The English source each Korean document was last translated from.",
@@ -60,10 +61,10 @@
     "CI does not translate anything. A person decides what the Korean should say."
   ],
   "reviewed": {
-    "docs/CHANGELOG.md": "f3ce195b0036d17488d916c2986513278e80169845a884cf1fe0ff65ec14b28e",
+    "docs/CHANGELOG.md": "084b54f8de048086505b48ad6892c9745456e098b1fc520475287ec879bbd21c",
     "docs/CONTRIBUTING.md": "6cc63acb77cdecb77c733e07a079cbf1ad056734acaab11a998fd9fb5390f7c9",
     "docs/CONTRIBUTORS.md": "79fd6dcf9c6478208623e915c5c61f63e9f2501c06929691e1464a6a86540379",
-    "docs/PRIVACY.md": "3202a439f72c7967a6ad66b3e34f49e3021c960d89975f1580c50d2317c7b3fa",
+    "docs/PRIVACY.md": "dbeca0635d97598c93f6763c1df9f56ed0806514a57437e3e57035be59a9c2e3",
     "README.md": "aae0b1ac0499588aa19505e32ac92bb07093adbfd88fa9a9e05dc1c1e2c1f613",
     "docs/SECURITY.md": "75168b53a451732dcd657dea56bd1007cebfd7cd63a88fcec7faff7b95e6ce57",
     "docs/SUPPORT.md": "6a25709d8a9445e20d8d7081d6b4ae285998eebfa2bad6c9d9f009d0b9bdfb40",
