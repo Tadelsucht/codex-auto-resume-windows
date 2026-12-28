@@ -3,6 +3,11 @@ use super::{Features, List, Token, View, Where, get};
 use car_platform::ui::popup::compare;
 use car_ui::list::Row;
 
+/// The place of the chosen feature among the rows as they stand.
+pub(super) fn chosen(list: &List) -> Option<usize> {
+    let key = &list.selected()?.key;
+    list.rows().iter().position(|r| r.key == *key)
+}
 #[derive(Default)]
 pub(crate) struct Bookmark {
     order: Option<(usize, bool)>,
@@ -104,5 +109,6 @@ impl Features {
         self.headings(list);
         list.replace(pos, self.feature_rows());
         list.reveal_selection(pos);
+        self.list_row = chosen(list);
     }
 }

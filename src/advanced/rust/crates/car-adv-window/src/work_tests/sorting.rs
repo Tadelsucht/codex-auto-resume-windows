@@ -156,6 +156,34 @@ fn state_refresh_reveals_the_same_id_after_insert_remove_and_toggle() {
     }
 }
 #[test]
+fn a_refresh_leaves_a_sorted_list_where_the_person_scrolled_it() {
+    let mut f = sample();
+    let rows = (0..28)
+        .map(|n| format!(r#",{{"id":"r{n}","state":"shadow"}}"#))
+        .collect::<String>();
+    f.c.adopt(map(&format!(
+        r#"{{"done":true,"capabilities":[{{"id":"a","state":"armed"}}{rows}]}}"#
+    )));
+    for column in [None, Some(0), Some(1)] {
+        show(&mut f, "en", |f, v| {
+            if let Some(i) = column {
+                press(f, v, i);
+            }
+        });
+        // What a turn of the wheel leaves behind (frame.rs), away from the chosen feature.
+        let far = if list_first(&mut f) == 0 { 12 } else { 0 };
+        f.list_top = Some(far);
+        for _ in 0..2 {
+            assert_eq!(list_first(&mut f), far, "{column:?}");
+        }
+    }
+}
+fn list_first(f: &mut Features) -> i32 {
+    let mut first = 0;
+    show(f, "en", |_, v| first = list(v).first_row());
+    first
+}
+#[test]
 fn a_language_replacement_keeps_the_choice_and_reorders_new_words() {
     let old = Advanced::default();
     let mut f = sample();

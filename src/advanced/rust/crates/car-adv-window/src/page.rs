@@ -49,6 +49,7 @@ pub(crate) struct Features {
     pub held: bool,
     pub reveal: bool,
     pub list_top: Option<i32>,
+    pub list_row: Option<usize>,
     pub order: Option<(usize, bool)>,
     pub scroll_top: bool,
     /// Open the notices card was pressed (AdvancedRemote.cs OpenNoticesCard): the column goes to the courier's card once it

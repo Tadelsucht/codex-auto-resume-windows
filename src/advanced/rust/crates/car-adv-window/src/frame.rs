@@ -366,9 +366,12 @@ impl Features {
             v.tree.change::<List>(id, |l| {
                 // Choosing before layout used a one-row viewport. Restore the list independently of the cards.
                 l.set_first_row(place, self.list_top.unwrap_or(0));
-                if self.list_top.is_none() || self.order.is_some() {
+                let row = order::chosen(l);
+                // Sorted by state, a change can move the chosen row. One that stayed leaves the scroll to the person.
+                if self.list_top.is_none() || self.order.is_some() && self.list_row != row {
                     l.reveal_selection(place);
                 }
+                self.list_row = row;
                 Some(Change::Look)
             });
             if let Some(scroll) = v.nodes.scroll {
