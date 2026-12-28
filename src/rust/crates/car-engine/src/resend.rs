@@ -191,7 +191,7 @@ impl Engine {
         {
             return Ok(());
         }
-        let app = self.backend.app_identity()?;
+        let app = self.backend.app_for_thread(thread)?;
         if !truthy(&app) || !car_machine::pyval::is(&self.backend.loaded(thread, &app)?, "loaded") {
             return Ok(());
         }

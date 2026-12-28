@@ -404,6 +404,68 @@ pub fn official<'a>(
         .filter(move |path| pairing::official_engine(system, path).0)
 }
 
+/// Only the watcher needs a compatible starting point to reach a conversation's lock.
+/// A previous writer's file must still be in this app's tree and pass discovery again.
+pub fn discover_for_recovery(
+    desktop: (&dyn System, &str),
+    explicit: Option<&str>,
+    compatible: car_config::codex::Compatible,
+    previous: Option<&str>,
+    env: car_config::winpath::Env,
+    config: &car_config::Os,
+) -> (
+    std::result::Result<String, car_config::codex::DiscoverError>,
+    bool,
+) {
+    let named = explicit.is_some_and(|s| !s.is_empty())
+        || env(car_config::paths::ENV_CODEX_EXE).is_some_and(|s| !s.is_empty());
+    let (system, home) = desktop;
+    if !named
+        && let Ok(rows) = pairing::inventory(system)
+        && let Ok(paths) = pairing::server_engines(system, &rows)
+        && paths.len() > 1
+    {
+        let wanted =
+            previous.and_then(|hint| paths.iter().find(|path| path.to_lowercase() == hint));
+        let running = if let Some(path) = wanted {
+            vec![path.clone()]
+        } else {
+            pairing::paths_for_home(system, &rows, Some(home)).unwrap_or_default()
+        };
+        // Use only paths that passed the same file, signature and interface checks.
+        let first = RefCell::new(None);
+        let check = |path: &str| {
+            compatible(path)?;
+            if running.iter().any(|p| p.eq_ignore_ascii_case(path)) {
+                first.borrow_mut().get_or_insert_with(|| path.to_owned());
+            }
+            Ok(())
+        };
+        let choice = car_config::codex::discover_codex_exe(
+            None,
+            &check,
+            Some(&|| Some(running.clone())),
+            true,
+            true,
+            env,
+            config,
+        );
+        return (
+            choice.or_else(|error| first.into_inner().ok_or(error)),
+            true,
+        );
+    }
+    discover_asking_app(
+        desktop,
+        explicit,
+        compatible,
+        previous.is_some(),
+        true,
+        env,
+        config,
+    )
+}
+
 /// Decision 16 (the maintainer, 2026-12-10, from v0.6.27-beta.5): `discover_codex_exe` as the product's discoveries
 /// call it - the watcher's (`seen`: the app was seen serving from another engine), the doctor's and status', the live
 /// check's and the advanced edition's own - asking the ChatGPT app which engine it runs (`ask_app`) whenever the app

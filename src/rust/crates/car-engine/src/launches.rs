@@ -114,7 +114,10 @@ impl Engine {
     ) -> bool {
         use crate::py::{eq, get, s, truthy};
         let thread = s(claim, "thread_id");
-        if !self.backend.app_identity().is_ok_and(|id| eq(&id, app))
+        if !self
+            .backend
+            .app_for_thread(&thread)
+            .is_ok_and(|id| eq(&id, app))
             || !self
                 .backend
                 .loaded(&thread, app)

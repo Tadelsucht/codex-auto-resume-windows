@@ -907598,5 +907598,185 @@
    }
   },
   "summary": "Purge takes the folder writer's schema 6 backup with the rest of the recovery history."
+ },
+ {
+  "id": "issue85-engine-parent",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_pairing",
+  "test": "PairingDiff.test_generated_rows",
+  "cases": {
+   "generated rows case 116, op 33 (under_app)": {
+    "reference": {"ok":false},
+    "rust": {"ok":true}
+   },
+   "generated rows case 541, op 11 (under_app)": {
+    "reference": {"ok":false},
+    "rust": {"ok":true}
+   },
+   "generated rows case 541, op 29 (under_app)": {
+    "reference": {"ok":false},
+    "rust": {"ok":true}
+   }
+  },
+  "summary": "A conversation writer can descend from another engine through a continuous chain of app helpers and engines with ordered start times."
+ },
+ {
+  "id": "issue85-live-main",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_pairing",
+  "test": "PairingDiff.test_known_layouts",
+  "cases": {
+   "known layouts case 0, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.915.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 3, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.915.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 4, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 4, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 7, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 7, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 4, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 5, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 6, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 7, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 12, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1111.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 15, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1111.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 16, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 16, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 19, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 19, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 24, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 27, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 28, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 31, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 16, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 17, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 18, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 19, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 36, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1200.1.0_x64__2p2nqsd0c76g0\\openai codex.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 39, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1200.1.0_x64__2p2nqsd0c76g0\\openai codex.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 44, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 44, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 46, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 46, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 47, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 47, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 44, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 45, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 46, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 47, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   }
+  },
+  "summary": "When several engines could serve the app or the databases give repeated evidence, recovery keeps the checked main without naming a server. A second home still needs positive proof. The exclusive live writer determines which conversation is open."
  }
 ]

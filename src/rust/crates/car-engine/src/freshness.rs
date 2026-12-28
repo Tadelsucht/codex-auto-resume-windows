@@ -306,7 +306,7 @@ impl Engine {
         {
             return Ok(value.clone());
         }
-        let app = self.backend.app_identity()?;
+        let app = self.backend.app_for_thread(thread_id)?;
         let value = if truthy(&app) {
             self.backend.loaded(thread_id, &app)?
         } else {

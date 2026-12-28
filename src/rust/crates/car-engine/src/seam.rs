@@ -403,6 +403,10 @@ pub trait LaunchGuard {
 pub trait Backend {
     /// `app_identity()`: the app's process identity, or `None` (`Value::Null`).
     fn app_identity(&self) -> Py<Value>;
+    /// A home may need its own writer lock to establish which app serves it.
+    fn app_for_thread(&self, _thread_id: &str) -> Py<Value> {
+        self.app_identity()
+    }
     /// `loaded(thread_id, app_identity)`: "loaded", "notLoaded", "elsewhere" or "unknown".
     fn loaded(&self, thread_id: &str, app_identity: &Value) -> Py<Value>;
     /// `usage()`: `{"available", "reset_at", "limit_type", "reason"}`.
@@ -456,6 +460,9 @@ pub type WorkerSend =
 impl<T: Backend + ?Sized> Backend for std::sync::Arc<T> {
     fn app_identity(&self) -> Py<Value> {
         (**self).app_identity()
+    }
+    fn app_for_thread(&self, thread_id: &str) -> Py<Value> {
+        (**self).app_for_thread(thread_id)
     }
     fn loaded(&self, thread_id: &str, app_identity: &Value) -> Py<Value> {
         (**self).loaded(thread_id, app_identity)
