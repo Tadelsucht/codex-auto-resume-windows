@@ -42,7 +42,7 @@ pub const ACTIONS: [(&str, usize, Do, &[&str]); 12] = [
         6,
         popup,
         &[
-            "first read waited for",
+            "opened before the first read",
             "set_interruption_recovery",
             "set_enabled",
             "row menu",
@@ -262,8 +262,9 @@ fn popup(w: &mut World, i: usize) {
     let began = Instant::now();
     w.icon(DOUBLE);
     let open = w.shown(POPUP, 1);
-    if began.elapsed() >= Duration::from_millis(250) {
-        w.did("first read waited for");
+    // The read is sent only below: the popup stands at once with its words for loading, and no longer waits for it.
+    if began.elapsed() < Duration::from_millis(250) {
+        w.did("opened before the first read");
     }
     w.snapshot(i, &now);
     pause(200);

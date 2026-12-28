@@ -143,7 +143,7 @@ class PopupOrderTests(unittest.TestCase):
         folder = ROOT / "src/rust/crates/car-tray/tests/repeat"
         popup = (folder / "actions.rs").read_text(encoding="utf-8").split("fn popup(", 1)[1].split("\n}", 1)[0]
         order = ['put(&mut unread, "read", false)', "w.snapshot(i, &unread)", "w.wait_for_unread()",
-                 "w.icon(DOUBLE)", "w.shown(POPUP, 1)", 'w.did("first read waited for")', "w.snapshot(i, &now)"]
+                 "w.icon(DOUBLE)", "w.shown(POPUP, 1)", 'w.did("opened before the first read")', "w.snapshot(i, &now)"]
         for line in order:
             self.assertIn(line, popup)
             popup = popup.split(line, 1)[1]
@@ -170,7 +170,7 @@ sys.exit((1 if "WRONG" in sys.argv[2] else 0) if again else int(sys.argv[3]))
 
     def test_only_the_named_actions_are_measured_twice_and_both_are_reported(self):
         first = ('    WRONG look: bytes grew by 16416 over 12 repetitions and then by 38584 and 7 (room 2048)\n'
-                 '    WRONG popup: never did: first read waited for\ntray: failed ["popup Ok(1)", "look Ok(1)"]')
+                 '    WRONG popup: never did: opened before the first read\ntray: failed ["popup Ok(1)", "look Ok(1)"]')
         step, calls = self.measure("repeat_tray", first, "{action}    N=6    60.0 s  blocks 4535+5+4+0+1\ntray: failed []")
         self.assertTrue(step.passed, step.said)
         self.assertCountEqual(calls[1:], ["look 8", "popup 8"])
@@ -178,7 +178,7 @@ sys.exit((1 if "WRONG" in sys.argv[2] else 0) if again else int(sys.argv[3]))
             self.assertIn("look measured twice", report)
             self.assertIn("popup measured twice", report)
             self.assertIn("38584", report)
-            self.assertIn("first read waited for", report)
+            self.assertIn("opened before the first read", report)
 
     def test_an_empty_second_run_does_not_clear_the_first(self):
         first = ('    WRONG mixed: native grew by 4064628 over 2 repetitions and then by 6851702 and -1436452 (room 2097152)\n'
