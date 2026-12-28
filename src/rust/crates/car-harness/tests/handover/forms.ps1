@@ -22,7 +22,7 @@ foreach ($fn in $tree.EndBlock.Statements) {
         'Test-BetaFourIdle','Get-StateForm','Find-NewStateBackup','Restore-AfterFailedPick','Resume-InterruptedPick',
         'Remove-PickRecord','Test-OrdinaryFile','Restore-PickedState',
         'Convert-StateForPutBack','Get-VersionParts','Compare-ProductVersion','Get-SinceValue','Get-VersionVerdict',
-        'Write-RemovalFile','Remove-PurgeRemainder','Enter-InstallMutex','Confirm-OlderReader','Save-PickRecord','Get-StateBackupKeys'
+        'Write-RemovalFile','Remove-PurgeRemainder','Enter-InstallMutex','Complete-ReaderStart','Confirm-OlderReader','Save-PickRecord','Get-StateBackupKeys'
     )) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
 function Get-EditionRelease { @{ archive = 'archive.zip' } }
@@ -34,6 +34,40 @@ function Convert-StateForOlder {
     param($Home_, $To)
     $script:asked = $To
     return 'converted 1 0 0 0 0'
+}
+if ($Mode -like 'stop-*') {
+    $installHome = $env:USERPROFILE = $env:LOCALAPPDATA = $env:CODEX_HOME = $root
+    $env:CAR_CORE_WORLD = Join-Path $root 'world.json'
+    [IO.File]::WriteAllText($env:CAR_CORE_WORLD, '{"watcher_running":false}')
+    $record = Join-Path $root '.codex-auto-resume-installing'
+    $line = 'standard running off 9.0.0'
+    $case = $Mode
+    $NoStartup = $true
+    $FolderPick = $RestartAfterCheck = $started = $off = $false
+    function Test-CurrentWatcherStopped { $script:off }
+    function Invoke-TestStop {
+        if ([IO.File]::ReadAllText($record) -cne $line) { throw 'wrong start' }
+        $null = & $env:STOP_CLI --home $root stop
+        if ($LASTEXITCODE -or [IO.File]::Exists($record)) { throw 'CLI did not retire start' }
+    }
+    function Stop-WatcherBeforeConversion {
+        Invoke-TestStop
+        $script:off = $case -ne 'stop-timeout'
+        return $script:off
+    }
+    function Start-WatcherAfterOlder { $script:started = $true; $script:off = $false; 'started' }
+    $ready = Confirm-OlderReader $root '9.0.0' standard older
+    if ($ready -ne ($case -ne 'stop-timeout')) { throw 'wrong stop answer' }
+    if (-not [IO.File]::Exists($record) -or [IO.File]::ReadAllText($record) -cne $line) { throw 'lost owed start' }
+    if ($case -eq 'stop-cut') { exit 0 }
+    if ($case -eq 'stop-person') { Invoke-TestStop }
+    if ($case -eq 'stop-timeout') { function Start-WatcherAfterOlder { 'running' } }
+    $start = $text.IndexOf('    if ((Test-Path variable:ReaderLock)')
+    $end = $text.IndexOf('    # The download is deleted', $start)
+    . ([scriptblock]::Create($text.Substring($start,$end-$start)))
+    if ($started -ne ($case -eq 'stop-success')) { throw 'wrong restart' }
+    if ([IO.File]::Exists($record) -ne ($case -eq 'stop-timeout')) { throw 'wrong retirement' }
+    exit 0
 }
 if ($Mode -like '0.6.*') {
     $installHome = $root
@@ -121,7 +155,7 @@ switch ($Mode) {
         $receipt = Join-Path $Config 'usage-answers.sqlite'
         $id = 'a1' * 32
         foreach ($name in 'usage-answers.sqlite','usage-answers.sqlite-wal','usage-answers.sqlite-shm','usage-answers.sqlite-journal',
-                 'homes-lost.txt','default-home.txt','default-home.42.tmp','.state-new.lock','.state-42-3.tmp-journal',
+                 'homes-lost.txt','homes-lost.42.tmp','default-home.txt','default-home.42.tmp','.state-new.lock','.state-42-3.tmp-journal',
                  'state.sqlite-mj00AF','state.sqlite.restoring',"once-words-$id.spent",'status.json','settings.12345678.json.tmp',
                  'compat-cache.123.json.tmp','reopen-after-update-123.txt','settings.unreadable-20251231T235959Z-2.json') {
             [IO.File]::WriteAllText((Join-Path $Config $name), 'ours')
