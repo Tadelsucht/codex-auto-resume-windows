@@ -292,13 +292,11 @@ try {
                                      "$script:off = $env:WAS -eq 'off'\nfunction Test-CurrentWatcherStopped { $script:off }")
         body = body.replace("function Stop-WatcherBeforeConversion { Write-Host 'STOP'; return $true }", """
 function Invoke-InstalledSetup { $script:off = $true; return @{Printed=@('stop requested; watcher exited')} }
-function Start-CurrentWatcher { param([switch]$WasStopped) if (-not $WasStopped) { Write-Host 'START' } }
+function Start-CurrentWatcher { param([switch]$WasStopped) if (-not $WasStopped) { $script:off = $false; Write-Host 'START' } }
 function Convert-StateForOlder { return $env:CONVERSION }
 $work = $installHome
-$pickConvert = $true
-$pickSchema = 3
-$installed = $foundVersion
-$code = 9
+$pickConvert = $true; $pickSchema = 3
+$installed = $foundVersion; $code = 9
 """)
         converting = region(bootstrap, "        $pickSince = Get-Date", "    # The install lock on every other route")
         rollback = region(bootstrap, "    $restored = $null", "    exit $code\n} catch")
@@ -309,6 +307,7 @@ $code = 9
                     out = self.run_body(BOOT, body, 15 if failed == "conversion" else 0, WAS=was, CODE="0",
                                         CONVERSION="failed" if failed == "conversion" else "nothing")
                     self.assertEqual(out.count("START"), int(was == "on"), out)
+                    self.assertFalse((self.home / ".codex-auto-resume-installing").exists(), out)
 
     def test_beta_four_cannot_release_a_legacy_save(self):
         pick.installation(self.home, "0.6.29", "advanced")

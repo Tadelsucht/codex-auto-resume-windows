@@ -85,3 +85,75 @@ fn unavailable_home_notes_do_not_block_a_compatible_wait() {
     assert_eq!(rows, w.store.pending().unwrap());
     assert_eq!(restored.default_owner(&rows[0]), Some("a".repeat(64)));
 }
+
+#[test]
+fn a_promoted_withdrawal_can_still_return_to_waiting() {
+    let _guard = private();
+    let mut w = waiting("promoted-withdrawal", true);
+    w.sim.outcome.store(
+        super::super::world::QUEUED,
+        std::sync::atomic::Ordering::SeqCst,
+    );
+    w.tick(14500.);
+    let row = w.store.all_records().unwrap().remove(0);
+    assert_eq!(row["state"], Value::from("queued"));
+    let dir = w.store.state_dir.clone();
+    let result =
+        car_store::downgrade::downgrade_after(&dir, 5, w.clock.now(), &Plain, true, || {
+            assert!(car_scheduler::watch::handover(&mut w.engine, &row).unwrap());
+            let after = w
+                .store
+                .get(car_machine::pyval::text(&row["interruption_id"]).unwrap())
+                .unwrap()
+                .unwrap();
+            assert_eq!(after["state"], Value::from("withdrawn_unconfirmed"));
+            assert_eq!(after["withdraw_reason"], Value::from("paused"));
+            true
+        });
+    assert!(result.is_err(), "{result:?}");
+    assert!(!fs::read_dir(&dir).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("state.v6-backup-")
+    }));
+    assert_eq!(sign_in(&dir).unwrap().schema_version().unwrap(), 6);
+}
+
+#[test]
+fn removal_survives_a_readdition_and_an_attempt_to_go_back() {
+    let _guard = private();
+    let w = switched("removal-pick");
+    let dir = installation(&w, "readded");
+    fs::write(dir.parent().unwrap().join(MARKER), "").unwrap();
+    let key = "a".repeat(64);
+    let store = sign_in(&dir).unwrap();
+    store
+        .save_watched_folders([(key.as_str(), r"D:\ExampleUser\extra", true)])
+        .unwrap();
+    let receipts = car_store::session::connect(&dir.join("usage-answers.sqlite")).unwrap();
+    for busy in [false, true] {
+        if busy {
+            receipts.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        }
+        for mode in ["older", "stops", "schema5"] {
+            let result = command(&dir, &["prepare-change", mode]);
+            assert_eq!(result.0, 1, "{busy} {mode}: {result:?}");
+        }
+        if busy {
+            receipts.execute_batch("ROLLBACK").unwrap();
+        }
+        assert_eq!(store.schema_version().unwrap(), 6);
+    }
+    assert_eq!(
+        store
+            .cancel_home(&key, BASE + 150., "home_removed")
+            .unwrap(),
+        1
+    );
+    drop(store);
+    record_pick(&dir);
+    to_five(&dir);
+    assert!(sign_in(&dir).unwrap().pending().unwrap().is_empty());
+}

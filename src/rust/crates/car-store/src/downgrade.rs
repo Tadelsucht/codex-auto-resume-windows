@@ -140,10 +140,14 @@ fn downgrade_open(
     }
     if folders {
         crate::schema::validate_schema(connection, true)?;
-        check_waiting_roles(connection)?;
     }
     if (version == 5 || folders) && !prepare() {
         return Err(Error::store("The state could not be downgraded"));
+    }
+    // A known refusal must not add a backup on each attempt. Recheck
+    // under the writer lock below in case a row changes during the copy.
+    if folders {
+        check_waiting_roles(connection)?;
     }
     let backup = state_dir.join(format!(
         "state.v{version}-backup-{}.sqlite",
@@ -164,6 +168,9 @@ fn downgrade_open(
         let mut report = Row::new();
         report.insert(Str::lit("changed"), Value::Bool(true));
         if folders {
+            // Preparation itself can leave a releasable withdrawal. Check
+            // the final rows under the same writer lock as the reduction.
+            check_waiting_roles(connection)?;
             // The copy keeps all owners. A returning watcher can also use
             // the ordinary default-home notes when they can be written.
             let _ = crate::Store::keep_waiting_homes(state_dir, links, connection);
@@ -214,18 +221,30 @@ fn downgrade_open(
     }
 }
 
+pub(crate) fn possible_waits() -> (String, Vec<Value>) {
+    use crate::machine::vocab::RELEASABLE_WITHDRAWALS;
+    let clause = format!(
+        "(state IN ({}) OR (state='withdrawn_unconfirmed'
+        AND withdraw_deleted=1 AND withdraw_reason IN ({})))",
+        marks(WAITING.len()),
+        marks(RELEASABLE_WITHDRAWALS.len())
+    );
+    let mut args = words(WAITING);
+    args.extend(words(RELEASABLE_WITHDRAWALS));
+    (clause, args)
+}
+
 // A promoted or demoted wait keeps its original id. Earlier watchers
 // recompute it from today's home_key, then reject a replacement as drift.
 // Never rewrite an id that may also name a marker, draft or receipt.
 fn check_waiting_roles(connection: &Connection) -> Result<()> {
-    let waiting = words(WAITING);
+    let (clause, waiting) = possible_waits();
     let mut compatible = true;
     crate::value::each_row(
         connection,
         &format!(
             "SELECT interruption_id,thread_id,turn_id,completed_at,ordinal,home_key
-         FROM interruptions WHERE state IN ({})",
-            marks(waiting.len())
+         FROM interruptions WHERE {clause}"
         ),
         &waiting,
         |row| {
@@ -595,6 +614,36 @@ pub fn outgoing(state: &Path, links: &dyn Links, older: bool) -> Result<Outgoing
 }
 
 impl crate::Store {
+    /// An older watcher sees only the current list. It can release a
+    /// withdrawal or send a wait even if removal won before a later Add.
+    pub fn removals_clear(&self) -> Result<bool> {
+        let (clause, mut args) = possible_waits();
+        // A first withdrawal during handover can itself create a wait.
+        let sql = format!(
+            "SELECT 1 FROM interruptions WHERE home_key<>''
+            AND ({clause} OR state IN ('queued','submitting'))"
+        );
+        self.read(|db| {
+            if crate::value::first(db, &sql, &args)?.is_none() {
+                return Ok(true);
+            }
+            let before = args.len();
+            for (key, _, removing) in self.watched_folders()? {
+                if removing {
+                    args.push(string(&key));
+                }
+            }
+            let count = args.len() - before;
+            Ok(count == 0
+                || crate::value::first(
+                    db,
+                    &format!("{sql} AND home_key IN ({})", marks(count)),
+                    &args,
+                )?
+                .is_none())
+        })
+    }
+
     /// A bounded receipt for the words sent, never the words. This is outside
     /// the versioned state so older readers can still open it unchanged.
     pub fn queue_digest(&self, id: &str, save: Option<&str>) -> Result<Option<String>> {

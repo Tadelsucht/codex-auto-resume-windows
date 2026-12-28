@@ -128,6 +128,13 @@ pub fn handover<H: Host>(host: &mut H, row: &Row) -> Py<bool> {
     if text_of(item, "words_hash") != Some(&sent) {
         return Ok(false);
     }
+    // A second deletion must never start a fresh release window.
+    if stops::settling(row) {
+        return Ok(
+            stops::returned_checked(host, row, &items, true).map_err(|e| e.class())?
+                && host.watch_source().queued_rows(&thread, &proof)?.is_empty(),
+        );
+    }
     let reason = stops::requested(host, row)
         .map_err(|e| e.class())?
         .unwrap_or_else(|| {

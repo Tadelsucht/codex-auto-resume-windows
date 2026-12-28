@@ -1677,22 +1677,56 @@ function Remove-OwnUninstallEntry {
 }
 
 function Remove-PurgeRemainder {
-    # The engine knows the full list. Retry only its ordinary database, settings and log files here.
-    # A marker left with other files can mean the engine met a sharing violation. Keep the proof for retry.
+    # An older installed engine can leave newer files. Match car-config paths and car-bin left under the same proof.
     param($Item)
     $dir = $Item.FullName
     $marker = Join-Path $dir $OwnerMarker
     if (-not $Item.PSIsContainer -or -not (Test-PathInside $dir $OwnedHome) -or
         -not (Test-OrdinaryFile $marker)) { return $true }
     foreach ($child in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction Stop)) {
-        $known = ($Item.Name -eq 'config' -and $child.Name -cmatch '^(settings\.json|state\.sqlite(-journal|-wal|-shm)?)\z') -or
-                 ($Item.Name -eq 'logs' -and $child.Name -cmatch '^((auto-resume|errors|numbers)\.log(\.\d+)?|launcher\.log|codex-start\.log|unsupervised\.txt)\z')
-        if ($Item.Name -eq 'config' -and $child.Name -cmatch '^state\.v[1-6]-backup-([0-9]{8}T[0-9]{6}Z)\.sqlite\z') {
-            $stamp = [datetime]::MinValue
-            $known = [datetime]::TryParseExact($Matches[1], 'yyyyMMddTHHmmssZ', [Globalization.CultureInfo]::InvariantCulture,
-                                               [Globalization.DateTimeStyles]::None, [ref]$stamp)
+        $name = $child.Name
+        $known = $Item.Name -eq 'logs' -and $name -cmatch '^((auto-resume|errors|numbers)\.log(\.\d+)?|launcher\.log|codex-start\.log|unsupervised\.txt)\z'
+        if ($Item.Name -eq 'config' -and -not $child.LinkType) {
+            if ($child.PSIsContainer) {
+                if ($name -cne 'usage-checks' -or -not (Test-PathInside $child.FullName $dir)) { continue }
+                try {
+                    Get-ChildItem -LiteralPath $child.FullName -Force -File -ErrorAction Stop | ForEach-Object {
+                        if (-not $_.LinkType -and $_.Name -cmatch '^([a-f0-9]+|early|[0-9-]+\.tmp)(\.lock)?\z') {
+                            [IO.File]::Delete($_.FullName)
+                        }
+                    }
+                    if (-not (Get-ChildItem -LiteralPath $child.FullName -Force -ErrorAction Stop | Select-Object -First 1)) {
+                        [IO.Directory]::Delete($child.FullName)
+                    }
+                } catch { return $false }
+                continue
+            }
+            $known = $name -cmatch '^(state|usage-answers)\.sqlite(-journal|-wal|-shm)?\z' -or
+                $name -cmatch '^(default-home|homes-lost|edition-left|sign-in-left)\.txt\z' -or
+                $name -cmatch '^(default-home\.[0-9]+\.tmp|\.state-new\.lock|\.state-[0-9-]+\.tmp(-journal)?|state\.sqlite-mj[0-9a-fA-F]+|state\.sqlite\.restoring|once-words-[0-9a-f]+\.spent)\z' -or
+                $name -cmatch '^(settings|compatibility|compat-cache|failure-seen|status|power-action|split-chains|once-words|codex-layout|selfcheck|compat-advanced(\.download)?|strings-cache|advanced-words-cache)\.json\z' -or
+                ($name -ceq 'compatibility.json.unavailable' -and $child.Length -eq 0) -or
+                $name -cmatch '^(failure-seen|power-action|once-words)\.[a-z0-9_]{8}\.tmp\z' -or
+                $name -cmatch '^(settings|compatibility|compat-cache|status|selfcheck)\.[a-z0-9_]{8}\.json\.tmp\z'
+            if ($name -cmatch '^state\.v[1-6]-backup-([0-9]{8}T[0-9]{6}Z)\.sqlite\z' -or
+                $name -cmatch '^settings\.unreadable-([0-9]{8}T[0-9]{6}Z)(-[1-9][0-9]?)?\.json\z') {
+                $stamp = [datetime]::MinValue
+                $known = [datetime]::TryParseExact($Matches[1], 'yyyyMMddTHHmmssZ', [Globalization.CultureInfo]::InvariantCulture,
+                                                   [Globalization.DateTimeStyles]::None, [ref]$stamp)
+            } elseif ($name -cmatch '^(?:edition-left|split-chains|codex-layout|power-action|strings-cache|advanced-words-cache)\.([1-9][0-9]{0,9})\.tmp\z' -or
+                      $name -cmatch '^(?:reopen-after-update|update-unsaved)-([1-9][0-9]{0,9})\.txt\z') {
+                $known = $known -or [long]$Matches[1] -le [uint32]::MaxValue
+            } elseif ($name -cmatch '^(?:compatibility|compat-cache|selfcheck)\.([1-9][0-9]{1,29})\.json\.tmp\z') {
+                # A decimal process id immediately followed by a decimal u64 counter.
+                $digits = $Matches[1]
+                for ($n = 1; -not $known -and $n -le 10 -and $n -lt $digits.Length; $n++) {
+                    $tail = $digits.Substring($n)
+                    $known = [long]$digits.Substring(0,$n) -le [uint32]::MaxValue -and $tail -cmatch '^(0|[1-9][0-9]{0,19})\z' -and
+                             [decimal]$tail -le [decimal][uint64]::MaxValue
+                }
+            }
         }
-        if (-not $known -or $child.LinkType -or -not (Test-OrdinaryFile $child.FullName)) { continue }
+        if (-not $known -or $child.LinkType -or $child.PSIsContainer) { continue }
         try { [IO.File]::Delete($child.FullName) } catch { return $false }
     }
     if (@(Get-ChildItem -LiteralPath $dir -Force -ErrorAction Stop).Count -gt 1) { return $true }
@@ -2035,19 +2069,9 @@ function Get-SinceValue {
 }
 
 function Convert-StateForPutBack {
-    <#
-        The state made readable for the Python version a failed migration puts back (-Version, read from its own
-        manifest in the tree set aside), while the new core is still in place and its watcher has ended. The new setup
-        opened the state (the core's `install` step, as v0.6.26's did), which raised an older schema to this version's
-        own; put back over it, a version on schema 4 or older refuses it (v0.6.10's watcher ends with 4,
-        EXIT_SCHEMA_NEWER) and recovers nothing. So the new core is asked what scripts/bootstrap.ps1's
-        Convert-StateForOlder asks an installed version before an older one is installed - `downgrade-state --to <that
-        version's schema> --stop-watcher`, which keeps a copy of the state as it was beside it
-        (state.v<n>-backup-<stamp>.sqlite) - and its one `downgrade:` line is read as that function reads it.
-        'kept' where nothing is to be converted (no state, or a version on this version's own schema), 'unread' where
-        the version cannot be read; else Convert-StateForOlder's answers: 'converted <five numbers>', 'nothing',
-        'watcher-running' (refused: a watcher holds the state) or 'failed' (anything else).
-    #>
+    # After a failed migration the old core may reject the new schema. With the new watcher stopped,
+    # use the new core to convert for the version in the old manifest, keeping the backup beside the state.
+    # Use bootstrap's Convert-StateForOlder replies, plus kept for no conversion and unread for an unknown version.
     param($Version)
     $state = Join-Path (Join-Path $OwnedHome 'config') 'state.sqlite'
     if (-not (Test-Path -LiteralPath $state -PathType Leaf)) { return 'kept' }
@@ -2078,16 +2102,8 @@ function Convert-StateForPutBack {
 }
 
 function Save-AdvancedSettings {
-    <#
-        Before a migration's new setup runs, where the new version is the advanced edition: a copy of the advanced
-        settings' folder (config\advanced) beside it, `advanced.migrating`, for Undo-Migration to put back
-        (Restore-AdvancedSettings). That setup and the watcher it starts change them: the advanced core opens them on its
-        own form (9), which an advanced Python version before v0.6.17, or on a form below 7, cannot read (every
-        advanced feature is off there: the bootstrap's `advanced-off`), and entering the advanced edition from the
-        standard one (`--edition-from standard`) turns every advanced feature off (car-adv plug.rs edition_changed,
-        arming.rs, on entering the edition). Where there is no such folder, that is written down, and a folder the new version
-        makes there goes aside again. A link is never followed: nothing is copied, and nothing is put back.
-    #>
+    # Setup can change the advanced schema or disable features on edition change. Save config\advanced
+    # as advanced.migrating for Undo-Migration. Record an absent folder too and never follow a link.
     $script:AdvancedCopy = $null
     $folder = Join-Path (Join-Path $OwnedHome 'config') 'advanced'
     $copy = $folder + '.migrating'
@@ -2105,15 +2121,8 @@ function Save-AdvancedSettings {
 }
 
 function Restore-AdvancedSettings {
-    <#
-        Undo-Migration's half for the advanced settings, once the Python trees are back (-Version, that version's own):
-        the copy Save-AdvancedSettings kept goes back where the new setup was told the edition changed (it turned every
-        advanced feature off), or where the version put back is an advanced one on an older form that does not read
-        the readable-from mark - scripts/bootstrap.ps1's rule for `advanced-off` (Get-VersionVerdict), from the same
-        tables. What the new version left there is kept beside it (`advanced.rust-<stamp>`), as the core keeps the state
-        it converts. Otherwise the copy goes, and the settings stay as the new version left them, which that version
-        reads.
-    #>
+    # After restoring the Python trees, undo an edition change or an incompatible schema as in Get-VersionVerdict.
+    # Keep displaced settings in advanced.rust-<stamp>. A compatible version keeps its current settings.
     param($Version)
     $kept = $script:AdvancedCopy
     $script:AdvancedCopy = $null
@@ -2386,16 +2395,8 @@ function Wait-WatcherEnded {
 }
 
 function Remove-LeftLauncher {
-    <#
-        The watcher launcher a Python version left at the root (`watcher-launcher.py`, 36,829 bytes in v0.6.26): this version's
-        watcher is its host, and nothing here reads the file (car-control's start paths take it only where there is no
-        host; a Rust installation is told by its host and runtime.json), so a home updated from that version kept an
-        unused program file that a home made fresh never has (beta.3's live check, V4 note 4). It goes once the new setup has
-        run - after Complete-Migration, never before, so Undo-Migration still finds the Python version whole - on every
-        update and repair, so a home an earlier version of this one migrated is tidied too. Going back to v0.6.26 writes
-        its own again: its installer's install_launcher copies it on every install, whatever the home held. A file a
-        running program still holds stays, and the next run retries; nothing here says so, as nothing is wrong.
-    #>
+    # The Rust host replaces watcher-launcher.py. Remove it only after Complete-Migration so rollback
+    # keeps the Python version whole. A repair retries held files and older installers write their own.
     $path = Join-Path $OwnedHome 'watcher-launcher.py'
     if (Test-Path -LiteralPath $path -PathType Leaf) { $null = Remove-OwnedItem $path }
 }
@@ -2516,15 +2517,9 @@ function Restore-PickedState {
 $SignInLeftName = 'sign-in-left.txt'
 
 function Save-SignInLeft {
-    <#
-        After an uninstall that keeps the data: whether this installation started at Windows sign-in, as `on` or `off`
-        in config\sign-in-left.txt, so the setup window of a reinstall over the kept data starts its switch from it
-        rather than on (the beta's live acceptance, finding 6: the choice lived only in the Run value the uninstall
-        removes). Read from what the engine's uninstall said: its `removed:` line names the login autostart value only
-        where the value was this installation's (v0.6.26's plugin_setup.py and the Rust core say it alike); an uninstall
-        that said no `removed:` line leaves no record, for nothing is known. Only into a config folder inside the
-        installation that is no link; one that cannot be written leaves no record, and the switch starts on as before.
-    #>
+    # An uninstall that keeps data saves the sign-in choice for reinstall in config\sign-in-left.txt.
+    # Both engines name our Run value on the removed: line. Without that line or a writable, verified
+    # config folder there is no record and the switch starts on as before.
     param([string[]]$Said, [string]$Config)
     $lines = @($Said | ForEach-Object { ([string]$_).Trim() })
     $removed = @($lines | Where-Object { $_.StartsWith('removed: ') })
@@ -2698,8 +2693,7 @@ if ($Uninstall) {
         $setupArgs = @('uninstall')
         if ($Purge) {
             $setupArgs += '--purge'
-            # Older engines remove the marker even if the folder survives.
-            # Remember only ordinary, marked directories under this home.
+            # Older engines remove even surviving folders' markers. Remember the original directories.
             $marked = @{}
             foreach ($name in 'config','logs') {
                 $dir = Get-Item -LiteralPath (Join-Path $OwnedHome $name) -Force -ErrorAction SilentlyContinue

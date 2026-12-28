@@ -117,6 +117,18 @@ switch ($Mode) {
         foreach ($dir in $Config, $logs) {
             [IO.File]::WriteAllText((Join-Path $dir $OwnerMarker), 'ours')
         }
+        $requests = [IO.Directory]::CreateDirectory((Join-Path $Config 'usage-checks')).FullName
+        $receipt = Join-Path $Config 'usage-answers.sqlite'
+        $id = 'a1' * 32
+        foreach ($name in 'usage-answers.sqlite','usage-answers.sqlite-wal','usage-answers.sqlite-shm','usage-answers.sqlite-journal',
+                 'homes-lost.txt','default-home.txt','default-home.42.tmp','.state-new.lock','.state-42-3.tmp-journal',
+                 'state.sqlite-mj00AF','state.sqlite.restoring',"once-words-$id.spent",'status.json','settings.12345678.json.tmp',
+                 'compat-cache.123.json.tmp','reopen-after-update-123.txt','settings.unreadable-20251231T235959Z-2.json') {
+            [IO.File]::WriteAllText((Join-Path $Config $name), 'ours')
+        }
+        foreach ($name in $id,"$id.lock",'early','42-3.tmp') {
+            [IO.File]::WriteAllText((Join-Path $requests $name), 'ours')
+        }
         function Invoke-Setup { throw 'unexpected program' }
         function Invoke-InstalledEngine {
             # The old installer knew the live file and the markers alone.
@@ -127,6 +139,10 @@ switch ($Mode) {
         $start = $text.IndexOf('        # Only an explicit purge may discard')
         $end = $text.IndexOf('        # The data stays:', $start)
         . ([scriptblock]::Create($text.Substring($start,$end-$start)))
+        $held = [IO.File]::Open($receipt, 'Open', 'Read', 'ReadWrite')
+        try {
+            if (Remove-PurgeRemainder (Get-Item -LiteralPath $Config)) { throw 'claimed a held receipt was removed' }
+        } finally { $held.Dispose() }
         foreach ($dir in $Config, $logs) {
             if (-not (Remove-PurgeRemainder (Get-Item -LiteralPath $dir))) { throw 'failed purge' }
         }

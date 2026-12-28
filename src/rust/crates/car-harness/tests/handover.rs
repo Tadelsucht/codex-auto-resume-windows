@@ -126,3 +126,33 @@ fn a_receipt_left_by_a_power_cut_cannot_advance_the_reset_twice() {
         );
     }
 }
+
+#[test]
+fn handover_never_reopens_settlement_for_a_returned_item() {
+    let mut w = scratch("returned");
+    let thread = limit(&mut w, BASE + 60.);
+    w.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    w.tick(130.);
+    let db = queue_db(&w);
+    db.execute_batch("CREATE TEMP TABLE saved AS SELECT * FROM queued_items")
+        .unwrap();
+    w.store.set_enabled(false, w.clock.now()).unwrap();
+    w.tick(2.);
+    assert_eq!(queued(&w), 0);
+    assert_eq!(w.state(&thread).0, "withdrawn_unconfirmed");
+    w.store.set_enabled(true, w.clock.now()).unwrap();
+    let sends = w.sim.sends.load(Ordering::SeqCst);
+    for _ in 0..2 {
+        db.execute_batch("INSERT INTO queued_items SELECT * FROM saved")
+            .unwrap();
+        let row = w.store.get(&w.record(&thread)).unwrap().unwrap();
+        assert!(car_scheduler::watch::handover(&mut w.engine, &row).unwrap());
+        assert_eq!(queued(&w), 0);
+        assert_eq!(w.state(&thread).0, "submission_unknown");
+        w.tick(400.);
+        assert_eq!(w.state(&thread).0, "submission_unknown");
+    }
+    w.tick(900.);
+    assert_eq!(queued(&w), 0);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), sends);
+}

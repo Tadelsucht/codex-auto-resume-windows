@@ -1,137 +1,62 @@
 <#
     Turn a Codex plugin into a working installation.
 
-    The Codex plugin is a source tree: skills, Python and a manifest. It is what a user
-    gets from `codex plugin add`, and on its own it cannot recover anything, because the
-    parts that do the work are a bundled Python runtime, a settings window and an MCP
-    launcher - a runtime and two compiled binaries that have no business in a source
-    repository. Codex has no install hook to put them there either; the plugin system
-    offers skills, MCP servers, hosted app connectors and lifecycle hooks, and not one
-    of them runs a command when a plugin is installed.
-
-    So the plugin fetches its own release and installs it. That is a download and an
-    execution, which means the interesting part of this script is what it refuses.
+    Codex installs the plugin's source tree without an install hook. The plugin fetches
+    its release for the compiled programs and runtime. This script runs without elevation
+    or Windows security changes. Execution policy changes are process-local.
 
     What it will fetch
-      * Exactly one URL shape, built from constants in scripts/release.json and a
-        version this script chose. An ordinary run fetches the version in the plugin's
-        own manifest and nothing else. -Update fetches the version it read out of a
-        redirect under this exact repository, as three integers. -Version fetches a
-        pre-release the update check would offer, which is how a person's yes to that offer
-        reaches it, and what was typed never reaches the URL as typed: only a pre-release in
-        this product's own grammar is accepted, and it is rebuilt from its integers and one of
-        two words. -Pick fetches a version the list of releases offers, rebuilt the same way.
-      * Over HTTPS, with TLS 1.2 at minimum, from github.com - and the final response
-        URI has to be one of the three hosts in $AllowedHosts below, because a release
-        download redirects to GitHub's object storage and nowhere else. The archive and
-        its checksum hold every address they are redirected to to the same rule before it
-        is asked, and their answer before a byte of it is written (Open-Download).
+      Build release URLs only from scripts/release.json constants and a version rebuilt
+      from integers and the allowed stage names. Use the plugin manifest on an ordinary
+      run, the latest release for -Update, a confirmed pre-release for -Version or a
+      listed version for -Pick. Never interpolate raw input or run network text in a shell.
+      Require HTTPS with TLS 1.2 or later. Start at github.com and check every redirect
+      and final host against $AllowedHosts before writing archive or checksum bytes.
 
     What it verifies, before anything is executed
-      * SHA-256. Against the digest pinned in scripts/release.json when there is one,
-        and otherwise against the .sha256 published beside the archive. The pinned case
-        is the strong one; the sidecar case is trust-on-first-use over TLS to GitHub.
-        There is a third case, and it is the reason this paragraph is longer than it
-        looks like it should be: a file handed to -ArchivePath has no sidecar to fetch,
-        so with no pinned digest for that version nothing is compared at all and only
-        the contents checks below stand behind it. This script prints which of the
-        three it did rather than letting a reader assume the strongest one.
-      * That the archive is a coherent build of this exact product and version: the
-        files the release is defined to contain are all present, and the manifest
-        inside it declares the same version as the plugin doing the fetching.
-      * That no entry escapes the extraction directory.
-      A failure at any point deletes what was downloaded and stops. Nothing is executed
-      from an archive that did not pass.
-
-    What it never does
-      No administrator rights, no change to any Windows security setting, no execution
-      policy change beyond this one process, nothing piped from the network into a
-      shell, and no code from the archive is run before the archive has been verified.
+      Report which SHA-256 check applied. Prefer a pinned digest in release.json, else
+      trust the sidecar published over TLS. A local -ArchivePath without a pin has no
+      checksum comparison. Validate the product, version, edition and layout and reject
+      paths outside the extraction directory. Discard failed downloads without execution.
 
     Asking whether there is a newer release
-      -CheckOnly asks and answers. -Update asks, and installs the answer when it is
-      newer. Neither happens unless a person asks for it: nothing here polls, and a
-      watcher nobody has asked makes no request to github.com at all.
-
-      The question is answered without parsing anything github.com sends. The request
-      is a HEAD to the releases/latest URL in scripts/release.json, so no body is
-      transferred, and the answer is read out of the URL the request ended at: the path
-      has to begin with the exact owner and repository this product is published from,
-      and what follows has to be a tag named vMAJOR.MINOR.PATCH. The version is rebuilt
-      from those three integers, so the only thing that crosses from the network into a
-      download URL is arithmetic.
-
-      An update is refused unless it is strictly newer, compared as numbers and never as
-      text. A local build ahead of everything published is reported as that and left
-      alone. Everything an ordinary install verifies - the checksum, the contents, the
-      version inside the archive - is verified for an update too, and it goes through the
-      same installer, which keeps the state and the decisions already on the machine.
+      Only on request. -CheckOnly reports the answer and -Update installs only a
+      numerically newer release, preserving state and decisions. Read the releases/latest
+      HEAD redirect for this exact owner and repository and accept only vMAJOR.MINOR.PATCH.
+      An installed build ahead of all releases stays in place.
 
     Offering a pre-release
-      releases/latest never names a pre-release, so -CheckOnly asks one more question once
-      github.com has answered the first: one GET to GitHub's list of this repository's
-      releases (`releases` in scripts/release.json, api.github.com, unauthenticated, the
-      ten newest). It looks for the newest one that is published, not a draft, marked a
-      pre-release, tagged vMAJOR.MINOR.PATCH-alpha or -beta with a stage's number, and
-      newer than both the installed version and the newest release. It says so on a line
-      of its own, `prerelease: v<version>`, and nothing else in the answer changes: a list
-      that cannot be read, is too large or is malformed offers nothing, and the `update:`
-      line and the exit code are the ones the first question gave. A redirect is not
-      followed, so this request goes to api.github.com and nowhere else.
-
-      Nothing installs a pre-release unless a person says yes to it: the settings window
-      asks, and its yes runs -Version with the version offered. -Version asks both questions
-      again first, because a release may have been published while the question was open, and
-      installs only what the check would still offer: a pre-release the list names as
-      published, newer than what is installed and newer than the newest release, over an
-      installation, in its edition and keeping its state. A release newer than it is answered
-      as the check answers it, `update: available`, and nothing is downloaded. A pre-release
-      is never pinned, so it is verified against the .sha256 published beside it.
-
-      Both of the check's later requests - this list and the compatibility data - are given a
-      deadline of wall-clock time, not only -TimeoutSec: under Windows PowerShell 5.1 that
-      bounds the wait for a response to begin, and a body that arrives slowly is read for as
-      long as it keeps coming (Invoke-BoundedWebRequest).
+      After that reply -CheckOnly asks api.github.com for the ten newest releases
+      (release.json's releases URL, no authentication or redirects). Offer the newest
+      published, non-draft, numbered alpha or beta marked as a pre-release and newer
+      than both the installation and the latest release. Only the optional prerelease:
+      line depends on this answer. Missing, oversized or malformed data leaves the
+      update: line and exit code alone. Use wall-clock deadlines for this list and
+      compatibility data since PowerShell 5.1's -TimeoutSec can leave a slow body reading.
+      After confirmation -Version repeats both checks. Install only a still-offered
+      pre-release with its sidecar, preserving edition and state. Report a newer stable
+      release as update: available without downloading it.
 
     Listing the versions a person may pick
-      -Versions is what the Dashboard's Install another version... asks when a person presses it,
-      and at no other time. It reads the same list of this repository's releases through the one
-      other address api.github.com is allowed for (`release_pages` in scripts/release.json): the
-      same host and path, one page of thirty at a time, at most twenty pages, whose page number is
-      the one thing put into it. Each page is checked as the update check's page is (Read-ReleasesPage),
-      and a page that cannot be read, or a twentieth as full as the rest, lists nothing at all:
-      `versions: unavailable`, exit 12. It downloads nothing, installs nothing and does not refresh
-      the compatibility data.
-
-      -Pick installs one row of it, the version and edition a person confirmed, and asks for the
-      list again first: a row no longer offered as it was shown installs nothing (`pick: refused
-      changed`). -Force comes exactly with an older row or one of the other edition and is refused
-      with any other. The archive is fetched, checked and unpacked as every install's is; only then,
-      under the install lock, is the state converted for a version on schema 3 - the installed
-      version's own downgrade-state, which asks the watcher to stop and waits for it a minute, and
-      never kills it - and only then does the archive's installer run. Each answer is a `pick:` line.
-
-      Each version, in each edition, is offered or refused with its reason on a line of its own:
-      nothing older than v0.6.2, no archive or no checksum to check it by, an edition change to an
-      installer older than editions, a policy an administrator set that the version would stop
-      applying (the policy key is read, never written), and - while I12 says so - a pre-release the
-      update check would not offer. The list's versions are rebuilt from their integers like every
-      other version here (Get-ChosenVersion), and only the names of the assets are read.
+      On request -Versions reads release_pages on api.github.com in pages of thirty
+      (Read-ReleasesPage). An unreadable page or a full twentieth page gives versions:
+      unavailable and exit 12. No archive or compatibility refresh. Rebuild versions
+      with Get-ChosenVersion and use only the asset names. Each row gives its verdict
+      for the version floor, archive and digest, edition support, policy and pre-release
+      rules. Policy is read only.
+      -Pick rechecks the selected row. Refuse a changed offer or a mismatch between
+      -Force and the requested downgrade or edition change. Verify and unpack first.
+      Under the install lock, record any owed start before requesting Stop. Allow a
+      minute without killing the watcher. Settle outgoing work and record the original
+      state form and counter before converting. Keep the backup until recovery is safe.
+      The installed core does the conversion. Report each answer on a pick: line.
 
     Which edition it installs
-      There are two, and an installation is one or the other: the advanced edition is the
-      standard one plus one package in app\src. Nothing is stamped anywhere to say which; the
-      package being there is the fact, for the product and for this script alike. A run
-      installs the edition -Edition names; without it, the edition already installed, so a
-      repair or an update never leaves it; with nothing installed, this plugin tree's own -
-      the standard edition for a plugin added from GitHub, whose tree has no advanced package.
-      The edition only ever chooses between the two constant archive names in release.json.
-
-      Moving between editions is a reinstall, never an update. -Update refuses -Edition. A run
-      that would replace one edition with the other needs -Edition and -Force: without -Force
-      it downloads nothing and exits 14; with both, it says what the change keeps and changes
-      before it fetches anything, and tells the installer the change was asked for. An archive
-      of the other edition is refused like an archive of another version.
+      Without -Edition keep the installed edition, or on first install use the plugin
+      tree's own. The advanced package in app\src distinguishes the editions. Only the
+      two archive names in release.json are used. -Update refuses -Edition. Changing
+      editions requires -Edition and -Force. Without confirmation exit 14 before any
+      download. Explain the change before fetching and pass the choice to the installer.
 
     Refreshing the Codex compatibility data
       Only on request, at exactly two moments: -Compatibility (the Diagnostics page's
@@ -2162,18 +2087,9 @@ function Get-EditionStatement {
 }
 
 function Read-SetupHandover {
-    <#
-        The setup handover (v0.6.26): from v0.6.27 the product is not Python, and its archive need not be the shape
-        Test-Archive requires. An archive that carries setup-handover.json at its root - beside Install.cmd, never in the
-        payload root, which every Test-Archive keeps to two files - says it is installed by the setup program it names,
-        which this run then starts in place of install\install.ps1. An explicit word, never a way round a failed check:
-        an archive without it is held to Test-Archive exactly as before, and so is one with it that carries either file
-        today's install runs (install/install.ps1, payload/runtime/python.exe). Trust is the archive's own, the digest
-        checked before this: the program run is inside it, and nothing more is fetched.
-        Returns $null where there is no handover, the setup program's path in the archive and whether the archive is
-        that shape otherwise, and throws - refusing the archive - for anything else: another casing, a second copy, an
-        unsafe entry, another format, version or edition than this run's, or a program path that could leave the folder.
-    #>
+    # Only a verified archive's root setup-handover.json can name its own installer.
+    # Without it return null and use Test-Archive. Reject ambiguous markers, unsafe paths,
+    # another format, version or edition and any attempt to bypass the Python checks.
     param([string]$Zip, [string]$Version, [string]$Edition)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Zip))
@@ -2521,16 +2437,50 @@ function Confirm-OlderReader {
         Resume-InterruptedPick -Home_ $Home_ -NoStartup:$NoStartup
         $stopped = Test-CurrentWatcherStopped -Home_ $Home_
         if ($null -eq $stopped) { return $false }
+        # Setup's untagged Test-OwedStart record also survives a reboot on form 5.
+        $name = '.codex-auto-resume-installing'
+        $path = Join-Path $Home_ $name
+        $tag = Join-Path (Join-Path $Home_ 'app') $name
         if (-not $stopped) {
-            if ((Stop-WatcherBeforeConversion -Home_ $Home_) -ne $true) { return $false }
+            $signin = if ($NoStartup) { 'off' } else { 'on' }
+            try {
+                # Complete-InstallRecord can leave a tag without a record.
+                if (Test-Path -LiteralPath $tag) { [IO.File]::Delete($tag) }
+                $temp = $path + '.writing'
+                [IO.File]::Delete($temp)
+                $stream = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
+                try {
+                    $bytes = [Text.Encoding]::ASCII.GetBytes("$Edition running $signin $Was")
+                    $stream.Write($bytes, 0, $bytes.Length)
+                    $stream.Flush($true)
+                } finally { $stream.Dispose() }
+                if (Test-Path -LiteralPath $path) {
+                    [IO.File]::Replace($temp, $path, [System.Management.Automation.Language.NullString]::Value)
+                } else { [IO.File]::Move($temp, $path) }
+            } catch { return $false }
             $script:RestartAfterCheck = $true
+            $script:ReaderStart = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+            if ((Stop-WatcherBeforeConversion -Home_ $Home_) -ne $true) { $script:ReaderTimeout = $true; return $false }
+        } elseif (Test-Path -LiteralPath $path -PathType Leaf) {
+            $info = [IO.FileInfo]::new($path)
+            if ($info.Length -le 256 -and -not ($info.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                [IO.File]::ReadAllText($path) -cmatch ('\A(standard|advanced) running (on|off) ' + [regex]::Escape($Was) + '\z')) {
+                $script:RestartAfterCheck = $true
+                $stopped = $false
+                $script:ReaderStart = $info
+            }
         }
         $core = Join-Path $Home_ 'app\bin\codex-auto-resume.exe'
+        $state = Join-Path $Home_ 'config\state.sqlite'
+        if ($Mode -in 'pictures','stops','edition-stops' -and (Test-Path -LiteralPath $state -ErrorAction Stop)) {
+            $form = Get-StateForm $state
+            if ($null -eq $form) { return $false }
+            if ($form -eq 6) { $Mode = 'older' }
+        }
         if ($Mode -eq 'pictures') {
             try { if (-not (Test-BetaFourIdle $Home_ $Mode)) { return $false } } catch { return $false }
-            $state = Join-Path $Home_ 'config\state.sqlite'
-            if (-not (Test-Path -LiteralPath $state)) { return $true }
-            $Mode = if ((Get-StateForm $state) -eq 6) { 'older' } else { 'stops' }
+            if (-not (Test-Path -LiteralPath $state -ErrorAction Stop)) { return $true }
+            $Mode = 'stops'
         }
         if ($Was -ceq '0.6.29-beta.4') {
             $source = Join-Path $Home_ 'app\scripts\bootstrap.ps1'
@@ -2543,14 +2493,33 @@ function Confirm-OlderReader {
         try { $null = @(& $core 'prepare-change' $Mode 2>$null) } catch { return $false }
         if ($LASTEXITCODE -ne 0) { return $false }
         # These installers take their own lock and never run the legacy conversion below.
-        if ((Test-Path variable:handover) -and $handover -and
-            (Get-StateForm (Join-Path $Home_ 'config\state.sqlite')) -eq 6) {
-            Save-PickRecord -Home_ $Home_ -Installed $Was -WasStopped $stopped -Before (Get-StateBackupKeys $Home_) -KeptCopy ''
+        if ((Test-Path variable:handover) -and $handover) {
+            if (-not (Test-Path -LiteralPath $state -ErrorAction Stop)) { return $true }
+            $form = Get-StateForm $state
+            if ($null -eq $form) { return $false }
+            if ($form -ne 6) { return $true }
+            try {
+                Save-PickRecord -Home_ $Home_ -Installed $Was -WasStopped $stopped -Before (Get-StateBackupKeys $Home_) -KeptCopy '' -FromSix
+            } catch { return $false }
             $script:FolderPick = $true
             return ((Convert-StateForOlder -Home_ $Home_ -To 5) -clike 'converted *')
         }
         return $true
     } finally { $lock.ReleaseMutex() }
+}
+
+function Complete-ReaderStart {
+    # A newer Setup can have replaced our record while we waited for its window.
+    param([string]$Home_, $Record)
+    $lock = [Threading.Mutex]::new($false, 'Local\CodexAutoResume.Install')
+    try {
+        if (-not (Enter-InstallMutex $lock)) { return }
+        try {
+            if ([IO.File]::GetLastWriteTimeUtc($Record.FullName) -eq $Record.LastWriteTimeUtc -and
+                -not (Test-Path -LiteralPath (Join-Path $Home_ 'app\.codex-auto-resume-installing')) -and
+                (Test-CurrentWatcherStopped -Home_ $Home_) -eq $false) { [IO.File]::Delete($Record.FullName) }
+        } finally { $lock.ReleaseMutex() }
+    } finally { $lock.Dispose() }
 }
 
 function Enter-InstallMutex {
@@ -2801,7 +2770,7 @@ $PickUninstallerName = '.codex-auto-resume-pick-uninstaller.ps1'
 
 function Save-PickRecord {
     # Publish before conversion or remove-entry. Neither can be undone after a restart without it.
-    param([string]$Home_, [string]$Installed, [bool]$WasStopped, [hashtable]$Before, [string]$KeptCopy)
+    param([string]$Home_, [string]$Installed, [bool]$WasStopped, [hashtable]$Before, [string]$KeptCopy, [ref]$Form, [switch]$FromSix)
     try {
         if ($KeptCopy -and (Test-Path -LiteralPath $KeptCopy -PathType Leaf)) {
             [IO.File]::Copy($KeptCopy, (Join-Path $Home_ $PickUninstallerName), $true)
@@ -2811,10 +2780,14 @@ function Save-PickRecord {
         # VACUUM INTO leaves the original alone. The conversion commits exactly once. Count from
         # before it, so even a write between its commit and the command returning rules out restore.
         $state = Join-Path $Home_ 'config\state.sqlite'
-        if ([IO.File]::Exists($state)) {
+        if ($FromSix -or (Test-Path -LiteralPath $state -ErrorAction Stop)) {
             $record.form = Get-StateForm $state
             $change = Get-StateForm $state -Change
-            if ($null -ne $change) { $record.change = $change + 1 }
+            if ($null -eq $record.form -or $null -eq $change -or ($FromSix -and $record.form -ne 6)) {
+                throw 'The state could not be converted for that version, so it is as it was.'
+            }
+            $record.change = ($change + 1L) % 4294967296L
+            if ($Form) { $Form.Value = $record.form }
         }
         [IO.File]::WriteAllText(($path + '.writing'), (ConvertTo-Json $record))
         Move-Item -LiteralPath ($path + '.writing') -Destination $path -Force -ErrorAction Stop
@@ -3523,8 +3496,7 @@ try {
     $check = ''
     if ((Test-Path variable:foundVersion) -and $foundVersion -and (Compare-ProductVersion -Left $target -Right '0.6.29-beta.4') -le 0 -and
         (Compare-ProductVersion -Left $foundVersion -Right '0.6.29-beta.4') -ge 0) {
-        if ($target -cne '0.6.29-beta.4' -or ($foundVersion -cne $target -and
-            (Get-StateForm (Join-Path $installHome 'config\state.sqlite')) -eq 6)) { $check = 'older' }
+        if ($target -cne '0.6.29-beta.4') { $check = 'older' }
         elseif ($foundEdition -ceq 'advanced' -and $targetEdition -ceq 'standard') {
             $check = if ($foundVersion -cne $target) { 'edition-stops' } else { 'edition' }
         }
@@ -3652,13 +3624,18 @@ try {
             [IO.File]::Copy($pickKept, $pickKeptCopy, $true)
         }
         # And written down where a restart leaves it (Resume-InterruptedPick), until the installer below has ended.
-        Save-PickRecord -Home_ $installHome -Installed ([string]$installed) -WasStopped ($pickWatcherStopped -eq $true) `
-                        -Before (Get-StateBackupKeys -Home_ $installHome) -KeptCopy $pickKeptCopy
+        $pickForm = $null
+        try {
+            Save-PickRecord -Home_ $installHome -Installed ([string]$installed) -WasStopped ($pickWatcherStopped -eq $true) `
+                            -Before (Get-StateBackupKeys -Home_ $installHome) -KeptCopy $pickKeptCopy -Form ([ref]$pickForm)
+        } catch {
+            Fail $_.Exception.Message
+            Write-Host 'pick: refused state'
+            exit $ExitPickRefused
+        }
         $converted = 'nothing'
         $pickBackup = ''
         # The outgoing watcher could have added a home since the list was shown.
-        $pickState = Join-Path $installHome 'config\state.sqlite'
-        $pickForm = if ([IO.File]::Exists($pickState)) { Get-StateForm $pickState }
         if ((Test-Path variable:pickSchema) -and $pickSchema -eq 5 -and $pickForm -eq 6) { $pickConvert = $true }
         if ($pickConvert) {
             Step 'Converting the state for the older version, after asking the watcher to stop. A copy of it'
@@ -3860,8 +3837,15 @@ try {
         $ReaderLock.Dispose()
     }
     if ((Test-Path variable:RestartAfterCheck) -and $RestartAfterCheck) {
-        try { $null = Start-WatcherAfterOlder -Home_ $installHome -NoStartup:$NoStartup }
+        try {
+            $after = Start-WatcherAfterOlder -Home_ $installHome -NoStartup:$NoStartup
+            if ($after -ceq 'started') { $script:ReaderTimeout = $false }
+        }
         catch { Warn ('The watcher could not be started: ' + $_.Exception.Message) }
+    }
+    # A still-running outgoing watcher cannot confirm its successor.
+    if ((Test-Path variable:ReaderStart) -and $ReaderStart -and -not ((Test-Path variable:ReaderTimeout) -and $ReaderTimeout)) {
+        try { Complete-ReaderStart $installHome $ReaderStart } catch { }
     }
     # The download is deleted whether it was used or not: a rejected archive should not
     # be left on disk where someone could run it by hand. Never under a program the Dashboard started out of it.
