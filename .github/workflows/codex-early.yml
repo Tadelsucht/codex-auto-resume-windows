@@ -1,0 +1,56 @@
+name: Codex early check
+on:
+  schedule:
+    - cron: "37 4 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact Codex version (empty checks latest and newest alpha)
+        type: string
+        required: false
+
+permissions: {}
+concurrency:
+  group: codex-early
+  cancel-in-progress: false
+
+jobs:
+  look:
+    if: github.repository == 'songyb111-gachon/codex-auto-resume-windows' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    outputs:
+      report: ${{ steps.probe.outputs.report }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - id: probe
+        env:
+          EXACT: ${{ inputs.version }}
+        run: python -I scripts/codex_early.py look
+
+  tell:
+    needs: look
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - env:
+          REPORT: ${{ needs.look.outputs.report }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -I scripts/codex_early.py tell
