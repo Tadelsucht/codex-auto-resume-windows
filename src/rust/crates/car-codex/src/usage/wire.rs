@@ -5,11 +5,10 @@ use car_machine::lax::{Decode, Lax};
 
 pub(super) struct Bucket(pub Map);
 
-// An added window may have an entirely different shape. Only the known
-// metadata fields can be ignored alongside the two windows.
-pub(super) fn known_fields(bucket: &Map) -> bool {
-    bucket.keys().all(|key| {
-        matches!(
+// Only a direct window can describe an additional limit. Ignore new metadata.
+pub(super) fn extra_windows_clear(bucket: &Map) -> bool {
+    bucket.iter().all(|(key, value)| {
+        if matches!(
             key.as_str(),
             Some(
                 "primary"
@@ -21,7 +20,18 @@ pub(super) fn known_fields(bucket: &Map) -> bool {
                     | "rateLimitReachedType"
                     | "spendControlReached"
             )
-        )
+        ) {
+            return true;
+        }
+        let Value::Object(window) = value else {
+            return true;
+        };
+        let Some(used) = window.get("usedPercent") else {
+            return true;
+        };
+        matches!(used, Value::Int(_) | Value::Float(_))
+            && pyval::is_finite(used) == Ok(true)
+            && pyval::less(used, &Value::from(100)) == Ok(true)
     })
 }
 

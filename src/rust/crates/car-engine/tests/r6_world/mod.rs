@@ -31,6 +31,7 @@ pub struct World {
     pub usage_reset: Option<f64>,
     pub explode: bool,
     pub paused: bool,
+    pub app_status: Option<&'static str>,
     pub stored_queue: Option<String>,
     pub channel: bool,
     pub odd_settings: bool,
@@ -599,12 +600,10 @@ impl Backend for World {
     }
     fn loaded(&self, _: &str, _: &Value) -> Py<Value> {
         self.note("loaded");
-        let status = if self.changed("loaded") {
-            "unknown"
-        } else {
-            "loaded"
-        };
-        Ok(status.into())
+        if self.changed("loaded") {
+            return Ok("unknown".into());
+        }
+        Ok(self.app_status.unwrap_or("loaded").into())
     }
     fn usage(&self) -> Py<Value> {
         self.note("usage");

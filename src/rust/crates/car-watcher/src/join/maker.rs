@@ -643,19 +643,17 @@ fn recovery_facts(
         .any(|each| reasons.contains(*each));
     facts.insert("usage_protocol", Some(usage));
     if !reasons.iter().any(|reason| history_wait(reason)) {
-        if waiting.is_empty()
-            && engine.detection_failed() == Some(false)
-            && let Some(stale) = watch.silent(transport, system)
-        {
-            facts.insert("stale_database", Some(stale));
-            return Ok((Some(true), facts));
-        }
-        *watch = history::Watch::default();
-        let runs = if usage {
-            car_codex::pairing::app_running_now(system)
+        if waiting.is_empty() && engine.detection_failed() == Some(false) {
+            if let Some(stale) = watch.silent(transport, system) {
+                facts.insert("stale_database", Some(stale));
+                return Ok((Some(true), facts));
+            }
         } else {
-            None
-        };
+            *watch = history::Watch::default();
+        }
+        let runs = usage
+            .then(|| car_codex::pairing::app_running_now(system))
+            .flatten();
         return Ok((runs, facts));
     }
     let mut backend = held(transport);

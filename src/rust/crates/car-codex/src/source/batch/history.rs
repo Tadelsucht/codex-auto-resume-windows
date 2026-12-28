@@ -29,18 +29,56 @@ impl LocalSource {
         Stamp::at(self, &state)?;
         self.check_file(&file, crate::paths::kind("history")?, Duration::ZERO)
             .ok()??;
-        let mut ids: Vec<String> = ids
+        let ids: Vec<String> = ids
             .take(5)
             .filter(|id| is_uuid(id))
             .map(str::to_owned)
             .collect();
+        let files = self
+            .desktop_files(&state, ids.is_empty(), ids)?
+            .into_iter()
+            .map(|(id, key, meta)| (id, key, meta.len()))
+            .collect::<Vec<_>>();
+        if files.is_empty() || Stamp::at(self, &file)? != history {
+            return None;
+        }
+        Some(HistorySample { history, files })
+    }
+
+    pub(crate) fn written_without_lock(
+        &self,
+        thread: &str,
+        folder: &str,
+        started: u64,
+    ) -> Option<bool> {
+        use std::os::windows::fs::MetadataExt;
+        let [_, Some(state)] = newest_files(self, 1024)? else {
+            return None;
+        };
+        Stamp::at(self, &state)?;
+        let files = self.desktop_files(&state, true, vec![thread.to_owned()])?;
+        Some(files.iter().any(|(id, _, meta)| {
+            meta.last_write_time() >= started
+                && std::fs::symlink_metadata(Path::new(folder).join(format!("{id}.lock")))
+                    .is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound)
+        }))
+    }
+
+    fn desktop_files(
+        &self,
+        state: &str,
+        recent: bool,
+        mut ids: Vec<String>,
+    ) -> Option<Vec<DesktopFile>> {
         let mut files = Vec::new();
         ReadBatch::once(self)
-            .read_within(Duration::ZERO, "state", Some(&state), |db| {
-                if ids.is_empty() {
+            .read_within(Duration::ZERO, "state", Some(state), |db| {
+                if recent {
                     let recent = "SELECT id FROM threads ORDER BY rowid DESC LIMIT 5";
                     for row in sql::query(db, recent, &[])? {
-                        if let Some(id) = row.get("id").text().filter(|id| is_uuid(id)) {
+                        if let Some(id) = row.get("id").text().filter(|id| is_uuid(id))
+                            && !ids.iter().any(|old| old == id)
+                        {
                             ids.push(id.to_owned());
                         }
                     }
@@ -60,15 +98,13 @@ impl LocalSource {
                         && let Ok(meta) = path.metadata()
                         && regular_identity(path) == Some(key)
                     {
-                        files.push((id, key, meta.len()));
+                        files.push((id, key, meta));
                     }
                 }
                 Ok(())
             })
             .ok()?;
-        if files.is_empty() || Stamp::at(self, &file)? != history {
-            return None;
-        }
-        Some(HistorySample { history, files })
+        Some(files)
     }
 }
+type DesktopFile = (String, (u32, u64), std::fs::Metadata);

@@ -43,7 +43,8 @@ pub(super) fn older(
 
 #[derive(Default)]
 pub(super) struct Watch {
-    previous: Option<(i64, i64, HistorySample)>,
+    previous: Option<HistorySample>,
+    owner: Option<(i64, i64)>,
 }
 
 impl Watch {
@@ -51,26 +52,31 @@ impl Watch {
     // require an independently bound server and its exact conversation lock.
     // Do not touch the backend's discovery hints or start an engine probe.
     pub(super) fn silent(&mut self, transport: &Transport, system: &dyn System) -> Option<bool> {
+        let before = self.previous.take();
+        let owner = self.owner.take();
         let (home, exe) = {
             let backend = transport.0.try_lock().ok()?;
             (backend.codex_home.clone(), backend.codex_exe.clone())
         };
+        let source = LocalSource::new(Arc::new(car_control::host::PlatformOs), &home, None).ok()?;
+        let now = self
+            .previous
+            .insert(source.history_sample(std::iter::empty())?);
+        let before = before?;
+        if !now.stalled_since(&before, |_| true) {
+            return None;
+        }
         let rows = pairing::inventory(system).ok()?;
         let app = pairing::bind_desktop(system, &rows, &exe, &home, true, &mut Map::new()).ok()?;
-        let (pid, _) = server(&app)?;
-        let look = Look {
-            matched: true,
-            server: Some(pid),
-            reasons: &BTreeSet::new(),
-            lock_holders: &[],
-            // require_holder above only returns a named server with this proof.
-            database_holders: Some(&[pid]),
-            locks_folder: None,
-            older_holders: &[],
-        };
-        self.facts(&look, &home, Some(&app), &[], |path| {
-            system.resource_users(&[path]).ok()
-        })["stale_database"]
+        let live = server(&app)?;
+        // Only a second suspicious interval with the same writer proves the stall.
+        let owned = now.stalled_since(&before, |id| {
+            owns(&home, id, live, |path| system.resource_users(&[path]).ok())
+        });
+        if owned {
+            self.owner = Some(live);
+        }
+        Some(owned && owner == Some(live))
     }
 
     pub(super) fn facts(
@@ -100,27 +106,34 @@ impl Watch {
         };
         let current = sample();
         let stalled = match (&self.previous, &current) {
-            (Some((p, t, before)), Some((pid, created, now))) => {
-                p == pid
-                    && t == created
-                    && now.stalled_since(before, |id| {
-                        let locks = car_codex::paths::child(home, "thread-writer-locks");
-                        let path = car_codex::paths::child(&locks, &format!("{id}.lock"));
-                        let Some(owners) = users(path) else {
-                            return false;
-                        };
-                        let [Value::Object(row)] = owners.as_slice() else {
-                            return false;
-                        };
-                        row.get("pid").and_then(int) == Some(*pid)
-                            && row.get("created").and_then(int) == Some(*created)
-                    })
+            (Some(before), Some((pid, created, now))) => {
+                let live = (*pid, *created);
+                self.owner == Some(live)
+                    && now.stalled_since(before, |id| owns(home, id, live, &mut users))
             }
             _ => false,
         };
-        self.previous = current;
+        self.owner = current.as_ref().map(|(pid, created, _)| (*pid, *created));
+        self.previous = current.map(|(_, _, sample)| sample);
         recovery_facts_with_history(look, stalled)
     }
+}
+
+fn owns(
+    home: &str,
+    id: &str,
+    (pid, created): (i64, i64),
+    users: impl FnOnce(String) -> Option<Vec<Value>>,
+) -> bool {
+    let locks = car_codex::paths::child(home, "thread-writer-locks");
+    let path = car_codex::paths::child(&locks, &format!("{id}.lock"));
+    let Some(owners) = users(path) else {
+        return false;
+    };
+    let [Value::Object(row)] = owners.as_slice() else {
+        return false;
+    };
+    row.get("pid").and_then(int) == Some(pid) && row.get("created").and_then(int) == Some(created)
 }
 
 pub(super) fn server(identity: &Value) -> Option<(i64, i64)> {

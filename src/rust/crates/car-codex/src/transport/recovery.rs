@@ -9,7 +9,8 @@ pub(super) struct LockCheck {
     app: Value,
     started: u64,
     at: f64,
-    current: bool,
+    missing: bool,
+    thread: String,
 }
 
 fn created(row: &Value) -> Option<u64> {
@@ -20,7 +21,7 @@ fn created(row: &Value) -> Option<u64> {
 }
 
 impl Backend {
-    fn current_locks(&mut self, folder: &str, app: &Value) -> bool {
+    fn missing_locks(&mut self, folder: &str, app: &Value, thread: &str) -> bool {
         let Ok(server) = index(app, "server") else {
             return false;
         };
@@ -41,60 +42,29 @@ impl Backend {
             && check.folder == folder
             && check.app == *app
             && check.started == started
+            && (check.missing || check.thread == thread)
             && (0.0..pairing::INVENTORY_SECONDS).contains(&(now - check.at))
         {
-            return check.current;
+            return check.missing;
         }
-        let current = self.check_folder(folder, server, started).unwrap_or(false);
+        let missing = check_folder(folder, started, || {
+            crate::source::LocalSource::new(
+                Arc::new(crate::system::PolicyOs),
+                &self.codex_home,
+                None,
+            )
+            .ok()?
+            .written_without_lock(thread, folder, started)
+        });
         self.lock_check = Some(LockCheck {
             folder: folder.into(),
             app: app.clone(),
             started,
             at: now,
-            current,
+            missing,
+            thread: thread.into(),
         });
-        current
-    }
-
-    fn check_folder(&self, folder: &str, server: &Value, started: u64) -> Option<bool> {
-        // Windows reports file and process creation in the same FILETIME units.
-        let dir = std::fs::symlink_metadata(folder).ok()?;
-        if !dir.is_dir() || dir.file_attributes() & 0x400 != 0 {
-            return None;
-        }
-        if dir.creation_time() >= started {
-            return Some(true);
-        }
-        let mut paths = Vec::new();
-        for entry in std::fs::read_dir(folder).ok()?.take(256) {
-            let entry = entry.ok()?;
-            let name = entry.file_name();
-            if !name
-                .to_str()?
-                .strip_suffix(".lock")
-                .is_some_and(|id| canonical_uuid(id).is_ok())
-            {
-                continue;
-            }
-            let info = entry.metadata().ok()?;
-            if !info.is_file() || info.file_attributes() & 0x400 != 0 {
-                continue;
-            }
-            if info.creation_time().max(info.last_write_time()) >= started {
-                return Some(true);
-            }
-            paths.push(entry.path().to_str()?.to_owned());
-        }
-        let pid = index(server, "pid").ok()?;
-        if paths.is_empty() {
-            return None;
-        }
-        let users = self.system.resource_users(&paths).ok()?;
-        Some(
-            users
-                .iter()
-                .any(|row| index(row, "pid").ok() == Some(pid) && created(row) == Some(started)),
-        )
+        missing
     }
 
     fn lock_path(&self, thread_id: &str) -> String {
@@ -131,9 +101,6 @@ impl Backend {
             return Ok("unknown");
         }
         let folder = winpath::join(&self.codex_home, "thread-writer-locks");
-        if !std::path::Path::new(&folder).is_dir() {
-            return Ok("unknown");
-        }
         let system = self.system.as_ref();
         let rows = pairing::inventory(system)?;
         let (writer, users) =
@@ -159,7 +126,7 @@ impl Backend {
             return Ok("unknown");
         };
         if users.is_empty() {
-            return Ok(if self.current_locks(&folder, &app) {
+            return Ok(if !self.missing_locks(&folder, &app, thread_id) {
                 "notLoaded"
             } else {
                 "unknown"
@@ -226,4 +193,27 @@ impl Backend {
         }
         Ok(app)
     }
+}
+
+// Only desktop writes without corresponding locks can contradict an idle folder.
+fn check_folder(folder: &str, started: u64, read: impl FnOnce() -> Option<bool>) -> bool {
+    match std::fs::symlink_metadata(folder) {
+        Ok(dir)
+            if dir.is_dir()
+                && dir.file_attributes() & 0x400 == 0
+                && dir.creation_time().max(dir.last_write_time()) < started => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        _ => return false,
+    }
+    read().unwrap_or(false)
+}
+
+#[test]
+fn a_touched_directory_needs_zero_database_reads() {
+    let mut reads = 0;
+    assert!(!check_folder(".", 1, || {
+        reads += 1;
+        Some(true)
+    }));
+    assert_eq!(reads, 0);
 }

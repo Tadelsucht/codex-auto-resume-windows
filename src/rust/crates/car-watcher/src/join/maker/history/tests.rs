@@ -111,10 +111,122 @@ fn growing_rollout_with_a_readable_but_idle_history_is_a_contradiction() {
     assert_eq!(idle(12), Some(false));
     assert_eq!(idle(13), Some(true));
     assert_eq!(idle(14), Some(false));
+    let system = Arc::new(Queries::default());
+    let transport = Transport::new(Codex::new(
+        system.clone(),
+        home.0.to_str().unwrap(),
+        r"C:\scratch\codex.exe",
+        true,
+        "1",
+    ));
+    let mut quiet = Watch::default();
+    pairing::reset();
+    quiet.silent(&transport, system.as_ref());
+    quiet.silent(&transport, system.as_ref());
+    fs::write(&path, [0; 15]).unwrap();
+    history
+        .execute_batch("UPDATE thread_history_projection_state SET next_rollout_byte_offset=15")
+        .unwrap();
+    quiet.silent(&transport, system.as_ref());
+    assert_eq!(system.processes.load(Ordering::Relaxed), 0);
+    assert_eq!(system.resources.load(Ordering::Relaxed), 0);
+    fs::write(&path, [0; 16]).unwrap();
+    assert_eq!(quiet.silent(&transport, system.as_ref()), Some(false));
+    assert_eq!(system.processes.load(Ordering::Relaxed), 1);
+    assert!(system.resources.load(Ordering::Relaxed) >= 2);
+    fs::write(&path, [0; 17]).unwrap();
+    assert_eq!(quiet.silent(&transport, system.as_ref()), Some(true));
+    pairing::reset();
+    system.restart.store(1, Ordering::Relaxed);
+    fs::write(&path, [0; 18]).unwrap();
+    assert_eq!(quiet.silent(&transport, system.as_ref()), Some(false));
+    pairing::reset();
     let newer = connect(&home.0.join("thread_history_2.sqlite")).unwrap();
     newer
         .execute_batch("CREATE TABLE incompatible(id)")
         .unwrap();
     assert_eq!(read(12, 101, true), Some(false));
     assert_eq!(read(13, 101, true), Some(false));
+}
+
+use car_codex::errors::Result;
+use std::sync::atomic::{AtomicUsize, Ordering};
+#[derive(Default)]
+struct Queries {
+    processes: AtomicUsize,
+    resources: AtomicUsize,
+    restart: AtomicUsize,
+}
+impl Queries {
+    fn born(&self) -> i64 {
+        101 + self.restart.load(Ordering::Relaxed) as i64
+    }
+}
+const MAIN: &str =
+    r"C:\Program Files\WindowsApps\OpenAI.Codex_26.1218.6710.0_x64__2p2nqsd0c76g0\app\ChatGPT.exe";
+const EXE: &str = r"C:\scratch\codex.exe";
+impl System for Queries {
+    fn env(&self, name: &str) -> Option<String> {
+        name.eq_ignore_ascii_case("ProgramW6432")
+            .then(|| r"C:\Program Files".to_owned())
+    }
+    fn processes_named(&self, _names: &[&str], _families: &[&str]) -> Result<Vec<Value>> {
+        self.processes.fetch_add(1, Ordering::Relaxed);
+        use car_codex::system::object;
+        let family = car_machine::domain::ids::codex_app_family();
+        Ok(vec![
+            object(vec![
+                ("pid", 10.into()),
+                ("parent", 1.into()),
+                ("created", 100.into()),
+                ("path", MAIN.into()),
+                ("family", family.as_str().into()),
+            ]),
+            object(vec![
+                ("pid", 20.into()),
+                ("parent", 10.into()),
+                ("created", self.born().into()),
+                ("path", EXE.into()),
+                ("family", Value::Null),
+            ]),
+        ])
+    }
+    fn resource_users(&self, _paths: &[String]) -> Result<Vec<Value>> {
+        self.resources.fetch_add(1, Ordering::Relaxed);
+        Ok(vec![car_codex::system::object(vec![
+            ("pid", 20.into()),
+            ("created", self.born().into()),
+        ])])
+    }
+    fn process_identity(&self, pid: &Value) -> Result<Value> {
+        let (path, created) = if pid == &10.into() {
+            (MAIN, 100)
+        } else {
+            (EXE, self.born())
+        };
+        Ok(car_codex::system::object(vec![
+            ("pid", pid.clone()),
+            ("created", created.into()),
+            ("path", path.to_lowercase().as_str().into()),
+        ]))
+    }
+    fn signer(&self, _path: &str) -> std::result::Result<String, Option<&'static str>> {
+        Ok(pairing::OPENAI_SIGNER.to_owned())
+    }
+    fn own_pid(&self) -> i64 {
+        1
+    }
+    fn monotonic(&self) -> f64 {
+        0.0
+    }
+    fn resolve(&self, text: &str) -> Option<String> {
+        Some(text.to_owned())
+    }
+    fn restart_manager_available(&self) -> bool {
+        true
+    }
+
+    fn package_roots(&self, _family: &str) -> car_codex::errors::Result<Vec<String>> {
+        Ok(Vec::new())
+    }
 }

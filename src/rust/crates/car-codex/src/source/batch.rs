@@ -346,6 +346,11 @@ fn newest_pair(source: &LocalSource) -> Option<[String; 2]> {
 }
 
 fn newest_pair_within(source: &LocalSource, limit: usize) -> Option<[String; 2]> {
+    let [history, state] = newest_files(source, limit)?;
+    Some([history?, state?])
+}
+
+fn newest_files(source: &LocalSource, limit: usize) -> Option<[Option<String>; 2]> {
     use crate::paths::{generation, kind};
     let kinds = [kind("history")?, kind("state")?];
     let mut best: [Option<(String, String)>; 2] = [None, None];
@@ -370,8 +375,7 @@ fn newest_pair_within(source: &LocalSource, limit: usize) -> Option<[String; 2]>
             }
         }
     }
-    let [history, state] = best;
-    Some([history?.1, state?.1])
+    Some(best.map(|entry| entry.map(|(_, path)| path)))
 }
 
 impl Rows {

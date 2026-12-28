@@ -65,7 +65,7 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
             return Ok(unknown());
         }
         spending |= matches!(bucket.get("spendControlReached"), Some(Value::Bool(true)));
-        understood &= wire::known_fields(bucket);
+        understood &= wire::extra_windows_clear(bucket);
         match field(bucket, "rateLimitReachedType") {
             Value::Null => {}
             Value::Str(kind) => match kind.as_str() {

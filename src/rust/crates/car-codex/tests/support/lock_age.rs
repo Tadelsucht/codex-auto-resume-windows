@@ -3,19 +3,39 @@ use super::{Backend, Stand, THREAD, main_path, row};
 use std::{fs, os::windows::fs::MetadataExt, path::Path, sync::Arc};
 
 pub fn check(home: &Path, engine: &str) {
+    let home = home.join("restart");
+    fs::create_dir(&home).unwrap();
     let folder = home.join("thread-writer-locks");
-    let lock = folder.join(format!("{THREAD}.lock"));
-    let other = folder.join("0a1b2c3d-0001-7000-8000-000000000002.lock");
-    fs::write(&other, []).unwrap();
-    let started = [&folder, &lock, &other]
-        .map(|p| {
-            let m = fs::metadata(p).unwrap();
-            m.creation_time().max(m.last_write_time()) as i64
-        })
-        .into_iter()
-        .max()
-        .unwrap()
-        + 1;
+    let sessions = home.join("sessions");
+    fs::create_dir(&sessions).unwrap();
+    let db = rusqlite::Connection::open(home.join("state_5.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE threads(id TEXT PRIMARY KEY,rollout_path TEXT,source TEXT,thread_source TEXT,archived INTEGER,history_mode TEXT)").unwrap();
+    let add = |id: &str, source: &str| {
+        let path = sessions.join(format!("rollout-{id}.jsonl"));
+        fs::write(&path, []).unwrap();
+        db.execute(
+            "INSERT INTO threads VALUES(?,?,?,'user',0,'paginated')",
+            (id, path.to_str().unwrap(), source),
+        )
+        .unwrap();
+        path
+    };
+    let here = add(THREAD, "vscode");
+    let other_id = "0a1b2c3d-0001-7000-8000-000000000002";
+    let other = add(other_id, "vscode");
+    let cli = add("0a1b2c3d-0001-7000-8000-000000000003", "cli");
+    let old = std::time::SystemTime::now();
+    let fresh = old + std::time::Duration::from_secs(3600);
+    let touch = |path: &Path, time| {
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap()
+    };
+    touch(&cli, fresh);
+    let started = fs::metadata(&cli).unwrap().last_write_time() as i64;
     let mut stand = Stand::new(
         vec![
             row(10, 1, &main_path("26.1215.5372.0"), 100, true),
@@ -31,20 +51,38 @@ pub fn check(home: &Path, engine: &str) {
         let app = backend.recovery_identity(None).unwrap();
         backend.loaded(THREAD, &app).unwrap()
     };
-    fs::write(folder.join("new-format.lock"), []).unwrap();
-    assert_eq!(look(), "unknown");
-    for owner in [(21, 120), (20, started - 1)] {
-        stand.set_lock(&other.to_string_lossy(), vec![owner]);
-        assert_eq!(look(), "unknown");
+    assert_eq!(look(), "notLoaded", "missing directory, CLI only");
+    touch(&here, fresh);
+    assert_eq!(look(), "unknown", "missing directory, desktop write");
+    touch(&here, old);
+    fs::create_dir(&folder).unwrap();
+    assert_eq!(look(), "notLoaded", "restart, no open conversation");
+    let kept = folder.join(format!("{other_id}.lock"));
+    fs::write(&kept, []).unwrap();
+    assert_eq!(look(), "notLoaded", "old leftover");
+    touch(&other, fresh);
+    assert_eq!(look(), "notLoaded", "kept lock");
+    touch(&here, fresh);
+    for owners in [
+        vec![],
+        vec![(21, 120)],
+        vec![(20, started - 1)],
+        vec![(20, started)],
+    ] {
+        stand.set_lock(&kept.to_string_lossy(), owners);
+        assert_eq!(look(), "unknown", "this desktop wrote without a lock");
     }
-    stand.set_lock(&other.to_string_lossy(), vec![(20, started)]);
-    assert_eq!(look(), "notLoaded");
-    stand.set_lock(&other.to_string_lossy(), vec![]);
-    fs::File::options()
-        .write(true)
-        .open(&other)
+    touch(&here, old);
+    let next = add("0a1b2c3d-0001-7000-8000-000000000004", "vscode");
+    touch(&next, fresh);
+    assert_eq!(look(), "unknown", "another desktop conversation wrote");
+    use std::os::windows::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .access_mode(0x100)
+        .custom_flags(0x02000000)
+        .open(&folder)
         .unwrap()
-        .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(1))
+        .set_modified(fresh)
         .unwrap();
-    assert_eq!(look(), "notLoaded");
+    assert_eq!(look(), "notLoaded", "folder touched");
 }

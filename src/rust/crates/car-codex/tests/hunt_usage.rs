@@ -28,7 +28,12 @@ fn an_extra_window_is_not_free() {
     unknown(
         r#"{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":20},"daily":{"usedPercent":100}}}}"#,
     );
-    unknown(r#"{"rateLimits":{"secondary":{"usedPercent":1},"windows":[{"usedPercent":100}]}}"#);
+    let list = from_str(
+        r#"{"rateLimits":{"secondary":{"usedPercent":1},"windows":[{"usedPercent":100}]}}"#,
+    )
+    .unwrap();
+    let original = from_str(r#"{"rateLimits":{"secondary":{"usedPercent":1}}}"#).unwrap();
+    assert_eq!(parse_usage(&list).unwrap(), parse_usage(&original).unwrap());
 }
 
 #[test]
@@ -47,4 +52,33 @@ fn all_null_stays_unknown_but_one_empty_bucket_does_not_hide_exposed_windows() {
             .get("available"),
         Some(&Value::Bool(true))
     );
+}
+
+#[test]
+fn only_a_new_reached_or_unreadable_window_can_hide_availability() {
+    let parse = |extra: &str, percent: i32| {
+        let raw = format!(r#"{{"rateLimits":{{"primary":{{"usedPercent":{percent}}}{extra}}}}}"#);
+        parse_usage(&from_str(&raw).unwrap()).unwrap()
+    };
+    for value in [
+        r#""name""#,
+        "1",
+        "false",
+        "null",
+        "[]",
+        r#"[{"usedPercent":100}]"#,
+        r#"{"label":1}"#,
+        r#"{"usedPercent":40}"#,
+    ] {
+        assert_eq!(
+            parse(&format!(r#","added":{value}"#), 20),
+            parse("", 20),
+            "{value}"
+        );
+    }
+    for used in ["100", "101", "null", "true", r#""bad""#] {
+        let extra = format!(r#","added":{{"usedPercent":{used}}}"#);
+        assert_eq!(parse(&extra, 20).get("available"), Some(&Value::Null));
+        assert_eq!(parse(&extra, 100), parse("", 100));
+    }
 }
