@@ -18,7 +18,7 @@ pub(super) fn duplicates<H: Host>(
     row: &Row,
     checked_empty: bool,
     held: Option<std::sync::MutexGuard<'_, ()>>,
-) -> Py<()> {
+) -> Result<(), Fault> {
     // Stops were checked first. Pace only cleanup, independently of the
     // longer wait for an ambiguous receipt to become attributable.
     let pace = host.option("delete_retry_seconds");
@@ -62,7 +62,7 @@ pub(super) fn duplicates<H: Host>(
                 let wait = row_of(vec![("next_retry_at", Value::Float(now + pace))]);
                 host.watch_store().update(&key, &wait, Some(now), None, 0)?;
             }
-            stops::remember(host, &current, &queued).map_err(|fault| fault.class())?;
+            stops::remember(host, &current, &queued)?;
         }
         delete(host, &current, &thread, get(item, "id"), false);
     }

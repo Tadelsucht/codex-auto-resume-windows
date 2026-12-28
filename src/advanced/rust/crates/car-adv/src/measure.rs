@@ -97,7 +97,7 @@ impl Raised {
 /// A read of Codex's databases that did not answer, as the reference raises it: `TurnsUnavailable` (what
 /// `except TurnsUnavailable` catches) or the class it lets out.
 impl From<crate::codex::turns::Failure> for Raised {
-    fn from(failure: crate::codex::turns::Failure) -> Raised {
+    fn from(failure: crate::codex::turns::Failure) -> Self {
         match failure {
             crate::codex::turns::Failure::Unavailable(_) => {
                 Raised::Other("TurnsUnavailable".into())
@@ -108,7 +108,7 @@ impl From<crate::codex::turns::Failure> for Raised {
 }
 
 impl From<SessionError> for Raised {
-    fn from(error: SessionError) -> Raised {
+    fn from(error: SessionError) -> Self {
         match error {
             SessionError::Refused => Raised::Refused,
             SessionError::Adapter(code) => Raised::Adapter {

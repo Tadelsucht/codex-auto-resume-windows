@@ -2,6 +2,7 @@
   "about": "v0.6.26's own test files that differ from the tag on the Rust branch, each by a maintainer decision (DECISIONS.md 'Gate check 2 and the tag's edited tests', maintainer 2026-11-29; plans/v0627-rust/TEST-EDITS.md). tests/test_tag_amendments.py holds every tag file under tests/ and advanced/tests/ (tests/rustdiff excluded) to this list. sha256 is of the file with CRLF read as LF: a later edit fails until the entry is updated on purpose.",
   "tag": "v0.6.26",
   "decisions": {
+    "setup-final": "Frozen tests a needed change touches may be amended (maintainer 2026-12-25): they follow the size-limited download of the compatibility data, and an installation whose version cannot be read is replaced only with consent (-Force).",
     "csharp1228": "Retire managed windows while retaining each observable contract on the Rust windows or shipped artifacts (maintainer 2026-12-25).",
     "D8": "the Python picker is retired in the Rust edition (DECISIONS.md D8, P7 Q1 (a))",
     "D16": "CI in stages: rust.yml beside test.yml (DECISIONS.md D16)",
@@ -841,12 +842,32 @@
     },
     "tests/test_compat_bootstrap.py": {
       "class": "W-i",
-      "decision": "no-upkeep Q3",
+      "decision": "setup-final",
       "commits": [
-        "623ef607c"
+        "623ef607c",
+        "fd2a5bb63"
       ],
-      "sha256": "2389261ae56a8c7e682e5fadf3b8bf7eca982b4fcb383bd1f8ac8ae42d285fed",
-      "keeps": "every assertion is the tag's; the fixture document expires in 2099 instead of 2027-06-01"
+      "sha256": "bbb13a7f612228b30fcc6d67765b645761e0cb5afa8519e0229c24e973b5c692",
+      "keeps": "Keeps the Q3 expiry in 2099, one GET, host checks, size, deadlines, validation, cleanup and the update answer. Only the response is simulated and the installed fixture carries its manifest."
+    },
+    "tests/test_compat_bootstrap_advanced.py": {
+      "class": "W-i",
+      "decision": "setup-final",
+      "commits": [
+        "fd2a5bb63"
+      ],
+      "sha256": "ae22c07b9b17d3b2059e1f8052b3ce9e0a787d6d2a5b95bf294d73a21768d9a1",
+      "keeps": "Keeps one GET at the fixed address, unchanged bytes, host and size refusals, and no standard fetch. The bounded reader gets a response stream."
+    },
+    "tests/test_update_check.py": {
+      "class": "W-i",
+      "decision": "setup-final",
+      "commits": [
+        "2e54ae3cc",
+        "fd2a5bb63"
+      ],
+      "sha256": "14b25c02522f197a19870564f70e26c3a068df0a3d0333e87a15e3c805fdb86c",
+      "keeps": "Keeps the damaged manifest and the replacement download with explicit -Force. Without consent an unreadable version must refuse, explain the override and never download."
     },
     "tests/test_compat_io.py": {
       "class": "W-i",
@@ -4621,10 +4642,6 @@
       "tests/test_unread_keys_removed.py": {
         "sha256": "b0794dcb5e59a9a127b16f54dc95dc06e04569d638065445aa03ae8a4571b646",
         "keeps": "Checks the same core and GUI sources for the removed keys. Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
-      "tests/test_update_check.py": {
-        "sha256": "36427911ea22ad04caa59d12d8caa82d80ba3f6326e34266c84a220f006bafab",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
       "tests/test_update_event_squat.py": {
         "sha256": "aae64f78927e537bdd816fa599b6235f75b406bb74d1071a0c045042390b22bc",

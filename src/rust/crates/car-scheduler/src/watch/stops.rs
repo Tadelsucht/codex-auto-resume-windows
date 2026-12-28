@@ -194,9 +194,7 @@ pub(super) fn guard<H: Host>(
             return Ok(());
         }
     }
-    if host.watch_source().queue_fingerprints()
-        && ownership::edited(host, row, queued).map_err(Fault::from_class)?
-    {
+    if host.watch_source().queue_fingerprints() && ownership::edited(host, row, queued)? {
         return Ok(());
     }
     remember(host, row, queued)?;
