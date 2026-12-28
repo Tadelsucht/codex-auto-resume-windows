@@ -288,8 +288,7 @@ impl Surface<'_> {
                         by = By::Keyboard;
                     }
                     next.tree.change::<Spoken<Tab>>(id, |tab| {
-                        tab.0 = old.0.clone();
-                        tab.0.set_chosen(&s.clock, next.names[i] == data.page)
+                        tab.0.continue_selection(&s.clock, &old.0)
                     });
                 }
             }

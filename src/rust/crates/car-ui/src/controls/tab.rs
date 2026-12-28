@@ -116,6 +116,14 @@ impl Tab {
         self.chosen
     }
 
+    /// A rebuilt strip keeps the selection glide. Pointer and keyboard state belong to the old router.
+    pub fn continue_selection(&mut self, clock: &Clock, old: &Tab) -> Option<Change> {
+        let chosen = self.chosen;
+        self.turn = old.turn;
+        self.chosen = old.chosen;
+        self.set_chosen(clock, chosen)
+    }
+
     pub fn set_chosen(&mut self, clock: &Clock, chosen: bool) -> Option<Change> {
         if self.chosen == chosen {
             return None;

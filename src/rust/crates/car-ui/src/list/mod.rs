@@ -74,6 +74,8 @@ pub struct List {
     pub locale: String,
     /// Place chips from the physical left of their subitem, even in a mirrored list.
     pub left_chips: bool,
+    /// Bring a partly visible row fully into view on a pointer press.
+    pub reveal_on_click: bool,
     /// Windows average character width (DIPs), and native incremental search timeout.
     pub char_width: f32,
     pub search_timeout: std::time::Duration,
@@ -120,6 +122,7 @@ impl List {
             name: name.into(),
             locale: String::new(),
             left_chips: false,
+            reveal_on_click: true,
             within: false,
             char_width: 1.,
             search_timeout: std::time::Duration::from_secs(1),
@@ -243,6 +246,14 @@ impl List {
         self.rehit(at);
         Some(Change::Look)
     }
+    pub fn first_row(&self) -> i32 {
+        self.bars.borrow()[0].target()
+    }
+    pub fn set_first_row(&mut self, at: Where<'_>, first: i32) {
+        self.view(at);
+        self.bars.get_mut()[0].jump(first);
+        self.rehit(at);
+    }
     pub fn reveal_selection(&mut self, at: Where<'_>) {
         if let Some(i) = self.selected {
             self.show(at, i);
@@ -322,10 +333,15 @@ impl List {
         bars[0].jump(to);
     }
     fn choose(&mut self, at: Where<'_>, i: usize) -> Option<Event> {
+        self.select(at, i, true)
+    }
+    fn select(&mut self, at: Where<'_>, i: usize, reveal: bool) -> Option<Event> {
         if !self.touch.is_ready() || self.wait.waiting() || i >= self.rows.len() {
             return None;
         }
-        self.show(at, i);
+        if reveal {
+            self.show(at, i);
+        }
         self.focused = Some(i);
         if self.selected == Some(i) {
             return None;
@@ -415,7 +431,7 @@ impl Control for List {
                 v.hit(self, p).0
             };
             if let Some(i) = row {
-                reply.event = self.choose(at, i)
+                reply.event = self.select(at, i, self.reveal_on_click || !v.body.contains(p))
             }
             self.rehit(at);
             return reply;
@@ -456,7 +472,7 @@ impl Control for List {
                 if matches!(input, Input::Down(_)) {
                     if let Some(i) = row {
                         self.dragging = over.is_none();
-                        reply.event = self.choose(at, i);
+                        reply.event = self.select(at, i, self.reveal_on_click);
                         if let Some(rect) = over
                             && self.busy.is_none()
                         {
