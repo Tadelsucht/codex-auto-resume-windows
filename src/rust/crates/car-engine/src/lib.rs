@@ -208,6 +208,8 @@ pub struct Engine {
     pub(crate) usage_unwritten: HashSet<String>,
     pub(crate) loaded_cache: HashMap<String, (f64, Value)>,
     pub(crate) watch_offset: u64,
+    pub(crate) watch_failures: std::collections::HashSet<String>,
+    pub(crate) refunds: HashMap<String, announce::Refund>,
     pub word_wait: delivery::WordWait,
     pub(crate) kept_notice: std::cell::Cell<bool>,
     pub(crate) once_sent: HashMap<String, Value>,
@@ -375,6 +377,8 @@ impl Engine {
             usage_unwritten: HashSet::new(),
             loaded_cache: HashMap::new(),
             watch_offset: 0,
+            watch_failures: Default::default(),
+            refunds: HashMap::new(),
             word_wait: Default::default(),
             kept_notice: Default::default(),
             once_sent: HashMap::new(),
@@ -442,7 +446,7 @@ impl Engine {
         if self.observe_projections().is_err() {
             self.log(None, "projection_check_unavailable", Value::Null);
         }
-        car_scheduler::watch::watch(self)?;
+        self.watch()?;
         self.observe_all()?;
         self.watch_resent()?; // v0.6.14: a resend found twice; nothing for the standard edition
         self.prune_once_words(); // v0.6.16-beta.3

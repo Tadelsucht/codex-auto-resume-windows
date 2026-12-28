@@ -13,6 +13,7 @@ enum Refusal {
 #[derive(Clone, Copy)]
 struct Failure {
     since: f64,
+    last: f64,
     at: Refusal,
     told: bool,
 }
@@ -27,9 +28,11 @@ impl Engine {
         let now = (self.monotonic)();
         let mut run = self.word_wait.0.get().unwrap_or(Failure {
             since: now,
+            last: now,
             at,
             told: false,
         });
+        run.last = now;
         run.at = at;
         self.word_wait.0.set(Some(run));
         now - run.since >= GRACE
@@ -128,6 +131,16 @@ impl Engine {
         let Some(once) = self.once_words.as_ref() else {
             return Ok(Some((message, None)));
         };
+        // A cancelled recovery may never reach the final check. A
+        // later outage gets a fresh grace, even on a different home.
+        if self
+            .word_wait
+            .0
+            .get()
+            .is_some_and(|run| (self.monotonic)() - run.last > GRACE)
+        {
+            self.word_wait.0.take();
+        }
         // A copied turn and the first default-home note prove no ownership.
         let proven = || {
             Ok(!self.home_key.is_empty()

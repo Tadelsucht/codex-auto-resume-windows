@@ -337,3 +337,42 @@ fn a_cancelled_spend_cannot_make_the_next_draft_go_plain() {
     assert!(message(&a).contains("Other draft"));
     assert!(!message(&a).contains("Cancelled"));
 }
+
+#[test]
+fn a_busy_file_after_a_long_gap_gets_its_own_grace() {
+    let w = scratch("words-gap");
+    let side = Side::at(&w.store.state_dir.join("a"), BASE);
+    let mut engine = reader(&w, &side, &"a".repeat(64), "");
+    let clock = side.clock.clone();
+    engine.monotonic = Box::new(move || clock.now());
+    let first = fail(&side);
+    let second = &side.own[1];
+    side.sim.home().fail_usage(second, BASE, BASE + 330.);
+    engine.tick().unwrap();
+    let id = w.record(first);
+    draft(&w, &w.record(second), "At night");
+    let lock = || {
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(w.store.state_dir.join("once-words.json"))
+            .unwrap()
+    };
+    side.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    let held = lock();
+    side.clock.turn(130.);
+    engine.tick().unwrap();
+    drop(held);
+    w.store
+        .cancel_interruption(&id, side.clock.now(), "gui")
+        .unwrap();
+    side.clock.turn(3600.);
+    let held = lock();
+    engine.tick().unwrap();
+    drop(held);
+    assert_eq!(sent(&side), 0);
+    side.clock.turn(60.);
+    engine.tick().unwrap();
+    assert_eq!(sent(&side), 1);
+    assert!(message(&side).contains("At night"));
+}

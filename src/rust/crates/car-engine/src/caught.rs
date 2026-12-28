@@ -129,7 +129,7 @@ impl Store for Caught<dyn Store> {
         fn recent_claim_count(thread_id: &str, since: f64) -> i64;
         fn others_in_flight(thread_id: &str, exclude: &str) -> i64;
         fn reserve_detailed(interruption_id: &str, now: f64, claim: &Claim) -> Claimed;
-        fn refund_launch(before: &Row, target: &str, reason: &str, now: f64, next: f64) -> bool;
+        fn refund_launch(before: &Row, submitted: &Value, target: &str, reason: &str, now: f64, next: f64) -> bool;
         fn reserve_ledgered(interruption_id: &str, now: f64, claim: &Claim, ledger: &Guarded) -> Claimed;
         fn reserve_record(record: &Map, now: f64, ledger: &Guarded, quiet_until: Option<f64>) -> Claimed;
         fn record_guard(

@@ -30,6 +30,9 @@ impl Host for Engine {
     fn dispatch_lock(&self) -> Option<Arc<Mutex<()>>> {
         self.dispatch_lock.clone()
     }
+    fn watch_failures(&mut self) -> Option<&mut std::collections::HashSet<String>> {
+        Some(&mut self.watch_failures)
+    }
     fn watch_offset(&mut self) -> &mut u64 {
         &mut self.watch_offset
     }
@@ -45,13 +48,26 @@ impl Host for Engine {
             changed = HomeKey::new(self.home_key.as_str().into());
             &changed
         };
-        if states.contains(&RecordState::SubmissionUnknown) {
+        let mut rows = if states.contains(&RecordState::SubmissionUnknown) {
             self.store.followed_records(states, Some(home), &|| {
                 (self.now(), self.option("unknown_reconcile_window_seconds"))
             })
         } else {
             self.store.records_with(states, Some(home))
+        }?;
+        // Never let a failed write turn a known non-launch into an unknown one.
+        if !self.refunds.is_empty() {
+            rows.retain(|row| {
+                row.state().typed() != Some(&RecordState::Submitting)
+                    || self
+                        .refunds
+                        .get(&Engine::key_of(row.to_row()))
+                        .is_none_or(|r| {
+                            crate::py::get(&r.claim, "submitted_at") != row.field("submitted_at")
+                        })
+            });
         }
+        Ok(rows)
     }
     fn proof(&self, row: &Row) -> String {
         Engine::proof(self, row)
@@ -162,6 +178,7 @@ impl Engine {
     /// `watch()` (engine/reconcile.py): one pass over everything that may be in Codex's queue.
     pub fn watch(&mut self) -> Py<()> {
         self.bind_home().map_err(|error| error.class())?;
+        self.retry_refunds();
         car_scheduler::watch::watch(self)
     }
 

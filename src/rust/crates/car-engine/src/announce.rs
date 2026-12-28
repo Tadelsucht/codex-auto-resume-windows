@@ -28,6 +28,16 @@ pub const CAP_WAITS: &[&str] = &["daily_submission_cap", "thread_submission_cool
 
 const BUDGETS: &[&str] = &["chain_budget", "attempt_budget", "no_progress_budget"];
 
+// Positive evidence of non-launch belongs only to this reservation.
+// It dies with the watcher. A successor must find its own evidence.
+pub(crate) struct Refund {
+    before: Row,
+    pub(crate) claim: Row,
+    target: String,
+    reason: String,
+    retry: f64,
+}
+
 impl Engine {
     // ----------------------------------------------------------------- helpers
     /// `transition(row, state, reason, delay=..., event=..., **extra)`.
@@ -112,14 +122,43 @@ impl Engine {
         reason: &str,
     ) -> Py<()> {
         let now = self.now();
-        if self
+        let next = now + self.word_delay();
+        let stamp = get(claim, "submitted_at");
+        match self
             .store
-            .refund_launch(before, target, reason, now, now + self.word_delay())?
+            .refund_launch(before, stamp, target, reason, now, next)
         {
-            // Restore the original budget, but report the reservation that just ended.
-            self.moved(claim, target);
+            Ok(true) => self.moved(claim, target),
+            Ok(false) => (),
+            Err(e) => {
+                self.refunds.insert(
+                    s(before, "interruption_id"),
+                    Refund {
+                        before: before.clone(),
+                        claim: claim.clone(),
+                        target: target.into(),
+                        reason: reason.into(),
+                        retry: next,
+                    },
+                );
+                return Err(e);
+            }
         }
         Ok(())
+    }
+
+    pub(crate) fn retry_refunds(&mut self) {
+        if self.refunds.is_empty() {
+            return;
+        }
+        let now = self.now();
+        for (key, r) in std::mem::take(&mut self.refunds) {
+            if now < r.retry && r.retry - now <= self.options.state_poll_seconds {
+                self.refunds.insert(key, r);
+            } else {
+                let _ = self.refund_launch(&r.before, &r.claim, &r.target, &r.reason);
+            }
+        }
     }
 
     /// `_stop_for_budget(row, gate, reason)`.

@@ -97,3 +97,51 @@ fn busy_receipt_commit_does_not_block_the_answer() {
     drop((store, db));
     std::fs::remove_dir_all(home).unwrap();
 }
+
+#[test]
+fn a_usage_answer_must_not_destroy_the_proof_of_removal() {
+    let (home, store, id) = waiting("shared-receipts");
+    let folder = "a".repeat(64);
+    store
+        .save_watched_folders([(folder.as_str(), "extra", true)])
+        .unwrap();
+    let path = home.join("usage-answers.sqlite");
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[0] = 0;
+    std::fs::write(&path, &bytes).unwrap();
+    assert!(store.watched_folders().is_err());
+    assert!(store.ask_usage_check(&id, NOW, "retry_now").unwrap());
+    assert!(!store.usage_check_done(&id, NOW, NOW).unwrap());
+    store
+        .usage_answered(&id, NOW, NOW, "usage_available")
+        .unwrap();
+    assert!(store.usage_check_asked(&id).is_none());
+    assert!(store.watched_folders().is_err());
+    assert!(std::fs::read(&path).unwrap() == bytes);
+    bytes[0] = b'S';
+    std::fs::write(path, bytes).unwrap();
+    assert_eq!(
+        store.watched_folders().unwrap(),
+        [(folder, "extra".into(), true)]
+    );
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_truncated_sqlite_header_is_not_an_empty_list_of_homes() {
+    let (home, store, id) = waiting("truncated-receipts");
+    store
+        .save_watched_folders([("a".repeat(64).as_str(), "extra", true)])
+        .unwrap();
+    let path = home.join("usage-answers.sqlite");
+    let mut header = std::fs::read(&path).unwrap();
+    header.truncate(64);
+    std::fs::write(&path, &header).unwrap();
+    assert!(store.ask_usage_check(&id, NOW, "retry_now").unwrap());
+    store.usage_not_checked(&id, NOW, "busy").unwrap();
+    assert!(store.usage_check_asked(&id).is_none());
+    assert_eq!(std::fs::read(path).unwrap(), header);
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}

@@ -232,6 +232,7 @@ struct Core {
     plug: Guarded,
     now: f64,
     offset: u64,
+    pub(crate) watch_failures: std::collections::HashSet<String>,
     moves: Vec<(String, Value)>,
     logs: Vec<(String, Value)>,
     /// How often the watch asked `channel_reason`.
@@ -248,6 +249,7 @@ impl Core {
             plug,
             now: T0,
             offset: 0,
+            watch_failures: Default::default(),
             moves: Vec::new(),
             logs: Vec::new(),
             channel_asked: AtomicUsize::new(0),
@@ -341,6 +343,9 @@ impl Host for Core {
     }
     fn dispatch_lock(&self) -> Option<Arc<Mutex<()>>> {
         self.world.lock.clone()
+    }
+    fn watch_failures(&mut self) -> Option<&mut std::collections::HashSet<String>> {
+        Some(&mut self.watch_failures)
     }
     fn watch_offset(&mut self) -> &mut u64 {
         &mut self.offset

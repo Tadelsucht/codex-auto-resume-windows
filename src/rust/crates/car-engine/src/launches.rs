@@ -174,9 +174,12 @@ impl LaunchGuard for SubmissionGuard<'_> {
             self.local_refusal.set(true);
             return Ok(body(false));
         }
-        self.engine
+        let mut entered = false;
+        let result = self
+            .engine
             .store
             .submission_consent(&self.key, &mut |answer| {
+                entered = true;
                 self.local_refusal.set(answer.is_none());
                 if answer != Some(true) {
                     return body(false);
@@ -196,7 +199,14 @@ impl LaunchGuard for SubmissionGuard<'_> {
                 };
                 self.local_refusal.set(!fresh);
                 body(fresh)
-            })
+            });
+        // A consent read that failed before the callback could not have
+        // launched. Once inside, even a failed commit proves nothing.
+        if !entered && result.is_err() {
+            self.local_refusal.set(true);
+            return Ok(body(false));
+        }
+        result
     }
     fn key(&self) -> Option<&str> {
         Some(&self.key)
