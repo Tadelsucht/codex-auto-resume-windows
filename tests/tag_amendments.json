@@ -67,28 +67,36 @@
     "tests/golden/bridge/reset-budget.json": {
       "class": "W-i",
       "decision": "setup-final",
-      "commits": [],
+      "commits": [
+        "838bbae96"
+      ],
       "sha256": "8f3102ccf1e5a23dd2777ecf00aaeacc57e323895a212ea634ccc2fa337bf815",
       "keeps": "All cases and fields remain exact. Only the safety reminder in the note and its copies changes."
     },
     "tests/golden/bridge/retry-now.json": {
       "class": "W-i",
       "decision": "setup-final",
-      "commits": [],
+      "commits": [
+        "838bbae96"
+      ],
       "sha256": "1d434452cba4f0fef423310dbbccc6ab21b23f76a58e63fe358602df5f2ed956",
       "keeps": "All cases and fields remain exact. Only the safety reminder in the note and its copies changes."
     },
     "tests/golden/mcp/reset_recovery_budget.json": {
       "class": "W-i",
       "decision": "setup-final",
-      "commits": [],
+      "commits": [
+        "838bbae96"
+      ],
       "sha256": "86590ea9f17b8639f507000c8ede7a982323d20856fe5a30ddf9c545dbecd422",
       "keeps": "All cases and fields remain exact. Only the safety reminder in the note and its copies changes."
     },
     "tests/golden/mcp/tools-list.json": {
       "class": "W-i",
       "decision": "setup-final",
-      "commits": [],
+      "commits": [
+        "838bbae96"
+      ],
       "sha256": "9a04a61012516344a9e9cd0ca50574fd7aed13d9bee919fc396d15bde2ea0ad3",
       "keeps": "All cases and fields remain exact. Only the reset description changes to name what is kept."
     },
@@ -879,10 +887,11 @@
         "2cf52fda9",
         "68f499ad4",
         "3deb42a69",
-        "e37289382"
+        "e37289382",
+        "54b1c845e"
       ],
-      "sha256": "3b499cd62bc81148883e01698b8f32654471aaec1e8f3ffd49a1c7b25d70842b",
-      "keeps": "the tag's privilege rules over every workflow; KNOWN gains rust.yml (D16) and rust-durations.yml (86f21535f, the Rust durations table's own refresh workflow, held by every privilege rule like durations.yml); and the release's rust job read-only with no secret (rust.yml's own permissions contents: read, nothing written), rust_lanes.py runs counted as the suite so rust.yml's suite jobs must fetch the tags too (first-beta-release) (the commits before 68f499ad4 under first-beta-release); from the switch (B) sync-ko's fetch job reads only runs, runs nothing of the tree and is guarded as its test job, which holds no token; test.yml on a fork's pull request has a read-only token, no secret, and no cache is saved from a pull request; and (commit C, 2026-12-07) python-lanes.yml is known, runs the suite with the tags, and PythonLanesTests hold its triggers, grants, guards and concurrency; --python-share is no suite run; and (seat diffci, 2026-12-07) rustdiff.yml is known, read-only with no secret, and its tests/rustdiff/run.py runs count as the suite so its jobs fetch the tags (--refresh-seconds and --list-parts are no suite run)",
+      "sha256": "4a8261a2c266267cb403ca2430eacead199c7dfca5feab33ae036733b658df8f",
+      "keeps": "the tag's privilege rules over every workflow; KNOWN gains codex-early.yml (the daily check of new Codex engines, the maintainer's yes of 2026-12-28; held by every privilege rule), rust.yml (D16) and rust-durations.yml (86f21535f, the Rust durations table's own refresh workflow, held by every privilege rule like durations.yml); and the release's rust job read-only with no secret (rust.yml's own permissions contents: read, nothing written), rust_lanes.py runs counted as the suite so rust.yml's suite jobs must fetch the tags too (first-beta-release) (the commits before 68f499ad4 under first-beta-release); from the switch (B) sync-ko's fetch job reads only runs, runs nothing of the tree and is guarded as its test job, which holds no token; test.yml on a fork's pull request has a read-only token, no secret, and no cache is saved from a pull request; and (commit C, 2026-12-07) python-lanes.yml is known, runs the suite with the tags, and PythonLanesTests hold its triggers, grants, guards and concurrency; --python-share is no suite run; and (seat diffci, 2026-12-07) rustdiff.yml is known, read-only with no secret, and its tests/rustdiff/run.py runs count as the suite so its jobs fetch the tags (--refresh-seconds and --list-parts are no suite run)",
       "also": [
         "maintainerword"
       ],
@@ -912,9 +921,10 @@
       "decision": "setup-final",
       "commits": [
         "623ef607c",
-        "fd2a5bb63"
+        "fd2a5bb63",
+        "fcbccdd05"
       ],
-      "sha256": "bbb13a7f612228b30fcc6d67765b645761e0cb5afa8519e0229c24e973b5c692",
+      "sha256": "ca5c2b6791d5cb2b9abc4a778f496e63ff333a7d14d84926e13db5ca0f45099a",
       "keeps": "Keeps the Q3 expiry in 2099, one GET, host checks, size, deadlines, validation, cleanup and the update answer. Only the response is simulated and the installed fixture carries its manifest."
     },
     "tests/test_compat_bootstrap_advanced.py": {
@@ -1363,7 +1373,8 @@
       "decision": "bughunt0629",
       "commits": [
         "d0da80e95",
-        "b992941dc"
+        "b992941dc",
+        "838bbae96"
       ],
       "sha256": "1a7d69474c725a49529413506b999d154e9232b16aa32116ec5c96386e088072",
       "keeps": "every test is the tag's; test_it_overwrites_its_own writes over its own file as the PC that wrote it knows it, by the second it was written, where it gave no such second and v0.6.26 took any file of the name for its own (bug hunt H8-11: another PC given the same name lost its file); the comments, docstrings and messages of before name the maintainer; the two tick tests now bound count writes and forbid waiting on the worker directly (maintainer 2026-12-28)",
