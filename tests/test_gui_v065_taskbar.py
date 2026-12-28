@@ -50,7 +50,7 @@ NOW = 1_800_000_000.0
 # ------------------------------------------------------------------ one watcher, as the window and the tray read it
 def stored(index, state, now=NOW, **changes):
     """A pending record as the store keeps it: what control.describe_record and tray.snapshot_from read."""
-    value = {"interruption_id": "%064x" % index, "thread_id": "%08d-0000-7000-8000-000000000000" % index,
+    value = {"interruption_id": "%064x" % index, "thread_id": "00000000-0000-7000-8000-%012d" % index,
              "state": state, "category": "usage_limit", "detected_at": now - 900, "reset_at": None,
              "next_retry_at": None, "recovery_attempts": 1, "no_progress_count": 0, "chain_continuations": 0,
              "chain_origin_id": None, "parent_interruption_id": None, "budget_resets": 0, "cancel_requested": 0,

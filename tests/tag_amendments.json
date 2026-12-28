@@ -4438,7 +4438,7 @@
       },
       "tests/test_gui_v065_taskbar.py": {
         "decision": "csharp1228",
-        "sha256": "d0fdf8ee62982ed027c51d30f4732aff06305a55a434aed0412797e04edb19bb",
+        "sha256": "2583bba05fe71204336bf65e2b57202f2cfb965f6a4a31bce35accea6cb3327a",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. csharp1228: Live Windows button checks remain and the native dashboard replays the same 560 tray answers checked in Python."
       },
       "tests/test_gui_v065_window.py": {

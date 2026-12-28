@@ -261,13 +261,32 @@ mod tests {
     #[test]
     fn every_supported_size_matches_the_trays_pixels_at_each_position() {
         // TrayTests holds these hashes to the notification icon independently.
-        let colours = [[79, 224, 245], [148, 163, 184], [224, 155, 87], [242, 135, 124], [0, 0, 0], [201, 7, 99]];
+        let colours = [
+            [79, 224, 245],
+            [148, 163, 184],
+            [224, 155, 87],
+            [242, 135, 124],
+            [0, 0, 0],
+            [201, 7, 99],
+        ];
         let mut mark = Mark::default();
         for (size, expected) in [
-            (32, "a19e4836a6caf3025405af93f454379272afd4bd613d408089e130e64ef6a7eb"),
-            (40, "96f9a05b1c385e708b8f6ee146ead45b246ddbc754a240b469d3cd88b52456d4"),
-            (48, "bc2b4e7b6413ead05be681ab04fcac1d64a88bc7e4c7ba7a164668fc53498b97"),
-            (64, "77e20fd5fd2be3661d934f6789cef95804004643de552941e5dfcd828231d6f5"),
+            (
+                32,
+                "a19e4836a6caf3025405af93f454379272afd4bd613d408089e130e64ef6a7eb",
+            ),
+            (
+                40,
+                "96f9a05b1c385e708b8f6ee146ead45b246ddbc754a240b469d3cd88b52456d4",
+            ),
+            (
+                48,
+                "bc2b4e7b6413ead05be681ab04fcac1d64a88bc7e4c7ba7a164668fc53498b97",
+            ),
+            (
+                64,
+                "77e20fd5fd2be3661d934f6789cef95804004643de552941e5dfcd828231d6f5",
+            ),
         ] {
             let mut bytes = Vec::new();
             for position in 0..car_brand::tray_motion::ICON_MOTION.at("positions").i() {
@@ -279,7 +298,10 @@ mod tests {
             assert_eq!(car_platform::paths::sha256_hex(&bytes), expected, "{size}");
         }
         for size in [16, 24, 56, 72] {
-            let frame = Shown::Frame { position: 0, head: colours[0] };
+            let frame = Shown::Frame {
+                position: 0,
+                head: colours[0],
+            };
             assert!(mark.pixels(frame, size, None).is_none());
         }
     }
