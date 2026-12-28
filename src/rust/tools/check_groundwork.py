@@ -209,7 +209,9 @@ def allowed_names() -> dict:
     return {("src/rust/crates/car-policy/src/plug/edition.rs", strong[0]):
             "the one module of core that looks for the package, by its name (edition.py's allowance)",
             ("src/rust/crates/car-installer/src/archive.rs", strong[0]):
-            "SetupWindow checks the package marker in the carried archive and installed source (InstallerFlow.cs)"}
+            "SetupWindow checks the package marker in the carried archive and installed source (InstallerFlow.cs)",
+            ("src/rust/crates/car-installer/src/contracts/stages.rs", "advanced\\"):
+            "the saved edition's word and the end of its line, no folder (a test)"}
 
 
 def check_standard_never_names_advanced(root: Path = STD) -> None:

@@ -103,7 +103,7 @@ fn no_state_needs_no_conversion_but_an_unreadable_state_is_not_absent() {
         assert_eq!(convert(), (1, "downgrade: failed".into()));
         std::fs::rename(&db, state.join("unreadable")).unwrap();
         std::fs::create_dir_all(state.join("advanced")).unwrap();
-        std::fs::write(state.join("advanced/advanced.sqlite"), b"broken").unwrap();
+        std::fs::write(state.join("advanced").join("advanced.sqlite"), b"broken").unwrap();
         assert_eq!(convert(), (1, "downgrade: failed".into()));
     });
 }

@@ -75,10 +75,16 @@ fn picker_names_and_windows_tags_follow_the_language_table() {
 
 #[test]
 fn a_release_shows_only_its_own_plain_notes_in_the_editor() {
-    for (locale, log) in [
-        ("en", include_str!("../../../../../../docs/CHANGELOG.md")),
-        ("ko", include_str!("../../../../../../docs/CHANGELOG.ko.md")),
-    ] {
+    // Main has no Korean documents: there only the English entry is read. That dev has every twin is tests/test_korean.py's.
+    let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../docs");
+    let korean = match std::fs::read_to_string(docs.join("CHANGELOG.ko.md")) {
+        Ok(log) => Some(log),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => panic!("{error}"),
+    };
+    let english = std::fs::read_to_string(docs.join("CHANGELOG.md")).unwrap();
+    for (locale, log) in [("en", Some(english)), ("ko", korean)] {
+        let Some(log) = log.as_deref() else { continue };
         assert_eq!(notes::section(log, "9.9.9"), None);
         for version in ["0.6.16-beta", "0.6.16-beta.3", "0.6.16"] {
             let section = notes::section(log, version).unwrap();

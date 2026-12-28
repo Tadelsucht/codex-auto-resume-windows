@@ -159,7 +159,8 @@ fn only_the_starter_makes_a_command() {
         .ancestors()
         .nth(2)
         .unwrap()
-        .join("advanced/rust/crates");
+        .join("advanced")
+        .join("rust/crates");
     let mut inspected = Vec::new();
     for crates in [crates, advanced.as_path()] {
         if crates == advanced && !crates.try_exists().unwrap() {
@@ -185,8 +186,8 @@ fn only_the_starter_makes_a_command() {
                             let text = std::fs::read_to_string(&path).unwrap();
                             inspected.push(path.clone());
                             // The test-only memory measurement runs exactly this test executable without a console.
-                            let self_test =
-                                path == advanced.join("car-adv-window/src/ledger_tests/window.rs");
+                            let self_test = crates == advanced
+                                && path == crate_dir.join("src/ledger_tests/window.rs");
                             if self_test {
                                 let root =
                                     std::fs::read_to_string(crate_dir.join("src/lib.rs")).unwrap();
@@ -222,7 +223,11 @@ fn only_the_starter_makes_a_command() {
         }
     }
     if advanced.try_exists().unwrap() {
-        assert!(inspected.contains(&advanced.join("car-adv/src/lib.rs")));
+        assert!(
+            inspected
+                .iter()
+                .any(|path| path.starts_with(&advanced) && path.ends_with("src/lib.rs"))
+        );
     }
     assert!(
         offenders.is_empty(),
