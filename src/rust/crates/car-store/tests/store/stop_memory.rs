@@ -18,6 +18,7 @@ fn a_refused_resend_keeps_the_first_uncertain_submission_and_its_window() {
         store
             .refund_launch(
                 &prior,
+                &Value::Float(NOW + 999.),
                 "submission_unknown",
                 "released_before_send",
                 NOW + 1000.,

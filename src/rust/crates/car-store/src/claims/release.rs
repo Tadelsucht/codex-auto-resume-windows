@@ -73,6 +73,7 @@ impl Store {
     pub fn refund_launch(
         &self,
         before: &Row,
+        submitted: &Value,
         target: &str,
         reason: &str,
         now: f64,
@@ -92,6 +93,7 @@ impl Store {
             let attempts = crate::value::number(get(before, "attempt_count"));
             if text_of(&row, "state") != Some("submitting")
                 || !matches!(get(&row, "queue_id"), Value::Null)
+                || get(&row, "submitted_at") != submitted
                 || was_resent(&row) != resend
                 || matches!(get(&row, "submitted_at"), Value::Null)
                 || crate::value::number(get(&row, "attempt_count")) != attempts.map(|n| n + 1.)

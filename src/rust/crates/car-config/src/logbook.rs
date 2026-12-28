@@ -142,6 +142,7 @@ pub fn watcher_code(code: &str) -> &str {
                 | "notification_failed"
                 | "post_send_bookkeeping_failed"
                 | "projection_check_unavailable"
+                | "reconciliation_available"
                 | "released_after_withdrawal"
                 | "transient_failure_detected"
         )

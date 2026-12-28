@@ -397,3 +397,28 @@ fn unreadable_history_cannot_delay_a_pause() {
         Some("paused")
     );
 }
+
+#[test]
+fn an_overnight_history_outage_logs_only_its_edges_without_delaying_pause() {
+    let mut core = Core::new(stub(false).0);
+    core.queued(&[]);
+    // Keep the queue item past its ordinary five-minute expiry so
+    // only the explicit pause below asks for it back.
+    core.world.undetermined.set(true);
+    core.world.outage.set(true);
+    for second in 0..28_800 {
+        core.at(second as f64);
+    }
+    assert_eq!(core.logs.len(), 1);
+    assert_eq!(core.logs[0].0, "reconciliation_unavailable");
+    core.world.outage.set(false);
+    core.at(28_800.).at(28_801.);
+    assert_eq!(core.logs.len(), 2);
+    assert_eq!(core.logs[1].0, "reconciliation_available");
+    core.world.outage.set(true);
+    core.at(28_802.);
+    assert_eq!(core.logs.len(), 3);
+    core.world.enabled.set(false);
+    core.at(28_803.);
+    assert_eq!(core.world.deleted.get(), 1);
+}

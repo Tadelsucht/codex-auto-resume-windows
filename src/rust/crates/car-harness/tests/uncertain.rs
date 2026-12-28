@@ -1,6 +1,8 @@
 //! One scratch history, queue and state store. No real backend.
 #[path = "uncertain/night.rs"]
 mod night;
+#[path = "uncertain/refunds.rs"]
+mod refunds;
 #[path = "repeat/world.rs"]
 mod world;
 

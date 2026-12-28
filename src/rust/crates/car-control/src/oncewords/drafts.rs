@@ -74,7 +74,10 @@ impl<'a> OnceWords<'a> {
                 || !held.iter().any(|(id, _)| id == key))
                 && (!spent || self.ticket(key).is_some_and(|path| path.is_file()))
         })?;
-        Ok(checked == (Some(true), true))
+        match checked {
+            (Some(ready), true) => Ok(ready),
+            _ => Err("OSError"),
+        }
     }
 
     /// None means this look parked a draft. Give the person one opportunity

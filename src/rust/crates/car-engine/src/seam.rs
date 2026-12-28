@@ -158,6 +158,7 @@ pub trait Store: car_scheduler::Store {
     fn refund_launch(
         &self,
         before: &Row,
+        _submitted: &Value,
         target: &str,
         reason: &str,
         now: f64,

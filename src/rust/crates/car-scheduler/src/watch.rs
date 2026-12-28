@@ -106,13 +106,13 @@ fn row_of(pairs: Vec<(&'static str, Value)>) -> Row {
     row
 }
 
-fn key_of(row: &Row) -> String {
+pub(super) fn key_of(row: &Row) -> String {
     text_of(row, "interruption_id")
         .unwrap_or_default()
         .to_owned()
 }
 
-fn thread_of(row: &Row) -> String {
+pub(super) fn thread_of(row: &Row) -> String {
     text_of(row, "thread_id").unwrap_or_default().to_owned()
 }
 
@@ -189,6 +189,7 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
     let mut rows = host
         .records_with(WATCHED_STATES)
         .map_err(|fault| fault.class())?;
+    host.retain_watch_failures(&rows);
     if !rows.is_empty() {
         let offset = host.watch_offset();
         let start = (*offset % rows.len() as u64) as usize;
@@ -221,6 +222,7 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
         {
             continue;
         }
+        let mut read_history = None;
         let looked = crate::caught(|| -> Py<()> {
             let lock = host.dispatch_lock();
             let held = lock
@@ -252,24 +254,18 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
                             .queued_rows(&thread_of(row), &host.proof(row))?
                             .is_empty()
                         {
-                            watch_one(host, row, held)?;
+                            watch_one(host, row, held, &mut read_history)?;
                         }
                     } else {
                         stops::without_history(host, row, None).map_err(|fault| fault.class())?;
                     }
                 } else {
-                    watch_one(host, row, held)?;
+                    watch_one(host, row, held, &mut read_history)?;
                 }
             }
             Ok(())
         });
-        if looked.is_err() {
-            host.log(
-                Some(&thread_of(row)),
-                "reconciliation_unavailable",
-                Value::Null,
-            );
-        }
+        host.reconciliation(row, looked.is_err(), read_history);
     }
     Ok(())
 }
@@ -277,13 +273,14 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
 /// `watch_record(row)`: follow one continuation that may be in Codex. Never sends anything. Where a plug may ask for a
 /// resend, what each look finds is remembered for it (engine/resend.py).
 pub fn watch_record<H: Host>(host: &mut H, row: &Row) -> Py<()> {
-    watch_one(host, row, None)
+    watch_one(host, row, None, &mut None)
 }
 
 fn watch_one<H: Host>(
     host: &mut H,
     row: &Row,
     held: Option<std::sync::MutexGuard<'_, ()>>,
+    read_history: &mut Option<bool>,
 ) -> Py<()> {
     let now = host.clock();
     let (thread, marker) = (thread_of(row), host.proof(row));
@@ -292,9 +289,14 @@ fn watch_one<H: Host>(
     let found = match host.watch_source().marker_rows(&thread, &marker) {
         Ok(found) => found,
         Err(error) => {
+            // A caught panic is not evidence of an unreadable database.
+            if error != "Exception" {
+                *read_history = Some(false);
+            }
             return stops::without_history(host, row, Some(error)).map_err(|fault| fault.class());
         }
     };
+    *read_history = Some(true);
     // Even a matching history row cannot account for an original still queued.
     let checked = if !found.is_empty()
         && let Some(reason) = stops::requested(host, row).map_err(|f| f.class())?

@@ -193,6 +193,41 @@ pub trait Host {
     fn dispatch_lock(&self) -> Option<std::sync::Arc<std::sync::Mutex<()>>>;
     /// `_watch_offset`, which each pass moves one record on.
     fn watch_offset(&mut self) -> &mut u64;
+    fn watch_failures(&mut self) -> Option<&mut std::collections::HashSet<String>> {
+        None
+    }
+
+    // Keep only outages for records this home still watches.
+    fn retain_watch_failures(&mut self, rows: &[Record]) {
+        if let Some(failed) = self.watch_failures()
+            && !failed.is_empty()
+        {
+            let active: std::collections::HashSet<_> =
+                rows.iter().map(|r| watch::key_of(r.to_row())).collect();
+            failed.retain(|key| active.contains(key));
+        }
+    }
+    fn reconciliation(&mut self, row: &Row, failed: bool, read_history: Option<bool>) {
+        let code = if failed {
+            if read_history == Some(false)
+                && self
+                    .watch_failures()
+                    .is_some_and(|set| !set.insert(watch::key_of(row)))
+            {
+                return;
+            }
+            "reconciliation_unavailable"
+        } else if read_history == Some(true)
+            && self
+                .watch_failures()
+                .is_some_and(|set| set.remove(&watch::key_of(row)))
+        {
+            "reconciliation_available"
+        } else {
+            return;
+        };
+        self.log(Some(&watch::thread_of(row)), code, Value::Null);
+    }
 
     /// `_records(states)`: this engine's own home's records in `states`.
     fn records(&self, states: &[&str]) -> Py<Vec<Row>>;
