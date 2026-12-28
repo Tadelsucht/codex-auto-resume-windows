@@ -359,6 +359,25 @@ mod copies {
         assert_eq!(call.argument, expected);
     }
     #[test]
+    fn nothing_to_replace_requests_one_new_token_without_a_question() {
+        let mut f = api();
+        f.c.cards.insert(
+            "advanced-api",
+            map(r#"{"done":true,"state":"port_taken","token_saved":false,"lan":true}"#),
+        );
+        for key in ["api.copy", "api.copy_token"] {
+            assert!(send(&mut f, Message::Press(key)).is_empty());
+        }
+        let out = send(&mut f, Message::Press("api.new_token"));
+        let [Effect::Call("advanced-api-token-new", call, Work::Action)] = out.as_slice() else {
+            panic!("expected one direct request");
+        };
+        assert_eq!(call.command, "advanced-api-token-new");
+        assert_eq!(call.argument, r#"{"replace":false}"#);
+        assert!(send(&mut f, Message::Press("api.new_token")).is_empty());
+    }
+
+    #[test]
     fn only_a_successful_matching_copy_reaches_the_private_writer_once() {
         let mut f = api();
         f.card_read("advanced-api", Map::new(), &mut vec![]);

@@ -473,7 +473,7 @@ drawn from, and a click that reaches a task which has since finished, disappeare
 out to belong to another conversation is refused and changes nothing; either way the switch sends
 nothing. **Retry now** only asks the watcher to look again now — every check still applies, and
 nothing is sent unless they all pass. On a task waiting for a usage reset it also has the watcher read
-your usage once, at that moment: if Codex says the limit has lifted, the newer reset replaces the one
+your usage once. If Codex says the limit has lifted, the newer reset replaces the one
 recorded and the task goes on through every check as usual; still limited, unknown or a failed read
 changes nothing. **Why it is waiting** then says, under the watcher's last reading, when it checked, what it
 read and whether the task went on, led by the button that asked for it ("Retry now · ..."); the note
@@ -481,9 +481,9 @@ under the buttons says only what the click just did - and if the watcher is not 
 and reads nothing. Retry now is not offered while recovery is paused or switched off for that
 conversation - the pause and the row's switch already say why - nor on a task held for you or postponed
 by you. While Observe only is on, it is quiet hours or Windows reports no internet (with **Wait for an
-internet connection** on), nothing is read and Retry now says why. The watcher reads at its next look or
-not at all: a check it cannot make then is never made later, and Why it is waiting says why it was not
-made. A reading from the last 30 seconds answers the click, and nothing is read on a schedule. Why it is
+internet connection** on), nothing is read and Retry now says why. The watcher normally checks at its next look.
+If the state file is busy, the request can wait up to two minutes. After that it expires.
+**Why it is waiting** explains missed checks. A reading from the last 30 seconds counts. No reads are scheduled. Why it is
 waiting is the one place on Pending that says the usage readings: the watcher's last one, the one a
 Retry now or a Rescan asked for, and, in the advanced edition, an early check's. **Cancel** stops recovering that interruption and
 everything that continues it: a record that was never sent is cancelled outright, one that may
@@ -1391,9 +1391,9 @@ within each list's range - for a task that fails with a temporary error. The fir
 of the same task failed again, and so on, and the fifth is used for every attempt after it. The first
 may be as short as 5 seconds; each later one starts at 15 minutes, which is the watcher's own floor
 and not a setting - whatever is chosen, one conversation gets a continuation at most every 15 minutes
-and at most five times in any 24 hours. A rate limit's first automatic wait is still at least a minute, and where
-Codex's structured error names a wait (a Retry-After) the first wait is never shorter than that; no
-Codex build has been seen to write one. A line under the waits says what the chosen timing comes to if
+and at most five times in any 24 hours. A rate limit's first automatic wait is still at least a minute.
+If Codex specifies a wait of up to seven days in a structured error (Retry-After), the first automatic
+wait lasts at least that long. Longer values are ignored. No Codex build has been seen to write one. A line under the waits shows what happens if
 each continuation fails at once - for Normal, 5 seconds and then about 15 minutes each - and the panel
 in Codex says the same. **Add up to a fifth to each wait** (jitter) lengthens every wait of a temporary
 failure by a random amount of up to a fifth, and never shortens one.

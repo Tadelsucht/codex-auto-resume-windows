@@ -509,8 +509,9 @@ def _patched(module, name):
     `pwsh.run` runs PowerShell, and so a WMI create on this PC)."""
     import inspect
     found = getattr(module, name, None)
-    if found is None or (inspect.isfunction(found) and found.__module__ == module.__name__
-                         and found.__name__ == name):
+    if found is None or getattr(found, "__advproxy_reference__", None) is not None:
+        return None
+    if inspect.isfunction(found) and found.__module__ == module.__name__ and found.__name__ == name:
         return None
     return found
 

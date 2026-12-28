@@ -24,6 +24,47 @@ fn ids(tree: &Tree) -> Vec<NodeId> {
 }
 
 #[test]
+fn overview_card_gaps_and_button_rings_at_every_scale() {
+    use car_platform::ui::frame::Bounds;
+    use car_ui::paint::{RING_GAP, RING_WIDTH};
+    matrix(false, |layout, _, _| {
+        let d = crate::actions::tests::data("overview");
+        let s = mount(layout, &d, &mut Book::default());
+        let px = |n: f32| (n * layout.room.scale).round_ties_even() as i32;
+        let at = |key| s.tree.pixels(s.nodes.id(key).unwrap());
+        let gap = 2 * px(7.);
+        let [now, waiting, week, recent] = [
+            "overview.now",
+            "overview.waiting",
+            "overview.week",
+            "overview.recent",
+        ]
+        .map(at);
+        assert_eq!(waiting.x - now.x - now.w, gap);
+        assert_eq!(recent.x - week.x - week.w, gap);
+        assert_eq!(week.y - now.bottom(), gap);
+        assert_eq!(recent.y - waiting.bottom(), gap);
+        let first = if s.nodes.stops.contains(&s.nodes.id("start").unwrap()) {
+            "start"
+        } else {
+            "overview.toggle"
+        };
+        let ring = ((RING_GAP + RING_WIDTH) * layout.room.scale).ceil() as i32;
+        for (card, key) in [
+            (now, first),
+            (waiting, "nav.pending"),
+            (recent, "nav.history"),
+        ] {
+            let b = at(key);
+            assert_eq!(b.x - card.x, px(18.));
+            assert_eq!(card.bottom() - b.bottom(), px(16.));
+            assert!(b.x - ring >= card.x && b.x + b.w + ring <= card.x + card.w);
+            assert!(b.y - ring >= card.y && b.bottom() + ring <= card.bottom());
+        }
+    });
+}
+
+#[test]
 fn a_screen_reader_reaches_a_cards_content_before_its_button() {
     matrix(false, |layout, _, _| {
         let d = crate::actions::tests::data("overview");
