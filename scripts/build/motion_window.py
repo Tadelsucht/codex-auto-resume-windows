@@ -55,9 +55,10 @@ def compile_window(folder: Path, *, advanced: bool = False) -> Path:
     """Give the job a private copy and the same adjacent icon as the installed window."""
     import picture_jobs
     folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
     built = (picture_jobs.build("car-adv-window", "advanced_job", advanced=True) if advanced
              else picture_jobs.build("car-window", "dashboard_job"))
+    # After the build: a folder left empty in %TEMP% for minutes may be swept away.
+    folder.mkdir(parents=True, exist_ok=True)
     exe = folder / "CodexAutoResumeSettings.exe"
     shutil.copyfile(built, exe)
     shutil.copyfile(ROOT / "assets" / ICON_NAME, folder / ICON_NAME)
