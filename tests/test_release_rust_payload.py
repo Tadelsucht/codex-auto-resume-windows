@@ -71,7 +71,7 @@ def _evaluate(condition: str, private=False, test="success", build="success", ca
     """A job condition as the runner reads it (tests/workflow_conditions.py: read, never run as code), for the values
     given: the repository's `private`, the needed jobs' results, whether the run was cancelled, the event, whether
     the ref is a v-tag, and the Rust call's result and its `tested` word (rust.yml's release-gate)."""
-    values = {"needs.previous.outputs.reuse": reuse,
+    values = {"needs.previous.outputs.reuse": reuse, "needs.previous.result": "success",
               "github.event.repository.private": private, "needs.test.result": test, "needs.build.result": build,
               "cancelled()": cancelled, "github.event_name": event,
               "github.ref": "refs/tags/v1.2.3" if tagged else "refs/heads/main",
@@ -333,8 +333,8 @@ class ThePrivateRunBuildsAndChecksOnlyTests(unittest.TestCase):
         for name in ("rust", "test"):
             with self.subTest(job=name):
                 condition = _condition(self.jobs[name])
-                suffix = " && needs.previous.outputs.reuse != 'true'" if name == "test" else ""
-                self.assertEqual(condition, "github.event.repository.private != true" + suffix)
+                suffix = " && !(needs.previous.result == 'success' && needs.previous.outputs.reuse == 'true')" if name == "test" else ""
+                self.assertEqual(condition, "!cancelled() && github.event.repository.private != true" + suffix)
                 self.assertEqual(_evaluate(condition, reuse="true"), name == "rust")
                 self.assertFalse(_evaluate(condition, private=True, reuse="true"))
                 self.assertTrue(_evaluate(condition, private=False))

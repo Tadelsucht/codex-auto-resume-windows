@@ -20,8 +20,13 @@ name: release
 # create a release and attest it, and runs none of the repository's code: it takes the
 # archives `build` produced, checks them again, attests them and publishes them.
 #
-# A public release needs the suite on its exact commit, here or on main. A private copy
-# builds and checks only. The publish job also waits for rustdiff in the public repository.
+# `test` was the suite in parts, one job each (2026-09-28): the suite took about 80 minutes as one
+# step of `build`, and `build` started only once every part had passed. From the v0.6.27 first beta (maintainer, 2026-12-04,
+# DECISIONS.md "첫베타") the release's tests are the Rust core's: `rust` calls rust.yml, the same jobs dev runs, and `test`
+# keeps, in two parts, only the files of the old release lane that no Rust job runs (docs/rust/RELEASE-TESTS.md). `build`
+# starts only once both have passed here, or main passed on the same commit and the tag readers and proofs passed here.
+# Neither runs repository code with more than a read-only token. `rustdiff` calls
+# rustdiff.yml, every diff family against v0.6.26, beside them; `publish` waits for it too (seat diffci).
 #
 # Two editions, one version, one release (v0.6.11). The standard archive is the one every
 # installed bootstrap updates to, under the name it has always had; the advanced archive is
@@ -33,6 +38,24 @@ name: release
 # which carries that archive byte for byte and runs its Install.cmd (scripts/build/make_setup.py). The archive
 # builder builds it from the archive it has just written; it is checked, audited, attested and published with the
 # archives, and the archives, their names and every bootstrap that takes them are what they were.
+#
+# The Rust payload (v0.6.27). The archives are scripts/build/rust_release.py's (PLAN 6.1, S8), and the release's commands stay
+# v0.6.26's - scripts/build/make_release.py, scripts/build/edition_audit.py and scripts/build/legacy_bootstraps.py - each run with --rust, which
+# hands the rest of its line to the rust_*.py module beside it (gate check 2: the tag's tests read these lines unedited):
+# the Rust core's binaries from
+# both workspaces' release builds (the toolchain src/rust/rust-toolchain.toml pins, --locked, tools/rustflags.sh release, as
+# rust.yml's package job builds them), including the windows and watcher host, and the plugin tree and
+# data at the paths every earlier version's updater requires. The edition audit is scripts/build/rust_edition_audit.py's, with
+# (e)'s rebuild and (h); every published bootstrap is held to them by scripts/build/rust_legacy_bootstraps.py, and the run
+# says what both archives weigh. The Python archive (make_release.py without --rust) is no longer built here.
+#
+# Every release of v0.6.27, the pre-releases too, is built and published here in the public repository (maintainer, 2026-12-01,
+# DECISIONS.md "v0.6.27's pre-releases go to the PUBLIC repository"), and its run runs every test job first, as
+# before. The file still runs in a private copy of the repository (maintainer, 2026-11-28, DECISIONS.md "Audit draft answers
+# and the private release run"), where it builds and checks only: the Rust build, both archives and setup programs, the
+# edition audit, the sizes and the digests, without the Rust jobs and the rest of the suite. The repository is told the way the
+# attestation step tells it: github.event.repository.private, which is false here, so every guard below takes the public
+# path.
 #
 # Any repository (v0.6.27): nothing here names the repository it runs in, and every v0.6.27 release is built and published
 # in the public one. The release is created in `github.repository` (GH_REPO below), the notes link to that release's own
@@ -117,23 +140,42 @@ jobs:
                   with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                       print("reuse=true", file=output)
 
-  # The same pinned commit for all jobs. The Rust gate distinguishes a fresh suite from a
-  # verified main run. Builds, package proofs, audits, scans and rustdiff run here either way.
+  # The release's tests are the Rust core's (maintainer, 2026-12-04, DECISIONS.md "첫베타"): rust.yml's jobs, called here, so dev
+  # and the release run one definition of each check - cargo fmt, clippy, test and deny in both workspaces, the rebuild
+  # without the advanced folder, the package proofs, and the suite on the Rust core in each edition's lane and through the
+  # advanced proxy (docs/rust/RELEASE-TESTS.md lists which file each runs). Until v0.6.27-alpha this job ran the Python suite
+  # on the Python core, which stays in the tree only as the diff reference and is not what the archives ship.
+  #
+  # On the tagged commit, with the tags: `ref` is what the build job checks out - the commit the push named (github.sha), not
+  # the tag, which can be moved between two jobs of one run, or before a failed one is run again - and rust.yml's suite jobs fetch the
+  # whole history. In the public repository only, as the Python parts were: a private copy's run builds and checks
+  # (the header says why), and rust.yml's own jobs are guarded to the public repository besides. Read-only: a called
+  # workflow's token "can be only downgraded (not elevated)" from the caller's (GitHub's documentation, "Reusing workflow
+  # configurations", section "Supported keywords for jobs that call a reusable workflow"; rust.yml's header gives the
+  # pages, since this file names no address on GitHub), and its artifacts - the Rust build the lanes share, their outcomes - are this run's, which the runner's
+  # own token moves without a grant. No secret is passed: no Rust job needs one.
   rust:
     needs: previous
-    if: ${{ github.event.repository.private != true }}
+    if: ${{ !cancelled() && github.event.repository.private != true }}
     permissions:
       contents: read
     uses: ./.github/workflows/rust.yml
     with:
       release: true
-      reuse: ${{ needs.previous.outputs.reuse == 'true' }}
+      reuse: ${{ needs.previous.result == 'success' && needs.previous.outputs.reuse == 'true' }}
       ref: ${{ github.event.inputs.ref || github.sha }}
 
-  # The remaining files of the release lane, as test.yml runs them on main (docs/rust/RELEASE-TESTS.md).
+  # What the Rust jobs do not run of the release lane the Python parts ran (`scripts/test_parts.py --lane release`):
+  # the advanced tests that drive the C# Advanced page (window modules, which the proxy leaves to the GUI lock), and the
+  # advanced files the proxy has not made GREEN. Run as the release lane ran them - the advanced lane's environment,
+  # the Python core - so nothing the release tested before goes untested (docs/rust/RELEASE-TESTS.md: each file and why).
+  # tests/rustdiff/rust_lanes.py --release-rest computes the list from what the Rust jobs run, so a file the proxy
+  # takes leaves it and a new one lands in it, with no list to keep.
   test:
+    # In the public repository, where every release is made: a private copy's release run builds and checks only (the
+    # header says why).
     needs: previous
-    if: ${{ github.event.repository.private != true && needs.previous.outputs.reuse != 'true' }}
+    if: ${{ !cancelled() && github.event.repository.private != true && !(needs.previous.result == 'success' && needs.previous.outputs.reuse == 'true') }}
     # Windows, where the product and its suite run.
     runs-on: windows-latest
     # The rest is about 23 minutes on Python (tests/data/durations.json's release lane) in two parts; a hung part is
@@ -189,7 +231,10 @@ jobs:
       ref: ${{ github.event.inputs.ref || github.sha }}
 
   build:
-    # The Rust gate names which result to expect from the rest of the suite.
+    # Only once every Rust job and every part of the rest has passed, and rust.yml's release-gate said so (`tested`: a call
+    # whose jobs were all skipped reports success and no word) - or, in a private repository, where neither runs here, at
+    # once. A missing word always stops a public build. Only 'main' accepts a skipped `test`: the exact commit passed
+    # on main, and the tag readers and package proofs passed here.
     needs: [rust, test]
     if: ${{ !cancelled() && ((needs.rust.result == 'success' && ((needs.rust.outputs.tested == 'true' && needs.test.result == 'success') || (needs.rust.outputs.tested == 'main' && needs.test.result == 'skipped'))) || (needs.rust.result == 'skipped' && needs.test.result == 'skipped' && github.event.repository.private == true)) }}
     # The product is Windows-only, and the release contains Windows executables compiled with

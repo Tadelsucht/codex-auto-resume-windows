@@ -69,7 +69,7 @@ class TheLanesInRustYmlTests(unittest.TestCase):
         for name in ("rust-build", "rust-core", "rust-proxy"):
             with self.subTest(job=name):
                 self.assertIn(name, self.jobs)
-                self.assertEqual(_if(self.jobs[name]), GUARD + ("" if name == "rust-build" else " && !inputs.reuse"))
+                self.assertEqual(_if(self.jobs[name]), GUARD)
         for name in ("rust-core", "rust-proxy"):
             with self.subTest(job=name):
                 self.assertRegex(self.jobs[name], r"(?m)^    needs: rust-build\s*$")
@@ -569,7 +569,8 @@ class ReleaseCallTests(unittest.TestCase):
         jobs = _release_jobs()
         for name in ("previous", "rust", "test"):
             for private in (True, False):
-                values = {"github.event.repository.private": private, "needs.previous.outputs.reuse": ""}
+                values = {"github.event.repository.private": private, "needs.previous.outputs.reuse": "",
+                          "needs.previous.result": "success", "cancelled()": False}
                 self.assertEqual(conditions.evaluate(_if(jobs[name]), values), not private, name)
 
     def test_no_release_can_be_cancelled_by_a_later_run(self):

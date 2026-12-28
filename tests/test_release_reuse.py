@@ -72,6 +72,22 @@ subprocess.check_output = answer
         for raw in ["error", "{", "{}", '{"workflow_runs":[]}', '{"workflow_runs":[{}]}']:
             self.assertFalse(accepts(raw))
 
+    def test_a_failed_lookup_cannot_skip_either_suite_even_with_a_stale_output(self):
+        rust = job("release.yml", "rust")
+        test = job("release.yml", "test")
+        for block in (rust, test):
+            self.assertIn("    if: ${{ !cancelled() && ", block)
+        for result in ("success", "failure", "cancelled", "skipped"):
+            for output in ("", "true"):
+                for cancelled in (False, True):
+                    values = {"needs.previous.result": result, "needs.previous.outputs.reuse": output,
+                              "github.event.repository.private": False, "cancelled()": cancelled}
+                    reuse = result == "success" and output == "true"
+                    self.assertEqual(runs(rust, values), not cancelled)
+                    self.assertEqual(runs(test, values), not cancelled and not reuse)
+                    supplied = re.search(r"(?m)^      reuse: (.+)$", rust)[1]
+                    self.assertEqual(conditions.evaluate(supplied, values), reuse)
+
     def test_dispatch_and_the_two_release_paths(self):
         lookup = job("release.yml", "previous")
         source = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
@@ -84,7 +100,7 @@ subprocess.check_output = answer
                              "github.ref": "refs/tags/v1" if tag else "refs/heads/main"}), wanted)
         rust = job("release.yml", "rust")
         self.assertIn("    needs: previous", rust)
-        self.assertIn("      reuse: ${{ needs.previous.outputs.reuse == 'true' }}", rust)
+        self.assertIn("      reuse: ${{ needs.previous.result == 'success' && needs.previous.outputs.reuse == 'true' }}", rust)
         self.assertIn("    needs: previous", job("release.yml", "test"))
         self.assertIn("    uses: ./.github/workflows/rust.yml", job("test.yml", "rust"))
         self.assertNotIn("reuse:", job("test.yml", "rust"))
@@ -97,7 +113,7 @@ subprocess.check_output = answer
         for reuse in (False, True):
             inputs = {"github.repository": REPO, "inputs.release": True, "inputs.reuse": reuse, "cancelled()": False}
             for name in ("rust", "rebuild", "package", "rust-build", "rust-core", "rust-proxy", "fast-check"):
-                expected = not reuse or name in ("rust", "rebuild", "package", "rust-build")
+                expected = not reuse or name != "fast-check"
                 self.assertEqual(runs(job("rust.yml", name), inputs), expected, name)
                 inputs[f"needs.{name}.result"] = "success" if expected else "skipped"
             self.assertTrue(runs(gate, inputs))
