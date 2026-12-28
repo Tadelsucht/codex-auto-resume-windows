@@ -6,7 +6,7 @@ the validator's cap, never parsed by PowerShell; and only for an installation wh
 standard installation asks nothing more and prints nothing more. The body is moved, unread, to
 config/compat-advanced.download.json, which the advanced edition judges at its next read (compatdata.py).
 
-Each test runs the function itself, cut out of bootstrap.ps1, with Invoke-WebRequest played by a stand-in that records
+Each test runs the function itself, cut out of bootstrap.ps1, with Get-DownloadResponse played by a stand-in that records
 every request: no network is reached.
 """
 from __future__ import annotations
@@ -33,7 +33,8 @@ Set-StrictMode -Version 2.0
 $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:CAR_BOOTSTRAP, [ref]$null, [ref]$errors)
 if ($errors -and $errors.Count) { throw 'bootstrap.ps1 does not parse' }
-$wanted = @('Step', 'Get-FinalUri', 'Assert-TrustedHost', 'Invoke-BoundedWebRequest', 'Get-Remote',
+$wanted = @('Step', 'Get-FinalUri', 'Assert-TrustedHost', 'Get-Remote', 'New-DownloadRequest',
+            'Open-Download', 'Assert-TrustedHop', 'Save-BoundedDownload', 'Get-RateLimitReset',
             'Update-AdvancedCompatibilityData', 'Get-Edition')
 foreach ($node in $ast.FindAll({ param($n)
         $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
@@ -47,16 +48,18 @@ foreach ($name in @('$AllowedHosts', '$AdvancedCompatibilityUrl', '$Compatibilit
     Invoke-Expression $found[0].Extent.Text
 }
 [IO.File]::WriteAllText($env:CAR_REQUESTS, '')
-function New-DownloadRequest { throw 'not here' }
-function Invoke-WebRequest {
-    param([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing, [switch]$PassThru,
-          [int]$MaximumRedirection, [int]$TimeoutSec, [string]$Method)
-    [IO.File]::AppendAllText($env:CAR_REQUESTS, $Uri + "`n")
-    [IO.File]::WriteAllBytes($OutFile, [IO.File]::ReadAllBytes($env:CAR_BODY))
-    $base = New-Object psobject
-    $base | Add-Member -MemberType NoteProperty -Name ResponseUri -Value ([Uri]$env:CAR_FINAL)
-    $response = New-Object psobject
-    $response | Add-Member -MemberType NoteProperty -Name BaseResponse -Value $base
+function Invoke-WebRequest { throw 'unexpected unbounded request' }
+function Get-DownloadResponse {
+    param($Request)
+    $uri = $Request.RequestUri.AbsoluteUri
+    [IO.File]::AppendAllText($env:CAR_REQUESTS, $uri + "`n")
+    if ($Request.Method -cne 'GET') { throw 'not a GET' }
+    $response = [pscustomobject]@{ StatusCode = 200; ResponseUri = [Uri]$env:CAR_FINAL
+                                  ContentLength = (Get-Item -LiteralPath $env:CAR_BODY).Length }
+    $response | Add-Member ScriptMethod Close {}
+    $response | Add-Member ScriptMethod GetResponseStream {
+        return [IO.MemoryStream]::new([IO.File]::ReadAllBytes($env:CAR_BODY))
+    }
     return $response
 }
 $answer = Update-AdvancedCompatibilityData -Home_ $env:CAR_HOME -Source $env:CAR_SOURCE

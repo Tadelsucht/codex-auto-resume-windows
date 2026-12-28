@@ -2815,8 +2815,8 @@ function Get-StateForm {
                 $size = 256 * $head[16] + $head[17]
                 if ($size -eq 1) { $size = 65536 }
                 $pages = 16777216 * [int64]$head[28] + 65536 * $head[29] + 256 * $head[30] + $head[31]
-                if ($read -ne 72 -or ($head[60..63] -join '.') -cne '0.0.0.6' -or
-                    ($head[68..71] -join '.') -cne '67.65.6.5' -or $pages * $size -ne $stream.Length) { return $null }
+                if ($read -ne 72 -or ($head[60..63] -join ',') -cne '0,0,0,6' -or
+                    ($head[68..71] -join ',') -cne '67,65,6,5' -or $pages * $size -ne $stream.Length) { return $null }
             }
         } finally { $stream.Dispose() }
         if ([Text.Encoding]::ASCII.GetString($head, 0, 15) -cne 'SQLite format 3') { return $null }
@@ -3290,7 +3290,7 @@ if ($CheckOnly -or $Update) {
 }
 
 # Whether what is installed is older than, the same as, or newer than what would be
-# installed. Null where there is no installation, or one whose manifest cannot be read.
+# installed. Null where there is no installation, 'unreadable' for one whose manifest cannot be read.
 #
 # A manifest that reads and declares a version this copy cannot read is not "no installation".
 # A copy of this script knows the version words of the day it was published and no later one:

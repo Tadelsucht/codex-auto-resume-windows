@@ -38,18 +38,14 @@ PRINTED = re.compile(r"(?:^|[{;])\s*(?:Step|Ok|Warn|Fail|Write-Host)\s+\(?'((?:[
 # Python version that was installed here before - a migration from it put back where the new setup did not complete -
 # or about the Pythons a person chose in the advanced edition of such a version, which this version removes.
 TRUE_OF_A_PYTHON_VERSION = {
-    "The new version's watcher did not stop within a minute, so the Python version was not put back.",
-    "       It was asked to stop, and was not stopped any other way. Putting the Python version back under it",
     "A watcher held the state when it was to be converted for the Python version, so that version was not put back.",
     "The state could not be converted for the Python version that was installed, so that version was not put back.",
     "The Python version that was installed names no version this installer can read, so the state was not converted "
     "for it.",
-    "The Python version that was installed could not be put back:",
     "The Python version that was installed here was put back as it was",
     "Part of the Python version is still open in a running program, usually the window that started this update; it is removed after that program has closed, at the latest when the watcher next starts",
     "The Python runtime of the version this replaced was removed",
     "Setup did not complete, so the Python version that was installed is put back; read the message above.",
-    "The update stopped before its setup ran, so the Python version that was installed is put back.",
     "Removed the Pythons chosen in the advanced edition, which this version does not use",
     "A Python chosen in the advanced edition is still in use; it is removed by the next update or repair",
 }

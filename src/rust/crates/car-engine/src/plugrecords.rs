@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use car_machine::json::{Map, Str, Value};
+use car_machine::lax::Fault;
 use car_machine::pyval::{self, Py};
 use car_policy::classify::continuation;
 use car_policy::classify::gates::{HELD, OBSERVE_ONLY, QUIET_HOURS};
@@ -105,7 +106,7 @@ impl Engine {
             };
             let carried = match record {
                 Value::Object(record) => self.plug_record(record),
-                _ => Err("TypeError"),
+                _ => Err(Fault::from_class("TypeError")),
             };
             if carried.is_err() {
                 self.log(thread.as_deref(), "plug_record_check_failed", Value::Null);
@@ -113,7 +114,7 @@ impl Engine {
         }
     }
 
-    fn plug_record(&mut self, record: Map) -> Py<()> {
+    fn plug_record(&mut self, record: Map) -> Result<(), Fault> {
         if pyval::text(field(&record, "state")?) == Some(IN_FLIGHT_RECORD) {
             let record = self.record_queued(record)?;
             let record = self
@@ -154,7 +155,7 @@ impl Engine {
         &self,
         record: &Map,
         latest: Option<&Map>,
-    ) -> Py<Option<(RecordMove, &'static str, &'static str)>> {
+    ) -> Result<Option<(RecordMove, &'static str, &'static str)>, Fault> {
         let thread = text_field(record, "thread_id")?;
         let Some(latest) = latest else {
             return Ok(Some((
@@ -194,7 +195,7 @@ impl Engine {
         record: &Map,
         movement: RecordMove,
         wait: Option<(&str, &str)>,
-    ) -> Py<()> {
+    ) -> Result<(), Fault> {
         let told = match wait {
             None => record.clone(),
             Some((gate, reason)) => with(
@@ -205,7 +206,7 @@ impl Engine {
         self.tell_move(&Rec::from_row(told), movement)
     }
 
-    fn tell_move(&mut self, record: &Rec, movement: RecordMove) -> Py<()> {
+    fn tell_move(&mut self, record: &Rec, movement: RecordMove) -> Result<(), Fault> {
         if ended(movement) {
             let id = text_field(record.row(), "record_id")?;
             self.flying().shift_remove(id);
@@ -270,7 +271,7 @@ impl Engine {
             };
             let watched = match &record {
                 Value::Object(record) => self.watch_record(record, false),
-                _ => Err("TypeError"),
+                _ => Err(Fault::from_class("TypeError")),
             };
             if watched.is_err() {
                 self.log(thread.as_deref(), "plug_record_check_failed", Value::Null);
@@ -278,7 +279,7 @@ impl Engine {
         }
     }
 
-    fn record_waits(&mut self, record: &Map, gate: &str, reason: &str) -> Py<()> {
+    fn record_waits(&mut self, record: &Map, gate: &str, reason: &str) -> Result<(), Fault> {
         let thread = text_field(record, "thread_id")?.to_owned();
         self.handed_waits
             .insert(Str::from(thread.as_str()), Value::from(reason));
@@ -286,7 +287,7 @@ impl Engine {
     }
 
     /// `_try_record(record)`: the gates for one waiting record, and the one dispatch where every one passes.
-    fn try_record(&mut self, record: Map) -> Py<()> {
+    fn try_record(&mut self, record: Map) -> Result<(), Fault> {
         let thread = text_field(&record, "thread_id")?.to_owned();
         let now = self.now();
         let settings = self.store.settings()?;
@@ -369,7 +370,7 @@ impl Engine {
     }
 
     /// `_record_would_send(record)`: observe only - the line that says one would have been sent now, once a process.
-    fn record_would_send(&mut self, record: &Map) -> Py<()> {
+    fn record_would_send(&mut self, record: &Map) -> Result<(), Fault> {
         let id = text_field(record, "record_id")?.to_owned();
         if self.records_noted.contains(&id) {
             return Ok(());
@@ -385,7 +386,7 @@ impl Engine {
 
     /// `dispatch(record, app, None, None, record=True)`: P5 asked, the record carried marker-free or not, its own claim
     /// and pre-send look, and the one send inside `record_guard`. Never on a worker (P12 pools core's own alone).
-    fn dispatch_record(&mut self, record: Map, app: &Value, latest: &Map) -> Py<()> {
+    fn dispatch_record(&mut self, record: Map, app: &Value, latest: &Map) -> Result<(), Fault> {
         let lock = self.dispatch_lock.clone();
         let held = lock.as_ref().map(|lock| lock.lock());
         let record = Rec::from_row(record);
@@ -440,7 +441,7 @@ impl Engine {
         record: &Map,
         carrier: Carrier,
         app: &Value,
-    ) -> Py<Option<(String, String, f64)>> {
+    ) -> Result<Option<(String, String, f64)>, Fault> {
         if (carrier == Carrier::Backend) != Engine::record_client(record)?.is_none() {
             // A channel the plug named carries only a person's message marker-free, and that message only through it.
             self.record_waits(record, "submission_safe", HELD)?;
@@ -459,7 +460,7 @@ impl Engine {
         }
         // A look that could not be made is one that failed: the claim is handed back.
         let looked = match self.record_problem_replaced.as_mut() {
-            Some(replaced) => replaced(record, app),
+            Some(replaced) => replaced(record, app).map_err(Fault::from_class),
             None => self.record_problem(record, app),
         };
         let problem = looked.unwrap_or(Some((
@@ -485,6 +486,7 @@ impl Engine {
         app: &Value,
     ) -> Py<Option<(RecordMove, &'static str, &'static str)>> {
         self.record_problem(record, app)
+            .map_err(|fault| fault.class())
     }
 
     /// `_record_problem(record, app)`: the last look before the one send - (move, gate, reason) to tell, or None.
@@ -492,7 +494,7 @@ impl Engine {
         &mut self,
         record: &Map,
         app: &Value,
-    ) -> Py<Option<(RecordMove, &'static str, &'static str)>> {
+    ) -> Result<Option<(RecordMove, &'static str, &'static str)>, Fault> {
         let thread = text_field(record, "thread_id")?.to_owned();
         let now = self.now();
         let settings = self.store.settings()?;
@@ -565,7 +567,7 @@ impl Engine {
 
     /// `_record_sent(record, response)`: a launch the guard refused hands it back (RELEASED), a process that never
     /// started waits again (NOT_STARTED), anything else is sent (SENT), never sent again.
-    fn record_sent(&mut self, mut record: Rec, response: &Map, thread: &str) -> Py<()> {
+    fn record_sent(&mut self, mut record: Rec, response: &Map, thread: &str) -> Result<(), Fault> {
         let movement = if pyval::text(get(response, "outcome")) == Some("not_started") {
             if matches!(
                 pyval::text(get(response, "error_code")),
@@ -606,7 +608,7 @@ impl Engine {
 
     /// `_watch_record(record)`: a record of the plug's in flight - delivered, handed over, taken back, kept while Codex
     /// holds it, or unproven a day after it was sent or last seen in Codex's queue.
-    pub(crate) fn watch_record(&mut self, record: &Map, replacing: bool) -> Py<()> {
+    pub(crate) fn watch_record(&mut self, record: &Map, replacing: bool) -> Result<(), Fault> {
         let thread = text_field(record, "thread_id")?.to_owned();
         let proof = Engine::record_proof(record)?;
         let queue_id = field(record, "queue_id")?.clone();
@@ -673,9 +675,9 @@ impl Engine {
 }
 
 /// `usage.get("available")`: AttributeError where usage is not a mapping.
-fn available_of(usage: &Value) -> Py<Value> {
+fn available_of(usage: &Value) -> Result<Value, Fault> {
     match usage {
         Value::Object(usage) => Ok(get(usage, "available").clone()),
-        _ => Err("AttributeError"),
+        _ => Err(Fault::from_class("AttributeError")),
     }
 }

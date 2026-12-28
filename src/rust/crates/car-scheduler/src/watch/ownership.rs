@@ -58,7 +58,7 @@ fn unchanged<H: Host>(host: &H, row: &Row, thread: &str, id: &str, strict: bool)
         })
 }
 
-pub(super) fn edited<H: Host>(host: &mut H, row: &Row, items: &[Map]) -> Py<bool> {
+pub(super) fn edited<H: Host>(host: &mut H, row: &Row, items: &[Map]) -> Result<bool, Fault> {
     let Some(sent) = original(row) else {
         return Ok(false);
     };
@@ -121,7 +121,7 @@ pub fn handover<H: Host>(host: &mut H, row: &Row) -> Py<bool> {
         return Ok(state_of(row) == Some(RecordState::SubmissionUnknown)
             && !stops::following(host, row, host.clock()).map_err(|e| e.class())?);
     }
-    if edited(host, row, &items)? {
+    if edited(host, row, &items).map_err(|fault| fault.class())? {
         return Ok(true);
     }
     let [item] = &items[..] else { return Ok(false) };
@@ -151,7 +151,8 @@ pub fn handover<H: Host>(host: &mut H, row: &Row) -> Py<bool> {
         std::slice::from_ref(get(item, "id")),
         &reason,
         true,
-    )?;
+    )
+    .map_err(|fault| fault.class())?;
     Ok(host.watch_store().get(&key_of(row))?.is_some_and(|after| {
         state_of(&after) == Some(RecordState::WithdrawnUnconfirmed)
             && truthy(get(&after, "withdraw_deleted"))
