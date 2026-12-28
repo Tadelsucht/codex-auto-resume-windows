@@ -844,7 +844,8 @@
       "class": "W-i",
       "decision": "setup-final",
       "commits": [
-        "623ef607c"
+        "623ef607c",
+        "fd2a5bb63"
       ],
       "sha256": "bbb13a7f612228b30fcc6d67765b645761e0cb5afa8519e0229c24e973b5c692",
       "keeps": "Keeps the Q3 expiry in 2099, one GET, host checks, size, deadlines, validation, cleanup and the update answer. Only the response is simulated and the installed fixture carries its manifest."
@@ -852,7 +853,9 @@
     "tests/test_compat_bootstrap_advanced.py": {
       "class": "W-i",
       "decision": "setup-final",
-      "commits": [],
+      "commits": [
+        "fd2a5bb63"
+      ],
       "sha256": "ae22c07b9b17d3b2059e1f8052b3ce9e0a787d6d2a5b95bf294d73a21768d9a1",
       "keeps": "Keeps one GET at the fixed address, unchanged bytes, host and size refusals, and no standard fetch. The bounded reader gets a response stream."
     },
@@ -860,7 +863,8 @@
       "class": "W-i",
       "decision": "setup-final",
       "commits": [
-        "2e54ae3cc"
+        "2e54ae3cc",
+        "fd2a5bb63"
       ],
       "sha256": "14b25c02522f197a19870564f70e26c3a068df0a3d0333e87a15e3c805fdb86c",
       "keeps": "Keeps the damaged manifest and the replacement download with explicit -Force. Without consent an unreadable version must refuse, explain the override and never download."
