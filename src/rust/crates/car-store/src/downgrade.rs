@@ -71,25 +71,34 @@ pub fn downgrade_state_at(
     now: f64,
     links: &dyn Links,
 ) -> Result<Row> {
-    downgrade_after(state_dir, target, now, links, || true)
+    downgrade_after(state_dir, target, now, links, false, || true)
 }
 
-/// The outgoing watcher runs under the caller's watcher mutex, only for a real
-/// conversion from this schema and before taking the copy for a possible return.
+/// The caller holds the watcher mutex. Prepare before copying this schema,
+/// or before accepting a verified installation with no state to convert.
 pub fn downgrade_after(
     state_dir: &Path,
     target: i64,
     now: f64,
     links: &dyn Links,
+    installed: bool,
     prepare: impl FnOnce() -> bool,
 ) -> Result<Row> {
-    if !TARGETS.contains(&target) {
+    if !TARGETS.contains(&target) && !(installed && target == 5) {
         return Err(Error::store(
             "A state can be downgraded to schema 4, 3 or 2 only",
         ));
     }
     let path = state_dir.join("state.sqlite");
-    if links.is_symlink(state_dir) || links.is_symlink(&path) || !path.is_file() {
+    if links.is_name_surrogate(state_dir) || links.is_name_surrogate(&path) {
+        return Err(Error::store("Cannot open valid auto-resume state"));
+    }
+    if installed && matches!(path.try_exists(), Ok(false)) {
+        return prepare()
+            .then(unchanged)
+            .ok_or_else(|| Error::store("The state could not be downgraded"));
+    }
+    if !path.is_file() {
         return Err(Error::store("Cannot open valid auto-resume state"));
     }
     let connection = connect(&path)?;
@@ -99,6 +108,13 @@ pub fn downgrade_after(
         Err(Error::Sqlite(_)) => Err(Error::store("The state could not be downgraded")),
         other => other,
     }
+}
+
+fn unchanged() -> Row {
+    Row::from([
+        (Str::lit("changed"), Value::Bool(false)),
+        (Str::lit("rows"), Value::Null),
+    ])
 }
 
 fn downgrade_open(
@@ -112,10 +128,7 @@ fn downgrade_open(
     execute(connection, "PRAGMA foreign_keys=OFF", &[])?;
     let version = integer(connection, "PRAGMA user_version", &[])?;
     if (1..=target).contains(&version) {
-        let mut report = Row::new();
-        report.insert(Str::lit("changed"), Value::Bool(false));
-        report.insert(Str::lit("rows"), Value::Null);
-        return Ok(report);
+        return Ok(unchanged());
     }
     let folders =
         version == crate::folders::owners::VERSION && crate::folders::owners::ours(connection)?;
@@ -124,7 +137,10 @@ fn downgrade_open(
             "Only a schema-5, schema-4 or schema-3 state can be downgraded",
         ));
     }
-    if version == 5 && !prepare() {
+    if folders {
+        crate::schema::validate_schema(connection, true)?;
+    }
+    if (version == 5 || folders) && !prepare() {
         return Err(Error::store("The state could not be downgraded"));
     }
     let backup = state_dir.join(format!(
@@ -148,7 +164,13 @@ fn downgrade_open(
         if folders {
             execute(connection, "DROP TABLE record_folders", &[])?;
         }
-        if version >= 5 {
+        if target == 5 {
+            // The old reader needs the original six tables, not just a different number.
+            if tables(connection)? != table_set(TABLES_V5) {
+                return Err(Error::store("Unsupported or malformed state schema"));
+            }
+            crate::schema::validate_schema(connection, false)?;
+        } else if version >= 5 {
             for (name, value) in to_v4(connection, now)? {
                 report.insert(name, value);
             }
@@ -168,7 +190,9 @@ fn downgrade_open(
         };
         report.insert(Str::lit("rows"), int(kept));
         execute(connection, &format!("PRAGMA user_version={target}"), &[])?;
-        if integer(connection, "PRAGMA application_id", &[])? & 0xFFFF_0000 == MARK {
+        if target == 5 {
+            crate::schema::write_mark(connection)?;
+        } else if integer(connection, "PRAGMA application_id", &[])? & 0xFFFF_0000 == MARK {
             execute(connection, "PRAGMA application_id=0", &[])?;
         }
         Ok(report)
@@ -208,15 +232,27 @@ fn to_v4(connection: &Connection, now: f64) -> Result<Row> {
         return Err(Error::store("Unsupported or malformed state schema"));
     }
     let watched = words(WATCHED);
-    if integer(
+    let mut outstanding = false;
+    // The watcher's default reconciliation window. The engine boundary
+    // is exercised against Options::default in setup_forms.
+    let window = Value::Float(24. * 3600.);
+    crate::value::each_row(
         connection,
         &format!(
-            "SELECT count(*) FROM interruptions WHERE home_key<>'' AND state IN ({})",
+            "SELECT state, queue_id, submitted_at, detected_at FROM interruptions WHERE home_key<>'' AND state IN ({})",
             marks(watched.len())
         ),
         &watched,
-    )? != 0
-    {
+        |row| {
+            outstanding |= text_of(&row, "state") != Some("submission_unknown")
+                || car_machine::domain::states::still_followed(
+                    &Value::Object(row),
+                    &Value::Float(now),
+                    &window,
+                ) != Ok(false);
+        },
+    )?;
+    if outstanding {
         return Err(Error::store(
             "A continuation sent to another Codex home may still be in its queue; let it settle first",
         ));
@@ -231,7 +267,9 @@ fn to_v4(connection: &Connection, now: f64) -> Result<Row> {
     if extra != 0 {
         report.insert(Str::lit("extra_home_rows"), int(extra));
     }
-    let (waiting, observing) = (words(WAITING), words(OBSERVING));
+    let (waiting, mut observing) = (words(WAITING), words(OBSERVING));
+    // A live one would have refused the transaction above.
+    observing.push(string("submission_unknown"));
     let mut made = 0;
     let mut parameters = vec![Value::Float(now)];
     parameters.extend(waiting.iter().cloned());
@@ -489,7 +527,14 @@ pub fn outgoing(state: &Path, links: &dyn Links, older: bool) -> Result<Outgoing
     )?;
     db.busy_timeout(std::time::Duration::ZERO)?;
     db.execute_batch("PRAGMA trusted_schema=OFF")?;
+    // Forms 1 through 3 predate prompts. They must still have a readable
+    // records table and may still own an in-flight message.
+    let legacy = matches!(integer(&db, "PRAGMA user_version", &[])?, 1..=3);
+    if legacy {
+        db.prepare("SELECT record_id, capability, thread_id, state, created_at, claimed_at, claims, finished_at FROM records")?;
+    }
     if older
+        && !legacy
         && db.query_row(
             "SELECT EXISTS(SELECT 1 FROM prompts WHERE state='held' AND reason IS NULL)",
             [],
@@ -508,4 +553,39 @@ pub fn outgoing(state: &Path, links: &dyn Links, older: bool) -> Result<Outgoing
     } else {
         Outgoing::Idle
     })
+}
+
+impl crate::Store {
+    /// A bounded receipt for the words sent, never the words. This is outside
+    /// the versioned state so older readers can still open it unchanged.
+    pub fn queue_digest(&self, id: &str, save: Option<&str>) -> Result<Option<String>> {
+        use rusqlite::{OpenFlags, OptionalExtension};
+        let path = self.receipts()?;
+        let mut db = if save.is_some() {
+            connect(&path)?
+        } else {
+            Connection::open_with_flags(
+                car_machine::pyfile::extended(&path),
+                OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )?
+        };
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        db.execute_batch("PRAGMA trusted_schema=OFF")?;
+        if let Some(hash) = save {
+            let tx = db.transaction()?;
+            tx.execute_batch("CREATE TABLE IF NOT EXISTS queued_words (id TEXT PRIMARY KEY, digest TEXT NOT NULL)")?;
+            tx.execute(
+                "INSERT OR REPLACE INTO queued_words VALUES (?,?)",
+                [id, hash],
+            )?;
+            tx.execute_batch("DELETE FROM queued_words WHERE rowid <= (SELECT max(rowid)-1024 FROM queued_words)")?;
+            tx.commit()?;
+            return Ok(None);
+        }
+        Ok(db
+            .query_row("SELECT digest FROM queued_words WHERE id=?", [id], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
 }

@@ -23,8 +23,11 @@ impl LaunchGuard for RecordGuard<'_> {
         let Ok(proof) = Engine::record_proof(self.record) else {
             return false;
         };
-        self.engine
-            .launch_current(self.record, self.app, &proof, |latest| {
+        self.engine.launch_current(
+            self.record,
+            self.app,
+            &proof,
+            |latest| {
                 // Opening a session can change idle status. The ledger checks that
                 // separately under lock, but the turn must still be the same.
                 latest == self.latest
@@ -34,7 +37,9 @@ impl LaunchGuard for RecordGuard<'_> {
                         && latest.iter().all(|(key, value)| {
                             key == &Str::from("status") || self.latest.get(key) == Some(value)
                         }))
-            })
+            },
+            || true,
+        )
     }
 
     fn enter(&self, body: &mut dyn FnMut(bool) -> Value) -> Py<Value> {

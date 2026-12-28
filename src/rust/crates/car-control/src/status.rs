@@ -261,7 +261,7 @@ impl Control {
     pub fn startup_enabled(&self) -> bool {
         match self.host.startup_read() {
             Ok(Some(value)) if !value.is_empty() => {
-                car_platform::startup::belongs_to(&value, &self.paths.home)
+                car_platform::startup::run_belongs_to(&value, &self.paths.home)
             }
             _ => false,
         }

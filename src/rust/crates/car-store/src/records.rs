@@ -199,10 +199,7 @@ impl Store {
         }
         validated_record(row.clone())?;
         let marked = options.home_key == string("") && ids::is_digest_text(&options.folder);
-        if marked {
-            self.prepare_folders()?;
-        }
-        self.transaction(|connection| {
+        let register = |connection: &Connection| {
             if let Some(existing) = self.row(connection, &record_key)? {
                 if [
                     "thread_id",
@@ -218,6 +215,7 @@ impl Store {
                 }
                 return Ok(false);
             }
+            let mut row = row.clone();
             if first(
                 connection,
                 "SELECT 1 FROM interruptions WHERE thread_id=? AND marker=? LIMIT 1",
@@ -281,17 +279,14 @@ impl Store {
                 },
             )?;
             if marked {
-                execute(
-                    connection,
-                    "INSERT INTO record_folders(interruption_id,folder) VALUES (?,?)",
-                    &[key_value, string(&options.folder)],
-                )?;
                 // Where that cannot be written the record is kept all the same.
                 let made = get(&row, "detected_at");
                 let _ = self.note_record_home(&record_key, made, &options.folder);
             }
             Ok(true)
-        })
+        };
+        let folder = marked.then_some(options.folder.as_str());
+        self.register_in_folder(folder, &record_key, now, register)
     }
 
     /// `chain_parent(thread_id, turn_id, owner_id)`: the record `register` would continue, nothing written.
@@ -408,16 +403,8 @@ impl Store {
 
     /// `records_in(states, home_key=None)`.
     pub fn records_in(&self, states: &[String], home_key: Option<&str>) -> Result<Vec<Row>> {
-        let wanted: Vec<&str> = STATES
-            .iter()
-            .copied()
-            .filter(|state| states.iter().any(|asked| asked == state))
-            .collect();
-        Ok(self
-            .records_selected(&wanted, home_key)?
-            .into_iter()
-            .map(Record::into_row)
-            .collect())
+        let names: Vec<_> = states.iter().map(String::as_str).collect();
+        self.records_where(&names, home_key, &mut |_| true)
     }
 
     /// [`Store::records_in`], but for those `wanted` says no to: none of them is held once it is read, however many a
@@ -433,7 +420,7 @@ impl Store {
             .copied()
             .filter(|state| states.contains(state))
             .collect();
-        self.selected_as(&known, home_key, |row| wanted(&row).then_some(row))
+        self.selected_as(&known, home_key, None, |row| wanted(&row).then_some(row))
     }
 
     /// The same oldest-first query with typed states and home. The legacy row signature remains available.
@@ -441,6 +428,15 @@ impl Store {
         &self,
         states: &[RecordState],
         home_key: Option<&HomeKey>,
+    ) -> Result<Vec<Record>> {
+        self.records_at(states, home_key, None)
+    }
+
+    pub fn records_at(
+        &self,
+        states: &[RecordState],
+        home_key: Option<&HomeKey>,
+        follow: Option<(f64, f64)>,
     ) -> Result<Vec<Record>> {
         let wanted: Vec<&str> = STATES
             .iter()
@@ -457,17 +453,14 @@ impl Store {
                     .ok_or_else(|| Error::store("Invalid home_key"))
             })
             .transpose()?;
-        self.records_selected(&wanted, home)
-    }
-
-    fn records_selected(&self, wanted: &[&str], home_key: Option<&str>) -> Result<Vec<Record>> {
-        self.selected_as(wanted, home_key, |row| Some(Record::from_row(row)))
+        self.selected_as(&wanted, home, follow, |row| Some(Record::from_row(row)))
     }
 
     fn selected_as<T>(
         &self,
         wanted: &[&str],
         home_key: Option<&str>,
+        follow: Option<(f64, f64)>,
         keep: impl FnMut(Row) -> Option<T>,
     ) -> Result<Vec<T>> {
         if wanted.is_empty() {
@@ -481,10 +474,18 @@ impl Store {
             }
             None => "",
         };
+        // still_followed: never age out a queue receipt or a missing timestamp.
+        let live = if let Some((now, window)) = follow {
+            parameters.extend([now, now, window].map(Value::Float));
+            " AND (state<>'submission_unknown' OR queue_id IS NOT NULL OR
+             ?-coalesce(nullif(submitted_at,0),nullif(detected_at,0),?)<=?)"
+        } else {
+            ""
+        };
         self.read(|connection| {
             self.sorted_as(
                 connection,
-                &format!(" AND state IN ({}){home}", marks(wanted.len())),
+                &format!(" AND state IN ({}){home}{live}", marks(wanted.len())),
                 " ORDER BY detected_at, interruption_id",
                 &parameters,
                 keep,
@@ -509,7 +510,7 @@ impl Store {
             .copied()
             .filter(|state| !TERMINAL.contains(state))
             .collect();
-        self.selected_as(&open, None, |row| Some(only(row, columns)))
+        self.selected_as(&open, None, None, |row| Some(only(row, columns)))
     }
 
     /// `failure_marks()`: {failed_at, started_at, unconfirmed_at} for the icon.

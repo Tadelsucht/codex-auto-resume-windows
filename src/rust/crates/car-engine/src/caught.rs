@@ -53,6 +53,16 @@ impl car_scheduler::Store for Caught<dyn Store> {
             .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
     }
 
+    fn followed_records(
+        &self,
+        states: &[RecordState],
+        home: Option<&HomeKey>,
+        time: &dyn Fn() -> (f64, f64),
+    ) -> Result<Vec<Record>, Fault> {
+        catch(|| self.0.followed_records(states, home, time))
+            .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
+    }
+
     held_each! {
         fn get(interruption_id: &str) -> Option<Row>;
         fn update(
@@ -75,8 +85,8 @@ impl car_scheduler::Store for Caught<dyn Store> {
 }
 
 impl Store for Caught<dyn Store> {
-    fn default_owner(&self, row: &Row) -> Option<String> {
-        catch(|| self.0.default_owner(row)).ok().flatten()
+    fn default_owner(&self, row: &Row) -> Py<Option<String>> {
+        held(|| self.0.default_owner(row))
     }
     fn usage_snapshot(&self, now: f64) -> Row {
         catch(|| self.0.usage_snapshot(now)).unwrap_or_default()
@@ -108,15 +118,18 @@ impl Store for Caught<dyn Store> {
 
     held_each! {
         fn session() -> Session;
+        fn queue_digest(id: &str, save: Option<&str>) -> Option<String>;
         fn usage_check_asked(interruption_id: &str, now: f64) -> Value;
         fn errand_guard(check: &mut dyn FnMut() -> Py<bool>, body: &mut dyn FnMut(bool) -> Value) -> Value;
         fn record_gates(interruption_id: &str, gates: &Vector, now: f64) -> ();
         fn record_would_send(interruption_id: &str, gates: &Vector, now: f64, next_retry_at: f64) -> bool;
         fn submission_guard(interruption_id: &str, body: &mut dyn FnMut(bool) -> Value) -> Value;
+        fn submission_consent(id: &str, body: &mut dyn FnMut(Option<bool>) -> Value) -> Value;
         fn recent_claims(thread_id: &str, since: f64) -> Vec<Value>;
         fn recent_claim_count(thread_id: &str, since: f64) -> i64;
         fn others_in_flight(thread_id: &str, exclude: &str) -> i64;
         fn reserve_detailed(interruption_id: &str, now: f64, claim: &Claim) -> Claimed;
+        fn refund_launch(before: &Row, target: &str, reason: &str, now: f64, next: f64) -> bool;
         fn reserve_ledgered(interruption_id: &str, now: f64, claim: &Claim, ledger: &Guarded) -> Claimed;
         fn reserve_record(record: &Map, now: f64, ledger: &Guarded, quiet_until: Option<f64>) -> Claimed;
         fn record_guard(
@@ -313,7 +326,9 @@ impl Backend for Caught<dyn Backend> {
 impl OnceWords for Caught<dyn OnceWords> {
     held_each! {
         fn words(interruption_id: &str) -> Value;
+        fn preparing(key: &str, folder: &str, proven: &dyn Fn() -> Py<bool>) -> Option<Value>;
         fn unchanged(interruption_id: &str, seen: &Value) -> Value;
+        fn ready(key: &str, spent: bool) -> bool;
         fn remove(interruption_id: &str, seen: &Value) -> Value;
         fn forget(interruption_id: &str) -> ();
         fn restore(interruption_id: &str, words: &Value) -> ();

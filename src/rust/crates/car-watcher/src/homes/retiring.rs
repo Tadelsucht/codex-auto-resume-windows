@@ -1,4 +1,16 @@
 use super::*;
+
+// A previous version could watch several homes in the original schema.
+// A forgotten path alone is no reason to convert an otherwise idle store.
+pub(super) fn cancel_removed(store: &Store, key: &str, now: f64, waiting: &[String]) -> Res<i64> {
+    if store.schema_version()? == car_store::SCHEMA_VERSION
+        && (!store.records_in(waiting, Some(key))?.is_empty() || in_flight(store, key, now)?)
+    {
+        store.prepare_folders()?;
+    }
+    Ok(store.cancel_home(key, now, REMOVED)?)
+}
+
 pub(super) fn in_flight(store: &Store, key: &str, now: f64) -> Res<bool> {
     let watched: Vec<_> = WATCHED
         .iter()
@@ -45,8 +57,10 @@ pub(super) struct Saved {
     entries: BTreeMap<String, String>,
     removing: BTreeSet<String>,
     loaded: bool,
+    pub(super) busy: bool,
     dirty: bool,
     retry: Option<f64>,
+    retry_owners: Option<f64>,
 }
 
 impl Saved {
@@ -57,13 +71,23 @@ impl Saved {
         os: &dyn car_policy::settings::os::Os,
         now: f64,
     ) -> bool {
-        if self.loaded || self.retry.is_some_and(|at| now < at) {
+        if self.retry_owners.is_none_or(|at| now >= at) && store.retry_folder_receipts().is_err() {
+            self.retry_owners = Some(now + 30.);
+        }
+        if self.loaded || self.retry.is_some_and(|at| now < at && at <= now + 30.) {
             return false;
         }
-        let Ok(rows) = store.watched_folders() else {
-            self.retry = Some(now + RETRY_SECONDS);
-            return false;
+        let rows = match store.watched_folders() {
+            Ok(rows) => rows,
+            Err(_) => {
+                // Any unreadable list may hold a confirmed removal. Follow
+                // receipts, but start nothing until the list can be read.
+                self.busy = true;
+                self.retry = Some(now + 30.);
+                return false;
+            }
         };
+        self.busy = false;
         self.loaded = true;
         self.retry = None;
         for (key, path, removing) in rows {
@@ -105,8 +129,14 @@ impl Saved {
 
     // Under the settings hold, before cancellation can fail. A damaged
     // settings list cannot set this bit.
-    pub(super) fn removal(&mut self, store: &Store, key: &str, now: f64) {
-        if self.entries.contains_key(key) && self.removing.insert(key.into()) {
+    pub(super) fn removals(&mut self, store: &Store, keys: &BTreeSet<String>, now: f64) {
+        let before = self.removing.len();
+        self.removing.extend(
+            keys.iter()
+                .filter(|key| self.entries.contains_key(*key))
+                .cloned(),
+        );
+        if self.removing.len() != before {
             self.dirty = true;
             self.retry = None;
             self.save(store, now);

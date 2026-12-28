@@ -53,6 +53,17 @@ impl car_scheduler::Store for EngineStore {
             .map_err(|error| Fault::from_class(error.class()))
     }
 
+    fn followed_records(
+        &self,
+        states: &[RecordState],
+        home: Option<&HomeKey>,
+        time: &dyn Fn() -> (f64, f64),
+    ) -> Result<Vec<Record>, Fault> {
+        self.0
+            .records_at(states, home, Some(time()))
+            .map_err(|error| Fault::from_class(error.class()))
+    }
+
     reads! {
         fn get(interruption_id: &str) -> Option<Map>;
         fn thread_enabled(thread_id: &str) -> bool;
@@ -191,12 +202,13 @@ impl car_engine::Store for EngineStore {
             .map_or(Value::Null, Value::Float))
     }
 
-    fn default_owner(&self, row: &Map) -> Option<String> {
-        self.0.default_owner(row)
+    fn default_owner(&self, row: &Map) -> Py<Option<String>> {
+        py(self.0.checked_owner(row))
     }
 
     reads! {
         fn claimed_on_thread(thread_id: &str) -> Vec<Map>;
+        fn queue_digest(id: &str, save: Option<&str>) -> Option<String>;
         fn thread_tier(thread_id: &str) -> Value;
         fn watcher_status() -> Option<Map>;
         fn entered_before(id: &str, state: &str) -> bool;
@@ -223,6 +235,13 @@ impl car_engine::Store for EngineStore {
         body: &mut dyn FnMut(bool) -> Value,
     ) -> Py<Value> {
         py(self.0.submission_guard(interruption_id, body))
+    }
+    fn submission_consent(
+        &self,
+        id: &str,
+        body: &mut dyn FnMut(Option<bool>) -> Value,
+    ) -> Py<Value> {
+        py(self.0.submission_consent(id, body))
     }
     fn errand_guard(
         &self,
@@ -269,6 +288,16 @@ impl car_engine::Store for EngineStore {
         body: &mut dyn FnMut(bool) -> Value,
     ) -> Py<Value> {
         py(self.0.record_guard(record, ledger, now, body))
+    }
+    fn refund_launch(
+        &self,
+        before: &Map,
+        target: &str,
+        reason: &str,
+        now: f64,
+        next: f64,
+    ) -> Py<bool> {
+        py(self.0.refund_launch(before, target, reason, now, next))
     }
     fn release_claim(
         &self,

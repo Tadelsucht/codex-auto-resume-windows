@@ -45,6 +45,8 @@ pub type Call = Box<dyn FnOnce(&dyn LaunchGuard) -> Py<Value> + Send>;
 pub struct SubmissionGuard<'a> {
     pub engine: &'a Engine,
     pub key: String,
+    refreshed: std::cell::Cell<Option<(f64, f64)>>,
+    local_refusal: std::cell::Cell<bool>,
     check: Option<(&'a Map, &'a Value)>,
 }
 
@@ -54,7 +56,48 @@ impl<'a> SubmissionGuard<'a> {
         key: String,
         check: Option<(&'a Map, &'a Value)>,
     ) -> Self {
-        Self { engine, key, check }
+        Self {
+            engine,
+            key,
+            check,
+            refreshed: Default::default(),
+            local_refusal: Default::default(),
+        }
+    }
+
+    /// Distinguish a check we could not complete from a real refusal of consent.
+    /// Never turn a missing receipt into evidence of non-launch.
+    pub(crate) fn receipt(&self, mut response: Map) -> Map {
+        if self.local_refusal.get()
+            && crate::py::text_of(&response, "outcome") == Some("not_started")
+        {
+            response.insert("error_code".into(), "local_refusal".into());
+        }
+        response
+    }
+
+    // Reserve enough of the 30-second reading for the short final queue
+    // and turn checks. A wake or a backwards clock needs a new tick.
+    fn refresh(&self) -> bool {
+        let e = self.engine;
+        let Some((at, _)) = e.usage_cache.as_ref() else {
+            return false;
+        };
+        let (at, since) = self.refreshed.get().unwrap_or((*at, e.usage_since));
+        let age = e.now() - at;
+        let elapsed = (e.monotonic)() - since;
+        let valid = |seconds| (0.0..e.options.delivery_timeout_seconds).contains(&seconds);
+        if !valid(age) || !valid(elapsed) {
+            return false;
+        }
+        if age.max(elapsed) <= 15. {
+            return true;
+        }
+        if !e.backend.usage().is_ok_and(|r| matches!(r,Value::Object(ref map) if map.get("available")==Some(&Value::Bool(true)))) {
+            return false;
+        }
+        self.refreshed.set(Some((e.now(), (e.monotonic)())));
+        true
     }
 }
 
@@ -67,6 +110,7 @@ impl Engine {
         app: &Value,
         proof: &str,
         valid: impl FnOnce(&Map) -> bool,
+        refresh: impl FnOnce() -> bool,
     ) -> bool {
         use crate::py::{eq, get, s, truthy};
         let thread = s(claim, "thread_id");
@@ -97,6 +141,7 @@ impl Engine {
             && matches!(get(&projection, "fresh"), Value::Bool(true))
             && clear(proof)
             && (marker == proof || clear(&marker))
+            && refresh()
             && self.source.foreign_queued(&thread, proof) == Ok(0)
             // A queued message can become the latest turn while we inspect the queue.
             && self.source.latest(&thread) == Ok(Some(latest))
@@ -107,19 +152,55 @@ impl Engine {
 
 impl LaunchGuard for SubmissionGuard<'_> {
     fn prepared(&self) -> bool {
-        self.check.is_none_or(|(claim, app)| {
-            self.engine
-                .launch_current(claim, app, &self.engine.proof(claim), |latest| {
-                    self.engine.valid_latest(claim, latest.clone()) == Ok(true)
-                })
-        })
+        let ready = self.check.map_or_else(
+            || self.refresh(),
+            |(claim, app)| {
+                self.engine.launch_current(
+                    claim,
+                    app,
+                    &self.engine.proof(claim),
+                    |latest| self.engine.valid_latest(claim, latest.clone()) == Ok(true),
+                    || self.refresh(),
+                )
+            },
+        );
+        self.local_refusal.set(!ready);
+        ready
     }
 
     fn enter(&self, body: &mut dyn FnMut(bool) -> Value) -> Py<Value> {
+        // Never wait for a file lock while holding the state's write lock.
+        let e = self.engine;
+        if e.once_seen.contains_key(&self.key)
+            && !e.once_words.as_ref().is_some_and(|words| {
+                words.ready(&self.key, e.once_sent.contains_key(&self.key)) == Ok(true)
+            })
+        {
+            self.local_refusal.set(true);
+            return Ok(body(false));
+        }
         self.engine
             .store
-            .submission_guard(&self.key, &mut |permitted| {
-                body(self.engine.continuation_now(permitted))
+            .submission_consent(&self.key, &mut |answer| {
+                self.local_refusal.set(answer.is_none());
+                if answer != Some(true) {
+                    return body(false);
+                }
+                let now = self.engine.now();
+                if !self.engine.launch_at(now) {
+                    self.local_refusal.set(true);
+                    return body(false);
+                }
+                let elapsed = (self.engine.monotonic)();
+                let fresh = match self.refreshed.get() {
+                    None => self.engine.usage_fresh(now, elapsed),
+                    Some((at, since)) => {
+                        (0.0..=30.).contains(&(now - at))
+                            && (0.0..=30.).contains(&(elapsed - since))
+                    }
+                };
+                self.local_refusal.set(!fresh);
+                body(fresh)
             })
     }
     fn key(&self) -> Option<&str> {

@@ -104,6 +104,37 @@ impl Engine {
         }
     }
 
+    pub(crate) fn refund_launch(
+        &mut self,
+        before: &Row,
+        claim: &Row,
+        target: &str,
+        reason: &str,
+    ) -> Py<()> {
+        let now = self.now();
+        if self.store.refund_launch(
+            before,
+            target,
+            reason,
+            now,
+            now + self.options.state_poll_seconds,
+        )? {
+            // Restore the original budget, but report the reservation that just ended.
+            self.moved(claim, target);
+        }
+        Ok(())
+    }
+
+    /// `_stop_for_budget(row, gate, reason)`.
+    pub(crate) fn stop_for_budget(&mut self, row: &Row, gate: &str, reason: &str) -> Py<()> {
+        let state = if gate == "no_progress_budget" {
+            "no_progress_exhausted"
+        } else {
+            "retry_budget_exhausted"
+        };
+        self.transition(row, state, Some(reason), None, None, Row::new())
+    }
+
     /// `_release(key, claim, target, reason, delay)`: give back the claim whose send never started, and tell the plug.
     pub(crate) fn release(
         &mut self,

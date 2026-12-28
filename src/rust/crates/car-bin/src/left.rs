@@ -93,6 +93,22 @@ fn a_request(name: &str) -> bool {
     named(name, "", "", hex) || name == "early" || named(name, "", ".tmp", counted)
 }
 
+/// The launcher and start-with-Codex write these beside the rotating logs.
+/// The caller checks each file again and takes the directory marker last.
+pub fn startup_logs(paths: &Paths) -> Vec<String> {
+    if !paths.owns(&paths.logs_dir) {
+        return Vec::new();
+    }
+    ["launcher.log", "codex-start.log", "unsupervised.txt"]
+        .map(|name| {
+            Path::new(&paths.logs_dir)
+                .join(name)
+                .to_string_lossy()
+                .into_owned()
+        })
+        .into()
+}
+
 /// The folders a purge lets go of once they are empty, before the state's own: the accounts' and the requests'.
 pub fn purged_dirs(paths: &Paths) -> Vec<String> {
     let mut found = paths.owned_account_dirs();
@@ -161,7 +177,7 @@ fn note_removal(paths: &Paths, keep_state: bool) -> Result<(), CliError> {
     let root = Path::new(&paths.home);
     let note = root.join(".codex-auto-resume-removing");
     let failed = |error: std::io::Error| CliError(error.to_string());
-    let there = note.is_file() && !car_config::paths::is_link(&note.to_string_lossy());
+    let there = paths.plain(&note.to_string_lossy());
     // A purge says so over the note of an earlier removal that kept the data and did not finish: a later installation
     // reads there whether what is left was to go.
     if !there || !keep_state {
@@ -181,7 +197,7 @@ fn note_removal(paths: &Paths, keep_state: bool) -> Result<(), CliError> {
         file.sync_all().map_err(failed)?;
     }
     let pending = root.join(".codex-auto-resume-installing");
-    if pending.is_file() && !car_config::paths::is_link(&pending.to_string_lossy()) {
+    if paths.plain(&pending.to_string_lossy()) {
         std::fs::remove_file(pending).map_err(failed)?;
     }
     Ok(())
@@ -209,7 +225,7 @@ pub(crate) fn remove_startup(
     };
     if value
         .as_ref()
-        .is_some_and(|value| !car_platform::startup::belongs_to(value, &paths.home))
+        .is_some_and(|value| !car_platform::startup::run_belongs_to(value, &paths.home))
     {
         return Ok(value);
     }
@@ -249,8 +265,8 @@ pub(crate) fn restore_uninstaller(home: &Path, version: &str) -> bool {
     let record = home.join(".codex-auto-resume-pick.json");
     if version.is_empty()
         || version == "unknown"
-        || car_config::paths::is_link(&home.to_string_lossy())
-        || car_config::paths::is_link(&record.to_string_lossy())
+        || car_platform::links::is_name_surrogate(home)
+        || car_platform::links::is_name_surrogate(&record)
         || !std::fs::symlink_metadata(&record).is_ok_and(|m| m.is_file() && m.len() <= 1_048_576)
     {
         return false;
@@ -366,4 +382,55 @@ pub(crate) fn remove_links(
         }
     }
     Ok(())
+}
+
+/// An archive purge takes the root proof last. Keep the original directory
+/// marker beside personal files and beside files still held for a retry.
+pub fn remove_data(
+    paths: &Paths,
+    targets: &[String],
+    owned: &[String],
+    purge: bool,
+    io: &mut Io,
+    removed: &mut Vec<String>,
+) -> bool {
+    use car_config::paths::OWNER_MARKER;
+    let keep_proof = |dir: &Path| {
+        purge && (dir == Path::new(&paths.state_dir) || dir == Path::new(&paths.logs_dir))
+    };
+    let mut remove = |path: &str| {
+        if paths.plain(path) {
+            match std::fs::remove_file(path) {
+                Ok(()) => removed.push(path.to_owned()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                Err(_) => {
+                    io.say(&format!("warning: could not delete {path}"));
+                    return false;
+                }
+            }
+        }
+        true
+    };
+    let mut complete = true;
+    for path in targets {
+        let file = Path::new(path);
+        if file.ends_with(OWNER_MARKER) && (!complete || file.parent().is_some_and(keep_proof)) {
+            continue;
+        }
+        complete &= remove(path);
+    }
+    // Child directories are listed before their parents.
+    for directory in owned {
+        let dir = Path::new(directory);
+        if complete && keep_proof(dir) && paths.confined(directory) {
+            let marker = dir.join(OWNER_MARKER);
+            if std::fs::read_dir(dir)
+                .is_ok_and(|mut entries| entries.all(|e| e.is_ok_and(|item| item.path() == marker)))
+            {
+                complete &= remove(&marker.to_string_lossy());
+            }
+        }
+        let _ = std::fs::remove_dir(directory);
+    }
+    complete
 }

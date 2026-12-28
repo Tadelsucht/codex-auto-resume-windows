@@ -57,7 +57,7 @@ fn waits(store: &car_store::Store, key: &str, turn: u8, later: f64) {
     put("thread_id", Value::from(THREAD));
     put(
         "turn_id",
-        Value::from(format!("0a1b2c3d-0002-7000-8000-00000000000{turn}")),
+        Value::from(format!("0a1b2c3d-0002-7000-8000-{turn:012}")),
     );
     put("completed_at", Value::Float(1_788_628_349.0 + later));
     put("started_at", Value::Float(1_788_627_820.0 + later));
@@ -408,3 +408,6 @@ fn both_the_installer_and_a_direct_conversion_require_a_readable_outgoing_ledger
 
 #[path = "twin_downgrade/notice.rs"]
 mod notice;
+
+#[path = "twin_downgrade/prepare.rs"]
+mod prepare;

@@ -347,26 +347,35 @@ fn rounds() {
             layout.mount(&d, &hero, &plug, &mut book);
         }
     };
-    let bytes = || car_platform::ownprocess::memory().unwrap().0 as i64;
+    // What is allocated, not what is committed: a heap under load takes a stretch of pages more or not, whatever is kept.
+    let bytes = || car_platform::ownnumbers::heap().unwrap().0 as i64;
     // What is kept once - the fonts, the measured words - is all there after these.
     (0..240).for_each(|_| round());
     let before = bytes();
     (0..120).for_each(|_| round());
     println!("grew {}", bytes() - before);
 }
-#[test]
-fn the_editions_pages_keep_nothing_over_their_rounds() {
+
+/// Set for the program that runs one test alone.
+pub(crate) const ALONE: &str = "CAR_TEST_ALONE";
+
+/// One test of this program in a program of its own, without a console: its heap holds nothing of the other tests. The
+/// one place of these tests that starts a program.
+#[cfg(test)]
+pub(crate) fn alone(test: &str, more: &[&str]) -> std::process::Output {
     use std::os::windows::process::CommandExt;
     let ran = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "ledger_tests::window::rounds",
-            "--ignored",
-            "--nocapture",
-        ])
+        .args(["--exact", test, "--nocapture"])
+        .args(more)
+        .env(ALONE, "1")
         .creation_flags(0x0800_0000)
-        .output()
-        .unwrap();
+        .output();
+    ran.unwrap()
+}
+
+#[test]
+fn the_editions_pages_keep_nothing_over_their_rounds() {
+    let ran = alone("ledger_tests::window::rounds", &["--ignored"]);
     let said = String::from_utf8_lossy(&ran.stdout);
     let grew: i64 = said
         .split("grew ")

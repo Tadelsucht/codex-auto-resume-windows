@@ -15,6 +15,45 @@ use super::{
     EXIT_ERROR, EXIT_OK, ICON_NAME, LAUNCHER_NAME, RUNTIME_CONFIG, recursion, runtime_home,
 };
 
+pub(super) fn before_launcher(machine: &Machine, home: &str) -> Result<(), CliError> {
+    let paths = machine.paths(Some(home)).map_err(CliError)?;
+    if !paths.claim_home()
+        || [ICON_NAME, RUNTIME_CONFIG]
+            .iter()
+            .any(|name| paths.is_name_surrogate(&Path::new(home).join(name).to_string_lossy()))
+    {
+        return Err(CliError(super::words(machine, "setup_incomplete")));
+    }
+    Ok(())
+}
+
+/// Compare resolved locations so redirected profile folders count too.
+pub(super) fn location(
+    home: String,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<String, CliError> {
+    let profile = env("USERPROFILE")
+        .filter(|s| !s.is_empty())
+        .map(|s| Path::new(&s).join("AppData").to_string_lossy().into_owned());
+    for folder in [profile, env("LOCALAPPDATA"), env("APPDATA")]
+        .into_iter()
+        .flatten()
+    {
+        if !folder.is_empty() && car_platform::startup::inside(&home, &folder) {
+            // This limit is for a new location. An older installation
+            // still needs verify-home, repair and its uninstaller.
+            let os = car_config::Os::here(false, std::sync::Arc::new(car_control::host::Probe));
+            if car_config::Paths::new(Some(&home), "", env, os).and_then(|paths| paths.owns_home())
+                != Ok(true)
+            {
+                return Err(CliError(super::NO_HOME.to_owned()));
+            }
+            break;
+        }
+    }
+    Ok(home)
+}
+
 /// What an installation has at the top of its home, and the installer moves, writes over or deletes there.
 pub const OCCUPIED_NAMES: &[&str] = &[
     "app",
@@ -135,7 +174,13 @@ pub fn cmd_claim_home(machine: &Machine, io: &mut Io) -> Result<i32, CliError> {
         io.say(&paths.home);
         return Ok(EXIT_OK);
     }
-    let there = occupied(Path::new(&home));
+    let mut there = occupied(Path::new(&home));
+    // A log marker proves only this one folder, never a neighbouring app.
+    if let Some(names) = &mut there
+        && paths.owns(&paths.logs_dir)
+    {
+        names.retain(|name| !name.eq_ignore_ascii_case("logs"));
+    }
     let free = there.as_ref().is_some_and(Vec::is_empty);
     if !free || !paths.claim_home() {
         io.say("not-owned");

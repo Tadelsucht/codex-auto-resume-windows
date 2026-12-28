@@ -108,7 +108,7 @@ class LockBeforeTheStop(Scratch):
                   "function Fail { param([string]$m) Write-Host ('fail: ' + $m) }\n"
                   "function Stop-WatcherBeforeOlder { param($Home_, $Unpacked) Write-Host 'STOP-ASKED'; return 'stopped' }\n"
                   "$Pick = $false; $installHome = 'C:/scratch/home'; $unpacked = 'C:/scratch/unpacked'\n"
-                  + region + "Write-Host 'REACHED'\nexit 0\n")
+                  + pick_restore.function_text("Enter-InstallMutex") + "\n" + region + "Write-Host 'REACHED'\nexit 0\n")
         return run_file(script, self.root)
 
     def test_a_busy_lock_refuses_before_any_watcher_is_stopped(self):

@@ -85,6 +85,10 @@ pub struct Session {
 
 /// The engine's store: the reference's `Store` methods the engine calls, beyond the watch's.
 pub trait Store: car_scheduler::Store {
+    fn queue_digest(&self, _id: &str, _save: Option<&str>) -> Py<Option<String>> {
+        Ok(None)
+    }
+
     /// A transient store has no prior session. A persisted journal can recognize repeat results.
     fn entered_before(&self, _id: &str, _state: &str) -> Py<bool> {
         Ok(false)
@@ -140,10 +144,46 @@ pub trait Store: car_scheduler::Store {
         interruption_id: &str,
         body: &mut dyn FnMut(bool) -> Value,
     ) -> Py<Value>;
+    fn submission_consent(
+        &self,
+        id: &str,
+        body: &mut dyn FnMut(Option<bool>) -> Value,
+    ) -> Py<Value> {
+        self.submission_guard(id, &mut |allowed| body(Some(allowed)))
+    }
     fn recent_claims(&self, thread_id: &str, since: f64) -> Py<Vec<Value>>;
     fn recent_claim_count(&self, thread_id: &str, since: f64) -> Py<i64>;
     fn others_in_flight(&self, thread_id: &str, exclude: &str) -> Py<i64>;
     fn reserve_detailed(&self, interruption_id: &str, now: f64, claim: &Claim) -> Py<Claimed>;
+    fn refund_launch(
+        &self,
+        before: &Row,
+        target: &str,
+        reason: &str,
+        now: f64,
+        next: f64,
+    ) -> Py<bool> {
+        let key = crate::py::text_of(before, "interruption_id").ok_or("KeyError")?;
+        // Older stores cannot release a resend to submission_unknown.
+        // Restore only the previous submission fields, never a stop flag.
+        if target == "submission_unknown" {
+            let mut changes = Row::new();
+            for field in [
+                "state",
+                "last_error",
+                "submitted_at",
+                "last_claim_at",
+                "attempt_count",
+                "gate_eval",
+                "gate_eval_at",
+            ] {
+                changes.insert(field.into(), crate::py::get(before, field).clone());
+            }
+            self.update(key, &changes, Some(now), None, 0)?;
+            return Ok(true);
+        }
+        self.release_claim(key, target, reason, now, Some(next))
+    }
     fn release_claim(
         &self,
         interruption_id: &str,
@@ -152,8 +192,8 @@ pub trait Store: car_scheduler::Store {
         now: f64,
         next_retry_at: Option<f64>,
     ) -> Py<bool>;
-    fn default_owner(&self, _row: &Row) -> Option<String> {
-        None
+    fn default_owner(&self, _row: &Row) -> Py<Option<String>> {
+        Ok(None)
     }
     fn claimed_on_thread(&self, thread_id: &str) -> Py<Vec<Row>>;
     fn chain_parent(
@@ -455,8 +495,21 @@ impl<T: Backend + ?Sized> Backend for std::sync::Arc<T> {
 /// A person's words for this time (`control/oncewords.py`'s `OnceWords`).
 pub trait OnceWords {
     fn words(&self, interruption_id: &str) -> Py<Value>;
+    fn preparing(
+        &self,
+        key: &str,
+        folder: &str,
+        proven: &dyn Fn() -> Py<bool>,
+    ) -> Py<Option<Value>> {
+        let words = self.words(key)?;
+        Ok((words == Value::Null || folder.is_empty() || proven()?).then_some(words))
+    }
     /// True, False, or None for a file that cannot be had.
     fn unchanged(&self, interruption_id: &str, seen: &Value) -> Py<Value>;
+    /// A file-backed sender also checks the revocable spending ticket.
+    fn ready(&self, _key: &str, _spent: bool) -> Py<bool> {
+        Ok(true)
+    }
     /// Consume only if the entry under the writer lock still matches the words being sent.
     fn remove(&self, interruption_id: &str, seen: &Value) -> Py<Value>;
     fn forget(&self, _interruption_id: &str) -> Py<()> {

@@ -27,12 +27,9 @@ use crate::value::{Row, checked, checked_by, execute, get, integer, rows, rows_k
 /// Python sqlite3's `timeout=10`.
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The most this connection's page cache holds, in KiB: SQLite's `cache_size` is negative for "this many KiB" (-256 is
-/// 64 pages of 4 KiB). SQLite's default is -2000 (2 MiB), and the cache grows with `state.sqlite` up to it; over a day
-/// that was the largest layer of the watcher's memory that still climbed (docs/rust/GROUNDWORK.md, "memfix2b"). The state is
-/// read in short transactions and is well under a megabyte, so a cache of a quarter of that costs a few milliseconds
-/// on a whole-table read (docs/rust/GROUNDWORK.md, "sqlcache"). A setting of this connection only: it is never written to
-/// the file, and no row it reads or writes depends on it.
+/// Per-connection page cache in KiB (64 pages at 4 KiB). Limiting SQLite's default 2 MiB
+/// costs a few milliseconds per whole-table read without changing the state file
+/// (docs/rust/GROUNDWORK.md, "memfix2b" and "sqlcache").
 pub const CACHE_SIZE_KIB: i64 = 256;
 
 /// How many KiB of dirty pages a write transaction may hold before SQLite writes them out early (`PRAGMA cache_spill`,
@@ -150,6 +147,7 @@ pub struct Store {
     pub(crate) clock: Clock,
     pub(crate) links: Arc<dyn Links>,
     connection: Option<Connection>,
+    pub(crate) unwritten_owners: crate::folders::Unwritten,
     pub(crate) usage_request_seen: std::cell::RefCell<Option<crate::schedule::Request>>,
     /// The schema the open upgraded from, or None.
     pub migrated_from: Option<i64>,
@@ -171,6 +169,7 @@ impl Store {
             clock: options.clock,
             links: options.links,
             connection: None,
+            unwritten_owners: Default::default(),
             usage_request_seen: Default::default(),
             migrated_from: None,
             record_sql: "SELECT * FROM interruptions".into(),
@@ -188,7 +187,6 @@ impl Store {
     }
 
     fn opening(&mut self, migrate_allowed: bool, check: bool) -> Result<()> {
-        // F1 (AUDIT-v0628): a junction is refused as a symbolic link is (the reference's `is_symlink()` let it pass).
         if self.links.is_name_surrogate(&self.state_dir) || self.links.is_name_surrogate(&self.path)
         {
             return Err(Error::store("State paths must not be symbolic links"));
@@ -208,14 +206,14 @@ impl Store {
         if version > SCHEMA_VERSION && readable_from(self.connection(), version)? > SCHEMA_VERSION {
             return Err(newer());
         }
+        if migrate_allowed && crate::pick::reduced(self, version) {
+            self.close();
+            crate::pick::restore(self).map_err(|_| pending())?;
+            return self.opening(false, check);
+        }
         if (1..SCHEMA_VERSION).contains(&version) {
             if !migrate_allowed {
                 return Err(pending());
-            }
-            if crate::pick::pending(&self.state_dir) {
-                self.close();
-                crate::pick::restore(self).map_err(|_| pending())?;
-                return self.opening(false, check);
             }
             self.forensic_copy(version)?;
         }

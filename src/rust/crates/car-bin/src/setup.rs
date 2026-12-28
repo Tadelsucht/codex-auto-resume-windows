@@ -70,8 +70,9 @@ fn recursion(class: &'static str) -> CliError {
 pub fn runtime_home_text(env: &dyn Fn(&str) -> Option<String>) -> Result<String, CliError> {
     if let Some(given) = env(ENV_RUNTIME_HOME).filter(|each| !each.is_empty()) {
         // `Path(override).expanduser()` raises the same RuntimeError for a `~` it cannot expand.
-        return car_config::winpath::expanduser(&given, env)
-            .map_err(|_| CliError(NO_HOME.to_owned()));
+        let home = car_config::winpath::expanduser(&given, env)
+            .map_err(|_| CliError(NO_HOME.to_owned()))?;
+        return claim::location(home, env);
     }
     let profile = match env("USERPROFILE").filter(|each| !each.is_empty()) {
         Some(profile) => profile,
@@ -90,12 +91,12 @@ pub fn runtime_home(machine: &Machine) -> Result<String, CliError> {
     let env = |name: &str| machine.env(name);
     let text = runtime_home_text(&env)?;
     let wide: Vec<u16> = text.encode_utf16().collect();
-    Ok(machine
+    machine
         .host
         .os()
         .resolve(&wide)
         .map(|resolved| String::from_utf16_lossy(&resolved))
-        .unwrap_or(text))
+        .map_err(|_| CliError(NO_HOME.to_owned()))
 }
 
 /// `installed(home)`: both interpreters' names and the package's folder, as every published updater lays them.
@@ -132,7 +133,7 @@ fn installed_as_plugin(machine: &Machine) -> bool {
 
 /// `install_launcher(home, mode)`, without the Python launcher a Rust installation does not have.
 fn install_launcher(machine: &Machine, home: &str, mode: &str) -> Result<(), CliError> {
-    std::fs::create_dir_all(home).map_err(|error| CliError(error.to_string()))?;
+    claim::before_launcher(machine, home)?;
     let icon = Path::new(&machine.project_root)
         .join("assets")
         .join(ICON_NAME);
@@ -156,8 +157,6 @@ fn install_launcher(machine: &Machine, home: &str, mode: &str) -> Result<(), Cli
         text.replace('\n', "\r\n").as_bytes(),
     )
     .map_err(|error| CliError(error.to_string()))?;
-    let paths = machine.paths(Some(home)).map_err(CliError)?;
-    paths.claim_home();
     Ok(())
 }
 
@@ -259,7 +258,7 @@ fn looked_again(machine: &Machine, home: &str, started: String) -> String {
 /// `conflicting_autostart(home)`.
 fn conflicting_autostart(machine: &Machine, home: &str) -> Option<String> {
     let current = machine.host.startup_read().ok()??;
-    if current.is_empty() || car_platform::startup::belongs_to(&current, home) {
+    if current.is_empty() || car_platform::startup::run_belongs_to(&current, home) {
         return None;
     }
     Some(current)
@@ -342,6 +341,8 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
             .host
             .startup_install(&cli::watcher_command(&home))
             .map_err(|raised| CliError(raised.message))?;
+    } else if first.is_some() && !keep_state {
+        first::clear_startup(machine, &home)?;
     }
     progress(machine, io, "setup", 4, SETUP_STEPS);
     let _ = machine
@@ -360,9 +361,10 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
     let version = machine.host.version();
     let pick_stopped = crate::left::restore_uninstaller(Path::new(&home), &version);
     let edition = machine.host.edition_name();
-    let _ = machine
+    machine
         .outside
-        .addremove_register(&home, &edition, &version, &name);
+        .addremove_register(&home, &edition, &version, &name)
+        .map_err(|_| CliError(words(machine, "setup_incomplete")))?;
     progress(machine, io, "setup", 6, SETUP_STEPS);
     if keep_state && !incomplete {
         repair::retire_removal(&paths)?;
@@ -549,7 +551,7 @@ fn cmd_uninstall(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32
     for name in [LAUNCHER_NAME, RUNTIME_CONFIG] {
         let path = Path::new(&home).join(name);
         let text = path.to_string_lossy().into_owned();
-        if path.is_file() && !car_config::paths::is_link(&text) && paths.confined(&text) {
+        if paths.plain(&text) {
             let _ = std::fs::remove_file(&path);
         }
     }

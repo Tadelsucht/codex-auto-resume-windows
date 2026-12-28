@@ -1,6 +1,44 @@
 use super::*;
 
 #[test]
+fn a_refused_resend_keeps_the_first_uncertain_submission_and_its_window() {
+    let home = scratch("unlaunched-resend");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    uncertain(&store);
+    let db = rusqlite::Connection::open(&store.path).unwrap();
+    db.execute(
+        "UPDATE interruptions SET last_error='no_receipt_do_not_resend'",
+        [],
+    )
+    .unwrap();
+    let prior = store.get(&key(0)).unwrap().unwrap();
+    db.execute(r#"UPDATE interruptions SET state='submitting',attempt_count=attempt_count+1,submitted_at=?1,
+         last_claim_at=?1,gate_eval_at=?1,gate_eval='{"submission_safe":["PASS","resend"]}',last_error=NULL"#,[NOW+999.]).unwrap();
+    let undo = || {
+        store
+            .refund_launch(
+                &prior,
+                "submission_unknown",
+                "released_before_send",
+                NOW + 1000.,
+                NOW + 1010.,
+            )
+            .unwrap()
+    };
+    assert!(undo());
+    assert!(!undo());
+    let row = store.get(&key(0)).unwrap().unwrap();
+    assert_eq!(row, prior);
+    assert!(car_policy::classify::gates::resend_candidate(
+        &row,
+        NOW + 1000.,
+        (900., 21600.)
+    ));
+    drop((db, store));
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
 fn stopped_unknown_cannot_be_claimed_again() {
     let home = scratch("stopped-uncertain");
     let store = Store::open_with(&home, pinned(false)).unwrap();

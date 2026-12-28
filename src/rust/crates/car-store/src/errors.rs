@@ -94,6 +94,11 @@ impl Error {
         }
     }
 
+    pub fn is_busy(&self) -> bool {
+        matches!(self, Error::Sqlite(e) if matches!(e.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)))
+    }
+
     /// Whether SQLite refused it as a constraint (`sqlite3.IntegrityError`).
     pub fn is_integrity(&self) -> bool {
         matches!(self, Error::Sqlite(rusqlite::Error::SqliteFailure(failure, _))

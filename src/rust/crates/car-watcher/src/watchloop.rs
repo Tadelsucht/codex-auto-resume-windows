@@ -77,13 +77,12 @@ pub trait TickEngine: crate::waking::Sleeper + crate::afterwork::Activity {
     fn detection_failed(&self) -> Option<bool>;
     fn handed_waits(&self) -> Map;
     fn apply_policy(&mut self, values: &Value, managed: &car_policy::settings::managed::Managed);
-    /// `engine.retiring = value`.
     fn set_retiring(&mut self, retiring: bool);
+    fn set_removal_pending(&mut self, _pending: bool) {}
     /// `engine.source.latest_failures(since, admissible=True, shapes=True)`.
     fn latest_failures(&mut self, since: f64) -> Res<Vec<Value>>;
-    /// v0.6.27 beta.2 (NU5): `engine.source.passed_over(since, since, ())["passed"]` - the failed turns since `since` the
-    /// history did not bring, each with the reason it was passed over and its kind word; none for an engine that cannot
-    /// say (every stand-in), which counts no label.
+    /// NU5: failed turns missing from history since `since`, with reason and kind.
+    /// A stand-in that cannot say counts no label.
     fn passed_over(&mut self, _since: f64) -> Res<Vec<Value>> {
         Ok(Vec::new())
     }

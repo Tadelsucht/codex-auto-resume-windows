@@ -184,7 +184,7 @@ pub struct App {
     settings_unread: bool,
     /// `_settings_stamp_seen`: the file's stamp at the last good read (None inside: no file then), or None while no
     /// read was good yet - the reference's False, which no stamp equals, so even a missing file is read then.
-    settings_stamp: Option<car_policy::settings::Stamp>,
+    settings_stamp: Rc<std::cell::Cell<Option<car_policy::settings::Stamp>>>,
     mutex: Option<car_platform::sync::Mutex>,
     stop: Option<Rc<car_platform::sync::StopEvent>>,
     wake: Option<car_platform::sync::WakeEvent>,
@@ -237,11 +237,12 @@ impl App {
     /// the watcher's log is mirrored on this process's stderr (`setup_logging(console=True)`, seat coreport2).
     pub fn for_command_line(start: Start, codex_exe: Option<String>, console: bool) -> App {
         let codex_exe_arg = codex_exe.filter(|named| !named.is_empty());
-        let _ = start.paths.ensure();
+        let paths = &start.paths;
+        let log_file = paths.ensure().ok().map(|()| paths.log_file.as_str());
         // The engine's transitions are said by their state (logbook.STATE_CODES), in the one log of the watcher.
         let log = crate::join::SharedLog::new(
-            car_config::logbook::Logbook::open(
-                &start.paths.log_file,
+            car_config::logbook::Logbook::checked(
+                log_file,
                 "",
                 car_machine::vocab_gen::domain_states::STATES,
             )
@@ -253,11 +254,6 @@ impl App {
         crate::api::set_log(Arc::new(move |line: &str| sink.info(line)));
         let os: Arc<dyn Os + Send + Sync> = Arc::new(car_control::host::PlatformOs);
         let managed = start.host.managed();
-        let lock_dir = std::env::var("LOCALAPPDATA")
-            .ok()
-            .filter(|found| !found.is_empty())
-            // `Path(os.environ.get("LOCALAPPDATA") or Path.home())`: raises RuntimeError where no home can be told.
-            .unwrap_or_else(car_platform::paths::path_home);
         let acted = crate::surface::held(&start.popup).acted.clone();
         let mut app = App {
             tray_control: car_control::Control::new(
@@ -281,16 +277,12 @@ impl App {
             settings: Map::new(),
             settings_good: false,
             settings_unread: false,
-            settings_stamp: None,
+            settings_stamp: Default::default(),
             mutex: None,
             stop: None,
             wake: None,
             home_lock: Rc::new(RefCell::new(None)),
-            lock_dir: Path::new(&lock_dir)
-                .join("codex-auto-resume")
-                .join("homes")
-                .to_string_lossy()
-                .into_owned(),
+            lock_dir: car_platform::names::lock_root(None).unwrap_or_default(),
             tray: false,
             baseline: None,
             pending_words: None,
@@ -340,7 +332,7 @@ impl App {
             }
             Err(_) => None,
             Ok((stored, stamp)) => {
-                self.settings_stamp = Some(stamp);
+                self.settings_stamp.set(Some(stamp));
                 if self.settings_unread {
                     self.settings_unread = false;
                     self.info("the settings file was read again");
@@ -451,8 +443,11 @@ impl HomesApp for App {
         held: Rc<RefCell<Box<dyn HeldLock>>>,
     ) -> Res<Box<dyn TickEngine>> {
         let (values, managed) = (self.stored.clone(), self.managed.clone());
-        self.maker
-            .home_engine(store, path, exe, key, held, &values, &managed)
+        let mut engine = self
+            .maker
+            .home_engine(store, path, exe, key, held, &values, &managed)?;
+        engine.watch_stop(self.stop_check());
+        Ok(engine)
     }
 }
 
@@ -489,6 +484,9 @@ fn adapter(error: car_machine::domain::errors::AdapterError) -> Adapter {
 
 impl World for App {
     fn enter_mutex(&mut self) -> Result<bool, Adapter> {
+        self.paths
+            .ensure()
+            .map_err(|error| Adapter(error.message()))?;
         let mut mutex =
             car_platform::sync::Mutex::new(&self.paths.state_dir, 0.0).map_err(adapter)?;
         mutex.enter().map_err(adapter)?;
@@ -620,8 +618,11 @@ impl World for App {
             return Err(Fault::named("AdapterError", "home_unavailable"));
         }
         self.observe_only(store);
-        self.maker
-            .engine(store, &self.stored, &self.managed, Arc::clone(&self.plug))
+        let mut engine =
+            self.maker
+                .engine(store, &self.stored, &self.managed, Arc::clone(&self.plug))?;
+        engine.watch_stop(self.stop_check());
+        Ok(engine)
     }
     fn compatibility_tick(&mut self) {
         self.maker.compatibility_tick();
@@ -631,7 +632,7 @@ impl World for App {
         // good before the tick whatever else changed.
         let held = self.host.managed();
         let now = car_policy::settings::stamp(self.paths.path(Which::SettingsFile)).ok();
-        let reread = now.is_none() || self.settings_unread || now != self.settings_stamp;
+        let reread = now.is_none() || self.settings_unread || now != self.settings_stamp.get();
         if !reread && held == self.managed {
             if let Some(store) = engine.and_then(|reload| reload.store) {
                 self.managed_pause(store);
@@ -868,17 +869,6 @@ impl World for App {
             "selfcheck.",
         )
         .map_err(|_| Fault::named("OSError", ""))
-    }
-}
-
-impl App {
-    /// `_edition_notices(added)`: the plug's notices, each shown once in this watcher's life.
-    fn edition_notices(&mut self, added: &car_policy::plug::Answer<Value>) -> Res<()> {
-        let notices = self.watcher_notices();
-        let mut notice = |event: &str, detail: Map| -> Res<()> {
-            notices.notice(event, detail, false).map(|_| ())
-        };
-        self.notices.edition_notices(added, &mut notice)
     }
 }
 

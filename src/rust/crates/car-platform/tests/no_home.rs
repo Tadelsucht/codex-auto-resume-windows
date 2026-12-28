@@ -118,13 +118,17 @@ fn without_a_profile_the_home_dependent_names_raise_runtime_error() {
             every_call(true);
             return;
         }
+        Ok("only-profile") => {
+            assert!(names::lock_root(None).is_none(), "missing LOCALAPPDATA");
+            return;
+        }
         Ok("profile") => {
             every_call(false);
             return;
         }
         _ => {}
     }
-    for (mode, strip_profile) in [("none", true), ("profile", false)] {
+    for (mode, strip_profile) in [("none", true), ("profile", false), ("only-profile", false)] {
         let mut command =
             std::process::Command::new(std::env::current_exe().expect("this test binary"));
         command
@@ -144,6 +148,9 @@ fn without_a_profile_the_home_dependent_names_raise_runtime_error() {
             command
                 .env("USERPROFILE", std::env::temp_dir())
                 .env("LOCALAPPDATA", std::env::temp_dir());
+        }
+        if mode == "only-profile" {
+            command.env_remove("LOCALAPPDATA");
         }
         let done = command.output().expect("the child runs");
         assert!(

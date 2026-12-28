@@ -40,9 +40,9 @@ fn append(bytes: &[u8], line: &str) -> String {
 }
 pub fn note(home: &Path, line: &str) {
     let _lock = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-    let logs = home.join("logs");
-    let _ = fs::create_dir_all(&logs);
-    let file = logs.join("launcher.log");
+    let Some(file) = car_machine::pyfile::log_path(home, "launcher.log") else {
+        return;
+    };
     let bytes = match fs::read(&file) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -51,13 +51,10 @@ pub fn note(home: &Path, line: &str) {
     let _ = fs::write(file, append(&bytes, &(stamp() + line)));
 }
 pub fn complain(home: &Path, line: &str) {
-    let logs = home.join("logs");
-    let _ = fs::create_dir_all(&logs);
-    if let Ok(mut file) = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(logs.join("errors.log"))
-    {
+    let Some(file) = car_machine::pyfile::log_path(home, "errors.log") else {
+        return;
+    };
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(file) {
         let _ = file.write_all((stamp() + line + "\n").replace('\n', "\r\n").as_bytes());
     }
     note(home, line);
@@ -160,6 +157,17 @@ impl Log {
         }
     }
 }
+#[test]
+fn ownership_before_dll_failure_log() {
+    let home = std::env::temp_dir().join(format!("car-tray-owner-{}", std::process::id()));
+    let logs = home.join("logs");
+    fs::create_dir_all(logs.join(".owned-by-codex-auto-resume")).unwrap();
+    complain(&home, "failed");
+    let untouched = !logs.join("launcher.log").exists() && !logs.join("errors.log").exists();
+    fs::remove_dir_all(home).unwrap();
+    assert!(untouched);
+}
+
 #[test]
 fn launcher_keeps_the_last_two_hundred_lines_and_adds_one() {
     let old = format!("gone\r{}a\u{2028}b\r\n", "x\n".repeat(198));

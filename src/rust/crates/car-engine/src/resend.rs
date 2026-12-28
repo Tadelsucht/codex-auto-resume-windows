@@ -84,6 +84,9 @@ impl Engine {
         let found = std::mem::take(&mut self.no_trace.0);
         let now = self.now();
         for (key, looked) in found {
+            if self.interrupted(false) {
+                break;
+            }
             if now - looked > self.options.conservative_poll_seconds {
                 continue;
             }

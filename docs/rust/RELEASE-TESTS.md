@@ -1,20 +1,26 @@
 # What the release run tests (from v0.6.27's first beta)
 
+A public release reuses a successful `test.yml` run only for a push to this repository's `main` at the exact
+tagged commit. The release still runs the tag readers with all tags and history, builds and verifies the
+artifacts, audits both editions, checks the older bootstraps, runs rustdiff and scans the files.
+
 Until v0.6.27-alpha, `.github/workflows/release.yml` ran the Python suite in six parts
 (`python scripts/test_parts.py --lane release`): `tests/` as the standard edition and `src/advanced/tests/` as the
 advanced one, on the Python core. From the first beta (maintainer, 2026-12-04, DECISIONS.md "첫베타") the Python core stays
-in the tree only as the diff reference, and the release run tests what it ships:
+in the tree only as the diff reference, and the full release checks run as follows:
 
 - `rust` calls `.github/workflows/rust.yml` (`workflow_call`), the same jobs dev runs: `rust` (cargo fmt, clippy, test
   and deny in both workspaces, the groundwork check), `rebuild`, `package` (both archives and Setup exes, the edition
   audit, every published bootstrap, the installer's proofs), `rust-build`, `rust-core` (the standard suite on the Rust
-  core in each edition's lane, 7 parts each), `rust-proxy` (the advanced proxy's GREEN files, 4 parts, and the real MCP
-  launcher check), and `release-gate`, which says `tested=true` only when all of them passed.
+  core in each edition's lane, 7 parts each), `rust-proxy` (the advanced proxy's GREEN files, 3 parts, and the real MCP
+  launcher check), `fast-check`, and `release-gate`, which says `tested=true` only when all of them passed.
 - `test` runs, in two parts on the Python core, exactly the files of the old release lane that no Rust job runs
   (`python tests/rustdiff/rust_lanes.py --release-rest`), computed from what the Rust jobs run, so nothing the release
   tested before goes untested.
-- `build` starts only when `rust` succeeded with `tested == 'true'` and every part of `test` passed; in a private copy
-  of the repository neither runs and it builds at once, as before.
+- `build` waits for `rust` to succeed with `tested=true` and every part of `test` to pass. When main's result is
+  reused, it requires `tested=main` and a skipped `test`. Both Rust lanes and the proxy must then pass their
+  tag readers (`tests/rustdiff/tagged.py`). If the lookup fails, the full suite runs, as it does with the
+  manual `full` option. A private copy builds and checks without either job.
 - `rustdiff` calls `.github/workflows/rustdiff.yml` (seat diffci), every rustdiff family against v0.6.26, beside the
   others; `publish` waits for `build` and for it (`tested == 'true'`), so gate check 1 holds at every release. The
   section "The rustdiff families" below says what it runs.

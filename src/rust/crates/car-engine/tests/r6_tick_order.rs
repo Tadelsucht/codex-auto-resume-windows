@@ -50,7 +50,7 @@ const SENDING: &str = "clock usage_checks_asked records.first projection clock c
         prune settings set_kinds records.due taken taken clock settings corroborates latest_failures \
         passed_over log.failed_turns_seen records.due clock settings thread_enabled engine_state \
         home_lock others_in_flight latest detect projection clock app_identity loaded session_holder \
-        log.loaded foreign_queued recent_claims recent_claim_count clock usage thread_tier get \
+        log.loaded foreign_queued recent_claims recent_claim_count clock usage clock thread_tier get \
         settings thread_enabled latest detect app_identity loaded clock words clock reserve_ledgered \
         get clock settings thread_enabled latest detect projection clock foreign_queued \
         marker_presence home_lock unchanged log.queue_submission_started send submission_guard clock \

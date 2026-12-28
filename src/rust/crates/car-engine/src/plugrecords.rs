@@ -122,8 +122,8 @@ impl Engine {
             let id = text_field(&record, "record_id")?.to_owned();
             self.flying()
                 .insert(Str::from(id.as_str()), Value::Object(record.clone()));
-            self.watch_record(&record)
-        } else if Engine::worded(&record) {
+            self.watch_record(&record, false)
+        } else if !self.interrupted(false) && Engine::worded(&record) {
             self.try_record(record)
         } else {
             Ok(())
@@ -210,6 +210,7 @@ impl Engine {
             let id = text_field(record.row(), "record_id")?;
             self.flying().shift_remove(id);
             self.words_sent.remove(id);
+            self.back_refused.remove(id);
         }
         self.plug.moved(record.whole(), movement.as_str());
         Ok(())
@@ -268,7 +269,7 @@ impl Engine {
                 _ => None,
             };
             let watched = match &record {
-                Value::Object(record) => self.watch_record(record),
+                Value::Object(record) => self.watch_record(record, false),
                 _ => Err("TypeError"),
             };
             if watched.is_err() {
@@ -386,7 +387,7 @@ impl Engine {
     /// and pre-send look, and the one send inside `record_guard`. Never on a worker (P12 pools core's own alone).
     fn dispatch_record(&mut self, record: Map, app: &Value, latest: &Map) -> Py<()> {
         let lock = self.dispatch_lock.clone();
-        let _held = lock.as_ref().map(|lock| lock.lock());
+        let held = lock.as_ref().map(|lock| lock.lock());
         let record = Rec::from_row(record);
         let sender = self.plug.sender(record.whole());
         let carrier = match sender {
@@ -402,6 +403,7 @@ impl Engine {
             return Ok(());
         };
         let client = Engine::record_client(current)?;
+        drop(held);
         let response = {
             let guard = RecordGuard {
                 engine: self,
@@ -424,6 +426,7 @@ impl Engine {
                 _ => crate::py::row(vec![("outcome", Value::from("unknown"))]),
             }
         };
+        let _held = lock.as_ref().map(|lock| lock.lock());
         if self.record_sent(carried, &response, &thread).is_err() {
             self.log(Some(&thread), "post_send_bookkeeping_failed", Value::Null);
         }
@@ -603,17 +606,9 @@ impl Engine {
 
     /// `_watch_record(record)`: a record of the plug's in flight - delivered, handed over, taken back, kept while Codex
     /// holds it, or unproven a day after it was sent or last seen in Codex's queue.
-    pub(crate) fn watch_record(&mut self, record: &Map) -> Py<()> {
+    pub(crate) fn watch_record(&mut self, record: &Map, replacing: bool) -> Py<()> {
         let thread = text_field(record, "thread_id")?.to_owned();
         let proof = Engine::record_proof(record)?;
-        if !self.source.marker_rows(&thread, &proof)?.is_empty() {
-            if record.get("purpose").and_then(pyval::text) == Some(RecordPurpose::WrapUp.as_str()) {
-                let marker = text_field(record, "marker")?.to_owned();
-                let kept = self.wrap_up_markers().entry(thread.clone()).or_default();
-                keep_newest(kept, marker);
-            }
-            return self.record_told(record, RecordMove::Delivered, None);
-        }
         let queue_id = field(record, "queue_id")?.clone();
         let queued = match &queue_id {
             Value::Null => None,
@@ -631,13 +626,27 @@ impl Engine {
             return self.record_told(record, RecordMove::HandedOver, None);
         }
         // One whose queue id is not known - lost at a restart, or never told by the send - is asked for as well.
-        if (exists || matches!(queue_id, Value::Null)) && self.take_back(record)? {
+        let unreceipted = matches!(queue_id, Value::Null)
+            .then(|| self.source.queued_rows(&thread, &proof))
+            .transpose()?;
+        let held = exists || unreceipted.as_ref().is_some_and(|items| !items.is_empty());
+        let deleted = self.pending_delete(record, held)?;
+        if held && self.take_back(record, replacing, unreceipted.as_deref())? {
             return Ok(());
         }
-        if exists
-            || (matches!(queue_id, Value::Null)
-                && !self.source.queued_rows(&thread, &proof)?.is_empty())
-        {
+        // Neither a matching turn nor a history outage can veto the stop above.
+        if !self.source.marker_rows(&thread, &proof)?.is_empty() {
+            if record.get("purpose").and_then(pyval::text) == Some(RecordPurpose::WrapUp.as_str()) {
+                let marker = text_field(record, "marker")?.to_owned();
+                let kept = self.wrap_up_markers().entry(thread.clone()).or_default();
+                keep_newest(kept, marker);
+            }
+            return self.record_told(record, RecordMove::Delivered, None);
+        }
+        if let Some(why) = deleted {
+            return self.withdrawn(record, why);
+        }
+        if held {
             // Codex holds it with its marker: watched, never sent again, and never unproven while it is there.
             let at = self.now();
             let id = text_field(record, "record_id")?.to_owned();

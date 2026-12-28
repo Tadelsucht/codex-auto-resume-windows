@@ -72,9 +72,9 @@ fn entered(machine: &Machine, previous: &str) -> Result<&'static str, CliError> 
 
 /// The installed core is asked under the installation lock, after its watcher has stopped.
 /// An unknown argument, an unverified home or a concurrent watcher vetoes replacement.
-pub fn prepare(machine: &Machine, argv: &[String], _io: &mut Io, _stdin: &mut dyn Read) -> i32 {
+pub fn prepare(machine: &Machine, argv: &[String], io: &mut Io, _stdin: &mut dyn Read) -> i32 {
     let older = match argv {
-        [mode] if mode == "older" => true,
+        [mode] if mode == "older" || mode == "schema5" => true,
         [mode] if mode == "edition" => false,
         _ => return 2,
     };
@@ -93,11 +93,41 @@ pub fn prepare(machine: &Machine, argv: &[String], _io: &mut Io, _stdin: &mut dy
     else {
         return EXIT_ERROR;
     };
-    if ready(machine, paths, older, &machine.host.codex_home(), None) {
-        EXIT_OK
-    } else {
-        EXIT_ERROR
+    let prepare = || {
+        ready(
+            machine,
+            paths.clone(),
+            older,
+            &machine.host.codex_home(),
+            None,
+        )
+    };
+    if argv[0] == "schema5" {
+        let Ok(report) = car_store::downgrade::downgrade_after(
+            std::path::Path::new(&paths.state_dir),
+            5,
+            car_store::session::wall_clock(),
+            &car_control::host::Probe,
+            true,
+            prepare,
+        ) else {
+            return EXIT_ERROR;
+        };
+        if car_machine::pyval::truthy(&report["changed"]) {
+            let car_machine::json::Value::Int(rows) = &report["rows"] else {
+                return EXIT_ERROR;
+            };
+            io.say(&format!(
+                "downgrade: converted {} 0 0 0 0",
+                rows.as_i64().unwrap_or_default()
+            ));
+        } else {
+            io.say("downgrade: nothing");
+        }
+    } else if !prepare() {
+        return EXIT_ERROR;
     }
+    EXIT_OK
 }
 
 fn ready(
@@ -126,6 +156,12 @@ pub(crate) fn downgrade(app: &crate::cli::App, target: i64) -> car_store::Result
         target,
         car_store::session::wall_clock(),
         &car_control::host::Probe,
+        // Opening the CLI already marked config and logs. Only the installer
+        // claims the root or puts a program manifest in it.
+        app.paths.owns(&app.paths.home)
+            || std::path::Path::new(&app.paths.home)
+                .join("app/.codex-plugin/plugin.json")
+                .is_file(),
         || {
             ready(
                 &app.machine,

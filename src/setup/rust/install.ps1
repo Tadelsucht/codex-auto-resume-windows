@@ -557,6 +557,19 @@ function Test-PathInside {
     return $c.StartsWith($p + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
 }
 
+function Test-InstallationLocation {
+    param([string]$HomePath)
+    if (-not (Resolve-Canonical $HomePath)) { return $false }
+    # Existing proof is checked by the core, including the home named by runtime.json.
+    foreach ($proof in '.owned-by-codex-auto-resume','config\.owned-by-codex-auto-resume','runtime.json') {
+        if (Test-OrdinaryFile (Join-Path $HomePath $proof)) { return $true }
+    }
+    foreach ($folder in @((Join-Path $env:USERPROFILE 'AppData'), $env:LOCALAPPDATA, $env:APPDATA)) {
+        if ($folder -and (-not (Resolve-Canonical $folder) -or (Test-PathInside $HomePath $folder))) { return $false }
+    }
+    return $true
+}
+
 function Get-SetupClaim {
     <#
         The installation root the setup program had the new core claim before it started this script, or $null, and then
@@ -1620,9 +1633,8 @@ function Remove-OwnUninstallEntry {
         (CODEX_AUTO_RESUME_KEEP_ENTRY) so that this is the only place it goes.
 
         An entry is this installation's when it is installed at this root and its command runs this root's
-        kept uninstaller - the engine's own rule, in the same two conditions (addremove.owned): one of the
-        command's arguments after the program it starts is the kept script. Both forms the engine writes are
-        that: PowerShell's `-File "<root>\uninstall\install.ps1"`, and since v0.6.16 the installation's own
+        kept uninstaller. Check the program and the positions of the arguments in both forms:
+        PowerShell's `-File "<root>\uninstall\install.ps1"`, and since v0.6.16 the installation's own
         program, `"<root>\CodexAutoResumeSettings.exe" "--uninstall" "<root>\uninstall\install.ps1"`, which
         the first version of this read only as the first and so left behind after every uninstall. One of the
         two fixed names, which differ by edition and never exist together; an entry that says anything else is
@@ -1634,14 +1646,25 @@ function Remove-OwnUninstallEntry {
         try {
             $entry = Read-UninstallEntry $name
             if ($null -eq $entry) { continue }
-            $here = (Resolve-Canonical $entry.InstallLocation) -eq (Resolve-Canonical $Root)
+            $location = Resolve-Canonical $entry.InstallLocation
+            $here = $location -and $location -eq (Resolve-Canonical $Root)
             $runs = $false
             # The command's words as Windows reads them: a quoted one whole, any other up to a space. The first is
             # the program it starts, and is never the script.
             $words = @([regex]::Matches([string]$entry.UninstallString, '"([^"]*)"|(\S+)') |
                        ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })
-            foreach ($word in @($words | Select-Object -Skip 1)) {
-                if ($kept -and (Resolve-Canonical $word) -eq $kept) { $runs = $true }
+            if ($words.Count -eq 3 -and $words[1] -eq '--uninstall') {
+                $window = Resolve-Canonical (Join-Path $Root 'CodexAutoResumeSettings.exe')
+                $runs = $window -and $kept -and (Resolve-Canonical $words[0]) -eq $window -and
+                        (Resolve-Canonical $words[2]) -eq $kept
+            } elseif ($words.Count -ge 3) {
+                $shell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                $program = $words[0] -eq 'powershell.exe' -or $words[0] -eq $shell
+                $runs = $program -and $kept -and (
+                    ($words.Count -eq 3 -and $words[1] -eq '-File' -and (Resolve-Canonical $words[2]) -eq $kept) -or
+                    ($words.Count -in @(5, 8) -and $words[-1] -eq '-Uninstall' -and
+                     ($words[1..($words.Count - 3)] -join ' ') -in @('-NoLogo -File', '-NoLogo -NoProfile -ExecutionPolicy Bypass -File') -and
+                     (Resolve-Canonical $words[-2]) -eq $kept))
             }
             if ($here -and $runs) {
                 Step 'Removing the entry in Add or remove programs'
@@ -1651,6 +1674,33 @@ function Remove-OwnUninstallEntry {
             Fail ('Could not remove the entry in Add or remove programs: ' + $_.Exception.Message)
         }
     }
+}
+
+function Remove-PurgeRemainder {
+    # The engine knows the full list. Retry only its ordinary database, settings and log files here.
+    # A marker left with other files can mean the engine met a sharing violation. Keep the proof for retry.
+    param($Item)
+    $dir = $Item.FullName
+    $marker = Join-Path $dir $OwnerMarker
+    if (-not $Item.PSIsContainer -or -not (Test-PathInside $dir $OwnedHome) -or
+        -not (Test-OrdinaryFile $marker)) { return $true }
+    foreach ($child in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction Stop)) {
+        $known = ($Item.Name -eq 'config' -and $child.Name -cmatch '^(settings\.json|state\.sqlite(-journal|-wal|-shm)?)\z') -or
+                 ($Item.Name -eq 'logs' -and $child.Name -cmatch '^((auto-resume|errors|numbers)\.log(\.\d+)?|launcher\.log|codex-start\.log|unsupervised\.txt)\z')
+        if ($Item.Name -eq 'config' -and $child.Name -cmatch '^state\.v[1-6]-backup-([0-9]{8}T[0-9]{6}Z)\.sqlite\z') {
+            $stamp = [datetime]::MinValue
+            $known = [datetime]::TryParseExact($Matches[1], 'yyyyMMddTHHmmssZ', [Globalization.CultureInfo]::InvariantCulture,
+                                               [Globalization.DateTimeStyles]::None, [ref]$stamp)
+        }
+        if (-not $known -or $child.LinkType -or -not (Test-OrdinaryFile $child.FullName)) { continue }
+        try { [IO.File]::Delete($child.FullName) } catch { return $false }
+    }
+    if (@(Get-ChildItem -LiteralPath $dir -Force -ErrorAction Stop).Count -gt 1) { return $true }
+    try {
+        [IO.File]::Delete($marker)
+        [IO.Directory]::Delete($dir)
+    } catch { return $false }
+    return $true
 }
 
 function Remove-HomeLocks {
@@ -1663,22 +1713,28 @@ function Remove-HomeLocks {
         of them in one line; nothing where there is no folder.
     #>
     param([string]$Local)
-    if (-not $Local) { return }
+    if (-not $Local -or $Local -notmatch '^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+)') { return }
     $top = Join-Path $Local 'codex-auto-resume'
     $folder = Join-Path $top 'homes'
     $topItem = Get-Item -LiteralPath $top -Force -ErrorAction SilentlyContinue
     if (-not $topItem -or -not $topItem.PSIsContainer) { return }
-    if ($topItem.LinkType) { Step ('Left ' + $top + ': it is a link, not followed.'); return }
+    if (($topItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Step ('Left ' + $top + ': it is a link, not followed.'); return }
     $held = 0
     $folderItem = Get-Item -LiteralPath $folder -Force -ErrorAction SilentlyContinue
-    if ($folderItem -and $folderItem.PSIsContainer -and $folderItem.LinkType) {
+    if ($folderItem -and $folderItem.PSIsContainer -and ($folderItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         Step ('Left ' + $folder + ': it is a link, not followed.')
         return
     }
     if ($folderItem -and $folderItem.PSIsContainer) {
         foreach ($file in @(Get-ChildItem -LiteralPath $folder -File -Force -ErrorAction SilentlyContinue)) {
             if ($file.LinkType -or $file.Name -notmatch '^([0-9a-f]{64}|id-[0-9a-f]{8}-[0-9a-f]{16})\.lock$') { continue }
-            try { [IO.File]::Delete($file.FullName) } catch { $held++ }
+            if ($file.Length -ne 0 -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+            try {
+                # Deny readers and writers through deletion. A watcher already holding it refuses this open.
+                $stream = [IO.File]::Open($file.FullName, 'Open', 'Read', 'Delete')
+                try { if ($stream.Length -eq 0) { [IO.File]::Delete($file.FullName) } }
+                finally { $stream.Dispose() }
+            } catch { $held++ }
         }
         if (@(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue).Count -eq 0) {
             try { [IO.Directory]::Delete($folder) } catch { }
@@ -1703,30 +1759,60 @@ function Get-PendingInstall {
     if ((Test-Path -LiteralPath (Join-Path $app '.codex-plugin\plugin.json') -PathType Leaf) -and
         -not (Test-Path -LiteralPath (Join-Path $app $name) -PathType Leaf)) { return }
     $line = [IO.File]::ReadAllText($path)
-    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) ((?:running|stopped)(?:-new|-keep)?) (on|off) ([0-9A-Za-z.+-]*)\z') {
+    if ($line -cnotmatch '\A(first|first-advanced|standard|advanced) ((?:running|stopped)(?:-new|-keep|-set|-set-new)?) (on|off) ([0-9A-Za-z.+-]*)\z') {
         throw 'The unfinished installation record cannot be read. No program files were replaced. Uninstall, which keeps your settings, and install again.'
     }
     $fresh = $Matches[2].EndsWith('-new')
+    $keep = $Matches[2].EndsWith('-keep')
+    $answered = $Matches[2].EndsWith('-set')
+    if (-not ($fresh -or $keep -or $answered) -and $Matches[1].StartsWith('first')) {
+        try {
+            $side = [IO.FileInfo]::new($path + '.choice')
+            if ($side.Exists -and $side.Length -le 32 -and -not ($side.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                $stamp = [IO.File]::GetLastWriteTimeUtc($path).ToFileTimeUtc()
+                $choice = [IO.File]::ReadAllText($side.FullName)
+                $fresh = $choice -ceq "new $stamp"
+                $keep = $choice -ceq "keep $stamp"
+                $answered = $choice -ceq "set $stamp"
+            }
+        } catch { }
+    }
     $returning = $Matches[1] -ceq 'first-advanced'
     $from = if ($returning) { 'first' } else { $Matches[1] }
-    return @{ From = $from; Returning = $returning; Fresh = $fresh; Keep = $Matches[2].EndsWith('-keep'); Running = $Matches[2].StartsWith('running')
-              Skip = $Matches[3] -ceq 'off'; Version = $Matches[4] }
+    return @{ Record = $line; From = $from; Returning = $returning; Fresh = $fresh; Keep = $keep; Running = $Matches[2].StartsWith('running')
+              Answered = $answered; Skip = $Matches[3] -ceq 'off'; Version = $Matches[4] }
 }
 
 function Save-PendingInstall {
     # The install mutex is held. Publish atomically before stopping a watcher or moving
     # anything. The copy journal cannot do this job: it ends before setup even starts.
-    param([string]$From, [bool]$Running, [string]$Version, [switch]$Fresh, [switch]$Keep)
+    param([string]$From, [bool]$Running, [string]$Version, [switch]$Fresh, [switch]$Keep, [switch]$CommitChoice)
     if (-not $From) { $From = 'first' }
     if ($Version -cnotmatch '\A[0-9A-Za-z.+-]*\z') { $Version = '' }
     $watch = if ($Running) { 'running' } else { 'stopped' }
-    if ($Fresh) { $watch += '-new' } elseif ($Keep) { $watch += '-keep' }
     $signin = if ($SkipStartup) { 'off' } else { 'on' }
+    # A database may already exist on retry. Publish the decision in the
+    # same atomic write. A reader that cannot honour it must not finish it.
+    if ($CommitChoice -and $From.StartsWith('first')) {
+        if ($Keep) { $watch += '-keep' }
+        elseif ($Fresh -and -not $SkipStartup) { $watch += '-new' }
+        elseif ($Fresh) { $watch += '-set-new' }
+        else { $watch += '-set' }
+    }
+    $line = "$From $watch $signin $Version"
+    # Do not separate a saved choice from its publication on a repeated retry.
+    if ($Fresh -or $Keep) {
+        $old = Get-PendingInstall $OwnedHome
+        if ($old -and $old.Record -ceq $line -and $old.Fresh -eq [bool]$Fresh -and $old.Keep -eq [bool]$Keep) {
+            if (Test-Path -LiteralPath $AppDir) { Set-InstallTag }
+            return
+        }
+    }
     $temp = $pendingPath + '.writing'
     if (Test-Path -LiteralPath $temp) { [IO.File]::Delete($temp) }
     $stream = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
     try {
-        $bytes = [Text.Encoding]::ASCII.GetBytes("$From $watch $signin $Version")
+        $bytes = [Text.Encoding]::ASCII.GetBytes($line)
         $stream.Write($bytes, 0, $bytes.Length)
         $stream.Flush($true)
     } finally { $stream.Dispose() }
@@ -1734,6 +1820,19 @@ function Save-PendingInstall {
     # the two leaves a finished installation. The other way round the tag made a stale record true again (REV-INST-11).
     if (Test-Path -LiteralPath $pendingPath) { [IO.File]::Replace($temp, $pendingPath, [System.Management.Automation.Language.NullString]::Value) }
     else { [IO.File]::Move($temp, $pendingPath) }
+    # A provisional record is readable by every beta while no state can
+    # have been created. Its optional note never overrides a committed choice.
+    try {
+        $side = $pendingPath + '.choice'
+        [IO.File]::Delete($side)
+        if (-not $CommitChoice -and $From.StartsWith('first')) {
+            $kind = if ($Fresh) { 'new' } elseif ($Keep) { 'keep' } else { 'set' }
+            $stamp = [IO.File]::GetLastWriteTimeUtc($pendingPath).ToFileTimeUtc()
+            $bytes = [Text.Encoding]::ASCII.GetBytes("$kind $stamp")
+            $stream = [IO.File]::Open($side, 'CreateNew', 'Write', 'None')
+            try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+        }
+    } catch { }
     if (Test-Path -LiteralPath $AppDir) { Set-InstallTag }
 }
 
@@ -1747,6 +1846,7 @@ function Complete-InstallRecord {
     # The root record is authoritative. Losing power before the second delete
     # leaves only a harmless tag, which the next replacement takes away.
     [IO.File]::Delete($pendingPath)
+    try { [IO.File]::Delete($pendingPath + '.choice') } catch { }
     if (-not (Remove-OwnedItem $installTag)) { Warn 'A temporary installation tag could not be removed.' }
 }
 
@@ -1954,9 +2054,17 @@ function Convert-StateForPutBack {
     try { $schema = Get-SinceValue -Version ([string]$Version) -Table $StateSchemaSince }
     catch { return 'unread' }
     if ($null -eq $schema) { $schema = $StateSchemaBefore }
-    if ($schema -ge $StateSchemaSince[0][1]) { return 'kept' }
+    if ($schema -ge $StateSchemaSince[0][1]) {
+        if ((Get-Item -LiteralPath $state -Force).Length -eq 0) { return 'kept' }
+        $form = Get-StateForm $state
+        if ($null -eq $form) { return 'failed' }
+        if ($form -lt 6) { return 'kept' }
+        $arguments = @('prepare-change', 'schema5')
+    } else {
+        $arguments = @('downgrade-state', '--to', [string]$schema, '--stop-watcher')
+    }
     if (-not (Test-Path -LiteralPath $Core -PathType Leaf)) { return 'failed' }
-    $code = Invoke-Setup @('downgrade-state', '--to', [string]$schema, '--stop-watcher')
+    $code = Invoke-Setup $arguments
     $lines = @($script:SetupLines | Where-Object { $_.StartsWith('downgrade: ', [StringComparison]::Ordinal) })
     if ($lines.Count -ne 1) { return 'failed' }
     $line = $lines[0]
@@ -2298,10 +2406,10 @@ $OwnerMarker = '.owned-by-codex-auto-resume'
 $RemovalNote = '.codex-auto-resume-removing'
 
 function Test-OrdinaryFile {
-    # A plain file, not a folder and not a link.
+    # Synced files can have a reparse attribute without being links.
     param([string]$Path)
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
-    return [bool]($item -and -not $item.PSIsContainer -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))
+    return [bool]($item -and -not $item.PSIsContainer -and -not $item.LinkType)
 }
 
 function Write-RemovalFile {
@@ -2334,8 +2442,17 @@ function Get-StateForm {
     try {
         $stream = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
         try {
-            $head = New-Object byte[] 64
-            if ($stream.Read($head, 0, 64) -ne 64) { return $null }
+            $head = New-Object byte[] 72
+            $read = $stream.Read($head, 0, 72)
+            if ($read -lt 64) { return $null }
+            if ([IO.Path]::GetFileName($Path) -clike 'state.v6-backup-*') {
+                # Only the folder writer's 6, readable from 5. Reject a partial VACUUM INTO.
+                $size = 256 * $head[16] + $head[17]
+                if ($size -eq 1) { $size = 65536 }
+                $pages = 16777216 * [int64]$head[28] + 65536 * $head[29] + 256 * $head[30] + $head[31]
+                if ($read -ne 72 -or ($head[60..63] -join '.') -cne '0.0.0.6' -or
+                    ($head[68..71] -join '.') -cne '67.65.6.5' -or $pages * $size -ne $stream.Length) { return $null }
+            }
         } finally { $stream.Dispose() }
         if ([Text.Encoding]::ASCII.GetString($head, 0, 15) -cne 'SQLite format 3') { return $null }
         if ($Change) {
@@ -2347,32 +2464,31 @@ function Get-StateForm {
 }
 
 function Restore-PickedState {
-    <#
-        Install another version... converted the state for an older version, and a restart ended it before that version's
-        installer ran (scripts/bootstrap.ps1, Save-PickRecord): the copy it took of the state goes back before this version
-        opens the converted one, which has lost what the older version cannot hold (REV-INST-5). Only while nothing has
-        opened it since - it is still on the older schema - and only for the installation that record is of. The entry in
-        Settings > Apps, its uninstaller and the watcher are this installation's own to make again.
-    #>
+    # Restore only this pick's untouched conversion. Keep a transient failure retryable.
     param([string]$Root, [string]$Installed, [switch]$WasRunning)
     $path = Join-Path $Root $PickRecord
     if (-not $Installed -or -not (Test-OrdinaryFile $path)) { return }
-    $record = $null
-    try { $record = [IO.File]::ReadAllText($path) | ConvertFrom-Json | Select-Object -Property installed, before, change, stopped } catch { return }
+    $text = [IO.File]::ReadAllText($path)
+    try { $record = $text | ConvertFrom-Json | Select-Object -Property installed, before, change, stopped, form } catch { return }
     if (-not $record -or [string]$record.installed -cne $Installed) { return }
     if ($WasRunning) { return ($record.stopped -is [bool] -and -not $record.stopped -and $record.before -is [array]) }
     $config = Join-Path $Root 'config'
     $state = Join-Path $config 'state.sqlite'
     $known = @($record.before | Where-Object { $_ })
     $copy = @(Get-ChildItem -LiteralPath $config -File -Filter 'state.v*-backup-*.sqlite' -ErrorAction SilentlyContinue |
-              Where-Object { $_.Name -cmatch '^state\.v[345]-backup-[0-9]{8}T[0-9]{6}Z\.sqlite\z' -and
-                             -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+              Where-Object { $_.Name -cmatch '^state\.v[3456]-backup-[0-9]{8}T[0-9]{6}Z\.sqlite\z' -and
+                             -not $_.LinkType -and
                              $known -cnotcontains ($_.Name + '|' + $_.LastWriteTimeUtc.Ticks + '|' + $_.Length) } |
               Sort-Object -Property Name -Descending) | Select-Object -First 1
     $form = Get-StateForm $state
-    if (-not $copy -or $null -eq $form -or $form -ge (Get-StateForm $copy.FullName)) { return }
-    $log = New-Object IO.FileInfo ($state + '-wal')
-    if ($log.Exists -and $log.Length -gt 0) { return }
+    if ($record.form -eq 6 -and $form -ne 6 -and (-not $copy -or $copy.Name -cnotlike 'state.v6-*')) {
+        throw 'the state changed or could not be checked'
+    }
+    if (-not $copy) { return }
+    $original = Get-StateForm $copy.FullName
+    $warning = 'The recovery history stays as "Install another version..." left it; its copy is ' + $copy.FullName
+    if ($null -eq $form -or $null -eq $original) { throw $warning }
+    if ($form -ge $original) { return }
     $writing = $state + '.restoring'
     # More than once: a virus scan holds a file that was just written for a moment.
     for ($try = 1; $try -le 5; $try++) {
@@ -2380,12 +2496,11 @@ function Restore-PickedState {
         try {
             # The single commit Save-PickRecord allowed, with writers excluded until Replace.
             $guard = [IO.File]::Open($state, 'Open', 'Read', 'Read, Delete')
-            if ($null -eq $record.change -or (Get-StateForm $state -Change) -ne $record.change -or
-                [IO.File]::Exists($state + '-journal') -or [IO.File]::Exists($state + '-wal')) {
-                break
-            }
+            $current = Get-StateForm $state -Change
+            if ($null -eq $record.change) { Warn $warning; return }
+            if ($null -eq $current -or [IO.File]::Exists($state + '-journal') -or [IO.File]::Exists($state + '-wal')) { throw $warning }
+            if ($current -ne $record.change) { Warn $warning; return }
             [IO.File]::Copy($copy.FullName, $writing, $true)
-            # [NullString]: a plain $null reaches .NET as an empty path, which Replace refuses.
             [IO.File]::Replace($writing, $state, [System.Management.Automation.Language.NullString]::Value)
             Ok 'The recovery history was put back as it was before "Install another version..." was interrupted'
             return
@@ -2393,7 +2508,7 @@ function Restore-PickedState {
         finally { if ($guard) { $guard.Dispose() } }
     }
     Remove-Item -LiteralPath $writing -Force -ErrorAction SilentlyContinue
-    Warn ('The recovery history stays as "Install another version..." left it; its copy is ' + $copy.FullName)
+    throw $warning
 }
 
 # The record of the "Run at Windows sign-in" choice an uninstall that keeps the data leaves beside edition-left.txt
@@ -2415,7 +2530,7 @@ function Save-SignInLeft {
     $removed = @($lines | Where-Object { $_.StartsWith('removed: ') })
     if ($removed.Count -eq 0) { return }
     $folder = Get-Item -LiteralPath $Config -Force -ErrorAction SilentlyContinue
-    if (-not $folder -or -not $folder.PSIsContainer -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+    if (-not $folder -or -not $folder.PSIsContainer -or $folder.LinkType) { return }
     if ($OwnedHome -and -not (Test-PathInside $folder.FullName $OwnedHome)) { return }
     # Nothing is known where the Run key could not be read, or where the value there starts another installation - this
     # one's own choice went with it. An `off` that nobody chose would keep a later installation from starting.
@@ -2435,7 +2550,7 @@ function Get-SignInLeft {
     # gui/InstallerFlow.cs SignInLeftAt reads it.
     $path = Join-Path (Join-Path $OwnedHome 'config') $SignInLeftName
     $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
-    if (-not $item -or $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -gt 64) { return $null }
+    if (-not $item -or $item.PSIsContainer -or $item.LinkType -or $item.Length -gt 64) { return $null }
     try { $word = ([IO.File]::ReadAllText($item.FullName)).Trim() } catch { return $null }
     if ($word -ceq 'on' -or $word -ceq 'off') { return $word }
     return $null
@@ -2572,17 +2687,24 @@ if ($Uninstall) {
     if (-not (Write-RemovalFile $OwnerMarker 'Created by codex-auto-resume. Deleting this file makes `uninstall` skip this directory.')) {
         Warn 'The installation folder could not be marked as this program''s; if this uninstall stops half way, delete the folder yourself.'
     }
-    # The installed engine: the core of a Rust installation, the plugin_setup.py of a Python one this archive removes.
     if ($finishing) {
         Step 'Finishing an uninstall that was interrupted'
     } elseif (Test-Path -LiteralPath $verifier -PathType Leaf) {
         Step 'Removing the watcher, autostart, notification identity and Start Menu entry'
-        # Without -Purge this keeps settings and pending recoveries, which is what the
-        # message at the end of this branch promises. It used to call plain `uninstall`,
-        # which deletes them - so a reinstall silently lost everything that was waiting.
+        # Only an explicit purge may discard pending recoveries.
         $setupArgs = @('uninstall')
         if ($Purge) {
             $setupArgs += '--purge'
+            # Older engines remove the marker even if the folder survives.
+            # Remember only ordinary, marked directories under this home.
+            $marked = @{}
+            foreach ($name in 'config','logs') {
+                $dir = Get-Item -LiteralPath (Join-Path $OwnedHome $name) -Force -ErrorAction SilentlyContinue
+                if ($dir -and $dir.PSIsContainer -and -not $dir.LinkType -and
+                    (Test-PathInside $dir.FullName $OwnedHome) -and (Test-OrdinaryFile (Join-Path $dir.FullName $OwnerMarker))) {
+                    $marked[$name] = $dir.CreationTimeUtc
+                }
+            }
             # An earlier removal that kept the data did not finish: what is asked for now is what an installation after
             # this one goes by, however far this one gets.
             if (Test-OrdinaryFile (Join-Path $OwnedHome $RemovalNote)) { $null = Write-RemovalFile $RemovalNote 'purge' -Replace }
@@ -2612,6 +2734,19 @@ if ($Uninstall) {
             Write-Host '       Close the ChatGPT/Codex app, wait a moment, and run this again.'
             exit 1
         }
+        if ($Purge) {
+            foreach ($name in $marked.Keys) {
+                $dir = Get-Item -LiteralPath (Join-Path $OwnedHome $name) -Force -ErrorAction SilentlyContinue
+                if (-not $dir) { continue }
+                if (-not $dir.PSIsContainer -or $dir.LinkType -or $dir.CreationTimeUtc -ne $marked[$name] -or
+                    -not (Test-PathInside $dir.FullName $OwnedHome) -or
+                    -not (Write-RemovalFile (Join-Path $name $OwnerMarker) 'Created by codex-auto-resume. Deleting this file makes `uninstall` skip this directory.')) {
+                    Fail 'Some settings or recovery history could not be removed:'
+                    Write-Host ('       ' + $dir.FullName)
+                    exit 1
+                }
+            }
+        }
         # The data stays: so does the sign-in choice, for the reinstall's window (decision 7, Save-SignInLeft).
         if (-not $Purge) { Save-SignInLeft -Said @($script:SetupLines) -Config (Join-Path $OwnedHome 'config') }
     } else {
@@ -2625,8 +2760,13 @@ if ($Uninstall) {
         Fail 'The uninstall could not be recorded. Run this uninstaller again.'
         exit 1
     }
+    if (-not $Purge) {
+        try { Restore-PickedState -Root $OwnedHome -Installed (Get-AppVersion -Root $AppDir) }
+        catch { Fail $_.Exception.Message; exit 1 }
+    }
     $unfinished = Join-Path $OwnedHome '.codex-auto-resume-installing'
     if (Test-OrdinaryFile $unfinished) { [IO.File]::Delete($unfinished) }
+    try { [IO.File]::Delete($unfinished + '.choice') } catch { }
     $codex = Get-CodexCli
     if ($codex) {
         # Remove the plugin and the marketplace only while they still point at this
@@ -2712,13 +2852,7 @@ if ($Uninstall) {
             # A folder that is a link or a junction is never followed, and is not removed: said as kept, not skipped in
             # silence under "Removed, including settings" (v0.6.23 audit, N3 - b13c22d99 had made the skip silent).
             if ($item.LinkType) { $kept += $dir; $linkedKept = $true; continue }
-            # Keep each directory's proof until its contents are gone. In particular,
-            # the core may have left a locked state.sqlite and its marker for this retry.
-            $held = $false
-            foreach ($child in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction Stop)) {
-                if ($child.Name -ne $OwnerMarker -and -not (Remove-OwnedItem $child.FullName)) { $held = $true }
-            }
-            if ($held -or -not (Remove-OwnedItem $dir)) { $kept += $dir }
+            if (-not (Remove-PurgeRemainder $item)) { $kept += $dir }
         }
         if ($kept.Count -gt 0) {
             Fail 'Some settings or recovery history could not be removed:'
@@ -2890,6 +3024,10 @@ if ($Uninstall) {
 }
 
 # -------------------------------------------------------------------------- install
+if (-not (Test-InstallationLocation $InstallHome)) {
+    Fail 'This directory holds files no installation of ours has claimed; nothing was installed.'
+    exit 1
+}
 if (-not (Test-Path -LiteralPath $Payload)) { Fail 'This installer is missing its payload folder.'; exit 1 }
 
 # Said before anything is done: which edition this archive installs. Every route in - Install.cmd,
@@ -2899,7 +3037,7 @@ Write-Host ('edition: ' + $edition)
 
 # Also check pre-gate update handovers before claiming anything.
 $gate = Join-Path (Split-Path -Parent $Payload) '.codex-auto-resume-expected.json'
-$updating = $env:CODEX_AR_HANDOVER_UPDATE -ceq 'update'
+$updating = $env:CODEX_AR_HANDOVER_UPDATE -cin 'update','another'
 $env:CODEX_AR_HANDOVER_UPDATE = $null
 $gated = Test-Path -LiteralPath $gate
 if ($updating -or $gated) {
@@ -2912,17 +3050,15 @@ if ($updating -or $gated) {
         $nowVersion = [string](Get-AppVersion -Root $AppDir)
     }
     if ($gated) { $expected = [IO.File]::ReadAllText($gate) | ConvertFrom-Json }
-    # A current bootstrap may have seen a damaged installation before download.
-    $repair = $gated -and $expected.PSObject.Properties.Match('manifest').Count -and $expected.manifest
-    if ($updating -and -not $nowVersion -and -not $repair) {
-        Fail 'The installation changed while this version was being prepared.'
-        Write-Host 'Nothing was installed or changed.'
-        exit 1
+    $retry = $gated -and $expected.PSObject.Properties.Match('pending').Count
+    $manifest = $gated -and $expected.PSObject.Properties.Match('manifest').Count
+    $changed = $gated -and ($expected.edition -cne $nowEdition -or $expected.version -cne $nowVersion -or
+        ($manifest -and $expected.manifest -cne [string](Get-AppVersion -Root $AppDir)))
+    if ($retry) {
+        $record = Get-PendingInstall $InstallHome
+        $changed = $changed -or -not $record -or $record.Record -cne $expected.pending
     }
-}
-if ($gated) {
-    if ($expected.edition -cne $nowEdition -or $expected.version -cne $nowVersion -or
-        ($expected.PSObject.Properties.Match('manifest').Count -and $expected.manifest -cne [string](Get-AppVersion -Root $AppDir))) {
+    if ($changed -or ($updating -and -not ($nowVersion -or $retry -or ($manifest -and $expected.manifest)))) {
         Fail 'The installation changed while this version was being prepared.'
         Write-Host 'Nothing was installed or changed.'
         exit 1
@@ -3013,13 +3149,7 @@ if ((Protect-RelocatedHome -Root $OwnedHome -Profile $env:USERPROFILE) -eq 'prot
     Ok 'The installation folder, outside your profile, is private to you'
 }
 
-# Finish the previous run's move before deciding anything else.
-#
-# This comes first because everything below it assumes the installation is where it was
-# left: `$upgrade` is decided by whether `app\` is there, and the sweep deletes every
-# `*.old-*` directory it finds. A run that lost power between moving the old tree aside
-# and copying the new one over leaves the only complete copy under exactly that name, so
-# the two steps in that order used to answer "not installed" and then delete the proof.
+# Restore the only complete copy before deciding upgrade or sweeping *.old-* directories.
 $claimedAside = Restore-InterruptedCopy -Path $Journal -Root $OwnedHome
 
 function Open-ClosedDashboard {
@@ -3092,15 +3222,7 @@ function Open-ClosedDashboard {
 }
 
 function Start-StoppedWatcher {
-    <#
-        Starts again the watcher this update stopped (the hand-over below), when the update stops before its own setup
-        starts the new version's: a copy that was put back, a payload found incomplete, anything that throws. Without
-        this the closing line said nothing was changed while recovery stayed off until the next sign-in (v0.6.18
-        installer audit, R2). It is the installation's own `setup --keep-state` - whichever version's files are in
-        place, the put-back ones after a rollback - which changes no decision a person made, as the bootstrap's repair
-        runs it. Where that cannot run or does not confirm the watcher, it says recovery is off and how to start it.
-        Once, and only while $script:WatcherStoppedForUpdate says a watcher was stopped and nothing has started one.
-    #>
+    # On failure, restart only the watcher stopped by this run, once, with the restored version's own setup.
     if (-not $script:WatcherStoppedForUpdate) { return }
     $script:WatcherStoppedForUpdate = $false
     if ((Test-Path -LiteralPath $Core) -or
@@ -3168,9 +3290,7 @@ try {
     if ($upgrade -and $pending) { $previousEdition = $pending.From }
     elseif ($upgrade) { $previousEdition = Get-Edition -Src (Join-Path $AppDir 'src') }
     $editionChange = $upgrade -and ($previousEdition -ne $edition)
-    # A repair is this archive's version over the same version, in the same edition (the setup program's Repair, or
-    # Install.cmd run again): the last word says it repaired, not that it updated (v0.6.17, the live acceptance).
-    # Read now, while the installed program files are still where they were.
+    # A repair is the same version and edition. Check before moving the installed files.
     $repair = $false
     $installedVersion = ''
     if ($pending) { $installedVersion = $pending.Version }
@@ -3178,10 +3298,7 @@ try {
     if ($upgrade -and -not $editionChange) {
         if ($installedVersion -and ($installedVersion -ceq (Get-AppVersion -Root (Join-Path $Payload 'app')))) { $repair = $true }
     }
-    # A Python version is installed here (v0.5.2 to v0.6.26): this run is the migration of PLAN 6.2-6.5. Its own engine
-    # stops its watcher, and its runtime goes only once the new setup has run (Complete-Migration) - or the whole
-    # version is put back where that setup does not complete (Undo-Migration). A Rust installation carries the core;
-    # a Python one its package's source, which no Rust archive ships.
+    # Python upgrades use the outgoing watcher and retain the runtime through setup.
     $fromPython = $upgrade -and -not (Test-Path -LiteralPath $Core -PathType Leaf) -and
                   (Test-Path -LiteralPath (Join-Path $AppDir 'src\codex_auto_resume\__init__.py') -PathType Leaf)
     if ($editionChange) {
@@ -3211,7 +3328,7 @@ try {
     $leftFile = Join-Path (Join-Path $InstallHome 'config') 'edition-left.txt'
     $leftBy = $null
     $leftItem = Get-Item -LiteralPath $leftFile -Force -ErrorAction SilentlyContinue
-    if ($leftItem -and -not $leftItem.PSIsContainer -and -not ($leftItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    if ($leftItem -and -not $leftItem.PSIsContainer -and -not $leftItem.LinkType) {
         try { $leftBy = ([IO.File]::ReadAllText($leftItem.FullName)).Trim() } catch { $leftBy = $null }
     }
     if ($pending -and $pending.Returning) { $leftBy = 'advanced' }
@@ -3223,8 +3340,11 @@ try {
     $fresh = -not $upgrade -and (($pending -and $pending.Fresh) -or
         -not (Test-Path -LiteralPath (Join-Path $OwnedHome 'config\state.sqlite')))
     $retainStartup = -not $upgrade -and -not $fresh -and -not $script:SignInAnswered -and
-        (($pending -and $pending.Keep) -or (-not $pending -and -not (Get-SignInLeft)))
-    Save-PendingInstall -Keep:$retainStartup -From $origin -Running $watcherWasRunning -Version $installedVersion -Fresh:$fresh
+        (($pending -and $pending.Keep) -or ((-not $pending -or -not $pending.Answered) -and -not (Get-SignInLeft)))
+    # Without a usable choice, preserve existing startup unless the uninstall or this run supplied an answer.
+    if ($pending) { $pending.Keep = $retainStartup }
+    $provisional = $fresh -and -not $SkipStartup -and (-not $pending -or $pending.Record -cnotlike '*-new *')
+    Save-PendingInstall -From $origin -Running $watcherWasRunning -Version $installedVersion -Fresh:$fresh -Keep:$retainStartup -CommitChoice:(-not $provisional)
     # An uninstall that stopped half way is over: what is here is being installed again.
     $removing = Join-Path $OwnedHome $RemovalNote
     if ((Test-Path -LiteralPath $removing) -and -not (Remove-OwnedItem $removing)) {
@@ -3233,6 +3353,10 @@ try {
 
     if ($upgrade) { Step 'Updating program files' } else { Step 'Installing program files' }
 
+    # Sweep up copies only after committing to create a fresh database.
+    if ($provisional) {
+        Save-PendingInstall -From $origin -Running $watcherWasRunning -Version $installedVersion -Fresh -CommitChoice
+    }
     # Sweep up copies moved aside by an earlier upgrade. They are only removable once
     # whatever was using them has exited, which is normally by now - except the ones the
     # journal still accounts for, which are either the tree just put back or the one an
@@ -3397,7 +3521,9 @@ try {
         }
     }
 
-    Restore-PickedState -Root $OwnedHome -Installed $installedVersion
+    try {
+        Restore-PickedState -Root $OwnedHome -Installed $installedVersion
+    } catch { $script:WatcherStoppedForUpdate = $false; throw }
 
     # Move everything aside first, copy second, and undo the whole thing on any failure -
     # including a failure during the copy. An upgrade that stops half way is worse than one
@@ -3646,30 +3772,13 @@ try {
     # From here the new version's setup starts the watcher, and nothing else does.
     $script:WatcherStoppedForUpdate = $false
     $setupArgs = @('setup')
-    # An upgrade repairs an installation; it does not get to decide anything for its owner.
-    # Plain `setup` runs the engine's `enable` and registers the sign-in entry, so upgrading
-    # over an installation whose owner had paused recovery switched it back on, and put back
-    # a sign-in entry they had removed - silently, under the name of an update. `--keep-state`
-    # leaves the pause switch alone and only re-registers an autostart that is already ours,
-    # which still repairs a stale path after the runtime moves.
-    #
-    # Missing app files can also mean a damaged installation. Keep its startup choice unless
-    # the reinstall has an answer of its own. Setup preserves an existing pause independently.
+    # Preserve startup on upgrades and on silent repairs of a missing app with retained data.
     $keepStartup = $upgrade -or ($pending -and $pending.Keep -and -not $script:SignInAnswered) -or
         (-not $pending -and -not $script:SignInAnswered -and
         (Test-Path -LiteralPath (Join-Path $OwnedHome 'config\state.sqlite')) -and -not (Get-SignInLeft))
     if ($keepStartup) { $setupArgs += '--keep-state' }
-    # An edition change is the new edition's to act on, and only it knows what that means for it:
-    # entering the advanced edition starts every advanced feature off, whatever an earlier advanced
-    # installation left on. Setup carries the edition it replaced across to `install --edition-from`.
-    #
-    # A home with no program in it but advanced state in config\advanced is the other way in. An
-    # uninstall keeps config\ unless it purges, so the state of an advanced installation that was
-    # armed, moved to the standard edition and then uninstalled is still there, and nothing says
-    # which edition ran here last. The advanced archive installed over it enters from standard as
-    # far as setup is told, so every advanced feature starts off rather than coming back on.
-    # Unless the uninstall said it took the advanced edition away (config\edition-left.txt, v0.6.16): then this is the
-    # same edition coming back, and its choices stay as an update keeps them (K2, amended by the maintainer on 2026-10-18).
+    # Pass the former edition so setup can disable features on entry. Kept data alone cannot
+    # identify that edition. Only an explicit removal note proves a return to the same edition.
     if ($editionChange) { $setupArgs += @('--edition-from', $previousEdition) }
     if ($fromPython -and $editionChange -and $edition -eq 'advanced') { $script:MigrationEditionFrom = $true }
     elseif (-not $upgrade -and $edition -eq 'advanced' -and $advancedLeft -and $leftBy -cne 'advanced') {
@@ -3692,10 +3801,7 @@ try {
     # seen running (plugin_setup.py ended_by_itself, v0.6.24): a success, whose last word says why a watcher that was not running runs now. Said only
     # when asked (CODEX_AUTO_RESUME_SETUP_SAYS_STARTED_AGAIN), as 4 is.
     $SETUP_STARTED_AGAIN = 5
-    # This run looks at the watcher again after the health check (watcher-running, below) and says the last word, so a
-    # watcher setup could not confirm within its wait is "not confirmed yet" in setup's own line, not a verdict
-    # the last word then contradicts (v0.6.17, the live acceptance's second round). Said as a variable for this one
-    # call, the way the bootstrap says it to an installed setup that may be older.
+    # Setup reports provisional watcher status until the archive checks again.
     $env:CODEX_AUTO_RESUME_SETUP_WILL_LOOK_AGAIN = '1'
     $env:CODEX_AUTO_RESUME_SETUP_SAYS_LEFT_STOPPED = '1'
     $env:CODEX_AUTO_RESUME_SETUP_SAYS_STARTED_AGAIN = '1'

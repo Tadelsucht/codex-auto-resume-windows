@@ -122,6 +122,12 @@ Beyond code review, three empirical techniques were used:
 - **Cross-process race.** Four processes raced to reserve the same interruption, eight times. Exactly one
   winner every time.
 
+## Release checks
+
+A public release reuses a successful `test.yml` run only for a push to this repository's `main` at the exact
+tagged commit. The release still runs the tag readers with all tags and history, builds and verifies the
+artifacts, audits both editions, checks the older bootstraps, runs rustdiff and scans the files.
+
 ## The day the bundled Python moves
 
 From v0.6.27 no release archive bundles Python: the product is the Rust core. This checklist now serves the Python archive

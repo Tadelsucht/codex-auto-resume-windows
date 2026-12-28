@@ -71,6 +71,7 @@ impl PowerPort for ThisPower {
 
 /// What the engine is told after a sleep: `engine.after_sleep(since, slept)`, and when this PC woke, by its wall clock now.
 pub trait Sleeper {
+    fn watch_stop(&mut self, _pending: Box<dyn Fn(bool) -> bool>) {}
     /// Stop a send until the next look has dealt with a sleep in this tick.
     fn watch_wake(&mut self, _pending: WakeCheck) {}
     fn after_sleep(&mut self, since: f64, slept: f64, woke: f64) -> Res<()>;

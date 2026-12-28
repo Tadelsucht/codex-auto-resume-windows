@@ -197,5 +197,41 @@ fn archive(host: &Arc<Knobs>, home: &Path) -> Machine {
     )
 }
 
+#[path = "choices.rs"]
+mod choices;
 #[path = "first.rs"]
 mod first;
+
+#[test]
+fn verified_appdata_installs_can_still_be_maintained() {
+    const MARKER: &str = ".owned-by-codex-auto-resume";
+    let _one = held();
+    let place = guards("existing-location");
+    for parent in ["AppData", "local", "roaming"] {
+        let base = place.join(parent);
+        for proof in [MARKER, "config/.owned-by-codex-auto-resume", "runtime.json"] {
+            let home = fresh(&base, "existing");
+            let here = removing(&home);
+            assert_ne!(asked(&here, &["claim-home"]).0, 0);
+            fs::create_dir_all(home.join("config")).unwrap();
+            let value = if proof == "runtime.json" {
+                format!(
+                    r#"{{"home":"{}"}}"#,
+                    home.to_string_lossy().replace('\\', "/")
+                )
+            } else {
+                "ours".into()
+            };
+            fs::write(home.join(proof), value).unwrap();
+            for args in [
+                &["verify-home"][..],
+                &["claim-home"],
+                &["disable"],
+                &["uninstall", "--purge"],
+            ] {
+                let result = asked(&here, args);
+                assert_eq!(result.0, 0, "{parent} {proof} {args:?}: {result:?}");
+            }
+        }
+    }
+}

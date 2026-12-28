@@ -89,12 +89,16 @@ impl Engine {
 
     /// `usage()`: the backend's usage reading, reused for 30 seconds (C9). v0.6.18: a clock set back ends a reading.
     pub fn usage(&mut self) -> Py<Value> {
+        self.usage_releasing(|| {})
+    }
+
+    pub(crate) fn usage_releasing(&mut self, unlock: impl FnOnce()) -> Py<Value> {
         let now = self.now();
         let elapsed = (self.monotonic)();
         if !self.usage_fresh(now, elapsed) {
+            unlock();
             let read = self.backend.usage()?;
-            self.usage_since = elapsed;
-            self.usage_cache = Some((now, read));
+            self.set_usage_cache(Some((self.now(), read)));
         }
         Ok(self
             .usage_cache
@@ -102,22 +106,12 @@ impl Engine {
             .map_or(Value::Null, |(_, read)| read.clone()))
     }
 
-    fn usage_fresh(&self, now: f64, elapsed: f64) -> bool {
+    pub(crate) fn usage_fresh(&self, now: f64, elapsed: f64) -> bool {
         (0.0..=30.0).contains(&(elapsed - self.usage_since))
             && self
                 .usage_cache
                 .as_ref()
                 .is_some_and(|(at, _)| (0.0..=30.0).contains(&(now - at)))
-    }
-
-    // Sleep or a clock correction can invalidate the last look even inside
-    // transport preparation. Never ask the backend again under the write lock.
-    pub(crate) fn continuation_now(&self, permitted: bool) -> bool {
-        if !permitted {
-            return false;
-        }
-        let now = self.now();
-        self.launch_at(now) && self.usage_fresh(now, (self.monotonic)())
     }
 
     // History may report only whole seconds. A cache entry from the same

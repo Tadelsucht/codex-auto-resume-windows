@@ -429,9 +429,20 @@ pub fn owned(values: Option<&[(String, Value)]>, home: &Path) -> bool {
     }
     let argv = parse_command(command);
     let script = text(&kept_script(home));
-    argv.iter()
-        .skip(1)
-        .any(|argument| startup::same_path(argument, &script))
+    match argv.as_slice() {
+        [program, flag, file] => {
+            startup::same_path(program, &text(&home.join(WINDOW)))
+                && flag == WINDOW_SWITCH
+                && startup::same_path(file, &script)
+        }
+        [program, .., file, uninstall] => {
+            startup::same_path(program, &text(&powershell()))
+                && startup::same_path(file, &script)
+                && uninstall == "-Uninstall"
+                && pwsh::matches_file(&argv, file, &[uninstall])
+        }
+        _ => false,
+    }
 }
 
 /// Write this edition's key for the installation at `home`, and take the other edition's away when it is this
@@ -469,22 +480,44 @@ pub fn register(
     {
         return Ok(done);
     }
+    // Only two editions. Never create a second listing if the first is foreign or cannot be retired.
+    let mut previous = None;
+    for &other in editions {
+        if other != edition
+            && let Some(old) = read(registry, other)?
+        {
+            if !owned(Some(&old), home) && !interrupted(registry, other, home, &old, false)? {
+                // Updating our existing listing creates no duplicate. Leave its neighbour alone.
+                if owned(existing.as_deref(), home) {
+                    continue;
+                }
+                return Err(StartupError("Cannot write the current user's registry key"));
+            }
+            previous = Some((other, old));
+        }
+    }
+    if let Some((other, _)) = &previous {
+        startup::delete_key(registry, &key_path(other))?;
+    }
     if existing
         .as_deref()
         .is_none_or(|existing| !same_values(existing, &values))
     {
-        startup::write_tagged(
-            registry,
-            &key_path(edition),
-            &values,
-            Some(&creation_tag(home)),
-        )?;
+        let tag = creation_tag(home);
+        if let Err(error) = startup::write_tagged(registry, &key_path(edition), &values, Some(&tag))
+        {
+            if let Some((other, old)) = previous {
+                if existing.is_none() {
+                    remove_edition(registry, edition, home)?;
+                }
+                startup::write_tagged(registry, &key_path(other), &old, Some(&tag))?;
+            }
+            return Err(error);
+        }
         done.push(format!("wrote {}", key_name(edition)));
     }
-    for &other in editions {
-        if other != edition && remove_edition(registry, other, home)? {
-            done.push(format!("removed {}", key_name(other)));
-        }
+    if let Some((other, _)) = previous {
+        done.push(format!("removed {}", key_name(other)));
     }
     Ok(done)
 }
@@ -519,6 +552,9 @@ pub fn unregister(
     }
     Ok(removed)
 }
+
+#[cfg(test)]
+mod ownership;
 
 #[cfg(test)]
 mod tests {

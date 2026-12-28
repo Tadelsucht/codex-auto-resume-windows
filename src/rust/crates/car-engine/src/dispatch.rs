@@ -394,8 +394,7 @@ impl Engine {
         self.held(name, rec.row(), vector, &said)
     }
 
-    /// `dispatch(row, app, vector, limits, route, relaxed, resend, forced)`: claim, re-check, send. The only method
-    /// that sends. A record of the plug's own (`record`, P2) is not ported (engine/plugrecords.rs).
+    /// Claim, re-check and send one recovery.
     #[allow(clippy::too_many_arguments)]
     pub fn dispatch(
         &mut self,
@@ -408,11 +407,10 @@ impl Engine {
         resend: bool,
         forced: bool,
     ) -> Py<()> {
-        let lock = self.dispatch_lock.clone();
-        let _held = lock.as_ref().map(|lock| lock.lock());
-        let key = s(row, "interruption_id");
-        // P12: before the re-checks, so they are fresh at the claim.
         self.take_slot(resend, route.is_none_or(Route::queued));
+        let lock = self.dispatch_lock.clone();
+        let mut held = lock.as_ref().map(|lock| lock.lock());
+        let key = s(row, "interruption_id");
         let Some(current) = self.store.get(&key)? else {
             return Ok(());
         };
@@ -456,7 +454,13 @@ impl Engine {
             }
             return Ok(());
         }
-        let usage = self.usage()?;
+        let usage = self.usage_releasing(|| drop(held.take()))?;
+        if held.is_none() && lock.is_some() {
+            held = lock.as_ref().map(|lock| lock.lock());
+            if self.store.get(&key)?.as_ref() != Some(current) {
+                return Ok(());
+            }
+        }
         if !matches!(field(&usage, "available")?, Value::Bool(true)) {
             if !resend && !self.parked(current, vector)? {
                 let later = self.later_reset(current, &usage)?;
@@ -471,9 +475,21 @@ impl Engine {
             }
             return Ok(());
         }
+        let resume = |engine: &mut Engine, vector: &mut Vector, words, held| {
+            engine.resume_unloaded(
+                current,
+                vector,
+                limits,
+                route,
+                app,
+                relaxed,
+                forced,
+                words,
+                || drop(held),
+            )
+        };
         if let Some(Route::Plugged { words: false, .. }) = route {
-            return self
-                .resume_unloaded(current, vector, limits, route, app, relaxed, forced, None);
+            return resume(self, vector, None, held);
         }
         // A failure building the text must happen before the claim, while the record is still waiting.
         let message = match self.continuation_for(&rec, &self.policy(), limits) {
@@ -490,24 +506,13 @@ impl Engine {
             }
         };
         let (message, worded) = self.plugged_text(&rec, message, limits);
-        let plain = message.clone(); // v0.6.16-beta.3: the words for this time, after it (engine/delivery.rs)
-        let (message, once) = if resend {
-            (message, None)
-        } else {
-            self.once_words_for(&rec, message, limits)
+        let plain = message.clone();
+        let Some((message, once)) = self.draft(&rec, message, limits, resend)? else {
+            return Ok(());
         };
         if let Some(Route::Plugged { .. }) = route {
             // A route that takes words (v0.6.16-beta.4) carries these in a send's place (engine/routes.rs).
-            return self.resume_unloaded(
-                current,
-                vector,
-                limits,
-                route,
-                app,
-                relaxed,
-                forced,
-                Some((message, worded, once, plain)),
-            );
+            return resume(self, vector, Some((message, worded, once, plain)), held);
         }
         // P5, decided before the claim like the words: core's own backend, unless the plug names a channel.
         let sender = self.plug.sender(rec.whole());
@@ -600,31 +605,18 @@ impl Engine {
                 self.options.state_poll_seconds,
             ));
         }
-        if let Some((mut target, mut why, delay)) = problem {
-            if resend {
-                // never given back to a wait: its first send is still uncertain
-                target = "submission_unknown".into();
-                why = "released_before_send".into();
-                self.transition(&claim, &target, Some(&why), Some(1.0), None, Row::new())?;
-            } else {
-                self.release(&key, Some(&claim), &target, &why, delay)?;
-            }
-            self.log(Some(&thread), &target, Value::from(why.as_str()));
-            return Ok(());
+        if let Some(problem) = problem {
+            return self.give_back(current, &claim, problem, resend);
         }
-        if !resend && self.once_words_moved(&claim)? {
-            return Ok(()); // given back (engine/delivery.rs)
-        }
-        if route.is_some_and(|route| route.is(Alternative::ToSession)) {
-            self.bind_session(&claim)?;
-        }
-        let mut message = message;
-        if let Some(once) = &once
-            && !self.spend_once_words(&claim, once)
+        if route.is_some_and(|route| route.is(Alternative::ToSession))
+            && self.bind_session(&claim).is_err()
         {
-            message = plain; // v0.6.16-beta.3: never sent twice
+            return self.refund_launch(current, &claim, "waiting_retry", "released_before_send");
         }
-        let Some(words) = self.queue_words(&claim, message, client.is_some(), resend)? else {
+        let Some(message) = self.spend_once_words(current, &claim, once, message, plain)? else {
+            return Ok(());
+        };
+        let Some(words) = self.queue_words(current, message, client.is_some(), resend)? else {
             return Ok(());
         };
         self.log(Some(&thread), "queue_submission_started", Value::Null);
@@ -656,11 +648,11 @@ impl Engine {
             }
             return Ok(());
         }
+        drop(held);
         let response = {
             let check = route.is_none().then_some((&claim, app));
             let guard = SubmissionGuard::new(self, key.clone(), check);
             let words = Str::from(words.as_str());
-            // `try: response = sender.send(...) except Exception: response = {"outcome": "unknown"}`: a panic too.
             let sent = car_scheduler::caught(|| match &sender {
                 Sender::Backend => self.backend.send(&claimed_thread, &words, &guard),
                 // `plughands.Channel.send`: the launch guard entered first, the channel called only where it held.
@@ -673,14 +665,11 @@ impl Engine {
                 ),
             });
             match sent {
-                Ok(Value::Object(response)) => response,
+                Ok(Value::Object(response)) => guard.receipt(response),
                 _ => py::row(vec![("outcome", Value::from("unknown"))]),
             }
         };
-        if self.after_send(current, &response, resend).is_err() {
-            // The send happened or may have; the record stays claimed and the watch resolves it.
-            self.log(Some(&thread), "post_send_bookkeeping_failed", Value::Null);
-        }
+        self.settle_launch(current, &response, resend);
         Ok(())
     }
 
@@ -703,16 +692,6 @@ impl Engine {
             clock: self.local.as_ref(),
         };
         continuation::for_settings(get(rec.row(), "category"), &at)
-    }
-
-    /// `_stop_for_budget(row, gate, reason)`.
-    pub(crate) fn stop_for_budget(&mut self, row: &Row, gate: &str, reason: &str) -> Py<()> {
-        let state = if gate == "no_progress_budget" {
-            "no_progress_exhausted"
-        } else {
-            "retry_budget_exhausted"
-        };
-        self.transition(row, state, Some(reason), None, None, Row::new())
     }
 }
 

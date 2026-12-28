@@ -74,15 +74,23 @@ impl Store {
     /// A reader without receipts would ask again for every file. Walk at most the
     /// receipt retention limit and compare the complete request under its writer's lock.
     pub fn finish_usage_requests(&self) -> Result<()> {
+        Self::finish_usage_requests_at(&self.state_dir, self.links.as_ref())
+    }
+
+    /// Receipts can outlive state.sqlite. Checking them must not create a state.
+    pub fn finish_usage_requests_at(state: &Path, links: &dyn crate::session::Links) -> Result<()> {
         let refused = || Error::store("The state could not be downgraded");
-        let folder = self.usage_checks().map_err(|_| refused())?;
-        if self.links.is_name_surrogate(&folder) {
+        let folder = state.join(super::USAGE_CHECKS);
+        if links.is_name_surrogate(state) || links.is_name_surrogate(&folder) {
             return Err(refused());
         }
         if !folder.try_exists().map_err(|_| refused())? {
             return Ok(());
         }
-        let path = self.receipts()?;
+        let path = state.join("usage-answers.sqlite");
+        if links.is_name_surrogate(&path) {
+            return Err(refused());
+        }
         if !path.try_exists().map_err(|_| refused())? {
             return Ok(());
         }
@@ -113,7 +121,7 @@ impl Store {
                 continue;
             }
             let _held = lock(&file).map_err(|_| refused())?;
-            if self.links.is_name_surrogate(&file)
+            if links.is_name_surrogate(&file)
                 || !file.is_file()
                 || file.metadata().map_err(|_| refused())?.len() > 4096
             {
@@ -223,7 +231,16 @@ impl Store {
         self.open_connection()?;
         let path = self.receipts()?;
         Self::receipts_made(&path)?;
-        let path = pyfile::extended(&path);
+        self.with_attached_receipts(&path, write)
+    }
+
+    pub(crate) fn with_attached_receipts<T>(
+        &self,
+        path: &Path,
+        write: impl FnOnce(&Connection) -> Result<T>,
+    ) -> Result<T> {
+        self.open_connection()?;
+        let path = pyfile::extended(path);
         let name = path
             .to_str()
             .ok_or_else(|| Error::store("Invalid state path"))?;
