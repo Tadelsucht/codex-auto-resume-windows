@@ -174,6 +174,9 @@ pub fn untag(value: Value) -> Value {
     map_children(value, untag)
 }
 
+/// `value` with each of its children converted. Never inlined: into a `convert` that calls it again the optimizer went on
+/// unfolding the two for an hour and 7 GB, and the release build never ended (2026-12-29).
+#[inline(never)]
 pub(crate) fn map_children(mut value: Value, convert: fn(Value) -> Value) -> Value {
     let update = |child: &mut Value| {
         *child = convert(std::mem::replace(child, Value::Null));

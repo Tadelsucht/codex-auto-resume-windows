@@ -203,7 +203,10 @@ pub fn home() -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("car-desktop-{}-{nonce}", std::process::id()));
+    // By its long name: a runner's %TEMP% is `RUNNER~1`, and the product names an engine as Windows does.
+    let temp = std::env::temp_dir();
+    let temp = car_platform::setup::long_path(&temp).unwrap_or(temp);
+    let root = temp.join(format!("car-desktop-{}-{nonce}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     for name in ["state_5.sqlite", "queue_1.sqlite", "state_4.sqlite"] {
         std::fs::write(root.join(name), b"").unwrap();

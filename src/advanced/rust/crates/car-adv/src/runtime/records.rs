@@ -212,25 +212,27 @@ impl Runtime {
         let keys: Vec<Value> = if !keys.truthy() {
             Vec::new()
         } else {
-            match keys {
-                Said::Tuple(items) | Said::Set(items) => items,
+            let items = match keys {
+                Said::Tuple(items) | Said::Set(items) => Some(items),
                 Said::Value(value) => match value.into_array() {
-                    Ok(items) => items,
+                    Ok(items) => Some(items),
                     Err(value) => match &value {
                         Value::Object(map) => {
-                            map.keys().map(|key| Value::Str(key.clone())).collect()
+                            Some(map.keys().map(|key| Value::Str(key.clone())).collect())
                         }
-                        Value::Str(text) => text
-                            .as_str()
-                            .unwrap_or_default()
-                            .chars()
-                            .map(|each| Value::Str(each.to_string().into()))
-                            .collect(),
-                        _ => return Err(super::Raise("TypeError")),
+                        Value::Str(text) => Some(
+                            text.as_str()
+                                .unwrap_or_default()
+                                .chars()
+                                .map(|each| Value::Str(each.to_string().into()))
+                                .collect(),
+                        ),
+                        _ => None,
                     },
                 },
-                _ => return Err(super::Raise("TypeError")),
-            }
+                _ => None,
+            };
+            items.ok_or(super::Raise("TypeError"))?
         };
         for key in keys {
             if let Value::Str(_) = key {
