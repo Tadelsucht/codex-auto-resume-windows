@@ -136,6 +136,9 @@ fn with_work(
     let Ok(store) = Store::open_with(state, options) else {
         return false;
     };
+    if reader != Reader::Edition && !matches!(store.removals_clear(), Ok(true)) {
+        return false;
+    }
     if older && store.finish_usage_requests().is_err() {
         return false;
     }

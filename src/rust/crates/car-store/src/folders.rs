@@ -95,10 +95,9 @@ impl Store {
         {
             return Ok(());
         }
-        let waiting = words(WAITING);
+        let (clause, waiting) = crate::downgrade::possible_waits();
         let query = format!("SELECT interruption_id,folder FROM interruptions JOIN record_folders
-            USING(interruption_id) WHERE home_key='' AND state IN ({}) ORDER BY detected_at DESC LIMIT {OWNERS}",
-            marks(waiting.len()));
+            USING(interruption_id) WHERE home_key='' AND {clause} ORDER BY detected_at DESC LIMIT {OWNERS}");
         let before = homes.owners.len();
         for pair in crate::value::tuples(db, &query, &waiting)? {
             if homes.owners.len() - before == room {

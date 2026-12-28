@@ -118,7 +118,7 @@ pub(super) fn unconfirmed<H: Host>(
     guard(host, row, queued, Some(reason))
 }
 
-fn settling(row: &Row) -> bool {
+pub(super) fn settling(row: &Row) -> bool {
     state_of(row) == Some(RecordState::WithdrawnUnconfirmed)
         || (state_of(row) == Some(RecordState::SubmissionUnknown)
             && text_of(row, "last_error") == Some("withdraw_unconfirmed"))
@@ -135,14 +135,23 @@ fn retry_pending<H: Host>(host: &H, row: &Row, id: &Value) -> bool {
 /// GFR-1: commit the no-release decision before another delete. Even if the watcher
 /// ends during that delete, a second window can never be mistaken for the first.
 pub(super) fn returned<H: Host>(host: &mut H, row: &Row, queued: &[Map]) -> Result<(), Fault> {
+    returned_checked(host, row, queued, false).map(|_| ())
+}
+
+pub(super) fn returned_checked<H: Host>(
+    host: &mut H,
+    row: &Row,
+    queued: &[Map],
+    strict: bool,
+) -> Result<bool, Fault> {
     host.sighted(&key_of(row));
     let Some(first) = queued.first() else {
-        return Ok(());
+        return Ok(false);
     };
     let id = get(first, "id");
     let pace = host.option("delete_retry_seconds");
     if retry_pending(host, row, id) {
-        return Ok(());
+        return Ok(false);
     }
     let extra = row_of(vec![("queue_id", id.clone())]);
     host.transition(
@@ -157,7 +166,7 @@ pub(super) fn returned<H: Host>(host: &mut H, row: &Row, queued: &[Map]) -> Resu
     let thread = thread_of(row);
     let mut failed = false;
     for item in queued {
-        failed |= !delete(host, row, &thread, get(item, "id"), false);
+        failed |= !delete(host, row, &thread, get(item, "id"), strict);
     }
     if failed {
         // Pace another deletion as usual, without opening a new settlement window.
@@ -167,7 +176,7 @@ pub(super) fn returned<H: Host>(host: &mut H, row: &Row, queued: &[Map]) -> Resu
             .update(&key_of(row), &wait, Some(now), None, 0)
             .map_err(Fault::from_class)?;
     }
-    Ok(())
+    Ok(!failed)
 }
 
 pub(super) fn guard<H: Host>(

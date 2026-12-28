@@ -51,12 +51,17 @@ fn installation(w: &World, name: &str) -> PathBuf {
     fs::create_dir(&dir).unwrap();
     let db = dir.join("state.sqlite");
     fs::copy(&w.store.path, &db).unwrap();
-    let bytes = fs::read(db).unwrap();
+    record_pick(&dir);
+    dir
+}
+
+fn record_pick(dir: &Path) {
+    let root = dir.parent().unwrap();
+    let bytes = fs::read(dir.join("state.sqlite")).unwrap();
     let change = u32::from_be_bytes(bytes[24..28].try_into().unwrap()) + 1;
     let record =
         format!(r#"{{"installed":"9.0.0","stopped":true,"before":[],"form":6,"change":{change}}}"#);
     fs::write(root.join(".codex-auto-resume-pick.json"), record).unwrap();
-    dir
 }
 
 fn sign_in(dir: &Path) -> car_store::Result<Store> {

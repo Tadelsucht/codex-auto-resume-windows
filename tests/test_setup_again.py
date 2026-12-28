@@ -318,3 +318,91 @@ foreach ($kind in 'SymbolicLink','Junction',$null) {
     if ((Test-OrdinaryFile $marker) -ne (-not $kind)) { throw "wrong answer for '$kind'" }
 }
 """)
+
+
+class PickEvidence(h.Scratch):
+    def test_both_header_fields_are_required_before_conversion(self):
+        self.db.touch()
+        body = h.Outgoing.reader(self).replace("$Pick = $true", """
+$handover = $Pick = $true
+$script:reads = 0
+function Get-StateForm {
+    param($Path, [switch]$Change)
+    $script:reads++
+    if ($script:reads -eq [int]$env:FAIL_READ) { return $null }
+    if ($Change) { return 13 }
+    return 6
+}
+function Convert-StateForOlder { Write-Host 'CONVERT'; return 'converted 1' }
+""")
+        for version, field in (("0.6.28", 1), ("0.6.28", 2), ("0.6.28", 3), ("0.6.29-beta.4", 1)):
+            with self.subTest(version=version, read=field):
+                route = body.replace("'0.6.28'", repr(version))
+                out = self.run_body(h.BOOT, route, 15, WAS="off", CODE="0", FAIL_READ=str(field))
+                self.assertIn("pick: refused state", out)
+                self.assertNotIn("CONVERT", out)
+                self.assertNotIn("REPLACE", out)
+                self.assertFalse((self.home / h.pick.RECORD).exists())
+
+
+class BootstrapStart(h.Scratch):
+    def interrupted(self, timeout):
+        with h.closing(h.sqlite3.connect(self.db)) as db:
+            db.execute("PRAGMA user_version=5")
+        body = h.Outgoing.reader(self).replace("$NoStartup = $false", "$NoStartup = $true")
+        stop = h.region(h.bootstrap, "function Stop-WatcherBeforeConversion", "# Released beta.4")
+        stop = stop.replace("$WaitSeconds = 60", "$WaitSeconds = 0")
+        body = body.replace("function Stop-WatcherBeforeConversion { Write-Host 'STOP'; return $true }", stop + r"""
+function Invoke-InstalledSetup {
+    $path = Join-Path $OwnedHome '.codex-auto-resume-installing'
+    if (Test-Path -LiteralPath $path) { Write-Host ('before stop: ' + [IO.File]::ReadAllText($path)) }
+    if ($env:TIMEOUT -eq 'no') { $env:WAS = 'off' }
+    return @{Printed=@('stop requested; watcher still finishing')}
+}
+""").replace("Write-Host 'START'", "return 'running'")
+        if not timeout:
+            # End this process after Stop without ever entering bootstrap's restart code.
+            body = body[:body.index("    if ((Test-Path variable:ReaderLock)")] + "}\n"
+        out = self.run_body(h.BOOT, body, 15 if timeout else 0, TIMEOUT="yes" if timeout else "no",
+                            CODE="0", WAS="on")
+        self.assertIn("before stop: standard running off 0.6.29", out)
+        self.assertEqual("REPLACE" in out, not timeout)
+        got = self.run_body(h.INSTALL, h.Install.prelude + """
+if (Get-PendingInstall $OwnedHome) { throw 'falsely marked as replacing' }
+if (Test-OwedStart '0.6.29') { Write-Host 'still owed' }
+""")
+        self.assertIn("still owed", got)
+
+    def test_reboot_after_stop_and_retry_with_sign_in_off(self):
+        self.interrupted(False)
+        body = h.Outgoing.reader(self).replace("Write-Host 'START'", "Write-Host 'START'; $env:WAS = 'on'; return 'started'")
+        got = self.run_body(h.BOOT, body, CODE="0", WAS="off")
+        self.assertIn("START", got)
+        self.assertNotIn("STOP", got)
+        self.assertFalse((self.home / ".codex-auto-resume-installing").exists())
+
+    def test_timeout_cannot_confirm_the_outgoing_watcher(self):
+        self.interrupted(True)
+
+
+class ArchivePurge(h.Scratch):
+    def test_close_names_survive_with_the_markers(self):
+        requests = self.config / "usage-checks"
+        requests.mkdir()
+        personal = [self.config / name for name in (
+            ".owned-by-codex-auto-resume", "state.v6-backup-20261131T235959Z.sqlite",
+            "settings.unreadable-20251131T235959Z.json", "usage-answers.sqlite.bak",
+            "default-home.mine.tmp", ".state-mine.tmp", "once-words-mine.spent",
+            "compatibility.json.unavailable", "settings.mine.json.tmp", "selfcheck.01.json.tmp",
+            "edition-left.4294967296.tmp", "compatibility.999999999999999999999999999999.json.tmp")]
+        personal.extend(requests / name for name in ("notes", "notes.lock", "notes.tmp", ".tmp"))
+        for path in personal:
+            path.write_bytes(b"mine")
+        for path in (requests / "early.lock", self.config / "usage-answers.sqlite"):
+            path.touch()
+        self.run_body(h.INSTALL, """
+if (-not (Remove-PurgeRemainder (Get-Item (Join-Path $OwnedHome 'config')))) { throw 'retry' }
+""")
+        self.assertCountEqual([path for path in self.config.rglob("*") if path.is_file()], personal)
+        for path in personal:
+            self.assertEqual(path.read_bytes(), b"mine")
