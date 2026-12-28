@@ -24,6 +24,7 @@ pub struct State {
     pub history: Vec<Map>,
     pub pending: Vec<Map>,
     pub names: Vec<(String, String)>,
+    pub recent: Vec<(String, String)>,
     pub picked: Vec<(String, String)>,
     pub counts: Vec<Value>,
     pub opening: Option<String>,
@@ -62,6 +63,7 @@ impl State {
         self.names
             .iter()
             .chain(&self.picked)
+            .chain(&self.recent)
             .find(|p| p.0 == id)
             .map_or_else(|| id.chars().take(8).collect(), |p| p.1.clone())
     }
@@ -101,6 +103,24 @@ impl State {
                 names.push(p.clone())
             }
         }
+        self.names = Self::labelled(names);
+    }
+    pub fn schedule_choices(&self) -> crate::work::Choices {
+        if self.recent.is_empty() {
+            return self.names.clone();
+        }
+        let mut names = self.recent.clone();
+        for pair in &self.names {
+            if names.len() >= 200 {
+                break;
+            }
+            if !names.iter().any(|p| p.0 == pair.0) {
+                names.push(pair.clone());
+            }
+        }
+        Self::labelled(names)
+    }
+    fn labelled(mut names: crate::work::Choices) -> crate::work::Choices {
         let mut counts = std::collections::HashMap::new();
         for (_, s) in &names {
             *counts.entry(s.clone()).or_insert(0) += 1;
@@ -112,7 +132,7 @@ impl State {
                 *s += &format!(" ({prefix})")
             }
         }
-        self.names = names;
+        names
     }
     pub fn counts_changed(&mut self) -> bool {
         let keys = [
@@ -149,6 +169,14 @@ impl State {
             }
         };
         match cmd {
+            "advanced-conversations" => {
+                // Threads.own has already excluded archived and disabled conversations.
+                self.recent = maps(r, "conversations")
+                    .take(200)
+                    .filter(|_| yes(r, "done"))
+                    .filter_map(|m| Some((text(m, "thread_id")?.into(), text(m, "name")?.into())))
+                    .collect();
+            }
             "advanced-list" => {
                 self.c.adopt(r.clone());
                 self.known |= !self.c.list.is_empty();

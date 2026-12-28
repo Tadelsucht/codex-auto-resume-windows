@@ -40,6 +40,28 @@ fn a_refused_resend_keeps_the_first_uncertain_submission_and_its_window() {
 }
 
 #[test]
+fn launch_consent_sees_a_pause_after_the_claim_even_after_resume() {
+    let home = scratch("pause-before-launch");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    uncertain(&store);
+    store.set_enabled(true, NOW + 10.).unwrap();
+    let db = rusqlite::Connection::open(&store.path).unwrap();
+    db.execute(
+        "UPDATE interruptions SET state='submitting', queue_id=NULL",
+        [],
+    )
+    .unwrap();
+    let consent = || store.submission_consent(&key(0), |answer| answer).unwrap();
+    assert_eq!(consent(), Some(true));
+    store.set_enabled(false, NOW + 11.).unwrap();
+    assert_eq!(consent(), Some(false));
+    store.set_enabled(true, NOW + 12.).unwrap();
+    assert_eq!(consent(), Some(false));
+    drop((db, store));
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
 fn stopped_unknown_cannot_be_claimed_again() {
     let home = scratch("stopped-uncertain");
     let store = Store::open_with(&home, pinned(false)).unwrap();

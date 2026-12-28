@@ -563,14 +563,12 @@ function Remove-UninstallEntry {
     if ($env:CASE -eq 'registry') { throw 'held key' }
     [IO.File]::Delete($listed)
 }
-function Invoke-Codex {
-    param($Exe, $Arguments)
+function Invoke-Codex($Exe, $Arguments) {
     $call = $Arguments -join ' '
     Write-Host "$call wait=$script:CodexWaitSeconds"
-    if ($call -eq 'plugin list --json') {
-        return @{ Code=0; Out=(ConvertTo-Json -Depth 5 @{installed=@(@{
-            name='plugin'; marketplaceName='market'; source=@{path=$AppDir}
-        })}) }
+    if ($call -eq 'plugin list --json --marketplace market') {
+        $item = @{ name='plugin'; marketplaceName='market'; source=@{path=$AppDir} }
+        return @{ Code=0; Out=(ConvertTo-Json -Depth 5 @{installed=@($item)}) }
     }
     if ($call -eq 'plugin marketplace list --json') {
         switch ($env:CASE) {
@@ -620,6 +618,7 @@ function Invoke-Codex {
 
     def test_all_followups_have_a_deadline(self):
         got = self.remove("ok", 0)
+        self.assertIn("plugin list --json --marketplace market wait=9", got)
         self.assertIn("plugin remove plugin@market wait=9", got)
         self.assertIn("plugin marketplace list --json wait=9", got)
         self.assertIn("plugin marketplace remove market wait=9", got)

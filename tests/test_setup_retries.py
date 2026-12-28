@@ -67,8 +67,8 @@ if ($true) {
                           '{"installed":[{"name":"plugin","marketplaceName":"market","source":{}}]}',
                           '{"installed":[{"name":"plugin","marketplaceName":"market","source":{"path":""}}]}', '{'):
             with self.subTest(inventory):
-                fixture.prelude = original.replace("if ($call -eq 'plugin list --json') {",
-                    "if ($call -eq 'plugin list --json') { return @{Code=0;Out='" + inventory + "'};")
+                fixture.prelude = original.replace("if ($call -eq 'plugin list --json --marketplace market') {",
+                    "if ($call -eq 'plugin list --json --marketplace market') { return @{Code=0;Out='" + inventory + "'};")
                 output = fixture.remove("ok", 1)
                 self.assertNotIn("plugin marketplace remove", output)
                 for name in fixture.chain:

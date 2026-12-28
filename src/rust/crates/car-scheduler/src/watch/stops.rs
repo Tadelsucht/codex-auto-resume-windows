@@ -1,5 +1,33 @@
 //! An explicit stop follows even a late receipt, independently of the history database.
 use super::*;
+use std::sync::{Mutex, MutexGuard};
+
+pub(super) type Dispatch<'a> = Option<(&'a Mutex<()>, MutexGuard<'a, ()>)>;
+
+pub(super) fn acquire(lock: &Mutex<()>) -> MutexGuard<'_, ()> {
+    lock.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// The receipt is durable and the record is still not sendable. Only the
+// backend wait runs outside dispatch. Never apply it over a changed claim,
+// including a stop recorded while the backend was answering.
+fn deleting<H: Host, T>(
+    host: &mut H,
+    key: &str,
+    dispatch: &mut Dispatch<'_>,
+    work: impl FnOnce(&mut H) -> T,
+) -> Result<Option<T>, Fault> {
+    let Some((lock, held)) = dispatch.take() else {
+        return Ok(Some(work(host)));
+    };
+    let Some(before) = host.watch_store().get(key)? else {
+        return Ok(None);
+    };
+    drop(held);
+    let answer = work(host);
+    *dispatch = Some((lock, acquire(lock)));
+    Ok((host.watch_store().get(key)? == Some(before)).then_some(answer))
+}
 
 // These stops are final even if the switch has since changed. Starting
 // another withdrawal for one of them can never release a second send.
@@ -69,6 +97,7 @@ pub(super) fn remember<H: Host>(host: &H, row: &Row, queued: &[Map]) -> Result<(
 pub(super) fn without_history<H: Host>(
     host: &mut H,
     row: &Row,
+    dispatch: Dispatch<'_>,
     unavailable: impl FnOnce() -> Result<(), Fault>,
 ) -> Result<(), Fault> {
     let reason = if settling(row) {
@@ -97,9 +126,9 @@ pub(super) fn without_history<H: Host>(
         return unavailable();
     }
     let Some(reason) = reason else {
-        return returned(host, row, &queued);
+        return returned(host, row, &queued, dispatch);
     };
-    unconfirmed(host, row, &queued, &reason)
+    unconfirmed(host, row, &queued, &reason, dispatch)
 }
 
 pub(super) fn unconfirmed<H: Host>(
@@ -107,6 +136,7 @@ pub(super) fn unconfirmed<H: Host>(
     row: &Row,
     queued: &[Map],
     reason: &str,
+    dispatch: Dispatch<'_>,
 ) -> Result<(), Fault> {
     host.sighted(&key_of(row));
     let reason = match reason {
@@ -114,7 +144,7 @@ pub(super) fn unconfirmed<H: Host>(
         "observe_only" => "observe_only_unknown",
         other => other,
     };
-    guard(host, row, queued, Some(reason))
+    guard(host, row, queued, Some(reason), dispatch)
 }
 
 pub(super) fn settling(row: &Row) -> bool {
@@ -133,8 +163,13 @@ fn retry_pending<H: Host>(host: &H, row: &Row, id: &Value) -> bool {
 
 /// GFR-1: commit the no-release decision before another delete. Even if the watcher
 /// ends during that delete, a second window can never be mistaken for the first.
-pub(super) fn returned<H: Host>(host: &mut H, row: &Row, queued: &[Map]) -> Result<(), Fault> {
-    returned_checked(host, row, queued, false).map(|_| ())
+pub(super) fn returned<H: Host>(
+    host: &mut H,
+    row: &Row,
+    queued: &[Map],
+    dispatch: Dispatch<'_>,
+) -> Result<(), Fault> {
+    returned_checked(host, row, queued, false, dispatch).map(|_| ())
 }
 
 pub(super) fn returned_checked<H: Host>(
@@ -142,6 +177,7 @@ pub(super) fn returned_checked<H: Host>(
     row: &Row,
     queued: &[Map],
     strict: bool,
+    mut dispatch: Dispatch<'_>,
 ) -> Result<bool, Fault> {
     host.sighted(&key_of(row));
     let Some(first) = queued.first() else {
@@ -163,10 +199,16 @@ pub(super) fn returned_checked<H: Host>(
     )
     .map_err(Fault::from_class)?;
     let thread = thread_of(row);
-    let mut failed = false;
-    for item in queued {
-        failed |= !delete(host, row, &thread, get(item, "id"), strict);
-    }
+    let Some(failed) = deleting(host, &key_of(row), &mut dispatch, |host| {
+        let mut failed = false;
+        for item in queued {
+            failed |= !delete(host, row, &thread, get(item, "id"), strict);
+        }
+        failed
+    })?
+    else {
+        return Ok(false);
+    };
     if failed {
         // Pace another deletion as usual, without opening a new settlement window.
         let now = host.clock();
@@ -183,12 +225,13 @@ pub(super) fn guard<H: Host>(
     row: &Row,
     queued: &[Map],
     stop: Option<&str>,
+    dispatch: Dispatch<'_>,
 ) -> Result<(), Fault> {
     if settling(row)
         && let Some(first) = queued.first()
     {
         if retained_stop(row).is_none() {
-            return returned(host, row, queued);
+            return returned(host, row, queued, dispatch);
         }
         if retry_pending(host, row, get(first, "id")) {
             return Ok(());
@@ -254,7 +297,114 @@ pub(super) fn guard<H: Host>(
         return Ok(()); // the last delete failed; the next one is paced
     }
     let ids: Vec<Value> = queued.iter().map(|item| get(item, "id").clone()).collect();
-    withdraw(host, row, &ids, &reason).map_err(Fault::from_class)
+    withdraw_checked(host, row, &ids, &reason, false, dispatch)
+}
+
+pub(super) fn withdraw_checked<H: Host>(
+    host: &mut H,
+    row: &Row,
+    queue_ids: &[Value],
+    reason: &str,
+    strict: bool,
+    mut dispatch: Dispatch<'_>,
+) -> Result<(), Fault> {
+    let (shown, reason) = (reason.to_owned(), stored_reason(reason)); // v0.6.16-beta.4 (tosession.py)
+    let now = host.clock();
+    let (thread, marker) = (thread_of(row), host.proof(row));
+    let key = key_of(row);
+    let Some(results) = deleting(host, &key, &mut dispatch, |host| {
+        queue_ids
+            .iter()
+            .map(|id| delete(host, row, &thread, id, strict))
+            .collect::<Vec<_>>()
+    })?
+    else {
+        return Ok(());
+    };
+    let told = |reason: &str| {
+        let mut told = row.clone();
+        told.insert(Str::lit("withdraw_reason"), Value::from(reason));
+        told
+    };
+    if !results.is_empty() && results.iter().all(|done| *done) {
+        let changes = row_of(vec![
+            ("state", Value::from("withdrawn_unconfirmed")),
+            ("withdraw_reason", Value::from(reason.as_str())),
+            ("withdrawn_at", Value::Float(now)),
+            ("withdraw_deleted", Value::Bool(true)),
+            ("queue_id", queue_ids[0].clone()),
+            ("last_error", Value::from(shown.as_str())),
+            ("next_retry_at", Value::Float(now + 1.0)),
+        ]);
+        host.watch_store().update(
+            &key,
+            &changes,
+            Some(now),
+            Some("withdraw"),
+            FLAG_WITHDRAW_DELETED,
+        )?;
+        // P14 is told why (v0.6.15-beta): a tripwire reads not_delivered_on_open there.
+        host.moved(&told(&reason), RecordState::WithdrawnUnconfirmed.as_str());
+        host.log(
+            Some(&thread),
+            "withdrawn_unconfirmed",
+            Value::from(shown.as_str()),
+        );
+        return Ok(());
+    }
+    let remaining = host.watch_source().queued_rows(&thread, &marker)?;
+    if !remaining.is_empty() {
+        host.sighted(&key);
+        stops::remember(host, row, &remaining)?;
+        let attempts = plus_one(get(row, "withdraw_failures"))?;
+        let pace = host.option("delete_retry_seconds");
+        let over = number(&attempts).is_some_and(|n| n >= host.option("max_withdraw_attempts"));
+        if over && state_of(row) != Some(RecordState::SubmissionUnknown) {
+            // Still watched on every pass while the row exists; only the deletes are paced.
+            let extra = row_of(vec![
+                ("withdraw_failures", attempts),
+                ("queue_id", get(&remaining[0], "id").clone()),
+            ]);
+            host.transition(
+                row,
+                RecordState::SubmissionUnknown.as_str(),
+                Some("queue_cleanup_unconfirmed"),
+                Some(pace),
+                None,
+                extra,
+            )?;
+        } else {
+            let changes = row_of(vec![
+                ("withdraw_failures", attempts),
+                ("next_retry_at", Value::Float(now + pace)),
+            ]);
+            host.watch_store()
+                .update(&key, &changes, Some(now), None, 0)?;
+        }
+        return Ok(());
+    }
+    // Gone, but not by our hand: dispatched, or removed in Codex.
+    let changes = row_of(vec![
+        ("state", Value::from("withdrawn_unconfirmed")),
+        ("withdraw_reason", Value::from(reason.as_str())),
+        ("withdrawn_at", Value::Float(now)),
+        ("withdraw_deleted", Value::Bool(false)),
+        ("last_error", Value::from(shown.as_str())),
+        ("next_retry_at", Value::Float(now + 1.0)),
+    ]);
+    host.watch_store()
+        .update(&key, &changes, Some(now), Some("withdraw"), 0)?;
+    let mut receipt = told(&reason);
+    if shown == "session_expired" {
+        receipt.insert("session_delete_unknown".into(), Value::Bool(true));
+    }
+    host.moved(&receipt, RecordState::WithdrawnUnconfirmed.as_str());
+    host.log(
+        Some(&thread),
+        "withdrawn_unconfirmed",
+        Value::from(shown.as_str()),
+    );
+    Ok(())
 }
 
 pub(super) fn recent(age: f64, limit: f64) -> bool {

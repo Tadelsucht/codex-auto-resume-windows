@@ -333,8 +333,12 @@ impl Features {
             && self.c.row().is_some_and(standing)
             && let Some(m) = self.c.cards.get("advanced-prompts")
         {
-            self.editor =
-                crate::editor::Editor::open(&self.c, m, self.conversation_choices(), None, out);
+            let choices = self
+                .shared
+                .as_ref()
+                .map(|s| s.borrow().schedule_choices())
+                .unwrap_or_default();
+            self.editor = crate::editor::Editor::open(&self.c, m, choices, None, out);
             if let Some(s) = &self.shared {
                 s.borrow().track(&self.editor);
             }

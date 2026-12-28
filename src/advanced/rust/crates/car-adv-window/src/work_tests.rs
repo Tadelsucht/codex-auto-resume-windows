@@ -675,3 +675,4 @@ mod writing;
 pub(crate) use behavior::{draw, view};
 
 mod checked_rows;
+mod recent;
