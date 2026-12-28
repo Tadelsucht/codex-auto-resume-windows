@@ -268,7 +268,13 @@ struct ScriptWorld {
 
 impl HomesApp for ScriptWorld {
     fn values(&self) -> Value {
-        field(&self.whole, "values").clone()
+        let values = field(&self.whole, "values");
+        if let Value::Object(own) = values
+            && self.whole.contains_key("admin")
+        {
+            return Value::Object(car_policy::settings::managed::clamp(own, &self.managed()));
+        }
+        values.clone()
     }
     fn info(&self, line: &str) {
         self.lines
@@ -325,6 +331,24 @@ impl HomesApp for ScriptWorld {
 }
 
 impl ScriptWorld {
+    fn queue(&self, event: &str, detail: Map, last: bool) -> Res<bool> {
+        call(
+            &self.calls,
+            vec![
+                "notice".into(),
+                event.into(),
+                Value::Object(detail),
+                Value::Bool(last),
+            ],
+        );
+        // F15: a scripted notice that raises (the reference's notifier failing once), after the call is recorded.
+        let answer = self.script.next("notices", Value::Null);
+        match raised(&answer) {
+            Some(failed) => Err(failed),
+            None => Ok(answer != Value::Bool(false)),
+        }
+    }
+
     fn enter(&mut self, what: &str) -> Result<(), Adapter> {
         let answer = self.script.next(what, Value::from("ok"));
         call(&self.calls, vec!["enter".into(), what.into()]);
@@ -490,7 +514,14 @@ impl World for ScriptWorld {
         "unknown".into()
     }
     fn managed(&self) -> Managed {
-        Managed::default()
+        let mut managed = Managed::default();
+        if let Value::Object(window) = field(&self.whole, "admin") {
+            managed.quiet_hours.push(window.clone());
+        }
+        managed
+    }
+    fn personal_settings(&self) -> Value {
+        field(&self.whole, "values").clone()
     }
     fn settings_good(&self) -> bool {
         true
@@ -528,20 +559,10 @@ impl World for ScriptWorld {
         Err(Fault::named("OSError", ""))
     }
     fn watcher_notice(&self, event: &str, detail: Map, last: bool) -> Res<()> {
-        call(
-            &self.calls,
-            vec![
-                "notice".into(),
-                event.into(),
-                Value::Object(detail),
-                Value::Bool(last),
-            ],
-        );
-        // F15: a scripted notice that raises (the reference's notifier failing once), after the call is recorded.
-        match raised(&self.script.next("notices", Value::Null)) {
-            Some(failed) => Err(failed),
-            None => Ok(()),
-        }
+        self.queue(event, detail, last).map(|_| ())
+    }
+    fn queue_wait(&self, detail: Map) -> Res<bool> {
+        self.queue("all_wait", detail, false)
     }
     fn start_tray(&mut self) -> bool {
         false
@@ -569,7 +590,10 @@ impl World for ScriptWorld {
     ) -> Res<car_watcher::watchloop::RecoveryFacts> {
         call(&self.calls, vec!["facts".into()]);
         let mut facts = BTreeMap::new();
-        if let Value::Object(given) = field(&self.whole, "facts") {
+        let sample = self
+            .script
+            .next("samples", field(&self.whole, "facts").clone());
+        if let Value::Object(given) = &sample {
             for rule in car_engine::impossible::RECOVERY_RULES {
                 if let Some(found) = given.get(*rule) {
                     facts.insert(
@@ -592,6 +616,15 @@ impl World for ScriptWorld {
         Ok(Value::Null)
     }
     fn write_self_check(&mut self, written: &Value) -> Res<()> {
+        if self.whole.contains_key("writes") {
+            call(
+                &self.calls,
+                vec!["write".into(), Value::Float(self.clock.now())],
+            );
+            if let Some(error) = raised(&self.script.next("writes", Value::Null)) {
+                return Err(error);
+            }
+        }
         car_codex::compat::files::write_json_atomic(&self.self_check_file, written, "selfcheck.")
             .map_err(|_| Fault::named("OSError", ""))
     }
@@ -625,6 +658,8 @@ pub fn run_loop(request: &Map) -> Value {
         "memory",
         "sweeps",
         "notices",
+        "writes",
+        "samples",
     ];
     let calls: Calls = Rc::default();
     let lines: Rc<RefCell<Vec<Value>>> = Rc::default();

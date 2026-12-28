@@ -11,7 +11,7 @@ fn tick(
     success: f64,
     enabled: bool,
 ) -> bool {
-    update(
+    let pending = update(
         note,
         Sample {
             cause,
@@ -22,7 +22,13 @@ fn tick(
         now,
         version,
         enabled,
-    )
+    );
+    if let Some(key) = pending {
+        accepted(note, key);
+        true
+    } else {
+        false
+    }
 }
 
 fn restart(note: &Map) -> Map {
@@ -134,10 +140,10 @@ fn all_wait_both_editions_exclude_intentional_waits_and_reject_mixed_or_unknown_
         assert_eq!(d.cause(None, None, None), ("", 0));
         d.add("app_server_unmatched");
         if extra {
-            d.handed(&Map::from([(
-                "thread".into(),
-                "app_server_unmatched".into(),
-            )]));
+            d.handed(
+                "",
+                &Map::from([("thread".into(), "app_server_unmatched".into())]),
+            );
         }
         assert_eq!(
             d.cause(None, None, None),
@@ -217,4 +223,74 @@ fn a_proven_idle_history_explains_a_projection_wait() {
         ("stale_database", 1)
     );
     assert_eq!(due.cause(None, None, None), ("projection_stale", 1));
+}
+
+#[test]
+fn continuous_wait_follows_the_wait_not_the_latest_explanation() {
+    let n = &mut Map::new();
+    for minute in 0..=30 {
+        let cause = if minute % 2 == 0 {
+            "offline"
+        } else {
+            "notLoaded"
+        };
+        assert_eq!(
+            tick(n, cause, 1, 100 + 60 * minute, "1", 0., true),
+            minute == 30
+        );
+    }
+    let view = all_wait_view(n).into_object().unwrap();
+    assert_eq!(view["since"], Value::from(100));
+    assert_eq!(view["cause"], Value::from("offline"));
+    assert!(!tick(n, "notLoaded", 1, 1960, "1", 1950., true));
+    assert_eq!(all_wait_view(n), Value::Null);
+}
+
+#[test]
+fn continuous_wait_counts_actual_proofs_across_changes_and_flat_minutes() {
+    let n = &mut Map::new();
+    for (i, cause) in [
+        "stale_database",
+        "projection_stale",
+        "locks_unread",
+        "notLoaded",
+        "stale_database",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            tick(n, cause, 1, 100 + 60 * i as i64, "1", 0., true),
+            i == 4
+        );
+    }
+    assert_eq!(
+        all_wait_view(n).into_object().unwrap()["since"],
+        Value::from(100)
+    );
+}
+
+#[test]
+fn a_refused_third_proof_retries_with_the_current_cause_after_a_flat_minute() {
+    let note = &mut Map::new();
+    for now in [60, 120, 180] {
+        let pending = update(
+            note,
+            Sample {
+                cause: "stale_database",
+                count: 1,
+                proof: true,
+                success: 0.,
+            },
+            now,
+            "1",
+            true,
+        );
+        assert_eq!(pending.is_some(), now == 180);
+        // No admission, so no receipt.
+    }
+    assert!(tick(note, "projection_stale", 1, 240, "1", 0., true));
+    let view = all_wait_view(note).into_object().unwrap();
+    assert_eq!(view["cause"], Value::from("projection_stale"));
+    assert_eq!(view["since"], Value::from(60));
 }

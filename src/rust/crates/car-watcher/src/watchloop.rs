@@ -136,6 +136,9 @@ pub trait World: crate::homes::HomesApp {
     fn refresh_homes(&self, _homes: &mut Homes) {}
     fn engine_state(&self) -> String;
     fn managed(&self) -> car_policy::settings::managed::Managed;
+    fn personal_settings(&self) -> Value {
+        self.values()
+    }
     fn settings_good(&self) -> bool;
     fn failure_baseline(&mut self);
     /// `sweep_set_aside(self.paths, self.logger.info)`: `Err` is an exception the reference's sweep does not catch
@@ -147,6 +150,9 @@ pub trait World: crate::homes::HomesApp {
     fn new_waking(&mut self) -> Option<Waking>;
     fn new_afterwork(&mut self) -> Res<AfterWork>;
     fn watcher_notice(&self, event: &str, detail: Map, last: bool) -> Res<()>;
+    fn queue_wait(&self, detail: Map) -> Res<bool> {
+        self.watcher_notice("all_wait", detail, false).map(|_| true)
+    }
     /// The watcher's number line (`numbers`), written when it is due, between two ticks: the seconds until the next one,
     /// or None in a world that keeps none (every stand-in).
     fn numbers(&mut self) -> Option<f64> {
@@ -167,6 +173,7 @@ pub trait World: crate::homes::HomesApp {
     fn unmatched(&self) -> Option<&'static str> {
         None
     }
+    fn save_receipts(&mut self, _previous: Option<&Value>, _note: &mut Map) {}
     fn previous_check(&self) -> Option<Value> {
         None
     }
@@ -191,7 +198,7 @@ pub struct Loop {
     unknown_error: Value,
     labels: Labels,
     told_labels: Vec<String>,
-    retry_note: bool,
+    retry: selfcheck::Retry,
     pub self_check_written: Option<Value>,
     pub homes: Homes,
 }
@@ -210,21 +217,10 @@ impl Loop {
             unknown_error: Value::Null,
             labels: Labels::default(),
             told_labels: Vec::new(),
-            retry_note: false,
+            retry: Default::default(),
             self_check_written: None,
             homes: Homes::new(),
         }
-    }
-
-    /// Whether the watcher's own judge found that recovery cannot work here (the snapshot's `blocked`).
-    pub fn blocked(&self) -> bool {
-        self.self_check_written
-            .as_ref()
-            .and_then(|note| match note {
-                Value::Object(map) => map.get("blocked"),
-                _ => None,
-            })
-            .is_some_and(|word| !matches!(word, Value::Null))
     }
 }
 

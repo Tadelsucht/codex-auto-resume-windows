@@ -3,6 +3,31 @@
 use super::*;
 use car_machine::json::NULL;
 
+impl Loop {
+    /// Whether the watcher's own judge found that recovery cannot work here (the snapshot's `blocked`).
+    pub fn blocked(&self) -> bool {
+        self.self_check_written
+            .as_ref()
+            .and_then(|note| match note {
+                Value::Object(map) => map.get("blocked"),
+                _ => None,
+            })
+            .is_some_and(|word| !matches!(word, Value::Null))
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Retry {
+    pub(super) notice: Option<f64>,
+    write: Option<f64>,
+}
+
+impl Retry {
+    pub(super) fn due(last: Option<f64>, now: f64) -> bool {
+        last.is_none_or(|at| now < at || now - at >= impossible::LOOK_EVERY_SECONDS)
+    }
+}
+
 /// `_self_check(store, engine, started)`: one tick of the watcher's judge of its own looks, and what it says written
 /// beside the heartbeat, only when that changed.
 pub(super) fn self_check(
@@ -105,12 +130,19 @@ pub(super) fn self_check(
     ) else {
         return;
     };
-    let mut notice = None;
+    let first = state.self_check_written.is_none();
     if let Value::Object(note) = &mut written {
-        if state.self_check_written.is_none() {
+        if first {
             state.self_check_written = world.previous_check();
-            state.retry_note = true;
         }
+        world.save_receipts(
+            if first {
+                state.self_check_written.as_ref()
+            } else {
+                None
+            },
+            note,
+        );
         if let Some(Value::Object(before)) = &state.self_check_written
             && let Some(cell) = before.get("all_wait")
         {
@@ -126,11 +158,30 @@ pub(super) fn self_check(
                 (now, &engine_word),
             )
         }) {
-            Ok(detail) => notice = detail,
+            Ok(Some((detail, key))) => {
+                // Only queue admission is a receipt. A crash before saving it can
+                // repeat a notice, never silence one the queue refused.
+                let result = guarded(|| world.queue_wait(detail));
+                if matches!(result, Ok(true)) {
+                    all_wait::accepted(note, key);
+                    state.retry.notice = None;
+                } else {
+                    state.retry.notice = Some(now);
+                    if let Err(error) = result {
+                        world.record_failure("the recovery wait notice", &error);
+                    }
+                }
+            }
+            Ok(None) => {}
             Err(failed) => world.record_failure("checking due recoveries", &failed),
         }
     }
-    if !state.retry_note
+    if !Retry::due(state.retry.write, now) {
+        state.self_check_written = Some(written);
+        return;
+    }
+    if !first
+        && state.retry.write.is_none()
         && state
             .self_check_written
             .as_ref()
@@ -138,9 +189,9 @@ pub(super) fn self_check(
     {
         return;
     }
-    match world.write_self_check(&written) {
+    match guarded(|| world.write_self_check(&written)) {
         Ok(()) => {
-            state.retry_note = false;
+            state.retry.write = None;
             if let Value::Object(map) = &written
                 && let Some(blocked) = map.get("blocked")
                 && !matches!(blocked, Value::Null)
@@ -152,16 +203,11 @@ pub(super) fn self_check(
             }
         }
         Err(failed) => {
-            state.retry_note = true;
+            state.retry.write = Some(now);
             world.record_failure("writing the self-check", &failed);
         }
     }
     state.self_check_written = Some(written);
-    if let Some(detail) = notice
-        && let Err(failed) = world.watcher_notice("all_wait", detail, false)
-    {
-        world.record_failure("the recovery wait notice", &failed);
-    }
 }
 
 /// `_layout_said()`: (Codex's version where the app runs in a layout this version has not been tested on, the

@@ -37,7 +37,13 @@ fn number(map: &Map, key: &str) -> i64 {
 // At capacity, keep the warning visible but stop adding notices until a
 // confirmed recovery. Evicting an old key would allow a repeat on rollback.
 const LIMIT: usize = 48;
-fn update(note: &mut Map, s: Sample<'_>, now: i64, version: &str, enabled: bool) -> bool {
+
+fn notice_key(cause: &str, version: &str) -> Value {
+    use car_machine::hash::{hex, sha256};
+    Value::from(hex(&sha256(format!("{cause}|{version}").as_bytes())[..16]))
+}
+
+fn update(note: &mut Map, s: Sample<'_>, now: i64, version: &str, enabled: bool) -> Option<Value> {
     let previous = match note.get("all_wait") {
         Some(Value::Object(m)) => m,
         _ => &Map::new(),
@@ -47,7 +53,7 @@ fn update(note: &mut Map, s: Sample<'_>, now: i64, version: &str, enabled: bool)
         _ => 0.,
     };
     let progressed = s.success > last;
-    let mut told = match previous.get("told") {
+    let told = match previous.get("told") {
         Some(Value::Array(keys)) if !progressed => keys
             .iter()
             .take(LIMIT)
@@ -59,40 +65,42 @@ fn update(note: &mut Map, s: Sample<'_>, now: i64, version: &str, enabled: bool)
         _ => Vec::new(),
     };
     let mut wait = Map::new();
-    let mut tell = false;
+    let mut tell = None;
     if wait_key(s.cause).is_some() {
         let since = number(previous, "since");
-        let same = !progressed
-            && previous.get("cause").and_then(text) == Some(s.cause)
-            && (0..=now).contains(&since);
-        let since = if same { since } else { now };
-        let looks = if s.proof {
-            if same {
-                number(previous, "looks").clamp(0, impossible::TICKS - 1) + 1
-            } else {
-                1
-            }
+        let prior = previous.get("cause").and_then(text);
+        let ongoing =
+            !progressed && prior.and_then(wait_key).is_some() && (0..=now).contains(&since);
+        let since = if ongoing { since } else { now };
+        // A change in the evidence is not progress. Count only actual proofs,
+        // and never substitute elapsed sleep for a missing proof.
+        let proofs = if ongoing {
+            number(previous, "looks").clamp(0, impossible::TICKS)
         } else {
             0
         };
-        let ready = if s.proof {
-            looks >= impossible::TICKS
-        } else {
-            now - since >= 1800
-        };
+        let looks = (proofs + i64::from(s.proof)).min(impossible::TICKS);
+        let timed = !s.proof || (ongoing && previous.get("timed") == Some(&Value::Bool(true)));
+        if timed {
+            wait.insert("timed".into(), Value::Bool(true));
+        }
+        // After a warning, don't announce a different ordinary wait on its
+        // very first observation. Keep the original clock for the next look.
+        let switching = ongoing
+            && prior != Some(s.cause)
+            && previous.get("ready") == Some(&Value::Bool(true))
+            && !s.proof
+            && prior.is_some_and(|cause| told.contains(&notice_key(cause, version)));
+        let ready = !switching && (looks >= impossible::TICKS || (timed && now - since >= 1800));
         wait.insert("cause".into(), Value::from(s.cause));
         wait.insert("count".into(), Value::from(s.count.min(999_999)));
         wait.insert("since".into(), Value::from(since));
         wait.insert("looks".into(), Value::from(looks));
         wait.insert("ready".into(), Value::Bool(ready));
         if ready && enabled && told.len() < LIMIT {
-            use car_machine::hash::{hex, sha256};
-            let key = Value::from(hex(
-                &sha256(format!("{}|{version}", s.cause).as_bytes())[..16]
-            ));
+            let key = notice_key(s.cause, version);
             if !told.contains(&key) {
-                told.push(key);
-                tell = true;
+                tell = Some(key);
             }
         }
     }
@@ -107,11 +115,23 @@ fn update(note: &mut Map, s: Sample<'_>, now: i64, version: &str, enabled: bool)
     }
     tell
 }
+
+pub(super) fn accepted(note: &mut Map, key: Value) {
+    if let Some(Value::Object(wait)) = note.get_mut("all_wait")
+        && let Value::Array(keys) = wait
+            .entry("told".into())
+            .or_insert_with(|| Value::Array(Vec::new()))
+    {
+        keys.push(key);
+    }
+}
+
 #[derive(Default)]
 struct Due {
     first: String,
     count: i64,
     mixed: bool,
+    other_home: bool,
     any: bool,
 }
 impl Due {
@@ -142,9 +162,15 @@ impl Due {
         self.count += 1;
     }
 
-    fn handed(&mut self, waits: &Map) {
+    fn in_home(&mut self, home: &str, reason: &str) {
+        let before = self.count;
+        self.add(reason);
+        self.other_home |= !home.is_empty() && self.count != before;
+    }
+
+    fn handed(&mut self, home: &str, waits: &Map) {
         for reason in waits.values() {
-            self.add(text(reason).unwrap_or(""));
+            self.in_home(home, text(reason).unwrap_or(""));
         }
     }
 
@@ -158,12 +184,20 @@ impl Due {
             return (problem, self.count);
         }
         if !self.any {
-            return (unmatched.unwrap_or(""), 0);
+            // With no record, only the independently verified writer and
+            // growing rollout can prove a history stall.
+            let silent = rule.filter(|r| *r == "stale_database");
+            return (silent.or(unmatched).unwrap_or(""), 0);
         }
         if self.mixed || self.count == 0 {
             return ("", 0);
         }
         let raw = self.first.as_str();
+        // Only the default home was probed. A common raw reason is still
+        // valid across homes, but its local explanation does not travel.
+        if self.other_home {
+            return (raw, self.count);
+        }
         let proved = rule.filter(|r| match *r {
             "held_elsewhere" => impossible::ELSEWHERE_REASONS.contains(&raw),
             "locks_unread" => impossible::LOCKS_UNREAD_REASONS.contains(&raw),
@@ -173,6 +207,23 @@ impl Due {
         (proved.unwrap_or(raw), self.count)
     }
 }
+pub(crate) fn quiet_now(
+    own: &Value,
+    managed: &car_policy::settings::managed::Managed,
+    now: f64,
+) -> bool {
+    car_policy::settings::managed::quiet_sources(own, managed)
+        .iter()
+        .any(|source| {
+            car_policy::classify::quiet::quiet_until(
+                &Value::Float(now),
+                source,
+                crate::notices::local_clock().as_ref(),
+            )
+            .map_or(true, |until| until.is_some())
+        })
+}
+
 fn suppressed(enabled: bool, observing: bool, quiet: bool, power: bool) -> bool {
     !enabled || observing || quiet || power
 }
@@ -224,7 +275,7 @@ impl Look {
         engine: Option<&dyn TickEngine>,
         note: &mut Map,
         time: (f64, &Value),
-    ) -> Res<Option<Map>> {
+    ) -> Res<Option<(Map, Value)>> {
         use car_policy::settings;
         let (now, version) = time;
         let seen = engine.map_or(Value::Null, TickEngine::version_seen);
@@ -232,16 +283,7 @@ impl Look {
         let settings = world.values();
         let managed = world.managed();
         let facts = store.settings_facts()?;
-        let quiet = settings::managed::quiet_sources(&settings, &managed)
-            .iter()
-            .any(|source| {
-                car_policy::classify::quiet::quiet_until(
-                    &Value::Float(now),
-                    source,
-                    crate::notices::local_clock().as_ref(),
-                )
-                .map_or(true, |until| until.is_some())
-            });
+        let quiet = quiet_now(&world.personal_settings(), &managed, now);
         let skip = suppressed(
             facts.enabled && !managed.disable_auto_resume,
             facts.observe_only,
@@ -249,19 +291,16 @@ impl Look {
             self.power,
         );
         let mut due = Due::default();
-        let success =
-            store.visit_due_waits(now, engine.map_or(0., TickEngine::reset_grace), |reason| {
-                due.add(reason)
-            })?;
-        for e in engine.into_iter().chain(
-            state
-                .homes
-                .runs
-                .iter()
-                .filter(|r| !r.retiring)
-                .map(|r| &*r.engine),
-        ) {
-            due.handed(&e.handed_waits());
+        let success = store.visit_due_by_home(
+            now,
+            engine.map_or(0., TickEngine::reset_grace),
+            |home, reason| due.in_home(home, reason),
+        )?;
+        if let Some(engine) = engine {
+            due.handed("", &engine.handed_waits());
+        }
+        for run in state.homes.runs.iter().filter(|r| !r.retiring) {
+            due.handed(&run.key, &run.engine.handed_waits());
         }
         let unmatched = world.unmatched();
         let old = match note.get("all_wait") {
@@ -275,7 +314,10 @@ impl Look {
         let rule = if self.sampled {
             self.rule
         } else {
-            previous.as_deref()
+            // A record that disappeared is not evidence of a silent stall.
+            previous
+                .as_deref()
+                .filter(|_| due.any || old.is_some_and(|m| number(m, "count") == 0))
         };
         let (cause, count) = if skip {
             ("", 0)
@@ -300,7 +342,7 @@ impl Look {
         }
         let proof = proven(cause);
         let enabled = settings::notification_enabled(&settings, "all_wait").unwrap_or(false);
-        if update(
+        if let Some(key) = update(
             note,
             Sample {
                 cause,
@@ -310,11 +352,11 @@ impl Look {
             },
             now as i64,
             version,
-            enabled,
+            enabled && super::selfcheck::Retry::due(state.retry.notice, now),
         ) && let Ok(mut detail) = all_wait_view(note).into_object()
         {
             detail.insert("now".into(), Value::from(now as i64));
-            return Ok(Some(detail));
+            return Ok(Some((detail, key)));
         }
         Ok(None)
     }

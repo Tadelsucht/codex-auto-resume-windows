@@ -504,24 +504,58 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
 /// Read all homes without retaining a list. A due attempt parked by a gate has
 /// already moved next_retry_at forward by the time the self-check runs. A
 /// scheduled retry without that gate has not yet been looked at.
+fn visit_waiting(
+    db: &rusqlite::Connection,
+    now: f64,
+    grace: f64,
+    default_only: bool,
+    mut visit: impl FnMut(&str, &str, &str),
+) -> Result<bool> {
+    use crate::machine::vocab::WAITING;
+    use crate::value::{each_row, get, marks, text_of, truthy, words};
+    let mut args = vec![
+        Value::Float(now),
+        Value::Float(now - grace),
+        Value::Float(now),
+    ];
+    args.extend(words(WAITING));
+    // The default home's history probe also needs to distinguish no records
+    // from intentional waits. Keep its oldest-first lock sampling order.
+    let scope = if default_only {
+        "i.home_key='' ORDER BY i.detected_at, i.interruption_id"
+    } else {
+        "is_due"
+    };
+    let mut any = false;
+    let sql=format!("SELECT i.home_key,i.thread_id,i.last_error,
+        (i.cancel_requested=0 AND i.hold IS NULL
+        AND coalesce(t.enabled,1)=1 AND coalesce(i.not_before,0)<=?
+        AND (i.reset_at IS NULL OR i.reset_at<=?)
+        AND (i.next_retry_at<=? OR (i.gate_eval_at IS NOT NULL
+          AND i.state IN ('waiting_for_app','waiting_for_loaded_thread','waiting_for_usage','waiting_retry')))) AS is_due
+        FROM interruptions i LEFT JOIN threads t ON t.thread_id=i.thread_id
+        WHERE i.state IN ({}) AND {scope}", marks(WAITING.len()));
+    each_row(db, &sql, &args, |row| {
+        any = true;
+        if truthy(get(&row, "is_due")) {
+            visit(
+                text_of(&row, "home_key").unwrap_or(""),
+                text_of(&row, "thread_id").unwrap_or(""),
+                text_of(&row, "last_error").unwrap_or(""),
+            );
+        }
+    })?;
+    Ok(any)
+}
+
 fn wait_sample(
     db: &rusqlite::Connection,
     now: f64,
     grace: f64,
-    mut visit: impl FnMut(&str),
+    visit: impl FnMut(&str, &str, &str),
 ) -> Result<f64> {
-    use crate::machine::vocab::WAITING;
-    use crate::value::{each_row, marks, scalar, words};
-    let mut args = words(WAITING);
-    args.extend([now, now - grace, now].map(Value::Float));
-    each_row(db,&format!("SELECT i.last_error FROM interruptions i
-        LEFT JOIN threads t ON t.thread_id=i.thread_id
-        WHERE i.state IN ({}) AND i.cancel_requested=0 AND i.hold IS NULL
-        AND coalesce(t.enabled,1)=1 AND coalesce(i.not_before,0)<=?
-        AND (i.reset_at IS NULL OR i.reset_at<=?)
-        AND (i.next_retry_at<=? OR (i.gate_eval_at IS NOT NULL
-          AND i.state IN ('waiting_for_app','waiting_for_loaded_thread','waiting_for_usage','waiting_retry')))",
-        marks(WAITING.len())), &args,|row|visit(crate::value::text_of(&row,"last_error").unwrap_or("")))?;
+    use crate::value::scalar;
+    visit_waiting(db, now, grace, false, visit)?;
     // A submission alone is not confirmation. Preserve the high water mark
     // across history pruning, in the same bounded note as the notice keys.
     let at = scalar(db, "SELECT max(turn_started_at) FROM interruptions", &[])?;
@@ -577,7 +611,30 @@ impl Store {
         grace: f64,
         mut visit: impl FnMut(&str),
     ) -> Result<f64> {
-        self.read(|db| wait_sample(db, now, grace, &mut visit))
+        self.visit_due_by_home(now, grace, |_, reason| visit(reason))
+    }
+
+    pub fn visit_due_by_home(
+        &self,
+        now: f64,
+        grace: f64,
+        mut visit: impl FnMut(&str, &str),
+    ) -> Result<f64> {
+        self.read(|db| wait_sample(db, now, grace, |home, _, reason| visit(home, reason)))
+    }
+
+    /// Visit only due default-home records, returning whether any wait exists there.
+    pub fn visit_default_waits(
+        &self,
+        now: f64,
+        grace: f64,
+        mut visit: impl FnMut(&str, &str),
+    ) -> Result<bool> {
+        self.read(|db| {
+            visit_waiting(db, now, grace, true, |_, thread, reason| {
+                visit(thread, reason)
+            })
+        })
     }
 }
 
