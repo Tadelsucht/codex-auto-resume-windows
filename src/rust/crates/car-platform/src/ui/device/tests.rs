@@ -402,12 +402,9 @@ fn a_frame_is_due_once_the_last_one_is_on_its_way() {
 
 #[test]
 fn a_chain_that_gives_no_place_back_is_drawn_on_all_the_same() {
-    use std::os::windows::io::{FromRawHandle, OwnedHandle};
-    use windows::Win32::System::Threading::CreateEventW;
-    // SAFETY: an event of this test's own that nobody sets, and the value takes it over.
-    let never =
-        unsafe { OwnedHandle::from_raw_handle(CreateEventW(None, false, false, None).unwrap().0) };
-    let place = Place::new(never);
+    // A thread's handle is signalled when it ends, and this one waits for as long as the test holds the other end.
+    let (_hold, held) = std::sync::mpsc::channel::<()>();
+    let place = Place::new(std::thread::spawn(move || held.recv()).into());
     assert!(place.is_free(), "nothing was drawn yet");
     place.use_up();
     assert!(!place.is_free());

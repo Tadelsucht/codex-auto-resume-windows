@@ -24,7 +24,7 @@ to the default folder or a list of folders lost when settings were reset.
 ### Both editions
 
 - **A Codex update can rearrange its processes without stopping recoveries.** The watcher finds the Codex server that
-  has your conversation open, however the app starts its servers. (new since beta.4)
+  has your conversation open even when the app runs more than one. (new since beta.4)
   (reported by [@qweenhool](https://github.com/qweenhool), [#85](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues/85))
 - **All windows now use Rust.** This includes the Dashboard with its
   dialogs, the icon with its popup, menu and cards, and the setup window that installs, updates, repairs and removes. The watcher has been
