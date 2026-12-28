@@ -49,26 +49,6 @@ fn proof(row: &rusqlite::Row<'_>) -> Option<(String, f64, String)> {
 }
 
 impl Store {
-    /// Older writers did not mark individual drafts. A sole unchanged
-    /// default can use them, without assigning them to that folder forever.
-    pub fn may_use_draft(&self, row: &Row, folder: &str) -> bool {
-        self.read(|db| {
-            if let Some(owner) = self.record_owner(db, row)? {
-                return Ok(owner == folder);
-            }
-            Ok(!owners::exists(db)?
-                && text_of(row, "home_key") == Some("")
-                && first(
-                    db,
-                    "SELECT 1 FROM interruptions WHERE home_key<>'' LIMIT 1",
-                    &[],
-                )?
-                .is_none()
-                && !self.roles_changed(db, folder)?)
-        })
-        .unwrap_or(false)
-    }
-
     fn with_single_receipts<T>(&self, write: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let path = self.receipts()?;
         if !path.exists() {
@@ -165,9 +145,13 @@ impl Store {
         Ok(our_table(&db, "main")?.then_some(db))
     }
 
-    pub(super) fn single_owner(&self, row: &Row) -> Option<String> {
-        let id = text_of(row, "interruption_id")?;
-        let detected = number(get(row, "detected_at"))?;
+    pub(super) fn single_owner(&self, row: &Row) -> Result<Option<String>> {
+        let (Some(id), Some(detected)) = (
+            text_of(row, "interruption_id"),
+            number(get(row, "detected_at")),
+        ) else {
+            return Ok(None);
+        };
         if let Some((_, _, key)) = self
             .unwritten_owners
             .borrow()
@@ -175,16 +159,19 @@ impl Store {
             .rev()
             .find(|(i, t, _)| i == id && *t == detected)
         {
-            return Some(key.clone());
+            return Ok(Some(key.clone()));
         }
-        let db = self.single_receipts().ok()??;
-        db.query_row(
-            "SELECT folder FROM default_records WHERE id=? AND detected=?",
-            params![id, detected],
-            |r| r.get::<_, String>(0),
-        )
-        .ok()
-        .filter(|key| ids::is_digest_text(key))
+        let Some(db) = self.single_receipts()? else {
+            return Ok(None);
+        };
+        Ok(db
+            .query_row(
+                "SELECT folder FROM default_records WHERE id=? AND detected=?",
+                params![id, detected],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+            .filter(|key| ids::is_digest_text(key)))
     }
 
     /// Check once per engine. An extra already in state may be today's

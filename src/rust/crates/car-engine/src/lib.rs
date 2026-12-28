@@ -148,8 +148,12 @@ pub struct Engine {
     pub default_home_key: String,
     bound_home: Option<(String, String)>,
     pub wake_pending: Box<dyn Fn() -> bool>,
+    /// Stop before each attempt. At launch also check the settings snapshot.
+    pub stop_pending: Box<dyn Fn(bool) -> bool>,
     home: HomeKey,
     pub retiring: bool,
+    /// An unreadable removal list permits detection and reconciliation only.
+    pub removal_pending: bool,
     pub open_store: bool,
     pub once_words: Option<Box<dyn OnceWords>>,
     pub policy_values: Map,
@@ -207,7 +211,6 @@ pub struct Engine {
     pub(crate) once_sent: HashMap<String, Value>,
     pub(crate) once_back: HashMap<String, Value>,
     pub(crate) once_seen: HashMap<String, Value>,
-    pub(crate) once_doubted: HashSet<String>,
     pub(crate) session_holders: HashMap<String, Value>,
     pub(crate) session_kinds: Option<BTreeSet<String>>,
     pub(crate) widened: Option<BTreeSet<String>>,
@@ -255,7 +258,6 @@ impl Engine {
             ("once_sent", self.once_sent.len()),
             ("once_back", self.once_back.len()),
             ("once_seen", self.once_seen.len()),
-            ("once_doubted", self.once_doubted.len()),
             ("session_holders", self.session_holders.len()),
             ("loaded_since", self.loaded_since.len()),
             ("for_open_seen", self.for_open_seen.len()),
@@ -322,7 +324,9 @@ impl Engine {
             default_home_key: String::new(),
             bound_home: None,
             wake_pending: Box::new(|| false),
+            stop_pending: Box::new(|_| false),
             retiring: false,
+            removal_pending: false,
             open_store: given.open_store,
             once_words: given
                 .once_words
@@ -372,7 +376,6 @@ impl Engine {
             once_sent: HashMap::new(),
             once_back: HashMap::new(),
             once_seen: HashMap::new(),
-            once_doubted: HashSet::new(),
             session_holders: HashMap::new(),
             session_kinds: None,
             widened: None,
@@ -496,7 +499,7 @@ impl Engine {
             ));
         }
         for rec in &due {
-            if (self.wake_pending)() {
+            if self.interrupted(false) {
                 break;
             }
             if car_scheduler::caught(|| self.look(rec)).is_err() {
@@ -512,7 +515,7 @@ impl Engine {
                 self.settle_launch(current.row(), &response, false)
             });
         }
-        if (self.wake_pending)() {
+        if self.interrupted(false) {
             return Ok(());
         }
         // v0.6.14: what the watch found no trace of, put to the plug for one more send (P7).
@@ -590,7 +593,7 @@ impl Engine {
             };
             // A change of role changes the key, but the old marker still belongs to this folder.
             let ours = if home.is_empty() && !self.home_key.is_empty() {
-                self.store.default_owner(&row).as_deref() == Some(self.home_key.as_str())
+                self.store.default_owner(&row)?.as_deref() == Some(self.home_key.as_str())
             } else {
                 home == self.home_key || (self.home_key.is_empty() && home == self.default_home_key)
             };

@@ -272,7 +272,7 @@ impl Homes {
             }
             if let Some(run) = runs.iter_mut().find(|run| run.key == *key) {
                 run.retiring = false;
-                run.engine.set_retiring(self.saved.busy);
+                run.engine.set_retiring(false);
             }
             unsaid.remove(key);
             false
@@ -351,12 +351,14 @@ impl Homes {
                     &run.key,
                     std::rc::Rc::clone(&run.lock),
                 )?;
-                run.engine.set_retiring(run.retiring || self.saved.busy);
+                run.engine.set_retiring(run.retiring);
+                run.engine.set_removal_pending(self.saved.busy);
             }
         }
         for (key, (path, alias)) in &wanted {
             if let Some(run) = self.runs.iter_mut().find(|run| &run.key == key) {
-                run.engine.set_retiring(run.retiring || self.saved.busy);
+                run.engine.set_retiring(run.retiring);
+                run.engine.set_removal_pending(self.saved.busy);
                 run.alias = alias.clone();
                 if now - run.asked_at >= RETRY_SECONDS {
                     run.asked_at = now;
@@ -439,7 +441,8 @@ impl Homes {
         })();
         let (backend, mut engine) = built.inspect_err(|_| lock.borrow_mut().exit())?;
         let retiring = self.saved.removing(key);
-        engine.set_retiring(retiring || self.saved.busy);
+        engine.set_retiring(retiring);
+        engine.set_removal_pending(self.saved.busy);
         self.runs.push(HomeRun {
             key: key.to_owned(),
             path: path.to_owned(),

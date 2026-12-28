@@ -1,7 +1,251 @@
 use super::*;
 
 #[test]
-fn upgrading_the_only_home_spends_its_pending_words_once() {
+fn readable_but_unwritable_legacy_words_do_not_block_the_plain_recovery() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let w = scratch("roles-no-replace");
+    let side = Side::at(&w.store.state_dir.join("a"), BASE);
+    let thread = fail(&side);
+    reader(&w, &side, "", "").tick().unwrap();
+    let id = w.record(thread);
+    draft(&w, &id, "Keep privately");
+    let path = w.store.state_dir.join("once-words.json");
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&path)
+        .unwrap();
+    side.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    let mut engine = reader(&w, &side, &"a".repeat(64), "");
+    for _ in 0..2 {
+        side.clock.turn(330.);
+        engine.tick().unwrap();
+    }
+    assert_eq!(sent(&side), 1);
+    assert!(!message(&side).contains("Keep privately"));
+    drop(file);
+    side.clock.turn(60.);
+    engine.tick().unwrap();
+    assert!(
+        std::fs::read_to_string(path)
+            .unwrap()
+            .contains("Keep privately")
+    );
+}
+
+#[test]
+fn a_reader_with_no_folder_identity_cannot_spend_a_file_draft() {
+    let w = scratch("roles-unidentified");
+    let side = Side::at(&w.store.state_dir.join("a"), BASE);
+    let thread = fail(&side);
+    let mut engine = reader(&w, &side, "", "");
+    engine.tick().unwrap();
+    draft(&w, &w.record(thread), "Private instructions");
+    side.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    side.clock.turn(130.);
+    engine.tick().unwrap();
+    assert_eq!(sent(&side), 0);
+    side.clock.turn(330.);
+    engine.tick().unwrap();
+    assert_eq!(sent(&side), 1);
+    assert!(!message(&side).contains("Private instructions"));
+}
+
+#[test]
+fn a_busy_owner_lookup_does_not_park_a_proven_draft() {
+    let w = scratch("roles-owner-read");
+    let side = Side::at(&w.store.state_dir.join("a"), BASE);
+    let folder = "a".repeat(64);
+    let thread = fail(&side);
+    let mut engine = reader(&w, &side, &folder, "");
+    engine.tick().unwrap();
+    let id = w.record(thread);
+    draft(&w, &id, "Proven before the lock");
+    side.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    let receipts =
+        rusqlite::Connection::open(w.store.state_dir.join("usage-answers.sqlite")).unwrap();
+    receipts.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    side.clock.turn(130.);
+    engine.tick().unwrap();
+    assert_eq!(sent(&side), 0);
+    receipts.execute_batch("ROLLBACK").unwrap();
+    side.clock.turn(330.);
+    engine.tick().unwrap();
+    assert_eq!(sent(&side), 1);
+    assert!(message(&side).contains("Proven before the lock"));
+}
+
+#[test]
+fn saving_again_confirms_the_draft_for_this_home_only() {
+    for copied in [false, true] {
+        let w = scratch(&format!("legacy-save-{copied}"));
+        let [a, b] = ["a", "b"].map(|name| Side::at(&w.store.state_dir.join(name), BASE));
+        let thread = fail(&a);
+        assert_eq!(thread, fail(&b));
+        reader(&w, &a, "", "").tick().unwrap();
+        let id = w.record(thread);
+        let folder = "a".repeat(64);
+        let other = "b".repeat(64);
+        w.store.note_default_home(&folder).unwrap();
+        w.store.bind_home(&other, &folder).unwrap();
+        draft(&w, &id, "Old draft");
+        a.clock.turn(130.);
+        reader(&w, &a, &folder, "").tick().unwrap();
+        assert_eq!(sent(&a), 0);
+        let path = w.store.state_dir.join("once-words.json");
+        let host = car_control::host::SystemHost::new("");
+        let held = car_control::oncewords::OnceWords::of(path.to_str().unwrap(), &host);
+        assert!(
+            held.in_home(&folder)
+                .put(&id, &Value::from("Confirmed for A"), None, || Ok::<_, ()>(
+                    ()
+                ))
+                .unwrap()
+        );
+        let (target, key) = if copied { (&b, &other) } else { (&a, &folder) };
+        target.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+        for _ in 0..3 {
+            target.clock.turn(330.);
+            reader(&w, target, key, "").tick().unwrap();
+            if sent(target) > 0 {
+                assert_eq!(message(target).contains("Confirmed for A"), !copied);
+                break;
+            }
+        }
+        assert_eq!(sent(target), 1);
+    }
+}
+
+#[test]
+fn a_clear_after_spending_still_wins_before_launch() {
+    let w = scratch("roles-clear");
+    let side = Side::at(&w.store.state_dir.join("a"), BASE);
+    let folder = "a".repeat(64);
+    let thread = fail(&side);
+    let mut engine = reader(&w, &side, &folder, "");
+    engine.tick().unwrap();
+    let id = w.record(thread);
+    draft(&w, &id, "Cleared before launch");
+    let path = w.store.state_dir.join("once-words.json");
+    let key = id.clone();
+    engine.log_sink = Box::new(move |_, event, _| {
+        if event == "queue_submission_started" {
+            let host = car_control::host::SystemHost::new("");
+            let held = car_control::oncewords::OnceWords::of(path.to_str().unwrap(), &host);
+            assert!(held.clear(&key, || Ok::<_, ()>(())).unwrap());
+        }
+    });
+    side.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    side.clock.turn(130.);
+    engine.tick().unwrap();
+    assert_eq!(sent(&side), 0);
+    assert_eq!(
+        w.store.get(&id).unwrap().unwrap()["attempt_count"],
+        0.into()
+    );
+    engine.log_sink = Box::new(|_, _, _| {});
+    side.clock.turn(130.);
+    engine.tick().unwrap();
+    assert_eq!(sent(&side), 1);
+    assert!(!message(&side).contains("Cleared before launch"));
+}
+
+#[test]
+fn an_unreadable_draft_waits_for_a_definite_read() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let w = scratch("roles-unreadable");
+    let side = Side::at(&w.store.state_dir.join("a"), BASE);
+    let folder = "a".repeat(64);
+    let thread = fail(&side);
+    let mut engine = reader(&w, &side, &folder, "");
+    engine.tick().unwrap();
+    let id = w.record(thread);
+    draft(&w, &id, "Include this once");
+    side.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(w.store.state_dir.join("once-words.json"))
+        .unwrap();
+    for _ in 0..2 {
+        side.clock.turn(930.);
+        engine.tick().unwrap();
+        assert_eq!(sent(&side), 0);
+    }
+    assert_eq!(
+        w.store.get(&id).unwrap().unwrap()["attempt_count"],
+        0.into()
+    );
+    drop(file);
+    for _ in 0..2 {
+        side.clock.turn(130.);
+        engine.tick().unwrap();
+    }
+    assert_eq!(sent(&side), 1);
+    assert!(message(&side).contains("Include this once"));
+}
+
+#[test]
+fn an_unproven_legacy_draft_is_kept_once_without_blocking_recovery() {
+    legacy(true);
+}
+
+#[test]
+fn a_second_home_does_not_strand_an_unproven_legacy_draft() {
+    legacy(false);
+}
+
+fn legacy(copied: bool) {
+    let w = scratch(&format!("roles-unknown-{copied}"));
+    let [a, b] = ["a", "b"].map(|name| Side::at(&w.store.state_dir.join(name), BASE));
+    let thread = fail(&a);
+    assert_eq!(thread, fail(&b));
+    reader(&w, &a, "", "").tick().unwrap();
+    let id = w.record(thread);
+    draft(&w, &id, "Private legacy instructions");
+    let (target, folder) = if copied {
+        (&b, "b".repeat(64))
+    } else {
+        (&a, "a".repeat(64))
+    };
+    w.store.note_default_home(&folder).unwrap();
+    if !copied {
+        w.store.bind_home(&"b".repeat(64), &folder).unwrap();
+    }
+    target.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
+    target.clock.turn(130.);
+    let notices = std::rc::Rc::new(std::cell::Cell::new(0));
+    for _ in 0..5 {
+        let mut engine = reader(&w, target, &folder, "");
+        let count = notices.clone();
+        engine.log_sink = Box::new(move |_, event, _| {
+            if event == "once_words_kept" {
+                count.set(count.get() + 1);
+            }
+        });
+        let prior = sent(target);
+        engine.tick().unwrap();
+        if sent(target) > prior {
+            assert!(!message(target).contains("Private legacy instructions"));
+        }
+        target.clock.turn(320.);
+    }
+    assert_eq!(sent(target), 1);
+    assert_eq!(notices.get(), 1);
+    let path = w.store.state_dir.join("once-words.json");
+    let host = car_control::host::SystemHost::new("");
+    assert_eq!(
+        car_control::oncewords::OnceWords::of(path.to_str().unwrap(), &host)
+            .words(&id)
+            .unwrap()
+            .unwrap()
+            .as_str(),
+        Some("Private legacy instructions")
+    );
+}
+
+#[test]
+fn upgrading_the_only_home_spends_its_proven_pending_words_once() {
     for note in ["missing", "unchanged", "damaged"] {
         let w = scratch(&format!("roles-upgrade-{note}"));
         let side = Side::at(&w.store.state_dir.join("a"), BASE);
@@ -14,7 +258,9 @@ fn upgrading_the_only_home_spends_its_pending_words_once() {
             }
             _ => {}
         }
-        reader(&w, &side, "", "").tick().unwrap();
+        // A receipt survives missing or damaged notes. Without that evidence
+        // the same bytes could belong to a copy (covered above).
+        reader(&w, &side, &folder, "").tick().unwrap();
         draft(&w, &w.record(thread), "Already waiting");
         side.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
         side.clock.turn(130.);

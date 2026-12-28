@@ -2,6 +2,54 @@ use super::*;
 use car_policy::plug::{Alternative, Answer, Hook, Plug, Route, Unloaded};
 use std::sync::atomic::AtomicU64;
 
+#[test]
+fn an_unwritten_session_binding_refunds_the_reservation() {
+    struct Session(world::Sim);
+    impl Plug for Session {
+        fn unloaded(&self, _: &Value) -> Hook<Unloaded> {
+            Ok(Answer::Is(Unloaded::Queued(Alternative::ToSession)))
+        }
+    }
+    impl Backend for Session {
+        fn app_identity(&self) -> Py<Value> {
+            self.0.app_identity()
+        }
+        fn loaded(&self, _: &str, _: &Value) -> Py<Value> {
+            Ok("elsewhere".into())
+        }
+        fn usage(&self) -> Py<Value> {
+            self.0.usage()
+        }
+        fn session_holder(&self) -> Value {
+            Value::Array(vec![42.into(), 11.into(), "1.0.0".into()])
+        }
+        fn send(&self, t: &str, p: &Str, g: &dyn LaunchGuard) -> Py<Value> {
+            self.0.send(t, p, g)
+        }
+        fn delete_queue(&self, t: &str, q: &str) -> Py<Value> {
+            self.0.delete_queue(t, q)
+        }
+    }
+    let mut w = scratch("session-binding");
+    w.engine.plug = Arc::new(Guarded::new(Box::new(Session(w.sim.clone()))));
+    w.engine.backend = Box::new(Session(w.sim.clone()));
+    let (_, id) = due(&mut w, world::QUEUED);
+    let db = Connection::open(&w.store.path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER refuse BEFORE UPDATE OF gate_eval ON interruptions
+        WHEN NEW.gate_eval LIKE '%session_owner%' BEGIN SELECT RAISE(ABORT,'busy'); END",
+    )
+    .unwrap();
+    w.tick(130.);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 0);
+    let row = w.store.get(&id).unwrap().unwrap();
+    assert_eq!(row["attempt_count"], 0.into());
+    assert_eq!(row["last_claim_at"], Value::Null);
+    db.execute_batch("DROP TRIGGER refuse").unwrap();
+    w.tick(130.);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+}
+
 struct Opening(bool, Arc<AtomicU64>, world::Clock);
 impl Plug for Opening {
     fn unloaded(&self, _: &Value) -> Hook<Unloaded> {

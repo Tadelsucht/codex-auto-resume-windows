@@ -223,7 +223,9 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
         }
         let looked = crate::caught(|| -> Py<()> {
             let lock = host.dispatch_lock();
-            let _held = lock.as_ref().map(|lock| lock.lock());
+            let held = lock
+                .as_ref()
+                .map(|lock| lock.lock().unwrap_or_else(|e| e.into_inner()));
             let key = InterruptionId::new(Str::from(key_of(row)));
             let current = host
                 .watch_store()
@@ -250,13 +252,13 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
                             .queued_rows(&thread_of(row), &host.proof(row))?
                             .is_empty()
                         {
-                            watch_record(host, row)?;
+                            watch_one(host, row, held)?;
                         }
                     } else {
                         stops::without_history(host, row, None).map_err(|fault| fault.class())?;
                     }
                 } else {
-                    watch_record(host, row)?;
+                    watch_one(host, row, held)?;
                 }
             }
             Ok(())
@@ -275,6 +277,14 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
 /// `watch_record(row)`: follow one continuation that may be in Codex. Never sends anything. Where a plug may ask for a
 /// resend, what each look finds is remembered for it (engine/resend.py).
 pub fn watch_record<H: Host>(host: &mut H, row: &Row) -> Py<()> {
+    watch_one(host, row, None)
+}
+
+fn watch_one<H: Host>(
+    host: &mut H,
+    row: &Row,
+    held: Option<std::sync::MutexGuard<'_, ()>>,
+) -> Py<()> {
     let now = host.clock();
     let (thread, marker) = (thread_of(row), host.proof(row));
     let key = key_of(row);
@@ -298,18 +308,7 @@ pub fn watch_record<H: Host>(host: &mut H, row: &Row) -> Py<()> {
         false
     };
     if found.len() > 1 {
-        // Our unique marker in two places cannot be explained by one send, so no turn is picked. Anything still queued
-        // is still taken back.
-        correlate::uncertain(host, row, "duplicate_marker", 60.0)?;
-        if checked {
-            return Ok(());
-        }
-        let queued = host.watch_source().queued_rows(&thread, &marker)?;
-        stops::remember(host, row, &queued).map_err(|fault| fault.class())?;
-        for item in queued {
-            delete(host, row, &thread, get(&item, "id"), false);
-        }
-        return Ok(());
+        return correlate::duplicates(host, row, checked, held);
     }
     if let Some(first) = found.first() {
         return correlate(host, row, first);

@@ -184,7 +184,7 @@ pub struct App {
     settings_unread: bool,
     /// `_settings_stamp_seen`: the file's stamp at the last good read (None inside: no file then), or None while no
     /// read was good yet - the reference's False, which no stamp equals, so even a missing file is read then.
-    settings_stamp: Option<car_policy::settings::Stamp>,
+    settings_stamp: Rc<std::cell::Cell<Option<car_policy::settings::Stamp>>>,
     mutex: Option<car_platform::sync::Mutex>,
     stop: Option<Rc<car_platform::sync::StopEvent>>,
     wake: Option<car_platform::sync::WakeEvent>,
@@ -277,7 +277,7 @@ impl App {
             settings: Map::new(),
             settings_good: false,
             settings_unread: false,
-            settings_stamp: None,
+            settings_stamp: Default::default(),
             mutex: None,
             stop: None,
             wake: None,
@@ -332,7 +332,7 @@ impl App {
             }
             Err(_) => None,
             Ok((stored, stamp)) => {
-                self.settings_stamp = Some(stamp);
+                self.settings_stamp.set(Some(stamp));
                 if self.settings_unread {
                     self.settings_unread = false;
                     self.info("the settings file was read again");
@@ -443,8 +443,11 @@ impl HomesApp for App {
         held: Rc<RefCell<Box<dyn HeldLock>>>,
     ) -> Res<Box<dyn TickEngine>> {
         let (values, managed) = (self.stored.clone(), self.managed.clone());
-        self.maker
-            .home_engine(store, path, exe, key, held, &values, &managed)
+        let mut engine = self
+            .maker
+            .home_engine(store, path, exe, key, held, &values, &managed)?;
+        engine.watch_stop(self.stop_check());
+        Ok(engine)
     }
 }
 
@@ -615,8 +618,11 @@ impl World for App {
             return Err(Fault::named("AdapterError", "home_unavailable"));
         }
         self.observe_only(store);
-        self.maker
-            .engine(store, &self.stored, &self.managed, Arc::clone(&self.plug))
+        let mut engine =
+            self.maker
+                .engine(store, &self.stored, &self.managed, Arc::clone(&self.plug))?;
+        engine.watch_stop(self.stop_check());
+        Ok(engine)
     }
     fn compatibility_tick(&mut self) {
         self.maker.compatibility_tick();
@@ -626,7 +632,7 @@ impl World for App {
         // good before the tick whatever else changed.
         let held = self.host.managed();
         let now = car_policy::settings::stamp(self.paths.path(Which::SettingsFile)).ok();
-        let reread = now.is_none() || self.settings_unread || now != self.settings_stamp;
+        let reread = now.is_none() || self.settings_unread || now != self.settings_stamp.get();
         if !reread && held == self.managed {
             if let Some(store) = engine.and_then(|reload| reload.store) {
                 self.managed_pause(store);
@@ -863,17 +869,6 @@ impl World for App {
             "selfcheck.",
         )
         .map_err(|_| Fault::named("OSError", ""))
-    }
-}
-
-impl App {
-    /// `_edition_notices(added)`: the plug's notices, each shown once in this watcher's life.
-    fn edition_notices(&mut self, added: &car_policy::plug::Answer<Value>) -> Res<()> {
-        let notices = self.watcher_notices();
-        let mut notice = |event: &str, detail: Map| -> Res<()> {
-            notices.notice(event, detail, false).map(|_| ())
-        };
-        self.notices.edition_notices(added, &mut notice)
     }
 }
 

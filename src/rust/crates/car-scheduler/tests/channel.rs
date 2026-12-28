@@ -83,6 +83,9 @@ struct World {
     /// What the next deletes answer (true: deleted and gone); empty is true.
     deletes: RefCell<Vec<bool>>,
     deleted: Cell<usize>,
+    writes: Cell<usize>,
+    lock: Option<Arc<Mutex<()>>>,
+    locked_deletes: Cell<usize>,
     fresh: Cell<bool>,
     undetermined: Cell<bool>,
     released: Cell<usize>,
@@ -94,6 +97,7 @@ impl Store for World {
         Ok(self.rows.borrow().get(interruption_id).cloned())
     }
     fn update(&self, key: &str, changes: &Row, _: Option<f64>, _: Option<&str>, _: i64) -> Py<()> {
+        self.writes.set(self.writes.get() + 1);
         if let Some(row) = self.rows.borrow_mut().get_mut(key) {
             merge(row, changes);
         }
@@ -299,6 +303,16 @@ impl Host for Core {
         &self.world
     }
     fn delete_queue(&self, _: &str, queue_id: &str) -> Py<Value> {
+        if self
+            .world
+            .lock
+            .as_ref()
+            .is_some_and(|lock| lock.try_lock().is_err())
+        {
+            self.world
+                .locked_deletes
+                .set(self.world.locked_deletes.get() + 1);
+        }
         self.world.deleted.set(self.world.deleted.get() + 1);
         let mut deletes = self.world.deletes.borrow_mut();
         let done = if deletes.is_empty() {
@@ -326,7 +340,7 @@ impl Host for Core {
         }
     }
     fn dispatch_lock(&self) -> Option<Arc<Mutex<()>>> {
-        None
+        self.world.lock.clone()
     }
     fn watch_offset(&mut self) -> &mut u64 {
         &mut self.offset
@@ -731,39 +745,4 @@ fn core_reasons_win_and_an_undetermined_turn_holds_the_take_back() {
     core.world.undetermined.set(false);
     core.at(201.0);
     taken_back(&core);
-}
-
-#[test]
-fn a_resume_preserves_the_take_back_but_only_a_certain_send_can_wait_again() {
-    for (state, reason) in [
-        ("queued", "paused"),
-        ("submission_unknown", "paused_unknown"),
-    ] {
-        let mut core = Core::new(Guarded::null());
-        core.queued(&[
-            ("state", Value::from(state)),
-            ("withdraw_reason", Value::from("paused")),
-        ]);
-        core.at(10.);
-        assert_eq!(core.world.deleted.get(), 1);
-        assert_eq!(text_of(&core.row(), "withdraw_reason"), Some(reason));
-        assert_eq!(core.state(), "withdrawn_unconfirmed");
-    }
-}
-
-#[test]
-fn unreadable_history_cannot_delay_a_pause() {
-    let mut core = Core::new(Guarded::null());
-    core.queued(&[]);
-    let row = core.row();
-    core.world.unreadable.set(true);
-    assert!(watch::withdraw_reason(&mut core, &row).is_err());
-    core.world.enabled.set(false);
-    assert_eq!(
-        watch::withdraw_reason(&mut core, &row)
-            .unwrap()
-            .unwrap()
-            .as_deref(),
-        Some("paused")
-    );
 }

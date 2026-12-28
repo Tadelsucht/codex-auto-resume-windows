@@ -104,7 +104,13 @@ impl Engine {
         }
     }
 
-    pub(crate) fn refund_launch(&mut self, before: &Row, target: &str, reason: &str) -> Py<()> {
+    pub(crate) fn refund_launch(
+        &mut self,
+        before: &Row,
+        claim: &Row,
+        target: &str,
+        reason: &str,
+    ) -> Py<()> {
         let now = self.now();
         if self.store.refund_launch(
             before,
@@ -113,7 +119,8 @@ impl Engine {
             now,
             now + self.options.state_poll_seconds,
         )? {
-            self.moved(before, target);
+            // Restore the original budget, but report the reservation that just ended.
+            self.moved(claim, target);
         }
         Ok(())
     }

@@ -384,7 +384,14 @@ impl Engine {
     }
 
     pub(crate) fn launch_at(&self, now: f64) -> bool {
-        matches!(self.quiet_until(now), Ok(None)) && !(self.wake_pending)()
+        matches!(self.quiet_until(now), Ok(None)) && !self.interrupted(true)
+    }
+
+    pub(crate) fn interrupted(&self, launching: bool) -> bool {
+        self.retiring
+            || self.removal_pending
+            || (self.stop_pending)(launching)
+            || (self.wake_pending)()
     }
 
     /// The seconds between `from` and `to` that lie outside quiet hours, as the quiet hours are set now, counted no

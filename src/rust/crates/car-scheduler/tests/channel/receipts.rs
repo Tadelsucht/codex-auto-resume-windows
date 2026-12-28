@@ -1,5 +1,57 @@
 use super::*;
 
+fn conflicting(duplicate: bool) -> Core {
+    let mut core = Core::new(stub(false).0);
+    core.world.lock = Some(Arc::new(Mutex::new(())));
+    core.queued(&[("recovery_client_id", "mine".into())]);
+    let original = core.world.queue.borrow().clone();
+    delivered(&core, 2);
+    if duplicate {
+        delivered(&core, 3);
+    }
+    *core.world.queue.borrow_mut() = original;
+    core.world.deletes.replace(vec![false; 101]);
+    core
+}
+
+#[test]
+fn unchanged_ambiguity_does_not_rewrite_its_deadline() {
+    let mut core = conflicting(false);
+    for second in 0..100 {
+        core.at(second as f64);
+    }
+    assert_eq!(core.world.writes.get(), 1);
+    assert_eq!(core.world.deleted.get(), 0);
+    core.world.enabled.set(false);
+    core.at(100.);
+    assert_eq!(core.world.deleted.get(), 1);
+}
+
+#[test]
+fn successful_duplicate_cleanup_does_not_keep_writing_delete_deadlines() {
+    let mut core = conflicting(true);
+    core.world.deletes.replace(vec![true]);
+    for second in 0..100 {
+        core.at(second as f64);
+    }
+    assert_eq!(core.world.deleted.get(), 1);
+    assert_eq!(core.world.writes.get(), 1);
+}
+
+#[test]
+fn duplicate_cleanup_is_paced_outside_dispatch_but_pause_is_immediate() {
+    let mut core = conflicting(true);
+    for second in 0..100 {
+        core.at(second as f64);
+    }
+    assert_eq!(core.world.deleted.get(), 10);
+    assert_eq!(core.world.locked_deletes.get(), 0);
+    assert!(core.world.writes.get() <= 10);
+    core.world.enabled.set(false);
+    core.at(99.5);
+    assert_eq!(core.world.deleted.get(), 11);
+}
+
 fn delivered(core: &Core, ordinal: i64) {
     let turn = row_of(&[
         ("ordinal", Value::from(ordinal)),
@@ -309,4 +361,39 @@ pub(super) fn withdrawn(reason: &str, shown: &str, back: bool) -> Core {
     }
     core.at(100.0);
     core
+}
+
+#[test]
+fn a_resume_preserves_the_take_back_but_only_a_certain_send_can_wait_again() {
+    for (state, reason) in [
+        ("queued", "paused"),
+        ("submission_unknown", "paused_unknown"),
+    ] {
+        let mut core = Core::new(Guarded::null());
+        core.queued(&[
+            ("state", Value::from(state)),
+            ("withdraw_reason", Value::from("paused")),
+        ]);
+        core.at(10.);
+        assert_eq!(core.world.deleted.get(), 1);
+        assert_eq!(text_of(&core.row(), "withdraw_reason"), Some(reason));
+        assert_eq!(core.state(), "withdrawn_unconfirmed");
+    }
+}
+
+#[test]
+fn unreadable_history_cannot_delay_a_pause() {
+    let mut core = Core::new(Guarded::null());
+    core.queued(&[]);
+    let row = core.row();
+    core.world.unreadable.set(true);
+    assert!(watch::withdraw_reason(&mut core, &row).is_err());
+    core.world.enabled.set(false);
+    assert_eq!(
+        watch::withdraw_reason(&mut core, &row)
+            .unwrap()
+            .unwrap()
+            .as_deref(),
+        Some("paused")
+    );
 }

@@ -84,3 +84,14 @@ impl App {
         )
     }
 }
+
+impl App {
+    /// `_edition_notices(added)`: the plug's notices, each shown once in this watcher's life.
+    pub(super) fn edition_notices(&mut self, added: &car_policy::plug::Answer<Value>) -> Res<()> {
+        let notices = self.watcher_notices();
+        let mut notice = |event: &str, detail: Map| -> Res<()> {
+            notices.notice(event, detail, false).map(|_| ())
+        };
+        self.notices.edition_notices(added, &mut notice)
+    }
+}

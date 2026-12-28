@@ -112,9 +112,10 @@ impl Engine {
             return Ok((claim, back));
         };
         let problem = match self.presend_problem_replaced.as_mut() {
-            Some(replaced) => replaced(Some(&claim), forced)?,
-            None => self.presend_problem(Some(&claim), forced).unwrap_or(back),
-        };
+            Some(replaced) => replaced(Some(&claim), forced),
+            None => self.presend_problem(Some(&claim), forced),
+        }
+        .unwrap_or(back);
         Ok((claim, problem))
     }
 
@@ -230,54 +231,45 @@ impl Engine {
         limits: &LimitsMap,
         resend: bool,
     ) -> Py<Option<(String, Option<Value>)>> {
-        if resend {
+        if resend || !rec.state().is_some_and(RecordState::is_waiting) {
             return Ok(Some((message, None)));
         }
-        let built = self.once_words_for(rec, message, limits);
-        // A bare legacy id and an identical turn can exist in a copy. A
-        // default's date range cannot authorize disclosure of private words.
-        if built.1.is_some()
-            && self.home_key.is_empty()
-            && !self.default_home_key.is_empty()
-            && !self.store.may_use_draft(rec.row(), &self.default_home_key)
-        {
-            self.once_seen.remove(rec.key());
-            self.log(
-                Some(&s(rec.row(), "thread_id")),
-                "once_words_kept",
-                Value::Null,
-            );
-            self.transition(
-                rec.row(),
-                "waiting_retry",
-                Some("released_before_send"),
-                Some(60.),
-                None,
-                Row::new(),
-            )?;
-            return Ok(None);
-        }
-        Ok(Some(built))
-    }
-
-    fn once_words_for(
-        &mut self,
-        rec: &crate::Rec,
-        message: String,
-        limits: &LimitsMap,
-    ) -> (String, Option<Value>) {
         let row = rec.row();
         let key = s(row, "interruption_id");
         self.once_seen.remove(&key);
-        let waiting = rec.state().is_some_and(RecordState::is_waiting);
-        if !waiting {
-            return (message, None);
-        }
         let Some(once) = self.once_words.as_ref() else {
-            return (message, None);
+            return Ok(Some((message, None)));
         };
-        let Ok(words) = once.words(&key) else {
-            return (message, None);
+        // A copied turn and the first default-home note prove no ownership.
+        let proven = || {
+            Ok(!self.home_key.is_empty()
+                || self.store.default_owner(row)?.as_deref()
+                    == Some(self.default_home_key.as_str()))
+        };
+        let folder = if self.home_key.is_empty() {
+            &self.default_home_key
+        } else {
+            &self.home_key
+        };
+        let words = match once.preparing(&key, folder, &proven) {
+            Ok(Some(words)) => words,
+            result => {
+                let (event, delay) = if result.is_ok() {
+                    ("once_words_kept", 300.)
+                } else {
+                    ("once_words_unavailable", self.options.state_poll_seconds)
+                };
+                self.log(Some(rec.thread()), event, Value::Null);
+                self.transition(
+                    row,
+                    "waiting_retry",
+                    Some("released_before_send"),
+                    Some(delay),
+                    None,
+                    Row::new(),
+                )?;
+                return Ok(None);
+            }
         };
         self.once_seen.insert(key, words.clone()); // what the file held as this one was built
         let environ = continuation::Environ {
@@ -298,7 +290,7 @@ impl Engine {
             get(row, "category"),
             &at,
         );
-        match joined {
+        Ok(Some(match joined {
             Ok(Value::Str(joined)) => {
                 let joined = String::from_utf8_lossy(joined.as_bytes()).into_owned();
                 if joined != message {
@@ -308,60 +300,63 @@ impl Engine {
                 }
             }
             _ => (message, None),
-        }
+        }))
     }
 
-    /// `_once_words_moved(claim)`: whether a person changed this interruption's words for this time between the read
-    /// that built its continuation and the claim - True, and the claim is given back. v0.6.23 (audit C3): a file that
-    /// cannot be had just now gives the claim back once too.
-    pub(crate) fn once_words_moved(&mut self, claim: &Row) -> Py<bool> {
-        let key = s(claim, "interruption_id");
-        let Some(seen) = self.once_seen.remove(&key) else {
-            return Ok(false);
-        };
-        let unchanged = match self.once_words.as_ref() {
-            Some(once) => once.unchanged(&key, &seen).unwrap_or(Value::Null),
-            None => Value::Null,
-        };
-        let moved = matches!(unchanged, Value::Bool(false))
-            || (matches!(unchanged, Value::Null) && !self.once_doubted.contains(&key));
-        if matches!(unchanged, Value::Null) && moved {
-            self.once_doubted.insert(key.clone());
+    /// A failed look before launch is not an attempt. A resend must retain
+    /// the first submission's time, evidence and remaining allowance.
+    pub(crate) fn give_back(
+        &mut self,
+        before: &Row,
+        claim: &Row,
+        problem: Problem,
+        resend: bool,
+    ) -> Py<()> {
+        let (target, why, delay) = problem;
+        let (target, why) = if resend {
+            ("submission_unknown", "released_before_send")
         } else {
-            self.once_doubted.remove(&key);
-        }
-        if moved {
-            // given back as a pre-send look gives one back: nothing was sent
-            let poll = self.options.state_poll_seconds;
+            (target.as_str(), why.as_str())
+        };
+        if resend || RecordState::parse(target).is_some_and(RecordState::is_waiting) {
+            self.refund_launch(before, claim, target, why)?;
+        } else {
             self.release(
-                &key,
+                &s(claim, "interruption_id"),
                 Some(claim),
-                "waiting_retry",
-                "released_before_send",
-                poll,
+                target,
+                why,
+                delay,
             )?;
-            self.log(
-                Some(&s(claim, "thread_id")),
-                "waiting_retry",
-                Value::from("released_before_send"),
-            );
         }
-        Ok(moved)
+        self.log(Some(&s(claim, "thread_id")), target, Value::from(why));
+        Ok(())
     }
 
     /// `_spend_once_words(claim, words)`: the words taken off the file as the continuation carrying them is handed to
     /// Codex, so they are never sent twice.
     pub(crate) fn spend_once_words<T>(
         &mut self,
+        before: &Row,
         claim: &Row,
         once: Option<Value>,
         message: T,
         plain: T,
     ) -> Py<Option<T>> {
+        let key = s(claim, "interruption_id");
+        // A changed or unavailable draft is never permission to send.
+        if let Some(seen) = self.once_seen.get(&key)
+            && !self
+                .once_words
+                .as_ref()
+                .is_some_and(|words| words.unchanged(&key, seen) == Ok(Value::Bool(true)))
+        {
+            self.refund_launch(before, claim, "waiting_retry", "released_before_send")?;
+            return Ok(None);
+        }
         let Some(words) = once.as_ref() else {
             return Ok(Some(message));
         };
-        let key = s(claim, "interruption_id");
         let spent = match self.once_words.as_ref() {
             Some(once) => once
                 .remove(&key, words)
@@ -390,7 +385,7 @@ impl Engine {
         {
             return Ok(Some(plain));
         }
-        self.refund_launch(claim, "waiting_retry", "released_before_send")?;
+        self.refund_launch(before, claim, "waiting_retry", "released_before_send")?;
         Ok(None)
     }
 
@@ -431,8 +426,6 @@ impl Engine {
                 .and_then(crate::rec::state_of)
                 .is_some_and(|state| state.is_waiting() || state.is_claimed()))
         };
-        // A file that could not be had is doubted once for each wait, and a record that waits no more is not.
-        self.once_doubted.retain(|key| keep(key).unwrap_or(true));
         let pruned = self
             .once_words
             .as_ref()
@@ -510,7 +503,12 @@ impl Engine {
                 Some("engine_incompatible" | "local_refusal")
             )
         {
-            return self.refund_launch(row, "submission_unknown", "released_before_send");
+            return self.refund_launch(
+                row,
+                &reserved,
+                "submission_unknown",
+                "released_before_send",
+            );
         }
         if resend && !outcome_is("accepted") {
             return self.after_resend(&reserved, &outcome);
@@ -550,7 +548,7 @@ impl Engine {
                 if target == "cancelled" || code == "queue_consent_refused" {
                     self.release(&key, Some(&reserved), &target, reason, poll)?;
                 } else {
-                    self.refund_launch(row, &target, reason)?;
+                    self.refund_launch(row, &reserved, &target, reason)?;
                 }
                 self.log(Some(&thread), &target, Value::from(reason));
                 return Ok(());

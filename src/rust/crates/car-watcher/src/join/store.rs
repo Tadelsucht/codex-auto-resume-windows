@@ -202,11 +202,8 @@ impl car_engine::Store for EngineStore {
             .map_or(Value::Null, Value::Float))
     }
 
-    fn default_owner(&self, row: &Map) -> Option<String> {
-        self.0.default_owner(row)
-    }
-    fn may_use_draft(&self, row: &Map, folder: &str) -> bool {
-        self.0.may_use_draft(row, folder)
+    fn default_owner(&self, row: &Map) -> Py<Option<String>> {
+        py(self.0.checked_owner(row))
     }
 
     reads! {

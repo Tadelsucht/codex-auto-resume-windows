@@ -170,7 +170,6 @@ impl Engine {
         };
         let key = s(current, "interruption_id");
         let at = self.now();
-        let given = words.is_some();
         let (message, worded, once, plain) = match words {
             Some((message, worded, once, plain)) => (Some(message), worded, once, Some(plain)),
             None => (None, false, None, None),
@@ -213,20 +212,11 @@ impl Engine {
         }
         self.moved(current, "submitting");
         let (claim, problem) = self.presend_look(current, forced, at)?;
-        if let Some((target, why, delay)) = problem {
-            self.release(&key, Some(&claim), &target, &why, delay)?;
-            self.log(
-                Some(&s(current, "thread_id")),
-                &target,
-                Value::from(why.as_str()),
-            );
-            return Ok(());
-        }
-        if given && self.once_words_moved(&claim)? {
-            return Ok(()); // given back (engine/delivery.rs)
+        if let Some(problem) = problem {
+            return self.give_back(current, &claim, problem, false);
         }
         let thread_id = s(&claim, "thread_id");
-        let Some(message) = self.spend_once_words(current, once, message, plain)? else {
+        let Some(message) = self.spend_once_words(current, &claim, once, message, plain)? else {
             return Ok(());
         };
         unlock();
@@ -399,7 +389,7 @@ impl Engine {
                         Some("local_refusal" | "engine_incompatible")
                     )
                 {
-                    self.refund_launch(row, &target, reason)?;
+                    self.refund_launch(row, &reserved, &target, reason)?;
                 } else {
                     self.release(&key, Some(&reserved), &target, reason, poll)?;
                 }

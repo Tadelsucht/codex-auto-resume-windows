@@ -85,11 +85,8 @@ impl car_scheduler::Store for Caught<dyn Store> {
 }
 
 impl Store for Caught<dyn Store> {
-    fn default_owner(&self, row: &Row) -> Option<String> {
-        catch(|| self.0.default_owner(row)).ok().flatten()
-    }
-    fn may_use_draft(&self, row: &Row, folder: &str) -> bool {
-        catch(|| self.0.may_use_draft(row, folder)).unwrap_or(false)
+    fn default_owner(&self, row: &Row) -> Py<Option<String>> {
+        held(|| self.0.default_owner(row))
     }
     fn usage_snapshot(&self, now: f64) -> Row {
         catch(|| self.0.usage_snapshot(now)).unwrap_or_default()
@@ -329,7 +326,9 @@ impl Backend for Caught<dyn Backend> {
 impl OnceWords for Caught<dyn OnceWords> {
     held_each! {
         fn words(interruption_id: &str) -> Value;
+        fn preparing(key: &str, folder: &str, proven: &dyn Fn() -> Py<bool>) -> Option<Value>;
         fn unchanged(interruption_id: &str, seen: &Value) -> Value;
+        fn ready(key: &str, spent: bool) -> bool;
         fn remove(interruption_id: &str, seen: &Value) -> Value;
         fn forget(interruption_id: &str) -> ();
         fn restore(interruption_id: &str, words: &Value) -> ();

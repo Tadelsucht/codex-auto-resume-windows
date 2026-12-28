@@ -169,6 +169,16 @@ impl LaunchGuard for SubmissionGuard<'_> {
     }
 
     fn enter(&self, body: &mut dyn FnMut(bool) -> Value) -> Py<Value> {
+        // Never wait for a file lock while holding the state's write lock.
+        let e = self.engine;
+        if e.once_seen.contains_key(&self.key)
+            && !e.once_words.as_ref().is_some_and(|words| {
+                words.ready(&self.key, e.once_sent.contains_key(&self.key)) == Ok(true)
+            })
+        {
+            self.local_refusal.set(true);
+            return Ok(body(false));
+        }
         self.engine
             .store
             .submission_consent(&self.key, &mut |answer| {
@@ -178,6 +188,7 @@ impl LaunchGuard for SubmissionGuard<'_> {
                 }
                 let now = self.engine.now();
                 if !self.engine.launch_at(now) {
+                    self.local_refusal.set(true);
                     return body(false);
                 }
                 let elapsed = (self.engine.monotonic)();

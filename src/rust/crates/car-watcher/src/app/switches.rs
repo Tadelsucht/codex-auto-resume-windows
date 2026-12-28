@@ -2,6 +2,21 @@
 use super::*;
 
 impl App {
+    /// A settings change (including removal) during a long look must be
+    /// applied before a launch. Only stat the file at the final consent.
+    pub(super) fn stop_check(&self) -> Box<dyn Fn(bool) -> bool> {
+        let stop = self.stop.clone();
+        let events = self.events.clone();
+        let file = self.paths.path(Which::SettingsFile).to_owned();
+        let seen = self.settings_stamp.clone();
+        Box::new(move |launching| {
+            (launching
+                && !car_policy::settings::stamp(&file).is_ok_and(|stamp| Some(stamp) == seen.get()))
+                || events.stop_asked()
+                || stop.as_ref().is_some_and(|s| s.wait(0.))
+        })
+    }
+
     /// `_observe_only(engine)`: Observe only written into the state as the settings file says it; a write that
     /// fails is recorded and changes nothing that is sent.
     pub(super) fn observe_only(&self, store: &Store) {

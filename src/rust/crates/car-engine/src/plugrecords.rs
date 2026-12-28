@@ -123,7 +123,7 @@ impl Engine {
             self.flying()
                 .insert(Str::from(id.as_str()), Value::Object(record.clone()));
             self.watch_record(&record, false)
-        } else if Engine::worded(&record) {
+        } else if !self.interrupted(false) && Engine::worded(&record) {
             self.try_record(record)
         } else {
             Ok(())

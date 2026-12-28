@@ -605,25 +605,15 @@ impl Engine {
                 self.options.state_poll_seconds,
             ));
         }
-        if let Some((mut target, mut why, delay)) = problem {
-            if resend {
-                // never given back to a wait: its first send is still uncertain
-                target = "submission_unknown".into();
-                why = "released_before_send".into();
-                self.transition(&claim, &target, Some(&why), Some(1.0), None, Row::new())?;
-            } else {
-                self.release(&key, Some(&claim), &target, &why, delay)?;
-            }
-            self.log(Some(&thread), &target, Value::from(why.as_str()));
-            return Ok(());
+        if let Some(problem) = problem {
+            return self.give_back(current, &claim, problem, resend);
         }
-        if !resend && self.once_words_moved(&claim)? {
-            return Ok(()); // given back (engine/delivery.rs)
+        if route.is_some_and(|route| route.is(Alternative::ToSession))
+            && self.bind_session(&claim).is_err()
+        {
+            return self.refund_launch(current, &claim, "waiting_retry", "released_before_send");
         }
-        if route.is_some_and(|route| route.is(Alternative::ToSession)) {
-            self.bind_session(&claim)?;
-        }
-        let Some(message) = self.spend_once_words(current, once, message, plain)? else {
+        let Some(message) = self.spend_once_words(current, &claim, once, message, plain)? else {
             return Ok(());
         };
         let Some(words) = self.queue_words(current, message, client.is_some(), resend)? else {

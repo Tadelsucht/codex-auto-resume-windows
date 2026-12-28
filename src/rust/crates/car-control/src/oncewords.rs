@@ -18,6 +18,10 @@ use car_policy::classify::continuation::validate_custom;
 use crate::host::Host;
 use crate::seen::temporary;
 
+mod drafts;
+pub use drafts::Kept;
+use drafts::{Mark, Marks, marked_entries};
+
 pub const FILE_NAME: &str = "once-words.json";
 /// At most this many interruptions hold words at once.
 pub const MAX_ENTRIES: usize = 50;
@@ -53,46 +57,19 @@ pub enum Put<E> {
 /// `entries(document)`: the entries of a document that may be believed, each checked again (A27). `Err` is the
 /// Python exception class a number too large for a float raises.
 pub fn entries(document: &Value) -> Result<Held, &'static str> {
-    let Value::Object(map) = document else {
-        return Ok(Vec::new());
-    };
-    if map.len() > MAX_ENTRIES {
-        return Ok(Vec::new());
-    }
-    let mut kept: Held = Vec::new();
-    for (key, entry) in map {
-        let Some(name) = key.as_str() else { continue };
-        if ids::read_interruption_id(name).as_deref() != Some(name) {
-            continue;
-        }
-        let Value::Object(entry) = entry else {
-            continue;
-        };
-        let written = match entry.get("written_at") {
-            Some(Value::Float(x)) => *x,
-            Some(Value::Int(int)) => match int.as_i64() {
-                Some(small) => small as f64,
-                None => match int.to_string().parse::<f64>() {
-                    Ok(big) if big.is_finite() => big,
-                    _ => return Err("OverflowError"),
-                },
-            },
-            _ => continue,
-        };
-        if !written.is_finite() || written < 0.0 {
-            continue;
-        }
-        let Ok(text) = validate_custom(entry.get("text").unwrap_or(&Value::Null)) else {
-            continue;
-        };
-        kept.retain(|(each, _)| each != name);
-        kept.push((name.to_owned(), (Str::from(text), written)));
-    }
-    Ok(kept)
+    marked_entries(document, &mut Marks::new())
 }
 
 /// `read_file(path)`: (why, entries).
 pub fn read_file(host: &dyn Host, path: &Path) -> Result<(&'static str, Held), &'static str> {
+    read_marked(host, path, &mut Marks::new())
+}
+
+fn read_marked(
+    host: &dyn Host,
+    path: &Path,
+    marks: &mut Marks,
+) -> Result<(&'static str, Held), &'static str> {
     if car_config::paths::is_link(&path.to_string_lossy()) {
         return Ok((READ_INVALID, Vec::new()));
     }
@@ -119,16 +96,24 @@ pub fn read_file(host: &dyn Host, path: &Path) -> Result<(&'static str, Held), &
     // `read_text` translates a carriage return to a line feed: the same JSON, or the same refusal.
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     match loads(&text) {
-        Ok(document @ Value::Object(_)) => Ok((READ_OK, entries(&document)?)),
+        Ok(document @ Value::Object(_)) => Ok((READ_OK, marked_entries(&document, marks)?)),
         Ok(_) | Err(_) => Ok((READ_INVALID, Vec::new())),
     }
 }
 
-fn written_bytes(held: &Held) -> Option<String> {
+fn written_bytes(held: &Held, marks: &Marks) -> Option<String> {
     let mut map = Map::new();
     for (key, (text, written)) in held {
         let mut entry = Map::new();
-        entry.insert(Str::from("text"), Value::Str(text.clone()));
+        let field = match marks.get(key) {
+            Some(Mark::Kept) => "kept",
+            Some(Mark::Home(folder)) => {
+                entry.insert("folder".into(), Value::from(folder.as_str()));
+                "text"
+            }
+            None => "text",
+        };
+        entry.insert(Str::from(field), Value::Str(text.clone()));
         entry.insert(Str::from("written_at"), Value::Float(*written));
         map.insert(Str::from(key.as_str()), Value::Object(entry));
     }
@@ -154,7 +139,7 @@ fn replace(host: &dyn Host, temporary: &Path, path: &Path) -> std::io::Result<()
 
 /// `_write(path, held)`: `held` to `path` whole, or the file removed when it holds nothing: false where Windows
 /// refused, with nothing left behind.
-fn write(host: &dyn Host, path: &Path, held: &Held) -> bool {
+fn write(host: &dyn Host, path: &Path, held: &Held, marks: &Marks) -> bool {
     if held.is_empty() {
         let present = path.exists() || car_config::paths::is_link(&path.to_string_lossy());
         if !present {
@@ -169,7 +154,7 @@ fn write(host: &dyn Host, path: &Path, held: &Held) -> bool {
     let Ok((temp, mut file)) = temporary(host, folder, "once-words.", ".tmp") else {
         return false;
     };
-    let ok = written_bytes(held)
+    let ok = written_bytes(held, marks)
         .map(|text| {
             file.write_all(text.as_bytes())
                 .and_then(|_| file.flush())
@@ -188,6 +173,8 @@ fn write(host: &dyn Host, path: &Path, held: &Held) -> bool {
 /// The words for this time of one state folder: read by anyone, written under the file's one lock.
 pub struct OnceWords<'a> {
     pub path: PathBuf,
+    folder: String,
+    kept: Option<&'a Kept>,
     host: &'a dyn Host,
 }
 
@@ -195,6 +182,8 @@ impl<'a> OnceWords<'a> {
     pub fn of(file: &str, host: &'a dyn Host) -> OnceWords<'a> {
         OnceWords {
             path: PathBuf::from(file),
+            folder: String::new(),
+            kept: None,
             host,
         }
     }
@@ -225,7 +214,14 @@ impl<'a> OnceWords<'a> {
         &self,
         change: impl FnOnce(&mut Held) -> T,
     ) -> Result<(Option<T>, bool), &'static str> {
-        match self.change_or(|held| Ok::<T, ()>(change(held))) {
+        self.marked(|held, _| change(held))
+    }
+
+    fn marked<T>(
+        &self,
+        change: impl FnOnce(&mut Held, &mut Marks) -> T,
+    ) -> Result<(Option<T>, bool), &'static str> {
+        match self.change_or(|held, marks| Ok::<T, ()>(change(held, marks))) {
             Ok(done) => Ok(done),
             Err(Put::Raised(class)) => Err(class),
             Err(_) => Ok((None, false)),
@@ -236,7 +232,7 @@ impl<'a> OnceWords<'a> {
     /// on, after the lock is let go.
     fn change_or<T, E>(
         &self,
-        change: impl FnOnce(&mut Held) -> Result<T, E>,
+        change: impl FnOnce(&mut Held, &mut Marks) -> Result<T, E>,
     ) -> Result<(Option<T>, bool), Put<E>> {
         if !self.path.parent().is_some_and(Path::is_dir) {
             return Ok((None, false));
@@ -245,16 +241,19 @@ impl<'a> OnceWords<'a> {
             return Ok((None, false));
         };
         let outcome = (|| {
-            let (why, mut held) = read_file(self.host, &self.path).map_err(Put::Raised)?;
+            let mut marks = Marks::new();
+            let (why, mut held) =
+                read_marked(self.host, &self.path, &mut marks).map_err(Put::Raised)?;
             if why == READ_UNREADABLE {
                 return Ok((None, false));
             }
             let before = held.clone();
-            let answer = change(&mut held).map_err(Put::Guard)?;
-            if held == before && why != READ_INVALID {
+            let old_marks = marks.clone();
+            let answer = change(&mut held, &mut marks).map_err(Put::Guard)?;
+            if held == before && old_marks == marks && why != READ_INVALID {
                 return Ok((Some(answer), true));
             }
-            let written = write(self.host, &self.path, &held);
+            let written = write(self.host, &self.path, &held, &marks);
             Ok((Some(answer), written))
         })();
         drop(lock);
@@ -284,8 +283,9 @@ impl<'a> OnceWords<'a> {
             })
         })?;
         let moment = now.unwrap_or_else(|| self.host.now());
-        let (answer, written) = self.change_or(|held| {
+        let (answer, written) = self.change_or(|held, marks| {
             guard()?;
+            self.bind(marks, key);
             let entry = (Str::from(text.as_str()), moment);
             if let Some(at) = held.iter().position(|(each, _)| each == key) {
                 held[at].1 = entry;
@@ -324,7 +324,7 @@ impl<'a> OnceWords<'a> {
         absent: impl FnOnce() -> Result<(), E>,
     ) -> Result<bool, Put<E>> {
         let mut free = false;
-        let (_, written) = self.change_or(|held| {
+        let (_, written) = self.change_or(|held, _| {
             free = self.forget(key);
             if !free {
                 return Ok(());
@@ -375,7 +375,9 @@ impl<'a> OnceWords<'a> {
         if !file.metadata().is_ok_and(|m| m.is_file() && m.len() == 0) {
             return;
         }
-        if let Some(body) = written_bytes(&vec![(key.to_owned(), (Str::from(text), now))]) {
+        let mut marks = Marks::new();
+        self.bind(&mut marks, key);
+        if let Some(body) = written_bytes(&vec![(key.to_owned(), (Str::from(text), now))], &marks) {
             let _ = file
                 .write_all(body.as_bytes())
                 .and_then(|_| file.sync_all());
@@ -443,9 +445,10 @@ impl<'a> OnceWords<'a> {
             return;
         }
         let mut restored = Vec::new();
-        let written = self.change(|held| {
+        let written = self.marked(|held, marks| {
             for (key, ticket) in pending {
-                let Ok((READ_OK, mut words)) = read_file(self.host, ticket) else {
+                let mut saved = Marks::new();
+                let Ok((READ_OK, mut words)) = read_marked(self.host, ticket, &mut saved) else {
                     continue;
                 };
                 let Some(entry) = words.pop().filter(|entry| &entry.0 == key) else {
@@ -454,6 +457,9 @@ impl<'a> OnceWords<'a> {
                 if !held.iter().any(|(id, _)| id == key) {
                     if held.len() == MAX_ENTRIES {
                         continue;
+                    }
+                    if let Some(mark) = saved.remove(key) {
+                        marks.insert(key.clone(), mark);
                     }
                     held.push(entry);
                 }
@@ -479,7 +485,10 @@ impl<'a> OnceWords<'a> {
         let Some(ticket) = self.ticket(key) else {
             return Ok(false);
         };
-        let (spent, written) = self.change(|held| {
+        let (spent, written) = self.marked(|held, marks| {
+            if !self.matches_home(marks.get(key)) {
+                return false;
+            }
             let Some(index) = held
                 .iter()
                 .position(|(each, (text, _))| each == key && text == seen)
@@ -509,13 +518,14 @@ impl<'a> OnceWords<'a> {
             return Ok(self.forget(key));
         };
         let now = self.host.now();
-        let result = self.change(|held| {
+        let result = self.marked(|held, marks| {
             if !ticket.exists() || held.iter().any(|(each, _)| each == key) {
                 return true;
             }
             if held.len() == MAX_ENTRIES {
                 return false;
             }
+            self.bind(marks, key);
             held.push((key.to_owned(), (Str::from(text.as_str()), now)));
             true
         });
@@ -528,7 +538,13 @@ impl<'a> OnceWords<'a> {
 
     /// `unchanged(key, seen)`: whether this interruption's words are still `seen`, read under the file's lock.
     pub fn unchanged(&self, key: &str, seen: Option<&Str>) -> Result<Option<bool>, &'static str> {
-        let (answer, written) = self.change(|held| {
+        let (answer, written) = self.marked(|held, marks| {
+            if self.kept_locally(held, marks, key) {
+                return seen.is_none();
+            }
+            if !self.matches_home(marks.get(key)) {
+                return seen.is_none() && marks.get(key) == Some(&Mark::Kept);
+            }
             let found = held
                 .iter()
                 .find(|(each, _)| each == key)
@@ -556,13 +572,21 @@ impl<'a> OnceWords<'a> {
 
     /// `prune(keep)`: every entry whose interruption `keep` no longer keeps taken away; how many.
     pub fn prune(&self, keep: impl Fn(&str) -> bool) -> Result<usize, &'static str> {
-        let (why, held) = read_file(self.host, &self.path)?;
-        if why == READ_MISSING || (why == READ_OK && held.iter().all(|(key, _)| keep(key))) {
+        let mut marks = Marks::new();
+        let (why, held) = read_marked(self.host, &self.path, &mut marks)?;
+        if why == READ_MISSING
+            || (why == READ_OK
+                && held
+                    .iter()
+                    .all(|(key, _)| marks.get(key) == Some(&Mark::Kept) || keep(key)))
+        {
             return Ok(0);
         }
-        let (answer, written) = self.change(|held| {
+        let (answer, written) = self.marked(|held, marks| {
             let before = held.len();
-            held.retain(|(key, _)| keep(key));
+            // Persist a missed mark when pruning would otherwise remove it.
+            self.apply_kept(held, marks);
+            held.retain(|(key, _)| marks.get(key) == Some(&Mark::Kept) || keep(key));
             before - held.len()
         })?;
         Ok(if written { answer.unwrap_or(0) } else { 0 })
