@@ -4,14 +4,15 @@ After its claim the watcher looks at the words file again under its lock (engine
 gives the claim back when the words moved. Where that look could not be had - the lock held past LOCK_SECONDS, or the
 file unreadable just now (an antivirus scanning the fresh file) - it went on, so words a person wrote just before the
 claim were left out of the continuation and pruned with the record. Now such a look gives the claim back as a move
-does (one poll later, never a send); a second look that cannot be had goes on as before, so a file that stays
-unreadable never holds a recovery for good.
+does. The reference continues after one poll. Rust allows five minutes from the first refusal, then sends the
+plain continuation even if the file is still unreadable.
 
 Against the real Store, Codex home and LocalSource (test_engine.Harness) and the real side file, as
 tests/test_once_words_race.py; in a module of its own, since tests/test_once_words_engine.py is held to v0.6.10's list.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -72,12 +73,23 @@ class UnreadableLookTests(OnceWordsEngineCase):
     def test_a_look_that_never_can_be_had_holds_the_recovery_one_poll_only(self):
         self.h.engine.options["thread_cooldown_seconds"] = 0
         self.waiting()
+        rust = os.environ.get("CODEX_AR_CORE") == "rust"
+        if rust:
+            self.h.engine.test_elapsed = 0
         self.looks_fail(1000)
         self.h.now = RESET + 61
         self.h.tick()
         self.assertEqual(self.h.backend.send_calls, [])
-        self.send_within(3)
+        if rust:
+            self.h.engine.test_elapsed = 299
+            self.h.tick(advance=299)
+            self.assertEqual(self.h.backend.send_calls, [])
+            self.h.engine.test_elapsed = 300
+            self.h.tick(advance=1)
+        else:
+            self.send_within(3)
         self.assertEqual(len(self.h.backend.send_calls), 1, "a file that stays unreadable never holds it for good")
+        self.assertEqual(self.h.backend.send_calls[0][1], self.plain_prompt(self.h.record()))
 
 
 if __name__ == "__main__":

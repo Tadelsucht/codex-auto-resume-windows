@@ -12,6 +12,7 @@ Against the real Store, Codex home and LocalSource (test_engine.Harness), with t
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -111,12 +112,29 @@ class AttachOnceTests(OnceWordsEngineCase):
         row = self.waiting()
         self.add(row)
         self.h.now = RESET + 61
+        rust = os.environ.get("CODEX_AR_CORE") == "rust"
         with patch.object(oncewords.OnceWords, "remove", return_value=False):
+            if rust:
+                # The proxy's Python store retains a released claim's cooldown.
+                # Isolate the file deadline as in UnreadableLookTests.
+                self.h.engine.options["thread_cooldown_seconds"] = 0
+                self.h.engine.test_elapsed = 0
             self.h.tick()
+            if rust:
+                self.assertEqual(self.h.backend.send_calls, [])
+                self.h.engine.test_elapsed = 299
+                self.h.tick(advance=299)
+                self.assertEqual(self.h.backend.send_calls, [])
+                self.assertEqual(self.words_file().words(row["interruption_id"]), WORDS)
+                self.h.engine.test_elapsed = 300
+                self.h.tick(advance=1)
+        self.assertEqual(len(self.h.backend.send_calls), 1)
         self.assertEqual(self.h.backend.send_calls[0][1], self.plain_prompt(self.h.record()))
-        self.assertIn("once_words_kept", self.h.codes())
+        self.assertEqual((self.h.codes(None) if rust else self.h.codes()).count("once_words_kept"), 1)
+        self.assertEqual(self.words_file().words(row["interruption_id"]), WORDS)
         # Kept in the file, and deleted at the next look: the record is no longer waiting.
         self.h.tick(advance=1)
+        self.assertEqual(len(self.h.backend.send_calls), 1)
         self.assertIsNone(self.words_file().words(row["interruption_id"]))
 
     def test_words_that_fail_the_check_when_read_are_not_set(self):
