@@ -139,6 +139,6 @@ fn conversations_of_one_name_and_one_minute_are_told_apart() {
         ),
     ]);
     let sheet = crate::find::Sheet::find(&Default::default(), &found);
-    assert_eq!(sheet.rows[0].first(), "Review (019abcde-0001)");
-    assert_eq!(sheet.rows[1].first(), "Review (019abcde-0002)");
+    assert_eq!(sheet.rows[0].cells[0], "Review (019abcde-0001)");
+    assert_eq!(sheet.rows[1].cells[0], "Review (019abcde-0002)");
 }

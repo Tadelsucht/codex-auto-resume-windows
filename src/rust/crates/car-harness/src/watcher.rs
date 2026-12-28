@@ -494,8 +494,10 @@ impl World for ScriptWorld {
     fn refresh_settings(&mut self, _engine: Option<Reload<'_>>) {
         call(&self.calls, vec!["refresh".into()]);
     }
-    fn refresh_homes(&self, homes: &mut car_watcher::homes::Homes) {
-        self.add_scripted_homes(homes);
+    fn refresh_built(&mut self, reload: Reload<'_>) {
+        if let Some(homes) = reload.homes {
+            self.add_scripted_homes(homes);
+        }
     }
     fn engine_state(&self) -> String {
         "unknown".into()

@@ -38,13 +38,13 @@ pub struct State {
 /// The start of an id that no other id of the list has: eight characters, and more only where conversations made within
 /// the same minute begin alike.
 pub fn apart(id: &str, names: &[(String, String)]) -> String {
-    let alike = |other: &str| id.chars().zip(other.chars()).take_while(|(a, b)| a == b);
-    let most = names
-        .iter()
-        .filter(|(other, _)| other != id)
-        .map(|(other, _)| alike(other).count())
-        .max()
-        .unwrap_or(0);
+    let alike = |other: &str| {
+        let both = id.chars().zip(other.chars());
+        both.take_while(|(a, b)| a == b).count()
+    };
+    let others = names.iter().map(|p| p.0.as_str());
+    let most = others.filter(|other| *other != id).map(alike).max();
+    let most = most.unwrap_or(0);
     id.chars().take((most + 1).max(8)).collect()
 }
 pub fn add_conversation(names: &mut Vec<(String, String)>, (id, mut name): (String, String)) {
