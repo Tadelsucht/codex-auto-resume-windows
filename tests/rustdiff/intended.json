@@ -909203,29 +909203,5 @@
    }
   },
   "summary": "A new limit kind can denote a block even with an empty usage window, so the reading no longer authorizes a send."
- },
- {
-  "id": "unopened-after-desktop-restart",
-  "source": {
-   "file": "AUDIT-v0628.md",
-   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
-  },
-  "family": "diffs_codex_appserver_transport",
-  "test": "TransportDiff.test_pairing_in_use",
-  "cases": {
-   "pairing in use case 5, op 3 (backend.loaded)": {
-    "reference": {"ok": "unknown"},
-    "rust": {"ok": "notLoaded"}
-   },
-   "pairing in use case 11, op 3 (backend.loaded)": {
-    "reference": {"ok": "unknown"},
-    "rust": {"ok": "notLoaded"}
-   },
-   "pairing in use case 17, op 3 (backend.loaded)": {
-    "reference": {"ok": "unknown"},
-    "rust": {"ok": "notLoaded"}
-   }
-  },
-  "summary": "A matched app can start without its lock directory and still report a conversation as unopened until a desktop write without a lock proves otherwise."
  }
 ]

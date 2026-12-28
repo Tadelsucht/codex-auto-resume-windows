@@ -51,7 +51,7 @@ pub fn check(home: &Path, engine: &str) {
         let app = backend.recovery_identity(None).unwrap();
         backend.loaded(THREAD, &app).unwrap()
     };
-    assert_eq!(look(), "notLoaded", "missing directory, CLI only");
+    assert_eq!(look(), "unknown", "missing directory, CLI only");
     touch(&here, fresh);
     assert_eq!(look(), "unknown", "missing directory, desktop write");
     touch(&here, old);

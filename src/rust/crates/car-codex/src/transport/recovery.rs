@@ -101,6 +101,10 @@ impl Backend {
             return Ok("unknown");
         }
         let folder = winpath::join(&self.codex_home, "thread-writer-locks");
+        // A home without the folder has never said which conversation is open.
+        if !std::path::Path::new(&folder).is_dir() {
+            return Ok("unknown");
+        }
         let system = self.system.as_ref();
         let rows = pairing::inventory(system)?;
         let (writer, users) =
@@ -202,7 +206,6 @@ fn check_folder(folder: &str, started: u64, read: impl FnOnce() -> Option<bool>)
             if dir.is_dir()
                 && dir.file_attributes() & 0x400 == 0
                 && dir.creation_time().max(dir.last_write_time()) < started => {}
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         _ => return false,
     }
     read().unwrap_or(false)
