@@ -70,7 +70,7 @@ fn a_rollout_that_cannot_be_stated_is_unknown_and_one_not_there_is_skipped() {
             .unwrap();
         assert_eq!(calls.get(), 1, "the rollout must be stated");
         assert_eq!(answer.get("history"), Some(&expected), "{kind:?}");
-        assert_eq!(answer.get("running"), Some(&Value::Null));
-        assert_eq!(answer.get("queued"), Some(&Value::Null));
+        assert_eq!(answer.get("running"), Some(&car_machine::json::NULL));
+        assert_eq!(answer.get("queued"), Some(&car_machine::json::NULL));
     }
 }

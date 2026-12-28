@@ -103,12 +103,12 @@ pub fn persons(
     let thread = key("thread_id")?;
     let proof = engine.proof(row)?;
     let seen = engine.turn_observation(&thread, &key("turn_id")?, &proof)?;
-    let Value::Object(seen) = seen else {
+    let Value::Object(seen) = &seen else {
         return Err(Fault::named("AttributeError", "get"));
     };
     let ordinal = key("ordinal")?;
-    if !car_machine::pyval::truthy(get(&seen, "found"))
-        || !car_machine::pyval::eq(get(&seen, "ordinal"), &ordinal)
+    if !car_machine::pyval::truthy(get(seen, "found"))
+        || !car_machine::pyval::eq(get(seen, "ordinal"), &ordinal)
     {
         return Ok((Vec::new(), false));
     }
@@ -132,7 +132,7 @@ pub fn persons(
             continue;
         }
         let observed = engine.turn_observation(&thread, &turn_id, &proof)?;
-        let Value::Object(observed) = observed else {
+        let Value::Object(observed) = &observed else {
             return Err(Fault::named("AttributeError", "get"));
         };
         // `observed.get("branded_user_messages", 1)`.
@@ -143,7 +143,7 @@ pub fn persons(
         if car_machine::pyval::truthy(&branded) {
             continue;
         }
-        if !car_machine::pyval::truthy(get(&observed, "foreign_user_messages")) {
+        if !car_machine::pyval::truthy(get(observed, "foreign_user_messages")) {
             unprojected = true;
             continue;
         }
@@ -243,11 +243,11 @@ pub fn sources_for(control: &Control) -> Result<Vec<(String, LocalSource)>, Rais
         .ok()
         .and_then(|values| values.get(car_policy::settings::homes::FIELD).cloned())
         .unwrap_or(Value::Null);
-    let Value::Array(entries) = named else {
+    let Value::Array(entries) = &named else {
         return Ok(found);
     };
     let os = host.os();
-    for entry in &entries {
+    for entry in entries {
         let Value::Object(entry) = entry else {
             continue;
         };

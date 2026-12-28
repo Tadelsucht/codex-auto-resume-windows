@@ -303,7 +303,7 @@ impl Look {
             now as i64,
             version,
             enabled,
-        ) && let Value::Object(mut detail) = all_wait_view(note)
+        ) && let Ok(mut detail) = all_wait_view(note).into_object()
         {
             detail.insert("now".into(), Value::from(now as i64));
             return Ok(Some(detail));

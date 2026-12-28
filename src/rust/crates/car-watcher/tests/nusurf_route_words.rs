@@ -84,7 +84,7 @@ fn a_word_the_route_cannot_have_is_said_as_it_was() {
 
 fn reports(version: &str, line: &str) -> i64 {
     let body = evidence::body(version, &[], &[(1.0, line.to_owned())], None, &[]).expect("a body");
-    let Value::Object(body) = body else {
+    let Value::Object(body) = &body else {
         panic!("{body:?}")
     };
     let Some(Value::Object(local)) = body.get("local_checks") else {

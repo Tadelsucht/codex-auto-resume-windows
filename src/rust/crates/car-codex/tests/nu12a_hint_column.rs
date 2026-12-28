@@ -417,12 +417,12 @@ fn a_usage_limit_without_the_column_is_found_and_its_hint_is_none() {
     );
     assert_eq!(found[0].get("turn_id"), Some(&Value::from(T)));
     let hint = source.reset_hint(A, T).expect("a hint, not a refusal");
-    assert_eq!(hint.get("reset_at"), Some(&Value::Null));
+    assert_eq!(hint.get("reset_at"), Some(&car_machine::json::NULL));
     assert_eq!(hint.get("limit_type"), Some(&Value::from("unknown")));
     assert_eq!(hint.get("uncertain"), Some(&Value::Bool(true)));
     // the unknown-failure reading is the same: none
     let snapshot = source.failure_snapshot(A, T).expect("a hint");
-    assert_eq!(snapshot.get("reset_at"), Some(&Value::Null));
+    assert_eq!(snapshot.get("reset_at"), Some(&car_machine::json::NULL));
     let _ = std::fs::remove_dir_all(&folder);
 }
 

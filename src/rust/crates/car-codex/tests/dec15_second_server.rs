@@ -79,7 +79,7 @@ fn pair_rows(
 ) -> std::result::Result<(i64, Map), String> {
     let mut seen = Map::new();
     match pairing::bind_desktop(stand, rows, engine, home, false, &mut seen) {
-        Ok(Value::Object(paired)) => match paired.get("server") {
+        Ok(Value::Object(ref paired)) => match paired.get("server") {
             Some(Value::Object(server)) => match server.get("pid") {
                 Some(Value::Int(pid)) => Ok((pid.as_i64().unwrap(), seen)),
                 other => Err(format!("server pid {other:?}")),

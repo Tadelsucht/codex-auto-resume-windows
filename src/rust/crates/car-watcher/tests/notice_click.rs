@@ -69,10 +69,9 @@ fn json(text: &str) -> Value {
 }
 
 fn object(text: &str) -> Map {
-    match json(text) {
-        Value::Object(map) => map,
-        _ => panic!("an object"),
-    }
+    json(text)
+        .into_object()
+        .unwrap_or_else(|_| panic!("an object"))
 }
 
 struct Rig {
@@ -143,7 +142,7 @@ impl Rig {
 
     /// The card the host is handed: all of it but its number.
     fn card(&self) -> Map {
-        let Some(Value::Object(event)) = self.events.next(Duration::from_secs(5)) else {
+        let Some(Value::Object(event)) = &self.events.next(Duration::from_secs(5)) else {
             panic!("no card")
         };
         let Some(Value::Object(card)) = event.get("notice") else {

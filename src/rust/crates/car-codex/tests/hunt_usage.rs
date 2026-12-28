@@ -1,10 +1,10 @@
 use car_codex::usage::parse_usage;
-use car_machine::json::{Value, from_str};
+use car_machine::json::{NULL, Value, from_str};
 
 fn unknown(raw: &str) {
     let reply = from_str(raw).unwrap();
     let usage = parse_usage(&reply).unwrap();
-    assert_eq!(usage.get("available"), Some(&Value::Null), "{raw}");
+    assert_eq!(usage.get("available"), Some(&NULL), "{raw}");
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn only_a_new_reached_or_unreadable_window_can_hide_availability() {
     }
     for used in ["100", "101", "null", "true", r#""bad""#] {
         let extra = format!(r#","added":{{"usedPercent":{used}}}"#);
-        assert_eq!(parse(&extra, 20).get("available"), Some(&Value::Null));
+        assert_eq!(parse(&extra, 20).get("available"), Some(&NULL));
         assert_eq!(parse(&extra, 100), parse("", 100));
     }
 }

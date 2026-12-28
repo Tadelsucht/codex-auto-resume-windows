@@ -187,7 +187,7 @@ impl LocalSource {
             let category: Option<&'static str> = if failed {
                 normalize(&Value::Object(dict.clone()))?
                     .and_then(|found| found.get("category").cloned())
-                    .and_then(|held| match held {
+                    .and_then(|held| match &held {
                         Value::Str(text) => text.as_str().and_then(|word| {
                             failures::CATEGORIES
                                 .iter()

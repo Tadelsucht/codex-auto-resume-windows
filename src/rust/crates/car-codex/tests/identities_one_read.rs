@@ -155,7 +155,7 @@ fn a_database_that_cannot_answer_leaves_every_label_empty_as_one_by_one() {
             counted(&os, || source.identities(threads.iter().map(String::as_str)));
         assert_eq!(all, one, "{name}: asked once, not once each");
         for (each, wanted) in threads.iter().zip(&one_by_one) {
-            assert_eq!(wanted.get("name"), Some(&Value::Null), "{name}");
+            assert_eq!(wanted.get("name"), Some(&car_machine::json::NULL), "{name}");
             assert_eq!(together.get(each.as_str()), Some(wanted), "{name}");
         }
         let _ = std::fs::remove_dir_all(&folder);

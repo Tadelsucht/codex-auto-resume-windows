@@ -116,7 +116,7 @@ impl LauncherWorld for SystemLauncher {
         let mut store = car_store::Store::open_with(state, options).ok()?;
         let status = store.watcher_status().ok().flatten();
         store.close();
-        match status.and_then(|row| row.get("end_mark").cloned()) {
+        match status.as_ref().and_then(|row| row.get("end_mark")) {
             Some(Value::Str(mark)) if matches!(mark.as_str(), Some("clean" | "memory_guard")) => {
                 Some(true)
             }

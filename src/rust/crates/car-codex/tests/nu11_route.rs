@@ -71,10 +71,10 @@ fn beside() -> PathBuf {
 
 fn script() -> Map {
     let text = std::fs::read_to_string(beside().join("nu11.json")).unwrap_or_default();
-    match loads(&text) {
-        Ok(Value::Object(map)) => map,
-        _ => Map::new(),
-    }
+    loads(&text)
+        .ok()
+        .and_then(|value| value.into_object().ok())
+        .unwrap_or_default()
 }
 
 fn said(script: &Map, key: &str) -> String {
@@ -179,7 +179,7 @@ fn server(script: &Map) {
     for line in std::io::stdin().lines() {
         let Ok(line) = line else { break };
         log(&format!("stdin {line}"));
-        let Ok(Value::Object(message)) = loads(&line) else {
+        let Ok(Value::Object(message)) = &loads(&line) else {
             continue;
         };
         let (Some(Value::Str(method)), Some(id)) = (message.get("method"), message.get("id"))
@@ -361,13 +361,9 @@ impl World {
         self.log()
             .iter()
             .filter_map(|line| line.strip_prefix("stdin "))
-            .filter_map(|line| match loads(line) {
-                Ok(Value::Object(map))
-                    if map.get("method") == Some(&Value::from("thread/queue/add")) =>
-                {
-                    Some(map)
-                }
-                _ => None,
+            .filter_map(|line| {
+                let map = loads(line).ok()?.into_object().ok()?;
+                (map.get("method") == Some(&Value::from("thread/queue/add"))).then_some(map)
             })
             .collect()
     }
@@ -438,10 +434,10 @@ fn t1_schema(c: &mut Checks) {
     let home = world.home.to_string_lossy().to_lowercase();
     let scratch_home = runs.first().and_then(|line| {
         let value = loads(line.strip_prefix("run ")?).ok()?;
-        let Value::Object(map) = value else {
+        let Value::Object(map) = &value else {
             return None;
         };
-        Some(word(&map, "CODEX_HOME"))
+        Some(word(map, "CODEX_HOME"))
     });
     c.check(
         "T1 the schema is asked on a scratch home under the temporary folder, never the backend's home",
@@ -844,7 +840,7 @@ fn t8_report(c: &mut Checks) {
     let get = |value: &Value, path: &[&str]| {
         let mut at = value.clone();
         for key in path {
-            at = match at {
+            at = match &at {
                 Value::Object(map) => map.get(*key).cloned().unwrap_or(Value::Null),
                 _ => Value::Null,
             };

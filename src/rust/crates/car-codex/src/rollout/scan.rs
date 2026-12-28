@@ -171,10 +171,10 @@ fn read_scan(
         let Ok(text) = std::str::from_utf8(line) else {
             continue;
         };
-        let Some(Value::Object(event)) = json_text(text) else {
+        let Some(Value::Object(event)) = &json_text(text) else {
             continue;
         };
-        let Some(scan) = lines::ScanLine::decode(&event) else {
+        let Some(scan) = lines::ScanLine::decode(event) else {
             continue;
         };
         let kind = scan.kind;
@@ -255,7 +255,7 @@ pub fn turn_end(path: &str, turn_id: &str) -> Option<u64> {
             if !contains(&line, b"\"task_complete\"") || !contains(&line, turn_id.as_bytes()) {
                 continue;
             }
-            let Some(Value::Object(event)) = std::str::from_utf8(&line).ok().and_then(json_text)
+            let Some(Value::Object(event)) = &std::str::from_utf8(&line).ok().and_then(json_text)
             else {
                 continue;
             };
@@ -334,7 +334,7 @@ pub fn superseded_in(path: &str, turn_id: &str, limit: Option<u64>) -> &'static 
                 continue;
             }
             let event = std::str::from_utf8(&line).ok().and_then(json_text);
-            let Some(Value::Object(event)) = event else {
+            let Some(Value::Object(event)) = &event else {
                 doubt = doubt || anchored;
                 continue;
             };
@@ -463,10 +463,10 @@ fn trigger_within(path: &str, turn_id: Option<&str>, size: u64) -> Result<Option
         let Some(text) = std::str::from_utf8(&line).ok() else {
             continue;
         };
-        let Some(Value::Object(event)) = json_text(text) else {
+        let Some(Value::Object(event)) = &json_text(text) else {
             continue;
         };
-        let Some(trigger) = lines::ScanLine::decode(&event).and_then(|line| line.trigger(turn_id))
+        let Some(trigger) = lines::ScanLine::decode(event).and_then(|line| line.trigger(turn_id))
         else {
             continue;
         };

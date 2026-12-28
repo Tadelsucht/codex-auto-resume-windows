@@ -189,7 +189,7 @@ impl Homes {
         let os = app.path_os();
         let entries = configured::coerce(&*os, &field, &Value::Array(Vec::new()));
         let mut found: Vec<(String, (String, Value))> = Vec::new();
-        if let Value::Array(entries) = entries {
+        if let Value::Array(entries) = &entries {
             for entry in entries {
                 let Value::Object(entry) = entry else {
                     continue;

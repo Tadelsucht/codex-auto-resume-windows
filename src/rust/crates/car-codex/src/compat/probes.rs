@@ -300,7 +300,7 @@ pub fn engine_from_discovery(
         put(&mut checks, "single_candidate", PASS);
         let raw = raw_of(result);
         let signature = match field(&raw, "signature") {
-            Value::Array(parts) => Value::Array(parts),
+            array @ Value::Array(_) => array,
             _ => Value::Null,
         };
         let digest = path_digest(system, path);

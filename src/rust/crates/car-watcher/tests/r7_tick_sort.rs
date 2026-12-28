@@ -180,7 +180,7 @@ fn unvalidated_poll_arguments_keep_python_integer_conversion() {
     assert_eq!(poll_seconds(Some(&Value::Float(5.8))).unwrap(), 5);
     assert_eq!(poll_seconds(Some(&Value::Bool(true))).unwrap(), 1);
     assert_eq!(poll_seconds(None).unwrap_err().class(), "KeyError");
-    assert!(poll_seconds(Some(&Value::Null)).is_err());
+    assert!(poll_seconds(Some(&car_machine::json::NULL)).is_err());
 }
 
 #[test]
@@ -254,7 +254,7 @@ fn rediscovery_reads_the_policy_before_building() {
 
 #[test]
 fn status_off_retries_after_a_sharing_violation() {
-    use car_machine::json::Value;
+    use car_machine::json::NULL;
     use car_policy::settings::statusfile;
     use car_watcher::app::{App, EngineMaker};
     use car_watcher::health::{Health, OwnProcess};
@@ -304,7 +304,7 @@ fn status_off_retries_after_a_sharing_violation() {
     );
     let mut off = || {
         health
-            .status(&store, &Value::Null, true, "", &*app.os(), &|_| {})
+            .status(&store, &NULL, true, "", &*app.os(), &|_| {})
             .unwrap()
     };
     let held = std::fs::OpenOptions::new()

@@ -344,14 +344,11 @@ fn word_of(value: &Value) -> &'static str {
         .unwrap_or("unknown")
 }
 
-fn with_acting(report: Value, acting: &str) -> Value {
-    match report {
-        Value::Object(mut map) => {
-            map.insert(Str::from("acting"), Value::from(acting));
-            Value::Object(map)
-        }
-        other => other,
+fn with_acting(mut report: Value, acting: &str) -> Value {
+    if let Value::Object(map) = &mut report {
+        map.insert(Str::from("acting"), Value::from(acting));
     }
+    report
 }
 
 // ------------------------------------------------------------------------------------------------ the refresh

@@ -1,4 +1,5 @@
 use super::*;
+use car_machine::json::NULL;
 
 #[test]
 fn tray_refusals_stop_catalog_work() {
@@ -25,7 +26,7 @@ fn tray_refusals_stop_catalog_work() {
     app.harness_assign_settings(Some(settings), None);
     let catalog = crate::surface::catalog();
     for _ in 0..3 {
-        assert!(events.start_surfaces("", &catalog, &Value::Null, "", ""));
+        assert!(events.start_surfaces("", &catalog, &NULL, "", ""));
         assert!(events.next(Duration::ZERO).is_some());
         events.closed();
     }
@@ -43,7 +44,7 @@ fn tray_refusals_stop_catalog_work() {
 fn tray_refusals_outvote_a_late_start() {
     for start_first in [false, true] {
         let events = Events::new();
-        assert!(events.start_surfaces("", &crate::surface::catalog(), &Value::Null, "", ""));
+        assert!(events.start_surfaces("", &crate::surface::catalog(), &NULL, "", ""));
         if start_first {
             events.tray_started(true);
         }

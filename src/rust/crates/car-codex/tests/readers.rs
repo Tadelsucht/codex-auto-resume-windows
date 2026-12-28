@@ -132,16 +132,16 @@ fn a_split_name_is_read_whole_or_not_at_all() {
 #[test]
 fn a_turn_after_a_split_comes_after_every_turn_before_it() {
     let row = json("{\"thread_id\": \"x\", \"rollout_ordinal\": 5, \"status\": \"failed\"}");
-    let Value::Object(row) = row else {
+    let Value::Object(row) = &row else {
         panic!("an object")
     };
-    let moved = rollout::placed(&row, &Value::from(A), 2);
+    let moved = rollout::placed(row, &Value::from(A), 2);
     assert_eq!(
         moved.get("rollout_ordinal"),
         Some(&Value::from(2 * (1_i64 << 40) + 5))
     );
     assert_eq!(moved.get("thread_id"), Some(&Value::from(A)));
-    let same = rollout::placed(&row, &Value::from(A), 0);
+    let same = rollout::placed(row, &Value::from(A), 0);
     assert_eq!(same.get("rollout_ordinal"), Some(&Value::from(5)));
 }
 
@@ -528,6 +528,6 @@ fn a_reset_scan_over_a_huge_number_answers_the_unknown_hint() {
     );
     let hint = source.reset_hint(A, T).expect("a hint, not an exception");
     assert_eq!(hint.get("limit_type"), Some(&Value::from("unknown")));
-    assert_eq!(hint.get("reset_at"), Some(&Value::Null));
+    assert_eq!(hint.get("reset_at"), Some(&car_machine::json::NULL));
     let _ = std::fs::remove_dir_all(&folder);
 }

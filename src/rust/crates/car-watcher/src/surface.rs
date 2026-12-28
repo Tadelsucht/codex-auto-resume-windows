@@ -133,7 +133,7 @@ pub fn icon_answers(control: &Control, snapshot: &mut Map) {
 }
 
 fn power_armed(power: Option<Value>) -> Value {
-    let Some(Value::Object(view)) = power else {
+    let Some(Value::Object(view)) = &power else {
         return Value::Null;
     };
     let Some(Value::Object(armed)) = view.get("armed") else {
@@ -260,9 +260,9 @@ impl Shared {
         let (verdict, payload) = model::perform(&action, control, None, None);
         // perform has already checked each row and the status, including mapping-like inputs.
         if verdict == "ok"
-            && let Value::Object(mut payload) = payload
-            && let Some(Value::Array(rows)) = payload.shift_remove("rows")
-            && let Some(Value::Object(status)) = payload.shift_remove("status")
+            && let Ok(mut map) = payload.into_object()
+            && let Some(Ok(rows)) = map.shift_remove("rows").map(Value::into_array)
+            && let Some(Ok(status)) = map.shift_remove("status").map(Value::into_object)
         {
             if self.model.apply_read(rows, status).is_err() {
                 self.model.read_failed = true;

@@ -22,7 +22,7 @@ pub fn members(head: &[char]) -> (Map, Option<Str>) {
             return (seen, None);
         };
         position = skip_space(head, after);
-        let Value::Str(key) = key else {
+        let Ok(key) = key.into_text() else {
             return (seen, None);
         };
         if head.get(position) != Some(&':') {

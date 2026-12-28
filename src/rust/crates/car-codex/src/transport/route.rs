@@ -153,7 +153,7 @@ pub fn added_queue_id(result: &Value) -> Option<String> {
             found.push(nested.get("id").cloned().unwrap_or(Value::Null));
         }
     }
-    found.into_iter().find(is_uuid).and_then(|id| match id {
+    found.into_iter().find(is_uuid).and_then(|id| match &id {
         Value::Str(text) => text.as_str().map(str::to_owned),
         _ => None,
     })

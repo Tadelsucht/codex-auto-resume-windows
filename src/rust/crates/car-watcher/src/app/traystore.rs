@@ -66,7 +66,7 @@ fn tray_early_failure_replaces_even_the_first_popup_read() {
             }
         }
         publish(&popup, &events, 0, || Err(Fault::named("StoreError", "")));
-        let Some(Value::Object(event)) = events.next(std::time::Duration::ZERO) else {
+        let Some(Value::Object(event)) = &events.next(std::time::Duration::ZERO) else {
             panic!("unavailable event missing")
         };
         let Some(Value::Object(s)) = event.get("snapshot") else {
@@ -113,10 +113,7 @@ impl App {
             )
             .map_err(|class| Fault::named(class, ""))?
             .to_value();
-            let mut snapshot = match snapshot {
-                Value::Object(map) => map,
-                _ => Map::new(),
-            };
+            let mut snapshot = snapshot.into_object().unwrap_or_default();
             // P10: what the edition's plug adds to what the icon draws from, under its one key.
             let added = self.plug.surface(
                 car_policy::plug::Surface::Tray,
@@ -131,10 +128,10 @@ impl App {
             let control = &self.tray_control;
             crate::surface::icon_answers(control, &mut snapshot);
             let now = crate::clock::wall();
-            if let Value::Object(cell) = wait
+            if let Value::Object(cell) = &wait
                 && let Some(line) = car_surface::all_wait::line(
                     crate::surface::language(&self.settings),
-                    &cell,
+                    cell,
                     now as i64,
                 )
             {
