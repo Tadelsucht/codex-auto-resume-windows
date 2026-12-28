@@ -34,6 +34,7 @@ KOREAN = ROOT / "docs" / "FEATURE_MATRIX.ko.md"
 # cited as `src/advanced/tests/test_advanced_arming.py:...` (v0.6.11, §18), and are held the same way.
 CITATION = re.compile(r"((?:src/advanced/)?tests)/(test_[A-Za-z0-9_]+)\.py:([A-Za-z_][A-Za-z0-9_]*)"
                       r"(?:\.(test_[A-Za-z0-9_]+))?")
+RUST = re.compile(r"(src/(?:advanced/)?rust/[\w./-]+\.rs):([A-Za-z_]\w*)")
 TOKEN = re.compile(r"`([^`]+)`")
 CONTINUED = re.compile(r"(?:([A-Z][A-Za-z0-9_]*Tests)(?:\.(test_[A-Za-z0-9_]+))?|(test_[A-Za-z0-9_]+))")
 # A path in backticks that points into this repository rather than at a command.
@@ -64,6 +65,19 @@ def unresolved(text: str, cache: dict, name: str) -> list:
         for cell in line.split("|"):
             module = None
             for token in TOKEN.findall(cell):
+                rust = RUST.fullmatch(token)
+                if rust:
+                    module = None
+                    path, function = rust.groups()
+                    if not (ROOT / path).is_file():
+                        missing.append(f"{name}: {path} does not exist")
+                    else:
+                        if path not in cache:
+                            source = (ROOT / path).read_text(encoding="utf-8")
+                            cache[path] = set(re.findall(r"(?m)^\s*fn\s+(\w+)\s*\(", source))
+                        if function not in cache[path]:
+                            missing.append(f"{name}: {path} has no {function}")
+                    continue
                 full = CITATION.fullmatch(token) or CITATION.match(token)
                 if full:
                     folder, stem, klass, method = full.groups()
@@ -114,6 +128,13 @@ class CitationTests(unittest.TestCase):
         cell = "| x | UNIT TESTED | `tests/test_feature_matrix.py:CitationTests` (2 tests, incl. `test_no_such_thing`) | - |"
         self.assertEqual(unresolved(cell, {}, "row"),
                          ["row: tests/test_feature_matrix.py has no test_no_such_thing"])
+
+    def test_a_rust_citation_needs_the_file_and_the_exact_function(self):
+        path = "src/rust/crates/car-ui/src/theme/dashboard.rs"
+        absent = "src/advanced/rust/no_such_test.rs"
+        cell = f"| x | UNIT TESTED | `{path}:no_such_test`, `{absent}:missing` |"
+        self.assertEqual(unresolved(cell, {}, "row"),
+                         [f"row: {path} has no no_such_test", f"row: {absent} does not exist"])
 
     def test_an_advanced_citation_is_read_in_the_advanced_tree(self):
         """A citation under src/advanced/tests/ used to match nothing here, so it was never checked."""
