@@ -9,8 +9,7 @@ diffs_surface_popup.py holds equal to the tag), answered in one `car-harness ser
 
 What stays Python's, and why: `PopupModel` and `perform` read and write the objects a test hands in (a control layer, a
 Dashboard, a clock), which car-surface's own scripted case (`popup.model`, `popup.perform`) holds equal but a test cannot
-hand its objects to; they are asked back over the pipe only when a later seat needs them. The drawing half (layout,
-renderer, windows) is C#'s (src/gui/host.sources), not car-surface's.
+hand its objects to; they are asked back over the pipe only when a later seat needs them. Tray calls use the car-tray test example.
 
 An answer comes back as JSON, so the tuples Python's functions return are made tuples again where the reference has them
 (`urgency`, `busy_key`, a view model's `counts`, an action) - the same values, so a test's `assertEqual` against a tuple
@@ -276,7 +275,7 @@ def _tray_model(module):
 
 
 def _host():
-    """surfacehost.py, loaded by path once: the host's render mode."""
+    """surfacehost.py, loaded by path once: the car-tray test example."""
     import importlib.util
     import sys
     found = sys.modules.get("rustdiff_surfacehost")
@@ -290,7 +289,7 @@ def _host():
 
 
 def _tray_words(module):
-    """The icon's words as the C# host makes them (src/gui/TrayWords.cs, the render mode's `tray_words` case): the reference's
+    """The icon's words from car-tray's words::parts: the reference's
     parts, tooltip, joined text and meter line from a snapshot, the catalog, the moment and the edition."""
     original = {name: getattr(module, name) for name in ("tooltip_parts", "tooltip", "tooltip_joined", "meter_line")}
 
@@ -315,7 +314,7 @@ def _tray_words(module):
 
     for name, function in (("tooltip_parts", tooltip_parts), ("tooltip", tooltip), ("tooltip_joined", tooltip_joined),
                            ("meter_line", meter_line)):
-        function.rust_core = "host"
+        function.rust_core = "tray"
         function.__wrapped__ = original[name]
         function.__doc__ = original[name].__doc__
         function.__name__ = name
@@ -323,7 +322,7 @@ def _tray_words(module):
 
 
 def _tray_menu(module):
-    """What the icon's menu offers (src/gui/TrayMenu.cs `MenuItems`), as the host's probe answers it."""
+    """What the icon's menu offers from car-tray's menu::items."""
     original = module.menu_items
 
     def menu_items(snapshot, strings, now, pending=False, armed=None, popup=False):
@@ -331,14 +330,14 @@ def _tray_menu(module):
                                   armed=armed, popup=bool(popup))
         return [None if item is None else item for item in found]
 
-    menu_items.rust_core = "host"
+    menu_items.rust_core = "tray"
     menu_items.__wrapped__ = original
     menu_items.__doc__ = original.__doc__
     module.menu_items = menu_items
 
 
 def _tray_motion(module):
-    """The icon's state from a tick's snapshot (src/gui/TrayMotion.cs's states, src/gui/TipPlan.cs's activity word), as the probe answers it."""
+    """The icon's state from a tick's snapshot (car-tray words::light), as the probe answers it."""
     original = module.icon_state
 
     def icon_state(snapshot, *, attention=False, failed=False):
@@ -346,7 +345,7 @@ def _tray_motion(module):
         return _host().SERVE.ask("icon_state", snapshot=snapshot, attention=bool(attention), failed=bool(failed),
                                  now=time.time())
 
-    icon_state.rust_core = "host"
+    icon_state.rust_core = "tray"
     icon_state.__wrapped__ = original
     icon_state.__doc__ = original.__doc__
     module.icon_state = icon_state

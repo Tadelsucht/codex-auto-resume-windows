@@ -81,7 +81,7 @@ impl Pane for Log {
             m,
             room,
             skin,
-            &s("logs.title"),
+            (&s("logs.title"), Some("Maximize")),
             &self.locale,
             (760., 504.),
         )?;
@@ -219,6 +219,7 @@ mod tests {
             let mut log = Log::new(locale, "thread");
             let m = crate::page::measure(setter, r);
             let mut d = log.build(setter, m, r, skin).unwrap();
+            assert!(d.caption().maximise.is_some_and(|b| b.on));
             let p = log.parts.unwrap();
             // One line, and the whole of it shows: checks() finds a box that is lower than its line.
             let query = d.tree.get::<Editor>(p.query).unwrap();

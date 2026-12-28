@@ -62,6 +62,7 @@
     "A": "additive only"
   },
   "amended": {
+    "tests/squircleprobe.py": {"class": "H", "decision": "csharp1228", "commits": ["2acbb7cd1"], "sha256": "736027c12ff7dc499cf189107b9bd441e913e9c5b1d7f2e05a8a6536ae0747d6", "keeps": "csharp1228: Compare the Rust painter mask and blurred alpha with the same independent sixteen-sample and convolution grids."},
     "tests/test_gui_edit_menu.py": {
       "class": "W-i",
       "decision": "csharp1228",
@@ -633,13 +634,10 @@
     },
     "tests/test_gui_layout.py": {
       "class": "W-i",
-      "decision": "S6.2a",
-      "commits": [
-        "23aacba3b",
-        "d0da80e95"
-      ],
-      "sha256": "6aab5029146d1d3524a57c0652a80f6d7cdf1ea2a2fe8da88904ab33bb5d5efc",
-      "keeps": "the layout assertions are the tag's; the bridge start anchors are the core's words, and the words are run through the reference's controlcli on a scratch home",
+      "decision": "csharp1228",
+      "commits": ["23aacba3b", "d0da80e95"],
+      "sha256": "586d0e5acc39fb9c0d54975d186692e2e8f658235e78ccdd77fff8d3f0fe9941",
+      "keeps": "csharp1228: Keep both scratch bridge runs and inspect the native editor, watcher, backing surface, footer, numeric inset and process arguments.",
       "also": [
         "maintainerword"
       ]
@@ -1141,13 +1139,10 @@
     },
     "tests/test_gui_mirrored_window.py": {
       "class": "W-i",
-      "decision": "rtl-wrap",
-      "commits": [
-        "457e7d451",
-        "d0da80e95"
-      ],
-      "sha256": "169244c0754422758607cc9f6cdadd6a29facfaf2c78b9345e28536f0e05fc83",
-      "keeps": "every tag check of the mirrored sources; WrapLabel's pin reads its new line, remembered answers only for text Windows breaks (Soft.BreaksItself), its own lines otherwise",
+      "decision": "csharp1228",
+      "commits": ["457e7d451", "d0da80e95"],
+      "sha256": "d11f82401961c45afd20108c5069673b4e25dea9652fb9cda54ffc02f26023ee",
+      "keeps": "csharp1228: Native page, dialog, arrow and list comparisons at five scales and source checks for painter direction and numerical embedding replace the reflected forms.",
       "also": [
         "maintainerword"
       ]
@@ -2249,13 +2244,10 @@
     },
     "tests/test_gui_chrome_sources.py": {
       "class": "W-i",
-      "decision": "histrange",
-      "commits": [
-        "d0da80e95",
-        "343b7cc25"
-      ],
-      "sha256": "fa66af23f9bdd0d24fe82614d3800a35a6417290b2afed0c563a742f4461a01c",
-      "keeps": "every test and assertion is the tag's; the table of the window's dialogs lists one more, History's Custom period dialog (gui/DashboardData.cs), with the Close button alone as the other dialogs that ask for an answer have; and only comments, docstrings and messages name the maintainer where they named the owner",
+      "decision": "csharp1228",
+      "commits": ["d0da80e95", "343b7cc25"],
+      "sha256": "44deb2d06efdd689c53d7ef6dbf09e138a06baed55e4ed49509b2eac797bbc8a",
+      "keeps": "csharp1228: Check caption placement, viewer and editor button sets, sizing, colours, Windows names and pointer routing on the Rust windows.",
       "also": [
         "maintainerword"
       ]
@@ -2318,12 +2310,10 @@
     },
     "tests/test_gui_first_frame.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "e48bbca54d0238b4a0dc2a7b6f64f3777eb2dc04fd793d7e6e6ccaa8481e101b",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "b419e1d85d2ca9518437c3cfcef2d88e2d83d122437d23adf5c8b501e7c2186b",
+      "keeps": "csharp1228: Check native first-frame pixels, publication order, retained words and absolute timing budgets while retiring CLR profiling and its warm versus cold comparison.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_gui_outcome_chart.py": {
@@ -4319,10 +4309,6 @@
       "tests/fixtures/reported_frozen.json": {
         "sha256": "b2fd6125b7a731e030e437a60f6751bd3202d2a1b95818eb0c8eadf06f8aa4a0",
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
-      "tests/squircleprobe.py": {
-        "sha256": "636bc9718d5613f12bb55c928a65a28e8c22cbf5a19b326c5edde4dc222b52a0",
-        "keeps": "paths"
       },
       "tests/srcscan.py": {
         "sha256": "cdd20e408b196c2d1011787ebee9b4f615a022e5ffb749b4d845e374e639f6f3",

@@ -32,6 +32,7 @@ pub fn opening(transport: impl Transport) -> Drawn<i32> {
         start,
         before,
         made: Duration::ZERO,
+        font: Duration::ZERO,
     };
     let _aware = PerMonitor::enter();
     let client = Client::start(transport).map_err(|_| failure("canned client"))?;
@@ -49,7 +50,15 @@ pub(super) struct Probe {
     start: Instant,
     before: Duration,
     made: Duration,
+    font: Duration,
 }
+/// Include the first text layout. Creating a typesetter alone can defer font selection.
+pub(super) fn font_elapsed(probe: &mut Option<Probe>, start: Option<Instant>) {
+    if let Some((p, start)) = probe.as_mut().zip(start) {
+        p.font = start.elapsed();
+    }
+}
+
 impl Probe {
     fn elapsed(&self) -> Duration {
         self.before + self.start.elapsed()
@@ -165,8 +174,9 @@ impl Probe {
         let (bytes, _) = ownprocess::memory().ok_or(failure("private bytes"))?;
         let ms = |d: Duration| d.as_secs_f64() * 1000.;
         println!(
-            r#"{{"window_ms":{:.4},"first_frame_ms":{:.4},"snapshot_ms":{:.4},"redraws":{},"longest_ms":{:.4},"p99_ms":{:.4},"private_bytes":{}}}"#,
+            r#"{{"window_ms":{:.4},"font_ms":{:.4},"first_frame_ms":{:.4},"snapshot_ms":{:.4},"redraws":{},"longest_ms":{:.4},"p99_ms":{:.4},"private_bytes":{}}}"#,
             ms(self.made),
+            ms(self.font),
             ms(first),
             ms(snapshot),
             COUNT,

@@ -305,3 +305,6 @@ fn save_has_the_accent_only_for_an_edit_whatever_moves_what_it_is_measured_from(
         assert!(resting(surface, s), "and at rest again");
     })
 }
+
+#[path = "layout_matrix.rs"]
+mod layout_matrix;

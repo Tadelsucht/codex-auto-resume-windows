@@ -324,6 +324,8 @@ impl Input {
 pub(crate) struct Talk<'a> {
     request: &'a Request,
     start: Start,
+    #[cfg(test)]
+    stand_in: Option<Vec<u8>>,
     window: &'a dyn Hearing,
     notes: Notes<'a>,
     input: Input,
@@ -338,6 +340,8 @@ impl<'a> Talk<'a> {
         notes: Notes<'a>,
     ) -> Result<Self, car_platform::random::RandomError> {
         Ok(Self {
+            #[cfg(test)]
+            stand_in: None,
             start: Start::new(root, request.flags.clone(), request.page.clone())?,
             agreed: !request.asks(),
             request,
@@ -366,6 +370,13 @@ impl<'a> Talk<'a> {
             self.start.start(
                 said,
                 self.agreed && self.request.names_edition(),
+                |plan| {
+                    #[cfg(test)]
+                    if let Some(stub) = &self.stand_in {
+                        return scratch::launch_stub(plan, stub);
+                    }
+                    SystemStarter.launch(plan)
+                },
                 move |answer| {
                     input.say(if refuses && answer == "no" {
                         "refused"
@@ -412,3 +423,6 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod answer_time;
+
+#[cfg(test)]
+mod scratch;
