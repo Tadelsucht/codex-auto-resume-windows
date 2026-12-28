@@ -114,6 +114,9 @@ thread_local! {
     pub static DAY:Cell<(i64,i64,i64)>=const{Cell::new((2026,5,9))};
     pub static CONTRAST:Cell<bool>=const{Cell::new(false)};
 }
+
+type PresentedFrame = ((i32, i32), u8);
+
 #[derive(Default)]
 pub struct Layer {
     pub events: RefCell<VecDeque<Input>>,
@@ -121,7 +124,7 @@ pub struct Layer {
     pub nodes: std::rc::Rc<RefCell<Vec<Node<'static>>>>,
     pub focus: Cell<Option<Key>>,
     pub closing: Cell<bool>,
-    pub frames: std::rc::Rc<RefCell<Vec<((i32, i32), u8)>>>,
+    pub frames: std::rc::Rc<RefCell<Vec<PresentedFrame>>>,
     pub body: Cell<Pixels>,
     pub plain_rows: Cell<Option<i32>>,
 }

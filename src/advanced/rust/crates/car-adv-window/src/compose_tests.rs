@@ -478,3 +478,116 @@ fn the_ordinary_length_says_where_a_longer_one_is_turned_on() {
     assert!(longer.iter().any(|each| each == "0 of 29962 characters"));
     assert!(!longer.iter().any(|each| each == hint));
 }
+
+#[test]
+fn large_conversation_picker_is_laid_out_within_the_opening_budget() {
+    // Time the actual Pending button through the first paint, without an HWND or the compositor.
+    use car_platform::ui::{
+        Rect,
+        painter::{Bitmap, Ground},
+    };
+    use car_ui::{theme::TextSize, tree::Paint};
+    use car_window::{
+        data::Data,
+        page::{Message, Page},
+    };
+    use std::time::{Duration, Instant};
+    let drawing = Drawing::new().unwrap();
+    let setter = Typesetter::new(&drawing, "en", Reading::LeftToRight);
+    let skin = Skin::new(&drawing, Theme::new(Appearance::Light, Design::Soft, None));
+    let room = Room {
+        width: 960,
+        height: 1000,
+        scale: 1.,
+        flow: Flow::of("en"),
+    };
+    let clock = Clock::new(Motion::Nothing);
+    let mut c = Catalog {
+        words: crate::tests::english(),
+        locale: "en".into(),
+        ..Default::default()
+    };
+    c.adopt(crate::tests::map(
+        r#"{"done":true,"capabilities":[{"id":"prompt_queue","state":"armed"}],"generation":11}"#,
+    ));
+    let prompts = crate::tests::map(r#"{"generation":11}"#);
+    let mut elapsed = [Duration::ZERO; 4];
+    for time in &mut elapsed {
+        let mut bar = crate::schedule::Bar::new(true);
+        let names = (1..=67)
+            .map(|i| {
+                (
+                    format!("{i:08x}-0000-7000-8000-{i:012x}"),
+                    format!("Conversation number {i} about the release and its tests"),
+                )
+            })
+            .collect();
+        {
+            let mut state = bar.shared.borrow_mut();
+            state.c.words.clone_from(&c.words);
+            state.c.locale.clone_from(&c.locale);
+            state.c.adopt(c.list.clone());
+            state.prompts.clone_from(&prompts);
+            state.names = names;
+        }
+        let mut out = Vec::new();
+        let data = Data::default();
+        let start = Instant::now();
+        bar.receive(Message::Press("schedule.add"), &data, &mut out);
+        let Effect::Ask("compose", Ask::Dialog(make)) = out.pop().unwrap() else {
+            panic!()
+        };
+        let setter = setter.for_edit();
+        let measure = car_window::page::measure(&setter, room);
+        let mut dialog = make(&setter, measure, room, &skin).unwrap();
+        let r = dialog.room;
+        if dialog.manner.height != Height::Kept {
+            dialog
+                .fit(
+                    &setter,
+                    car_window::page::measure(&setter, r),
+                    Pixels::new(0, 0, 1600, 1200),
+                )
+                .unwrap();
+        }
+        let r = dialog.room;
+        let mut frame = Bitmap::new(
+            &drawing,
+            r.width as u32,
+            r.height as u32,
+            r.scale,
+            Ground::Opaque,
+        )
+        .unwrap();
+        dialog.tree.settle(&clock);
+        dialog.tree.change_all(Change::Look);
+        let area = Rect::new(0., 0., r.width as f32 / r.scale, r.height as f32 / r.scale);
+        let ground = skin.colour(Token::Canvas);
+        frame
+            .draw(|painter| {
+                painter.fill(area, ground);
+                dialog.tree.paint(
+                    &Paint {
+                        painter,
+                        skin: &skin,
+                        clock: &clock,
+                        setter: &setter,
+                        flow: r.flow,
+                        text: TextSize::default(),
+                        ground,
+                    },
+                    area,
+                );
+            })
+            .unwrap();
+        *time = start.elapsed();
+        let draft = bar.shared.borrow().composing.borrow().upgrade().unwrap();
+        assert_eq!(draft.borrow().names.len(), 67);
+        assert!(dialog.tree.holds(dialog.body) && dialog.room.height <= room.height);
+    }
+    elapsed.sort();
+    assert!(
+        (elapsed[1] + elapsed[2]) / 2 <= Duration::from_millis(2200),
+        "{elapsed:?}"
+    );
+}

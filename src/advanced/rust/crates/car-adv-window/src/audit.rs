@@ -38,7 +38,13 @@ fn check(f: Features, locale: &str, room: Room, skin: &Skin, setter: &Typesetter
         skin.theme().design()
     );
 }
-fn arranged(f: &mut Features, locale: &str, room: Room, skin: &Skin, setter: &Typesetter) -> (Tree, Nodes) {
+fn arranged(
+    f: &mut Features,
+    locale: &str,
+    room: Room,
+    skin: &Skin,
+    setter: &Typesetter,
+) -> (Tree, Nodes) {
     let mut data = Data::default();
     data.now = 1800000000.;
     let plug = Advanced::default();

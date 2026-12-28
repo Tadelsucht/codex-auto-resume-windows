@@ -675,3 +675,5 @@ fn regression_hidden_channel_drops_its_credentials() {
         );
     }
 }
+
+mod requests;
