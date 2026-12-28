@@ -110,7 +110,10 @@ fn health_words_preserve_only_reported_facts() {
     assert!(h.notes.iter().all(|s| !s.is_empty()));
     assert_eq!(h.notes[4].lines().count(), 5);
     assert!(h.notes[4].contains("Example label"));
-    assert_eq!(h.values[11].lines().count(), 2);
+    assert_eq!(
+        h.values[11],
+        "the watcher runs inside Example A\r\nthis window runs inside Example B"
+    );
     assert!(h.notes[3].contains("Example A"));
     deliver(
         &mut d,
@@ -157,6 +160,10 @@ fn start_uses_the_header_status_once_and_tools_keep_their_own_questions() {
     d.drain();
     full(&mut d);
     let mut book = Book::default();
+    assert_eq!(
+        crate::hero::Hero::read("en", &d, d.now).light.name(),
+        "idle"
+    );
     book.page(STANDARD[4]);
     for key in [
         "action.pick_version",
@@ -172,6 +179,9 @@ fn start_uses_the_header_status_once_and_tools_keep_their_own_questions() {
         panic!()
     };
     assert_eq!(call.command, "start-watcher");
+    let hero = crate::hero::Hero::read("en", &d, d.now);
+    assert_eq!(hero.light.name(), "checking");
+    assert_eq!(hero.headline, "Starting the watcher...");
     assert_eq!(call.mode, Mode::Once);
     book.reply(id, golden("start-watcher"), &mut d);
     book.flush(&mut d, 1);
@@ -212,11 +222,24 @@ fn the_host_and_state_folder_facts_explain_only_a_reported_problem() {
                 r#"{{"ok":true,"result":{{"bridge":{{"state":"{bs}","app":"Example"}},"watcher":{{"state":"{ws}","app":"Example"}}}}}}"#
             ),
         );
-        for access in ["codex_sandbox", "owner_only", "shared", "unknown"] {
+        for access in [
+            "codex_sandbox",
+            "owner_only",
+            "shared",
+            "unknown",
+            "other",
+            "",
+            "null",
+        ] {
+            let value = if access == "null" {
+                "null".to_owned()
+            } else {
+                format!(r#""{access}""#)
+            };
             deliver(
                 &mut d,
                 Read::Access,
-                &format!(r#"{{"ok":true,"result":{{"access":"{access}"}}}}"#),
+                &format!(r#"{{"ok":true,"result":{{"access":{value}}}}}"#),
             );
             let w = Words {
                 locale: "en",
@@ -224,9 +247,26 @@ fn the_host_and_state_folder_facts_explain_only_a_reported_problem() {
             };
             h.read(&w, Some("test"), &Default::default());
             assert_eq!(h.values[11], w.field(key, "app", "Example"));
-            assert_eq!(!h.notes[3].is_empty(), note);
+            let expected = if note {
+                w.field("diag.host_app_note", "app", "Example")
+            } else {
+                String::new()
+            };
+            assert_eq!(h.notes[3], expected);
+            let access = if matches!(access, "other" | "" | "null") {
+                "unknown"
+            } else {
+                access
+            };
             assert_eq!(h.values[9], w.s(&format!("diag.state_access.{access}")));
-            assert_eq!(!h.notes[2].is_empty(), access == "shared");
+            assert_eq!(
+                h.notes[2],
+                if access == "shared" {
+                    w.s("diag.state_shared_note")
+                } else {
+                    String::new()
+                }
+            );
             assert_eq!(h.values[6], "test")
         }
     }
@@ -275,6 +315,12 @@ fn mend_demo_visits_both_lists_and_retires() {
         assert_eq!(c.command, "demo");
         book.reply(id, golden("demo"), &mut d);
         book.flush(&mut d, 0);
+        let rows = r#"[{"interruption_id":"a","thread_id":"t1","code":"scheduled","name":"First"},
+                        {"interruption_id":"b","thread_id":"t2","code":"scheduled","name":"Second"}]"#;
+        let body = CHANGED
+            .replace(r#""pending":[]"#, &format!(r#""pending":{rows}"#))
+            .replace(r#""history":[]"#, &format!(r#""history":{rows}"#));
+        deliver(&mut d, Read::Dashboard, &body);
         for (page, seconds) in [("pending", 0), ("history", 60), ("history", 60)] {
             if seconds > 0 {
                 d.now += 60.;
@@ -284,9 +330,26 @@ fn mend_demo_visits_both_lists_and_retires() {
             assert_eq!(d.page, page);
             let s = mount(layout, &d, &mut book);
             if d.now >= 1800000120. {
-                assert!(list(&s).rows().is_empty());
+                assert_eq!(
+                    list(&s)
+                        .rows()
+                        .iter()
+                        .map(|r| r.key.as_str())
+                        .collect::<Vec<_>>(),
+                    ["a", "b"]
+                );
                 continue;
             }
+            let items = list(&s).rows();
+            assert_eq!(items.len(), 3);
+            let sample = if page == "pending" { 2 } else { 0 };
+            assert_eq!(items[sample].switch, None);
+            assert_eq!(items[sample].key, list(&s).selected().unwrap().key);
+            let start = usize::from(page == "history");
+            assert_eq!(
+                [items[start].key.as_str(), items[start + 1].key.as_str()],
+                ["a", "b"]
+            );
             assert_eq!(
                 list(&s).selected().unwrap().cells[0],
                 d.word("en", "demo.conversation")
@@ -346,50 +409,181 @@ fn only_an_advanced_edition_is_named() {
 /// tests/test_gui_diagnostics_watcher_button.py.
 #[test]
 fn the_watcher_button_offers_the_other_state_and_waits_while_something_is_in_flight() {
-    matrix_one("en", |l, _, _| {
-        let mut d = start();
-        let (mut s, mut b) = mount(l, &d);
-        let button = |s: &crate::header::Shell| {
-            let id = s.nodes.id(BUTTONS[4]).unwrap();
-            let face = s.tree.get::<Spoken<Button>>(id).unwrap();
-            (face.name().to_owned(), face.0.touch().is_ready())
-        };
-        for running in [true, false, true, false] {
-            deliver(
-                &mut d,
-                Read::Dashboard,
-                &CHANGED.replace(
-                    r#""watcher_running":false"#,
-                    &format!(r#""watcher_running":{running}"#),
-                ),
-            );
-            let offered = word(
-                "en",
-                if running {
-                    "action.stop_watcher"
-                } else {
-                    "action.start"
-                },
-            );
-            update(&mut s, &mut b, l, &d);
-            assert_eq!(button(&s), (offered.clone(), true));
-            d.busy.change(false, true);
-            assert!(d.busy.waiting());
-            update(&mut s, &mut b, l, &d);
-            assert_eq!(
-                button(&s),
-                (offered.clone(), false),
-                "an action is in flight"
-            );
-            d.busy.change(false, false);
-            update(&mut s, &mut b, l, &d);
-            assert_eq!(button(&s), (offered.clone(), true));
-            d.busy.starting = true;
-            update(&mut s, &mut b, l, &d);
-            assert_eq!(button(&s), (offered.clone(), false), "it is starting");
-            d.busy.starting = false;
-            update(&mut s, &mut b, l, &d);
-            assert_eq!(button(&s), (offered, true));
+    for locale in ["en", "ko"] {
+        matrix_one(locale, |l, _, _| {
+            let mut d = start();
+            let (mut s, mut b) = mount(l, &d);
+            let button = |s: &crate::header::Shell| {
+                let id = s.nodes.id(BUTTONS[4]).unwrap();
+                let face = s.tree.get::<Spoken<Button>>(id).unwrap();
+                (face.name().to_owned(), face.0.touch().is_ready())
+            };
+            for running in [true, false, true, false] {
+                deliver(
+                    &mut d,
+                    Read::Dashboard,
+                    &CHANGED.replace(
+                        r#""watcher_running":false"#,
+                        &format!(r#""watcher_running":{running}"#),
+                    ),
+                );
+                let offered = word(
+                    locale,
+                    if running {
+                        "action.stop_watcher"
+                    } else {
+                        "action.start"
+                    },
+                );
+                update(&mut s, &mut b, l, &d);
+                assert_eq!(button(&s), (offered.clone(), true));
+                d.busy.change(false, true);
+                assert!(d.busy.waiting());
+                let mut light = Data::new();
+                let answer = format!(
+                    r#"{{"ok":true,"status":{{"watcher_running":{running},"enabled":true}},"pending":[],"week":{{}},"history":[]}}"#
+                );
+                deliver(&mut light, Read::Dashboard, &answer);
+                for busy in [false, true, false] {
+                    light.busy.change(false, busy);
+                    let hero = crate::hero::Hero::read(locale, &light, 0.);
+                    let expected = match (running, busy) {
+                        (false, _) => "idle",
+                        (true, true) => "checking",
+                        (true, false) => "monitoring",
+                    };
+                    assert_eq!(hero.light.name(), expected);
+                }
+                update(&mut s, &mut b, l, &d);
+                assert_eq!(
+                    button(&s),
+                    (offered.clone(), false),
+                    "an action is in flight"
+                );
+                d.busy.change(false, false);
+                update(&mut s, &mut b, l, &d);
+                assert_eq!(button(&s), (offered.clone(), true));
+                d.busy.starting = true;
+                update(&mut s, &mut b, l, &d);
+                assert_eq!(button(&s), (offered.clone(), false), "it is starting");
+                d.busy.starting = false;
+                update(&mut s, &mut b, l, &d);
+                assert_eq!(button(&s), (offered, true));
+            }
+        });
+    }
+}
+
+#[test]
+fn current_memory_disappears_and_never_exceeds_the_displayed_peak() {
+    let mut d = start();
+    let mut h = Health::default();
+    for (reply, expected) in [
+        (None, ["-", ""]),
+        (Some(CHANGED.to_owned()), ["2 MB", "2 MB"]),
+        (Some(CHANGED.replace("1048577", "0")), ["1 MB", ""]),
+        (
+            Some(CHANGED.replace("1048577", "1048576")),
+            ["1 MB", "1 MB"],
+        ),
+        (
+            Some(CHANGED.replace(r#","memory_now":1048577"#, "")),
+            ["1 MB", ""],
+        ),
+    ] {
+        if let Some(body) = reply {
+            deliver(&mut d, Read::Dashboard, &body);
         }
-    })
+        let w = Words {
+            locale: "en",
+            data: &d,
+        };
+        h.read(&w, None, &Default::default());
+        assert_eq!(&h.values[7..=8], expected);
+    }
+}
+
+#[test]
+fn changed_header_and_diagnostic_words_fit_and_reject_a_four_hundred_letter_word() {
+    use car_ui::tree::Label;
+
+    matrix(|layout, skin, _| {
+        let mut d = start();
+        let status = CHANGED
+            .replace(r#""upgrade_pending":true"#, r#""upgrade_pending":false"#)
+            .replace(r#""watcher_running":false"#, r#""watcher_running":true"#);
+        deliver(&mut d, Read::Dashboard, &status);
+        let (mut shell, _) = mount(layout, &d);
+        check(&shell, layout, skin);
+        let header = shell.labels[1];
+        let note = shell.nodes.id("diag.codex_note").unwrap();
+        let cause = word(layout.locale, "overlay.codex_changed");
+        let detail = shell.tree.get::<Label>(header).unwrap().name();
+        assert!(detail.starts_with(&cause), "{detail:?} {cause:?}");
+        let text = shell.tree.get::<Label>(note).unwrap().name();
+        assert!(text.contains(&word(layout.locale, "selfcheck.held_elsewhere")));
+        assert!(text.contains("Example label"));
+        assert!(text.contains("responseStreamConnectionFailedOnRetry"));
+        assert_eq!(text.matches("123456.123456.123456-beta.999").count(), 2);
+        for id in [header, note] {
+            let available = shell.tree.pixels(id).w;
+            assert!(available > 0);
+            for canary in [false, true] {
+                if canary {
+                    shell
+                        .tree
+                        .change::<Label>(id, |l| l.set_text(&"W".repeat(400)));
+                }
+                let label = shell.tree.get::<Label>(id).unwrap();
+                let widths = label.widths(&layout.measure);
+                let need = layout.measure.up(if id == header {
+                    widths.ideal
+                } else {
+                    widths.least
+                });
+                assert_eq!(
+                    need > available,
+                    canary,
+                    "{} {} {need}/{available} {}",
+                    layout.locale,
+                    layout.room.scale,
+                    label.name()
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn only_diagnostics_dates_the_stop_and_the_tools_follow_the_watcher() {
+    assert_eq!(
+        &BUTTONS[4..9],
+        &[
+            "action.stop_watcher",
+            "action.search_logs",
+            "action.demo",
+            "action.pick_version",
+            "action.detection_check"
+        ]
+    );
+    for (why, key) in [
+        ("unexpected", "stopped_unexpectedly"),
+        ("memory_guard", "stopped_memory_guard"),
+    ] {
+        let mut d = start();
+        let status = format!(
+            r#"{{"ok":true,"status":{{"watcher_running":false,"watcher":{{"ended":"{why}","ended_at":1799827200}}}},"week":{{}},"history":[],"pending":[]}}"#
+        );
+        deliver(&mut d, Read::Dashboard, &status);
+        let w = Words {
+            locale: "en",
+            data: &d,
+        };
+        let mut h = Health::default();
+        h.read(&w, Some("test"), &Default::default());
+        assert_eq!(
+            h.values[1],
+            word("en", &format!("diag.{key}")).replace("{time}", "2027-01-13 08:00")
+        );
+    }
 }

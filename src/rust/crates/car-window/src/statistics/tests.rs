@@ -224,3 +224,57 @@ fn the_period_stands_on_the_ground() {
         assert!(!cards.is_empty() && cards.iter().all(|c| c.y >= at.end_y()));
     });
 }
+
+#[test]
+fn chart_and_overview_values_keep_their_columns() {
+    for locale in ["en", "de"] {
+        super::audit::matrix_one(locale, |layout, _, setter| {
+            for scale in [1., 1.5] {
+                setter.set_scale(scale);
+                let room = Room {
+                    width: (1000. * scale) as i32,
+                    height: (618. * scale) as i32,
+                    scale,
+                    ..layout.room
+                };
+                let layout = Layout {
+                    room,
+                    measure: measure(setter, room),
+                    commands: layout.commands.clone(),
+                    ..*layout
+                };
+                let mut data = opening();
+                data.complete(Read::Statistics, golden("statistics"), 0);
+                let (s, _) = mount(&layout, &data);
+                let chart = s.nodes.id("stats.chart").unwrap();
+                let card = s.nodes.id("stats.outcomes").unwrap();
+                let mut title = None;
+                s.tree.walk(|n| {
+                    if s.tree.holder(n.id) == Some(card)
+                        && s.tree.get::<crate::page::Label>(n.id).is_some()
+                    {
+                        title = Some(n.id);
+                    }
+                });
+                let x = s.tree.pixels(chart).x;
+                assert_eq!(x, s.tree.pixels(title.unwrap()).x);
+                assert_eq!(x - s.tree.pixels(card).x, (18. * scale) as i32);
+
+                data.show("overview", 1);
+                let (s, _) = mount(&layout, &data);
+                let x = |key| s.tree.pixels(s.nodes.id(key).unwrap()).x;
+                for key in [
+                    "diag.watcher",
+                    "overview.engine",
+                    "overview.last_check",
+                    "overview.detected",
+                    "overview.sent",
+                    "overview.recovered",
+                    "overview.success",
+                ] {
+                    assert_eq!(x(key), x("overview.recovery"), "{locale} {scale} {key}");
+                }
+            }
+        });
+    }
+}

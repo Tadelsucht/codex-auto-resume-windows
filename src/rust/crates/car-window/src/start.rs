@@ -315,6 +315,46 @@ mod tests {
         assert_eq!(ask("--settings"), (Ok(()), String::new()));
     }
     #[test]
+    fn a_second_start_hands_over_only_the_requested_page() {
+        // The overlay parses its own extra switches before the shared handover decision.
+        let extra = args(
+            "--page=advanced --capability=codex_chat --chat=11111111-0000-7000-8000-000000000000",
+        );
+        let advanced = Request {
+            page: Some("advanced".into()),
+            ..Request::default()
+        };
+        assert!(hand_over(&extra, &advanced, false).is_none());
+        for (line, page) in [
+            ("", Some("")),
+            ("--page=history", Some("history")),
+            ("--settings", Some("settings")),
+            ("--outside --page=pending", Some("pending")),
+            ("--outside", Some("")),
+            ("--page=pending --bounds=10,20,800,600 --reopened=1", None),
+            (
+                "--page=pending --bounds=10,20,800,600 --reopened=1 --after-update",
+                Some("pending"),
+            ),
+            ("--page=nowhere", None),
+            ("--section=general", None),
+            ("--theme=dark", None),
+        ] {
+            let argv = args(line);
+            let Start::Window(request) = parse(&argv).unwrap() else {
+                panic!("{line}")
+            };
+            let ask = hand_over(&argv, &request, false);
+            assert_eq!(
+                ask.as_ref().map(|a| a.page.as_deref().unwrap_or_default()),
+                page,
+                "{line}"
+            );
+            assert!(hand_over(&argv, &request, true).is_none(), "{line}");
+        }
+    }
+
+    #[test]
     fn only_complete_requests_are_handed_over() {
         for (line, can) in [
             ("", true),

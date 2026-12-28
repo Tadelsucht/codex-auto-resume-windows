@@ -144,6 +144,15 @@ fn a_finished_repair_says_when_it_could_write_no_entry_in_settings_apps() {
     assert!(!elsewhere.no_entry);
     let kept = car_platform::addremove::kept_script(&account.home());
     std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    assert!(account.repair(&name, |_| ended(0, "state: ok")).no_entry);
+    let home = PathBuf::from(account.home().as_os_str().to_ascii_uppercase()).join("");
+    let profile = account.0.clone().into_os_string();
+    let check = |home: &std::path::Path, profile| {
+        worker::repair_with(home, &name, Some(profile), |_, _held| ended(0, "state: ok")).no_entry
+    };
+    assert!(!check(&home, std::ffi::OsString::new()));
+    assert!(!check(&home, account.0.join("another").into_os_string()));
+    assert!(check(&home, profile));
     std::fs::write(kept, "a stand-in").unwrap();
     assert!(!account.repair(&name, |_| ended(0, "state: ok")).no_entry);
 }

@@ -661,3 +661,7 @@ fn an_unreadable_message_cannot_be_cleared_from_a_blank_editor() {
     data.complete(read, crate::data::tests::golden("dashboard"), 2);
     assert!(draft(&data).unwrap().current.is_none());
 }
+
+#[cfg(test)]
+#[path = "once_tests.rs"]
+mod once_tests;

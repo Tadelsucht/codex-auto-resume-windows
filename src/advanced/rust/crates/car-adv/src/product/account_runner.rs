@@ -40,18 +40,32 @@ impl Runner for ProcessRunner {
         let runner = github::ProcessRunner {
             jobs: std::sync::Arc::new(EngineJobs),
         };
-        match runner.run(&call) {
-            Ok((code, out, err)) => Ok(Value::Array(vec![
-                Value::from(code),
-                Value::Str(Str::new(&out)),
-                Value::Str(Str::new(&err)),
-            ])),
-            Err(RunError::Timeout) => Err(Ran::Timeout),
-            Err(RunError::Refused(reason)) => {
-                Err(Ran::Raised(Fault::new("ReportRefused", reason.as_str())))
-            }
-            Err(RunError::Failed(class)) => Err(Ran::Raised(Fault::new(class, "the run failed"))),
-            Err(RunError::Raised(class)) => Err(Ran::Raised(Fault::new(&class, "the run raised"))),
-        }
+        runner
+            .run(&call)
+            .map(|(code, out, err)| {
+                Value::Array(vec![
+                    Value::from(code),
+                    Value::Str(Str::new(&out)),
+                    Value::Str(Str::new(&err)),
+                ])
+            })
+            .map_err(failure)
+    }
+}
+
+fn failure(error: RunError) -> Ran {
+    match error {
+        RunError::Timeout => Ran::Timeout,
+        RunError::Failed(class) => Ran::Raised(Fault::new(class, "the run failed")),
+        RunError::Raised(class) => Ran::Raised(Fault::new(&class, "the run raised")),
+        RunError::Refused(_) => Ran::Raised(Fault::new("OSError", "the run failed")),
+    }
+}
+
+#[test]
+fn refused_start_is_a_failed_run_not_a_timeout() {
+    use crate::vocabulary::ReportRefusal;
+    for reason in [ReportRefusal::Paused, ReportRefusal::StateUnreadable] {
+        assert!(matches!(failure(RunError::Refused(reason)), Ran::Raised(f) if f.is_os()));
     }
 }

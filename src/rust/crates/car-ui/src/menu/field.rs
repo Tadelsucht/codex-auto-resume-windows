@@ -294,6 +294,24 @@ mod tests {
     };
     #[test]
     fn ledger_edit_place() {
+        for percent in [100, 150, 200] {
+            let px = |n| n * percent / 100;
+            let owner = Pixels::new(0, 0, px(1000), px(600));
+            let work = Pixels::new(0, 0, px(1200), px(800));
+            for (y, height, top) in [
+                (100, 200, 100),
+                (450, 200, 250),
+                (590, 200, 390),
+                (300, 400, 300),
+                (300, 280, 300),
+                (280, 200, 280),
+            ] {
+                assert_eq!(
+                    place((px(80), px(y)), (px(140), px(height)), owner, work, false),
+                    Pixels::new(px(80), px(top), px(140), px(height))
+                );
+            }
+        }
         let owner = Pixels::new(20, 100, 400, 300);
         let work = Pixels::new(0, 0, 800, 700);
         assert_eq!(

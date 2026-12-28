@@ -590,3 +590,38 @@ fn ledger_held_switch_reaches_its_target_now() {
         assert_eq!(state.switches[0].1.value(&clock), 1.);
     }
 }
+
+#[test]
+fn popup_hover_and_press_glide_only_with_full_motion() {
+    let theme = Theme::new(
+        car_ui::theme::Appearance::Dark,
+        car_ui::theme::Design::Soft,
+        None,
+    );
+    let plan = Plan {
+        scale: 1.,
+        rtl: false,
+        size: [60, 40],
+        card: [0, 0, 60, 40],
+        targets: vec![],
+        items: vec![decode(r#"{"kind":"button","target":"ok"}"#)],
+    };
+    for motion in [Motion::All, Motion::OnceOnly, Motion::Nothing] {
+        let clock = Clock::new(motion);
+        let mut state = MotionState::default();
+        let mut ui = Interaction::default();
+        state.follow(&clock, &plan, &ui, &theme);
+        for down in [false, true] {
+            ui.hover = Some("ok".into());
+            ui.down = down.then(|| "ok".into());
+            state.follow(&clock, &plan, &ui, &theme);
+            assert_eq!(state.moving(&clock), motion == Motion::All);
+            clock.tick(clock.now() + if down { PRESS } else { TRANSITION });
+            assert!(!state.moving(&clock));
+            assert_eq!(
+                state.buttons[0].colours.value(&clock),
+                colours(&theme, false, false, down, true)
+            );
+        }
+    }
+}

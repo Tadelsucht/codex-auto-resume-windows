@@ -247,10 +247,26 @@ fn the_hidden_ones() {
             let clock = Clock::new(Motion::All);
             assert!(start(kind, &clock, Rect { x, ..pill }));
             let mut last = None;
+            let mut frames = std::collections::HashSet::new();
             let mut offset = 0i64;
-            for ms in [100, 650, 1060, 1450, 1800, 2370, end - 50, end]
-                .into_iter()
-                .filter(|&ms| ms <= end)
+            for ms in [
+                100,
+                300,
+                650,
+                700,
+                1060,
+                1100,
+                1450,
+                1500,
+                1800,
+                1900,
+                2300,
+                2370,
+                end - 50,
+                end,
+            ]
+            .into_iter()
+            .filter(|&ms| ms <= end)
             {
                 clock.tick(Duration::from_millis(ms));
                 let area = damage(&clock, 1., client, || 0.).unwrap();
@@ -262,12 +278,23 @@ fn the_hidden_ones() {
                 let mut any = false;
                 for (i, pixel) in picture.bytes.as_chunks::<4>().0.iter().enumerate() {
                     if pixel[3] > 0 {
+                        if matches!(kind, Burst::Day(_)) {
+                            let dx = (i % 640) as f32 - (x + pill.w * 0.5);
+                            assert!(dx.abs() <= 260., "{kind:?} {ms} {dx}");
+                            assert!((i / 640) as f32 >= pill.y + 0.5 * pill.h - 130.);
+                        }
                         any = true;
                         offset += (i % 640) as i64 - (x + pill.w * 0.5) as i64;
                         assert!(area.contains(Point::new((i % 640) as f32, (i / 640) as f32)));
                     }
                 }
                 assert_eq!(any, ms < end, "{kind:?} {ms}");
+                if matches!(kind, Burst::Day(_)) && (300..=2300).contains(&ms) {
+                    use std::hash::{DefaultHasher, Hash, Hasher};
+                    let mut hash = DefaultHasher::new();
+                    picture.bytes.hash(&mut hash);
+                    assert!(frames.insert(hash.finish()), "{kind:?} {ms}");
+                }
                 if let Some(prev) = last {
                     assert!(prev != picture.bytes, "{kind:?} {ms}")
                 }
@@ -296,6 +323,11 @@ fn the_hidden_ones_at_each_scale() {
         pill::{Pill, nudge_at, ring_at},
     };
     let ms = Duration::from_millis;
+    for rest in [0, 3000, 6020, 6580, 7000] {
+        assert!(nudge_at(ms(rest)).abs() < 1e-6, "{rest}");
+    }
+    assert!(nudge_at(ms(6160)) > 0.);
+    assert!(ring_at(ms(0)).abs() < 1e-6);
     assert!((nudge_at(ms(6300)) - 3.).abs() < 1e-6);
     assert!((nudge_at(ms(6790)) - 1.).abs() < 1e-6);
     assert_eq!(nudge_at(ms(7000)), 0.);

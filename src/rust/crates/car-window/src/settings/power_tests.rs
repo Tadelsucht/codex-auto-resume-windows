@@ -390,3 +390,44 @@ fn first_hour_off_during_post_arm_read_stays_off_until_its_reply() {
         assert!(send(s, v, Message::Press(power::SWITCH)).is_empty());
     });
 }
+
+#[test]
+fn equal_status_keeps_both_power_lines_without_another_layout() {
+    let sample = || {
+        let mut d = data(0);
+        d.complete(Read::Power, reply(r#"{"ok":true,"result":{"view":{"last":{"result":"failed","at":1800000000}},
+            "actions":[{"value":"sleep","available":false,"reason":"no_sleep_state"},
+                       {"value":"hibernate","available":true},{"value":"shut_down","available":true}]}}"#), 0);
+        d.complete(
+            Read::Status,
+            reply(
+                r#"{"ok":true,"status":{"watcher_running":true,
+            "power_action":{"last":{"result":"failed","at":1800000000}}}}"#,
+            ),
+            1,
+        );
+        d
+    };
+    let mut d = sample();
+    page(&sample(), |s, v, _, setter| {
+        let before = (v.tree.laid(), setter.kept());
+        let check = |v: &View<'_>| {
+            let lines = labels(v);
+            assert!(lines.contains(&v.word("power.unavailable.sleep")));
+            let failed = v.word("power.last.failed");
+            assert!(
+                lines
+                    .iter()
+                    .any(|l| l.starts_with(failed.split('{').next().unwrap()))
+            );
+        };
+        check(v);
+        for _ in 0..10 {
+            d.snapshot_revision += 1;
+            s.update(&mut with(v, &d));
+            v.tree.arrange(v.room, v.measure);
+            check(v);
+            assert_eq!((v.tree.laid(), setter.kept()), before);
+        }
+    })
+}

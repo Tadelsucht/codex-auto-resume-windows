@@ -350,6 +350,30 @@ fn sign_out_gives_an_outstanding_cancel_time_to_finish() {
 }
 
 #[test]
+fn refused_host_lines_reach_the_launcher_once_in_order() {
+    let home = std::env::temp_dir().join(format!(
+        "car-log-{}",
+        car_platform::random::token_hex(8).unwrap()
+    ));
+    std::fs::create_dir(&home).unwrap();
+    let core = Arc::new(Fake::default());
+    let logger = host_log(core.clone(), &home);
+    logger.write("first");
+    logger.write("두 번째");
+    logger.flush(Duration::from_secs(5));
+    let lines = std::fs::read_to_string(home.join("logs/launcher.log"));
+    std::fs::remove_dir_all(&home).unwrap();
+    let lines = lines.unwrap();
+    assert!(lines.ends_with("\r\n"));
+    let messages: Vec<_> = lines.split_terminator("\r\n").map(|s| &s[22..]).collect();
+    assert_eq!(messages, ["watcher host: first", "watcher host: 두 번째"]);
+    assert_eq!(
+        *core.actions.lock().unwrap(),
+        [Action::Log("first".into()), Action::Log("두 번째".into())]
+    );
+}
+
+#[test]
 fn both_exit_paths_wait_alongside_the_closed_acknowledgement() {
     for code in [Some(4), None] {
         let actions = Actions::isolated(Arc::new(Fake::default()));
@@ -366,4 +390,32 @@ fn both_exit_paths_wait_alongside_the_closed_acknowledgement() {
         assert!(early.is_err(), "{code:?} left before the write");
         assert_eq!(finished.recv().unwrap(), code);
     }
+}
+
+#[test]
+fn shutdown_delivers_all_two_hundred_lines_without_fallback() {
+    #[derive(Default)]
+    struct Accept(Mutex<Vec<Action>>);
+    impl Core for Accept {
+        fn next(&self, _: u32) -> Option<String> {
+            unreachable!()
+        }
+        fn stop(&self) -> i32 {
+            unreachable!()
+        }
+        fn post(&self, action: Action) -> Value {
+            self.0.lock().unwrap().push(action);
+            object([("ok", true.into())])
+        }
+    }
+    let core = Arc::new(Accept::default());
+    let (tx, rx) = mpsc::channel();
+    let log = Log::start(core.clone(), move |line| tx.send(line).unwrap());
+    for n in 0..200 {
+        log.write(format!("line {n}"));
+    }
+    log.flush(Duration::from_secs(5));
+    let expected: Vec<_> = (0..200).map(|n| Action::Log(format!("line {n}"))).collect();
+    assert_eq!(*core.0.lock().unwrap(), expected);
+    assert!(rx.try_recv().is_err());
 }

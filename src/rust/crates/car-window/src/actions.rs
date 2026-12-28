@@ -17,9 +17,13 @@ use car_ui::{
 #[cfg(test)]
 mod gaps;
 mod notes;
+#[cfg(test)]
+pub(crate) mod questions;
 pub(crate) mod table;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod usage;
 pub(crate) use notes::usage_check;
 
 pub(crate) const TIERS: [Key; 4] = ["automatic", "objection_window", "ask_first", "notify_only"];

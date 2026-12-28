@@ -286,3 +286,6 @@ fn compatibility_audit_all_catalogs_lights_designs_scales_and_longest_notices() 
         );
     });
 }
+
+#[path = "local_tests.rs"]
+mod local;

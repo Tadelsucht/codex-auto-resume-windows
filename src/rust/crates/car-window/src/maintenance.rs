@@ -20,6 +20,8 @@ mod dialogs;
 mod gaps;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod update_tests;
 mod worker;
 use answer::{Repair, Update};
 pub(crate) use dialogs::refused;

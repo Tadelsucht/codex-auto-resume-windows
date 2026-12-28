@@ -235,7 +235,7 @@ impl Field {
         }]);
         let count = self.combo.borrow().items().len();
         if let Some(place) =
-            DropList::place(&screens, at, room.flow, count, 8, self.line, self.widest)
+            DropList::place(&screens, at, room.flow, count, 10, self.line, self.widest)
         {
             self.combo.borrow_mut().arrange(place);
             return true;

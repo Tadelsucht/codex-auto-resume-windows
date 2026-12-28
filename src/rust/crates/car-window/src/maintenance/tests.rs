@@ -154,7 +154,11 @@ fn stop_and_repair_cancel_accept_reread_and_refuse_inside() {
     let mut p = Page::new();
     for (key, tag) in [("action.stop_watcher", "stop"), ("action.repair", "repair")] {
         let open = || Message::Press(key);
-        assert!(matches!(&p.send(open())[..],[Effect::Ask(k,_)] if *k==tag));
+        let ask = p.send(open());
+        assert!(matches!(&ask[..],[Effect::Ask(k,_)] if *k==tag));
+        if tag == "stop" {
+            crate::actions::questions::check(ask, "Stop watcher", "Cancel", true);
+        }
         assert!(p.send(answer(tag, false)).is_empty());
         assert!(p.send(answer(tag, true)).is_empty());
         p.send(open());
@@ -611,4 +615,33 @@ fn mend_check_keeps_global_busy_through_live_read() {
     assert!(p.work.working());
     p.send(Message::Reply("live", golden("compatibility")));
     assert!(!p.work.working());
+}
+
+#[test]
+fn only_the_last_well_formed_compatibility_line_is_shown() {
+    for (printed, expected) in [
+        ("compatibility: refreshed 12", Some("refreshed 12")),
+        (
+            "compatibility: refused from_the_future",
+            Some("refused from_the_future"),
+        ),
+        ("compatibility: unavailable", Some("unavailable")),
+        (
+            "compatibility: unavailable\ncompatibility: refreshed 3",
+            Some("refreshed 3"),
+        ),
+        ("   compatibility: refreshed 5", Some("refreshed 5")),
+        ("", None),
+        ("compatibility: refreshed", None),
+        ("compatibility: refreshed one", None),
+        ("compatibility: refused !", None),
+        ("compatibility: something", None),
+        ("compatibility: refreshed 1 2", None),
+    ] {
+        assert_eq!(
+            Update::parse(0, printed, "").compat.as_deref(),
+            expected,
+            "{printed}"
+        );
+    }
 }

@@ -95,6 +95,16 @@ fn watcher_changes_and_a_short_window_leave_right_now_in_place() {
             for (i, frame) in states.iter().enumerate() {
                 d.complete(Read::Dashboard, reply(frame), i as u64);
                 change(&mut s, &mut book, &d);
+                if frame.contains("recovery_blocked:") {
+                    let hero = Hero::read(locale, &d, d.now);
+                    assert!(
+                        hero.detail
+                            .starts_with(&word(locale, "overlay.codex_changed"))
+                    );
+                    let opened = layout.build(&d, &hero, &NoPlug);
+                    assert!(!opened.nodes.tips.contains_key(&opened.labels[1]));
+                    assert!(!opened.tree.page(opened.page).unwrap().extents().overflows());
+                }
                 let size = now(&s, m);
                 let scroll = s.tree.page(s.page).unwrap().extents().overflows();
                 let lines = audit_cards(&s, m);

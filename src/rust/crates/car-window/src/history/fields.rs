@@ -190,7 +190,7 @@ impl Fields {
             t.pixels(self.ids[i]),
             room.flow,
             c.items().len(),
-            8,
+            10,
             line,
             widest,
         ) {

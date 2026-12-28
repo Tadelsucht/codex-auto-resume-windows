@@ -690,3 +690,7 @@ fn wheel(
 }
 #[cfg(test)]
 mod wheel_tests;
+
+#[cfg(test)]
+#[path = "placement_tests.rs"]
+mod placement_tests;

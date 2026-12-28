@@ -357,6 +357,27 @@ mod tests {
     use crate::start::{Start, hand_over, parse};
     use car_platform::handover::*;
     #[test]
+    fn only_a_shown_dashboard_accepts_its_six_pages_or_no_page() {
+        for page in [
+            "overview",
+            "pending",
+            "history",
+            "statistics",
+            "diagnostics",
+            "settings",
+            "",
+        ] {
+            let ask = peer::Request::read(page);
+            assert_eq!(ask.page.as_deref(), (!page.is_empty()).then_some(page));
+            assert!(accepts(&ask, true), "{page}");
+            assert!(!accepts(&ask, false), "{page}");
+        }
+        for bad in ["advanced", "Pending", "--page=pending", "x", "<null>"] {
+            assert!(!accepts(&peer::Request::read(bad), true), "{bad}");
+        }
+    }
+
+    #[test]
     fn released_peer() {
         assert_eq!(
             (OPEN_REQUEST_MARK, OPEN_REQUEST_TAKEN, ANSWER_MILLISECONDS),
@@ -415,6 +436,47 @@ mod tests {
             !r.arguments(&[], false, false)
                 .contains(&"--late-words".into())
         );
+    }
+
+    #[test]
+    fn moving_back_uses_the_drawn_size_once_even_after_windows_resized_the_frame() {
+        let down = Pixels::new(3900, 120, 1015, 701);
+        let back = Pixels::new(200, 90, 1522, 1052);
+        assert_eq!(scaled(down, (1522, 1052), 1.5, 1.), down);
+        assert_eq!(scaled(back, (1015, 701), 1., 1.5), back);
+        assert_eq!(
+            scaled(down, (0, 0), 1.5, 1.),
+            Pixels::new(3900, 120, 677, 467)
+        );
+        assert_eq!(
+            scaled(Pixels::new(10, 20, 1022, 720), (0, 0), 1., 2.),
+            Pixels::new(10, 20, 2044, 1440)
+        );
+    }
+    #[test]
+    fn only_a_setup_reopen_stands_behind_the_active_window() {
+        for (line, probe, want) in [
+            (
+                "--page=settings --section=continuation --bounds=10,20,1000,618 --reopened=1 --after-update",
+                false,
+                true,
+            ),
+            ("--page=pending --reopened=1 --after-update", false, true),
+            ("--page=pending --reopened=1 --after-update", true, false),
+            ("--page=pending --reopened=1", false, false),
+            ("", false, false),
+            ("--page=history", false, false),
+            ("--outside --page=pending", false, false),
+        ] {
+            let args = line
+                .split_whitespace()
+                .map(String::from)
+                .collect::<Vec<_>>();
+            let Start::Window(request) = parse(&args).unwrap() else {
+                panic!()
+            };
+            assert_eq!(request.behind(probe), want, "{line}");
+        }
     }
     #[test]
     fn frame_and_scale() {
