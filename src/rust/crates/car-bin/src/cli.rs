@@ -490,7 +490,12 @@ pub fn run(machine: &Machine, args: &Namespace, io: &mut Io) -> i32 {
         "run" => cmd_run(machine, &global, args),
         "stop" => cmd_stop(machine, &global, io),
         "install" => cmd_install(machine, &global, args, io),
-        "uninstall" => cmd_uninstall(machine, &global, args, io),
+        "uninstall" => {
+            // Settings, history and logs stay unless `--purge` is given (STANDARDS D10); `--keep-state` says the default.
+            let purge = args.get("purge").on();
+            let keep_logs = !purge || args.get("keep_logs").on();
+            return uninstall(machine, global.home, purge, keep_logs, io);
+        }
         "doctor" => cmd_doctor(machine, &global, io),
         "compat" => cmd_compat(machine, &global, args, io),
         "activate" => cmd_activate(machine, &global, args, io),
@@ -498,6 +503,10 @@ pub fn run(machine: &Machine, args: &Namespace, io: &mut Io) -> i32 {
         "downgrade-state" => cmd_downgrade_state(machine, &global, args, io),
         _ => Err(CliError(format!("unknown command {command}"))),
     };
+    finish(done, io)
+}
+
+fn finish(done: Done, io: &mut Io) -> i32 {
     match done {
         Ok(code) => code,
         Err(CliError(message)) => {
@@ -810,6 +819,7 @@ fn cmd_run(machine: &Machine, global: &Global, args: &Namespace) -> Done {
 
 fn cmd_stop(machine: &Machine, global: &Global, io: &mut Io) -> Done {
     let app = app_of(machine, global)?;
+    car_control::lifecycle::cancel_owed_start(&app.paths);
     // Asked again while the mutex is held and no signal has landed (car-control `StopAsking`, seat stopfix).
     let (signalled, running) =
         car_control::lifecycle::stop_and_wait(app.host(), app.state_dir(), 40, 0.25);
@@ -837,106 +847,102 @@ fn cmd_stop(machine: &Machine, global: &Global, io: &mut Io) -> Done {
 fn cmd_activate(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io) -> Done {
     let app = app_of(machine, global)?;
     let uri = args.get("uri").text().unwrap_or_default().to_owned();
+    let opened = |io: &mut Io, result: Result<bool, crate::seam::Raised>, line: &str| {
+        let Ok(ok) = result else {
+            return Ok(EXIT_ERROR);
+        };
+        app.info(
+            io,
+            if ok {
+                line
+            } else {
+                "activation: the Dashboard is not installed here"
+            },
+        );
+        Ok(if ok { EXIT_OK } else { EXIT_ERROR })
+    };
     match crate::uris::parse(&uri) {
-        crate::uris::Activation::Chat(thread) => {
-            let Ok(opened) = machine.outside.open_chat(&app.paths.home, &thread) else {
-                // What `tray.open_chat` raised ends the reference's command (exit 1), with nothing logged.
-                return Ok(EXIT_ERROR);
-            };
-            app.info(
-                io,
-                if opened {
-                    "the chat opened from a notification"
-                } else {
-                    "activation: the Dashboard is not installed here"
-                },
-            );
-            Ok(if opened { EXIT_OK } else { EXIT_ERROR })
-        }
-        crate::uris::Activation::Open(page) => {
-            let Ok(opened) = machine.outside.open_dashboard(&app.paths.home, &page) else {
-                // What `tray.open_dashboard` raised ends the reference's command (exit 1), with nothing logged.
-                return Ok(EXIT_ERROR);
-            };
-            app.info(
-                io,
-                if opened {
-                    "dashboard opened from a notification"
-                } else {
-                    "activation: the Dashboard is not installed here"
-                },
-            );
-            Ok(if opened { EXIT_OK } else { EXIT_ERROR })
-        }
+        crate::uris::Activation::Chat(thread) => opened(
+            io,
+            machine.outside.open_chat(&app.paths.home, &thread),
+            "the chat opened from a notification",
+        ),
+        crate::uris::Activation::Open(page) => opened(
+            io,
+            machine.outside.open_dashboard(&app.paths.home, &page),
+            "dashboard opened from a notification",
+        ),
         crate::uris::Activation::PowerStop => {
-            let mut said = Vec::new();
             let done = machine
                 .outside
-                .power_stop(&app, &uri, &mut |line| said.push(line.to_owned()));
-            for line in said {
-                app.info(io, &line);
+                .power_stop(&app, &uri, &mut |line| app.info(io, line));
+            if matches!(done.as_str(), "failed" | "refused") {
+                machine.outside.activation_failed(&app, &uri);
             }
-            Ok(if done == "stopped" {
-                EXIT_OK
-            } else {
-                EXIT_ERROR
-            })
+            Ok(i32::from(done != "stopped"))
         }
         crate::uris::Activation::Malformed => {
             app.info(io, "activation ignored: malformed or unsupported URI");
             Ok(EXIT_ERROR)
         }
-        crate::uris::Activation::Cancel { id, open_codex } => {
-            let deadline = app.host().monotonic() + CANCEL_RETRY_SECONDS;
-            let thread = loop {
-                match cancel_once(&app, &id, io) {
-                    Ok(Ok(thread)) => break thread,
+        crate::uris::Activation::Cancel { id, .. } => {
+            let (thread, requested) =
+                match crate::uris::retry(app.host(), || cancel_once(&app, &id, io), |_| true) {
+                    Ok(Ok(thread)) => thread,
                     Ok(Err(code)) => return Ok(code),
-                    Err(_) => {
-                        if app.host().monotonic() >= deadline {
-                            app.info(
-                                io,
-                                "activation: the state stayed busy; the cancel was not recorded",
-                            );
-                            return Ok(EXIT_ERROR);
-                        }
-                        app.host().sleep(0.5);
+                    Err(()) => {
+                        app.info(
+                            io,
+                            "activation: the state stayed busy; the cancel was not recorded",
+                        );
+                        machine.outside.activation_failed(&app, &uri);
+                        return Ok(EXIT_ERROR);
                     }
-                }
+                };
+            let outcome = if requested {
+                "cancellation requested"
+            } else {
+                "cancelled"
             };
             app.info(
                 io,
-                &format!("thread {thread}: cancelled from the notification"),
+                &format!("thread {thread}: {outcome} from the notification"),
             );
-            // `_open_codex_on`: never in the standard edition.
-            let _ = open_codex;
-            machine.outside.announce_cancelled(&app, &thread, false);
-            io.say(&format!("thread {thread} cancelled"));
+            if requested {
+                machine.outside.announce_request(&app, &thread);
+            } else {
+                machine.outside.announce_cancelled(&app, &thread, false);
+            }
+            io.say(&format!("thread {thread} {outcome}"));
             Ok(EXIT_OK)
         }
     }
 }
 
 /// One try of the activation's cancel: the thread, an exit code already decided, or a busy store (retried).
-fn cancel_once(app: &App, id: &str, io: &mut Io) -> Result<Result<String, i32>, ()> {
+fn cancel_once(app: &App, id: &str, io: &mut Io) -> Result<Result<(String, bool), i32>, ()> {
     let now = app.host().now();
     let opened = app.open_state().map_err(|_| ())?;
     let found = match &opened {
-        Opened::Legacy(store) => store.cancel_interruption(id, now).map_err(|_| ())?,
+        Opened::Legacy(store) => store.cancel_for_notice(id, now).map_err(|_| ())?,
         Opened::Store(store) => match store.get(id).map_err(|_| ())? {
             Some(record) => {
                 let result = store
                     .cancel_interruption(id, now, "toast")
                     .map_err(|_| ())?;
+                let requested = car_surface::notifier::cancel_requested(
+                    result.as_ref().and_then(|m| m.get("effects")),
+                );
+                let thread = text_of(Some(get(&record, "thread_id")));
                 let kept =
                     result.is_some_and(|map| map.get("changed") == Some(&Value::Bool(false)));
-                Some((text_of(Some(get(&record, "thread_id"))), !kept))
+                Some((thread, !kept, requested))
             }
             None => None,
         },
     };
     drop(opened);
-    let Some((thread, changed)) = found else {
+    let Some((thread, changed, requested)) = found else {
         app.info(io, "activation ignored: no record for that interruption");
         return Ok(Err(EXIT_ERROR));
     };
@@ -952,7 +958,7 @@ fn cancel_once(app: &App, id: &str, io: &mut Io) -> Result<Result<String, i32>, 
         ));
         return Ok(Err(EXIT_OK));
     }
-    Ok(Ok(thread))
+    Ok(Ok((thread, requested)))
 }
 
 // ------------------------------------------------------------------------------------------------ status.py
@@ -1508,20 +1514,13 @@ pub fn protocol_command(home: &str) -> String {
     };
     format!(
         "{} \"%1\"",
-        quote_all(&[
+        car_platform::cmdline::quote_all(&[
             program.to_string_lossy().into_owned(),
             "--home".into(),
             home.to_owned(),
             "activate".into()
         ])
     )
-}
-
-fn quote_all(argv: &[String]) -> String {
-    argv.iter()
-        .map(|each| car_platform::cmdline::quote_argument(each))
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// `_what_the_entry_opens(paths)`.
@@ -1547,7 +1546,7 @@ pub fn what_the_entry_opens(paths: &Paths) -> crate::seam::Opens {
         .join("codex-auto-resume.exe");
     crate::seam::Opens {
         target: core.to_string_lossy().into_owned(),
-        arguments: Some(quote_all(&[
+        arguments: Some(car_platform::cmdline::quote_all(&[
             "--home".into(),
             paths.home.clone(),
             "status".into(),
@@ -1596,11 +1595,7 @@ fn cmd_install(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io
     }
     forget_edition_left(&app.paths);
     if args.get("startup").on() {
-        let command = watcher_command(&app.paths.home);
-        let changed = app
-            .host()
-            .startup_install(&command)
-            .map_err(|raised| CliError(raised.message))?;
+        let (command, changed) = switching::install_startup(&app)?;
         app.info(
             io,
             &format!(
@@ -1694,38 +1689,27 @@ pub fn edition_running(machine: &Machine) -> car_policy::plug::Edition {
     car_policy::plug::edition::name(&Path::new(&machine.project_root).join("src"))
 }
 
-/// The installed edition's word and Windows line ending. A retry with only
-/// an archive or a partially removed tree must leave that word alone.
-pub fn note_edition_left(paths: &Paths, io: &mut Io, pid: u32, edition: &str) {
-    let target = &paths.edition_left_file;
-    if !paths.owns(&paths.state_dir) || car_config::paths::is_link(target) {
-        return;
-    }
-    if !paths.confined(&paths.state_dir) {
-        return;
-    }
-    let temporary = paths
-        .path(Which::StateDir)
-        .join(format!("edition-left.{pid}.tmp"));
-    let written = std::fs::write(&temporary, format!("{edition}\r\n"))
-        .and_then(|_| std::fs::rename(&temporary, Path::new(target)));
-    if written.is_err() {
-        io.say("warning: could not note which edition was uninstalled; reinstalling it starts its features off");
-        let _ = std::fs::remove_file(&temporary);
-    }
+pub use crate::left::{forget_edition_left, note_edition_left};
+
+/// Only an explicit `--purge`, on the command line or in the setup, deletes settings, history and pending work.
+pub(crate) fn uninstall(
+    machine: &Machine,
+    home: Option<&str>,
+    purge: bool,
+    keep_logs: bool,
+    io: &mut Io,
+) -> i32 {
+    finish(cmd_uninstall(machine, home, !purge, keep_logs, io), io)
 }
 
-/// `_forget_edition_left(paths)`.
-pub fn forget_edition_left(paths: &Paths) {
-    let target = &paths.edition_left_file;
-    if Path::new(target).is_file() && !car_config::paths::is_link(target) && paths.confined(target)
-    {
-        let _ = std::fs::remove_file(target);
-    }
-}
-
-fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io) -> Done {
-    let paths = machine.paths(global.home).map_err(CliError)?;
+fn cmd_uninstall(
+    machine: &Machine,
+    home: Option<&str>,
+    keep_state: bool,
+    keep_logs: bool,
+    io: &mut Io,
+) -> Done {
+    let paths = machine.paths(home).map_err(CliError)?;
     let app = App::new(machine, paths.clone(), None, None, false, false, "")?;
     let host = app.host();
     let mut removed: Vec<String> = Vec::new();
@@ -1736,7 +1720,6 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
         io.say("uninstall aborted before removing anything; stop the watcher and retry");
         return Ok(EXIT_ERROR);
     }
-    let keep_state = !args.get("purge").on(); // the default, and what `--keep-state` says (STANDARDS D10)
     let keep_entry = machine
         .env(car_platform::addremove::KEEP_ENTRY_ENV)
         .is_some_and(|each| !each.is_empty());
@@ -1757,20 +1740,17 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
             Ok(false) => {}
             Err(raised) => io.say(&format!("warning: {}", raised.message)),
         }
-        if machine.outside.shortcut_uninstall() {
-            removed.push("start menu entry".to_owned());
-        }
     }
-    match machine.outside.desktop_uninstall(&paths.home) {
-        Ok(true) => removed.push("desktop shortcut".to_owned()),
-        Ok(false) => {}
-        Err(ShortcutFailure::Taken(text) | ShortcutFailure::Failed(text)) => {
-            io.say(&format!("warning: {text}"))
-        }
-    }
+    crate::left::remove_links(
+        machine.outside.as_ref(),
+        &paths.home,
+        owner != Some(false),
+        io,
+        &mut removed,
+    )?;
     match host.protocol_value() {
         Ok(Some(registered)) if !registered.is_empty() => {
-            if car_platform::startup::belongs_to(&registered, &paths.home) {
+            if car_platform::startup::protocol_belongs_to(&registered, &paths.home) {
                 match machine.outside.uninstall_protocol() {
                     Ok(true) => removed.push("notification action registration".to_owned()),
                     Ok(false) => {}
@@ -1792,7 +1772,6 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
             Err(raised) => io.say(&format!("warning: {}", raised.message)),
         }
     }
-    let keep_logs = keep_state || args.get("keep_logs").on();
     let mut considered: Vec<String> = Vec::new();
     if !keep_logs {
         considered.push(paths.logs_dir.clone());
@@ -1827,27 +1806,19 @@ fn cmd_uninstall(machine: &Machine, global: &Global, args: &Namespace, io: &mut 
         owned_dirs = first;
     }
     if !keep_logs {
+        targets.extend(crate::left::startup_logs(&paths));
         targets.extend(paths.owned_log_files());
     }
-    let mut held = false;
-    for path in &targets {
-        if held && Path::new(path).ends_with(car_config::paths::OWNER_MARKER) {
-            continue;
-        }
-        if Path::new(path).is_file() && !car_config::paths::is_link(path) && paths.confined(path) {
-            if std::fs::remove_file(path).is_ok() {
-                removed.push(path.clone());
-            } else {
-                held = true;
-                io.say(&format!("warning: could not delete {path}"));
-            }
-        }
-    }
-    for directory in &owned_dirs {
-        let empty = std::fs::read_dir(directory).is_ok_and(|mut entries| entries.next().is_none());
-        if Path::new(directory).is_dir() && empty {
-            let _ = std::fs::remove_dir(directory);
-        }
+    if !crate::left::remove_data(
+        &paths,
+        &targets,
+        &owned_dirs,
+        keep_entry && !keep_state,
+        io,
+        &mut removed,
+    ) {
+        io.say("The installed runtime was kept so this uninstall can be retried.");
+        return Ok(EXIT_ERROR);
     }
     io.say(&format!(
         "removed: {}",
@@ -1917,7 +1888,6 @@ fn with_mutex<T>(app: &App, timeout: f64, work: impl FnOnce() -> T) -> Result<T,
 fn cmd_downgrade_state(machine: &Machine, global: &Global, args: &Namespace, io: &mut Io) -> Done {
     let app = app_of(machine, global)?;
     let target = i64::try_from(args.get("to").int().unwrap_or(0)).unwrap_or(0);
-    let links = car_control::host::Probe;
     if args.get("stop_watcher").on() {
         let mut asking = car_control::lifecycle::StopAsking::first(app.host(), app.state_dir());
         let (_, waited) = asking.while_held(40, 0.25);
@@ -1925,7 +1895,7 @@ fn cmd_downgrade_state(machine: &Machine, global: &Global, args: &Namespace, io:
             app.info(io, "downgrade-state asked the watcher to stop");
         }
         let done = with_mutex(&app, STOP_WAIT_SECONDS - f64::from(waited) * 0.25, || {
-            car_store::downgrade::downgrade_state(&app.state_dir(), target, &links)
+            crate::edition::downgrade(&app, target)
         });
         let result = match done {
             Err(message) if message == "mutex_busy" => {
@@ -1959,9 +1929,7 @@ fn cmd_downgrade_state(machine: &Machine, global: &Global, args: &Namespace, io:
         ));
         return Ok(EXIT_OK);
     }
-    let done = with_mutex(&app, 0.0, || {
-        car_store::downgrade::downgrade_state(&app.state_dir(), target, &links)
-    });
+    let done = with_mutex(&app, 0.0, || crate::edition::downgrade(&app, target));
     let result = match done {
         Err(_) => {
             io.say("the watcher is running; stop it first (stop), then run this again");

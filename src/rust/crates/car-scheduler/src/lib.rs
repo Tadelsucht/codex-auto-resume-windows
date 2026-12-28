@@ -138,6 +138,32 @@ pub trait Store {
             .map(|rows| rows.into_iter().map(Record::from_row).collect())
             .map_err(Fault::from_class)
     }
+    /// Live projection and queue work only. A durable store can discard
+    /// expired unknowns before decoding their rows.
+    fn followed_records(
+        &self,
+        states: &[RecordState],
+        home: Option<&HomeKey>,
+        time: &dyn Fn() -> (f64, f64),
+    ) -> Result<Vec<Record>, Fault> {
+        let mut rows = self.records_with(states, home)?;
+        let mut at = None;
+        rows.retain(|record| {
+            if record.state().typed() != Some(&RecordState::SubmissionUnknown)
+                || !matches!(record.field("queue_id"), Value::Null)
+            {
+                return true;
+            }
+            let (now, window) = *at.get_or_insert_with(time);
+            car_machine::domain::states::still_followed(
+                &Value::Object(record.to_row().clone()),
+                &Value::Float(now),
+                &Value::Float(window),
+            )
+            .unwrap_or(true)
+        });
+        Ok(rows)
+    }
 }
 
 /// What the watch reads of Codex (`LocalSource`'s methods).
@@ -167,6 +193,50 @@ pub trait Host {
     fn dispatch_lock(&self) -> Option<std::sync::Arc<std::sync::Mutex<()>>>;
     /// `_watch_offset`, which each pass moves one record on.
     fn watch_offset(&mut self) -> &mut u64;
+    fn watch_failures(&mut self) -> Option<&mut std::collections::HashSet<String>> {
+        None
+    }
+
+    // Keep only outages for records this home still watches.
+    fn retain_watch_failures(&mut self, rows: &[Record]) {
+        if let Some(failed) = self.watch_failures()
+            && !failed.is_empty()
+        {
+            let active: std::collections::HashSet<_> =
+                rows.iter().map(|r| watch::key_of(r.to_row())).collect();
+            failed.retain(|key| active.contains(key));
+        }
+    }
+    fn reconciliation(&mut self, row: &Row, failed: bool, read_history: Option<bool>) {
+        let code = if failed {
+            if read_history == Some(false)
+                && self
+                    .watch_failures()
+                    .is_some_and(|set| set.contains(&watch::key_of(row)))
+            {
+                return;
+            }
+            "reconciliation_unavailable"
+        } else if read_history == Some(true)
+            && self
+                .watch_failures()
+                .is_some_and(|set| set.remove(&watch::key_of(row)))
+        {
+            "reconciliation_available"
+        } else {
+            return;
+        };
+        if self.log_reconciliation(&watch::thread_of(row), code)
+            && read_history == Some(false)
+            && let Some(set) = self.watch_failures()
+        {
+            set.insert(watch::key_of(row));
+        }
+    }
+    fn log_reconciliation(&mut self, thread: &str, code: &str) -> bool {
+        self.log(Some(thread), code, Value::Null);
+        true
+    }
 
     /// `_records(states)`: this engine's own home's records in `states`.
     fn records(&self, states: &[&str]) -> Py<Vec<Row>>;
@@ -206,6 +276,9 @@ pub trait Host {
     fn foreign(&mut self, row: &Row, turn: &Map) -> bool;
     /// `valid_interruption(row)` (engine/detect.py).
     fn valid_interruption(&mut self, row: &Row) -> Py<bool>;
+    fn superseded(&mut self, row: &Row) -> Result<bool, Fault> {
+        Ok(!self.valid_interruption(row).map_err(Fault::from_class)?)
+    }
     /// `loaded(thread_id)` (engine/freshness.py).
     fn loaded(&mut self, thread_id: &str) -> Py<Value>;
     /// `for_open(row)` (engine/foropen.py).

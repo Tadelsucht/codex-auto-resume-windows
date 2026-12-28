@@ -1,13 +1,6 @@
-//! `scripts/plugin_setup.py`'s commands: the thin layer the skill, the installer and every published updater run
-//! (`setup`, `watcher-running`, `downgrade-state`, `remove-entry`, `status`, `pending`, `enable`, `disable`, `cancel`,
-//! `stop`, `doctor`, `logs`, `uninstall [--purge]`, `desktop-shortcut`, `verify-home`, `claim-home`), each on the
-//! runtime home (`CODEX_AUTO_RESUME_PLUGIN_HOME`, else `%USERPROFILE%\.codex-auto-resume`), each answering the codes
-//! old updaters read.
-//!
-//! What is Rust's own, by PLAN 6.4 and S8.2: the sign-in value starts the watcher host (`app\bin\CodexAutoResume.exe
-//! --home <home> run`), the link handler is the core's (`codex-auto-resume.exe --home <home> activate "%1"`), and the
-//! watcher `setup` starts is the host. There is no Python launcher to copy: `setup` writes `runtime.json` and the icon
-//! and claims the home, as the reference does around its copy.
+//! Installer and updater commands, on the runtime home, with the exit codes older updaters read.
+//! Setup claims the home and writes runtime.json and the icon. The sign-in value runs the watcher
+//! host, and the link handler runs the core.
 
 use car_config::Which;
 use std::path::{Path, PathBuf};
@@ -73,17 +66,13 @@ fn recursion(class: &'static str) -> CliError {
     CliError(format!("{class}: {}", car_machine::compat::RECURSION_TEXT))
 }
 
-/// The text `runtime_home()` resolves: `CODEX_AUTO_RESUME_PLUGIN_HOME` expanded, else `<profile>\.codex-auto-resume`.
-///
-/// `os.environ.get("USERPROFILE") or str(Path.home())`: where the variable is unset or empty, ntpath's `~` - USERPROFILE
-/// as it is, else HOMEDRIVE + HOMEPATH (review install2 note 1). Where neither is there `Path.home()` raises
-/// RuntimeError("Could not determine home directory."): the command ends with that traceback, exit 1, before it has
-/// written anything (portfixc, AUDIT-v0628 417).
+/// Resolve the configured home or expand the profile. A missing profile must fail before any write.
 pub fn runtime_home_text(env: &dyn Fn(&str) -> Option<String>) -> Result<String, CliError> {
     if let Some(given) = env(ENV_RUNTIME_HOME).filter(|each| !each.is_empty()) {
         // `Path(override).expanduser()` raises the same RuntimeError for a `~` it cannot expand.
-        return car_config::winpath::expanduser(&given, env)
-            .map_err(|_| CliError(NO_HOME.to_owned()));
+        let home = car_config::winpath::expanduser(&given, env)
+            .map_err(|_| CliError(NO_HOME.to_owned()))?;
+        return claim::location(home, env);
     }
     let profile = match env("USERPROFILE").filter(|each| !each.is_empty()) {
         Some(profile) => profile,
@@ -102,12 +91,12 @@ pub fn runtime_home(machine: &Machine) -> Result<String, CliError> {
     let env = |name: &str| machine.env(name);
     let text = runtime_home_text(&env)?;
     let wide: Vec<u16> = text.encode_utf16().collect();
-    Ok(machine
+    machine
         .host
         .os()
         .resolve(&wide)
         .map(|resolved| String::from_utf16_lossy(&resolved))
-        .unwrap_or(text))
+        .map_err(|_| CliError(NO_HOME.to_owned()))
 }
 
 /// `installed(home)`: both interpreters' names and the package's folder, as every published updater lays them.
@@ -144,7 +133,7 @@ fn installed_as_plugin(machine: &Machine) -> bool {
 
 /// `install_launcher(home, mode)`, without the Python launcher a Rust installation does not have.
 fn install_launcher(machine: &Machine, home: &str, mode: &str) -> Result<(), CliError> {
-    std::fs::create_dir_all(home).map_err(|error| CliError(error.to_string()))?;
+    claim::before_launcher(machine, home)?;
     let icon = Path::new(&machine.project_root)
         .join("assets")
         .join(ICON_NAME);
@@ -168,8 +157,6 @@ fn install_launcher(machine: &Machine, home: &str, mode: &str) -> Result<(), Cli
         text.replace('\n', "\r\n").as_bytes(),
     )
     .map_err(|error| CliError(error.to_string()))?;
-    let paths = machine.paths(Some(home)).map_err(CliError)?;
-    paths.claim_home();
     Ok(())
 }
 
@@ -271,7 +258,7 @@ fn looked_again(machine: &Machine, home: &str, started: String) -> String {
 /// `conflicting_autostart(home)`.
 fn conflicting_autostart(machine: &Machine, home: &str) -> Option<String> {
     let current = machine.host.startup_read().ok()??;
-    if current.is_empty() || car_platform::startup::belongs_to(&current, home) {
+    if current.is_empty() || car_platform::startup::run_belongs_to(&current, home) {
         return None;
     }
     Some(current)
@@ -311,18 +298,19 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
         io.say(&format!("  {conflict}"));
         return Ok(EXIT_ERROR);
     }
-    install_launcher(
-        machine,
-        &home,
-        if installed_as_plugin(machine) {
-            "plugin"
-        } else {
-            "local"
-        },
-    )?;
+    let mode = if installed_as_plugin(machine) {
+        "plugin"
+    } else {
+        "local"
+    };
+    install_launcher(machine, &home, mode)?;
     progress(machine, io, "setup", 1, SETUP_STEPS);
     let keep_state = args.get("keep_state").on();
-    let first = first::read(&home, keep_state)?;
+    let first = first::read(&home)?;
+    // A reinstall can have kept state even when no program files were left. Check before install creates it.
+    let paths = machine.paths(Some(&home)).map_err(CliError)?;
+    let state = paths.path(Which::StateDir).join("state.sqlite");
+    let retained = state.try_exists().map_err(|e| CliError(e.to_string()))?;
     let mut prepare = vec!["--quiet", "install"];
     let edition_from = args.get("edition_from").text().map(str::to_owned);
     if let Some(edition) = &edition_from {
@@ -337,20 +325,24 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
         return Ok(EXIT_ERROR);
     }
     progress(machine, io, "setup", 2, SETUP_STEPS);
-    if !keep_state && first.as_ref().is_none_or(|install| install.fresh) {
+    if !keep_state && first.as_ref().map_or(!retained, |install| install.fresh) {
         incomplete |= run_cli(machine, &home, &["--quiet", "enable"], io, true) != cli::EXIT_OK;
     }
     if incomplete && first.is_some() {
         return Err(CliError(words(machine, "setup_incomplete")));
     }
     progress(machine, io, "setup", 3, SETUP_STEPS);
-    let register_startup =
-        !args.get("no_startup").on() && (!keep_state || repair::startup_enabled(machine, &home));
+    let register_startup = !args.get("no_startup").on()
+        && (!keep_state
+            || repair::startup_enabled(machine, &home)
+            || repair::restore_sign_in(&paths)?);
     if register_startup {
         machine
             .host
             .startup_install(&cli::watcher_command(&home))
             .map_err(|raised| CliError(raised.message))?;
+    } else if first.is_some() && !keep_state {
+        first::clear_startup(machine, &home)?;
     }
     progress(machine, io, "setup", 4, SETUP_STEPS);
     let _ = machine
@@ -367,21 +359,25 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
         .map(str::to_owned)
         .unwrap_or_else(|| String::from_utf8_lossy(name.as_bytes()).into_owned());
     let version = machine.host.version();
-    crate::left::restore_uninstaller(Path::new(&home), &version);
+    let pick_stopped = crate::left::restore_uninstaller(Path::new(&home), &version);
     let edition = machine.host.edition_name();
-    let _ = machine
+    machine
         .outside
-        .addremove_register(&home, &edition, &version, &name);
+        .addremove_register(&home, &edition, &version, &name)
+        .map_err(|_| CliError(words(machine, "setup_incomplete")))?;
     progress(machine, io, "setup", 6, SETUP_STEPS);
     if keep_state && !incomplete {
-        repair::retire_removal(&home)?;
-    }
-    if first.is_some() {
-        first::commit(&home, &edition, &version, register_startup)?;
+        repair::retire_removal(&paths)?;
     }
     let was_stopped = keep_state && args.get("watcher_was_stopped").on();
-    let started_again = was_stopped && ended_by_itself(machine, &home);
-    let left_stopped = was_stopped && !started_again && !repair::startup_enabled(machine, &home);
+    let started_again = was_stopped && !pick_stopped && ended_by_itself(machine, &home);
+    let left_stopped =
+        was_stopped && !started_again && (pick_stopped || !repair::startup_enabled(machine, &home));
+    // Only the archive can settle a reinstall with retained choices. Repair leaves the first record intact.
+    if first.is_some() && (!keep_state || machine.env(ENV_WILL_LOOK_AGAIN).as_deref() == Some("1"))
+    {
+        first::commit(&home, &edition, &version, register_startup, !left_stopped)?;
+    }
     let started = if left_stopped {
         "left-stopped".to_owned()
     } else {
@@ -499,10 +495,7 @@ fn cmd_watcher_running(machine: &Machine, io: &mut Io) -> Result<i32, CliError> 
     Ok(watcher_running_code(running))
 }
 
-/// `watcher-running`'s exit code. O2 (the maintainer's answer of 2026-11-28, an intended difference from v0.6.26, which
-/// answered 2 for both of the last two): 0 a watcher holds the mutex now; 1 none can (the mutex was free when asked, so
-/// nothing runs - the bootstrap's `Test-CurrentWatcherStopped` reads 1 as stopped, so a failed pick no longer starts a
-/// watcher the person had stopped); 2 cannot tell.
+/// 0 means running, 1 means definitely stopped, and 2 means unknown.
 pub fn watcher_running_code(running: Option<bool>) -> i32 {
     match running {
         Some(true) => EXIT_OK,
@@ -527,6 +520,16 @@ fn cmd_pending(machine: &Machine, io: &mut Io) -> Result<i32, CliError> {
 fn cmd_verify_home(machine: &Machine, io: &mut Io) -> Result<i32, CliError> {
     let home = runtime_home(machine)?;
     let paths = machine.paths(Some(&home)).map_err(CliError)?;
+    if let Some(token) = machine.env("CODEX_AR_REMOVE_CONFIRM")
+        && !token.is_empty()
+        && !token.split_once('|').is_some_and(|(id, _)| {
+            car_platform::addremove::installation_id(Path::new(&home)).as_deref() == Some(id)
+        })
+    {
+        io.say("changed");
+        io.say(&home);
+        return Ok(EXIT_ERROR);
+    }
     if !paths.owns_home().map_err(recursion)? {
         io.say("not-owned");
         io.say(&home);
@@ -539,11 +542,8 @@ fn cmd_verify_home(machine: &Machine, io: &mut Io) -> Result<i32, CliError> {
 
 fn cmd_uninstall(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, CliError> {
     let home = runtime_home(machine)?;
-    let mut argv = vec!["--quiet", "uninstall"];
-    if args.get("purge").on() {
-        argv.push("--purge");
-    }
-    let code = run_cli(machine, &home, &argv, io, false);
+    let purge = args.get("purge").on();
+    let code = cli::uninstall(machine, Some(&home), purge, !purge, io);
     if code != EXIT_OK {
         return Ok(code);
     }
@@ -551,7 +551,7 @@ fn cmd_uninstall(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32
     for name in [LAUNCHER_NAME, RUNTIME_CONFIG] {
         let path = Path::new(&home).join(name);
         let text = path.to_string_lossy().into_owned();
-        if path.is_file() && !car_config::paths::is_link(&text) && paths.confined(&text) {
+        if paths.plain(&text) {
             let _ = std::fs::remove_file(&path);
         }
     }
@@ -573,6 +573,10 @@ fn cmd_remove_entry(machine: &Machine, io: &mut Io) -> Result<i32, CliError> {
         }
     };
     let kept = machine.outside.addremove_remove_kept(&home);
+    if !kept && car_platform::addremove::kept_uninstaller_present(Path::new(&home)) {
+        io.say("entry: failed");
+        return Ok(EXIT_ERROR);
+    }
     io.say(if removed || kept {
         "entry: removed"
     } else {
@@ -680,11 +684,7 @@ pub fn project_root_of(exe: &Path) -> PathBuf {
         .unwrap_or_default()
 }
 
-/// A project root (or the program's path it is found from) as v0.6.26's `config.PROJECT_ROOT` spells it: resolved
-/// (`os.path.realpath`, non-strict: long names for 8.3 ones, links followed, the real letter case), as `Path.resolve()`
-/// resolved the module's own path. Seat ci83: on a GitHub runner, whose TEMP is C:\Users\RUNNER~1\..., the reference said
-/// runtime.json's `plugin_root`, setup's lines and the Dashboard's path in the long spelling and car-bin in the short
-/// one. An empty text is left as it is (no root was given).
+/// Resolve short names and links as Python does, leaving an absent root empty.
 pub fn resolved_root(root: &str) -> String {
     if root.is_empty() {
         return String::new();

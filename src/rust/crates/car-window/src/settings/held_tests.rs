@@ -290,3 +290,51 @@ fn the_attempts_stay_editable_and_go_no_higher_than_the_ceiling() {
         })
     }
 }
+
+#[test]
+fn replacement_editors_own_the_only_live_settings_stops() {
+    page(&data(0), |s, v, _, _| {
+        let old = v.nodes.stops.clone();
+        assert!(old.len() > 5);
+        s.rebuild = true;
+        s.update(v);
+        let removed = old.iter().filter(|&&id| !v.tree.holds(id)).count();
+        assert!(removed > 5, "{removed} of {}", old.len());
+        assert_eq!(v.nodes.stops.len(), old.len());
+        assert!(v.nodes.stops.iter().all(|&id| v.tree.holds(id)));
+        assert_eq!(
+            v.nodes.stops.iter().filter(|id| !old.contains(id)).count(),
+            removed
+        );
+    })
+}
+
+#[test]
+fn each_notice_part_is_indented_and_needs_both_switches() {
+    page(&data(0), |s, v, _, _| {
+        for (master, told) in [(true, false), (true, true), (false, true)] {
+            s.model.set("notify_needs_you", told.into());
+            s.model.set("notifications", master.into());
+            s.rebuild = true;
+            s.update(v);
+            v.tree.arrange(v.room, v.measure);
+            let parent = v.nodes.id("setting.notify_needs_you").unwrap();
+            assert_eq!(v.nodes.stops.contains(&parent), master);
+            for field in [
+                "notify_needs_you_invalid",
+                "notify_needs_you_policy",
+                "notify_needs_you_auth",
+                "notify_needs_you_failure",
+                "stall_after",
+                "needs_you_sound",
+            ] {
+                let id = v
+                    .nodes
+                    .id(&format!("setting.{field}"))
+                    .unwrap_or_else(|| panic!("{field}"));
+                assert_eq!(v.nodes.stops.contains(&id), master && told, "{field}");
+                assert!(v.tree.pixels(id).x > v.tree.pixels(parent).x, "{field}");
+            }
+        }
+    })
+}

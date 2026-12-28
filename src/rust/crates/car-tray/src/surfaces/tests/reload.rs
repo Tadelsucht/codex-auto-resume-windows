@@ -14,7 +14,7 @@ fn tray_menu_failure_opens_feedback() {
             decode(r#"{"ok":false}"#)
         }
     }
-    for id in [2, 5] {
+    for (id, missing) in [(2, false), (5, false), (2, true), (5, true)] {
         let (mut h, _) = host();
         h.actions = Actions::isolated(std::sync::Arc::new(Refused));
         h.icon.as_mut().unwrap().content.catalog = crate::stage::catalog("en");
@@ -23,6 +23,10 @@ fn tray_menu_failure_opens_feedback() {
         h.views.snapshot(&decode(
             r#"{"view":{"title":"Example"},"read":true,"menus":[]}"#,
         ));
+        if missing {
+            h.views
+                .snapshot(&decode(r#"{"view":null,"read":true,"menus":[]}"#));
+        }
         told.borrow_mut().clear();
         h.act(id);
         let until = Instant::now() + Duration::from_secs(2);

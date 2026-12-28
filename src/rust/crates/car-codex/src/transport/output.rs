@@ -1,5 +1,53 @@
 //! A child's output read to its end: `Output`, `communicate`, `deadline` and the runs to an end.
 
+/// Look for an option declaration or the command synopsis. Prose may mention removed options.
+pub fn offers(help: &str, flag: &str) -> bool {
+    help.lines().any(|line| {
+        let line = line.trim_start();
+        if let Some(usage) = line.strip_prefix("Usage:") {
+            return usage.split_whitespace().any(|word| {
+                let word = word.trim_matches(['[', ']']);
+                word == flag
+                    || word
+                        .strip_prefix(flag)
+                        .is_some_and(|s| s.starts_with('=') && s.len() > 1)
+            });
+        }
+        let option = match line.split_once(',') {
+            Some((short, rest)) if short.starts_with('-') && short.len() == 2 => rest.trim_start(),
+            _ => line,
+        };
+        // The description is a separate column. A single space introduces
+        // one placeholder, never the first word of a sentence.
+        let column = option.split_once('\t').map_or(option, |(left, _)| left);
+        let declaration = column
+            .split_once("  ")
+            .map_or(column, |(left, _)| left)
+            .trim_end();
+        declaration.strip_prefix(flag).is_some_and(|rest| {
+            if rest.is_empty() {
+                return true;
+            }
+            let Some(value) = rest.strip_prefix(['=', ' ']) else {
+                return false;
+            };
+            let value = value
+                .strip_prefix('[')
+                .and_then(|s| s.strip_suffix(']'))
+                .unwrap_or(value);
+            let name = value
+                .strip_prefix('<')
+                .and_then(|s| s.strip_suffix('>'))
+                .unwrap_or(value);
+            name.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                && !name.contains("--")
+                && name
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+        })
+    })
+}
+
 use super::*;
 
 /// What a process run to its end left: its exit code (as Windows gives it, unsigned) and its output, decoded.

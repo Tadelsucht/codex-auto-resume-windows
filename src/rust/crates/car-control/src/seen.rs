@@ -93,7 +93,7 @@ fn replace_seen(host: &dyn Host, path: &Path, value: f64) -> bool {
     false
 }
 
-fn number(value: &Value) -> Option<f64> {
+pub(crate) fn number(value: &Value) -> Option<f64> {
     match value {
         Value::Float(x) => Some(*x),
         Value::Int(int) => match int.as_i64() {
@@ -239,6 +239,10 @@ impl Control {
     pub fn acknowledge_failure(&self, now: Option<f64>, baseline: bool) -> Res<Value> {
         self.record_seen(now.unwrap_or_else(|| self.host.now()), baseline, None)
     }
+    /// A busy lock defers the baseline to another tick. Never mark failures since startup seen.
+    pub fn baseline_at(&self, started: f64) -> Res<Value> {
+        self.record_seen(self.host.now(), true, Some(started))
+    }
     /// An icon click acknowledges only the failures in its displayed snapshot.
     pub fn acknowledge_through(&self, through: f64) -> Res<Value> {
         self.record_seen(self.host.now(), false, Some(through))
@@ -267,7 +271,8 @@ impl Control {
         } else {
             self.newest_failure()
         };
-        let Ok(lock) = self.host.lock(&path.to_string_lossy(), 2.0) else {
+        let timeout = if baseline { 0.0 } else { 2.0 };
+        let Ok(lock) = self.host.lock(&path.to_string_lossy(), timeout) else {
             return Ok(reply(seen, false));
         };
         let outcome = (|| -> Res<Value> {

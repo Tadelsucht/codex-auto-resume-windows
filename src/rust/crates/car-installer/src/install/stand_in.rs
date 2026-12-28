@@ -46,6 +46,14 @@ fn silent_keeps_both_streams_as_bytes_and_asks_before_cmd() {
                 return Ok(0);
             }
             assert!(mode == Wait::Silent);
+            assert_eq!(
+                Path::new(&s.argv()[0]),
+                car_platform::setup::system_directory()
+                    .unwrap()
+                    .join("cmd.exe")
+            );
+            assert_eq!(&s.argv()[1..5], ["/d", "/s", "/v:off", "/c"]);
+            assert_eq!(s.flags() & 0x08000018, 0x08000000);
             assert_eq!(calls.len(), 2);
             assert!(
                 s.command_line()

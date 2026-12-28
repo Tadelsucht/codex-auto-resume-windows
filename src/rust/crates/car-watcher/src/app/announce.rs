@@ -47,11 +47,10 @@ impl App {
                         field(car_policy::classify::vocab_gen::needsyou::SOUND_FIELD),
                         Value::Bool(true)
                     );
-                let environ = |name: &str| std::env::var(name).ok();
-                let locale = car_words::interface::language(
-                    &environ,
-                    &car_platform::languages::preferred_ui_languages,
-                );
+                let locale = match &values {
+                    Value::Object(settings) => crate::surface::language(settings),
+                    _ => crate::surface::language(&Map::new()),
+                };
                 let clock = crate::notices::local_clock();
                 let speech = car_surface::speech::Speech::new(locale, clock.as_ref());
                 let stay = Value::Array(
@@ -83,5 +82,16 @@ impl App {
                 Ok(shown)
             },
         )
+    }
+}
+
+impl App {
+    /// `_edition_notices(added)`: the plug's notices, each shown once in this watcher's life.
+    pub(super) fn edition_notices(&mut self, added: &car_policy::plug::Answer<Value>) -> Res<()> {
+        let notices = self.watcher_notices();
+        let mut notice = |event: &str, detail: Map| -> Res<()> {
+            notices.notice(event, detail, false).map(|_| ())
+        };
+        self.notices.edition_notices(added, &mut notice)
     }
 }

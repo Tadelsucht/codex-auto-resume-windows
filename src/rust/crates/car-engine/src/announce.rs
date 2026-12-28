@@ -28,6 +28,16 @@ pub const CAP_WAITS: &[&str] = &["daily_submission_cap", "thread_submission_cool
 
 const BUDGETS: &[&str] = &["chain_budget", "attempt_budget", "no_progress_budget"];
 
+// Positive evidence of non-launch belongs only to this reservation.
+// It dies with the watcher. A successor must find its own evidence.
+pub(crate) struct Refund {
+    before: Row,
+    pub(crate) claim: Row,
+    target: String,
+    reason: String,
+    retry: f64,
+}
+
 impl Engine {
     // ----------------------------------------------------------------- helpers
     /// `transition(row, state, reason, delay=..., event=..., **extra)`.
@@ -56,9 +66,14 @@ impl Engine {
         if target.is_some_and(RecordState::is_terminal) && changed && !outcome_given {
             values.insert(Str::from("outcome_at"), Value::Float(self.now()));
         }
+        // Look before update records this transition. A restart or a full in-memory set must
+        // not announce a second result when a withdrawal comes back uncertain.
+        let key = s(row, "interruption_id");
+        let notice = target
+            .and_then(notify_on)
+            .filter(|_| changed && !self.store.entered_before(&key, state).unwrap_or(false));
         let at = self.now();
-        self.store
-            .update(&s(row, "interruption_id"), &values, Some(at), event, 0)?;
+        self.store.update(&key, &values, Some(at), event, 0)?;
         self.moved(row, state);
         let thread = opt(row, "thread_id");
         let reason_changed = !pyval::eq(get(row, "last_error"), &py::word(reason));
@@ -66,7 +81,7 @@ impl Engine {
             self.log(thread.as_deref(), state, py::word(reason));
         }
         // Announced from the transition itself, so the notification and the recorded state never disagree.
-        if changed && let Some(event) = target.and_then(notify_on) {
+        if let Some(event) = notice {
             let detail = py::row(vec![
                 ("state", Value::from(state)),
                 ("reason", py::word(reason)),
@@ -99,6 +114,63 @@ impl Engine {
         }
     }
 
+    pub(crate) fn refund_launch(
+        &mut self,
+        before: &Row,
+        claim: &Row,
+        target: &str,
+        reason: &str,
+    ) -> Py<()> {
+        let now = self.now();
+        let next = now + self.word_delay(&s(before, "interruption_id"));
+        let stamp = get(claim, "submitted_at");
+        match self
+            .store
+            .refund_launch(before, stamp, target, reason, now, next)
+        {
+            Ok(true) => self.moved(claim, target),
+            Ok(false) => (),
+            Err(e) => {
+                self.refunds.insert(
+                    s(before, "interruption_id"),
+                    Refund {
+                        before: before.clone(),
+                        claim: claim.clone(),
+                        target: target.into(),
+                        reason: reason.into(),
+                        retry: next,
+                    },
+                );
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn retry_refunds(&mut self) {
+        if self.refunds.is_empty() {
+            return;
+        }
+        let now = self.now();
+        for (key, r) in std::mem::take(&mut self.refunds) {
+            if now < r.retry && r.retry - now <= self.options.state_poll_seconds {
+                self.refunds.insert(key, r);
+            } else {
+                let _ = self.refund_launch(&r.before, &r.claim, &r.target, &r.reason);
+            }
+        }
+    }
+
+    /// `_stop_for_budget(row, gate, reason)`.
+    pub(crate) fn stop_for_budget(&mut self, row: &Row, gate: &str, reason: &str) -> Py<()> {
+        let state = if gate == "no_progress_budget" {
+            "no_progress_exhausted"
+        } else {
+            "retry_budget_exhausted"
+        };
+        self.transition(row, state, Some(reason), None, None, Row::new())
+    }
+
     /// `_release(key, claim, target, reason, delay)`: give back the claim whose send never started, and tell the plug.
     pub(crate) fn release(
         &mut self,
@@ -126,11 +198,7 @@ impl Engine {
     /// `announce(event, row, **detail)`: tell the user something happened. Never affects what happens. Deduplicated
     /// per interruption, event and state; a notifier that fails is logged.
     pub fn announce(&mut self, event: &str, row: &Row, detail: Map) {
-        let key = format!(
-            "{:?}|{event}|{:?}",
-            get(row, "interruption_id"),
-            get(&detail, "state")
-        );
+        let key = notice_key(event, row, &detail);
         if self.announced.contains(&key) {
             return;
         }
@@ -348,4 +416,33 @@ impl Engine {
             extra,
         )
     }
+}
+
+fn notice_key(event: &str, row: &Row, detail: &Map) -> String {
+    if !matches!(event, "result" | "stopped") {
+        return format!(
+            "{:?}|{event}|{:?}",
+            get(row, "interruption_id"),
+            get(detail, "state")
+        );
+    }
+    format!(
+        "{:?}|{event}|{:?}|{:?}|{:?}",
+        get(row, "interruption_id"),
+        get(detail, "state"),
+        get(row, "attempt_count"),
+        get(row, "budget_resets")
+    )
+}
+
+#[test]
+fn independent_attempts_get_distinct_result_notices() {
+    let mut row = Map::new();
+    let detail = py::row(vec![("state", Value::from("submission_unknown"))]);
+    row.insert("attempt_count".into(), Value::from(1));
+    let first = notice_key("result", &row, &detail);
+    let ordinary = notice_key("detected", &row, &Map::new());
+    row.insert("attempt_count".into(), Value::from(2));
+    assert_ne!(first, notice_key("result", &row, &detail));
+    assert_eq!(ordinary, notice_key("detected", &row, &Map::new()));
 }

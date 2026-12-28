@@ -27,6 +27,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -37,7 +38,7 @@ import unittest
 
 from rustdiff import actworld as aw
 from rustdiff import bridgeworld as bw
-from rustdiff import core, intended, nu13, reference
+from rustdiff import core, intended, nu13, reference, retry_stamp
 from rustdiff.diffs import RECORD
 from rustdiff.diffs_bridge import TEMPLATES, BridgeBase, lines, own_version_named, request
 
@@ -136,6 +137,26 @@ def write_file(relative, data):
     return tune
 
 
+def startup_calls(home, calls):
+    """Only the initial Run-key operations. Keep their order and verify each complete command line."""
+    launcher = home / "watcher-launcher.py"
+    external = r"C:\Program Files\Example\pythonw.exe"
+    commands = {
+        f'"{external}" "{home / "src" / "auto_resume.py"}" "--home" "{home}" "run"': "install script",
+        f'"{external}" "{launcher}" "run"': "install launcher",
+        f'"{home / "runtime" / "pythonw.exe"}" "{launcher}" "run"': "install bundled",
+    }
+    prefix = []
+    for call in calls:
+        if call in (["startup_read"], ["startup_uninstall"], ["python_launcher"]):
+            prefix.append(call[0])
+        elif len(call) == 2 and call[0] == "startup_install":
+            prefix.append(commands[call[1]])
+        else:
+            break
+    return prefix, calls[len(prefix):]
+
+
 class ActingBase(BridgeBase):
     @classmethod
     def setUpClass(cls):
@@ -194,7 +215,21 @@ class ActingBase(BridgeBase):
             files = {name: data for name, data in bw.files_of(workspace).items() if not name.startswith("profile/")}
             ran.append((code, out, err, files, aw.state_dump(home), calls, result))
         (code, expected, err, files, state, calls, result), (code2, actual, _, files2, state2, calls2, result2) = ran
+        retry_stamp.actions(state, made.get("now"))
         label = label or "a stream"
+        if label.startswith("startup: ") or argv == ("startup", "-"):
+            before, calls = startup_calls(home, calls)
+            after, calls2 = startup_calls(home, calls2)
+            intended.held(self, label + " / Run calls", before, after)
+        if label.startswith("every action, watcher "):
+            path = "home/config/once-words.json"
+            # Only the waiting draft is bound. Compute the key independently and compare every byte.
+            folder = os.path.normcase(str(Path(asked_world["codex_home"]).resolve()))
+            key = hashlib.sha256(folder.encode("utf-8")).hexdigest()
+            marker = ('"folder": "' + key + '", ').encode()
+            intended.held(self, label + " / draft home", files[path].count(marker), files2[path].count(marker))
+            entry = ('"' + RESET + '": {').encode()
+            files[path] = files[path].replace(entry, entry + marker, 1)
         if isinstance(held, tuple):
             result, files, calls = held_run(workspace, held, result, files, calls)
             result2, files2, calls2 = held_run(workspace, held, result2, files2, calls2)
@@ -209,7 +244,6 @@ class ActingBase(BridgeBase):
                           actual[max(0, at - 300):at + 300].decode("utf-8", "replace")))
         self.assertEqual(code2, code, "%s: the exit code differs (reference stderr %r)" % (label, err[-600:]))
         self.usage_requests(label, files, files2)
-        # Compared without unittest's difflib, which takes hours over a list of a thousand calls.
         if compare_logs:
             compare_logs(label, files, files2)
         for what, mine, theirs in (("the method's answer", result2, result), ("the files written", files2, files),
@@ -231,7 +265,7 @@ class ActingBase(BridgeBase):
                                                                        err[-600:]))
         COUNTS["streams"] += 1
         COUNTS["requests"] += len(requests) if isinstance(requests, list) else 0
-        COUNTS["calls"] += len(calls or [])
+        COUNTS["calls"] += len(ran[0][5] or [])
         return expected, result
 
     def usage_requests(self, label: str, files: dict, files2: dict) -> None:
@@ -259,7 +293,11 @@ class ActingBase(BridgeBase):
             return False
         for number, want, got, asked, answered in moved:
             name = "%s / line %d" % (label, number)
-            if not nu13.settle(self, name, want, got):
+            if (label.startswith("startup: ") or label == "one shot ('startup', '-')") and (
+                    b'"startup_enabled": true' in want and
+                    want.replace(b'"startup_enabled": true', b'"startup_enabled": false', 1) == got):
+                intended.held(self, name + " / startup_enabled", True, False)
+            elif not nu13.settle(self, name, want, got):
                 intended.held(self, name, own_version_named(asked), own_version_named(answered))
         return True
 
@@ -547,6 +585,8 @@ class WatcherDiff(ActingBase):
              launcher),
             ("the value cannot be removed", lambda ws: dict(ours(ws), startup_raise={
                 "uninstall": "Cannot remove the current user's Run value"}), launcher),
+            ("bundled removal refused", {"startup_raise": {
+                "uninstall": "Cannot remove the current user's Run value"}}, chained(launcher, bundled)),
             ("no windowless interpreter", {"launcher": {"raise": ["StartupError", "no pythonw.exe beside x"]}},
              launcher),
         ]
@@ -1156,9 +1196,7 @@ class ControlCallDiff(ActingBase):
             for method, args in calls:
                 with self.subTest(file=label, method=method, args=args):
                     self.call(method, args, tune=power_file(document), label="%s on %s %r" % (method, label, args))
-        # Seat covhost: an Always whose nonce is the first token the stream hands out, so the next batch's fresh nonce
-        # is asked twice (`_fresh_nonce`); a Once and an Always ended and finished; an arming the stream's clock is
-        # before (`since` = max(now, armed_at)); and the files that are no file the tag believes, which write nothing.
+        # Seat covhost exercises nonce reuse, settled and future batches, and rejected files.
         first = hashlib.sha256(b"token-1-0").digest()[:8].hex()
         ends = [("power_batch_end", [first, "done", None]), ("power_batch_end", [first, "skipped", now() - 900]),
                 ("power_batch_end", [first, "failed", now()]), ("power_batch_finish", [first, None]),

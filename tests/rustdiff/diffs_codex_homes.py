@@ -759,8 +759,7 @@ class HomeDiff(CodexBase):
         fill(home, name="Named", cwd="C:\\x", project_id=1)
         home = raw("schema-only-name", state=[threads % ", name TEXT"], history=[turns % "", items % ""] + full, queue=[queue % ""])
         fill(home, name="Only")
-        # one without any projection but with items carrying times
-        self.run_homes("schemas", homes)
+        self.run_homes("schemas", homes, chunk=10)  # Keep each reference process within its 300 seconds.
 
     def test_database_files(self):
         homes = []

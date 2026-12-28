@@ -3,9 +3,9 @@ use super::{Result, prompts::When, sql};
 use car_machine::json::Value;
 use rusqlite::Connection;
 
-/// A prompt whose save stopped before its pictures were in place.
-pub(super) const PLACING: &str = "(state='held' AND reason IS NULL AND EXISTS \
-    (SELECT 1 FROM options WHERE capability='prompt_queue' AND choice='placing:'||prompt_id))";
+/// Only placement holds have no reason. The older writer left no placing option,
+/// even after renaming the first of several pictures. Allow an explicit repair edit.
+pub(super) const PLACING: &str = "(state='held' AND reason IS NULL)";
 
 impl super::AdvancedState {
     /// The list of pictures kept of a prompt, as it stands before an edit: for [`Self::undo_edit`].
@@ -148,7 +148,12 @@ impl When {
 }
 
 pub(super) fn placed(db: &Connection, id: &Value, folder: &std::path::Path) -> Result<bool> {
-    if pictures_missing(db, "main", folder, &super::py::py_str(id), None)? {
+    if !sql::exists(
+        db,
+        "SELECT 1 FROM options WHERE capability='prompt_queue' AND choice='placing:'||?",
+        std::slice::from_ref(id),
+    )? || pictures_missing(db, "main", folder, &super::py::py_str(id), None, false)?
+    {
         return Ok(false);
     }
     let arg = std::slice::from_ref(id);
@@ -249,11 +254,15 @@ impl super::AdvancedState {
     }
 
     pub fn pictures_missing(&self, id: &str) -> bool {
+        self.check_pictures(id).unwrap_or(true)
+    }
+
+    /// A failed read cannot be used as evidence for expiring a message.
+    pub fn check_pictures(&self, id: &str) -> Result<bool> {
         self.read(|db| match db {
-            Some(db) => pictures_missing(db, "main", self.folder(), id, None),
-            None => Ok(true),
+            Some(db) => pictures_missing(db, "main", self.folder(), id, None, false),
+            None => Err(super::Error::stale()),
         })
-        .unwrap_or(true)
     }
 }
 
@@ -283,6 +292,7 @@ pub(crate) fn pictures_missing(
     folder: &std::path::Path,
     id: &str,
     channel: Option<bool>,
+    adopt: bool,
 ) -> Result<bool> {
     let expected = sql::first(
         db,
@@ -326,11 +336,14 @@ pub(crate) fn pictures_missing(
                 {
                     return Ok(true);
                 }
-                sql::exec(
-                    db,
-                    "UPDATE options SET choice=? WHERE capability='prompt_queue' AND choice=?",
-                    &[sql::string(&choice), expected[0].clone()],
-                )?;
+                // Only the occurrence transaction may bind the copies to this revision.
+                if adopt {
+                    sql::exec(
+                        db,
+                        "UPDATE options SET choice=? WHERE capability='prompt_queue' AND choice=?",
+                        &[sql::string(&choice), expected[0].clone()],
+                    )?;
+                }
             }
         }
     }

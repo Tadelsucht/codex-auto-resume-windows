@@ -11,7 +11,8 @@ pub struct Homes {
     pub suggesting: Option<bool>,
     suggestion: Option<String>,
     full: bool,
-    refusal: Option<String>,
+    refusal: Option<(Key, String)>,
+    initial_alias: String,
     pub alias: Option<(String, String)>,
     pub picker: bool,
     renaming: bool,
@@ -114,7 +115,7 @@ impl Homes {
         if self.warning {
             help(v, card, "homes.unmeasured")
         }
-        if let Some(refusal) = &self.refusal {
+        if let Some((_, refusal)) = &self.refusal {
             line(
                 v,
                 card,
@@ -226,8 +227,14 @@ impl Homes {
             .unwrap_or(&path);
         self.renaming = name.is_some();
         let name = alias(name.as_deref().unwrap_or(suggested));
+        self.initial_alias.clone_from(&name);
         self.alias = Some((path, name.clone()));
         out.push(dialogs::alias(w, name));
+    }
+    pub fn unfinished(&self) -> bool {
+        self.alias
+            .as_ref()
+            .is_some_and(|(_, alias)| alias != &self.initial_alias)
     }
     pub fn answered(&mut self, accept: bool, out: &mut Vec<Effect>) {
         let Some((path, name)) = self.alias.take() else {
@@ -305,6 +312,9 @@ impl Homes {
                 if let Some(sent) = self.toggling.take() {
                     if ok(a).is_some() {
                         self.confirmed = Some(sent);
+                        if matches!(self.refusal, Some(("homes.toggle", _))) {
+                            self.refusal = None;
+                        }
                     }
                     self.suggesting = Some(self.next_toggle.or(self.confirmed).unwrap_or(true));
                 }
@@ -337,7 +347,7 @@ impl Homes {
                 self.suggest(s)
             }
         } else if key != "home-suggestion" {
-            self.refusal = Some(error(a))
+            self.refusal = Some((key, error(a)))
         }
     }
 }
@@ -364,4 +374,27 @@ pub fn alias(start: &str) -> String {
             true
         })
         .collect()
+}
+
+#[test]
+fn successful_retry_clears_the_switch_refusal() {
+    let mut homes = Homes::default();
+    let mut out = vec![];
+    let data = Data::new();
+    homes.toggle(false, &mut out);
+    homes.reply(
+        "homes.toggle",
+        &Err(crate::bridge::Error::Lost),
+        &data,
+        &mut out,
+    );
+    assert!(homes.refusal.is_some());
+    homes.toggle(false, &mut out);
+    homes.reply(
+        "homes.toggle",
+        &crate::data::tests::golden("update"),
+        &data,
+        &mut out,
+    );
+    assert!(homes.refusal.is_none());
 }

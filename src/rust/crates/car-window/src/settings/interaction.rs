@@ -28,8 +28,15 @@ pub(super) fn key(code: u16, down: bool) -> Event {
     })
 }
 pub(super) fn page(d: &Data, run: impl FnOnce(&mut Settings, &mut View<'_>, &Skin, &Typesetter)) {
+    localized(d, "en", run)
+}
+fn localized(
+    d: &Data,
+    locale: &str,
+    run: impl FnOnce(&mut Settings, &mut View<'_>, &Skin, &Typesetter),
+) {
     let drawing = Drawing::new().unwrap();
-    let setter = Typesetter::new(&drawing, "en", Reading::LeftToRight);
+    let setter = Typesetter::new(&drawing, locale, Reading::LeftToRight);
     let skin = Skin::new(&drawing, Theme::new(Appearance::Light, Design::Soft, None));
     let clock = Clock::new(Motion::Nothing);
     let room = Room {
@@ -47,7 +54,7 @@ pub(super) fn page(d: &Data, run: impl FnOnce(&mut Settings, &mut View<'_>, &Ski
         host,
         nodes: &mut nodes,
         data: d,
-        locale: "en",
+        locale,
         clock: &clock,
         theme: skin.theme(),
         room,
@@ -61,6 +68,8 @@ pub(super) fn page(d: &Data, run: impl FnOnce(&mut Settings, &mut View<'_>, &Ski
     s.receive(Message::Shown, d, &mut vec![]);
     run(&mut s, &mut v, &skin, &setter)
 }
+#[path = "power_off_tests.rs"]
+mod power_off_tests;
 #[test]
 fn section_keys_pointer_capture_and_fresh_scroll() {
     let d = data(0);

@@ -200,6 +200,7 @@ fn full_ladder_counts_route_notices_and_read_failures() {
     let read = |m: &Map| model::Report::read(&w, Some(m), false);
     let all = read(&m);
     assert_eq!(all.notices.len(), 3);
+    assert!(all.notices[0].contains(&w.s("compat.state.UNKNOWN")));
     assert_eq!(all.legend.lines().count(), 9);
     assert_eq!(all.parts.len(), 16);
     assert!(all.facts[2].contains("both"));
@@ -285,3 +286,6 @@ fn compatibility_audit_all_catalogs_lights_designs_scales_and_longest_notices() 
         );
     });
 }
+
+#[path = "local_tests.rs"]
+mod local;

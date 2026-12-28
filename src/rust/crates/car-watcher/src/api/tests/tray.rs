@@ -109,6 +109,7 @@ fn watched(name: &str) -> (Watcher, std::path::PathBuf, String) {
 }
 
 mod actions;
+mod refusals;
 
 /// The tick asked before the click, and gets the popup after it: the dot is gone, and nothing is armed any more.
 #[test]

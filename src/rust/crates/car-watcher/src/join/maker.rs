@@ -87,8 +87,6 @@ impl HomeBackend for HomeTransport {
     }
 }
 
-/// `served or plug.served_elsewhere`: the engines core's own pairing saw the app main run instead, else - where it looked
-/// at none - those the edition plug's own looks found (v0.6.26 final S5; NULL none, a plug that fails none).
 pub(crate) fn served_or_plugs(served: Vec<String>, plug: &Guarded) -> Vec<String> {
     if served.is_empty() {
         plug.served_elsewhere()
@@ -97,7 +95,6 @@ pub(crate) fn served_or_plugs(served: Vec<String>, plug: &Guarded) -> Vec<String
     }
 }
 
-/// The product's engine maker.
 #[derive(Default)]
 pub struct Joined {
     bound: Option<Bound>,
@@ -111,7 +108,7 @@ pub struct Joined {
     elsewhere_wait: f64,
     compat: Option<car_codex::compat::evaluator::Evaluator>,
     layout: Option<car_codex::layout::Watch>,
-    /// `self._engine_state`.
+    word_wait: car_engine::delivery::WordWait,
     state: Rc<RefCell<Option<String>>>,
     /// `self._dispatch_lock`: one for every engine of this process.
     dispatch_lock: Arc<Mutex<()>>,
@@ -150,7 +147,6 @@ impl Joined {
             || std::env::var(car_config::paths::ENV_CODEX_EXE).is_ok_and(|found| !found.is_empty())
     }
 
-    /// `App.backend()`.
     fn backend(&mut self) -> Res<Arc<Transport>> {
         if let Some(found) = self.backend.borrow().as_ref() {
             return Ok(Arc::clone(found));
@@ -182,13 +178,16 @@ impl Joined {
         };
         let env = |name: &str| std::env::var(name).ok();
         let config = car_config::Os::here(false, Arc::new(crate::app::Probe));
-        // Decision 16: the app is asked which engine it runs whenever it runs, its first discovery included.
-        let (chosen, asked) = car_codex::compat::probes::discover_asking_app(
+        let preferred = self
+            .elsewhere_seen
+            .first()
+            .filter(|_| self.elsewhere_seen.len() == 1)
+            .map(|p| p.0.as_str());
+        let (chosen, asked) = car_codex::compat::probes::discover_for_recovery(
             (system.as_ref(), &bound.codex_home),
             bound.codex_exe.as_deref(),
             &compatible,
-            !self.elsewhere_seen.is_empty(),
-            true,
+            preferred,
             &env,
             &config,
         );
@@ -219,7 +218,7 @@ impl Joined {
         );
         bound.log.info(&format!(
             "engine {} {}. Delivery is still proven per interruption before anything is marked resumed.",
-            engine_version.as_deref().unwrap_or("None"),
+            engine_version.as_deref().filter(|v| car_codex::layout::version_label(v)).unwrap_or("None"),
             crate::cliengine::engine_log_words(Some(word), app_server)
         ));
         self.backend_stamp = file_stamp(&backend.codex_exe);
@@ -231,7 +230,6 @@ impl Joined {
         Ok(transport)
     }
 
-    /// `_served_elsewhere()`.
     fn served_elsewhere(&mut self) -> BTreeSet<(String, (u64, u128))> {
         let Some(bound) = self.bound.as_ref() else {
             return BTreeSet::new();
@@ -279,9 +277,9 @@ impl Joined {
         home_lock: Box<dyn Fn() -> car_machine::pyval::Py<bool>>,
         plug: Arc<Guarded>,
     ) -> Res<Given> {
-        let log = bound.log.clone();
         let notifier = self.source(bound, home)?;
         let announce = Arc::clone(&bound.announce);
+        let toast_log = bound.log.clone();
         let toasts = crate::toasts::Toasts::new(
             Arc::new(move |event: &str, detail: &Map| {
                 let identity = || {
@@ -290,19 +288,16 @@ impl Joined {
                 };
                 announce(event, detail, &identity)
             }),
-            {
-                let log = log.clone();
-                Arc::new(move |line: &str| log.info(line))
-            },
-        );
+            Arc::new(move |line: &str| toast_log.info(line)),
+        )
+        .tracked(&bound.pending);
         let state = Rc::clone(&self.state);
         let backend = Rc::clone(&self.backend);
         let host = Arc::clone(&bound.host);
-        let mut options = Map::new();
-        options.insert(
+        let options = Map::from_iter([(
             "delivery_timeout_seconds".into(),
             Value::from(car_engine::DELIVERY_TIMEOUT),
-        );
+        )]);
         let environ = |name: &str| std::env::var(name).ok();
         let language = car_words::interface::language(
             &environ,
@@ -312,9 +307,7 @@ impl Joined {
         Ok(Given {
             dispatch_lock: Some(Arc::clone(&self.dispatch_lock)),
             clock: Box::new(crate::clock::wall),
-            log: Some(Box::new(move |thread, code, detail| {
-                log.engine(thread, code, detail);
-            })),
+            log: Some(bound.log.sink()),
             options,
             notify: Some(Box::new(move |event, detail| {
                 toasts.call(event, detail);
@@ -454,17 +447,17 @@ impl EngineMaker for Joined {
             given,
         );
         engine.default_home_key = key;
+        engine.word_wait = self.word_wait.clone();
+        engine.reconciliation_log = Some(bound.log.reconciliation());
+        engine.monotonic = Box::new(crate::clock::monotonic);
         engine.apply_policy(&Value::Object(values.clone()), Some(managed.clone()));
         Ok(Box::new(Driven(engine)))
     }
     fn engine_moved(&mut self) -> bool {
-        let Some(transport) = self.backend.borrow().clone() else {
+        let (Some(transport), Some(bound)) = (self.backend.borrow().clone(), &self.bound) else {
             return false;
         };
         let exe = held(&transport).codex_exe.clone();
-        let Some(bound) = self.bound.as_ref() else {
-            return false;
-        };
         let log = bound.log.clone();
         if file_stamp(&exe) != self.backend_stamp {
             log.info(
@@ -605,6 +598,9 @@ impl EngineMaker for Joined {
             Box::new(backend),
             given,
         );
+        engine.word_wait = self.word_wait.clone();
+        engine.reconciliation_log = Some(bound.log.reconciliation());
+        engine.monotonic = Box::new(crate::clock::monotonic);
         engine.apply_policy(&Value::Object(values.clone()), Some(managed.clone()));
         Ok(Box::new(Driven(engine)))
     }

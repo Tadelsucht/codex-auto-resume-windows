@@ -342,6 +342,18 @@ impl Control {
     /// `stop_power_countdown(nonce, actor="toast")`: a notice's stop button - STOPPED for the armed batch's nonce,
     /// IGNORED for any other, and a refusal where the file could not be read now: the countdown may still run.
     pub fn stop_power_countdown(&self, nonce: &Value, actor: &str) -> Res<&'static str> {
+        self.stop_power_once(nonce, actor).map(|result| {
+            if result == "already_stopped" {
+                STOPPED
+            } else {
+                result
+            }
+        })
+    }
+
+    /// Notification callers acknowledge an earlier stop without announcing it again.
+    pub fn stop_power_once(&self, nonce: &Value, actor: &str) -> Res<&'static str> {
+        let mut stopped = false;
         if !STOP_ACTORS.contains(&actor) {
             return refuse(failed("an unknown actor"), "request_failed");
         }
@@ -364,7 +376,8 @@ impl Control {
                 return None;
             }
             if !matches!(field(&armed, "stop_at"), Value::Null) {
-                return Some(document.clone());
+                stopped = true;
+                return None;
             }
             Some(with(
                 document,
@@ -373,6 +386,9 @@ impl Control {
         })?;
         if unread {
             return refuse(UNREAD, "state_busy");
+        }
+        if stopped {
+            return Ok("already_stopped");
         }
         Ok(if written.is_some() { STOPPED } else { IGNORED })
     }
@@ -488,7 +504,18 @@ impl Control {
 
     /// `power_refused(now=None)`: Windows refused what a batch was ended DONE for; `last` says FAILED from now on.
     pub fn power_refused(&self, now: Option<f64>) -> bool {
-        let now = now.unwrap_or_else(|| self.host.now());
+        self.correct_last(None, "failed", now.unwrap_or_else(|| self.host.now()))
+    }
+
+    /// The final safety check withheld the request: the person came back or paused, or something else stood in the way.
+    /// Corrects only the batch we finished, in words v0.6.26 reads: a word of our own would make it drop the whole
+    /// file, and with it the action that is armed.
+    pub fn power_withheld(&self, finished: f64, by_person: bool, now: f64) -> bool {
+        let result = if by_person { "skipped" } else { "unavailable" };
+        self.correct_last(Some(finished), result, now)
+    }
+
+    fn correct_last(&self, finished: Option<f64>, result: &str, now: f64) -> bool {
         matches!(
             self.power_change(now, |why, document| {
                 let last = if why == poweraction::READ_OK {
@@ -497,6 +524,9 @@ impl Control {
                     Value::Null
                 };
                 if matches!(last, Value::Null)
+                    || finished.is_some_and(|at| {
+                        !car_machine::pyval::eq(field(&last, "at"), &Value::Float(at))
+                    })
                     || !car_machine::pyval::is(field(&last, "result"), "done")
                 {
                     return None;
@@ -507,7 +537,7 @@ impl Control {
                         "last",
                         with(
                             &last,
-                            vec![("result", Value::from("failed")), ("at", Value::Float(now))],
+                            vec![("result", Value::from(result)), ("at", Value::Float(now))],
                         ),
                     )],
                 ))

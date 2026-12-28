@@ -2,9 +2,76 @@
 
 use super::*;
 
+fn pending(row: &Row, reason: &str, now: f64, delay: f64) -> bool {
+    let left = or_zero(get(row, "next_retry_at")) - now;
+    state_of(row) == Some(RecordState::SubmissionUnknown)
+        && text_of(row, "last_error") == Some(reason)
+        && left > 0.
+        && left <= delay
+}
+
+/// The uncertain decision is durable before dropping dispatch. A later
+/// receipt, a different claim or a corrected history invalidates the work.
+/// Re-read the queued items here so a slow delete never holds dispatch.
+pub(super) fn duplicates<H: Host>(
+    host: &mut H,
+    row: &Row,
+    checked_empty: bool,
+    held: Option<std::sync::MutexGuard<'_, ()>>,
+) -> Result<(), Fault> {
+    // Stops were checked first. Pace only cleanup, independently of the
+    // longer wait for an ambiguous receipt to become attributable.
+    let pace = host.option("delete_retry_seconds");
+    if pending(row, "duplicate_marker", host.clock(), pace) {
+        return Ok(());
+    }
+    let repeated = state_of(row) == Some(RecordState::SubmissionUnknown)
+        && text_of(row, "last_error") == Some("duplicate_marker");
+    uncertain(host, row, "duplicate_marker", pace)?;
+    if checked_empty {
+        return Ok(());
+    }
+    drop(held);
+    let thread = thread_of(row);
+    let proof = host.proof(row);
+    let queued = host.watch_source().queued_rows(&thread, &proof)?;
+    if queued.is_empty() || host.watch_source().marker_rows(&thread, &proof)?.len() < 2 {
+        return Ok(());
+    }
+    let key = key_of(row);
+    for (index, item) in queued.iter().enumerate() {
+        let Some(current) = host.watch_store().get(&key)? else {
+            break;
+        };
+        if state_of(&current) != Some(RecordState::SubmissionUnknown)
+            || text_of(&current, "last_error") != Some("duplicate_marker")
+            || get(&current, "submitted_at") != get(row, "submitted_at")
+            || host.proof(&current) != proof
+            || thread_of(&current) != thread
+        {
+            break;
+        }
+        if index == 0 {
+            if repeated {
+                // Only another actual cleanup needs a new deadline. A
+                // cleared queue can remain under observation for a day.
+                let now = host.clock();
+                if pending(&current, "duplicate_marker", now, pace) {
+                    return Ok(());
+                }
+                let wait = row_of(vec![("next_retry_at", Value::Float(now + pace))]);
+                host.watch_store().update(&key, &wait, Some(now), None, 0)?;
+            }
+            stops::remember(host, &current, &queued)?;
+        }
+        delete(host, &current, &thread, get(item, "id"), false);
+    }
+    Ok(())
+}
+
 /// An uncertain receipt still needs watching, but only an existing queue row
 /// can keep the conversation occupied after the reconciliation window.
-pub(super) fn uncertain<H: Host>(host: &mut H, row: &Row, reason: &str, delay: f64) -> Py<()> {
+fn uncertain<H: Host>(host: &mut H, row: &Row, reason: &str, delay: f64) -> Py<()> {
     let mut extra = Row::new();
     // During reconciliation keep watching on every pass: neither a delayed
     // receipt nor a second copy may let a new send overtake this one.
@@ -19,9 +86,9 @@ pub(super) fn uncertain<H: Host>(host: &mut H, row: &Row, reason: &str, delay: f
         }
     }
     if extra.is_empty()
-        && reason == "duplicate_marker"
         && state_of(row) == Some(RecordState::SubmissionUnknown)
         && text_of(row, "last_error") == Some(reason)
+        && (reason == "duplicate_marker" || pending(row, reason, now, delay))
     {
         return Ok(());
     }
@@ -149,4 +216,18 @@ pub fn correlate<H: Host>(host: &mut H, row: &Row, found: &Map) -> Py<()> {
     ]);
     host.announce("result", row, detail);
     Ok(())
+}
+
+/// Private evidence attached to the gate vector of an Agents submission.
+pub fn session_owner(gates: &Value) -> Option<(String, i64)> {
+    let Value::Object(map) = car_machine::json::from_str(text(gates)?).ok()? else {
+        return None;
+    };
+    let Value::Array(pair) = map.get("session_owner")? else {
+        return None;
+    };
+    let [Value::Str(identity), Value::Int(version)] = pair.as_slice() else {
+        return None;
+    };
+    Some((identity.as_str()?.to_owned(), version.as_i64()?))
 }

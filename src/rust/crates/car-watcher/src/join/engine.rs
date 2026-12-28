@@ -39,6 +39,9 @@ impl Driven {
 }
 
 impl crate::waking::Sleeper for Driven {
+    fn watch_stop(&mut self, pending: Box<dyn Fn(bool) -> bool>) {
+        self.0.stop_pending = pending;
+    }
     fn watch_wake(&mut self, pending: crate::waking::WakeCheck) {
         self.0.wake_pending = Box::new(move || pending());
     }
@@ -65,6 +68,12 @@ impl TickEngine for Driven {
     fn tick(&mut self) -> Res<()> {
         py(self.0.tick())
     }
+    fn handover(&mut self, row: Option<&Map>, until: std::time::Instant) -> bool {
+        match row {
+            Some(row) => car_scheduler::watch::handover(&mut self.0, row) == Ok(true),
+            None => self.0.finish_records(until),
+        }
+    }
     fn watch_needed(&mut self) -> Res<bool> {
         py(self.0.watch_needed())
     }
@@ -85,6 +94,9 @@ impl TickEngine for Driven {
     }
     fn apply_policy(&mut self, values: &Value, managed: &Managed) {
         self.0.apply_policy(values, Some(managed.clone()));
+    }
+    fn set_removal_pending(&mut self, pending: bool) {
+        self.0.removal_pending = pending;
     }
     fn set_retiring(&mut self, retiring: bool) {
         self.0.retiring = retiring;
@@ -122,6 +134,8 @@ impl TickEngine for Driven {
 
 /// `oncewords.OnceWords.of(paths)`: car-control's file of words for this time, as the engine asks it.
 pub struct Words {
+    kept: car_control::oncewords::Kept,
+    folder: std::cell::RefCell<String>,
     file: String,
     host: Arc<dyn car_control::host::Host>,
     /// When the tickets a watcher left behind were last looked for: the folder is read once a day, not at every look.
@@ -131,6 +145,8 @@ pub struct Words {
 impl Words {
     pub fn of(file: String, host: Arc<dyn car_control::host::Host>) -> Words {
         Words {
+            kept: Default::default(),
+            folder: Default::default(),
             file,
             host,
             swept: Default::default(),
@@ -138,15 +154,30 @@ impl Words {
     }
     fn held(&self) -> car_control::oncewords::OnceWords<'_> {
         car_control::oncewords::OnceWords::of(&self.file, &*self.host)
+            .with_kept(&self.kept)
+            .in_home(&self.folder.borrow())
     }
 }
 
 impl car_engine::OnceWords for Words {
+    fn ready(&self, key: &str, spent: bool) -> Py<bool> {
+        self.held().ready(key, spent)
+    }
+    fn preparing(
+        &self,
+        key: &str,
+        folder: &str,
+        proven: &dyn Fn() -> Py<bool>,
+    ) -> Py<Option<Value>> {
+        folder.clone_into(&mut self.folder.borrow_mut());
+        let held = self.held();
+        held.recover_one(key);
+        held.preparing(key, proven)
+    }
     fn words(&self, interruption_id: &str) -> Py<Value> {
-        Ok(self
-            .held()
-            .words(interruption_id)?
-            .map_or(Value::Null, Value::Str))
+        let held = self.held();
+        held.recover_one(interruption_id);
+        Ok(held.words(interruption_id)?.map_or(Value::Null, Value::Str))
     }
     fn unchanged(&self, interruption_id: &str, seen: &Value) -> Py<Value> {
         let seen = match seen {
@@ -177,7 +208,7 @@ impl car_engine::OnceWords for Words {
         const DAY: std::time::Duration = std::time::Duration::from_secs(86400);
         if self.swept.get().is_none_or(|at| at.elapsed() > DAY) {
             self.swept.set(Some(std::time::Instant::now()));
-            self.held().sweep_tickets();
+            self.held().sweep(|key| keep(key).ok());
         }
         // `keep` raising ends the prune with its exception; the entries it already answered for stay as they were
         // only where the file is not written (car-control's prune takes an infallible `keep`: after the first

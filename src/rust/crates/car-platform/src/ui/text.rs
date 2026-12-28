@@ -687,3 +687,5 @@ pub use edit::{adjacent, breaks};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wrapping;

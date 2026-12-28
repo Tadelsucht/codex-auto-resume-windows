@@ -5,6 +5,29 @@ use rusqlite::Connection;
 
 use crate::value::execute;
 
+impl crate::Store {
+    /// External checks are current only at entry. A competing writer
+    /// means no launch, and the next attempt must prepare from scratch.
+    pub(crate) fn launch_guard<T>(
+        &self,
+        consent: impl FnOnce(&Connection) -> crate::errors::Result<bool>,
+        launch: impl FnOnce(Option<bool>) -> T,
+    ) -> crate::errors::Result<T> {
+        let db = self.open_connection()?;
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        let acquired = Tx::begin(db, Begin::Immediate);
+        db.busy_timeout(crate::session::BUSY_TIMEOUT)?;
+        let tx = match acquired.map_err(crate::errors::Error::from) {
+            Ok(tx) => tx,
+            Err(e) if e.is_busy() => return Ok(launch(None)),
+            Err(_) => return Err(crate::errors::Error::store("State transaction failed")),
+        };
+        let answer = launch(Some(consent(db)?));
+        tx.commit()?;
+        Ok(answer)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Begin {
     Deferred,

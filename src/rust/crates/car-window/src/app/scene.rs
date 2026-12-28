@@ -269,6 +269,7 @@ impl Surface<'_> {
     pub(super) fn rebuild(&mut self, s: &mut Scene, data: &Data, hero: Hero) {
         self.book.remember(&s.shell, s.router.focus);
         let mut next = self.build(data, &s.clock, &hero);
+        let mut by = By::Pointer;
         // Retain the previous selection curve across a switch.
         if next.room == s.shell.room {
             for (i, &id) in next.tabs.iter().enumerate() {
@@ -279,9 +280,15 @@ impl Surface<'_> {
                     .filter(|_| s.shell.names[i] == next.names[i])
                     .and_then(|&id| s.shell.tree.get::<Spoken<Tab>>(id))
                 {
+                    use car_ui::controls::Control;
+                    if next.names[i] == data.page
+                        && s.router.focus == Some(s.shell.tabs[i])
+                        && old.0.touch().shows_ring(&s.clock)
+                    {
+                        by = By::Keyboard;
+                    }
                     next.tree.change::<Spoken<Tab>>(id, |tab| {
-                        tab.0 = old.0.clone();
-                        tab.0.set_chosen(&s.clock, next.names[i] == data.page)
+                        tab.0.continue_selection(&s.clock, &old.0)
                     });
                 }
             }
@@ -299,7 +306,7 @@ impl Surface<'_> {
         s.shows(data);
         s.router = Router::default();
         s.hero = hero;
-        s.focus_page(&data.page, By::Pointer);
+        s.focus_page(&data.page, by);
     }
     /// Release the owner borrow while the field menu pumps window messages.
     pub(super) fn route_with_menu(

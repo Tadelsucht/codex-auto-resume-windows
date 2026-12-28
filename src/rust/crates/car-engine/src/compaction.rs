@@ -14,7 +14,7 @@ pub const COMPACTED: &str = "terminal_invalid";
 
 impl Engine {
     /// `compacted_since(row, latest)`: whether every turn after a full context window's failure is a compaction alone.
-    pub fn compacted_since(&mut self, row: &Row, latest: &Map) -> Py<bool> {
+    pub fn compacted_since(&self, row: &Row, latest: &Map) -> Py<bool> {
         if text_of(row, "category") != Some(COMPACTED) {
             return Ok(false);
         }

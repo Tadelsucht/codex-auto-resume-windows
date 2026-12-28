@@ -5,17 +5,14 @@ use car_machine::json::Value;
 use rusqlite::Connection;
 
 use crate::errors::Result;
-use crate::machine::vocab::{STATES, TERMINAL};
+use crate::machine::vocab::STATES;
 use crate::machine::{actor_code, event_code, has, reason_code};
 use crate::session::Store;
-use crate::value::{
-    Row, float_or_null, get, int, integer, marks, number, optional, rows, string, text, words_but,
-};
+use crate::value::{Row, float_or_null, get, int, integer, number, optional, rows, string, text};
 
-/// The journal is bounded both ways, and never loses the story of a record still running.
+/// Retain the newest entries within both limits, including those of active records.
 pub const EVENT_LIMIT: i64 = 5000;
 pub const EVENT_MAX_AGE: f64 = 90.0 * 86400.0;
-pub const PRUNE_EVERY: i64 = 256;
 
 /// One journal entry's fields beside its time and code (`_event`'s keywords).
 #[derive(Clone, Debug)]
@@ -97,41 +94,14 @@ pub fn event(connection: &Connection, at: f64, code: &str, entry: Event<'_>) -> 
         "INSERT INTO events (at, interruption_id, chain_origin_id, code, from_state, to_state, reason, actor, turn_ref, flags, value) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         &parameters,
     )?;
-    let event_id = integer(connection, "SELECT last_insert_rowid()", &[])?;
-    if event_id % PRUNE_EVERY == 0 {
-        prune(connection, at)?;
-    }
-    Ok(())
-}
-
-/// `_prune(connection, now)`.
-fn prune(connection: &Connection, now: f64) -> Result<()> {
-    let running = words_but(STATES, TERMINAL);
-    let keep = format!(
-        "interruption_id IS NOT NULL AND interruption_id IN (SELECT interruption_id FROM interruptions WHERE state IN ({}))",
-        marks(running.len())
-    );
-    let mut parameters = vec![Value::Float(
-        finite(Some(now), Some(0.0)).unwrap_or(0.0) - EVENT_MAX_AGE,
-    )];
-    parameters.extend(running.iter().cloned());
-    crate::value::execute(
-        connection,
-        &format!("DELETE FROM events WHERE at < ? AND NOT ({keep})"),
-        &parameters,
+    connection.execute(
+        "DELETE FROM events WHERE at < ?",
+        [finite(Some(at), Some(0.0)).unwrap_or(0.0) - EVENT_MAX_AGE],
     )?;
-    let excess = integer(connection, "SELECT count(*) FROM events", &[])? - EVENT_LIMIT;
-    if excess > 0 {
-        let mut parameters = running.clone();
-        parameters.push(int(excess));
-        crate::value::execute(
-            connection,
-            &format!(
-                "DELETE FROM events WHERE event_id IN (SELECT event_id FROM events WHERE NOT ({keep}) ORDER BY event_id LIMIT ?)"
-            ),
-            &parameters,
-        )?;
-    }
+    connection.execute(
+        "DELETE FROM events WHERE event_id <= (SELECT event_id FROM events ORDER BY event_id DESC LIMIT 1 OFFSET ?)",
+        [EVENT_LIMIT],
+    )?;
     Ok(())
 }
 
@@ -211,6 +181,64 @@ fn coerced(row: &Row) -> Row {
 }
 
 impl Store {
+    // One optional receipt per result and interruption, outside the versioned state.
+    pub(crate) fn remember_entry(&self, id: &str, row: &Row) -> Result<()> {
+        let Some(state) = car_machine::pyval::text(get(row, "state")) else {
+            return Ok(());
+        };
+        if !matches!(
+            state,
+            "submission_unknown"
+                | "turn_started"
+                | "failed"
+                | "retry_budget_exhausted"
+                | "no_progress_exhausted"
+                | "terminal_failure"
+        ) {
+            return Ok(());
+        }
+        let mut db =
+            crate::session::connect_with_timeout(&self.receipts()?, std::time::Duration::ZERO)?;
+        db.execute_batch("PRAGMA trusted_schema=OFF; CREATE TABLE IF NOT EXISTS notices (id TEXT,state TEXT,generation TEXT NOT NULL,PRIMARY KEY(id,state))")?;
+        let tx = db.transaction()?;
+        tx.execute(
+            "INSERT OR REPLACE INTO notices VALUES (?,?,?)",
+            [id, state, &generation(row)],
+        )?;
+        tx.execute("DELETE FROM notices WHERE rowid <= (SELECT rowid FROM notices ORDER BY rowid DESC LIMIT 1 OFFSET ?)",[EVENT_LIMIT])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn receipt_seen(&self, id: &str, state: &str, row: &Row) -> Result<bool> {
+        let path = self.receipts()?;
+        if !path.exists() {
+            return Ok(false);
+        }
+        let db = crate::session::connect_with_timeout(&path, std::time::Duration::ZERO)?;
+        db.execute_batch("PRAGMA trusted_schema=OFF")?;
+        Ok(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM notices WHERE id=? AND state=? AND generation=?)",
+            [id, state, &generation(row)],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn entered_before(&self, id: &str, state: &str) -> Result<bool> {
+        let in_journal=self.read(|connection| {
+            Ok(integer(connection,
+                "SELECT EXISTS(SELECT 1 FROM events WHERE interruption_id=?1 AND to_state=?2 AND from_state IS NOT to_state AND event_id > coalesce((SELECT max(event_id) FROM events WHERE interruption_id=?1 AND code IN ('claim','reset_budget')),0))",
+                &[string(id), string(state)],
+            )? != 0)
+        })?;
+        if in_journal {
+            return Ok(true);
+        }
+        Ok(self
+            .get(id)?
+            .is_some_and(|row| self.receipt_seen(id, state, &row).unwrap_or(false)))
+    }
+
     /// `events(interruption_id=None, chain_origin_id=None, limit=500)`: journal entries, oldest first, each
     /// coerced to the vocabulary - never trusted, never a failed read.
     pub fn events(
@@ -293,4 +321,13 @@ impl Store {
         }
         Ok(shown)
     }
+}
+
+fn generation(row: &Row) -> String {
+    format!(
+        "{:?}/{:?}/{:?}",
+        get(row, "detected_at"),
+        get(row, "attempt_count"),
+        get(row, "budget_resets")
+    )
 }

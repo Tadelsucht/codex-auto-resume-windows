@@ -461,6 +461,8 @@ impl Handle<'_> {
                 || !py::is_word(sql::get(row,"state"), &["waiting"])
                 || !matches!(sql::get(row,"record_id"), Value::Null)
                 || py::small(used) >= py::small(sql::get(row,"occurrences"))
+                || super::prompt_save::pictures_missing(db, "main", self.state.folder(),
+                    &py::py_str(sql::get(row,"prompt_id")), None, true)?
                 || sql::exists(db, "SELECT 1 FROM records WHERE record_id=?", std::slice::from_ref(key))? {
                 return Ok(false);
             }

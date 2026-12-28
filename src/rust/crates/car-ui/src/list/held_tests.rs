@@ -96,6 +96,45 @@ fn a_list_wider_than_it_is_starts_at_its_first_column() {
             assert_eq!(first.end_x(), at.rect.end_x());
             assert!(last.x < at.rect.x);
         }
+        let at = place(&clock, flow, 210.);
+        l.replace(
+            at,
+            (0..40)
+                .map(|i| Row::new(i.to_string(), vec!["Title".into(); 5]))
+                .collect(),
+        );
+        let first = l.view(at).heads[0];
+        l.char_width = 7.;
+        assert!(l.wheel(
+            at,
+            if flow == Flow::LeftToRight { 120 } else { -120 },
+            Wheel::Lines(3),
+            true
+        ));
+        assert_ne!(l.view(at).heads[0], first);
+        let wide = place(&clock, flow, 680.);
+        let back = l.view(wide);
+        assert!(back.tracks[1].is_empty());
+        assert_eq!(l.rows().len(), 40);
+        assert!(!back.tracks[0].is_empty());
+        let mut order = [0, 1, 2, 3, 4];
+        order.sort_by_key(|&i| back.heads[i].x as i32);
+        assert_eq!(
+            order,
+            if flow == Flow::LeftToRight {
+                [0, 1, 2, 3, 4]
+            } else {
+                [4, 3, 2, 1, 0]
+            }
+        );
+        assert_eq!(back.heads[order[0]].x, back.body.x);
+        assert_eq!(back.heads[order[4]].end_x(), back.body.end_x());
+        for head in &back.heads {
+            for row in 0..40 {
+                let cell = back.cell(row, *head);
+                assert_eq!((cell.x, cell.w), (head.x, head.w));
+            }
+        }
         // Held to its width, as Install another version's is, it has no bar across.
         l.within = true;
         let v = l.view(at);
@@ -172,5 +211,32 @@ fn mirrored_the_waiting_bars_stand_at_each_columns_right() {
                 "{flow:?} {j}: {near} {far}"
             );
         }
+    }
+}
+
+#[test]
+fn forty_rows_take_only_a_vertical_bar_on_the_very_first_fill() {
+    let clock = Clock::new(Motion::Nothing);
+    for flow in [Flow::LeftToRight, Flow::RightToLeft] {
+        let at = place(&clock, flow, 680.);
+        let mut l = list(at, 5);
+        l.replace(at, vec![]);
+        let empty = l.view(at);
+        assert!(empty.tracks.iter().all(|r| r.is_empty()));
+        for count in 1..=40 {
+            l.replace(
+                at,
+                (0..count)
+                    .map(|i| Row::new(i.to_string(), vec!["Title".into(); 5]))
+                    .collect(),
+            );
+            let shown = l.view(at);
+            assert!(shown.tracks[1].is_empty());
+            assert!(shown.heads.iter().map(|r| r.w).sum::<f32>() <= shown.body.w);
+        }
+        assert_eq!(l.rows().len(), 40);
+        let filled = l.view(at);
+        assert!(!filled.tracks[0].is_empty());
+        assert!(filled.body.w < empty.body.w);
     }
 }

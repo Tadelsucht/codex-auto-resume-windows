@@ -336,6 +336,12 @@ cannot be read, or the list goes on past the twentieth page, it says so and list
 v0.6.1 the Dashboard cannot check a download, and v0.5 installers do not keep a paused recovery paused,
 so from them the Dashboard could not bring you back.
 
+**Going back with several Codex homes.** From v0.6.29, the app can keep a newer record of which folder owns a
+recovery. Use **Install another version...** so the app can back up that record and convert it for an older version.
+If a waiting task changed from the main folder to an additional one or the other way round, finish it first.
+The switch also waits if the app cannot tell whether it can safely withdraw a queued message. It leaves messages
+you edited alone.
+
 **Pre-releases too.** Pre-releases are offered as releases are, older and newer, in either edition: one
 you pick by name and confirm is installed as a release would be, an older one with your state converted
 first where it needs that. *Check for updates* still offers only the newest pre-release newer than both
@@ -948,8 +954,8 @@ It saves and sends nothing. Codex can change the interface language, the continu
 including switching it to Custom, and the theme, but it cannot write a Custom message: that text is sent into your
 conversations automatically, so it is written only in the Dashboard, under Settings >
 Continuation message. You also choose Reduce motion and the Design in the Dashboard. The panel
-in Codex follows both. Restoring defaults from Codex resets both, clears Custom and per-conversation
-messages and project lists, and turns off Observe only.
+in Codex follows both. Restoring defaults from Codex resets both, clears project lists
+and turns off Observe only. Codex keeps Custom and per-conversation messages and the chosen Codex executable.
 
 Nothing that turns automation down is marked as needing your confirmation: pausing recovery, turning
 it off for one conversation, asking for a re-check, postponing a recovery. Previewing the message is read-only. Turning it back on, changing a setting, starting
@@ -996,7 +1002,7 @@ Measurements MP1 to MP3, that the Codex app shows the panel there as it should, 
 For development, or if you would rather build it yourself. The product is built from
 Rust: the core, the watcher's host, the settings window and the setup window in `src/rust/`, and the advanced edition's
 own parts in `src/advanced/rust/`. The C# windows of releases up to v0.6.29-beta.3 are still in `src/gui/` and `src/setup/window/`,
-where the tests compile them to compare; no release carries them. The programs are not run from the checkout: the core
+where tests compile them for comparison. The release ships only Rust windows. The programs are not run from the checkout: the core
 finds its data where an installation puts it, `app\bin\` beside `app\src\codex_auto_resume\`, so what
 you build, you install. A build needs Rust 1.100.0, which `rustup` installs from `src/rust/rust-toolchain.toml`,
 with the Visual Studio C++ build tools for its `x86_64-pc-windows-msvc` target, and Python for the build scripts (CI uses 3.14.10). From Git Bash, as CI
@@ -1487,14 +1493,16 @@ happens; a pause, Observe only or an administrator's `DisablePowerAction` holds 
 the batch has ended, and none still waits, runs or is followed for a continuation that may still
 arrive (up to a day); they ended as **When** says, or the batch ends without the action (a Once says so
 in a notification); Codex has finished recording every conversation written in the last hour, no turn
-is running in Codex and no input is queued there; for Shut down, nobody else is signed in to this PC;
+is running in Codex and no input is queued there; the watcher can confirm nobody else is signed in to this PC;
 and nobody has used this PC for 2 minutes. The card's second line says what it waits for. Then a
 notification says when it will happen, with **Don't sleep** (or Don't hibernate, Don't shut down) and
 **Open Dashboard**, and the card shows the same time. Any input, a pause, a gap between the watcher's
 looks or anything above stopping being true ends the countdown, and a new one starts once all of it
 holds again. A batch whose recoveries ended more than an hour before the watcher saw them - after a
 restart, say - ends without the action. When the time is up, the watcher first records the batch as
-done, then says so in a last notification and asks Windows once. Windows may refuse - a shut down asks
+done and sends a last notification. A final check can still stop the action locally, before Windows
+receives any request. The card records a refusal in that case too. If the checks pass, the watcher
+asks Windows once. Windows may refuse - a shut down asks
 every program, and any of them may decline - and then a notification says so, nothing is tried again,
 and the card says Windows refused.
 
@@ -1760,7 +1768,8 @@ records only how many there are.
 
 Custom message text can only be written in the Dashboard. Codex can preview the message and change
 its language or style, but it cannot set the text - neither the Custom messages, nor a conversation's
-own, nor the words for this time. Restoring defaults clears Custom and per-conversation messages.
+own, nor the words for this time. Restoring defaults in the Dashboard clears those saved messages.
+When you restore defaults from Codex, Codex keeps Custom and per-conversation messages.
 
 Nothing about the message changes what is recovered. The style and the text choose words for a
 recovery the watcher has already decided to make.

@@ -8,7 +8,8 @@
 
 use car_machine::domain::ids;
 use car_machine::json::{Map, Value};
-use car_machine::pyval::{self, Py};
+use car_machine::lax::Fault;
+use car_machine::pyval;
 use car_policy::plug::{Alternative, Answer, RecordMove, RecordPurpose};
 
 use crate::Engine;
@@ -42,6 +43,24 @@ fn is_message(record: &Map) -> bool {
 }
 
 struct Paused;
+
+pub(crate) struct Withdrawal {
+    item: String,
+    at: f64,
+    deleted: Option<&'static str>,
+}
+
+// Some outgoing stores keep the send time but never learn the queue id.
+// Bind the deletion to that submission. Never reuse an undated receipt.
+fn deletion_key(record: &Map) -> Option<String> {
+    let id = crate::py::text_of(record, "record_id")?;
+    if let Some(queue) = crate::py::text_of(record, "queue_id") {
+        return Some(format!("deleted/{id}/{queue}"));
+    }
+    let at = pyval::Num::of(record.get("sent_at")?)?.as_f64();
+    Some(format!("deleted/{id}/at/{:x}", at.to_bits()))
+}
+
 impl car_policy::plug::View for Paused {
     fn watch_only(&self) -> bool {
         true
@@ -49,6 +68,26 @@ impl car_policy::plug::View for Paused {
 }
 
 impl Engine {
+    /// The replacement cannot keep watching these records. Ask for one watch-only batch,
+    /// using the same proof, edit check and callbacks as a pause. No stored switch changes.
+    pub fn finish_records(&mut self, until: std::time::Instant) -> bool {
+        self.restore_flying();
+        let pending: Vec<_> = self.flying().values().cloned().collect();
+        for item in pending {
+            if std::time::Instant::now() >= until {
+                return false;
+            }
+            let Value::Object(mut record) = item else {
+                return false;
+            };
+            record.insert("withdraw".into(), Value::Bool(true));
+            if self.watch_record(&record, true).is_err() {
+                return false;
+            }
+        }
+        self.flying().is_empty() && self.plug.records(&Paused).is_ok_and(|rows| rows.is_empty())
+    }
+
     /// The records in flight this watcher has not seen itself, from the plug: a watcher started while recovery is paused
     /// has none of its own, and the pause takes them back too. One it sent or watched stays as it holds it - paused, the
     /// plug says nothing new of those - and one a pause leaves in Codex's queue (`pause_keeps`) is not asked back
@@ -100,7 +139,7 @@ impl Engine {
 
     /// `_record_carried(record, sender)`: `record` with the client id core derives from its id where it goes
     /// marker-free, else with none.
-    pub(crate) fn record_carried(&self, mut record: Rec, carrier: Carrier) -> Py<Rec> {
+    pub(crate) fn record_carried(&self, mut record: Rec, carrier: Carrier) -> Result<Rec, Fault> {
         let client = if self.marker_free(&record, carrier) {
             Value::from(
                 ids::continuation_client_id(text_field(record.row(), "record_id")?).as_str(),
@@ -114,7 +153,7 @@ impl Engine {
 
     /// `_record_queued(record)`: a record handed in flight, with the queue item Codex said it took at its send where
     /// the plug kept none, and when it was last seen in Codex's queue (B1, K3).
-    pub(crate) fn record_queued(&mut self, record: Map) -> Py<Map> {
+    pub(crate) fn record_queued(&mut self, record: Map) -> Result<Map, Fault> {
         let mut record = record;
         let id = text_field(&record, "record_id")?;
         let grace =
@@ -137,11 +176,39 @@ impl Engine {
             )?;
             record.insert("seen_at".into(), at);
         }
+        // A successful delete may have outlived the watcher while history
+        // was unavailable. Only the very same queue receipt can finish it.
+        let id = text_field(&record, "record_id")?;
+        if !self.back_refused.contains_key(id)
+            && !self.flying().contains_key(id)
+            && let Some(key) = deletion_key(&record)
+            && let Ok(Some(proof)) = self.store.queue_digest(&key, None)
+            && let Some((item, why)) = proof.split_once('/')
+            && ids::is_uuid(&Value::from(item))
+            && crate::py::text_of(&record, "queue_id").is_none_or(|known| known == item)
+            && matches!(why, "paused" | "user_cancelled")
+        {
+            if self.back_refused.len() >= NOTED_LIMIT {
+                self.back_refused.clear();
+            }
+            self.back_refused.insert(
+                id.to_owned(),
+                Withdrawal {
+                    item: item.to_owned(),
+                    at: f64::NEG_INFINITY,
+                    deleted: Some(if why == "paused" {
+                        "paused"
+                    } else {
+                        "user_cancelled"
+                    }),
+                },
+            );
+        }
         Ok(record)
     }
 
     /// `_record_client(record)`: the client id `record` goes under with no marker - the one core derives from its id.
-    pub(crate) fn record_client(record: &Map) -> Py<Option<String>> {
+    pub(crate) fn record_client(record: &Map) -> Result<Option<String>, Fault> {
         let Some(client) = record
             .get("client_id")
             .filter(|found| !matches!(found, Value::Null))
@@ -156,7 +223,7 @@ impl Engine {
     }
 
     /// `_record_proof(record)`: its derived client id marker-free, else its marker.
-    pub(crate) fn record_proof(record: &Map) -> Py<String> {
+    pub(crate) fn record_proof(record: &Map) -> Result<String, Fault> {
         match Engine::record_client(record)? {
             Some(client) => Ok(client),
             None => Ok(text_field(record, "marker")?.to_owned()),
@@ -164,12 +231,22 @@ impl Engine {
     }
 
     /// `_record_words(record)`: the words alone marker-free, else the words, a blank line and the marker.
-    pub(crate) fn record_words(record: &Map) -> Py<String> {
+    pub(crate) fn record_words(record: &Map) -> Result<String, Fault> {
         let words = text_field(record, "words")?;
         if Engine::record_client(record)?.is_some() {
             return Ok(words.to_owned());
         }
         Ok(format!("{words}\n\n{}", text_field(record, "marker")?))
+    }
+
+    // A marker is part of the words. Never compare a marker-free delivery
+    // with a receipt for the marked form of the same record (or vice versa).
+    fn receipt_key(record: &Map, id: &str) -> String {
+        if matches!(Self::record_client(record), Ok(Some(_))) {
+            format!("{id}/client")
+        } else {
+            id.to_owned()
+        }
     }
 
     /// The digest of a record's words, kept as it is sent and before the record lets them go.
@@ -183,36 +260,75 @@ impl Engine {
             if self.words_sent.len() > NOTED_LIMIT {
                 self.words_sent.clear();
             }
-            self.words_sent.insert(id.to_owned(), words_hash(&words));
+            let digest = words_hash(&words);
+            let _ = self
+                .store
+                .queue_digest(&Self::receipt_key(record, id), Some(&digest));
+            self.words_sent.insert(id.to_owned(), digest);
         }
     }
 
-    /// Whether the queue item of `record` is known to hold other words than were sent: the marker and the client id
-    /// survive a person's edit (A17). Known only against the digest kept from the send, in this process's memory. A
-    /// record with none - seen first after a restart - and an item that cannot be compared are ours by their marker or
-    /// client id and their queue id, as v0.6.28 has it: a person's stop is never left undone for a doubt.
-    fn edited_in_queue(&self, record: &Map, thread: &str, queue_id: &str) -> bool {
-        let (Ok(id), Ok(proof)) = (
-            text_field(record, "record_id"),
-            Engine::record_proof(record),
-        ) else {
-            return false;
+    /// A replacement is not a request to cancel. Only withdraw an item
+    /// matching the durable receipt. A person's explicit stop still wins.
+    fn edited(
+        &self,
+        record: &Map,
+        thread: &str,
+        queue_id: &str,
+        replacing: bool,
+        unreceipted: Option<&[Map]>,
+    ) -> Result<bool, Fault> {
+        let id = text_field(record, "record_id")?;
+        let memory = self.words_sent.get(id).filter(|_| !replacing).cloned();
+        let Some(sent) = memory.or_else(|| {
+            self.store
+                .queue_digest(&Self::receipt_key(record, id), None)
+                .ok()
+                .flatten()
+                .filter(|hash| ids::is_digest(&Value::from(hash.as_str())))
+        }) else {
+            return if replacing {
+                Err(Fault::from_class("ValueError"))
+            } else {
+                Ok(false)
+            };
         };
-        let Some(sent) = self.words_sent.get(id) else {
-            return false;
+        let proof = Engine::record_proof(record)?;
+        let asked;
+        let items = match unreceipted {
+            Some(items) => items,
+            None => {
+                asked = match self.source.queued_rows(thread, &proof) {
+                    Err(_) if !replacing => return Ok(false),
+                    result => result?,
+                };
+                &asked
+            }
         };
-        self.source.queued_rows(thread, &proof).is_ok_and(|items| {
-            items.iter().any(|item| {
-                crate::py::text_of(item, "id") == Some(queue_id)
-                    && crate::py::text_of(item, "words_hash").is_some_and(|now| now != sent)
-            })
-        })
+        let mut matches = items
+            .iter()
+            .filter(|item| crate::py::text_of(item, "id") == Some(queue_id));
+        let hash = matches
+            .next()
+            .and_then(|item| item.get("words_hash"))
+            .filter(|value| ids::is_digest(value))
+            .and_then(pyval::text);
+        if matches.next().is_some() || (replacing && (items.len() != 1 || hash.is_none())) {
+            // An inconclusive comparison proves neither an edit nor a safe deletion.
+            return Err(Fault::from_class("ValueError"));
+        }
+        Ok(hash.is_some_and(|now| now != sent))
     }
 
     /// `_take_back(record)`: a record still in Codex's queue a person cancelled - or any while recovery is paused (but
     /// one marked `pause_keeps`) or its conversation off - taken back out of the queue: WITHDRAWN once Codex deleted
     /// it and its marker is nowhere in the history, WITHDRAW_REFUSED where Codex would not. True where asked.
-    pub(crate) fn take_back(&mut self, record: &Map) -> Py<bool> {
+    pub(crate) fn take_back(
+        &mut self,
+        record: &Map,
+        replacing: bool,
+        unreceipted: Option<&[Map]>,
+    ) -> Result<bool, Fault> {
         let thread = text_field(record, "thread_id")?.to_owned();
         let settings = self.store.settings()?;
         let enabled = pyval::truthy(settings.get("enabled").unwrap_or(&Value::Null));
@@ -225,56 +341,116 @@ impl Engine {
             return Ok(false);
         }
         let id = text_field(record, "record_id")?.to_owned();
-        if self.back_refused.contains(&id) {
-            return Ok(false); // asked once and refused: watched as it is, never asked every tick
-        }
         let queue_id = match field(record, "queue_id")? {
             Value::Str(queue) => queue.as_str().unwrap_or_default().to_owned(),
             // The one item in the queue that is ours by its proof, or none: watched as it is.
             Value::Null => {
-                let proof = Engine::record_proof(record)?;
                 let client = Engine::record_client(record)?;
-                match recovered_item(
-                    &self.source.queued_rows(&thread, &proof)?,
-                    client.as_deref(),
-                ) {
+                match recovered_item(unreceipted.unwrap_or_default(), client.as_deref()) {
                     Some(id) => id,
+                    None if replacing => return Err(Fault::from_class("ValueError")),
                     None => return Ok(false),
                 }
             }
-            _ => return Err("TypeError"),
+            _ => return Err(Fault::from_class("TypeError")),
         };
-        if self.edited_in_queue(record, &thread, &queue_id) {
+        if self.edited(record, &thread, &queue_id, replacing, unreceipted)? {
             // Somebody wrote other words over ours in Codex's queue: it is theirs now, and never deleted.
             self.record_told(record, RecordMove::HandedOver, None)?;
             return Ok(true);
         }
+        if replacing && !self.plug.resumes_after_pause(&id) {
+            // The outgoing store may have discarded the only copy of these words.
+            // Let Codex finish them and refuse the replacement in the meantime.
+            return Err(Fault::from_class("ValueError"));
+        }
+        let now = self.now();
+        if self.back_refused.get(&id).is_some_and(|last| {
+            last.deleted.is_none()
+                && last.item == queue_id
+                && (0.0..self.options.delete_retry_seconds).contains(&(now - last.at))
+        }) {
+            return Ok(false);
+        }
+        if self.back_refused.len() >= NOTED_LIMIT {
+            self.back_refused.clear();
+        }
+        self.back_refused.insert(
+            id.clone(),
+            Withdrawal {
+                item: queue_id.clone(),
+                at: now,
+                deleted: None,
+            },
+        );
         let deleted = matches!(
             self.backend.delete_queue(&thread, &queue_id)?,
             Value::Bool(true)
         );
-        let gone = deleted
-            && self
+        if deleted {
+            let reason = if paused || replacing {
+                "paused"
+            } else {
+                "user_cancelled"
+            };
+            match self
                 .source
-                .marker_rows(&thread, &Engine::record_proof(record)?)?
-                .is_empty();
-        if gone {
-            let reason = if paused { "paused" } else { "user_cancelled" };
-            self.record_told(record, RecordMove::Withdrawn, Some(("consent", reason)))?;
-            self.log(Some(&thread), "plug_record_withdrawn", Value::Null);
-        } else {
-            if self.back_refused.len() >= NOTED_LIMIT {
-                self.back_refused.clear();
+                .marker_rows(&thread, &Engine::record_proof(record)?)
+            {
+                Ok(rows) if rows.is_empty() => {
+                    self.withdrawn(record, reason)?;
+                    return Ok(true);
+                }
+                Err(_) => {
+                    if let Some(entry) = self.back_refused.get_mut(&id) {
+                        entry.deleted = Some(reason);
+                    }
+                    if let Some(key) = deletion_key(record) {
+                        let _ = self
+                            .store
+                            .queue_digest(&key, Some(&format!("{queue_id}/{reason}")));
+                    }
+                }
+                Ok(_) => {}
             }
-            self.back_refused.insert(id);
-            self.record_told(
-                record,
-                RecordMove::WithdrawRefused,
-                Some(("consent", "withdraw_unconfirmed")),
-            )?;
-            self.log(Some(&thread), "plug_record_withdraw_refused", Value::Null);
         }
+        self.record_told(
+            record,
+            RecordMove::WithdrawRefused,
+            Some(("consent", "withdraw_unconfirmed")),
+        )?;
+        self.log(Some(&thread), "plug_record_withdraw_refused", Value::Null);
         Ok(true)
+    }
+
+    pub(super) fn pending_delete(
+        &mut self,
+        record: &Map,
+        held: bool,
+    ) -> Result<Option<&'static str>, Fault> {
+        let id = text_field(record, "record_id")?;
+        let Some(last) = self.back_refused.get_mut(id) else {
+            return Ok(None);
+        };
+        if last.deleted.is_some() && held {
+            // It returned. Its previous deletion no longer proves anything.
+            last.deleted = None;
+            last.at = f64::NEG_INFINITY;
+            if let Some(key) = deletion_key(record) {
+                let _ = self.store.queue_digest(&key, Some(""));
+            }
+        }
+        Ok(last.deleted)
+    }
+
+    pub(super) fn withdrawn(&mut self, record: &Map, reason: &str) -> Result<(), Fault> {
+        self.record_told(record, RecordMove::Withdrawn, Some(("consent", reason)))?;
+        self.log(
+            Some(text_field(record, "thread_id")?),
+            "plug_record_withdrawn",
+            Value::Null,
+        );
+        Ok(())
     }
 }
 

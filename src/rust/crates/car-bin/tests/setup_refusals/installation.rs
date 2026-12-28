@@ -138,14 +138,14 @@ fn repair_retires_a_failed_removal_and_refuses_a_held_note() {
 }
 
 #[test]
-fn repair_of_an_interrupted_first_setup_commits_before_starting_too() {
+fn archive_finishing_a_kept_install_commits_before_starting_too() {
     let _one = held();
     let place = guards("repair-first");
     let _ = car_platform::startup::uninstall(&registry());
     let home = laid_out(&place, "first");
     fs::write(home.join(".owned-by-codex-auto-resume"), "ours").unwrap();
     let host = Knobs::new();
-    let here = on(&host, &home, car_watcher::api::null);
+    let here = archive(&host, &home);
     assert_eq!(asked(&here, &["disable"]).0, 0);
     pending(&home, "first stopped-new on ");
     let answer = asked(&here, &["setup", "--keep-state"]);
@@ -153,4 +153,85 @@ fn repair_of_an_interrupted_first_setup_commits_before_starting_too() {
     assert!(!host.launched.lock().unwrap().is_empty());
     let record = fs::read_to_string(home.join(RECORD)).unwrap();
     assert!(record.starts_with("standard running off "), "{record}");
+}
+
+#[test]
+fn retry_distinguishes_a_fresh_database_from_a_stopped_repair() {
+    let _one = held();
+    let place = guards("retry-install");
+    for fresh in [true, false] {
+        let _ = car_platform::startup::uninstall(&registry());
+        let home = laid_out(&place, "retry");
+        fs::write(home.join(".owned-by-codex-auto-resume"), "ours").unwrap();
+        let host = Knobs::new();
+        let here = archive(&host, &home);
+        let state = |cmd| asked(&here, &["--home", &home.to_string_lossy(), cmd]);
+        assert_eq!(state("disable").0, 0);
+        if fresh {
+            pending(&home, "first stopped-new off ");
+            let answer = asked(&here, &["setup", "--no-startup"]);
+            assert!(matches!(answer.0, 0 | 2), "{answer:?}");
+            assert!(state("install").1.contains("auto-resume is enabled"));
+        } else {
+            pending(&home, "first stopped-keep off ");
+            let answer = asked(&here, &["setup", "--keep-state", "--watcher-was-stopped"]);
+            assert_eq!(answer.0, 0, "{answer:?}");
+            assert!(host.launched.lock().unwrap().is_empty());
+            let record = fs::read_to_string(home.join(RECORD)).unwrap();
+            assert!(record.starts_with("standard stopped off "), "{record}");
+        }
+    }
+}
+
+// The installer promises a final watcher check. A standalone repair cannot make that promise.
+fn archive(host: &Arc<Knobs>, home: &Path) -> Machine {
+    machine(
+        Arc::clone(host),
+        Recording::new(),
+        car_watcher::api::null,
+        &[
+            (car_bin::setup::ENV_RUNTIME_HOME, home.to_str().unwrap()),
+            (car_bin::setup::ENV_ENGLISH, "1"),
+            (car_bin::setup::ENV_WILL_LOOK_AGAIN, "1"),
+        ],
+    )
+}
+
+#[path = "choices.rs"]
+mod choices;
+#[path = "first.rs"]
+mod first;
+
+#[test]
+fn verified_appdata_installs_can_still_be_maintained() {
+    const MARKER: &str = ".owned-by-codex-auto-resume";
+    let _one = held();
+    let place = guards("existing-location");
+    for parent in ["AppData", "local", "roaming"] {
+        let base = place.join(parent);
+        for proof in [MARKER, "config/.owned-by-codex-auto-resume", "runtime.json"] {
+            let home = fresh(&base, "existing");
+            let here = removing(&home);
+            assert_ne!(asked(&here, &["claim-home"]).0, 0);
+            fs::create_dir_all(home.join("config")).unwrap();
+            let value = if proof == "runtime.json" {
+                format!(
+                    r#"{{"home":"{}"}}"#,
+                    home.to_string_lossy().replace('\\', "/")
+                )
+            } else {
+                "ours".into()
+            };
+            fs::write(home.join(proof), value).unwrap();
+            for args in [
+                &["verify-home"][..],
+                &["claim-home"],
+                &["disable"],
+                &["uninstall", "--purge"],
+            ] {
+                let result = asked(&here, args);
+                assert_eq!(result.0, 0, "{parent} {proof} {args:?}: {result:?}");
+            }
+        }
+    }
 }

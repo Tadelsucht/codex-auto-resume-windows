@@ -71,9 +71,13 @@ mod receipts;
 
 #[derive(Default)]
 struct World {
+    unreadable: Cell<bool>,
     later: RefCell<Vec<Map>>,
     rows: RefCell<HashMap<String, Row>>,
     enabled: Cell<bool>,
+    outage: Cell<bool>,
+    queue_outage: Cell<bool>,
+    log_outage: Cell<bool>,
     /// Codex's queue: (queue id, thread, proof).
     queue: RefCell<Vec<(String, String, String)>>,
     /// Codex's history rows that hold a proof: (proof, row).
@@ -81,6 +85,9 @@ struct World {
     /// What the next deletes answer (true: deleted and gone); empty is true.
     deletes: RefCell<Vec<bool>>,
     deleted: Cell<usize>,
+    writes: Cell<usize>,
+    lock: Option<Arc<Mutex<()>>>,
+    locked_deletes: Cell<usize>,
     fresh: Cell<bool>,
     undetermined: Cell<bool>,
     released: Cell<usize>,
@@ -92,6 +99,7 @@ impl Store for World {
         Ok(self.rows.borrow().get(interruption_id).cloned())
     }
     fn update(&self, key: &str, changes: &Row, _: Option<f64>, _: Option<&str>, _: i64) -> Py<()> {
+        self.writes.set(self.writes.get() + 1);
         if let Some(row) = self.rows.borrow_mut().get_mut(key) {
             merge(row, changes);
         }
@@ -170,57 +178,12 @@ impl Store for World {
     }
 }
 
-impl Source for World {
-    fn marker_rows(&self, thread: &str, proof: &str) -> Py<Vec<Map>> {
-        let _ = thread;
-        Ok(self
-            .history
-            .borrow()
-            .iter()
-            .filter(|(each, _)| each == proof)
-            .map(|(_, row)| row.clone())
-            .collect())
-    }
-    fn queued_rows(&self, thread: &str, proof: &str) -> Py<Vec<Map>> {
-        Ok(self
-            .queue
-            .borrow()
-            .iter()
-            .filter(|(_, each, held)| each == thread && held == proof)
-            .map(|(id, _, _)| row_of(&[("id", Value::from(id.as_str()))]))
-            .collect())
-    }
-    fn queue_row(&self, _: &str, queue_id: &str, proof: &str) -> Py<Map> {
-        let found = self
-            .queue
-            .borrow()
-            .iter()
-            .find(|(id, _, _)| id == queue_id)
-            .map(|(_, _, held)| held == proof);
-        Ok(row_of(&[
-            ("exists", Value::Bool(found.is_some())),
-            ("has_marker", Value::Bool(found == Some(true))),
-        ]))
-    }
-    fn later_turns(&self, _: &str, _: &Value, _: &str) -> Py<Vec<Map>> {
-        Ok(if !self.later.borrow().is_empty() {
-            self.later.borrow().clone()
-        } else if self.undetermined.get() {
-            vec![row_of(&[("kind", Value::from("undetermined"))])]
-        } else {
-            Vec::new()
-        })
-    }
-    fn foreign_queued(&self, _: &str, _: &str) -> Py<i64> {
-        Ok(0)
-    }
-}
-
 struct Core {
     world: World,
     plug: Guarded,
     now: f64,
     offset: u64,
+    pub(crate) watch_failures: std::collections::HashSet<String>,
     moves: Vec<(String, Value)>,
     logs: Vec<(String, Value)>,
     /// How often the watch asked `channel_reason`.
@@ -237,6 +200,7 @@ impl Core {
             plug,
             now: T0,
             offset: 0,
+            watch_failures: Default::default(),
             moves: Vec::new(),
             logs: Vec::new(),
             channel_asked: AtomicUsize::new(0),
@@ -292,6 +256,16 @@ impl Host for Core {
         &self.world
     }
     fn delete_queue(&self, _: &str, queue_id: &str) -> Py<Value> {
+        if self
+            .world
+            .lock
+            .as_ref()
+            .is_some_and(|lock| lock.try_lock().is_err())
+        {
+            self.world
+                .locked_deletes
+                .set(self.world.locked_deletes.get() + 1);
+        }
         self.world.deleted.set(self.world.deleted.get() + 1);
         let mut deletes = self.world.deletes.borrow_mut();
         let done = if deletes.is_empty() {
@@ -319,7 +293,10 @@ impl Host for Core {
         }
     }
     fn dispatch_lock(&self) -> Option<Arc<Mutex<()>>> {
-        None
+        self.world.lock.clone()
+    }
+    fn watch_failures(&mut self) -> Option<&mut std::collections::HashSet<String>> {
+        Some(&mut self.watch_failures)
     }
     fn watch_offset(&mut self) -> &mut u64 {
         &mut self.offset
@@ -359,6 +336,13 @@ impl Host for Core {
     fn moved(&mut self, row: &Row, state: &str) {
         self.moves
             .push((state.to_owned(), get(row, "withdraw_reason").clone()));
+    }
+    fn log_reconciliation(&mut self, thread: &str, code: &str) -> bool {
+        if self.world.log_outage.get() {
+            return false;
+        }
+        self.log(Some(thread), code, Value::Null);
+        true
     }
     fn log(&mut self, _: Option<&str>, event: &str, detail: Value) {
         self.logs.push((event.to_owned(), detail));
@@ -562,30 +546,7 @@ fn f7b_deleted_then_back_in_the_queue_is_deleted_again_and_ends_unknown() {
     assert_eq!(core.world.released.get(), 0);
 }
 
-/// A continuation withdrawn at +10 s with `reason` stored and `shown` its last error, our delete confirmed; its item
-/// back in Codex's queue at +100 s or not.
-fn withdrawn(reason: &str, shown: &str, back: bool) -> Core {
-    let (plug, _) = stub(false);
-    let mut core = Core::new(plug);
-    core.queued(&[
-        ("state", Value::from("withdrawn_unconfirmed")),
-        ("withdraw_reason", Value::from(reason)),
-        ("last_error", Value::from(shown)),
-        ("withdrawn_at", Value::Float(T0 + 10.0)),
-        ("withdraw_deleted", Value::Bool(true)),
-    ]);
-    core.world.queue.borrow_mut().clear();
-    core.at(50.0);
-    assert_eq!(core.state(), "withdrawn_unconfirmed", "{reason}");
-    if back {
-        core.world
-            .queue
-            .borrow_mut()
-            .push((QUEUE_ID.into(), THREAD.into(), MARKER.into()));
-    }
-    core.at(100.0);
-    core
-}
+use receipts::withdrawn;
 
 /// DECISIONS.md "GFR-1's rule goes core-wide (maintainer, 2026-12-02 ~04:10)": every family of withdrawal - the releasable ones
 /// (a Pause, Observe only, a window ended, queue_for_open's / other_sessions' not_delivered_on_open, the Goal try's

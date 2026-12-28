@@ -452,7 +452,7 @@ fn mounted_caption_reserves_the_tabs_pill_page_and_footer_in_both_directions() {
             version: "0.6.29".into(),
             edition: None,
         };
-        let mut shell = Layout {
+        let layout = Layout {
             locale,
             room,
             measure: m,
@@ -461,8 +461,8 @@ fn mounted_caption_reserves_the_tabs_pill_page_and_footer_in_both_directions() {
             commands: Default::default(),
             dirty: false,
             note: false,
-        }
-        .build(&data, &hero, &NoPlug);
+        };
+        let mut shell = layout.build(&data, &hero, &NoPlug);
 
         let caption = &shell.header.caption;
         let probe = |id| {
@@ -514,6 +514,22 @@ fn mounted_caption_reserves_the_tabs_pill_page_and_footer_in_both_directions() {
             .nodes
             .point(&Event::Pointer(Pointer::Left), &shell.tree, &clock);
         assert!(shell.nodes.hover.is_none());
+        let grip = Grip::All { band: 8, span: 18 };
+        let size = (room.width, room.height);
+        let y = shell.tree.pixels(shell.tabs[0]).y + 5;
+        for (x, expected) in [(0, 10), (7, 10), (8, 2), (1491, 2), (1492, 11), (1499, 11)] {
+            assert_eq!(
+                hit((x, y), size, grip, caption).code(),
+                expected,
+                "{locale} {x}"
+            );
+        }
+        let mut overview = Data::new();
+        overview.page = "overview".into();
+        let main = layout.build(&overview, &hero, &NoPlug);
+        assert!(main.footer.is_none());
+        assert_eq!(hit((750, 918), size, grip, &main.header.caption).code(), 1);
+        assert_eq!(hit((750, 926), size, grip, &main.header.caption).code(), 15);
     }
 }
 
@@ -562,4 +578,27 @@ impl Shell {
         lines.extend(checks.lines);
         lines
     }
+}
+
+#[test]
+fn taskbar_clearance_is_local_to_the_monitor_and_only_on_touching_edges() {
+    use car_platform::ui::screen::Bars;
+    let primary = Pixels::new(0, 0, 1920, 1080);
+    for (mask, expected) in [
+        (0, primary),
+        (1, Pixels::new(2, 0, 1918, 1080)),
+        (2, Pixels::new(0, 2, 1920, 1078)),
+        (4, Pixels::new(0, 0, 1918, 1080)),
+        (8, Pixels::new(0, 0, 1920, 1078)),
+        (15, Pixels::new(2, 2, 1916, 1076)),
+    ] {
+        assert_eq!(Bars(mask).left_free(primary, primary), expected);
+    }
+    let work = Pixels::new(0, 0, 1920, 1032);
+    assert_eq!(Bars(8).left_free(work, primary), work);
+    let second = Pixels::new(1920, 0, 2560, 1440);
+    assert_eq!(
+        Bars(8).left_free(second, second),
+        Pixels::new(1920, 0, 2560, 1438)
+    );
 }

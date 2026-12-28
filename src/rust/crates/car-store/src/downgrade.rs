@@ -71,17 +71,38 @@ pub fn downgrade_state_at(
     now: f64,
     links: &dyn Links,
 ) -> Result<Row> {
-    if !TARGETS.contains(&target) {
+    downgrade_after(state_dir, target, now, links, false, || true)
+}
+
+/// The caller holds the watcher mutex. Prepare before copying this schema,
+/// or before accepting a verified installation with no state to convert.
+pub fn downgrade_after(
+    state_dir: &Path,
+    target: i64,
+    now: f64,
+    links: &dyn Links,
+    installed: bool,
+    prepare: impl FnOnce() -> bool,
+) -> Result<Row> {
+    if !TARGETS.contains(&target) && !(installed && target == 5) {
         return Err(Error::store(
             "A state can be downgraded to schema 4, 3 or 2 only",
         ));
     }
     let path = state_dir.join("state.sqlite");
-    if links.is_symlink(state_dir) || links.is_symlink(&path) || !path.is_file() {
+    if links.is_name_surrogate(state_dir) || links.is_name_surrogate(&path) {
+        return Err(Error::store("Cannot open valid auto-resume state"));
+    }
+    if installed && matches!(path.try_exists(), Ok(false)) {
+        return prepare()
+            .then(unchanged)
+            .ok_or_else(|| Error::store("The state could not be downgraded"));
+    }
+    if !path.is_file() {
         return Err(Error::store("Cannot open valid auto-resume state"));
     }
     let connection = connect(&path)?;
-    let outcome = downgrade_open(&connection, state_dir, target, now);
+    let outcome = downgrade_open(&connection, state_dir, target, now, links, prepare);
     drop(connection);
     match outcome {
         Err(Error::Sqlite(_)) => Err(Error::store("The state could not be downgraded")),
@@ -89,20 +110,44 @@ pub fn downgrade_state_at(
     }
 }
 
-fn downgrade_open(connection: &Connection, state_dir: &Path, target: i64, now: f64) -> Result<Row> {
+fn unchanged() -> Row {
+    Row::from([
+        (Str::lit("changed"), Value::Bool(false)),
+        (Str::lit("rows"), Value::Null),
+    ])
+}
+
+fn downgrade_open(
+    connection: &Connection,
+    state_dir: &Path,
+    target: i64,
+    now: f64,
+    links: &dyn Links,
+    prepare: impl FnOnce() -> bool,
+) -> Result<Row> {
     execute(connection, "PRAGMA trusted_schema=OFF", &[])?;
     execute(connection, "PRAGMA foreign_keys=OFF", &[])?;
     let version = integer(connection, "PRAGMA user_version", &[])?;
     if (1..=target).contains(&version) {
-        let mut report = Row::new();
-        report.insert(Str::lit("changed"), Value::Bool(false));
-        report.insert(Str::lit("rows"), Value::Null);
-        return Ok(report);
+        return Ok(unchanged());
     }
-    if !matches!(version, 3..=5) {
+    let folders =
+        version == crate::folders::owners::VERSION && crate::folders::owners::ours(connection)?;
+    if !matches!(version, 3..=5) && !folders {
         return Err(Error::store(
             "Only a schema-5, schema-4 or schema-3 state can be downgraded",
         ));
+    }
+    if folders {
+        crate::schema::validate_schema(connection, true)?;
+    }
+    if (version == 5 || folders) && !prepare() {
+        return Err(Error::store("The state could not be downgraded"));
+    }
+    // A known refusal must not add a backup on each attempt. Recheck
+    // under the writer lock below in case a row changes during the copy.
+    if folders {
+        check_waiting_roles(connection)?;
     }
     let backup = state_dir.join(format!(
         "state.v{version}-backup-{}.sqlite",
@@ -122,12 +167,27 @@ fn downgrade_open(connection: &Connection, state_dir: &Path, target: i64, now: f
         }
         let mut report = Row::new();
         report.insert(Str::lit("changed"), Value::Bool(true));
-        if version == 5 {
+        if folders {
+            // Preparation itself can leave a releasable withdrawal. Check
+            // the final rows under the same writer lock as the reduction.
+            check_waiting_roles(connection)?;
+            // The copy keeps all owners. A returning watcher can also use
+            // the ordinary default-home notes when they can be written.
+            let _ = crate::Store::keep_waiting_homes(state_dir, links, connection);
+            execute(connection, "DROP TABLE record_folders", &[])?;
+        }
+        if target == 5 {
+            // The old reader needs the original six tables, not just a different number.
+            if tables(connection)? != table_set(TABLES_V5) {
+                return Err(Error::store("Unsupported or malformed state schema"));
+            }
+            crate::schema::validate_schema(connection, false)?;
+        } else if version >= 5 {
             for (name, value) in to_v4(connection, now)? {
                 report.insert(name, value);
             }
         }
-        if (version == 4 || version == 5) && target <= 3 {
+        if version >= 4 && target <= 3 {
             let fours = count(&report, "made_final");
             for (name, value) in to_v3(connection, now)? {
                 report.insert(name, value);
@@ -142,7 +202,9 @@ fn downgrade_open(connection: &Connection, state_dir: &Path, target: i64, now: f
         };
         report.insert(Str::lit("rows"), int(kept));
         execute(connection, &format!("PRAGMA user_version={target}"), &[])?;
-        if integer(connection, "PRAGMA application_id", &[])? & 0xFFFF_0000 == MARK {
+        if target == 5 {
+            crate::schema::write_mark(connection)?;
+        } else if integer(connection, "PRAGMA application_id", &[])? & 0xFFFF_0000 == MARK {
             execute(connection, "PRAGMA application_id=0", &[])?;
         }
         Ok(report)
@@ -157,6 +219,52 @@ fn downgrade_open(connection: &Connection, state_dir: &Path, target: i64, now: f
             Err(error)
         }
     }
+}
+
+pub(crate) fn possible_waits() -> (String, Vec<Value>) {
+    use crate::machine::vocab::RELEASABLE_WITHDRAWALS;
+    let clause = format!(
+        "(state IN ({}) OR (state='withdrawn_unconfirmed'
+        AND withdraw_deleted=1 AND withdraw_reason IN ({})))",
+        marks(WAITING.len()),
+        marks(RELEASABLE_WITHDRAWALS.len())
+    );
+    let mut args = words(WAITING);
+    args.extend(words(RELEASABLE_WITHDRAWALS));
+    (clause, args)
+}
+
+// A promoted or demoted wait keeps its original id. Earlier watchers
+// recompute it from today's home_key, then reject a replacement as drift.
+// Never rewrite an id that may also name a marker, draft or receipt.
+fn check_waiting_roles(connection: &Connection) -> Result<()> {
+    let (clause, waiting) = possible_waits();
+    let mut compatible = true;
+    crate::value::each_row(
+        connection,
+        &format!(
+            "SELECT interruption_id,thread_id,turn_id,completed_at,ordinal,home_key
+         FROM interruptions WHERE {clause}"
+        ),
+        &waiting,
+        |row| {
+            compatible = compatible
+                && car_machine::domain::ids::interruption_id(
+                    get(&row, "thread_id"),
+                    get(&row, "turn_id"),
+                    get(&row, "completed_at"),
+                    get(&row, "ordinal"),
+                    get(&row, "home_key"),
+                )
+                .as_deref()
+                .ok()
+                    == text_of(&row, "interruption_id");
+        },
+    )?;
+    if !compatible {
+        return Err(Error::store("The state could not be downgraded"));
+    }
+    Ok(())
 }
 
 fn count(report: &Row, name: &str) -> i64 {
@@ -182,15 +290,27 @@ fn to_v4(connection: &Connection, now: f64) -> Result<Row> {
         return Err(Error::store("Unsupported or malformed state schema"));
     }
     let watched = words(WATCHED);
-    if integer(
+    let mut outstanding = false;
+    // The watcher's default reconciliation window. The engine boundary
+    // is exercised against Options::default in setup_forms.
+    let window = Value::Float(24. * 3600.);
+    crate::value::each_row(
         connection,
         &format!(
-            "SELECT count(*) FROM interruptions WHERE home_key<>'' AND state IN ({})",
+            "SELECT state, queue_id, submitted_at, detected_at FROM interruptions WHERE home_key<>'' AND state IN ({})",
             marks(watched.len())
         ),
         &watched,
-    )? != 0
-    {
+        |row| {
+            outstanding |= text_of(&row, "state") != Some("submission_unknown")
+                || car_machine::domain::states::still_followed(
+                    &Value::Object(row),
+                    &Value::Float(now),
+                    &window,
+                ) != Ok(false);
+        },
+    )?;
+    if outstanding {
         return Err(Error::store(
             "A continuation sent to another Codex home may still be in its queue; let it settle first",
         ));
@@ -205,7 +325,9 @@ fn to_v4(connection: &Connection, now: f64) -> Result<Row> {
     if extra != 0 {
         report.insert(Str::lit("extra_home_rows"), int(extra));
     }
-    let (waiting, observing) = (words(WAITING), words(OBSERVING));
+    let (waiting, mut observing) = (words(WAITING), words(OBSERVING));
+    // A live one would have refused the transaction above.
+    observing.push(string("submission_unknown"));
     let mut made = 0;
     let mut parameters = vec![Value::Float(now)];
     parameters.extend(waiting.iter().cloned());
@@ -431,4 +553,127 @@ fn to_v2(connection: &Connection) -> Result<i64> {
     }
     execute(connection, "PRAGMA user_version=2", &[])?;
     Ok(kept)
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum Outgoing {
+    Idle,
+    InFlight,
+    Blocked,
+}
+
+/// The outgoing edition's ledger, read without opening it for migration. The plug's
+/// watch-only batch is bounded, and an unavailable plug can return no batch at all.
+/// Older installations without the handover command can only pass this read-only check.
+pub fn outgoing(state: &Path, links: &dyn Links, older: bool) -> Result<Outgoing> {
+    let folder = state.join("advanced");
+    let path = folder.join("advanced.sqlite");
+    if [state, &folder, &path]
+        .into_iter()
+        .any(|p| links.is_name_surrogate(p))
+    {
+        return Ok(Outgoing::Blocked);
+    }
+    match path.try_exists() {
+        Ok(false) => return Ok(Outgoing::Idle),
+        Err(_) => return Ok(Outgoing::Blocked),
+        Ok(true) => {}
+    }
+    let db = Connection::open_with_flags(
+        car_machine::pyfile::extended(&path),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    db.busy_timeout(std::time::Duration::ZERO)?;
+    db.execute_batch("PRAGMA trusted_schema=OFF")?;
+    // Forms 1 through 3 predate prompts. They must still have a readable
+    // records table and may still own an in-flight message.
+    let legacy = matches!(integer(&db, "PRAGMA user_version", &[])?, 1..=3);
+    if legacy {
+        db.prepare("SELECT record_id, capability, thread_id, state, created_at, claimed_at, claims, finished_at FROM records")?;
+    }
+    if older
+        && !legacy
+        && db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM prompts WHERE state='held' AND reason IS NULL)",
+            [],
+            |r| r.get(0),
+        )?
+    {
+        return Ok(Outgoing::Blocked);
+    }
+    let active = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM records WHERE state='in_flight')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    Ok(if active {
+        Outgoing::InFlight
+    } else {
+        Outgoing::Idle
+    })
+}
+
+impl crate::Store {
+    /// An older watcher sees only the current list. It can release a
+    /// withdrawal or send a wait even if removal won before a later Add.
+    pub fn removals_clear(&self) -> Result<bool> {
+        let (clause, mut args) = possible_waits();
+        // A first withdrawal during handover can itself create a wait.
+        let sql = format!(
+            "SELECT 1 FROM interruptions WHERE home_key<>''
+            AND ({clause} OR state IN ('queued','submitting'))"
+        );
+        self.read(|db| {
+            if crate::value::first(db, &sql, &args)?.is_none() {
+                return Ok(true);
+            }
+            let before = args.len();
+            for (key, _, removing) in self.watched_folders()? {
+                if removing {
+                    args.push(string(&key));
+                }
+            }
+            let count = args.len() - before;
+            Ok(count == 0
+                || crate::value::first(
+                    db,
+                    &format!("{sql} AND home_key IN ({})", marks(count)),
+                    &args,
+                )?
+                .is_none())
+        })
+    }
+
+    /// A bounded receipt for the words sent, never the words. This is outside
+    /// the versioned state so older readers can still open it unchanged.
+    pub fn queue_digest(&self, id: &str, save: Option<&str>) -> Result<Option<String>> {
+        use rusqlite::{OpenFlags, OptionalExtension};
+        let path = self.receipts()?;
+        let mut db = if save.is_some() {
+            connect(&path)?
+        } else {
+            Connection::open_with_flags(
+                car_machine::pyfile::extended(&path),
+                OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )?
+        };
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        db.execute_batch("PRAGMA trusted_schema=OFF")?;
+        if let Some(hash) = save {
+            let tx = db.transaction()?;
+            tx.execute_batch("CREATE TABLE IF NOT EXISTS queued_words (id TEXT PRIMARY KEY, digest TEXT NOT NULL)")?;
+            tx.execute(
+                "INSERT OR REPLACE INTO queued_words VALUES (?,?)",
+                [id, hash],
+            )?;
+            tx.execute_batch("DELETE FROM queued_words WHERE rowid <= (SELECT max(rowid)-1024 FROM queued_words)")?;
+            tx.commit()?;
+            return Ok(None);
+        }
+        Ok(db
+            .query_row("SELECT digest FROM queued_words WHERE id=?", [id], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
 }

@@ -8,6 +8,7 @@
 use std::io::Read;
 
 use car_config::Paths;
+use car_watcher::handover::Reader;
 
 use crate::cli::{CliError, Io, Machine};
 use crate::setup::{EXIT_ERROR, EXIT_OK, runtime_home};
@@ -68,4 +69,110 @@ fn entered(machine: &Machine, previous: &str) -> Result<&'static str, CliError> 
         return Err(CliError(format!("{home} is not this program's")));
     }
     tell(machine, &paths, previous).map(|(edition, _)| edition)
+}
+
+/// The installed core is asked under the installation lock, after its watcher has stopped.
+/// An unknown argument, an unverified home or a concurrent watcher vetoes replacement.
+pub fn prepare(machine: &Machine, argv: &[String], io: &mut Io, _stdin: &mut dyn Read) -> i32 {
+    let reader = match argv {
+        [mode] if mode == "older" || mode == "schema5" => Reader::Older,
+        [mode] if mode == "edition" => Reader::Edition,
+        [mode] if mode == "stops" => Reader::Stops,
+        [mode] if mode == "edition-stops" => Reader::EditionStops,
+        _ => return 2,
+    };
+    let Ok(home) = runtime_home(machine) else {
+        return EXIT_ERROR;
+    };
+    let Ok(paths) = machine.paths(Some(&home)) else {
+        return EXIT_ERROR;
+    };
+    if !matches!(paths.owns_home(), Ok(true)) {
+        return EXIT_ERROR;
+    }
+    let Ok(_held) = machine
+        .outside
+        .watcher_mutex(std::path::Path::new(&paths.state_dir), 0.0)
+    else {
+        return EXIT_ERROR;
+    };
+    let prepare = || {
+        ready(
+            machine,
+            paths.clone(),
+            reader,
+            &machine.host.codex_home(),
+            None,
+        )
+    };
+    if argv[0] == "schema5" {
+        let Ok(report) = car_store::downgrade::downgrade_after(
+            std::path::Path::new(&paths.state_dir),
+            5,
+            car_store::session::wall_clock(),
+            &car_control::host::Probe,
+            true,
+            prepare,
+        ) else {
+            return EXIT_ERROR;
+        };
+        if car_machine::pyval::truthy(&report["changed"]) {
+            let car_machine::json::Value::Int(rows) = &report["rows"] else {
+                return EXIT_ERROR;
+            };
+            io.say(&format!(
+                "downgrade: converted {} 0 0 0 0",
+                rows.as_i64().unwrap_or_default()
+            ));
+        } else {
+            io.say("downgrade: nothing");
+        }
+    } else if !prepare() {
+        return EXIT_ERROR;
+    }
+    EXIT_OK
+}
+
+fn ready(
+    machine: &Machine,
+    paths: Paths,
+    reader: Reader,
+    codex_home: &str,
+    codex_exe: Option<&str>,
+) -> bool {
+    let plug = machine.plugs.get(&paths);
+    car_watcher::handover::prepare(
+        paths,
+        &machine.project_root,
+        codex_home,
+        codex_exe,
+        plug,
+        machine.host.clone(),
+        reader,
+    )
+}
+
+/// Also protect a direct downgrade-state, which already holds the watcher mutex.
+pub(crate) fn downgrade(app: &crate::cli::App, target: i64) -> car_store::Result<car_store::Row> {
+    car_store::downgrade::downgrade_after(
+        std::path::Path::new(&app.paths.state_dir),
+        target,
+        car_store::session::wall_clock(),
+        &car_control::host::Probe,
+        // Opening the CLI already marked config and logs. Only the installer
+        // claims the root or puts a program manifest in it.
+        app.paths.owns(&app.paths.home)
+            || std::path::Path::new(&app.paths.home)
+                .join("app/.codex-plugin/plugin.json")
+                .is_file(),
+        || {
+            ready(
+                &app.machine,
+                app.paths.clone(),
+                Reader::Older,
+                &app.codex_home,
+                app.codex_exe_override.as_deref(),
+            )
+        },
+    )
 }

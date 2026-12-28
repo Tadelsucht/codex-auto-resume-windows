@@ -9,6 +9,9 @@ use rusqlite::Connection;
 use super::{USAGE_BY_RESCAN, USAGE_BY_RETRY, read_ascii};
 use crate::{Error, Result, Store};
 
+const HAS_ANSWERS: &str =
+    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='answers')";
+
 pub(super) fn unique() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     format!(
@@ -33,7 +36,7 @@ pub(crate) struct Request {
     pub(super) key: String,
     pub(super) source: &'static str,
     pub(super) at: f64,
-    fingerprint: String,
+    pub(super) fingerprint: String,
 }
 
 impl Request {
@@ -68,6 +71,70 @@ impl Request {
 }
 
 impl Store {
+    /// A reader without receipts would ask again for every file. Walk at most the
+    /// receipt retention limit and compare the complete request under its writer's lock.
+    pub fn finish_usage_requests(&self) -> Result<()> {
+        Self::finish_usage_requests_at(&self.state_dir, self.links.as_ref())
+    }
+
+    /// Receipts can outlive state.sqlite. Checking them must not create a state.
+    pub fn finish_usage_requests_at(state: &Path, links: &dyn crate::session::Links) -> Result<()> {
+        let refused = || Error::store("The state could not be downgraded");
+        let folder = state.join(super::USAGE_CHECKS);
+        if links.is_name_surrogate(state) || links.is_name_surrogate(&folder) {
+            return Err(refused());
+        }
+        if !folder.try_exists().map_err(|_| refused())? {
+            return Ok(());
+        }
+        let path = state.join("usage-answers.sqlite");
+        if links.is_name_surrogate(&path) {
+            return Err(refused());
+        }
+        if !path.try_exists().map_err(|_| refused())? {
+            return Ok(());
+        }
+        let db = Connection::open_with_flags(
+            pyfile::extended(&path),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        db.execute_batch("PRAGMA trusted_schema=OFF")?;
+        if !db.query_row(HAS_ANSWERS, [], |row| row.get(0))? {
+            return Ok(());
+        }
+        let mut query = db.prepare("SELECT id,token FROM answers LIMIT 1001")?;
+        let mut rows = query.query([])?;
+        let mut left = 1000;
+        let start = std::time::Instant::now();
+        while let Some(row) = rows.next()? {
+            if left == 0 || start.elapsed().as_secs() >= 5 {
+                return Err(refused());
+            }
+            left -= 1;
+            let key: String = row.get(0)?;
+            if !crate::machine::ids::is_digest_text(&key) {
+                return Err(refused());
+            }
+            let file = folder.join(&key);
+            if !file.try_exists().map_err(|_| refused())? {
+                continue;
+            }
+            let _held = lock(&file).map_err(|_| refused())?;
+            if links.is_name_surrogate(&file)
+                || !file.is_file()
+                || file.metadata().map_err(|_| refused())?.len() > 4096
+            {
+                return Err(refused());
+            }
+            let request = Request::read(&file, &key).ok_or_else(refused)?;
+            if request.fingerprint == row.get::<_, String>(1)? {
+                pyfile::unlink(file).map_err(|_| refused())?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn standing(&self, key: &str) -> Option<Request> {
         Request::read(&self.usage_request(key)?, key)
     }
@@ -80,7 +147,7 @@ impl Store {
             .or_else(|| self.standing(key))
     }
 
-    fn receipts(&self) -> Result<std::path::PathBuf> {
+    pub(crate) fn receipts(&self) -> Result<std::path::PathBuf> {
         let path = self.state_dir.join("usage-answers.sqlite");
         if self.links.is_name_surrogate(&path) {
             return Err(Error::store("State paths must not be symbolic links"));
@@ -93,12 +160,10 @@ impl Store {
         if !path.exists() {
             return Ok(false);
         }
-        let db = crate::session::connect(&path)?;
+        let db = crate::session::connect_with_timeout(&path, std::time::Duration::ZERO)?;
         db.execute_batch("PRAGMA trusted_schema=OFF")?;
         // A file without the table was made by an answer that could not be written: no request has one yet.
-        let made =
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='answers')";
-        if !db.query_row(made, [], |row| row.get(0))? {
+        if !db.query_row(HAS_ANSWERS, [], |row| row.get(0))? {
             return Ok(false);
         }
         Ok(db.query_row(
@@ -108,26 +173,18 @@ impl Store {
         )?)
     }
 
-    /// The receipts' file with its table, before the state's transaction asks for it. A receipt only says that one
-    /// request was answered, so a file that is no database any more is made again: Retry now goes on working.
+    /// The same database can hold confirmed removals and record owners.
+    /// Initialize a new or empty file. Leave damage intact and let
+    /// answer finish in the main state alone.
     fn receipts_made(path: &Path) -> Result<()> {
-        let make = || {
-            crate::session::connect(path)?.execute_batch(
-                "CREATE TABLE IF NOT EXISTS answers (id TEXT PRIMARY KEY, token TEXT NOT NULL)",
-            )
-        };
-        let damaged = [
-            rusqlite::ErrorCode::NotADatabase,
-            rusqlite::ErrorCode::DatabaseCorrupt,
-        ];
-        match make() {
-            Err(rusqlite::Error::SqliteFailure(why, _)) if damaged.contains(&why.code) => {
-                std::fs::remove_file(path)
-                    .map_err(|_| Error::store("Cannot replace the damaged receipts"))?;
-                Ok(make()?)
-            }
-            made => Ok(made?),
+        if std::fs::metadata(path).is_ok_and(|file| (1..100).contains(&file.len())) {
+            return Err(Error::store("Cannot replace the damaged receipts"));
         }
+        let db = crate::session::connect_with_timeout(path, std::time::Duration::ZERO)?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS answers (id TEXT PRIMARY KEY, token TEXT NOT NULL)",
+        )?;
+        Ok(())
     }
 
     /// One receipt per recovery. The state and receipts use SQLite's rollback
@@ -135,20 +192,12 @@ impl Store {
     pub(super) fn answer<T: Default>(
         &self,
         request: Option<&Request>,
-        write: impl FnOnce(&Connection) -> Result<T>,
+        write: impl Fn(&Connection) -> Result<T>,
     ) -> Result<T> {
         let Some(request) = request else {
             return self.transaction(write);
         };
-        let path = self.receipts()?;
-        Self::receipts_made(&path)?;
-        let db = self.open_connection()?;
-        let path = pyfile::extended(&path);
-        let name = path
-            .to_str()
-            .ok_or_else(|| Error::store("Invalid state path"))?;
-        db.execute("ATTACH DATABASE ? AS receipts", [name])?;
-        let result = self.transaction(|db| {
+        let answer = self.with_receipts(|db| {
             let known = "SELECT EXISTS(SELECT 1 FROM receipts.answers WHERE id=? AND token=?)";
             let request = [&request.key, &request.fingerprint];
             if db.query_row(known, request, |row| row.get(0))? {
@@ -162,9 +211,40 @@ impl Store {
             )?;
             write(db)
         });
-        db.execute_batch("DETACH DATABASE receipts")?;
-        let answer = result?;
+        // If the pair could not be committed, SQLite rolled both writes back.
+        // Finish in the main database alone, then remove only this exact request.
+        let answer = answer.or_else(|_| self.transaction(write))?;
         request.take(self);
         Ok(answer)
+    }
+
+    fn with_receipts<T>(&self, write: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        self.open_connection()?;
+        let path = self.receipts()?;
+        Self::receipts_made(&path)?;
+        self.with_attached_receipts(&path, write)
+    }
+
+    pub(crate) fn with_attached_receipts<T>(
+        &self,
+        path: &Path,
+        write: impl FnOnce(&Connection) -> Result<T>,
+    ) -> Result<T> {
+        self.open_connection()?;
+        let path = pyfile::extended(path);
+        let name = path
+            .to_str()
+            .ok_or_else(|| Error::store("Invalid state path"))?;
+        // Use a separate connection so no failed detach can block later writes.
+        let db = Connection::open_with_flags(
+            pyfile::extended(&self.path),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )?;
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        db.execute_batch(
+            "PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL",
+        )?;
+        db.execute("ATTACH DATABASE ? AS receipts", [name])?;
+        crate::session::begin(&db, crate::tx::Begin::Immediate, write)
     }
 }

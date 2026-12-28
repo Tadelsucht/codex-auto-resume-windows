@@ -68,21 +68,21 @@ pub trait TickEngine: crate::waking::Sleeper + crate::afterwork::Activity {
     fn tick(&mut self) -> Res<()>;
     fn watch_needed(&mut self) -> Res<bool>;
     fn watch(&mut self) -> Res<()>;
+    /// Reconcile one claim, or the outgoing plug's watch-only batch for None.
+    fn handover(&mut self, _row: Option<&Map>, _until: std::time::Instant) -> bool {
+        false
+    }
     /// `engine.last_usage()`: (when, windows) of the last reading, or None.
     fn last_usage(&mut self) -> Res<Option<(Value, Value)>>;
-    /// `engine.detection_failed`.
     fn detection_failed(&self) -> Option<bool>;
-    /// `engine.handed_waits`.
     fn handed_waits(&self) -> Map;
-    /// `engine.apply_policy(values, managed)`.
     fn apply_policy(&mut self, values: &Value, managed: &car_policy::settings::managed::Managed);
-    /// `engine.retiring = value`.
     fn set_retiring(&mut self, retiring: bool);
+    fn set_removal_pending(&mut self, _pending: bool) {}
     /// `engine.source.latest_failures(since, admissible=True, shapes=True)`.
     fn latest_failures(&mut self, since: f64) -> Res<Vec<Value>>;
-    /// v0.6.27 beta.2 (NU5): `engine.source.passed_over(since, since, ())["passed"]` - the failed turns since `since` the
-    /// history did not bring, each with the reason it was passed over and its kind word; none for an engine that cannot
-    /// say (every stand-in), which counts no label.
+    /// NU5: failed turns missing from history since `since`, with reason and kind.
+    /// A stand-in that cannot say counts no label.
     fn passed_over(&mut self, _since: f64) -> Res<Vec<Value>> {
         Ok(Vec::new())
     }
@@ -93,13 +93,10 @@ pub trait TickEngine: crate::waking::Sleeper + crate::afterwork::Activity {
     }
 }
 
-/// What a reload hands the new policy on to (`refresh_settings(engine)` with an engine, runtime/app.py:402-449): the
-/// default home's engine, the state it was built on (`engine.store`, where Observe only and the administrator's
-/// pause are written), and the other homes' engines (`self._homes`, made as the loop starts; None before that).
+/// Engines and state that receive a policy reload.
 pub struct Reload<'a> {
     pub engine: &'a mut dyn TickEngine,
-    /// `engine.store`: always the loop's store in the product; None only where a harness hands an engine that was
-    /// built on no state (seat ui5's App route), and then nothing is written.
+    /// The loop's store, absent only on a harness engine built without state.
     pub store: Option<&'a Store>,
     pub homes: Option<&'a mut Homes>,
 }
@@ -549,13 +546,13 @@ fn keep_awake(
     }
 }
 
-/// `_after_work(afterwork, store, engine, ok, waking)`: one look of the power action, on the same thread. A failure
-/// here ends any countdown and costs nothing else.
+/// Any failure checking the PC and all homes ends the countdown.
 fn after_work(
     world: &mut dyn World,
     afterwork: Option<&mut AfterWork>,
     store: &Store,
     engine: Option<&mut Box<dyn TickEngine>>,
+    homes: &mut Homes,
     ok: bool,
     waking: Option<&mut Waking>,
 ) {
@@ -568,14 +565,13 @@ fn after_work(
     let log = |line: &str| seen.info(line);
     let notice = |event: &str, detail: Map, last: bool| seen.watcher_notice(event, detail, last);
     let clock = LinesClock(seen.log_clock());
-    let engine: Option<&mut dyn crate::afterwork::Activity> = match engine {
-        Some(engine) => Some(&mut **engine),
-        None => None,
-    };
+    let mut every = homes.power_activity(engine);
     let result = guarded(|| {
         afterwork.look(crate::afterwork::Look {
             store,
-            engine,
+            engine: every
+                .as_mut()
+                .map(|all| all as &mut dyn crate::afterwork::Activity),
             ok,
             waking,
             settings: &values,
@@ -858,6 +854,7 @@ fn run_loop(
             afterwork.as_mut(),
             &store,
             engine.as_mut(),
+            &mut state.homes,
             ok,
             waking.as_mut(),
         );

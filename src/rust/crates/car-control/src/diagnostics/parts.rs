@@ -204,8 +204,15 @@ impl Control {
     }
 
     pub(super) fn bundle_logs(&self, redact: &Redactor) -> Value {
+        Self::logs_from(Path::new(&self.paths.logs_dir), redact)
+    }
+
+    fn logs_from(folder: &Path, redact: &Redactor) -> Value {
         let mut logs = Map::new();
-        let folder = PathBuf::from(&self.paths.logs_dir);
+        if redact.user.is_none() {
+            // Without the name even a bare account in an exception could identify the person.
+            return Value::Object(logs);
+        }
         for name in LOGS {
             let path = folder.join(name);
             if path.is_file() {
@@ -218,6 +225,22 @@ impl Control {
         }
         Value::Object(logs)
     }
+}
+
+#[test]
+fn logs_are_omitted_when_the_account_name_is_unknown() {
+    let folder = std::env::temp_dir().join(format!("car-export-name-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let log = folder.join("errors.log");
+    std::fs::write(&log, "account=ExampleUser").unwrap();
+    let redact = Redactor {
+        key: vec![0; 16],
+        user: None,
+    };
+    let logs = Control::logs_from(&folder, &redact);
+    std::fs::remove_file(log).unwrap();
+    std::fs::remove_dir(folder).unwrap();
+    assert_eq!(logs, Value::Object(Map::new()));
 }
 
 #[test]

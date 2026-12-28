@@ -53,6 +53,16 @@ impl car_scheduler::Store for Caught<dyn Store> {
             .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
     }
 
+    fn followed_records(
+        &self,
+        states: &[RecordState],
+        home: Option<&HomeKey>,
+        time: &dyn Fn() -> (f64, f64),
+    ) -> Result<Vec<Record>, Fault> {
+        catch(|| self.0.followed_records(states, home, time))
+            .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
+    }
+
     held_each! {
         fn get(interruption_id: &str) -> Option<Row>;
         fn update(
@@ -75,21 +85,51 @@ impl car_scheduler::Store for Caught<dyn Store> {
 }
 
 impl Store for Caught<dyn Store> {
+    fn default_owner(&self, row: &Row) -> Py<Option<String>> {
+        held(|| self.0.default_owner(row))
+    }
+    fn usage_snapshot(&self, now: f64) -> Row {
+        catch(|| self.0.usage_snapshot(now)).unwrap_or_default()
+    }
+    fn usage_left(
+        &self,
+        key: &str,
+        token: &Value,
+        now: f64,
+        why: Option<&str>,
+    ) -> Result<(), Fault> {
+        catch(|| self.0.usage_left(key, token, now, why))
+            .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
+    }
+
+    fn bind_home(&self, home: &str, default: &str) -> Result<(), Fault> {
+        catch(|| self.0.bind_home(home, default))
+            .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
+    }
+
+    fn owns_record(&self, id: &str, folder: &str) -> Result<bool, Fault> {
+        catch(|| self.0.owns_record(id, folder))
+            .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
+    }
+
     fn record_facts(&self, id: &str, thread: &str) -> Option<Py<RecordFacts>> {
         catch(|| self.0.record_facts(id, thread)).unwrap_or(Some(Err("Exception")))
     }
 
     held_each! {
         fn session() -> Session;
+        fn queue_digest(id: &str, save: Option<&str>) -> Option<String>;
         fn usage_check_asked(interruption_id: &str, now: f64) -> Value;
         fn errand_guard(check: &mut dyn FnMut() -> Py<bool>, body: &mut dyn FnMut(bool) -> Value) -> Value;
         fn record_gates(interruption_id: &str, gates: &Vector, now: f64) -> ();
         fn record_would_send(interruption_id: &str, gates: &Vector, now: f64, next_retry_at: f64) -> bool;
         fn submission_guard(interruption_id: &str, body: &mut dyn FnMut(bool) -> Value) -> Value;
+        fn submission_consent(id: &str, body: &mut dyn FnMut(Option<bool>) -> Value) -> Value;
         fn recent_claims(thread_id: &str, since: f64) -> Vec<Value>;
         fn recent_claim_count(thread_id: &str, since: f64) -> i64;
         fn others_in_flight(thread_id: &str, exclude: &str) -> i64;
         fn reserve_detailed(interruption_id: &str, now: f64, claim: &Claim) -> Claimed;
+        fn refund_launch(before: &Row, submitted: &Value, target: &str, reason: &str, now: f64, next: f64) -> bool;
         fn reserve_ledgered(interruption_id: &str, now: f64, claim: &Claim, ledger: &Guarded) -> Claimed;
         fn reserve_record(record: &Map, now: f64, ledger: &Guarded, quiet_until: Option<f64>) -> Claimed;
         fn record_guard(
@@ -116,6 +156,7 @@ impl Store for Caught<dyn Store> {
         fn open_objection_window(interruption_id: &str, until: f64, now: f64) -> bool;
         fn raise_notice(notice_key: &str, thread_id: &str, kind: &str, now: f64) -> bool;
         fn watcher_status() -> Option<Row>;
+        fn entered_before(id: &str, state: &str) -> bool;
         fn usage_checks_asked(now: f64) -> Row;
         fn usage_not_checked(interruption_id: &str, now: f64, why: &str) -> ();
         fn usage_check_taken(interruption_id: &str) -> Value;
@@ -127,8 +168,9 @@ impl Store for Caught<dyn Store> {
     fn usage_check_done(&self, interruption_id: &str, asked: f64, now: f64) -> bool {
         held(|| Ok(self.0.usage_check_done(interruption_id, asked, now))).unwrap_or(false)
     }
-    fn retried_at(&self, interruption_id: &str, at: f64) -> bool {
-        held(|| Ok(self.0.retried_at(interruption_id, at))).unwrap_or(true)
+    fn retried_at(&self, interruption_id: &str, at: f64) -> Result<bool, Fault> {
+        catch(|| self.0.retried_at(interruption_id, at))
+            .unwrap_or_else(|_| Err(Fault::from_class("Exception")))
     }
 }
 
@@ -242,11 +284,15 @@ impl Source for Caught<dyn Source> {
 impl Backend for Caught<dyn Backend> {
     held_each! {
         fn app_identity() -> Value;
+        fn app_for_thread(thread_id: &str) -> Value;
         fn loaded(thread_id: &str, app_identity: &Value) -> Value;
         fn usage() -> Value;
         fn delete_queue(thread_id: &str, queue_id: &str) -> Value;
     }
 
+    fn queue_ready(&self) -> bool {
+        catch(|| self.0.queue_ready()).unwrap_or(false)
+    }
     fn worker_send(&self) -> Option<crate::seam::WorkerSend> {
         let send = self.0.worker_send()?;
         Some(std::sync::Arc::new(
@@ -281,7 +327,9 @@ impl Backend for Caught<dyn Backend> {
 impl OnceWords for Caught<dyn OnceWords> {
     held_each! {
         fn words(interruption_id: &str) -> Value;
+        fn preparing(key: &str, folder: &str, proven: &dyn Fn() -> Py<bool>) -> Option<Value>;
         fn unchanged(interruption_id: &str, seen: &Value) -> Value;
+        fn ready(key: &str, spent: bool) -> bool;
         fn remove(interruption_id: &str, seen: &Value) -> Value;
         fn forget(interruption_id: &str) -> ();
         fn restore(interruption_id: &str, words: &Value) -> ();

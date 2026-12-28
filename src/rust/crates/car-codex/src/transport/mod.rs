@@ -22,7 +22,6 @@ use car_platform::spawn::{Spawn, Stream, SystemStarter};
 use car_policy::classify::continuation::{
     COMMAND_LINE_UNITS, PROMPT_SEND_LIMIT, command_line_units,
 };
-use car_policy::classify::text::is_word;
 
 use crate::appserver::{AddAnswer, Helper, PendingAdd, Protocol, Results};
 use crate::errors::{Error, Result};
@@ -33,8 +32,10 @@ use crate::system::{System, object};
 use crate::usage::parse_usage;
 
 mod output;
+mod recovery;
 mod route;
 mod telemetry;
+pub use output::offers;
 pub(crate) use output::*;
 pub use route::*;
 pub use telemetry::telemetry_off;
@@ -52,18 +53,6 @@ pub const VERSION_SECONDS: f64 = 10.0;
 pub const HELP_SECONDS: f64 = 20.0;
 pub const SEND_SECONDS: f64 = 45.0;
 pub const KILLED_SECONDS: f64 = 5.0;
-
-/// `offers(help_text, flag)`: whether a `--help` text lists `flag` as an option of its own.
-pub fn offers(help_text: &str, flag: &str) -> bool {
-    let text = points(help_text);
-    let wanted = points(flag);
-    let fence = |c: Option<&u32>| c.is_some_and(|c| is_word(*c) || *c == u32::from(b'-'));
-    (0..text.len()).any(|at| {
-        text[at..].starts_with(&wanted)
-            && !fence(at.checked_sub(1).and_then(|before| text.get(before)))
-            && !fence(text.get(at + wanted.len()))
-    })
-}
 
 /// `canonical_uuid(value)`: the value, where it is a canonical UUID; a ValueError otherwise.
 pub fn canonical_uuid(value: &str) -> Result<()> {
@@ -251,50 +240,6 @@ impl Backend {
             .all(|flag| offers(&result.stdout, flag)))
     }
 
-    /// `_queue_daemon_remote()`: whether a managed daemon of this home runs, so a send names it with `--remote`.
-    pub fn queue_daemon_remote(&self) -> Result<bool> {
-        if !self.queue_remote_supported {
-            return Ok(false);
-        }
-        let folder = winpath::path_str(&winpath::join(
-            &winpath::join(
-                &winpath::join(&self.codex_home, "packages"),
-                "app-server-daemon",
-            ),
-            "releases",
-        ));
-        let mut prefix = refold::casefold_points(&points(&folder));
-        prefix.push(u32::from(b'\\'));
-        pairing::forget_inventory();
-        let rows = match pairing::inventory(self.system.as_ref()) {
-            Ok(rows) => rows,
-            Err(Error::Adapter(_) | Error::Os | Error::Python("ValueError")) => {
-                return Err(Error::Adapter("process_inventory_unavailable"));
-            }
-            Err(other) => return Err(other),
-        };
-        Ok(rows.iter().any(|row| {
-            let Value::Object(map) = row else {
-                return false;
-            };
-            let pid_ok = matches!(map.get("pid"), Some(pid @ Value::Int(_))
-                if pyval::greater(pid, &Value::from(0)).unwrap_or(false));
-            let Some(Value::Str(path)) = map.get("path") else {
-                return false;
-            };
-            let path: Vec<u32> = path.code_points().collect();
-            if !pid_ok || !refold::casefold_points(&path).starts_with(&prefix) {
-                return false;
-            }
-            // `row["path"][len(prefix):]`: the original text cut at the folded prefix's length.
-            let rest = path.get(prefix.len()..).unwrap_or(&[]);
-            let Some(end) = rest.iter().position(|c| *c == u32::from(b'\\')) else {
-                return false;
-            };
-            end > 0 && refold::exactly(rest, end, "\\bin\\codex.exe")
-        }))
-    }
-
     fn keep(&mut self, checks: &Map) -> Map {
         self.last_checks = Some(checks.clone());
         checks.clone()
@@ -424,13 +369,18 @@ impl Backend {
 
     /// `app_identity()`: the paired app and server, or None.
     pub fn app_identity(&mut self) -> Result<Option<Value>> {
-        self.served_elsewhere = Vec::new();
         self.app_look = None;
         self.app_look_why = None;
         self.server_holds = None;
         self.layout = None;
+        let previous = std::mem::take(&mut self.served_elsewhere);
         match self.identity() {
-            Ok(found) => Ok(Some(found)),
+            Ok(found) => {
+                if !previous.is_empty() {
+                    self.retain_writer(previous);
+                }
+                Ok(Some(found))
+            }
             Err(Error::Adapter(_) | Error::Os | Error::Python("KeyError" | "TypeError")) => {
                 Ok(None)
             }
@@ -477,81 +427,6 @@ impl Backend {
             }
             Err(other) => Err(other),
         }
-    }
-
-    fn lock_path(&self, thread_id: &str) -> String {
-        winpath::path_str(&winpath::join(
-            &winpath::join(&self.codex_home, "thread-writer-locks"),
-            &format!("{thread_id}.lock"),
-        ))
-    }
-
-    fn users(&self, thread_id: &str) -> Result<Vec<Value>> {
-        self.system.resource_users(&[self.lock_path(thread_id)])
-    }
-
-    /// `loaded(thread_id, app_identity)`: "loaded", "notLoaded", "elsewhere" or "unknown".
-    pub fn loaded(&mut self, thread_id: &str, app_identity: &Value) -> Result<&'static str> {
-        self.session_holder = None;
-        match self.loaded_inner(thread_id, app_identity) {
-            Ok(word) => Ok(word),
-            Err(
-                Error::Adapter(_)
-                | Error::Os
-                | Error::Python("ValueError" | "KeyError" | "TypeError"),
-            ) => Ok("unknown"),
-            Err(other) => Err(other),
-        }
-    }
-
-    fn same_identity(&mut self, app_identity: &Value) -> Result<bool> {
-        Ok(match self.app_identity()? {
-            Some(found) => pyval::eq(&found, app_identity),
-            None => matches!(app_identity, Value::Null),
-        })
-    }
-
-    fn loaded_inner(&mut self, thread_id: &str, app_identity: &Value) -> Result<&'static str> {
-        canonical_uuid(thread_id)?;
-        self.compatible()?;
-        if !pyval::truthy(app_identity) || !self.same_identity(app_identity)? {
-            return Ok("unknown");
-        }
-        let folder = winpath::join(&self.codex_home, "thread-writer-locks");
-        if !std::path::Path::new(&folder).is_dir() {
-            return Ok("unknown");
-        }
-        let users = self.users(thread_id)?;
-        if users.is_empty() {
-            return Ok("notLoaded");
-        }
-        let server = index(app_identity, "server")?;
-        let expected = object(vec![
-            ("pid", index(server, "pid")?.clone()),
-            ("created", index(server, "created")?.clone()),
-        ]);
-        let only = users.len() == 1 && pyval::eq(&users[0], &expected);
-        if only && self.same_identity(app_identity)? {
-            return Ok("loaded");
-        }
-        if users.len() == 1
-            && !only
-            && self.same_identity(app_identity)?
-            && self.server_holds == Some(true)
-            && pairing::session_kind(
-                self.system.as_ref(),
-                self.rows.as_deref(),
-                &users[0],
-                &self.codex_exe,
-            )?
-        {
-            self.session_holder = Some((
-                index(&users[0], "pid")?.clone(),
-                index(&users[0], "created")?.clone(),
-            ));
-            return Ok("elsewhere");
-        }
-        Ok("unknown")
     }
 
     /// `holder(thread_id)`: "none", "session", "ours" or "unknown".
@@ -759,7 +634,7 @@ impl Backend {
             }
             Ok((text, remote, Some(Route::Cli)))
         })();
-        let (text, remote, route) = preflight.map_err(|_| not_started("queue_preflight_failed"))?;
+        let (text, remote, route) = preflight.map_err(route::preflight_error)?;
         if route != Some(Route::AppServer) {
             return Ok(Prepared::Cli { text, remote });
         }

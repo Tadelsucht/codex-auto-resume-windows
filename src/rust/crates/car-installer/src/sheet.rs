@@ -347,19 +347,23 @@ impl Measures<'_> {
                         Page::Notes => px(220),
                         _ => px(140),
                     };
-                    if page == window.page && (!b.log || window.log_shown) {
+                    if page == window.page {
                         let key = if b.log {
                             "installer.log.name"
                         } else {
                             "installer.update.whats_new"
                         };
                         let mut e = Editor::new(Field::new(Kind::Log, window.words.say(key)));
-                        e.append(if b.log { &window.log } else { &text });
-                        if !b.log {
-                            e.select(0, 0)
-                        }
+                        // Reserve the same minimum when hidden so toggling the log
+                        // cannot change the step pitch. Only copy a visible log.
                         b.height = b.height.max(self.height(&e, width));
-                        b.add(full(b.height), e, Some(a));
+                        if !b.log || window.log_shown {
+                            e.append(if b.log { &window.log } else { &text });
+                            if !b.log {
+                                e.select(0, 0)
+                            }
+                            b.add(full(b.height), e, Some(a));
+                        }
                     }
                 }
                 Item::Pair(help) => {

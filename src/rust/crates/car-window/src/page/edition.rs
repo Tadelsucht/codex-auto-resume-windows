@@ -264,18 +264,26 @@ impl Book {
         // against a detached tree so its early data cannot add tab stops.
         let mut tree = Tree::new(Style::default(), None);
         let host = tree.root();
-        self.page(cards).build(&mut View {
-            host,
-            tree: &mut tree,
-            nodes: &mut Nodes::default(),
-            data: v.data,
-            locale: v.locale,
-            theme: v.theme,
-            clock: v.clock,
-            room: v.room,
-            measure: v.measure,
-            plug: v.plug,
-        });
+        if guard(|| {
+            self.page(cards).build(&mut View {
+                host,
+                tree: &mut tree,
+                nodes: &mut Nodes::default(),
+                data: v.data,
+                locale: v.locale,
+                theme: v.theme,
+                clock: v.clock,
+                room: v.room,
+                measure: v.measure,
+                plug: v.plug,
+            });
+        })
+        .is_none()
+        {
+            // A half-built extension cannot receive Shown, ticks or later replies.
+            self.pages.insert(cards.name, Box::new(Empty));
+            return;
+        }
         self.deliver(cards.name, Message::Shown, v.data);
     }
 
@@ -432,3 +440,58 @@ impl Book {
 
 #[cfg(test)]
 mod closing;
+
+#[test]
+fn a_failed_detached_build_is_logged_once_and_does_not_hold_later_pages() {
+    use crate::{
+        actions::tests::data,
+        faults::{self, tests::Home},
+        pages::statistics::audit::matrix_one,
+    };
+    struct Broken;
+    impl Page for Broken {
+        fn build(&mut self, _: &mut View<'_>) {
+            panic!("detached build failed")
+        }
+        fn receive(&mut self, _: Message, _: &Data, _: &mut Vec<Effect>) {
+            panic!("a failed page was called again")
+        }
+    }
+    struct Cards;
+    impl WindowPlug for Cards {
+        fn overview_cards(&self) -> Option<PageSpec> {
+            Some(PageSpec {
+                name: "broken",
+                tab: "",
+                create: || Box::new(Broken),
+            })
+        }
+    }
+    let home = Home::new();
+    faults::watch();
+    faults::follow(&home.0);
+    matrix_one("en", |layout, _, _| {
+        let mut book = Book::default();
+        book.edition.enabled = true;
+        for page in [
+            "pending",
+            "history",
+            "statistics",
+            "diagnostics",
+            "settings",
+            "overview",
+        ] {
+            let d = data(page);
+            let hero = crate::hero::Hero::read("en", &d, d.now);
+            let shell = layout.mount(&d, &hero, &Cards, &mut book);
+            assert_eq!(book.current, Some(page));
+            assert!(shell.tree.pixels(shell.page).h > 0);
+            for _ in 0..3 {
+                book.send(Message::Tick, &d);
+            }
+        }
+    });
+    let log = home.written();
+    assert_eq!(log.matches("the window").count(), 1, "{log}");
+    assert_eq!(log.matches("detached build failed").count(), 1, "{log}");
+}

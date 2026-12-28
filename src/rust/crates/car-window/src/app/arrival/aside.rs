@@ -143,13 +143,13 @@ fn the_sentence_waits_fades_in_holds_what_it_is_told_and_goes_back_the_same_way(
     stage("en", None, Motion::All, |surface, s, data| {
         let mut a = Arrival::new(1);
         // The light's own first reading is not a turn that plays.
-        a.update(s, surface, data);
+        a.update(s, surface, data, true);
         let detail = s.hero.detail.clone();
         let aside = word("en", "status.aside");
         a.press(s, surface, data);
         let mut at = |s: &mut Scene, ms: u64| {
             s.clock.tick(Duration::from_millis(ms));
-            a.update(s, surface, data);
+            a.update(s, surface, data, true);
             let l = line(s);
             (l.name().to_owned(), l.arriving().map(|x| x.0))
         };
@@ -180,10 +180,52 @@ fn with_motion_reduced_the_sentence_is_there_at_once_and_goes_without_a_fade() {
         a.press(s, surface, data);
         for (ms, words) in [(0, &aside), (HOLD - 1, &aside), (HOLD, &detail)] {
             s.clock.tick(Duration::from_millis(ms));
-            a.update(s, surface, data);
+            a.update(s, surface, data, true);
             assert_eq!(line(s).name(), words, "{ms}");
             assert_eq!(line(s).arriving(), None);
         }
         assert!(a.aside.is_none());
     })
+}
+
+#[test]
+fn calendar_cases_keep_their_words_in_all_three_probe_locales() {
+    for (date, key) in [
+        ((2027, 1, 1), "new_year"),
+        ((2027, 2, 7), "seollal"),
+        ((2026, 9, 6), "birthday"),
+        ((2027, 9, 15), "chuseok"),
+        ((2026, 12, 25), "christmas"),
+        ((2027, 3, 3), ""),
+    ] {
+        let day = Day::on(date.0, date.1, date.2);
+        assert_eq!(day.map_or("", |d| d.name()), key);
+        for locale in ["en", "ko", "ar"] {
+            stage(locale, day, Motion::Nothing, |surface, s, data| {
+                let mut a = Arrival::new(1);
+                let ordinary = word(locale, "status.aside");
+                a.press(s, surface, data);
+                if key.is_empty() {
+                    assert_eq!(a.aside.unwrap().1, ordinary);
+                    return;
+                }
+                let first = word(locale, &format!("status.aside_day_{key}"));
+                assert_ne!(first, ordinary);
+                for _ in 1..6 {
+                    assert_eq!(a.aside.as_ref().unwrap().1, first);
+                    a.press(s, surface, data);
+                }
+                let sixth = word(locale, &format!("status.aside_egg_{key}"));
+                assert_eq!(a.aside.as_ref().unwrap().1, sixth);
+                assert!(a.pressed.kind.is_none());
+                assert!(!sweeps(s));
+                a.press(s, surface, data);
+                assert_eq!(a.aside.unwrap().1, sixth);
+                surface.egg_day = None;
+                let mut fresh = Arrival::new(1);
+                fresh.press(s, surface, data);
+                assert_eq!(fresh.aside.unwrap().1, ordinary);
+            });
+        }
+    }
 }

@@ -709,21 +709,19 @@ class InstallerShapeTests(unittest.TestCase):
                           # the bootstrap's three version functions (tests/test_rust_install_undo_state.py).
                           "Get-VersionParts", "Compare-ProductVersion", "Get-SinceValue", "Convert-StateForPutBack",
                           "Save-AdvancedSettings", "Restore-AdvancedSettings",
-                          # The put-back's and the restart's setup words for v0.5.x, which has no --keep-state (seat
-                          # oldup, tests/test_rust_oldup.py).
+                          # v0.5.x lacks --keep-state (tests/test_rust_oldup.py).
                           "Get-KeepStateSetup",
-                          # The launcher file a Python version left, taken away once the new setup has run (seat
-                          # minor4, tests/test_installer_left_launcher.py).
+                          # Remove the old launcher after setup (tests/test_installer_left_launcher.py).
                           "Remove-LeftLauncher",
-                          # The sign-in choice a keep-data uninstall leaves for the next setup window, and its removal
-                          # once a setup ran (seat setupsmall, decision 7, tests/test_installer_signin_kept.py).
+                          # Keep the sign-in choice until setup runs (tests/test_installer_signin_kept.py).
                           "Save-SignInLeft", "Remove-SignInLeft",
-                          # A program of ours that did not start - a security program took it, or Windows refused it -
-                          # said in plain words (issue #80, tests/test_installer_blocked_program.py).
+                          # Explain refused starts (issue #80, tests/test_installer_blocked_program.py).
                           "Get-StartRefusal", "Get-NoAnswer", "Write-StartRefusal", "Write-EngineRefusal",
                           # The setup program's answer about the home, believed where this script sees the same
                           # (v0.6.28-beta.2, tests/test_setup_answers.py).
                           "Get-SetupClaim",
+                          # AppData overrides and purge retries (F3, F5, test_setup_hunt.Removal).
+                          "Test-InstallationLocation", "Remove-PurgeRemainder",
                           # A missing host or DLL is a broken payload even if the console can still answer setup.
                           "Get-MissingWatcherFile", "Write-MissingWatcherFile",
                           # Whose a folder is before anything there is moved or removed, an uninstall that can be
@@ -731,13 +729,17 @@ class InstallerShapeTests(unittest.TestCase):
                           # installer's review for v0.6.29, tests/test_rev_install.py).
                           "Test-InstalledHere", "Get-NotOurs", "Write-NotOurs", "Test-OrdinaryFile", "Write-RemovalFile",
                           "Get-StateForm", "Restore-PickedState", "Get-SignInLeft"})
+        # B16 changes only the explanation in the reopen step. Keep its code pinned.
+        theirs["Open-ClosedDashboard"] = theirs["Open-ClosedDashboard"].replace(
+            "page its command line named, else the Overview", "selected tab, else the Overview")
         changed = {name for name in theirs if name in ours and ours[name] != theirs[name]}
-        # Invoke-Codex and Get-InstalledPluginSource: the uninstall's wait on `codex plugin list --json` has a limit (seat
-        # setupsmall, decision 6, tests/test_installer_codex_wait.py).
         self.assertEqual(changed, {"Resolve-Canonical", "Get-CodexCli", "Get-OwnedWatcherProcess", "Invoke-Setup", "Start-StoppedWatcher",
-                                   "Invoke-Codex", "Get-InstalledPluginSource",
+                                   "Get-OwnedMcpProcess", "Get-OwnedDashboardProcess", "Get-InstallationHolder", "Close-OwnedDashboard",
+                                   "Get-DashboardPage", "Invoke-Codex", "Get-InstalledPluginSource",
                                    # Distinguish failed queries and registry deletion from actual absence.
-                                   "Get-MarketplaceRoot", "Remove-OwnUninstallEntry"})
+                                   "Get-MarketplaceRoot", "Remove-OwnUninstallEntry",
+                                   # Only an empty unused file below the absolute lock root (F5).
+                                   "Remove-HomeLocks"})
 
     def test_the_outside_gate_is_v0626s_byte_for_byte(self):
         def gate(text):

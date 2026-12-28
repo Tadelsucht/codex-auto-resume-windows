@@ -89,7 +89,8 @@ class LeftLauncherTests(unittest.TestCase):
 
     def test_the_installer_calls_it_after_the_migration_is_completed_and_undo_never_does(self):
         call = INSTALLER.index("    Remove-LeftLauncher\r\n") if "\r\n" in INSTALLER else INSTALLER.index("    Remove-LeftLauncher\n")
-        complete = INSTALLER.index("if ($fromPython) { Complete-Migration -Moved $moved }")
+        guard = INSTALLER.index("$canRestore = $fromPython -or ($upgrade -and $moved.Count -gt 0)")
+        complete = INSTALLER.index("if ($canRestore) { Complete-Migration -Moved $moved }", guard)
         self.assertGreater(call, complete, "after the new setup has run and the migration is completed")
         self.assertEqual(len(re.findall(r"^\s*Remove-LeftLauncher\b", INSTALLER, re.M)), 1)
         self.assertNotIn("Remove-LeftLauncher", function_text("Undo-Migration"))

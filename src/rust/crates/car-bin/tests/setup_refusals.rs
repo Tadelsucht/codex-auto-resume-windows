@@ -5,6 +5,8 @@
 
 #[path = "setup_refusals/installation.rs"]
 mod installation;
+#[path = "setup_refusals/retries.rs"]
+mod retries;
 mod twin_machine;
 
 use std::path::{Path, PathBuf};
@@ -55,7 +57,9 @@ fn asked(machine: &Machine, words: &[&str]) -> (i32, String, String) {
 
 /// What an installation has where `setup` looks for one, and nothing that could run.
 fn laid_out(place: &Path, name: &str) -> PathBuf {
-    let home = fresh(place, name);
+    // Setup registers the long path even when Windows gives the runner an 8.3 TEMP.
+    let place = car_bin::setup::resolved_root(place.to_str().unwrap());
+    let home = fresh(Path::new(&place), name);
     for file in [
         "runtime/python.exe",
         "runtime/pythonw.exe",
@@ -67,6 +71,36 @@ fn laid_out(place: &Path, name: &str) -> PathBuf {
         std::fs::write(file, b"").unwrap();
     }
     home
+}
+
+#[test]
+fn a_new_setup_fixture_inherits_neither_sign_in_nor_the_apps_entry() {
+    use car_platform::{addremove, startup};
+
+    let _one = held();
+    let place = guards("previous-setup");
+    let home = laid_out(&place, "registered");
+    let script = addremove::kept_script(&home);
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(script, "# kept").unwrap();
+    let here = on(&Knobs::new(), &home, car_watcher::api::null);
+    let edition = here.host.edition_name();
+    let entries = || {
+        (
+            startup::current_value(&registry()).unwrap(),
+            addremove::read(&registry(), &edition).unwrap(),
+        )
+    };
+    let answer = asked(&here, &["setup"]);
+    let (run, apps) = entries();
+    assert!(
+        run.is_some() && addremove::owned(apps.as_deref(), &home),
+        "{answer:?}"
+    );
+
+    // The previous test may finish with both entries still installed.
+    guards("next-setup");
+    assert_eq!(entries(), (None, None));
 }
 
 #[test]
@@ -91,6 +125,26 @@ fn a_folder_with_somebodys_app_in_it_is_not_claimed_however_it_is_spelled() {
     let (code, out, _) = asked(&on(&host, &home, car_watcher::api::null), &["claim-home"]);
     assert_eq!(code, 0, "{out}");
     assert!(out.starts_with("claimed\n"), "{out}");
+}
+
+#[test]
+fn standalone_setup_claims_before_the_first_launcher_write() {
+    let _one = held();
+    let place = guards("refusals");
+    let host = Knobs::new();
+    let home = laid_out(&place, "no-marker");
+    let marker = home.join(".owned-by-codex-auto-resume");
+    std::fs::create_dir(&marker).unwrap();
+    let here = on(&host, &home, car_watcher::api::null);
+    let (code, out, err) = asked(&here, &["setup", "--keep-state"]);
+    assert!(!home.join("runtime.json").exists(), "{out}{err}");
+    assert_ne!(code, 0);
+    assert!(host.launched.lock().unwrap().is_empty());
+    std::fs::remove_dir(marker).unwrap();
+    std::fs::create_dir(home.join("runtime.json")).unwrap();
+    let (code, _, _) = asked(&here, &["setup", "--keep-state"]);
+    assert_ne!(code, 0);
+    assert!(home.join(".owned-by-codex-auto-resume").is_file());
 }
 
 #[test]
@@ -220,6 +274,11 @@ fn a_purge_takes_the_state_that_was_on_its_way_back() {
     let words = home.to_string_lossy().into_owned();
     let here = on(&host, &home, car_watcher::api::null);
     assert_eq!(asked(&here, &["--home", &words, "--quiet", "install"]).0, 0);
+    let logs = home.join("logs");
+    let startup = ["launcher.log", "codex-start.log", "unsupervised.txt"];
+    for name in startup.into_iter().chain(["launcher.log.personal"]) {
+        std::fs::write(logs.join(name), b"keep until purge").unwrap();
+    }
     let left = home.join("config").join("state.sqlite.restoring");
     std::fs::write(&left, b"the whole recovery history").unwrap();
     assert_eq!(asked(&here, &["uninstall"]).0, 0);
@@ -227,6 +286,10 @@ fn a_purge_takes_the_state_that_was_on_its_way_back() {
     let (code, out, _) = asked(&here, &["uninstall", "--purge"]);
     assert_eq!(code, 0, "{out}");
     assert!(!left.exists(), "{out}");
+    for name in startup {
+        assert!(!logs.join(name).exists(), "{name}: {out}");
+    }
+    assert!(logs.join("launcher.log.personal").is_file());
     assert!(
         !home.join("config").exists(),
         "nothing was left in it: {out}"
@@ -468,4 +531,21 @@ fn repair_after_remove_entry_restores_the_kept_script_before_registering() {
         assert_eq!(addremove::owned(entry().as_deref(), &home), was == version);
     }
     assert_eq!(std::fs::read_to_string(script).unwrap(), "# kept");
+}
+
+#[test]
+fn reinstalling_over_kept_state_does_not_enable_it() {
+    let _one = held();
+    let place = guards("kept-pause");
+    let home = laid_out(&place, "kept");
+    let host = Knobs::new();
+    let here = on(&host, &home, car_watcher::api::null);
+    assert_eq!(asked(&here, &["disable"]).0, 0);
+    let answer = asked(&here, &["setup", "--no-startup"]);
+    assert!(matches!(answer.0, 0 | 2), "{answer:?}");
+    let db = car_store::Store::open(&home.join("config"), here.host.links()).unwrap();
+    assert_eq!(
+        db.settings().unwrap().get("enabled"),
+        Some(&car_machine::json::Value::Bool(false))
+    );
 }

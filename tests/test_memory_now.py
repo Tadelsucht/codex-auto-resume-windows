@@ -111,7 +111,7 @@ class WireTests(unittest.TestCase):
 
     def test_only_the_dashboards_read_asks_for_it(self):
         commands = (RUST / "car-control" / "src" / "commands.rs").read_text(encoding="utf-8")
-        body = commands[commands.index("fn dashboard(control: &Control)"):]
+        body = commands[commands.index("fn dashboard(control: &Control, payload: &Map)"):]
         body = body[:body.index("\n}\n")]
         self.assertIn("control.add_memory_now(&mut status);", body)
         self.assertEqual(commands.count("add_memory_now"), 1, "no other command reads the watcher's process")

@@ -49,7 +49,7 @@ fn errors_are_argparse_s_with_the_subparser_s_usage() {
 }
 
 #[test]
-fn the_standard_edition_s_roles_are_the_bridge_the_mcp_server_and_the_installers_three_words() {
+fn the_standard_edition_s_roles_are_the_bridge_the_mcp_server_and_the_installers_four_words() {
     let words: Vec<&str> = car_bin::roles::STANDARD
         .iter()
         .map(|role| role.word)
@@ -61,6 +61,7 @@ fn the_standard_edition_s_roles_are_the_bridge_the_mcp_server_and_the_installers
             "mcp",
             "engine-trusted",
             "setup-answers",
+            "prepare-change",
             "enter-edition"
         ]
     );
@@ -175,6 +176,30 @@ fn a_notice_s_uris_are_read_as_notice_uris_reads_them() {
 /// `Path.home()` raises RuntimeError("Could not determine home directory.") where neither USERPROFILE nor HOMEPATH is
 /// there: every command that needs the home ends with that traceback and code 1, before it has written anything. The
 /// working folder is never the profile.
+#[test]
+fn unusable_appdata_override_is_refused() {
+    use car_bin::setup::{ENV_RUNTIME_HOME, runtime_home_text};
+    for folder in [
+        r"C:\ExampleUser\AppData\Local\copy",
+        r"D:\Roaming\copy",
+        r"D:\Local\copy",
+    ] {
+        let env = |key: &str| {
+            Some(
+                match key {
+                    ENV_RUNTIME_HOME => folder,
+                    "USERPROFILE" => r"C:\ExampleUser",
+                    "APPDATA" => r"D:\Roaming",
+                    "LOCALAPPDATA" => r"D:\Local",
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        };
+        assert!(runtime_home_text(&env).is_err(), "{folder}");
+    }
+}
+
 #[test]
 fn a_runtime_home_with_no_profile_is_the_reference_s_runtime_error() {
     use car_bin::setup::{NO_HOME, runtime_home_text};

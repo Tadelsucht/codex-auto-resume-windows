@@ -133,3 +133,13 @@ fn a_dialog_on_another_screen_leaves_the_windows_letters_their_size() {
         assert_eq!((surface.setter.scale(), line(surface)), (1., before));
     })
 }
+
+/// A frame that is due waits for the one before it, and nothing but that: what it draws is what there is by then.
+#[test]
+fn a_frame_that_waits_for_its_place_is_the_next_thing_done() {
+    use super::super::{Pace, pace};
+    let clock = Clock::new(Motion::All);
+    assert_eq!(pace(true, true, &clock), Pace::Frame);
+    assert_eq!(pace(false, true, &clock), Pace::Still, "nobody sees it");
+    assert_eq!(pace(true, false, &clock), Pace::Still, "nothing moves");
+}

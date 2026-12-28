@@ -31,6 +31,7 @@ CHANGED = {
     "function hostChanged": NO_STATE,
     "function readAgain": ROWS, "function readRowsAgain": ROWS, "function stateAgain": ROWS, "function busy": ROWS,
     "function handsOn": ROWS,
+    "function renderCompatibility": "J13 shows the grade the watcher acts on beside the overall grade",
     "function render": "; ".join((SAVE, KEYBOARD, UNREAD, NO_STATE, ROWS)),
 }
 PIECE = re.compile(r"^(function|var) (\w+)", re.M)
@@ -75,16 +76,37 @@ def check(shipped: str | None = None, reference: str | None = None) -> list:
     return found
 
 
+# Only the light scrollbar changes. Keep the raised fallback for browsers without light-dark().
+THUMB = "::-webkit-scrollbar-thumb { min-height: var(--space-xxl); min-width: var(--space-xxl); background: var(--raised);"
+COLOUR = "background-color: light-dark(var(--card-ground), var(--raised));"
+
+
+def approve_thumb(text):
+    """The one extra declaration, including when a page is embedded in a JSON stream."""
+    if THUMB not in text:
+        return text
+    start = THUMB + "\n                            "
+    old = start + "background-clip:"
+    new = start + COLOUR + "\n                            background-clip:"
+    for _ in range(4):
+        text = text.replace(old, new)
+        old, new = (json.dumps(each)[1:-1] for each in (old, new))
+    return text
+
+
 def approve(data):
     """The reference's answer (bytes or text) with its script, wherever it stands - as text or as JSON escapes it - replaced
     by the shipped one. `check` must be clean first."""
-    if (b"function unedited" if isinstance(data, (bytes, bytearray)) else "function unedited") not in data:
+    raw = isinstance(data, (bytes, bytearray))
+    if raw and b"function unedited" not in data and b"::-webkit-scrollbar-thumb" not in data:
         return data
+    text = bytes(data).decode("utf-8", "surrogateescape") if raw else data
+    text = approve_thumb(text)
+    if "function unedited" not in text:
+        return text.encode("utf-8", "surrogateescape") if raw else text
     problems = check()
     if problems:
         raise AssertionError("panelscript: " + "; ".join(problems))
-    raw = isinstance(data, (bytes, bytearray))
-    text = bytes(data).decode("utf-8", "surrogateescape") if raw else data
     for ascii_only in (True, False):
         was, now = read(REFERENCE), read(SHIPPED)
         for _level in range(4):

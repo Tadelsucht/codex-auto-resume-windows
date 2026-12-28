@@ -1,6 +1,8 @@
 {
   "format": "car-motion/1",
   "name": "readme-ko",
+  "presentation_ms": [1680, 1770, 8811, 22011, 30822, 32137, 35211],
+  "combine_ms": [720, 1710, 19111, 24850, 32136, 43147],
   "output": "docs/images/readme-motion-ko.png",
   "locale": "ko",
   "scenes_from": "readme-scenes.json",

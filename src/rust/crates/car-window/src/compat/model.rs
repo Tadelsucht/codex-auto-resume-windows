@@ -156,8 +156,15 @@ impl Report {
             "compat.route.queue"
         });
         r.facts[7] = source(w, v);
-        if text(v, "acting").is_some() && text(v, "acting") != text(v, "overall") {
-            r.notices.push(w.s("diag.compat_acting_differs"))
+        if let Some(acting) = text(v, "acting")
+            && Some(acting) != text(v, "overall")
+        {
+            r.notices.push(format!(
+                "{} · {}. {}",
+                w.s("diag.watcher"),
+                s(state(Some(acting))),
+                w.s("diag.compat_acting_differs")
+            ))
         }
         if server == Some("FAIL") {
             r.notices.push(w.s("compat.server.notice"))

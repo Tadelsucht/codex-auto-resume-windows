@@ -175,7 +175,7 @@ fn one_panic_at_each_boundary() {
     }
 
     assert!(!store.usage_check_done("", 0.0, 0.0));
-    assert!(store.retried_at("", 0.0));
+    assert_eq!(store.retried_at("", 0.0).unwrap_err().class(), "Exception");
     source.set_kinds(&set, &set);
     assert!(catch(|| source.detect(&null)).is_err());
     assert!(catch(|| source.admissible(&null)).is_err());

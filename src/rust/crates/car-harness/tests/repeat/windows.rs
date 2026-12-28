@@ -170,8 +170,11 @@ fn classes() -> BTreeMap<String, usize> {
 
 /// repeatcheck.py `lasting`: a leak rises in both stretches after the one it was seen in, and by as much again; a table
 /// that doubles at least once, by more. One late step does neither.
-fn lasting(grew: i64, more: [i64; 2], most: i64) -> bool {
-    more[0].min(more[1]) > most || more[0] + more[1] >= grew
+fn lasting(name: &str, grew: i64, more: [i64; 2], most: i64) -> bool {
+    // Software drawing can return megabytes in one stretch and take even more in the
+    // next. For these two counts both repeats must clear the same room as 2N..4N.
+    more[0].min(more[1]) > most
+        || (!matches!(name, "native" | "committed") && more[0] + more[1] >= grew)
 }
 
 /// `act(i)` is the i-th repetition; `rest` brings the surfaces to the state every reading is taken in.
@@ -198,43 +201,18 @@ pub fn check(
     let before = classes();
     stretch(2 * times, &mut readings);
     stretch(4 * times, &mut readings);
-    // What the measure itself writes down is nobody's.
-    let past: Vec<usize> = meter::unseen(|| {
-        (0..NAMES.len())
-            .filter(|&at| readings_rose(&readings, 1, at) > rooms[at].most(times))
-            .collect()
-    });
-    let (mut kept, mut once) = (Vec::new(), Vec::new());
-    if !past.is_empty() {
-        stretch(6 * times, &mut readings);
-        stretch(8 * times, &mut readings);
-        for at in past {
-            let grew = readings_rose(&readings, 1, at);
-            let more = [2, 3].map(|from| readings_rose(&readings, from, at));
-            let line = format!(
-                "{} grew by {grew} over {} repetitions and then by {} and {} (room {})",
-                NAMES[at],
-                2 * times,
-                more[0],
-                more[1],
-                rooms[at].most(times)
-            );
-            if lasting(grew, more, rooms[at].most(times)) {
-                kept.push(line)
-            } else {
-                once.push(line)
-            }
-        }
-    }
+    let (kept, once) = judge(
+        times,
+        rooms,
+        &mut readings,
+        &before,
+        |readings| {
+            stretch(6 * times, readings);
+            stretch(8 * times, readings);
+        },
+        classes,
+    );
     let mut by = Vec::new();
-    if !kept.is_empty() {
-        for (class, count) in classes() {
-            let was = before.get(&class).copied().unwrap_or_default();
-            if count >= was + times {
-                kept.push(format!("windows of class {class}: {was}, now {count}"));
-            }
-        }
-    }
     if kept.iter().any(|line| line.starts_with('b')) {
         let mut at = done;
         // As many as make every variant twice, so that what only one of them keeps is still of several calls.
@@ -257,4 +235,51 @@ pub fn check(
 }
 fn readings_rose(readings: &[Reading], from: usize, at: usize) -> i64 {
     readings[from + 1][at] - readings[from][at]
+}
+
+pub fn judge(
+    times: usize,
+    rooms: &[Room; NAMES.len()],
+    readings: &mut Vec<Reading>,
+    before: &BTreeMap<String, usize>,
+    measure_again: impl FnOnce(&mut Vec<Reading>),
+    after: impl FnOnce() -> BTreeMap<String, usize>,
+) -> (Vec<String>, Vec<String>) {
+    // What the measure itself writes down is nobody's.
+    let past: Vec<usize> = meter::unseen(|| {
+        (0..NAMES.len())
+            .filter(|&at| readings_rose(readings, 1, at) > rooms[at].most(times))
+            .collect()
+    });
+    let (mut kept, mut once) = (Vec::new(), Vec::new());
+    if !past.is_empty() {
+        measure_again(readings);
+        for at in past {
+            let grew = readings_rose(readings, 1, at);
+            let more = [2, 3].map(|from| readings_rose(readings, from, at));
+            let line = format!(
+                "{} grew by {grew} over {} repetitions and then by {} and {} (room {})",
+                NAMES[at],
+                2 * times,
+                more[0],
+                more[1],
+                rooms[at].most(times)
+            );
+            if lasting(NAMES[at], grew, more, rooms[at].most(times)) {
+                kept.push(line)
+            } else {
+                once.push(line)
+            }
+        }
+    }
+
+    if !kept.is_empty() {
+        for (class, count) in after() {
+            let was = before.get(&class).copied().unwrap_or_default();
+            if count >= was + times {
+                kept.push(format!("windows of class {class}: {was}, now {count}"));
+            }
+        }
+    }
+    (kept, once)
 }

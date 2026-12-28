@@ -103,7 +103,8 @@ pub fn open_state(
         Err(error) if error.kind() == Some(Kind::UpgradePending) => {}
         Err(error) => return Err(error),
     }
-    let held = (options.hold_while_installing && windows.install_in_progress() != Some(false))
+    let held = ((options.hold_while_installing || crate::pick::pending(state_dir))
+        && windows.install_in_progress() != Some(false))
         || options.superseded.is_some_and(|superseded| superseded());
     if !held {
         // An AdapterError: an older watcher holds the state.

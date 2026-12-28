@@ -20,6 +20,9 @@ pub struct Stand {
     pub holders: Mutex<Vec<i64>>,
     pub locks: Mutex<Vec<(i64, i64)>>,
     pub signed_engines: Vec<String>,
+    pub only_lock: Option<String>,
+    pub switch: Mutex<Option<(i64, Value)>>,
+    changed: Mutex<Option<(i64, Value)>>,
 }
 
 impl Stand {
@@ -30,6 +33,9 @@ impl Stand {
             holders: Mutex::new(holders.to_vec()),
             locks: Mutex::default(),
             signed_engines: Vec::new(),
+            only_lock: None,
+            switch: Mutex::default(),
+            changed: Mutex::default(),
         }
     }
 
@@ -63,6 +69,10 @@ impl System for Stand {
         if let [path] = paths
             && path.ends_with(".lock")
         {
+            if self.only_lock.as_ref().is_some_and(|lock| lock != path) {
+                return Ok(Vec::new());
+            }
+            *self.changed.lock().unwrap() = self.switch.lock().unwrap().take();
             return Ok(self
                 .locks
                 .lock()
@@ -95,6 +105,14 @@ impl System for Stand {
             return Err(Error::Os);
         };
         let pid = pid.as_i64().ok_or(Error::Os)?;
+        if let Some((_, live)) = self
+            .changed
+            .lock()
+            .unwrap()
+            .take_if(|(changed, _)| *changed == pid)
+        {
+            return Ok(live);
+        }
         let (path, created) = self.created(pid).ok_or(Error::Os)?;
         Ok(object(vec![
             ("pid", Value::from(pid)),

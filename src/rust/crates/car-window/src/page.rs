@@ -112,6 +112,7 @@ pub enum Effect {
     Enabled(bool),
     /// Re-read just the status, or the settings after saving or restoring.
     Status,
+    DescriptionFailed,
     Settings(Vec<car_machine::json::Value>),
     /// An edit has moved mouse handling to the page, until release or Uncaptured.
     Capture(bool),
@@ -238,6 +239,7 @@ pub struct Book {
     pub(crate) reopen_focus: Option<String>,
     pub rebuild: bool,
     pub(crate) look_changed: bool,
+    pub(crate) composing: bool,
     pub(crate) deferred_note: bool,
     pub(crate) close: bool,
     closing: bool,
@@ -359,7 +361,6 @@ impl Book {
     pub fn current(&self) -> Option<Key> {
         self.current
     }
-    /// Somebody asked for the window to close, now or once the order under way is over.
     pub(crate) fn closes(&self) -> bool {
         self.close || self.closing
     }
@@ -636,10 +637,8 @@ impl Book {
                 Effect::Over(key, q) => self.over.push_back((k, key, q)),
                 Effect::Call(key, c, work) => self.submit(k, key, c, work, d),
                 Effect::Status => d.ask(Read::Status),
-                Effect::Settings(schema) => {
-                    d.schema = Some(schema);
-                    d.ask(Read::Settings)
-                }
+                Effect::DescriptionFailed => d.description_failed(),
+                Effect::Settings(schema) => d.reload_defaults(schema),
                 Effect::Capture(on) if mounted => self.set_capture(k, on),
                 Effect::Enabled(value) => d.enabled = Some(value),
                 Effect::Starting => {

@@ -1,7 +1,7 @@
-//! Scratch rollouts, SQLite files and backend only.
+#[path = "home_policy/stops.rs"]
+mod stops;
 #[path = "repeat/world.rs"]
 mod world;
-
 mod meter {
     use std::cell::RefCell;
 
@@ -305,93 +305,23 @@ fn queued(w: &World) -> i64 {
         .unwrap()
 }
 
-/// The edition's plug with one message of a person's: what it hands of one in flight holds no words, as the advanced
-/// edition's own records do.
+#[path = "handover/messages.rs"]
+mod messages;
 #[derive(Clone, Default)]
 struct OneMessage(Arc<std::sync::Mutex<Message>>);
 
 #[derive(Default)]
 struct Message {
+    forgot_words: bool,
+    reason: Option<Value>,
     thread: String,
     sent: Option<(Value, f64)>,
     withdraw: bool,
-    /// Known by its client id, with no marker in its words.
     marker_free: bool,
     told: Vec<String>,
 }
 
 const MESSAGE: &str = "00000000000000000000000000000000000000000000000000000000000000c7";
-
-impl car_policy::plug::Plug for OneMessage {
-    fn delivery(&self, _: &Value) -> car_policy::plug::Hook<car_policy::plug::Alternative> {
-        use car_policy::plug::{Alternative, Answer};
-        Ok(if self.0.lock().unwrap().marker_free {
-            Answer::Is(Alternative::ClientId)
-        } else {
-            Answer::Defer
-        })
-    }
-    fn edition(&self) -> car_policy::plug::Edition {
-        car_policy::plug::Edition::Advanced
-    }
-    fn wants(&self, point: car_policy::plug::Point) -> Result<bool, car_policy::plug::HookFailed> {
-        Ok(matches!(
-            point,
-            car_policy::plug::Point::Records
-                | car_policy::plug::Point::Moved
-                | car_policy::plug::Point::Delivery
-        ))
-    }
-    fn records(&self, view: &dyn car_policy::plug::View) -> car_policy::plug::Hook<Vec<Value>> {
-        let one = self.0.lock().unwrap();
-        let ended = ["withdrawn", "handed_over", "delivered", "unproven"];
-        if one.thread.is_empty() || one.told.iter().any(|each| ended.contains(&each.as_str())) {
-            return Ok(car_policy::plug::Answer::Is(Vec::new()));
-        }
-        let (state, words, at, queue) = match &one.sent {
-            None if view.watch_only() => return Ok(car_policy::plug::Answer::Is(Vec::new())),
-            None => (
-                "waiting",
-                "Go on with the list".into(),
-                Value::Null,
-                Value::Null,
-            ),
-            Some((queue, at)) => ("in_flight", Value::Null, Value::Float(*at), queue.clone()),
-        };
-        let marker = car_machine::domain::ids::short_marker(MESSAGE);
-        Ok(car_policy::plug::Answer::Is(vec![Value::Object(
-            [
-                ("record_id", MESSAGE.into()),
-                ("thread_id", one.thread.as_str().into()),
-                ("marker", marker.into()),
-                ("purpose", "message".into()),
-                ("ordinal", Value::Null),
-                ("state", state.into()),
-                ("words", words),
-                ("sent_at", at),
-                ("queue_id", queue),
-                ("withdraw", Value::Bool(one.withdraw)),
-            ]
-            .into_iter()
-            .map(|(name, value): (&str, Value)| (name.into(), value))
-            .collect(),
-        )]))
-    }
-    fn moved(&self, record: &Value, state: &str) -> car_policy::plug::Hook<()> {
-        let mut one = self.0.lock().unwrap();
-        if let Value::Object(row) = record
-            && row.get("record_id") == Some(&Value::from(MESSAGE))
-        {
-            if state == "sent" {
-                one.sent = Some((row["queue_id"].clone(), BASE + 1.0));
-            }
-            if state != "waiting" {
-                one.told.push(state.to_owned());
-            }
-        }
-        Ok(car_policy::plug::Answer::Defer)
-    }
-}
 
 /// A message of the plug's that waits in Codex's queue, sent by the engine itself.
 fn message(name: &str) -> (World, OneMessage) {
@@ -410,7 +340,6 @@ fn message(name: &str) -> (World, OneMessage) {
     (w, plug)
 }
 
-/// A second watcher over the same files, which saw none of the first one's sends.
 fn restarted(w: &mut World, plug: &OneMessage) {
     let side = world::Side {
         base: w.sim.home().root.parent().unwrap().to_path_buf(),
@@ -461,7 +390,6 @@ fn a_message_of_the_plugs_a_person_edited_in_the_queue_is_not_deleted() {
     assert_eq!(plug.0.lock().unwrap().told, ["sent", "handed_over"]);
 }
 
-/// Pictures beside the words: the words are ours still, and a stop takes the whole message back.
 #[test]
 fn a_message_with_a_picture_is_taken_back() {
     let (mut w, plug) = message("picture");
@@ -829,22 +757,19 @@ fn words_of_a_send_that_never_started_come_back_whatever_failed_beside_it() {
     for busy_file in [false, true] {
         let mut w = scratch(&format!("words-{busy_file}"));
         let file = w.store.state_dir.join("once-words.json");
-        let host = || Arc::new(car_control::host::SystemHost::new(""));
-        let named = file.to_str().unwrap().to_owned();
+        let reader = Arc::new(car_control::host::SystemHost::new(""));
+        let named = file.to_str().unwrap();
+        w.engine.default_home_key = "a".repeat(64);
         w.engine.once_words = Some(Box::new(car_watcher::join::engine::Words::of(
-            named.clone(),
-            host(),
+            named.into(),
+            reader.clone(),
         )));
         let thread = limit(&mut w, BASE + 60.0);
         let key = w.record(&thread);
-        let reader = host();
-        let words = car_control::oncewords::OnceWords::of(&named, &*reader);
+        let words = car_control::oncewords::OnceWords::of(named, &*reader);
         let text = Value::from("Only the first");
-        assert!(
-            words
-                .put(&key, &text, Some(BASE), || Ok::<_, ()>(()))
-                .unwrap()
-        );
+        let saved = words.put(&key, &text, Some(BASE), || Ok::<_, ()>(()));
+        assert!(saved.unwrap());
         w.sim.outcome.store(world::NOT_STARTED, Ordering::SeqCst);
         let (state, blocked) = (w.store.path.clone(), file.clone());
         meter::during("backend.send", move || {

@@ -30,6 +30,92 @@ enum Listed {
     Fails,
 }
 
+#[test]
+fn a_running_daemon_requires_remote_support_even_when_help_omits_it() {
+    let lock = ONE_AT_A_TIME.lock().unwrap();
+    let home = r"C:\fixture\home";
+    let daemon = format!(r"{home}\packages\app-server-daemon\releases\1\bin\codex.exe");
+    let system = Arc::new(Stand {
+        program_files: String::new(),
+        local: String::new(),
+        listed: Mutex::new(Listed::Rows(vec![row(10, 1, &daemon)])),
+        listings: Mutex::new(0),
+        holders: Mutex::new(Vec::new()),
+    });
+    let mut backend =
+        car_codex::transport::Backend::new(system.clone(), home, "codex.exe", false, "1");
+    pairing::reset();
+    assert!(!backend.queue_ready());
+    let unsupported = backend.queue_daemon_remote();
+    backend.queue_remote_supported = true;
+    assert!(backend.queue_ready());
+    assert!(backend.queue_daemon_remote().unwrap());
+    backend.queue_remote_supported = false;
+    *system.listed.lock().unwrap() = Listed::Rows(vec![]);
+    assert!(!backend.queue_daemon_remote().unwrap());
+    *system.listed.lock().unwrap() = Listed::Fails;
+    let unavailable = backend.queue_daemon_remote();
+    pairing::reset();
+    drop(lock);
+    assert!(matches!(
+        unsupported,
+        Err(Error::Adapter("engine_incompatible"))
+    ));
+    assert!(matches!(
+        unavailable,
+        Err(Error::Adapter("process_inventory_unavailable"))
+    ));
+}
+
+#[test]
+fn removed_flags_in_prose_do_not_prove_the_queue_interface() {
+    use car_codex::transport::offers;
+    for flag in ["--message", "--thread"] {
+        assert!(!offers("Removed options: --thread and --message", flag));
+        assert!(!offers("--thread was removed\n--message was removed", flag));
+        assert!(offers(
+            "Usage: codex queue [--thread=<ID>] [--message=<TEXT>]",
+            flag
+        ));
+        assert!(offers(
+            "Usage: codex queue --thread <ID> --message <TEXT>",
+            flag
+        ));
+        assert!(offers(
+            "Options:\n  -t, --thread <ID>\n      --message <TEXT>",
+            flag
+        ));
+        assert!(!offers("  --threads <ID>\n --message-file <PATH>", flag));
+    }
+}
+
+#[test]
+fn queue_declarations_allow_switches_and_lowercase_values() {
+    use car_codex::transport::offers;
+    assert!(offers("Options:\n  --remote   Use daemon", "--remote"));
+    assert!(offers("  --thread id", "--thread"));
+    assert!(offers("  -t, --thread=id  Thread id", "--thread"));
+    assert!(offers("  --message text\tMessage to send", "--message"));
+    assert!(offers("  --remote  ", "--remote"));
+    assert!(offers("  --remote [<addr>]  Endpoint", "--remote"));
+}
+
+#[test]
+fn queue_declarations_end_before_prose() {
+    use car_codex::transport::offers;
+    for line in [
+        "--thread=x was removed",
+        "--thread IS removed",
+        "--thread x--thread",
+        "--thread= was removed",
+        "--thread <id> was removed",
+        "--thread is obsolete",
+        "--thread-id id",
+    ] {
+        assert!(!offers(line, "--thread"), "{line}");
+    }
+}
+
 struct Stand {
     program_files: String,
     local: String,
@@ -338,4 +424,39 @@ fn different_engine_paths_are_resolved_only_by_the_homes_unique_desktop_holder()
         assert!(asked && same(&found, expected));
         assert!(checked.contains(&expected.to_lowercase()));
     }
+}
+
+#[test]
+fn recovery_can_reach_the_lock_and_rediscover_its_build_without_overriding_a_pin() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let world = world("writer");
+    world.list(Listed::Rows(vec![
+        row(10, 1, &world.main),
+        row(20, 10, &world.bin),
+        row(21, 10, &world.package),
+    ]));
+    let local = world.stand.local.clone();
+    let env = |name: &str| (name == "LOCALAPPDATA").then(|| local.clone());
+    let os = car_config::Os::here(false, Arc::new(NoLinks));
+    let choose = |explicit: Option<&str>, desired: Option<&str>| {
+        car_codex::compat::probes::discover_for_recovery(
+            (&world.stand, &world.root.join("home").to_string_lossy()),
+            explicit,
+            &|_| Ok(()),
+            desired,
+            &env,
+            &os,
+        )
+        .0
+        .unwrap()
+    };
+    let first = choose(None, None);
+    assert!(same(&first, &world.bin) || same(&first, &world.package));
+    for path in [&world.bin, &world.package] {
+        assert!(same(&choose(None, Some(&path.to_lowercase())), path));
+    }
+    assert!(same(
+        &choose(Some(&world.bin), Some(&world.package)),
+        &world.bin
+    ));
 }

@@ -30,6 +30,9 @@ impl Host for Engine {
     fn dispatch_lock(&self) -> Option<Arc<Mutex<()>>> {
         self.dispatch_lock.clone()
     }
+    fn watch_failures(&mut self) -> Option<&mut std::collections::HashSet<String>> {
+        Some(&mut self.watch_failures)
+    }
     fn watch_offset(&mut self) -> &mut u64 {
         &mut self.watch_offset
     }
@@ -45,7 +48,26 @@ impl Host for Engine {
             changed = HomeKey::new(self.home_key.as_str().into());
             &changed
         };
-        self.store.records_with(states, Some(home))
+        let mut rows = if states.contains(&RecordState::SubmissionUnknown) {
+            self.store.followed_records(states, Some(home), &|| {
+                (self.now(), self.option("unknown_reconcile_window_seconds"))
+            })
+        } else {
+            self.store.records_with(states, Some(home))
+        }?;
+        // Never let a failed write turn a known non-launch into an unknown one.
+        if !self.refunds.is_empty() {
+            rows.retain(|row| {
+                row.state().typed() != Some(&RecordState::Submitting)
+                    || self
+                        .refunds
+                        .get(&Engine::key_of(row.to_row()))
+                        .is_none_or(|r| {
+                            crate::py::get(&r.claim, "submitted_at") != row.field("submitted_at")
+                        })
+            });
+        }
+        Ok(rows)
     }
     fn proof(&self, row: &Row) -> String {
         Engine::proof(self, row)
@@ -63,6 +85,13 @@ impl Host for Engine {
     }
     fn moved(&mut self, row: &Row, state: &str) {
         Engine::moved(self, row, state)
+    }
+    fn log_reconciliation(&mut self, thread: &str, code: &str) -> bool {
+        if let Some(log) = &self.reconciliation_log {
+            return log(thread, code);
+        }
+        self.log(Some(thread), code, Value::Null);
+        true
     }
     fn log(&mut self, thread_id: Option<&str>, event: &str, detail: Value) {
         Engine::log(self, thread_id, event, detail)
@@ -87,6 +116,13 @@ impl Host for Engine {
     }
     fn valid_interruption(&mut self, row: &Row) -> Py<bool> {
         Engine::valid_interruption(self, row)
+    }
+    fn superseded(&mut self, row: &Row) -> Result<bool, Fault> {
+        // A missing turn during a rebuild is a wait, just as it is before a claim.
+        Ok(self
+            .unsendable(row)
+            .map_err(Fault::from_class)?
+            .is_some_and(|(_, _, delay)| delay == 0.0))
     }
     fn loaded(&mut self, thread_id: &str) -> Py<Value> {
         Engine::loaded(self, thread_id)
@@ -130,6 +166,17 @@ impl Host for Engine {
 }
 
 impl Engine {
+    pub(crate) fn bind_home(&mut self) -> Result<(), Fault> {
+        if self.bound_home.as_ref().is_none_or(|(home, default)| {
+            home != &self.home_key || default != &self.default_home_key
+        }) {
+            self.store
+                .bind_home(&self.home_key, &self.default_home_key)?;
+            self.bound_home = Some((self.home_key.clone(), self.default_home_key.clone()));
+        }
+        Ok(())
+    }
+
     /// `watch_needed()` (engine/reconcile.py): whether anything may be sitting in Codex's queue right now.
     pub fn watch_needed(&self) -> Py<bool> {
         car_scheduler::watch::watch_needed(self)
@@ -137,6 +184,8 @@ impl Engine {
 
     /// `watch()` (engine/reconcile.py): one pass over everything that may be in Codex's queue.
     pub fn watch(&mut self) -> Py<()> {
+        self.bind_home().map_err(|error| error.class())?;
+        self.retry_refunds();
         car_scheduler::watch::watch(self)
     }
 

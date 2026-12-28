@@ -1,9 +1,11 @@
 //! What the tests of the advanced C# window held that had no test here yet (ledger LED7), card by card: each on the page as
 //! it is laid out, with no window.
 mod accounts;
+mod answers;
 mod cards;
 mod fleet;
-mod window;
+mod list_position;
+pub(crate) mod window;
 
 use crate::{
     Advanced,

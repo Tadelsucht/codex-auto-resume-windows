@@ -13,10 +13,27 @@ use car_ui::{
 use std::{fs, os::windows::fs::MetadataExt, path::Path};
 
 pub(crate) fn ordinary(path: &Path, file: bool) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| {
-        m.file_attributes() & 0x400 == 0 && if file { m.is_file() } else { m.is_dir() }
-    })
+    fs::symlink_metadata(path)
+        .is_ok_and(|m| ordinary_kind(m.file_attributes(), m.is_symlink(), file))
 }
+
+fn ordinary_kind(attributes: u32, link: bool, file: bool) -> bool {
+    // symlink_metadata distinguishes name surrogates from cloud files.
+    const DIRECTORY: u32 = 0x10;
+    !link && (attributes & DIRECTORY == 0) == file
+}
+
+#[test]
+fn synced_files_count_but_links_do_not() {
+    const REPARSE: u32 = 0x400;
+    const DIRECTORY: u32 = 0x10;
+    assert!(ordinary_kind(REPARSE | 0x20, false, true));
+    assert!(ordinary_kind(REPARSE | DIRECTORY, false, false));
+    assert!(!ordinary_kind(REPARSE | DIRECTORY, false, true));
+    assert!(!ordinary_kind(REPARSE | 0x20, true, true));
+    assert!(!ordinary_kind(REPARSE | DIRECTORY, true, false));
+}
+
 pub fn accounts(root: &Path) -> bool {
     let dir = root.join("accounts");
     ordinary(&dir, false)
@@ -84,10 +101,24 @@ pub fn notes(docs: &Path, language: &str, version: &str) -> Option<String> {
 pub fn facts(root: &Path, edition: Edition, to: String) -> Facts {
     let app = root.join("app");
     let config = root.join("config");
+    let identity = car_platform::addremove::installation_id(root).unwrap_or_default();
     let mut facts = Facts {
         accounts: accounts(root),
         ..installed(root, edition, to)
     };
+    let stamp = |dir: &Path| fs::symlink_metadata(dir).map_or(0, |m| m.creation_time());
+    let kind = match facts.installed {
+        Some(Edition::Standard) => "standard",
+        Some(Edition::Advanced) => "advanced",
+        None => "",
+    };
+    facts.removal_identity = format!(
+        "{identity}|{}|{}|{}|{}",
+        stamp(root),
+        stamp(&app),
+        kind,
+        facts.from.trim()
+    );
     const PENDING: &str = ".codex-auto-resume-installing";
     let pending = fs::read(root.join(PENDING))
         .ok()
@@ -576,5 +607,36 @@ fn setup_and_removal_read_only_user_preferences_before_the_first_frame() {
                     .any(|s| s.eq_ignore_ascii_case("-Verb") || s.eq_ignore_ascii_case("RunAs"))
             );
         }
+    }
+}
+
+#[test]
+fn setup_uses_the_current_display_and_caps_text_at_the_work_area() {
+    use car_platform::ui::{Pixels, dpi::Dpi, screen::Screens};
+    let screens = Screens::now();
+    let here = screens
+        .of(desktop::pointer())
+        .expect("display at the pointer");
+    // DirectWrite uses DIPs. No system-font or sign-in DPI multiplier.
+    let dots = here.dpi.dots();
+    assert!(dots > 0);
+    assert_eq!(Look::scale(here, TextSize::default()), dots as f32 / 96.);
+
+    // At 150% a 600-DIP side takes 900 pixels before text enlargement.
+    // The taskbar can consume either dimension. Never shrink below 100% text.
+    for (width, height, pixels) in [
+        (2400, 1125, 1125),
+        (1350, 1800, 1350),
+        (2400, 2160, 2025),
+        (1024, 768, 900),
+    ] {
+        let monitor = Monitor {
+            dpi: Dpi::new(144),
+            first: false,
+            whole: Pixels::new(-2400, 0, 2400, 2160),
+            work: Pixels::new(-2400, 0, width, height),
+        };
+        let scale = Look::scale(&monitor, TextSize::new(2.25));
+        assert_eq!((600. * scale).round() as i32, pixels);
     }
 }

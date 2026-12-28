@@ -142,6 +142,19 @@ pub fn argv(shell: &str, switches: Switches, run: Run<'_>) -> Vec<String> {
     line
 }
 
+/// Recognise the full file invocation or its old short form without the profile and policy options.
+pub(crate) fn matches_file(words: &[String], file: &str, arguments: &[&str]) -> bool {
+    let Some(shell) = words.first() else {
+        return false;
+    };
+    let switches = Switches {
+        no_logo: true,
+        non_interactive: false,
+    };
+    let full = argv(shell, switches, Run::File(file, arguments));
+    words == full || (words.get(..2) == full.get(..2) && words.get(2..) == full.get(5..))
+}
+
 /// The argv that runs the constant `script`: the script whole, as the one argument after `-Command`.
 pub fn script_argv(shell: &str, script: &str) -> Vec<String> {
     let switches = Switches {

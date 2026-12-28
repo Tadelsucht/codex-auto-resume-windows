@@ -12,6 +12,9 @@ use car_store::schema::{MARK_VALUE, SCHEMA_VERSION};
 use car_store::session::Links;
 use car_store::{Kind, Options, Store};
 
+#[path = "store/retry.rs"]
+mod retry;
+
 const THREAD: &str = "0a1b2c3d-0001-7000-8000-000000000001";
 const NOW: f64 = 1_700_000_100.0;
 
@@ -87,6 +90,63 @@ fn a_fresh_state_is_schema_5_and_marked_by_the_watcher() {
     assert_eq!(store.pragma("journal_mode").unwrap(), Value::from("delete"));
     drop(store);
     std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn ambiguous_parent_stops_child_without_confirming_delivery() {
+    for (cancel, paused, budget) in [(true, false, 3.), (false, false, 3.), (false, true, 4.)] {
+        let home = scratch("ambiguous");
+        let store = Store::open_with(&home, pinned(false)).unwrap();
+        store.set_enabled(true, NOW).unwrap();
+        store
+            .register(&record(0, "server_5xx"), NOW, &Register::default())
+            .unwrap();
+        let db = rusqlite::Connection::open(home.join("state.sqlite")).unwrap();
+        db.execute("UPDATE interruptions SET last_error='duplicate_marker', cancel_requested=?, no_progress_count=2, last_claim_at=?", rusqlite::params![cancel, NOW]).unwrap();
+        drop(db);
+        if paused {
+            store.set_enabled(false, NOW + 0.5).unwrap();
+        }
+        let opts = Register {
+            owner_id: Some(key(0)),
+            failed_turn_progress: false.into(),
+            limits: Some(car_policy::classify::gates::Limits {
+                max_no_progress: budget,
+                max_chain_continuations: 6.,
+                max_recovery_attempts: 4.,
+                max_chain_seconds: None,
+                managed_max_recovery_attempts: None,
+            }),
+            ..Register::default()
+        };
+        assert!(
+            store
+                .register(&record(1, "server_5xx"), NOW + 1.0, &opts)
+                .unwrap()
+        );
+        let child = store.get(&key(1)).unwrap().unwrap();
+        assert_eq!(child["no_progress_count"], Value::from(3i64));
+        if paused {
+            let (granted, _, why) = store
+                .reserve_detailed(&key(1), NOW + 1000., &Claim::default())
+                .unwrap();
+            assert!(!granted);
+            assert_eq!(why.as_deref(), Some("paused"));
+        } else {
+            let stopped = if cancel {
+                "cancelled"
+            } else {
+                "no_progress_exhausted"
+            };
+            assert_eq!(child["state"], Value::from(stopped));
+        }
+        assert_eq!(
+            store.get(&key(0)).unwrap().unwrap()["recovery_turn_id"],
+            Value::Null
+        );
+        drop(store);
+        std::fs::remove_dir_all(home).unwrap();
+    }
 }
 
 #[test]
@@ -256,6 +316,46 @@ fn one_claim_then_possibly_sent() {
 }
 
 #[test]
+fn an_existing_file_is_not_a_copy_of_the_state_being_upgraded() {
+    use car_store::session::{utc_stamp, wall_clock};
+    let home = scratch("forensic");
+    drop(Store::open_with(&home, pinned(true)).unwrap());
+    car_store::downgrade::downgrade_state(&home, 4, &StdLinks).unwrap();
+    let start = wall_clock();
+    // Cover a change of second while the store opens.
+    for offset in 0..30 {
+        let stamp = utc_stamp(start + f64::from(offset));
+        std::fs::write(
+            home.join(format!("state.v4-backup-{stamp}.sqlite")),
+            b"unrelated",
+        )
+        .unwrap();
+    }
+    let opened = Store::open_with(&home, pinned(true));
+    let refused = opened.is_err();
+    drop(opened);
+    let old = rusqlite::Connection::open(home.join("state.sqlite")).unwrap();
+    let version: i64 = old
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    drop(old);
+    std::fs::remove_dir_all(home).unwrap();
+    assert!(refused);
+    assert_eq!(version, 4);
+}
+
+#[test]
+fn state_text_refuses_every_control_character() {
+    for c in (0_u8..=31).chain(127..=159) {
+        let value = Value::from(format!("a{}b", char::from(c)));
+        assert!(
+            car_store::validate::short_text(&value, "last_error", 240, true).is_err(),
+            "{c}"
+        );
+    }
+}
+
+#[test]
 fn an_older_schema_waits_for_the_watcher_and_a_newer_one_is_refused() {
     let home = scratch("versions");
     drop(Store::open_with(&home, pinned(false)).unwrap());
@@ -380,8 +480,34 @@ fn a_state_folder_that_is_a_junction_is_refused() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
-/// The receipts' file as a first answer that could not be written left it, one that is no database any more, and many
-/// answers: the next request is answered each time, and the file holds the newest alone.
+#[test]
+fn retry_after_wake_is_independent_of_the_journal() {
+    let home = scratch("retry-receipt");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    store.set_enabled(true, NOW).unwrap();
+    assert!(
+        store
+            .register(&record(0, "server_5xx"), NOW, &Register::default())
+            .unwrap()
+    );
+    let id = key(0);
+    let at = NOW + 2.0;
+    assert!(store.request_retry_now(&id, at, "gui").unwrap().0);
+    drop(store);
+    let db = rusqlite::Connection::open(home.join("state.sqlite")).unwrap();
+    db.execute_batch("DELETE FROM events").unwrap();
+    drop(db);
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    let found = (
+        store.retried_at(&id, at).unwrap(),
+        store.retried_at(&id, at + 1.0).unwrap(),
+    );
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+    assert_eq!(found, (true, false));
+}
+
+/// Preserve damaged receipts, initialize empty ones and bound the answer history.
 #[test]
 fn answered_requests_survive_a_broken_or_an_empty_receipts_file() {
     let home = scratch("receipts");
@@ -394,19 +520,17 @@ fn answered_requests_survive_a_broken_or_an_empty_receipts_file() {
     );
     let receipts = home.join("usage-answers.sqlite");
     let id = key(0);
-    for (round, before) in [
-        &b""[..],
-        b"not a database, and long enough to be read as one",
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    let broken = b"not a database, and long enough to be read as one";
+    for (round, before) in [&b"x"[..], broken, b""].into_iter().enumerate() {
         std::fs::write(&receipts, before).unwrap();
         let at = NOW + round as f64;
         assert!(store.ask_usage_check(&id, at, "retry").unwrap());
         assert!(!store.usage_check_done(&id, at, at).unwrap_or(false));
         store.usage_not_checked(&id, at, "busy").unwrap();
         assert_eq!(store.usage_check_asked(&id), None, "round {round}");
+        if !before.is_empty() {
+            assert_eq!(std::fs::read(&receipts).unwrap(), before);
+        }
     }
     let db = rusqlite::Connection::open(&receipts).unwrap();
     db.execute_batch(
@@ -544,3 +668,76 @@ fn a_new_tier_follows_a_withdrawal_or_an_exhausted_budget_back_to_waiting() {
     drop(store);
     std::fs::remove_dir_all(home).unwrap();
 }
+
+fn uncertain(store: &Store) {
+    store.set_enabled(true, NOW).unwrap();
+    store
+        .register(&record(0, "server_5xx"), NOW, &Register::default())
+        .unwrap();
+    assert!(
+        store
+            .reserve(&key(0), NOW + 10., &Claim::default())
+            .unwrap()
+    );
+    store
+        .update(
+            &key(0),
+            &Map::from([("state".into(), Value::from("submission_unknown"))]),
+            &Default::default(),
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_conversation_cancel_reaches_an_uncertain_submission_still_followed() {
+    let home = scratch("cancel-followed");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    uncertain(&store);
+    store.cancel_thread(THREAD, NOW + 11., "gui").unwrap();
+    store
+        .set_thread_enabled(THREAD, true, "gui", Some(NOW + 12.))
+        .unwrap();
+    let row = store.get(&key(0)).unwrap().unwrap();
+    assert_eq!(row["state"], Value::from("submission_unknown"));
+    assert!(car_machine::pyval::truthy(&row["cancel_requested"]));
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn history_keeps_the_last_instant_of_follow_up() {
+    let home = scratch("follow-boundary");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    uncertain(&store);
+    let through = NOW + 10. + car_store::actions::UNKNOWN_WINDOW;
+    assert_eq!(
+        store.hide_history(through, "gui").unwrap()["kept"],
+        Value::from(1)
+    );
+    assert_eq!(
+        store.hide_history(through + 1., "gui").unwrap()["hidden"],
+        Value::from(1)
+    );
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn a_resume_preserves_the_take_back_of_the_previous_period() {
+    let home = scratch("pause-between-looks");
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    uncertain(&store);
+    store.set_enabled(false, NOW + 11.).unwrap();
+    store.set_enabled(true, NOW + 11.).unwrap();
+    drop(store);
+    let store = Store::open_with(&home, pinned(false)).unwrap();
+    assert_eq!(
+        store.get(&key(0)).unwrap().unwrap()["withdraw_reason"],
+        Value::from("paused")
+    );
+    drop(store);
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[path = "store/stop_memory.rs"]
+mod stop_memory;

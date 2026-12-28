@@ -842,10 +842,8 @@ impl Backend for AskBackend {
         if launch_guard.key().is_some() {
             return asked(Value::Null);
         }
-        // Seat corefix: a guard that is no record's submission guard (a P2 record's, car-engine plugrecords.rs
-        // `RecordGuard`) cannot be rebuilt on the Python side from a key: it is entered here, around the test's
-        // backend's send, which is handed one already decided - the same consent, read under the same store lock,
-        // and the ledger told the launch as the reference's backend entering `store.record_guard` tells it.
+        // A record guard or one checking a draft cannot be reconstructed
+        // from a key. Enter it here and hand the backend its decision.
         let mut answer: Option<Py<Value>> = None;
         launch_guard.enter(&mut |permitted| {
             answer = Some(asked(Value::Bool(permitted)));
@@ -1172,6 +1170,9 @@ fn made(request: &Map) -> Engine {
 }
 
 fn sync(engine: &mut Engine, given: &Map) {
+    if let Some(elapsed) = given.get("elapsed").and_then(arithmetic) {
+        engine.monotonic = Box::new(move || elapsed);
+    }
     if let Some(Value::Object(options)) = given.get("options") {
         let mut fresh = Options::default();
         fresh.apply(options);
@@ -1185,8 +1186,7 @@ fn sync(engine: &mut Engine, given: &Map) {
     if let Some(value) = given.get("retiring") {
         engine.retiring = truthy(value);
     }
-    // Seat coreharness: what a test assigns of the engine's adopted policy (`engine.policy_values`; `engine.managed` is
-    // proxy5a3's, below), as the reference's attributes it reads every time.
+    // Adopt the test's policy at each call, as for managed settings below.
     if let Some(Value::Object(values)) = given.get("policy_values") {
         engine.policy_values = values.clone();
     }
@@ -1208,12 +1208,9 @@ fn sync(engine: &mut Engine, given: &Map) {
     if let Some(value) = given.get("home_key").and_then(text) {
         value.clone_into(&mut engine.home_key);
     }
-    // seat proxy5a3: what the Python side holds of `engine.managed` (a test may set it on the engine, as the reference
-    // reads that attribute where it holds back): car-engine's, before the call
     if let Some(value) = given.get("managed") {
         engine.managed = managed(value).unwrap_or_default();
     }
-    // seat proxy5f2: a test's replacement of the reference's `_record_problem` on the engine, asked in its place
     if let Some(value) = given.get("record_problem") {
         engine.record_problem_replaced = truthy(value).then(|| Box::new(asked_record_problem) as _);
     }

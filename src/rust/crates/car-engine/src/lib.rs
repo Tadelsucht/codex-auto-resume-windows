@@ -91,6 +91,7 @@ pub const UNSENT: &[RecordState] = &[
 ];
 
 /// `log(thread_id, event, detail)`.
+pub type ReconciliationLog = Box<dyn Fn(&str, &str) -> bool>;
 pub type Log = Box<dyn FnMut(Option<&str>, &str, &Value)>;
 /// `notify(event, payload)`: a failure is the notifier's, and is logged.
 pub type Notify = Box<dyn FnMut(&str, &Map) -> Py<()>>;
@@ -135,6 +136,7 @@ pub struct Engine {
     pub dispatch_lock: Option<Arc<Mutex<()>>>,
     pub clock: Box<dyn Fn() -> f64>,
     pub log_sink: Log,
+    pub reconciliation_log: Option<ReconciliationLog>,
     pub notify_sink: Notify,
     pub language: String,
     pub home_lock: Box<dyn Fn() -> Py<bool>>,
@@ -146,9 +148,14 @@ pub struct Engine {
     /// The key of the folder the default home is: what a new record of its is compared by where that folder was one of
     /// the others before (car-store's `folders.rs`). Never in an id: v0.6.26 and v0.6.28 make the same ones.
     pub default_home_key: String,
+    bound_home: Option<(String, String)>,
     pub wake_pending: Box<dyn Fn() -> bool>,
+    /// Stop before each attempt. At launch also check the settings snapshot.
+    pub stop_pending: Box<dyn Fn(bool) -> bool>,
     home: HomeKey,
     pub retiring: bool,
+    /// An unreadable removal list permits detection and reconciliation only.
+    pub removal_pending: bool,
     pub open_store: bool,
     pub once_words: Option<Box<dyn OnceWords>>,
     pub policy_values: Map,
@@ -203,10 +210,13 @@ pub struct Engine {
     pub(crate) usage_unwritten: HashSet<String>,
     pub(crate) loaded_cache: HashMap<String, (f64, Value)>,
     pub(crate) watch_offset: u64,
+    pub(crate) watch_failures: std::collections::HashSet<String>,
+    pub(crate) refunds: HashMap<String, announce::Refund>,
+    pub word_wait: delivery::WordWait,
+    pub(crate) kept_notice: std::cell::Cell<bool>,
     pub(crate) once_sent: HashMap<String, Value>,
     pub(crate) once_back: HashMap<String, Value>,
     pub(crate) once_seen: HashMap<String, Value>,
-    pub(crate) once_doubted: HashSet<String>,
     pub(crate) session_holders: HashMap<String, Value>,
     pub(crate) session_kinds: Option<BTreeSet<String>>,
     pub(crate) widened: Option<BTreeSet<String>>,
@@ -216,7 +226,7 @@ pub struct Engine {
     /// `_records_flying`: the plug's records watched in flight, by id, in the order first seen.
     pub(crate) records_flying: Map,
     /// `_back_refused`: the plug's records Codex would not give back out of its queue.
-    pub(crate) back_refused: HashSet<String>,
+    pub(crate) back_refused: HashMap<String, recordchannel::Withdrawal>,
     /// The digest of each plug record's words as they were sent, until it ends (`recordchannel.rs`, A17). Never in the
     /// record: the plug is told what v0.6.26 told it.
     pub(crate) words_sent: HashMap<String, String>,
@@ -225,7 +235,7 @@ pub struct Engine {
     /// P12: what opens a store for a worker (`open_store`), the pool open for this tick, the worker taken for the send
     /// being dispatched, and whether that send goes to it (`_pool`, `_held_slot`, `_pooling`).
     pub(crate) opener: Option<launches::Opener>,
-    pub(crate) pool: Option<launches::LaunchPool<Rec>>,
+    pub(crate) pool: Option<launches::LaunchPool<(Rec, Row)>>,
     pub(crate) held_slot: Option<launches::Slot>,
     pub(crate) pooling: bool,
 }
@@ -254,7 +264,6 @@ impl Engine {
             ("once_sent", self.once_sent.len()),
             ("once_back", self.once_back.len()),
             ("once_seen", self.once_seen.len()),
-            ("once_doubted", self.once_doubted.len()),
             ("session_holders", self.session_holders.len()),
             ("loaded_since", self.loaded_since.len()),
             ("for_open_seen", self.for_open_seen.len()),
@@ -306,6 +315,7 @@ impl Engine {
             plug: given.plug,
             dispatch_lock: given.dispatch_lock,
             clock,
+            reconciliation_log: None,
             log_sink: given.log.unwrap_or_else(|| Box::new(|_, _, _| {})),
             notify_sink: given.notify.unwrap_or_else(|| Box::new(|_, _| Ok(()))),
             language: given.language.unwrap_or_else(|| "en".into()),
@@ -319,8 +329,11 @@ impl Engine {
             home: HomeKey::new(given.home_key.as_str().into()),
             home_key: given.home_key,
             default_home_key: String::new(),
+            bound_home: None,
             wake_pending: Box::new(|| false),
+            stop_pending: Box::new(|_| false),
             retiring: false,
+            removal_pending: false,
             open_store: given.open_store,
             once_words: given
                 .once_words
@@ -367,10 +380,13 @@ impl Engine {
             usage_unwritten: HashSet::new(),
             loaded_cache: HashMap::new(),
             watch_offset: 0,
+            watch_failures: Default::default(),
+            refunds: HashMap::new(),
+            word_wait: Default::default(),
+            kept_notice: Default::default(),
             once_sent: HashMap::new(),
             once_back: HashMap::new(),
             once_seen: HashMap::new(),
-            once_doubted: HashSet::new(),
             session_holders: HashMap::new(),
             session_kinds: None,
             widened: None,
@@ -378,7 +394,7 @@ impl Engine {
             for_open_seen: HashMap::new(),
             wrap_ups: HashMap::new(),
             records_flying: Map::new(),
-            back_refused: HashSet::new(),
+            back_refused: HashMap::new(),
             words_sent: HashMap::new(),
             records_noted: HashSet::new(),
             opener: None,
@@ -403,8 +419,9 @@ impl Engine {
     /// `tick()`: one pass of the loop. v0.6.19 (issue #50): a person's usage check is served at this tick's looks or
     /// said not checked at its end.
     pub fn tick(&mut self) -> Py<()> {
+        self.bind_home().map_err(|error| error.class())?;
         let now = self.now();
-        let before = self.store.usage_checks_asked(now).unwrap_or_default();
+        let before = self.store.usage_snapshot(now);
         // `try: self._tick() finally: self._usage_checks_left(before)`: run however the tick ends, a panic included,
         // which then goes on to the caller as the exception would.
         // Lend one value to all the looks. Restore the public map before
@@ -413,6 +430,9 @@ impl Engine {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.tick_once()));
         if let Value::Object(map) = std::mem::replace(&mut self.tick_policy, Value::Null) {
             self.policy_values = map;
+        }
+        if self.kept_notice.take() {
+            self.log(None, "once_words_kept", Value::Null);
         }
         self.usage_checks_left(&before);
         match result {
@@ -429,7 +449,7 @@ impl Engine {
         if self.observe_projections().is_err() {
             self.log(None, "projection_check_unavailable", Value::Null);
         }
-        car_scheduler::watch::watch(self)?;
+        self.watch()?;
         self.observe_all()?;
         self.watch_resent()?; // v0.6.14: a resend found twice; nothing for the standard edition
         self.prune_once_words(); // v0.6.16-beta.3
@@ -493,7 +513,7 @@ impl Engine {
             ));
         }
         for rec in &due {
-            if (self.wake_pending)() {
+            if self.interrupted(false) {
                 break;
             }
             if car_scheduler::caught(|| self.look(rec)).is_err() {
@@ -505,9 +525,11 @@ impl Engine {
             }
         }
         if let Some(pool) = self.pool.take() {
-            pool.close(&mut |current, response| self.settle_launch(current.row(), &response, true));
+            pool.close(&mut |(current, claim), response| {
+                self.settle_launch(current.row(), &claim, &response, false)
+            });
         }
-        if (self.wake_pending)() {
+        if self.interrupted(false) {
             return Ok(());
         }
         // v0.6.14: what the watch found no trace of, put to the plug for one more send (P7).
@@ -578,12 +600,22 @@ impl Engine {
 
     /// `_claimed(thread_id)`: this home's records that may have put a continuation into `thread_id`.
     pub fn claimed(&self, thread_id: &str) -> Py<Vec<Row>> {
-        Ok(self
-            .store
-            .claimed_on_thread(thread_id)?
-            .into_iter()
-            .filter(|row| py::text_of(row, "home_key") == Some(self.home_key.as_str()))
-            .collect())
+        let mut matches = Vec::new();
+        for row in self.store.claimed_on_thread(thread_id)? {
+            let Some(home) = py::text_of(&row, "home_key") else {
+                continue;
+            };
+            // A change of role changes the key, but the old marker still belongs to this folder.
+            let ours = if home.is_empty() && !self.home_key.is_empty() {
+                self.store.default_owner(&row)?.as_deref() == Some(self.home_key.as_str())
+            } else {
+                home == self.home_key || (self.home_key.is_empty() && home == self.default_home_key)
+            };
+            if ours {
+                matches.push(row);
+            }
+        }
+        Ok(matches)
     }
 }
 

@@ -92,7 +92,7 @@ class PinnedPopupFaceTests(unittest.TestCase):
         import motion_tip
         for module, calls in ((motion_popup, ("self.renderer.layout(", "self.renderer.draw(")),
                               (motion_tip, ("self.renderer.tip_layout(", "self.renderer.draw_tip(")),
-                              (motion_card, ("notice_window.Card(", "self._drawn("))):
+                              (motion_card, ("render.card(", "self._drawn("))):
             source = Path(module.__file__).read_text(encoding="utf-8")
             for call in calls:
                 at = source.index(call)
@@ -103,7 +103,16 @@ class PinnedPopupFaceTests(unittest.TestCase):
     def test_the_popup_motion_is_set_in_segoe_ui_here_too(self):
         import motion_popup
         with self.machine(ELSEWHERE):
+            from types import SimpleNamespace
+            from codex_auto_resume.ui import popup as tray_popup
+            # Check the job's actual pin and the individual faces exposed by the reference.
             frames = motion_popup.PopupFrames("en", scale=1.0)
+            try:
+                frames.view()
+                self.assertEqual(frames.renderer.session.pinned, "Segoe UI")
+            finally:
+                frames.close()
+            frames = motion_popup.PopupFrames("en", scale=1.0, render=SimpleNamespace(renderer=tray_popup.Renderer))
             try:
                 frames.view()
                 faces = dict(frames.renderer.fonts.faces)

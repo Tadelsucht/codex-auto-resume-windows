@@ -293,12 +293,22 @@ fn ledger_numbers_failure_does_not_break_actions() {
 
 #[test]
 fn closed_waits_for_a_write_that_is_still_running() {
+    check_close(Action::Toggle(false));
+}
+#[test]
+fn closed_waits_for_card_fallback() {
+    check_close(Action::NoticeComplete {
+        id: 1.into(),
+        shown: false,
+    });
+}
+fn check_close(action: Action) {
     let core = Arc::new(Fake::default());
     let actions = Actions::isolated(core.clone());
     let (release, wait) = mpsc::channel();
     let (entered, inside) = mpsc::channel();
     let (done, finished) = mpsc::channel();
-    actions.ask(Action::Toggle(false), move |_| {
+    actions.ask(action, move |_| {
         entered.send(()).unwrap();
         let _ = wait.recv_timeout(Duration::from_secs(5));
         done.send(()).unwrap();
@@ -318,4 +328,94 @@ fn closed_waits_for_a_write_that_is_still_running() {
         std::thread::yield_now();
     }
     assert!(finished.recv_timeout(Duration::from_secs(5)).is_ok());
+}
+
+#[test]
+fn sign_out_gives_an_outstanding_cancel_time_to_finish() {
+    let actions = Actions::isolated(Arc::new(Fake::default()));
+    let (release, wait) = mpsc::channel();
+    actions.ask(Action::NoticeAction("cancel".into()), move |_| {
+        let _ = wait.recv_timeout(Duration::from_secs(4));
+    });
+    let settle = actions.session_end();
+    let (send, done) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        settle();
+        send.send(()).unwrap();
+    });
+    assert!(done.recv_timeout(Duration::from_millis(100)).is_err());
+    release.send(()).unwrap();
+    done.recv_timeout(Duration::from_secs(1)).unwrap();
+    worker.join().unwrap();
+}
+
+#[test]
+fn refused_host_lines_reach_the_launcher_once_in_order() {
+    let home = std::env::temp_dir().join(format!(
+        "car-log-{}",
+        car_platform::random::token_hex(8).unwrap()
+    ));
+    std::fs::create_dir(&home).unwrap();
+    let core = Arc::new(Fake::default());
+    let logger = host_log(core.clone(), &home);
+    logger.write("first");
+    logger.write("두 번째");
+    logger.flush(Duration::from_secs(5));
+    let lines = std::fs::read_to_string(home.join("logs/launcher.log"));
+    std::fs::remove_dir_all(&home).unwrap();
+    let lines = lines.unwrap();
+    assert!(lines.ends_with("\r\n"));
+    let messages: Vec<_> = lines.split_terminator("\r\n").map(|s| &s[22..]).collect();
+    assert_eq!(messages, ["watcher host: first", "watcher host: 두 번째"]);
+    assert_eq!(
+        *core.actions.lock().unwrap(),
+        [Action::Log("first".into()), Action::Log("두 번째".into())]
+    );
+}
+
+#[test]
+fn both_exit_paths_wait_alongside_the_closed_acknowledgement() {
+    for code in [Some(4), None] {
+        let actions = Actions::isolated(Arc::new(Fake::default()));
+        let (release, wait) = mpsc::channel();
+        let (done, finished) = mpsc::channel();
+        actions.ask(Action::Toggle(false), move |_| {
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        });
+        actions.acknowledge(None, Action::Closed);
+        let exit = std::thread::spawn(move || done.send(actions.finish(code)).unwrap());
+        let early = finished.recv_timeout(Duration::from_millis(150));
+        release.send(()).unwrap();
+        exit.join().unwrap();
+        assert!(early.is_err(), "{code:?} left before the write");
+        assert_eq!(finished.recv().unwrap(), code);
+    }
+}
+
+#[test]
+fn shutdown_delivers_all_two_hundred_lines_without_fallback() {
+    #[derive(Default)]
+    struct Accept(Mutex<Vec<Action>>);
+    impl Core for Accept {
+        fn next(&self, _: u32) -> Option<String> {
+            unreachable!()
+        }
+        fn stop(&self) -> i32 {
+            unreachable!()
+        }
+        fn post(&self, action: Action) -> Value {
+            self.0.lock().unwrap().push(action);
+            object([("ok", true.into())])
+        }
+    }
+    let core = Arc::new(Accept::default());
+    let (tx, rx) = mpsc::channel();
+    let log = Log::start(core.clone(), move |line| tx.send(line).unwrap());
+    for n in 0..200 {
+        log.write(format!("line {n}"));
+    }
+    log.flush(Duration::from_secs(5));
+    let expected: Vec<_> = (0..200).map(|n| Action::Log(format!("line {n}"))).collect();
+    assert_eq!(*core.0.lock().unwrap(), expected);
+    assert!(rx.try_recv().is_err());
 }

@@ -26,183 +26,25 @@ use std::path::Path;
 
 const REPORT: &str = "compat_report";
 const WEB: &str = "report.web";
-fn capability(i: usize, k: &str) -> Value {
-    let mut m = fields([
-        ("id", k.into()),
-        ("state", "armed".into()),
-        ("stored", "armed".into()),
-        ("keep_on", (!i.is_multiple_of(3)).into()),
-        ("send_again", (i % 3 == 2 && k != REPORT).into()),
-        (
-            "notice",
-            if k == REPORT {
-                "hook_exception"
-            } else {
-                "duplicate_seen"
-            }
-            .into(),
-        ),
-    ]);
-    if k == REPORT {
-        m.insert("kind".into(), "action".into());
-    }
-    if k == "structured_rules" {
-        m.insert("rules_editor".into(), true.into());
-        m.insert("samples".into(), true.into());
-    }
-    let opts = match k {
-        "window_anchor" => {
-            r#"{"options":[{"key":"anchor_at_1","custom":[2,1441],"choices":[1,2,420],"value":420},{"key":"anchor_after_reset","value":1}]}"#
-        }
-        "usage_wrap_up" => {
-            r#"{"options":[{"key":"wrap_five_hour","value":90,"choices":[85,90],"custom":[1,100]},{"key":"wrap_style","value":5,"choices":[1,2,3,4,5]},{"key":"wrap_reset_time","value":1}]}"#
-        }
-        "account_auto_switch" => r#"{"options":[{"key":"full_email","value":1}]}"#,
-        _ => "{}",
-    };
+mod states;
+use states::state;
 
-    m.extend(map(opts));
-    Value::Object(m)
+fn check(f: Features, locale: &str, room: Room, skin: &Skin, setter: &Typesetter) {
+    let lines = findings(f, locale, room, skin, setter, false);
+    assert!(
+        lines.is_empty(),
+        "{locale} {} {:?} {lines:?}",
+        room.scale,
+        skin.theme().design()
+    );
 }
-fn state(words: &Map, id: &str) -> Features {
-    let mut f = Features::default();
-    let c = &mut f.c;
-    c.words = words.clone();
-    if id.is_empty() {
-        return f;
-    }
-    let open = if id == WEB { REPORT } else { id };
-    let mut listing = map(
-        r#"{"done":true,"policy":{"force_shadow":true,"allowed":["early_reset"]},"global_hourly":6,"global_hourly_default":12}"#,
-    );
-    let rows = words
-        .keys()
-        .filter_map(|k| k.as_str()?.strip_prefix("name."))
-        .enumerate()
-        .map(|(i, k)| capability(i, k))
-        .collect();
-    listing.insert("capabilities".into(), Value::Array(rows));
-    c.requested = Some(open.into());
-    c.adopt(listing);
-    assert_eq!(c.open, open);
-    let mut statement = crate::tests::statement();
-    statement.insert(
-        "check".into(),
-        map(r#"{"grade":"auto_checked","version":"codex-cli 0.166.0-alpha.5.1"}"#).into(),
-    );
-    statement.insert("capability".into(), open.into());
-    let warnings = words
-        .iter()
-        .filter(|(k, _)| {
-            k.as_str().unwrap().starts_with("warning.")
-                && !matches!(k.as_str().unwrap(), "warning.title" | "warning.note")
-        })
-        .map(|(k, v)| {
-            Value::Object(fields([
-                ("warning", k.as_str().unwrap().into()),
-                ("text", v.clone()),
-            ]))
-        })
-        .collect();
-    statement.insert(
-        "warnings".into(),
-        fields([
-            ("items", Value::Array(warnings)),
-            ("note", c.word("warning.note").into()),
-            ("title", c.word("warning.title").into()),
-        ])
-        .into(),
-    );
-    let fields_ = words
-        .iter()
-        .filter(|(k, _)| {
-            k.as_str()
-                .unwrap()
-                .starts_with(&format!("statement.{open}."))
-        })
-        .map(|(k, v)| {
-            Value::Object(fields([
-                ("title", k.as_str().unwrap().into()),
-                ("text", v.clone()),
-            ]))
-        })
-        .collect();
-    statement.insert("fields".into(), Value::Array(fields_));
-    c.read_statement(open, statement);
-    let kept = map(include_str!("audit.json"));
-    for cmd in [
-        "advanced-account",
-        "advanced-accounts",
-        "advanced-analytics",
-        "advanced-fleet",
-    ] {
-        c.cards.insert(cmd, object(&kept, cmd).unwrap().clone());
-    }
-    for (cmd, content) in [
-        (
-            "advanced-resets",
-            r#"{"done":true,"count_unproven":true,"reading":{"credits":3},"families":[{"minutes":300,"open_full":true},{"minutes":10080}],"rules":[{"state":"ready","capability":"reset_credit","reason":"ask_first","minutes":300,"rule_id":2},{"state":"held","capability":"reset_message","rule_id":1,"words":"Example","minutes":10080}]}"#,
-        ),
-        (
-            "advanced-keep-going",
-            r#"{"done":true,"count_capped":true,"rows":[{"thread_id":"example","state":"on","used":1,"allowed":3}]}"#,
-        ),
-        (
-            "advanced-prompts",
-            r#"{"done":true,"after_turn_unproven":true}"#,
-        ),
-        (
-            "advanced-power-tasks",
-            r#"{"done":true,"running":[{"thread_id":"example","name":"Example"}]}"#,
-        ),
-        (
-            "advanced-courier",
-            r#"{"events":1,"channels":[{"channel":"ntfy","saved":true},{"channel":"webhook","saved":true},{"channel":"telegram","saved":true},{"channel":"email","saved":true}],"telegram":{"token_saved":true},"event_order":["usage_limit_detected","recovered","failed","needs_you","stopped_unexpectedly","restarted","update_offered"]}"#,
-        ),
-        (
-            "advanced-api",
-            r#"{"done":true,"state":"running","token_saved":true,"url":"http://127.0.0.1:8080","lan":true,"lan_urls":["http://192.0.2.1:8080"],"port":8080}"#,
-        ),
-        (
-            "advanced-remote-pair-state",
-            r#"{"done":true,"state":"running","token_saved":true,"paired":true,"continue":true}"#,
-        ),
-        (
-            "advanced-rules",
-            r#"{"limit":16,"rules":[{"tag":"brandNewVariant","known":true,"status_from":500,"status_to":599,"category":"stream_interrupted"}],"tags":["brandNewVariant","seenOnlyInTheSamples"]}"#,
-        ),
-        (
-            "advanced-samples",
-            r#"{"samples":[{"tag":"anotherVeryLongCodeOfCodexsOwnNamingSomethingNew","status":503,"form":"tagged","count":12,"last":"2027-01-15"}]}"#,
-        ),
-        (
-            "advanced-watch-log",
-            r#"{"done":true,"full":true,"days":30,"entries":[{"answer":null,"points":["schedule"],"count":123456,"last":"2027-01-15"}]}"#,
-        ),
-    ] {
-        c.cards.insert(cmd, map(content));
-    }
-    if open == "usage_wrap_up" {
-        c.cards.insert("advanced-wordings",map(r#"{"done":true,"limit":2000,"previews":{"300":"Example","10080":"Example"},"wordings":{}}"#));
-    }
-    if open == REPORT {
-        let m = maps(&kept, "reports").nth(usize::from(id == WEB)).unwrap();
-        f.report.built = object(m, "built").cloned();
-        f.report.checked = object(m, "checked").cloned();
-        f.report.last = object(m, "last").cloned();
-        if let Some(k) = text(m, "job") {
-            f.report.report_started_for_audit(k)
-        }
-        for (k, key) in [("report.login", "login"), ("report.word", "word")] {
-            let e = f
-                .fields
-                .field(k, k, car_ui::edit::Kind::Line, 64, get(m, key));
-            f.fields.edits.insert(k, e);
-        }
-    }
-    f
-}
-fn check(mut f: Features, locale: &str, room: Room, skin: &Skin, setter: &Typesetter) {
+fn arranged(
+    f: &mut Features,
+    locale: &str,
+    room: Room,
+    skin: &Skin,
+    setter: &Typesetter,
+) -> (Tree, Nodes) {
     let mut data = Data::default();
     data.now = 1800000000.;
     let plug = Advanced::default();
@@ -227,6 +69,21 @@ fn check(mut f: Features, locale: &str, room: Room, skin: &Skin, setter: &Typese
     f.update(&mut view);
     tree.arrange(room, m);
     crate::frame::fit(&mut tree, &nodes, room, m);
+    (tree, nodes)
+}
+
+mod geometry;
+
+fn findings(
+    mut f: Features,
+    locale: &str,
+    room: Room,
+    skin: &Skin,
+    setter: &Typesetter,
+    canary: bool,
+) -> Vec<String> {
+    let (mut tree, nodes) = arranged(&mut f, locale, room, skin, setter);
+    let m = measure(setter, room);
     let scroll = nodes.scroll.unwrap();
     let clip = tree.pixels(scroll);
     let list_id = nodes.id(crate::frame::LIST).unwrap();
@@ -256,6 +113,30 @@ fn check(mut f: Features, locale: &str, room: Room, skin: &Skin, setter: &Typese
     for &id in &nodes.stops {
         assert!(nodes.key(id).is_some(), "{locale} {} {id:?}", f.c.open);
     }
+    if canary {
+        // Freeze the real page's layout first. Changing the catalog itself
+        // would widen the list column as well as the open card's heading.
+        let mut edits = Vec::new();
+        let labels = [
+            (f.c.w("limits"), "W"),
+            (f.c.name("early_reset"), "N"),
+            (f.c.w("nav"), "T"),
+        ];
+        tree.walk(|node| {
+            if let Some(widget) = node.widget {
+                for (original, letter) in &labels {
+                    if widget.said().name == original.as_str() {
+                        edits.push((node.id, letter.repeat(400)));
+                    }
+                }
+            }
+        });
+        for (id, text) in edits {
+            if tree.get::<car_ui::tree::Label>(id).is_some() {
+                tree.change::<car_ui::tree::Label>(id, |label| label.set_text(&text));
+            }
+        }
+    }
     let mut lines = audit::audit(&f.c.open, &tree, skin, m, room.flow);
     for (_, o) in f.c.choices() {
         if let Some(dialog) = crate::usage::Custom::new(&f.c, o) {
@@ -269,12 +150,7 @@ fn check(mut f: Features, locale: &str, room: Room, skin: &Skin, setter: &Typese
             lines.extend(audit::audit(tag, &d.tree, skin, m, room.flow));
         }
     }
-    assert!(
-        lines.is_empty(),
-        "{locale} {} {:?} {lines:?}",
-        room.scale,
-        skin.theme().design()
-    );
+    lines
 }
 fn words(locale: &str) -> Map {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
@@ -615,6 +491,22 @@ fn timeline_fallback_and_row_overlays_in_every_catalog() {
     )
     .unwrap();
     let other = PendingRow::read(map(r#"{"code":"withdraw","reason":"other"}"#).into()).unwrap();
+    let neighbours = [
+        r#"{"code":"withdraw","reason":"cancel"}"#,
+        r#"{"code":"withdraw","reason":null}"#,
+        r#"{"code":"release_claim","reason":"channel_not_taken"}"#,
+        r#"{"code":"withdraw","reason":"channel_not_taken_"}"#,
+        r#"{"code":"withdraw","reason":"Channel_Not_Taken"}"#,
+    ]
+    .map(|s| PendingRow::read(map(s).into()).unwrap());
+    let unchanged = || {
+        for event in &neighbours {
+            let mut cell = String::from("original state");
+            plug.timeline_line(event, &mut cell);
+            assert_eq!(cell, "original state");
+        }
+    };
+    unchanged();
     let mut detail = String::new();
     plug.timeline_line(&row, &mut detail);
     assert_eq!(detail, get(&words("en"), "page.timeline.channel_not_taken"));
@@ -624,6 +516,8 @@ fn timeline_fallback_and_row_overlays_in_every_catalog() {
     for &locale in l10n::LOCALES {
         let catalog = words(locale);
         plug.adopt_catalog(locale, &catalog);
+        unchanged();
+        detail.clear();
         plug.timeline_line(&row, &mut detail);
         plug.timeline_line(&other, &mut detail);
         assert_eq!(detail, get(&catalog, "page.timeline.channel_not_taken"));
@@ -668,6 +562,72 @@ fn timeline_fallback_and_row_overlays_in_every_catalog() {
             "chat.cancel",
         ] {
             w(key);
+        }
+    }
+}
+
+// pagecase.LayoutCase splits the 110 locale/DPI pairs across five CI jobs.
+// This runs on the retained tree, with the same data and checks as matrix().
+// The two full matrices above always run independently of these shares.
+#[test]
+fn dealt_layouts() {
+    let drawing = Drawing::new().unwrap();
+    let skin = Skin::new(
+        &drawing,
+        Theme::new(Appearance::Light, Design::ALL[0], None),
+    );
+    let requested = std::env::var("CAR_LAYOUT_PAIRS").unwrap_or_else(|_| "en:100 canary".into());
+    assert!(!requested.trim().is_empty());
+    for spec in requested.split_whitespace() {
+        let (locale, percent) = if spec == "canary" {
+            ("en", "100")
+        } else {
+            spec.split_once(':').unwrap()
+        };
+        assert!(l10n::LOCALES.contains(&locale));
+        let percent = percent.parse::<u32>().unwrap();
+        assert!([100, 125, 150, 175, 200].contains(&percent));
+        let scale = percent as f32 / 100.;
+        let room = Room {
+            width: (960. * scale).round_ties_even() as i32,
+            height: (484. * scale).round_ties_even() as i32,
+            scale,
+            flow: Flow::of(locale),
+        };
+        let setter = Typesetter::new(
+            &drawing,
+            locale,
+            if room.flow == Flow::RightToLeft {
+                Reading::RightToLeft
+            } else {
+                Reading::LeftToRight
+            },
+        );
+        setter.set_scale(scale);
+        let w = words(locale);
+        if spec == "canary" {
+            let mut report = findings(state(&w, "early_reset"), locale, room, &skin, &setter, true);
+            report.extend(findings(state(&w, ""), locale, room, &skin, &setter, true));
+            for needle in ["WWWW", "NNNN", "TTTT"] {
+                assert!(
+                    report
+                        .iter()
+                        .any(|s| s.contains(needle) && s.contains(" :: needs ")),
+                    "{needle}: {report:?}"
+                );
+            }
+            println!("audited {spec} WWWW NNNN TTTT");
+        } else {
+            let ids = w
+                .keys()
+                .filter_map(|k| k.as_str()?.strip_prefix("name."))
+                .chain([WEB, ""]);
+            let mut count = 0;
+            for id in ids {
+                check(state(&w, id), locale, room, &skin, &setter);
+                count += 1;
+            }
+            println!("audited {spec} {count}");
         }
     }
 }

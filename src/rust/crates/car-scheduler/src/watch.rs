@@ -106,13 +106,13 @@ fn row_of(pairs: Vec<(&'static str, Value)>) -> Row {
     row
 }
 
-fn key_of(row: &Row) -> String {
+pub(super) fn key_of(row: &Row) -> String {
     text_of(row, "interruption_id")
         .unwrap_or_default()
         .to_owned()
 }
 
-fn thread_of(row: &Row) -> String {
+pub(super) fn thread_of(row: &Row) -> String {
     text_of(row, "thread_id").unwrap_or_default().to_owned()
 }
 
@@ -165,8 +165,10 @@ pub fn watch_needed<H: Host>(host: &H) -> Py<bool> {
         };
         if queued
             || (record.state().typed() == Some(&RecordState::SubmissionUnknown)
-                && host.clock() - submitted_or(record.to_row(), 0.0)?
-                    <= host.option("conservative_poll_seconds")
+                && stops::recent(
+                    host.clock() - submitted_or(record.to_row(), 0.0)?,
+                    host.option("conservative_poll_seconds"),
+                )
                 && stops::requested(host, record.to_row())
                     .map_err(|fault| fault.class())?
                     .is_some())
@@ -187,6 +189,7 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
     let mut rows = host
         .records_with(WATCHED_STATES)
         .map_err(|fault| fault.class())?;
+    host.retain_watch_failures(&rows);
     if !rows.is_empty() {
         let offset = host.watch_offset();
         let start = (*offset % rows.len() as u64) as usize;
@@ -212,12 +215,19 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
         {
             continue;
         }
-        if host.for_open_rests(row)? {
+        if host.for_open_rests(row)?
+            && stops::requested(host, row)
+                .map_err(|f| f.class())?
+                .is_none()
+        {
             continue;
         }
-        let looked = crate::caught(|| -> Py<()> {
+        let mut read_history = None;
+        let looked = crate::caught(|| {
             let lock = host.dispatch_lock();
-            let _held = lock.as_ref().map(|lock| lock.lock());
+            let held = lock
+                .as_ref()
+                .map(|lock| lock.lock().unwrap_or_else(|e| e.into_inner()));
             let key = InterruptionId::new(Str::from(key_of(row)));
             let current = host
                 .watch_store()
@@ -236,20 +246,27 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
                 {
                     // Between polls only look for the stopped item. In particular an
                     // empty queue must not move the next history check forward.
-                    stops::without_history(host, row, None).map_err(|fault| fault.class())?;
+                    if stops::retained_stop(row).is_some() {
+                        // A returned item merits a history check now. Only
+                        // readable history can start a new settlement.
+                        if !host
+                            .watch_source()
+                            .queued_rows(&thread_of(row), &host.proof(row))?
+                            .is_empty()
+                        {
+                            watch_one(host, row, held, &mut read_history)?;
+                        }
+                    } else {
+                        stops::without_history(host, row, || Ok(()))
+                            .map_err(|fault| fault.class())?;
+                    }
                 } else {
-                    watch_record(host, row)?;
+                    watch_one(host, row, held, &mut read_history)?;
                 }
             }
             Ok(())
         });
-        if looked.is_err() {
-            host.log(
-                Some(&thread_of(row)),
-                "reconciliation_unavailable",
-                Value::Null,
-            );
-        }
+        host.reconciliation(row, looked.is_err(), read_history);
     }
     Ok(())
 }
@@ -257,6 +274,15 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
 /// `watch_record(row)`: follow one continuation that may be in Codex. Never sends anything. Where a plug may ask for a
 /// resend, what each look finds is remembered for it (engine/resend.py).
 pub fn watch_record<H: Host>(host: &mut H, row: &Row) -> Py<()> {
+    watch_one(host, row, None, &mut None)
+}
+
+fn watch_one<H: Host>(
+    host: &mut H,
+    row: &Row,
+    held: Option<std::sync::MutexGuard<'_, ()>>,
+    read_history: &mut Option<bool>,
+) -> Py<()> {
     let now = host.clock();
     let (thread, marker) = (thread_of(row), host.proof(row));
     let key = key_of(row);
@@ -264,19 +290,29 @@ pub fn watch_record<H: Host>(host: &mut H, row: &Row) -> Py<()> {
     let found = match host.watch_source().marker_rows(&thread, &marker) {
         Ok(found) => found,
         Err(error) => {
-            return stops::without_history(host, row, Some(error)).map_err(|fault| fault.class());
+            // Only coalesce the history error itself, never a queue error or panic.
+            return stops::without_history(host, row, || {
+                *read_history = (error != "Exception").then_some(false);
+                Err(Fault::from_class(error))
+            })
+            .map_err(|fault| fault.class());
         }
     };
-    if found.len() > 1 {
-        // Our unique marker in two places cannot be explained by one send, so no turn is picked. Anything still queued
-        // is still taken back.
-        correlate::uncertain(host, row, "duplicate_marker", 60.0)?;
+    *read_history = Some(true);
+    // Even a matching history row cannot account for an original still queued.
+    let checked = if !found.is_empty()
+        && let Some(reason) = stops::requested(host, row).map_err(|f| f.class())?
+    {
         let queued = host.watch_source().queued_rows(&thread, &marker)?;
-        stops::remember(host, row, &queued).map_err(|fault| fault.class())?;
-        for item in queued {
-            delete(host, row, &thread, get(&item, "id"));
+        if !queued.is_empty() {
+            return stops::unconfirmed(host, row, &queued, &reason).map_err(|f| f.class());
         }
-        return Ok(());
+        true
+    } else {
+        false
+    };
+    if found.len() > 1 {
+        return correlate::duplicates(host, row, checked, held).map_err(|fault| fault.class());
     }
     if let Some(first) = found.first() {
         return correlate(host, row, first);
@@ -407,7 +443,7 @@ pub fn withdraw_reason<H: Host>(host: &mut H, row: &Row) -> Py<Reason> {
     if host.watch_source().foreign_queued(&thread, &marker)? != 0 {
         return take("user_queued_input");
     }
-    if turns.is_empty() && !host.valid_interruption(row)? {
+    if turns.is_empty() && host.superseded(row).map_err(|fault| fault.class())? {
         return take("superseded");
     }
     let loaded = host.loaded(&thread)?;
@@ -454,19 +490,7 @@ pub fn withdraw_reason<H: Host>(host: &mut H, row: &Row) -> Py<Reason> {
     })
 }
 
-/// `_delete(thread, queue_id)`: whether the backend said the delete happened (`is True`); a failure is no.
-fn delete<H: Host>(host: &mut H, row: &Row, thread: &str, queue_id: &Value) -> bool {
-    let Some(queue_id) = text(queue_id) else {
-        // Codex's queue ids are text; any other value could not name a row to delete.
-        return false;
-    };
-    if host.watch_source().queue_fingerprints()
-        && !ownership::unchanged(host, row, thread, queue_id)
-    {
-        return false;
-    }
-    matches!(host.delete_queue(thread, queue_id), Ok(Value::Bool(true)))
-}
+use ownership::delete;
 
 /// `SESSION_WITHDRAWALS.get(reason, reason)`, and a beta's `CHANNEL_WITHDRAWALS` (P23's `channel_not_taken` is stored
 /// as `not_delivered_on_open`).
@@ -477,13 +501,23 @@ fn stored_reason(reason: &str) -> String {
 /// `withdraw(row, queue_ids, reason)`: delete our queued item. A successful delete is not proof that it never ran:
 /// Codex can report the delete after the turn has already started. The settle that follows decides.
 pub fn withdraw<H: Host>(host: &mut H, row: &Row, queue_ids: &[Value], reason: &str) -> Py<()> {
+    withdraw_checked(host, row, queue_ids, reason, false).map_err(|fault| fault.class())
+}
+
+fn withdraw_checked<H: Host>(
+    host: &mut H,
+    row: &Row,
+    queue_ids: &[Value],
+    reason: &str,
+    strict: bool,
+) -> Result<(), Fault> {
     let (shown, reason) = (reason.to_owned(), stored_reason(reason)); // v0.6.16-beta.4 (tosession.py)
     let now = host.clock();
     let (thread, marker) = (thread_of(row), host.proof(row));
     let key = key_of(row);
     let results: Vec<bool> = queue_ids
         .iter()
-        .map(|queue_id| delete(host, row, &thread, queue_id))
+        .map(|queue_id| delete(host, row, &thread, queue_id, strict))
         .collect();
     let told = |reason: &str| {
         let mut told = row.clone();
@@ -519,8 +553,8 @@ pub fn withdraw<H: Host>(host: &mut H, row: &Row, queue_ids: &[Value], reason: &
     let remaining = host.watch_source().queued_rows(&thread, &marker)?;
     if !remaining.is_empty() {
         host.sighted(&key);
-        stops::remember(host, row, &remaining).map_err(|fault| fault.class())?;
-        let attempts = plus_one(get(row, "withdraw_failures")).map_err(|fault| fault.class())?;
+        stops::remember(host, row, &remaining)?;
+        let attempts = plus_one(get(row, "withdraw_failures"))?;
         let pace = host.option("delete_retry_seconds");
         let over = number(&attempts).is_some_and(|n| n >= host.option("max_withdraw_attempts"));
         if over && state_of(row) != Some(RecordState::SubmissionUnknown) {
@@ -582,27 +616,7 @@ pub fn settle<H: Host>(host: &mut H, row: &Row) -> Py<()> {
     let key = key_of(row);
     let queued = host.watch_source().queued_rows(&thread, &marker)?;
     if !queued.is_empty() {
-        host.sighted(&key);
-        stops::remember(host, row, &queued).map_err(|fault| fault.class())?;
-        // Back in the queue, or never really gone: take it back again.
-        for item in &queued {
-            delete(host, row, &thread, get(item, "id"));
-        }
-        // v0.6.27 beta (seat GF2, REVIEW-gf GFR-1; DECISIONS.md "GFR-1's rule goes core-wide (maintainer, 2026-12-02 ~04:10)"):
-        // an item that came back after Codex said it was deleted is never released - the window below counts from the
-        // FIRST delete, so a release could follow the second by seconds and two continuations run. Every withdrawn row
-        // (a Pause, Observe only, a window ended, queue_for_open, other_sessions, the Goal try's take-back) ends unknown,
-        // never sent again. v0.6.26 (reconcile.py:262-270) deleted it again and kept the window: the intended difference
-        // GFR1-returned-item-unknown.
-        host.transition(
-            row,
-            RecordState::SubmissionUnknown.as_str(),
-            Some("withdraw_unconfirmed"),
-            Some(host.option("conservative_poll_seconds")),
-            None,
-            Row::new(),
-        )?;
-        return Ok(());
+        return stops::returned(host, row, &queued).map_err(|fault| fault.class());
     }
     // Looked at on every pass of the window, so a lag anywhere in it is known - to a watcher started after it too: the
     // row keeps that its history was behind, which is never released below.
@@ -681,19 +695,6 @@ pub fn settle<H: Host>(host: &mut H, row: &Row) -> Py<()> {
 
 mod correlate;
 mod ownership;
+pub use ownership::{fingerprinted, handover};
 mod stops;
-pub use correlate::correlate;
-
-/// Private evidence attached to the gate vector of an Agents submission.
-pub fn session_owner(gates: &Value) -> Option<(String, i64)> {
-    let Value::Object(map) = car_machine::json::from_str(text(gates)?).ok()? else {
-        return None;
-    };
-    let Value::Array(pair) = map.get("session_owner")? else {
-        return None;
-    };
-    let [Value::Str(identity), Value::Int(version)] = pair.as_slice() else {
-        return None;
-    };
-    Some((identity.as_str()?.to_owned(), version.as_i64()?))
-}
+pub use correlate::{correlate, session_owner};

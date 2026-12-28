@@ -53,7 +53,18 @@ pub fn row(v: &mut View<'_>, p: Id, label: &str) -> Id {
         Style::default().grow(1),
         Label::new(label, Role::Body, Token::Ink),
     );
-    r
+    // NewRow leaves two units below the editor and centres the label
+    // against that full height, just like the standard settings rows.
+    group(
+        v,
+        r,
+        column(0.)
+            .pad(Edges {
+                bottom: 2.,
+                ..Default::default()
+            })
+            .place(Place::Start),
+    )
 }
 pub fn edit(v: &mut View<'_>, p: Id, key: Key, e: Editor, width: f32) {
     let id = put(v, p, Style::default().least(width, 0.).widest(width), e);

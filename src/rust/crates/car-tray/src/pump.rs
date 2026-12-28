@@ -5,7 +5,7 @@ use crate::{
 };
 use car_machine::{caught::catch, json::Value};
 use car_platform::{
-    files::file_identity,
+    files::image_probe,
     ui::{
         core_dll,
         host_window::HostWindow,
@@ -14,7 +14,7 @@ use car_platform::{
 };
 use std::{
     path::Path,
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
@@ -42,7 +42,7 @@ pub struct Actions {
     pub log: Log,
     core: Arc<dyn Core>,
     bell: Waker,
-    writes: Arc<Mutex<Vec<mpsc::Receiver<()>>>>,
+    writes: car_surface::notice_inbox::Pending,
 }
 impl Actions {
     #[cfg(test)]
@@ -56,30 +56,32 @@ impl Actions {
     }
     /// The completion runs on this worker too. Queue its data for tick.
     pub fn ask(&self, action: Action, receive: impl FnOnce(Value) + Send + 'static) {
-        // Reserve a place before spawning. Dropping the sender also covers a failed spawn or panic.
+        // Reserve before spawning so close also sees workers that have not started.
         let writing = matches!(
             action,
             Action::Toggle(_)
                 | Action::DisarmPower(_)
                 | Action::Popup(..)
                 | Action::NoticeAction(_)
+                | Action::NoticeComplete { .. }
         );
-        let token = writing.then(|| {
-            let (tx, rx) = mpsc::channel();
-            let mut writes = self.writes.lock().unwrap();
-            writes.retain(|r| matches!(r.try_recv(), Err(mpsc::TryRecvError::Empty)));
-            writes.push(rx);
-            tx
-        });
+        let token = writing.then(|| self.writes.begin());
         self.worker(move |core| {
             receive(core.post(action));
             drop(token);
         })
     }
+    pub(crate) fn session_end(&self) -> impl FnOnce() + use<> {
+        let writes = self.writes.clone();
+        move || writes.wait(Duration::from_secs(2))
+    }
+    fn finish(&self, code: Option<i32>) -> Option<i32> {
+        // WM_QUIT and a lost reader can beat both Closed and the ended event.
+        self.finish_writes();
+        code
+    }
     fn finish_writes(&self) {
-        for pending in self.writes.lock().unwrap().drain(..) {
-            let _ = pending.recv();
-        }
+        self.writes.wait(Duration::from_secs(5));
     }
     fn worker(&self, work: impl FnOnce(&dyn Core) + Send + 'static) {
         let this = self.clone();
@@ -201,12 +203,13 @@ fn drive(
     let (tx, rx) = mpsc::channel();
     let bell = host.waker();
     let (image, home) = (image.to_owned(), home.to_owned());
-    let original = file_identity(&image);
+    let probe = image_probe(&image);
+    let original = probe();
     let worker = car_machine::stack::try_spawn_deep("car-pump", move || {
         let outcome = catch(|| {
             car_platform::ui::host_window::in_mta(|| {
                 let moved = || {
-                    if original.is_none() || file_identity(&image) == original {
+                    if original.is_none() || probe() == original {
                         return false;
                     }
                     let path = image.display();
@@ -227,12 +230,12 @@ fn drive(
         }
     });
     if worker.is_err() {
-        return None;
+        return actions.finish(None);
     }
     let mut numbers = Instant::now() + MINUTE;
     loop {
         if let Going::Over(_) = messages::pump() {
-            return None;
+            return actions.finish(None);
         }
         host.draining();
         match drain(&rx, &mut *ui, || {
@@ -241,10 +244,9 @@ fn drive(
             Drain::Wait => {}
             Drain::Exit(code) => {
                 // The watcher's bounded wait for Closed can expire during a store write.
-                actions.finish_writes();
-                return Some(code);
+                return actions.finish(Some(code));
             }
-            Drain::Lost => return None,
+            Drain::Lost => return actions.finish(None),
         }
         let now = Instant::now();
         let wait = numbers_due(&mut numbers, now, &*ui, |a| actions.post(a));
@@ -265,10 +267,7 @@ pub fn run(
     home: &Path,
     make: impl FnOnce(Actions) -> Box<dyn Surfaces>,
 ) -> i32 {
-    let path = home.to_owned();
-    let log = Log::start(core.clone(), move |line| {
-        log::note(&path, &format!("watcher host: {line}"))
-    });
+    let log = host_log(core.clone(), home);
     let code = catch(|| drive(core.clone(), image, home, &log, make))
         .ok()
         .flatten();
@@ -277,6 +276,14 @@ pub fn run(
     }
     log.flush(Duration::from_secs(5));
     code.unwrap_or(1)
+}
+
+/// The host and its console probe use exactly the same fallback writer.
+pub fn host_log(core: Arc<dyn Core>, home: &Path) -> Log {
+    let path = home.to_owned();
+    Log::start(core, move |line| {
+        log::note(&path, &format!("watcher host: {line}"))
+    })
 }
 
 #[cfg(test)]

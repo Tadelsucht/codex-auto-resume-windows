@@ -44,6 +44,7 @@ pub trait Popup {
     fn openings(&self) -> u64;
 }
 pub trait Cards {
+    fn away(&mut self) {}
     fn snapshot(&mut self, _: &Value) {}
     fn settle(&mut self) {}
     fn show(&mut self, notice: &Value, icon: &Icon);
@@ -400,9 +401,14 @@ impl Host {
                     ("view", Value::Object(Default::default())),
                 ])
             });
-            let mut view = crate::wire::get(&field, "view").clone();
-            crate::plan::set(&mut view, "notice", line);
-            crate::plan::set(&mut field, "view", view);
+            let mut view = match crate::wire::get(&field, "view") {
+                Value::Object(view) => view.clone(),
+                _ => Default::default(),
+            };
+            // The old snapshot's deadline belongs to its previous notice.
+            view.shift_remove("notice_until");
+            view.insert("notice".into(), line);
+            crate::plan::set(&mut field, "view", Value::Object(view));
             p.snapshot(&field);
         }
     }
@@ -420,6 +426,12 @@ impl Host {
         for message in messages {
             let Some(icon) = &mut self.icon else { break };
             let input = icon.message(message, self.views.attention());
+            if matches!(message, Message::Session(_))
+                && icon.away()
+                && let Some(cards) = &mut self.cards
+            {
+                cards.away();
+            }
             if matches!(message, Message::Timer(1) | Message::Session(_)) {
                 self.motion()
             }

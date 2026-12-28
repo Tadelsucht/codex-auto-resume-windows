@@ -31,6 +31,7 @@ pub struct Scratch {
     pub context: Mutex<Value>,
     /// What the next looks at the install lock answer, in order; once spent, no install is in progress.
     pub installing: Mutex<Vec<bool>>,
+    pub on_install_check: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// The runtime `python_launcher` names; None: none in a twin's scratch home.
     pub launcher: Mutex<Option<PathBuf>>,
     /// The account's CODEX_HOME (`userenv.codex_home`); None: not set.
@@ -51,6 +52,9 @@ impl Launched for Ended {
 
 impl Windows for Scratch {
     fn install_in_progress(&self) -> Option<bool> {
+        if let Some(check) = self.on_install_check.lock().unwrap().take() {
+            check();
+        }
         let mut answers = self.installing.lock().unwrap();
         Some(!answers.is_empty() && answers.remove(0))
     }
@@ -234,6 +238,7 @@ pub fn made_with(name: &str, plug: Guarded) -> Made {
         view: Mutex::new(Value::Null),
         context: Mutex::new(Value::Null),
         installing: Mutex::new(Vec::new()),
+        on_install_check: Mutex::new(None),
         launcher: Mutex::new(None),
         account: Mutex::new(None),
     });

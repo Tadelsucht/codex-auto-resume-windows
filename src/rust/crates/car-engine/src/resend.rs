@@ -84,6 +84,9 @@ impl Engine {
         let found = std::mem::take(&mut self.no_trace.0);
         let now = self.now();
         for (key, looked) in found {
+            if self.interrupted(false) {
+                break;
+            }
             if now - looked > self.options.conservative_poll_seconds {
                 continue;
             }
@@ -188,7 +191,7 @@ impl Engine {
         {
             return Ok(());
         }
-        let app = self.backend.app_identity()?;
+        let app = self.backend.app_for_thread(thread)?;
         if !truthy(&app) || !car_machine::pyval::is(&self.backend.loaded(thread, &app)?, "loaded") {
             return Ok(());
         }

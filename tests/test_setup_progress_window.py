@@ -236,9 +236,21 @@ class HalvesTests(unittest.TestCase):
     def test_the_setup_program_shows_the_window_while_it_installs(self):
         rust = _text("src", "rust", "crates", "car-bin", "src", "lib.rs")
         self.assertIn("let window = progress_argv(&root, &handover);", rust)
-        # v0.6.28-beta.2: the setup program asks the new core first (car-bin's answers), then hands over as before.
-        self.assertRegex(rust, r"run_handed_after\(\s*\|\| answers::ask\(&root, install_home\(\)\.as_deref\(\)\)\.handed\(\),"
-                               r"\s*installer_argv\(&powershell, &installer, &handover\),")
+        self.assertIn("""    let code = run_handed_after(
+        || {
+            let replacement = handover
+                .mode
+                .as_deref()
+                .filter(|s| matches!(*s, "another" | "update"));
+            let mut answers =
+                answers::preflight(&root, install_home().as_deref(), replacement.is_some())
+                    .handed()?;
+            if let Some(mode) = replacement {
+                answers.push((handed::UPDATE.into(), mode.into()));
+            }
+            Ok(answers)
+        },
+        installer_argv(&powershell, &installer, &handover),""", rust)
 
 
 if __name__ == "__main__":

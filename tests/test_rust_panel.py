@@ -278,6 +278,26 @@ function turn(id) { var node = byId(id); node.focus(); node.checked = !node.chec
 REFUSED = "function () { return {isError: true, content: [], structuredContent: {error_code: 'store_unavailable'}}; }"
 
 
+class PanelScrollTests(unittest.TestCase):
+    def test_the_thumb_uses_the_card_in_light_and_remains_raised_in_dark(self):
+        css = panelscript.read(panelscript.SHIPPED.with_suffix(".css"))
+        reference = panelscript.read(panelscript.REFERENCE.with_suffix(".css"))
+        self.assertEqual(panelscript.approve(reference), css)
+        stream = json.dumps(json.dumps(reference)).encode()
+        self.assertEqual(panelscript.approve(stream), json.dumps(json.dumps(css)).encode())
+        self.assertEqual(panelscript.approve(json.dumps(reference)), json.dumps(css))
+        thumb = css.split("::-webkit-scrollbar-thumb {", 1)[1].split("}", 1)[0]
+        self.assertIn("background-color: light-dark(var(--card-ground), var(--raised));", thumb)
+        with patch.object(sys, "path", [str(ROOT / "scripts/build"), *sys.path]):
+            import make_screenshots
+            self.assertIn(thumb, make_screenshots.panel_html(theme="light"))
+        self.assertIn("background-clip: padding-box;", thumb)
+        self.assertIn(".card { background: var(--card-ground); }", css)
+        self.assertIn("color-scheme: light dark;", css)
+        for scheme in ("light", "dark"):
+            self.assertIn(':root[data-theme="%s"] { color-scheme: %s;' % (scheme, scheme), css)
+
+
 @unittest.skipUnless(NODE, "needs Node to run the panel's own code")
 class KeyboardTests(unittest.TestCase):
     def test_a_rows_question_takes_the_keyboard_and_names_itself(self):

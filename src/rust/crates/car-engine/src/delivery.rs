@@ -6,6 +6,9 @@
 //! is made for from then on; `presend_problem` is the last look, after the claim. The standard edition's plug always
 //! defers, so every record it sends carries its marker.
 
+mod words;
+pub use words::WordWait;
+
 use crate::RecordState;
 use car_machine::domain::ids;
 use car_machine::json::{Map, Value};
@@ -93,6 +96,7 @@ impl Engine {
         &mut self,
         current: &Row,
         forced: bool,
+        at: f64,
     ) -> Py<(Row, Option<Problem>)> {
         let back = Some((
             "waiting_retry".into(),
@@ -100,12 +104,21 @@ impl Engine {
             self.options.state_poll_seconds,
         ));
         let Ok(Some(claim)) = self.store.get(&s(current, "interruption_id")) else {
-            return Ok((with(current, vec![("state", "submitting".into())]), back));
+            let claim = with(
+                current,
+                vec![
+                    ("state", "submitting".into()),
+                    ("submitted_at", Value::Float(at)),
+                    ("last_claim_at", Value::Float(at)),
+                ],
+            );
+            return Ok((claim, back));
         };
         let problem = match self.presend_problem_replaced.as_mut() {
-            Some(replaced) => replaced(Some(&claim), forced)?,
-            None => self.presend_problem(Some(&claim), forced).unwrap_or(back),
-        };
+            Some(replaced) => replaced(Some(&claim), forced),
+            None => self.presend_problem(Some(&claim), forced),
+        }
+        .unwrap_or(back);
         Ok((claim, problem))
     }
 
@@ -212,166 +225,44 @@ impl Engine {
     }
 
     // --------------------------------------------------------------- words for this time (v0.6.16-beta.3)
-    /// `_once_words(row, message, limits)`: (the continuation with this interruption's words for this time after it,
-    /// the words), or (`message`, None).
-    pub(crate) fn once_words_for(
+    /// Give an unsent claim back. A resend stopped by the pre-send
+    /// check must stay under observation with its resend gate intact.
+    pub(crate) fn give_back(
         &mut self,
-        rec: &crate::Rec,
-        message: String,
-        limits: &LimitsMap,
-    ) -> (String, Option<Value>) {
-        let row = rec.row();
-        let key = s(row, "interruption_id");
-        self.once_seen.remove(&key);
-        let waiting = rec.state().is_some_and(RecordState::is_waiting);
-        if !waiting {
-            return (message, None);
-        }
-        let Some(once) = self.once_words.as_ref() else {
-            return (message, None);
-        };
-        let Ok(words) = once.words(&key) else {
-            return (message, None);
-        };
-        self.once_seen.insert(key, words.clone()); // what the file held as this one was built
-        let environ = continuation::Environ {
-            variable: &|name: &str| (self.environ)(name),
-            windows: &|| (self.windows_languages)(),
-        };
-        let values = self.policy();
-        let at = Settings {
-            values: &values,
-            row: rec.whole(),
-            limits: &Value::Object(limits.clone()),
-            environ: &environ,
-            clock: self.local.as_ref(),
-        };
-        let joined = continuation::with_once_words(
-            &Value::from(message.as_str()),
-            &words,
-            get(row, "category"),
-            &at,
-        );
-        match joined {
-            Ok(Value::Str(joined)) => {
-                let joined = String::from_utf8_lossy(joined.as_bytes()).into_owned();
-                if joined != message {
-                    (joined, Some(words))
-                } else {
-                    (message, None)
-                }
-            }
-            _ => (message, None),
-        }
-    }
-
-    /// `_once_words_moved(claim)`: whether a person changed this interruption's words for this time between the read
-    /// that built its continuation and the claim - True, and the claim is given back. v0.6.23 (audit C3): a file that
-    /// cannot be had just now gives the claim back once too.
-    pub(crate) fn once_words_moved(&mut self, claim: &Row) -> Py<bool> {
-        let key = s(claim, "interruption_id");
-        let Some(seen) = self.once_seen.remove(&key) else {
-            return Ok(false);
-        };
-        let unchanged = match self.once_words.as_ref() {
-            Some(once) => once.unchanged(&key, &seen).unwrap_or(Value::Null),
-            None => Value::Null,
-        };
-        let moved = matches!(unchanged, Value::Bool(false))
-            || (matches!(unchanged, Value::Null) && !self.once_doubted.contains(&key));
-        if matches!(unchanged, Value::Null) && moved {
-            self.once_doubted.insert(key.clone());
+        before: &Row,
+        claim: &Row,
+        problem: Problem,
+        resend: bool,
+    ) -> Py<()> {
+        let (target, why, delay) = problem;
+        let (target, why) = if resend {
+            ("submission_unknown", "released_before_send")
         } else {
-            self.once_doubted.remove(&key);
+            (target.as_str(), why.as_str())
+        };
+        if resend && car_policy::classify::gates::was_resent(claim) {
+            // Only a freshly read claim carries this gate. A refund
+            // would reopen the resend window after a policy refusal.
+            if crate::rec::state_of(claim) != Some(RecordState::Submitting)
+                || !matches!(get(claim, "queue_id"), Value::Null)
+            {
+                return Ok(());
+            }
+            return self.transition(claim, target, Some(why), Some(1.0), None, Row::new());
         }
-        if moved {
-            // given back as a pre-send look gives one back: nothing was sent
-            let poll = self.options.state_poll_seconds;
+        if resend || RecordState::parse(target).is_some_and(RecordState::is_waiting) {
+            self.refund_launch(before, claim, target, why)?;
+        } else {
             self.release(
-                &key,
+                &s(claim, "interruption_id"),
                 Some(claim),
-                "waiting_retry",
-                "released_before_send",
-                poll,
+                target,
+                why,
+                delay,
             )?;
-            self.log(
-                Some(&s(claim, "thread_id")),
-                "waiting_retry",
-                Value::from("released_before_send"),
-            );
         }
-        Ok(moved)
-    }
-
-    /// `_spend_once_words(claim, words)`: the words taken off the file as the continuation carrying them is handed to
-    /// Codex, so they are never sent twice.
-    pub(crate) fn spend_once_words(&mut self, claim: &Row, words: &Value) -> bool {
-        let key = s(claim, "interruption_id");
-        let spent = match self.once_words.as_ref() {
-            Some(once) => once
-                .remove(&key, words)
-                .map(|spent| matches!(spent, Value::Bool(true)))
-                .unwrap_or(false),
-            None => false,
-        };
-        if spent {
-            self.once_sent.insert(key, words.clone());
-        }
-        let event = if spent {
-            "once_words_sent"
-        } else {
-            "once_words_kept"
-        };
-        self.log(Some(&s(claim, "thread_id")), event, Value::Null);
-        spent
-    }
-
-    pub(crate) fn finish_once_words(&mut self, key: &str, not_started: bool) {
-        if let Some(words) = self.once_sent.remove(key)
-            && let Some(once) = self.once_words.as_ref()
-        {
-            if !not_started {
-                let _ = once.forget(key);
-            } else if once.restore(key, &words).is_err() {
-                self.once_back.insert(key.to_owned(), words); // put back at the next look
-            }
-        }
-    }
-
-    /// Words of a send that never started which could not be put back then (a busy file): tried until they are.
-    fn restore_once_words(&mut self) {
-        if let Some(once) = &self.once_words {
-            self.once_back
-                .retain(|key, words| once.restore(key, words).is_err());
-        }
-    }
-
-    /// `_prune_once_words()`: words of an interruption no longer waiting, deleted (the default home's engine only).
-    pub(crate) fn prune_once_words(&mut self) {
-        self.restore_once_words();
-        // What a file held as a continuation was built is asked for in that same look: one whose claim was refused, or
-        // given back before, leaves it behind.
-        self.once_seen.clear();
-        if self.once_words.is_none() || !self.home_key.is_empty() {
-            return;
-        }
-        let store = self.store.as_ref();
-        let mut keep = |key: &str| -> Py<bool> {
-            Ok(store
-                .get(key)?
-                .as_ref()
-                .and_then(crate::rec::state_of)
-                .is_some_and(|state| state.is_waiting() || state.is_claimed()))
-        };
-        // A file that could not be had is doubted once for each wait, and a record that waits no more is not.
-        self.once_doubted.retain(|key| keep(key).unwrap_or(true));
-        let pruned = self
-            .once_words
-            .as_ref()
-            .map_or(Ok(()), |once| once.prune(&mut keep));
-        if pruned.is_err() {
-            self.log(None, "once_words_unavailable", Value::Null);
-        }
+        self.log(Some(&s(claim, "thread_id")), target, Value::from(why));
+        Ok(())
     }
 
     /// Keep only a digest of the exact submission. A marker or client id
@@ -380,6 +271,7 @@ impl Engine {
     pub(crate) fn queue_words(
         &mut self,
         claim: &Row,
+        reserved: &Row,
         message: String,
         marker_free: bool,
         resend: bool,
@@ -411,9 +303,10 @@ impl Engine {
             if bind().is_err() {
                 self.after_send(
                     claim,
+                    reserved,
                     &row_pairs(vec![
                         ("outcome", "not_started".into()),
-                        ("error_code", "queue_consent_refused".into()),
+                        ("error_code", "local_refusal".into()),
                     ]),
                     resend,
                 )?;
@@ -423,15 +316,52 @@ impl Engine {
         Ok(Some(words))
     }
 
+    // A local refusal proves non-launch even if reads are now blocked.
+    // The refund checks the original stamp and cancellation atomically.
+    pub(crate) fn settlement_row(&self, key: &str, claim: &Row, response: &Map) -> Py<Row> {
+        if text_of(response, "outcome") == Some("not_started")
+            && matches!(
+                text_of(response, "error_code"),
+                Some("local_refusal" | "engine_incompatible")
+            )
+        {
+            return Ok(claim.clone());
+        }
+        self.store.get(key)?.ok_or("TypeError")
+    }
+
     /// `_after_send(row, response, resend)`: what came of a send.
-    pub(crate) fn after_send(&mut self, row: &Row, response: &Map, resend: bool) -> Py<()> {
+    pub(crate) fn after_send(
+        &mut self,
+        row: &Row,
+        claim: &Row,
+        response: &Map,
+        resend: bool,
+    ) -> Py<()> {
         let key = s(row, "interruption_id");
         let thread = s(row, "thread_id");
         let outcome = get(response, "outcome").clone();
         let outcome_is = |word: &str| text(&outcome) == Some(word);
         // Before anything that can fail: the words were sent or were not, whatever the store says next.
         self.finish_once_words(&key, outcome_is("not_started"));
-        let reserved = self.store.get(&key)?.ok_or("TypeError")?;
+        let reserved = self.settlement_row(&key, claim, response)?;
+        if crate::rec::state_of(&reserved) != Some(RecordState::Submitting) {
+            return Ok(()); // The queue watch has already settled this claim.
+        }
+        if resend
+            && outcome_is("not_started")
+            && matches!(
+                text_of(response, "error_code"),
+                Some("engine_incompatible" | "local_refusal")
+            )
+        {
+            return self.refund_launch(
+                row,
+                &reserved,
+                "submission_unknown",
+                "released_before_send",
+            );
+        }
         if resend && !outcome_is("accepted") {
             return self.after_resend(&reserved, &outcome);
         }
@@ -456,21 +386,27 @@ impl Engine {
         }
         if outcome_is("not_started") {
             let poll = self.options.state_poll_seconds;
-            if text(get(response, "error_code")) == Some("queue_consent_refused") {
-                let cancel = truthy(get(&reserved, "cancel_requested"));
-                let target = if cancel {
-                    "cancelled".to_owned()
+            if let Some(
+                code @ ("queue_consent_refused" | "engine_incompatible" | "local_refusal"),
+            ) = text(get(response, "error_code"))
+            {
+                let (target, reason) = if truthy(get(&reserved, "cancel_requested")) {
+                    ("cancelled".to_owned(), "user_cancelled")
+                } else if code == "engine_incompatible" {
+                    ("waiting_for_app".to_owned(), code)
                 } else {
-                    self.waiting_state(&reserved)?
+                    (self.waiting_state(&reserved)?, "released_before_send")
                 };
-                let reason = if cancel {
-                    "user_cancelled"
+                if target == "cancelled" || code == "queue_consent_refused" {
+                    self.release(&key, Some(&reserved), &target, reason, poll)?;
                 } else {
-                    "released_before_send"
-                };
-                self.release(&key, Some(&reserved), &target, reason, poll)?;
+                    self.refund_launch(row, &reserved, &target, reason)?;
+                }
                 self.log(Some(&thread), &target, Value::from(reason));
                 return Ok(());
+            }
+            if truthy(get(&reserved, "cancel_requested")) {
+                return self.release(&key, Some(&reserved), "cancelled", "user_cancelled", 0.0);
             }
             let retry = py::plus_one(get(&reserved, "retry_count"))?;
             let count = py::int_of(&retry)?;
@@ -573,8 +509,9 @@ impl Engine {
         let Some(mut pool) = self.pool.take() else {
             return;
         };
-        let slot =
-            pool.take(&mut |current, response| self.settle_launch(current.row(), &response, false));
+        let slot = pool.take(&mut |(current, claim), response| {
+            self.settle_launch(current.row(), &claim, &response, false)
+        });
         self.pool = Some(pool);
         self.held_slot = Some(slot);
     }
@@ -594,21 +531,17 @@ impl Engine {
         self.pooling = false;
     }
 
-    /// `_settle_launch(current, response)`: what came of a send a worker waited for, on the tick thread and under the
-    /// dispatch lock (taken here unless the dispatch taking a slot holds it already), as dispatch settles its own.
+    /// Both inline and worker receipts settle on the tick thread under the dispatch lock.
     pub(crate) fn settle_launch(
         &mut self,
         current: &Row,
+        claim: &Row,
         response: &car_machine::json::Map,
-        lock: bool,
+        resend: bool,
     ) {
         let held = self.dispatch_lock.clone();
-        let _held = if lock {
-            held.as_ref().map(|lock| lock.lock())
-        } else {
-            None
-        };
-        if self.after_send(current, response, false).is_err() {
+        let _held = held.as_ref().map(|lock| lock.lock());
+        if self.after_send(current, claim, response, resend).is_err() {
             let thread = crate::py::s(current, "thread_id");
             self.log(Some(&thread), "post_send_bookkeeping_failed", Value::Null);
         }

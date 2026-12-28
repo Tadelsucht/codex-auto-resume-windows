@@ -115,6 +115,9 @@ pub fn snapshot(
             .unwrap_or(Value::Null),
     );
     set(&mut found, "shape", Value::Null);
+    if let Some(n) = seen.and_then(|facts| facts.get("database_holders")) {
+        set(&mut found, "database_holders", n.clone());
+    }
     let (mut mains, mut under_main, mut under_helper) = (0i64, 0i64, 0i64);
     let _ = (|| -> crate::errors::Result<()> {
         let rows: Vec<Value> = rows
@@ -217,16 +220,44 @@ pub fn catalogued(found: &Value) -> bool {
         && matches!(get(found, "shape"), Value::Str(text) if text.as_str().is_some_and(is_shape))
 }
 
-/// `_word(value)`: printable ASCII of 1 to 64 characters, or None.
+/// A bounded version, optionally prefixed as the engine reports it.
+pub fn version_label(label: &str) -> bool {
+    if !(1..=64).contains(&label.len()) {
+        return false;
+    }
+    let label = label.strip_prefix("codex-cli ").unwrap_or(label);
+    let (numbers, suffix) = label
+        .split_once(['-', '+'])
+        .map_or((label, None), |(n, s)| (n, Some(s)));
+    numbers
+        .split('.')
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        && suffix.is_none_or(|s| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+        })
+}
+
 pub fn word(value: &Value) -> Value {
     match value {
-        Value::Str(text)
-            if (1..=64).contains(&text.len())
-                && text.as_bytes().iter().all(|b| (0x20..=0x7e).contains(b)) =>
-        {
-            value.clone()
-        }
+        Value::Str(text) if text.as_str().is_some_and(version_label) => value.clone(),
         _ => Value::Null,
+    }
+}
+
+#[test]
+fn the_layout_keeps_versions_without_other_text() {
+    for text in ["codex-cli 0.177.0-alpha.3", "26.1122", "0.6.29-beta.4"] {
+        assert_eq!(word(&Value::from(text)), Value::from(text));
+    }
+    for text in [
+        "codex-cli 1.0\nuntrusted",
+        "not a version",
+        "codex-cli 1.0 private",
+        "26.11/x",
+    ] {
+        assert_eq!(word(&Value::from(text)), Value::Null);
     }
 }
 
@@ -240,7 +271,9 @@ fn flag(value: &Value) -> Value {
 /// `_layout(value)`: a kept snapshot's closed shape.
 fn kept_layout(value: &Value) -> Value {
     let mut kept = Map::new();
-    for name in COUNTS {
+    for name in COUNTS.into_iter().chain(
+        matches!(get(value, "database_holders"), Value::Int(_)).then_some("database_holders"),
+    ) {
         let each = get(value, name);
         let fine = matches!(each, Value::Int(_))
             && pyval::less_or_equal(&Value::from(0), each).unwrap_or(false)
@@ -473,12 +506,16 @@ impl Watch {
         if changed {
             self.key = Some(key);
             (self.log)(&format!(
-                "Codex layout: {} main, {} helper, engines {} under the main, {} under a helper, {} elsewhere; {}",
+                "Codex layout: {} main, {} helper, engines {} under the main, {} under a helper, {} elsewhere{}; {}",
                 count(get_or_zero(found, "mains")),
                 count(get_or_zero(found, "helpers")),
                 count(get_or_zero(found, "engines_under_main")),
                 count(get_or_zero(found, "engines_under_helper")),
                 count(get_or_zero(found, "engines_elsewhere")),
+                match get(found, "database_holders") {
+                    Value::Int(n) => format!(", {n} holding databases"),
+                    _ => String::new(),
+                },
                 if pyval::truthy(get(found, "paired")) {
                     "paired"
                 } else {

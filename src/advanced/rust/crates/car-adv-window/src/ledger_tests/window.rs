@@ -104,11 +104,33 @@ fn mounted(
     (shell, lines)
 }
 
+#[test]
+fn the_narrow_screen_audit_detects_clipped_tabs() {
+    let plug = edition("en", Some(true));
+    let (_, small) = mounted("en", 1., 320., "overview", &plug);
+    assert!(
+        small.iter().any(|line| line.contains("needs ")),
+        "{small:?}"
+    );
+    let mut words = crate::held_tests::words("en");
+    let long = "W".repeat(200);
+    words.insert("page.nav".into(), long.clone().into());
+    plug.adopt_catalog("en", &words);
+    let (shell, lines) = mounted("en", 1., 816., "overview", &plug);
+    assert_eq!(shell.tabs.len(), 8);
+    assert!(
+        lines.iter().any(|line| line.contains("window/tab")
+            && line.contains(&long)
+            && line.contains("is cut off")),
+        "{lines:?}"
+    );
+}
+
 /// Until the list says whether chat is on its tab has its room; once it is off the others only spread into it.
 #[test]
 fn the_tabs_take_back_chats_room_when_it_is_off() {
-    for locale in ["en", "ko", "de", "ar", "ru"] {
-        for scale in [1f32, 1.5, 2.] {
+    for &locale in car_words::l10n::LOCALES {
+        for scale in [1f32, 1.25, 1.5, 1.75, 2.] {
             // As narrow as the window may be: with the version beside them the tabs stand closer.
             let setter = setter(&Drawing::new().unwrap(), locale);
             let room = Room {
@@ -254,7 +276,9 @@ fn the_window_reopens_on_either_page_of_the_edition() {
     let script = std::fs::read_to_string(script).unwrap();
     let pages = script
         .lines()
-        .find(|l| l.trim_start().starts_with("$pages = "))
+        .skip_while(|l| !l.starts_with("function Open-ClosedDashboard "))
+        .take_while(|l| !l.starts_with('}'))
+        .find_map(|l| l.trim().strip_prefix("$pages = '")?.strip_suffix('\''))
         .expect("the pages it opens again");
     for page in ["advanced", "chat"] {
         let request = parse(vec![format!("--page={page}")]);
@@ -262,7 +286,7 @@ fn the_window_reopens_on_either_page_of_the_edition() {
         let line = request.arguments(&plug.reopen_arguments(&request), false, false);
         assert_eq!(line.iter().filter(|a| a.starts_with("--page=")).count(), 1);
         assert_eq!(parse(line).page.as_deref(), Some(page));
-        assert!(pages.contains(page), "{pages}");
+        assert!(pages.split('|').any(|name| name == page), "{pages}");
     }
 }
 
@@ -325,26 +349,35 @@ fn rounds() {
             layout.mount(&d, &hero, &plug, &mut book);
         }
     };
-    let bytes = || car_platform::ownprocess::memory().unwrap().0 as i64;
+    // What is allocated, not what is committed: a heap under load takes a stretch of pages more or not, whatever is kept.
+    let bytes = || car_platform::ownnumbers::heap().unwrap().0 as i64;
     // What is kept once - the fonts, the measured words - is all there after these.
     (0..240).for_each(|_| round());
     let before = bytes();
     (0..120).for_each(|_| round());
     println!("grew {}", bytes() - before);
 }
-#[test]
-fn the_editions_pages_keep_nothing_over_their_rounds() {
+
+/// Set for the program that runs one test alone.
+pub(crate) const ALONE: &str = "CAR_TEST_ALONE";
+
+/// One test of this program in a program of its own, without a console: its heap holds nothing of the other tests. The
+/// one place of these tests that starts a program.
+#[cfg(test)]
+pub(crate) fn alone(test: &str, more: &[&str]) -> std::process::Output {
     use std::os::windows::process::CommandExt;
     let ran = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "ledger_tests::window::rounds",
-            "--ignored",
-            "--nocapture",
-        ])
+        .args(["--exact", test, "--nocapture"])
+        .args(more)
+        .env(ALONE, "1")
         .creation_flags(0x0800_0000)
-        .output()
-        .unwrap();
+        .output();
+    ran.unwrap()
+}
+
+#[test]
+fn the_editions_pages_keep_nothing_over_their_rounds() {
+    let ran = alone("ledger_tests::window::rounds", &["--ignored"]);
     let said = String::from_utf8_lossy(&ran.stdout);
     let grew: i64 = said
         .split("grew ")

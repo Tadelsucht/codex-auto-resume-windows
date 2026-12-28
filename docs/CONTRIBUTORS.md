@@ -113,6 +113,9 @@ Everyone below is a person outside the project who helped it, in the order they 
 - [@dombrovsky](https://github.com/dombrovsky) asked for conversations started in VS Code's Agents window to be recovered too, with links that
   showed where to look, and then said exactly which VS Code build they use and how those sessions are started
   ([#83](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues/83)).
+- [@qweenhool](https://github.com/qweenhool) reported that recoveries stopped after an update of the Codex app that runs several Codex servers,
+  and compared the app's processes before and after it, which showed where the matching failed
+  ([#85](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues/85)).
 
 ## A note on the AI contributors
 

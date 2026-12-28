@@ -77,7 +77,10 @@ pub fn short_text(value: &Value, name: &str, maximum: usize, nullable: bool) -> 
     let ok = match value {
         Value::Str(found) => {
             let points: Vec<u32> = found.code_points().collect();
-            points.len() <= maximum && points.iter().all(|point| *point >= 32 && *point != 127)
+            points.len() <= maximum
+                && points
+                    .iter()
+                    .all(|point| *point >= 32 && !(127..=159).contains(point))
         }
         _ => false,
     };

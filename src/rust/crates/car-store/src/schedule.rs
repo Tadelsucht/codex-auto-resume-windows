@@ -6,6 +6,42 @@ use std::path::PathBuf;
 use car_machine::json::{Options, Value, to_string};
 use rusqlite::Connection;
 mod requests;
+
+// The schedule's provenance belongs to the same record and transaction. Schema-5
+// readers decode only known gate names. One numeric field replaces the previous click.
+fn click_time(row: &Row) -> Option<f64> {
+    let gates = car_machine::json::from_str(text_of(row, "gate_eval")?)
+        .ok()?
+        .into_object()
+        .ok()?;
+    number(gates.get("retry_now_at")?)
+}
+
+fn with_click(encoded: &str, at: f64) -> Option<String> {
+    let mut fields = car_machine::json::from_str(encoded)
+        .ok()?
+        .into_object()
+        .ok()?;
+    fields.insert("retry_now_at".into(), Value::Float(at));
+    to_string(&Value::Object(fields), &Options::new().separators(",", ":"))
+        .ok()
+        .filter(|s| s.len() <= 4000)
+}
+
+pub(crate) fn clicked(row: &Row, at: f64) -> Value {
+    use car_policy::classify::gates::{decode_gates, encode_gates};
+    let encoded = text_of(row, "gate_eval").unwrap_or("{}");
+    string(&with_click(encoded, at).unwrap_or_else(|| {
+        let gates = encode_gates(&decode_gates(get(row, "gate_eval")));
+        with_click(&gates, at).expect("bounded gate names and timestamp")
+    }))
+}
+
+pub(crate) fn waiting_gates(row: &Row, encoded: &str) -> Value {
+    let updated = click_time(row).and_then(|at| with_click(encoded, at));
+    string(updated.as_deref().unwrap_or(encoded))
+}
+
 pub(crate) use requests::Request;
 
 use crate::actions::{Answer, not_waiting};
@@ -16,7 +52,7 @@ use crate::machine::vocab::{TERMINAL, WAITING};
 use crate::machine::{has, ids, own_postponement, raised};
 use crate::session::Store;
 use crate::validate::{now as check_now, timestamp, uuid_text};
-use crate::value::{Row, execute, get, integer, number, or_zero, string, text_of, truthy};
+use crate::value::{Row, execute, get, number, or_zero, string, text_of, truthy};
 
 /// The folder beside the state a person's usage-check request is written in.
 pub const USAGE_CHECKS: &str = "usage-checks";
@@ -314,6 +350,15 @@ impl Store {
 
     /// `usage_checks_asked(now)`: {id: when it was asked} (0 where the time cannot be read).
     pub fn usage_checks_asked(&self, _now: f64) -> Result<Row> {
+        self.list_requests(false)
+    }
+
+    /// Cleanup needs the exact click. Even the time and source together can repeat.
+    pub fn usage_snapshot(&self) -> Result<Row> {
+        self.list_requests(true)
+    }
+
+    fn list_requests(&self, fingerprints: bool) -> Result<Row> {
         let mut found = Row::new();
         let Ok(folder) = self.usage_checks() else {
             return Ok(found);
@@ -330,8 +375,15 @@ impl Store {
             if !ids::is_digest_text(&name) || self.links.is_symlink(&path) {
                 continue;
             }
-            let at = usage_request_time(&path);
-            found.insert(crate::value::key(&name), Value::Float(at));
+            let token = if fingerprints {
+                let Some(request) = requests::Request::read(&path, &name) else {
+                    continue;
+                };
+                Value::from(request.fingerprint)
+            } else {
+                Value::Float(usage_request_time(&path))
+            };
+            found.insert(crate::value::key(&name), token);
         }
         Ok(found)
     }
@@ -385,6 +437,34 @@ impl Store {
     pub fn usage_not_checked(&self, interruption_id: &str, now: f64, why: &str) -> Result<()> {
         check_now(now)?;
         let request = self.observed(interruption_id);
+        self.refuse_request(interruption_id, now, why, request)
+    }
+
+    /// The tick (or the sweep of unwatched homes) did not serve this particular
+    /// click. Never use observed's fallback to a replacement request here.
+    pub fn usage_left(&self, key: &str, token: &Value, now: f64, why: Option<&str>) -> Result<()> {
+        check_now(now)?;
+        let Some(request) = self
+            .standing(key)
+            .filter(|request| token == &Value::from(request.fingerprint.as_str()))
+        else {
+            return Ok(());
+        };
+        if let Some(why) = why {
+            self.refuse_request(key, now, why, Some(request))
+        } else {
+            request.take(self);
+            Ok(())
+        }
+    }
+
+    fn refuse_request(
+        &self,
+        interruption_id: &str,
+        now: f64,
+        why: &str,
+        request: Option<requests::Request>,
+    ) -> Result<()> {
         let source = request.as_ref().map(|request| request.source);
         let index = NOT_CHECKED
             .iter()
@@ -425,7 +505,7 @@ impl Store {
             return Ok(true);
         }
         if let Some(current) = &request
-            && self.answered(current)?
+            && self.answered(current).unwrap_or(false)
         {
             current.take(self);
             return Ok(true);
@@ -436,13 +516,7 @@ impl Store {
 
     /// Whether a person's Retry now brought the record's next look to `at`.
     pub fn retried_at(&self, interruption_id: &str, at: f64) -> Result<bool> {
-        self.read(|connection| {
-            Ok(integer(
-                connection,
-                "SELECT count(*) FROM events WHERE code='retry_now' AND interruption_id=? AND at=?",
-                &[string(interruption_id), Value::Float(at)],
-            )? > 0)
-        })
+        self.read(|db| Ok(self.row(db, interruption_id)?.as_ref().and_then(click_time) == Some(at)))
     }
 
     /// What a reading said, written of the record it was asked for, and only then the request of `asked` taken. The

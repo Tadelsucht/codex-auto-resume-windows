@@ -38,9 +38,15 @@ pub fn root() -> String {
         .into_owned()
 }
 
-/// Every guard of this process, once: a private registry, scratch homes and profile folders, every refusal recorded
-/// into files of the scratch folder. The folder named after `name` (and this process) is answered.
+/// Called under ONE_AT_A_TIME at the start of each fixture. A setup can leave
+/// Run and Apps entries installed, so only the environment is process-wide.
 pub fn guards(name: &str) -> PathBuf {
+    let place = process_place(name);
+    assert_eq!(car_platform::registry::private_for_this_process(), Ok(true));
+    place
+}
+
+fn process_place(name: &str) -> PathBuf {
     static PLACE: OnceLock<PathBuf> = OnceLock::new();
     PLACE
         .get_or_init(|| {
@@ -76,12 +82,14 @@ pub fn guards(name: &str) -> PathBuf {
                 std::env::set_var("CODEX_AUTO_RESUME_DESKTOP", place.join("Desktop"));
                 std::env::remove_var("CODEX_AUTO_RESUME_HOME");
                 std::env::remove_var(car_platform::addremove::KEEP_ENTRY_ENV);
-                for name in ["LOCALAPPDATA", "APPDATA", "USERPROFILE", "HOME"] {
+                // Setup refuses program files in AppData. Give those folders their own scratch paths.
+                std::env::set_var("LOCALAPPDATA", place.join("local"));
+                std::env::set_var("APPDATA", place.join("roaming"));
+                for name in ["USERPROFILE", "HOME"] {
                     std::env::set_var(name, &place);
                 }
                 std::env::set_var("CODEX_HOME", place.join("codex"));
             }
-            assert_eq!(car_platform::registry::private_for_this_process(), Ok(true));
             place
         })
         .clone()
@@ -460,7 +468,7 @@ impl Outside for Recording {
         self.note("shortcut_install".into());
         self.inner.shortcut_install(opens)
     }
-    fn shortcut_uninstall(&self) -> bool {
+    fn shortcut_uninstall(&self) -> std::io::Result<bool> {
         self.note("shortcut_uninstall".into());
         self.inner.shortcut_uninstall()
     }
@@ -543,6 +551,13 @@ impl Outside for Recording {
     fn run_watcher(&self, app: &App, once: bool, poll: Option<i128>) -> i32 {
         self.note("run_watcher".into());
         self.inner.run_watcher(app, once, poll)
+    }
+    fn announce_request(&self, app: &App, thread_id: &str) {
+        self.note(format!("announce_request\t{thread_id}"));
+        self.inner.announce_request(app, thread_id)
+    }
+    fn activation_failed(&self, app: &App, uri: &str) {
+        self.inner.activation_failed(app, uri)
     }
     fn announce_cancelled(&self, app: &App, thread_id: &str, open_codex: bool) {
         self.note(format!("announce_cancelled\t{thread_id}"));

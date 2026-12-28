@@ -1,7 +1,7 @@
 """The picture makers retargeted to the host's render mode are wired right (P6-DESIGN 3.3 B and C; seat S6.3f).
 
 build/motion_{popup,tip,card}.py and scripts/build/make_screenshots.py's surface functions draw, with CODEX_AR_SURFACE_RENDER,
-through scripts/build/surface_render.py's stand-ins, which ask the C# surfaces (src/gui/SurfaceRenderServe.cs). The pictures
+through scripts/build/surface_render.py's stand-ins, which call the Rust tray renderer. The pictures
 themselves are the main session's (they draw with the picture machine's fonts). This holds what needs no picture:
 
 * the structure: over the committed motion plans' own frames, the popup's and the hover card's makers call the render
@@ -9,12 +9,14 @@ themselves are the main session's (they draw with the picture machine's fonts). 
   - every call recorded and none drawn (the plans are the reference's layout, measured, never painted);
 * the card: its maker says to the render mode the motion, the pointer marks, the breaths and the paints the reference's
   Card is given, and every frame the render mode answers is the reference's motion arithmetic for that moment;
-* the serving itself (in-box csc): a session lays out the popup as the reference does under the stills' face and
-  answers every call; a picture comes back as BGRA of the plan's size; no GDI+ object is left once its objects close.
+* the serving itself (Cargo): a session lays out the popup as the reference does under the stills' face and
+  answers every call; a picture comes back as BGRA of the plan's size; no render object is left once its objects close.
 """
 from __future__ import annotations
 
 from pathlib import Path
+import os
+import shutil
 import sys
 import unittest
 
@@ -216,6 +218,17 @@ class RetargetStructureTests(unittest.TestCase):
             self.assertEqual(one, other, "call %d differs" % index)
         self.assertEqual(len(reference), len(render))
 
+    def test_the_tray_recorders_load_without_the_reference_host_manifest(self):
+        import runpy
+        from unittest.mock import patch
+
+        folder = ROOT / "src/rust/crates/car-tray/tests"
+        with patch.dict(sys.modules, guiscan=None), patch.object(sys, "path", sys.path.copy()):
+            sys.modules.pop("test_surface_parity", None)
+            for name in ("record_popup.py", "record_plans.py"):
+                recorder = runpy.run_path(str(folder / name))
+                self.assertTrue(callable(recorder["records"]))
+
     def test_the_popups_maker_calls_the_render_mode_as_it_calls_the_reference(self):
         import motion_popup
         plan, frames = frames_of("popup-en", "popup")
@@ -319,7 +332,7 @@ class RetargetStructureTests(unittest.TestCase):
         self.assertEqual(names[-1], "close")
 
 
-@unittest.skipUnless(surface_render.CSC.is_file(), "needs the in-box C# compiler")
+@unittest.skipUnless(os.name == "nt" and shutil.which("cargo"), "needs Windows and Cargo")
 class ServeTests(unittest.TestCase):
     def test_a_session_lays_out_draws_and_answers_every_call_and_leaves_no_object(self):
         import make_screenshots
@@ -358,6 +371,15 @@ class ServeTests(unittest.TestCase):
             painted = card.paint(400)
             self.assertEqual(len(card.body.pixels()), card.size[0] * card.size[1] * 4)
             self.assertEqual(painted["margin"], card.margin)
+            idle = card.body.pixels()
+            card.hover = ("action", 0)
+            card.redraw()
+            self.assertTrue(card.body.pixels() != idle)
+            card.pressed = card.hover
+            card.redraw()
+            card.hover = card.pressed = None
+            card.redraw()
+            self.assertTrue(card.body.pixels() == idle, "leaving the button changed the idle card")
             top, bottom, band = card.light_band(1700)
             self.assertEqual(len(band), (bottom - top) * card.size[0] * 4)
             card.close()

@@ -13,7 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::cmdline::{parse_command, quote_all, resolved, script_index};
+use crate::cmdline::{parse_command, quote_all, resolved};
 use crate::paths::{identity_text, pathlib_text};
 use crate::registry::{KEY_READ, KEY_SET_VALUE, Open, RegError, Registry, Root, TYPE_SZ, Value};
 
@@ -25,7 +25,8 @@ pub const PROTOCOL_COMMAND_KEY: &str = "Software\\Classes\\codex-auto-resume\\sh
 pub const AUMID: &str = "CodexAutoResume.Watcher";
 pub const AUMID_KEY: &str = "Software\\Classes\\AppUserModelId\\CodexAutoResume.Watcher";
 pub const AUMID_DISPLAY_NAME: &str = "Codex Auto Resume";
-/// The installation's own interpreter, relative to its home (`scripts/plugin_setup.bundled_python`).
+/// The installed launchers a legacy registry command may name (`scripts/plugin_setup.bundled_python`).
+const BUNDLED_PYTHON: [&str; 2] = ["runtime", "python.exe"];
 pub const BUNDLED_PYTHONW: [&str; 2] = ["runtime", "pythonw.exe"];
 /// `-X disable-remote-debug`: what the reference puts right after an interpreter (PEP 768), hyphens and all.
 pub const NO_REMOTE_DEBUG: [&str; 2] = ["-X", "disable-remote-debug"];
@@ -136,19 +137,70 @@ pub fn inside(child: &str, parent: &str) -> bool {
     child_text.starts_with(&format!("{}\\", parent_text.trim_end_matches(['\\', '/'])))
 }
 
-/// True when this Run value starts the installation rooted at `home`.
+/// Only the two command shapes setup writes, including the Python installations a Rust update replaces.
 pub fn belongs_to(command: &str, home: &str) -> bool {
+    owned_command(command, home, false) || protocol_belongs_to(command, home)
+}
+
+pub fn protocol_belongs_to(command: &str, home: &str) -> bool {
+    owned_command(command, home, true)
+}
+
+pub fn run_belongs_to(command: &str, home: &str) -> bool {
+    owned_command(command, home, false)
+}
+
+fn owned_command(command: &str, home: &str, protocol: bool) -> bool {
     let argv = parse_command(command);
-    for (index, argument) in argv.iter().enumerate() {
-        if argument == "--home" && index + 1 < argv.len() && same_path(&argv[index + 1], home) {
-            return true;
+    let Some((program, args)) = argv.split_first() else {
+        return false;
+    };
+    let at =
+        |word: &str, name: &str| same_path(word, &Path::new(home).join(name).to_string_lossy());
+    let here = |flag: &str, root: &str| flag == "--home" && same_path(root, home);
+    if protocol {
+        if let [flag, root, verb, target] = args {
+            return here(flag, root)
+                && verb == "activate"
+                && target == "%1"
+                && (at(program, r"app\bin\codex-auto-resume-link.exe")
+                    || at(program, r"app\bin\codex-auto-resume.exe"));
         }
+    } else if let [flag, root, verb] = args {
+        return here(flag, root)
+            && verb == "run"
+            && same_path(program, &host_program(Path::new(home)).to_string_lossy());
     }
-    let script = script_index(&argv);
-    if argv.len() > script {
-        return inside(&argv[script], home);
+    if ![BUNDLED_PYTHONW, BUNDLED_PYTHON]
+        .iter()
+        .any(|parts| at(program, &parts.join("\\")))
+    {
+        return false;
     }
-    false
+    let args = match args {
+        [x, option, rest @ ..] if x == "-X" && option == NO_REMOTE_DEBUG[1] => rest,
+        rest => rest,
+    };
+    let entry =
+        |script: &str| at(script, r"app\src\auto_resume.py") || at(script, "watcher-launcher.py");
+    match args {
+        [script, verb, target] => {
+            protocol && at(script, "watcher-launcher.py") && verb == "activate" && target == "%1"
+        }
+        [script, verb] => !protocol && at(script, "watcher-launcher.py") && verb == "run",
+        [script, flag, root, verb] => {
+            !protocol && entry(script) && here(flag, root) && verb == "run"
+        }
+        [script, flag, root, quiet, verb, target] => {
+            protocol
+                && entry(script)
+                && here(flag, root)
+                && quiet == "--quiet"
+                && verb == "activate"
+                && target == "%1"
+        }
+        _ => false,
+    }
 }
 
 fn read_error(error: RegError, what: &'static str) -> Result<Option<()>, StartupError> {
@@ -288,10 +340,22 @@ fn protocol_marked(registry: &dyn Registry) -> bool {
 /// Register the per-user URL protocol. Idempotent; true when something was written. A registration of which only the
 /// command survived is made whole again (PLAT-4).
 pub fn install_protocol(registry: &dyn Registry, command: &str) -> Result<bool, StartupError> {
-    if protocol_value(registry)?.as_deref() == Some(command) && protocol_marked(registry) {
-        return Ok(false);
-    }
     let error = StartupError("Cannot register the URL protocol for the current user");
+    if let Some(old) = protocol_value(registry)? {
+        if old == command && protocol_marked(registry) {
+            return Ok(false);
+        }
+        if old != command && !old.is_empty() {
+            let args = parse_command(command);
+            let home = args
+                .windows(2)
+                .find(|pair| pair[0] == "--home")
+                .map(|pair| &pair[1]);
+            if !home.is_some_and(|home| protocol_belongs_to(&old, home)) {
+                return Err(error);
+            }
+        }
+    }
     {
         let key = Open::create(registry, Root::CurrentUser, PROTOCOL_KEY, KEY_SET_VALUE)
             .map_err(|_| error.clone())?;
@@ -411,9 +475,21 @@ pub fn write_key(
     path: &str,
     values: &[(String, Value)],
 ) -> Result<(), StartupError> {
+    write_tagged(registry, path, values, None)
+}
+
+pub(crate) fn write_tagged(
+    registry: &dyn Registry,
+    path: &str,
+    values: &[(String, Value)],
+    class: Option<&str>,
+) -> Result<(), StartupError> {
     let error = StartupError("Cannot write the current user's registry key");
-    let key = Open::create(registry, Root::CurrentUser, path, KEY_SET_VALUE)
-        .map_err(|_| error.clone())?;
+    let key = match class {
+        Some(tag) => Open::tagged(registry, path, tag),
+        None => Open::create(registry, Root::CurrentUser, path, KEY_SET_VALUE),
+    }
+    .map_err(|_| error.clone())?;
     for (name, value) in values {
         key.set(name, value).map_err(|_| error.clone())?;
     }

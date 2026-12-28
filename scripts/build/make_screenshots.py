@@ -1,17 +1,7 @@
 """Render the screenshots the README and the plugin card show.
 
-Both images had drifted three releases behind the product: they showed v0.5.2 while the
-manifest said 0.5.4. That was not carelessness, it was the absence of this file. Every
-screenshot in the repository was made by hand - build the window, arrange it, run
-`capture_window.ps1`, copy the PNG into place - and a step nobody has written down is a
-step that gets skipped, especially the fourth time.
-
-So the version in a screenshot now comes from the same place as the version everywhere
-else. There is no number in this file and no mock JSON on disk to forget: the window -
-its Overview, Pending and Settings pages - is rendered from a scratch installation
-assembled out of the working tree, and the panel is rendered from `mcpui` with sample
-data whose version field is `config.version()`. Change `.codex-plugin/plugin.json` and
-re-run this, and every image says the new version without another edit anywhere.
+The Rust windows draw offscreen from a scratch installation. The panel uses the same
+fixture and the shipped scrollbar rule. All surfaces take their version from config.version().
 
 `assets/screenshots.json` records what the images were rendered from. It is not a
 signature and it is not checked at runtime - `tests/test_screenshots.py` compares the
@@ -32,9 +22,7 @@ are drawn off-screen by their own renderers, moving, and need neither the window
 icon's motion is drawn from the icon's own frames and needs nothing of Windows at all. The window's
 stills are drawn by the window itself, offscreen, at a pinned 150 % whatever the display is
 (v0.6.20, PINNED_DPI: nothing is shown on the screen), the whole window - no window has Windows' title bar
-since v0.6.24, its caption is its own - with its corners cut as a capture's are (still_job); `--capture`
-photographs real windows instead, which
-needs a monitor at 150 % as the primary and the settings window built (scripts/build/make_gui.ps1). The panel
+since v0.6.24, its caption is its own - with its corners cut round (still_job). The panel
 is rendered still by headless Edge, and `--breathe` then draws the window's and the panel's lights
 moving over the still (see "pictures that breathe").
 
@@ -45,9 +33,8 @@ window's pictures be captured at once (one unless it says).
 
 Two things it deliberately does NOT do:
 
-* It does not run a watcher. The window shows "watching" when the single-instance mutex
-  is held and "checking" while the watcher's heartbeat is fresh, so a helper holds exactly
-  that mutex and writes exactly that heartbeat for the length of the capture. A real
+* It does not run a watcher. The bridge is given a fresh heartbeat and a running watcher
+  in the scratch installation before it supplies the window's canned answers. A real
   watcher would scan the user's own Codex history and could resume a real conversation,
   which is not a thing a documentation build may do. The records the Dashboard shows are
   synthetic, written into the scratch installation's own store (see `seed_window_state`),
@@ -122,29 +109,19 @@ COPIES = {PANEL: DOCS / "settings-panel.png", SETTINGS: DOCS / "settings-window.
 # did the same. A hash of the answers moves when a word, a row field, a figure, a name or
 # the status moves, wherever in the package that is decided, and at no other time.
 #
-# tests/test_screenshots.py checks both halves: that the C# the window is compiled from is
+# tests/test_screenshots.py checks both halves: the Rust window's sources and build inputs
 # on this list, and that each thing the Dashboard's figures, rows and names are computed
 # from - the store, the source of the names, the version, the catalogs, the mutex, the Run
 # key, the control layer, the state machine, the synthetic Codex home - moves the envelope
 # when it changes what it computes.
 WINDOW_INPUTS = (
     ".codex-plugin/plugin.json",          # the version in the footer, and the version resource
-    # Its C#, as one input: the compile list is `src/gui/window.sources` since v0.6.10-alpha,
-    # and naming the four files here would be the eighteenth copy of that list - one that
-    # goes quietly out of date the day the window is split into more files. `window_digest`
-    # below hashes every compiled source in compile order, so a file added to the window is
-    # an input without anybody adding it here.
+    # One digest of the Dashboard, the job driver, its painter, words and locked build.
     "<window sources>",
-    "src/gui/app.manifest",                   # its DPI awareness, and so its size
     "assets/codex-auto-resume.ico",       # the mark in the title bar, which is captured
-    "scripts/build/capture_window.ps1",           # how much of the window is captured (--capture)
     # v0.6.20: how a still is drawn offscreen - the window's render job and the answers it is given. v0.6.24: with no
     # title bar kept from a capture any more (the window's caption is its own).
     "scripts/build/motion_window.py",
-    # Whether the icon and the DPI manifest are compiled into the binary at all, and
-    # which sources go into it. The two entries above it are only inputs because this
-    # file passes them to the compiler.
-    "scripts/build/make_gui.ps1",
     # The sample installation the window is run against, the questions the envelope asks
     # and how its answers are pinned.
     "scripts/build/make_screenshots.py",
@@ -230,12 +207,8 @@ def write_settings(home: Path, theme: str | None = None, design: str | None = No
 # Codex home gives them (the popup's own read, `ui/popup/model.perform`, and the window's), and the
 # status through the MCP server (the panel's). The panel's page is told POPUP_NOW (`pinned_clock`)
 # and the card's reset is the usage limit's, so the panel, the popup and the card are one moment.
-# The window is not: the bridge behind it runs with the real clock, so `render_window` writes the
-# same seed, with the same offsets (USAGE_RESET_IN, RETRY_IN), at the moment it is photographed
-# and tells the window that moment (CODEX_AR_STILL_NOW). So a countdown, a chip and a count read the
-# same on all four. And the window prints a date or a time of day, such as History's, as if that
-# moment were POPUP_NOW (WINDOW_CLOCK, CODEX_AR_STILL_CLOCK), so those are the same on all four too,
-# and in every run: until v0.6.12-alpha they were the day of the run's.
+# The window reads its answers from pinned_installation at the same UTC moment. All four
+# surfaces therefore agree on countdowns and on the dates in History.
 _FIXTURE = {}
 
 
@@ -585,7 +558,7 @@ def seed_compatibility(home: Path, codex: Path, local: Path, now: float) -> str:
 
 
 def write_heartbeat(paths, now: float, engine_state: str) -> None:
-    """The watcher's heartbeat as the capture's mutex holder writes it (HOLD_MUTEX), with the
+    """The watcher's heartbeat for the scratch installation, with the
     process id and the clock pinned: a tick a second ago, from a watcher started ninety minutes
     ago, carrying the word its compatibility check gave - and, from v0.6.11, the usage reading it
     made two minutes ago (sample_usage). The capture's own holder writes no reading, so this one
@@ -817,6 +790,14 @@ def panel_html(theme=None, design=None) -> str:
     # and a Korean Windows's Malgun Gothic made a rule the English CI runner's Segoe UI does not.
     page = mcpui.settings_page(sample_panel_data(design), theme=theme, text=1.0, face=typeface.SEGOE,
                                design=design or brand.DEFAULT_DESIGN)
+    # The Python template is the frozen reference. Include the shipped thumb in
+    # both the rendered page and its input digest, even when Edge hides scrollbars.
+    thumb = re.compile(r"::-webkit-scrollbar-thumb \{[^}]*\}")
+    css = (ROOT / "src/rust/crates/car-control/assets/panel.css").read_text(encoding="utf-8")
+    rule, = thumb.findall(css)
+    page, count = thumb.subn(lambda _: rule, page)
+    if count != 1:
+        raise ValueError("expected one panel scrollbar thumb")
     # Before the panel's own script, which reads the host and the clock as it starts.
     head, _, tail = page.rpartition("<script>")
     return head + held_lights() + pinned_clock() + preview_host() + "<script>" + tail
@@ -830,11 +811,7 @@ def panel_html(theme=None, design=None) -> str:
 POPUP_SCALE = 2.0
 POPUP_NOW = 1_800_000_000.0
 
-# The moment the window's pictures show on the clock (Soft.StillClock, CODEX_AR_STILL_CLOCK): the popup's and
-# the panel's, so the four surfaces are one moment on the clock as they are in their countdowns. The records the
-# window reads are still seeded at the real moment of its capture (`render_window`), since the bridge behind it
-# runs on the real clock; the window prints every date and time of day as if that moment were this one, in UTC
-# as the card prints its reset. Until v0.6.12-alpha History printed the day of the run, and every run rewrote it.
+# Dates and countdowns in the window use the same clock as the popup, the panel and the card.
 WINDOW_CLOCK = POPUP_NOW
 
 
@@ -842,13 +819,8 @@ _SURFACE_RENDER = []
 
 
 def surface_session():
-    """The host's render mode for the surface pictures (the popup, its still and light, the notification card) when
-    CODEX_AR_SURFACE_RENDER asks for it (scripts/build/surface_render.py; P6-DESIGN 3.3 B), else None: one session for the run,
-    closed as the run ends. The calls made of it are the ones made of the reference's renderers, with the same
-    arguments."""
+    """One pinned car-tray session per worker, closed as the worker ends."""
     import surface_render
-    if not surface_render.wanted():
-        return None
     if not _SURFACE_RENDER:
         import atexit
         session = surface_render.session()
@@ -1183,7 +1155,7 @@ def render_popup(target: Path, locale: str, *, theme: str | None = None, design:
     strings, view = popup_view(locale)
     theme, design = theme or THEME, design or brand.DEFAULT_DESIGN
     render = surface_session()
-    renderer = render.renderer() if render is not None else tray_popup.Renderer()
+    renderer = render.renderer()
     renderer.theme = theme                      # said, not left to the renderer's default
     renderer.design = design                    # and the design, likewise
     # v0.6.24: the popup is its card alone on the screen - no grey ground of its own, its shadow the desktop's
@@ -1484,8 +1456,10 @@ def imported_definitions(package, files) -> list:
     """
     package = Path(package)
     index = _module_index(package)
-    own = {dotted for dotted, path in index.items()
-           if any(path.resolve() == Path(name).resolve() for name in files)}
+    # Resolve each file once. On Windows each resolve opens a handle and the
+    # old nested search repeated that work for every module in the package.
+    selected = {Path(name).resolve() for name in files}
+    own = {dotted for dotted, path in index.items() if path.resolve() in selected}
     read = {}
 
     def module(dotted):
@@ -1547,7 +1521,13 @@ def popup_drawing(package=None) -> str:
     matches, and of everything they import by name from the rest of the package."""
     package = Path(package) if package is not None else ROOT / "src" / "codex_auto_resume"
     files = popup_code_files(package)
-    return code_digest(files, imported_definitions(package, files))
+    return host_drawing(code_digest(files, imported_definitions(package, files)))
+
+
+def host_drawing(composition: str) -> str:
+    """The sample and composition code and the Rust program behind the session."""
+    import picture_jobs
+    return sha256((composition + picture_jobs.digest("host", ROOT)).encode("utf-8"))
 
 
 def popup_render_input(locale: str, drawing: str | None = None, design: str | None = None) -> str:
@@ -1664,7 +1644,7 @@ def card_drawing(package=None) -> str:
     and of everything they import by name from the rest of the package."""
     package = Path(package) if package is not None else ROOT / "src" / "codex_auto_resume"
     files = card_code_files(package)
-    return code_digest(files, imported_definitions(package, files))
+    return host_drawing(code_digest(files, imported_definitions(package, files)))
 
 
 def card_render_input(locale: str, drawing: str | None = None, design: str | None = None) -> str:
@@ -1725,23 +1705,16 @@ class _SettledCard:
     """
 
     def __init__(self, locale, theme, design, scale, themes):
-        from codex_auto_resume import notice_card, notice_window
-        from codex_auto_resume.ui import popup as tray_popup
-        self._release = tray_popup._gdiplus_release
+        from codex_auto_resume import notice_card
         where = {"dpi": int(round(96 * scale)), "work": (0, 0, 0, 0), "monitor": (0, 0, 0, 0),
                  "anchor": None}
         drawn = {"theme": theme, "design": design, "contrast": False, "reduced": False}
-        tray_popup._gdiplus_acquire()
         self.card = None
         try:
             render = surface_session()
             with pinned_face():                                       # its words in Segoe UI's stack (F1)
-                if render is not None:                                # the render mode's card, the same calls
-                    self.card = card = render.card(card_notice(locale), now_ms=0, where=where, drawn=drawn,
-                                                   hold=_NoStack().hold())
-                else:
-                    self.card = card = notice_window.Card(_NoStack(), card_notice(locale), now_ms=0, where=where,
-                                                          drawn=drawn, windows=False)
+                self.card = card = render.card(card_notice(locale), now_ms=0, where=where, drawn=drawn,
+                                               hold=_NoStack().hold())
                 frame = card.paint(notice_card.ENTRANCE_MS)["frame"]     # at rest: whole, full depth
             if frame != notice_card.SETTLED:
                 raise RuntimeError("the card is not at rest: %r" % (frame,))
@@ -1774,14 +1747,7 @@ class _SettledCard:
         if not moment:
             return self._first
         card = self.card
-        row = self.card_width * 4
-        if hasattr(card, "light_band"):                 # the render mode's card: its breath and the band it drew
-            top, bottom, band = card.light_band(card.born + moment)
-        else:
-            with pinned_face():
-                card._draw_light(card.born + moment)
-            top, bottom = card.renderer.halo_rows
-            band = bytes(card.image._pixels[top * row:bottom * row])
+        top, bottom, band = card.light_band(card.born + moment)
         whole = bytearray(self._first)
         start, stop = (self.pad + top) * self.width * 4, (self.pad + bottom) * self.width * 4
         rows = bytearray(self._ground[start:stop])
@@ -1793,9 +1759,6 @@ class _SettledCard:
         if self.card is not None:
             self.card.close()
             self.card = None
-        if self._release is not None:
-            self._release()
-            self._release = None
 
 
 def card_pixels(locale: str, theme: str, *, design: str | None = None, scale: float = CARD_SCALE,
@@ -1943,7 +1906,7 @@ ICON_ROOTS = (("ui.tray", "IconFrames"), ("ui.tray", "icon_frame"), ("ui.tray", 
 BREATHE_FPS = 30
 # The surfaces `--breathe` draws over a capture. The popup and the card are drawn moving where they are made.
 CAPTURED = ("window", "panel")
-# The window's lights: its one HaloDot, the header's (src/gui/Marks.cs), which tests/test_screenshots.py counts.
+# The window's lights: its one HaloDot, the header's, which tests/test_screenshots.py counts.
 WINDOW_LIGHTS = 1
 # How much larger than its geometry GDI+ draws an antialiased disc, in device px: the window's 7.5 px dot at 144 DPI
 # is fully covered 16 px across in a capture, and a light drawn 8 px in radius over it matches the capture to a mean
@@ -2821,99 +2784,6 @@ def render_icon_only() -> Path:
     return ICON_MOTION_APNG
 
 
-def scratch_installation(workspace: Path, theme: str | None = None, design: str | None = None) -> Path:
-    """An installation made out of the working tree, so the picture is of this code.
-
-    It stores THEME, as every published picture is drawn; the audit sheets store the theme they draw.
-    It stores Soft, but for the designs' own pictures, which store the design they picture.
-    """
-    import make_release
-    import zipfile
-
-    home = workspace / "home"
-    (home / "app").mkdir(parents=True)
-    # Only the Python core belongs in the simulated installation.
-    shutil.copytree(ROOT / "src", home / "app" / "src",
-                    ignore=lambda folder, names: {"advanced", "gui", "rust", "setup"} if Path(folder) == ROOT / "src" else set())
-    # Bundling the frozen registry data, so the window's own bridge answers as the envelope does.
-    shutil.copyfile(frozen_registry().FROZEN,
-                    home / "app" / "src" / "codex_auto_resume" / "data" / "codex_compat.json")
-    # And the sample counts of what others report, so the card's Reported row is the envelope's too.
-    shutil.copyfile(frozen_registry().REPORTED,
-                    home / "app" / "src" / "codex_auto_resume" / "data" / "reported.json")
-    shutil.copytree(ROOT / ".codex-plugin", home / "app" / ".codex-plugin")
-    # The same pinned, checksum-verified interpreter the release ships, from the same
-    # cache, so the window in the picture runs on the interpreter users will have.
-    (home / "runtime").mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(make_release.fetch_runtime()) as bundle:
-        bundle.extractall(home / "runtime")
-    exe = ROOT / "build" / "CodexAutoResumeSettings.exe"
-    if not exe.is_file():
-        raise SystemExit("build/CodexAutoResumeSettings.exe is missing; run scripts/build/make_gui.ps1")
-    shutil.copyfile(exe, home / exe.name)
-    # The window loads its title-bar icon from beside itself at runtime, so a scratch
-    # installation without it is photographed wearing the default Windows icon.
-    shutil.copyfile(ROOT / "assets" / "codex-auto-resume.ico", home / "codex-auto-resume.ico")
-
-    # The defaults in the pinned theme (see `sample_settings`); recovery itself is switched on
-    # through the engine in `render_window`, so the window shows the state it is in when it is
-    # doing its job.
-    write_settings(home, theme, design)
-    return home
-
-
-# Holds the watcher's mutex and writes the watcher's heartbeat once a second - the two
-# things the window reads to say a watcher is running and checking - and nothing else. No
-# engine, no source, no Codex. The heartbeat carries the word the watcher's compatibility
-# check gave for the scratch installation (`seed_compatibility`), as a real watcher's does.
-#
-# It lives exactly as long as its capture: until its standard input closes - when `render_window`
-# closes it, or when the generator ends however it ends - or it is killed; never on a timer. Until
-# v0.6.11 it ended itself after 40 s and 20 s a page, so on a busy machine a late page was
-# photographed with no watcher running, and the run stopped: "screenshot-settings-ko.png: 0 lights
-# of the colour active".
-HOLD_MUTEX = """
-import os, sys, threading, time
-sys.path.insert(0, sys.argv[1])
-from codex_auto_resume import config
-from codex_auto_resume.app import App
-from codex_auto_resume.store import Store
-paths = config.Paths(sys.argv[2])
-started = time.time()
-ended = threading.Event()
-
-def until_the_capture_ends():
-    try:
-        sys.stdin.buffer.read()
-    finally:
-        ended.set()
-
-threading.Thread(target=until_the_capture_ends, daemon=True).start()
-with App(paths, console=False, enable_logging=False).mutex(timeout=0):
-    sys.stdout.write("held\\n")
-    sys.stdout.flush()
-    while not ended.is_set():
-        with Store(paths.state_dir) as store:
-            store.heartbeat(time.time(), pid=os.getpid(), session_id="screenshot",
-                            started_at=started - 5400, ok=True, engine_state=sys.argv[3],
-                            code_version=config.version())
-        ended.wait(1)
-"""
-
-
-def release(holder) -> None:
-    """Ends a capture's mutex holder: its standard input closed, which is what it waits for, and
-    killed only if it is still there ten seconds later."""
-    try:
-        holder.stdin.close()
-    except OSError:
-        pass
-    try:
-        holder.wait(10)
-    except subprocess.TimeoutExpired:
-        holder.kill()
-        holder.wait(10)
-
 # Which page of the window each picture is of, as the window's own command line names it.
 # Every page the window has. The README shows three of them; the other three are here
 # because a page with no artifact is a page nothing in this repository shows ever
@@ -2922,47 +2792,13 @@ def release(holder) -> None:
 WINDOW_PAGES = ("overview", "pending", "history", "statistics", "diagnostics", "settings")
 
 
-def owner_only(folder: Path) -> None:
-    """Give the scratch installation's state folder the access list an installed one has: this
-    account, Windows itself and the administrators only.
-
-    Diagnostics asks Windows who may open the state folder (win/acl.py) while it is photographed.
-    A scratch folder under the temporary directory inherits whatever that directory grants - on a
-    PC with Codex's sandbox, its sandbox accounts - so the picture showed a warning no installed
-    product shows, and a different one on another machine. Named by security identifier, so no
-    account name is written anywhere; nothing but this scratch folder is touched."""
-    who = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, encoding="locale", errors="replace",
-                         check=True, creationflags=NO_WINDOW).stdout
-    sid = who.strip().rsplit(",", 1)[-1].strip().strip('"')
-    if not sid.startswith("S-1-"):
-        raise SystemExit("could not read this account's security identifier for the capture")
-    subprocess.run(["icacls", str(folder), "/inheritance:r",
-                    "/grant:r", "*%s:(OI)(CI)F" % sid, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"],
-                   check=True, capture_output=True, creationflags=NO_WINDOW)
-
-
-def capture_moment(clock=time.time) -> float:
-    """The moment a capture's records are seeded at and the window is told it is (Soft.StillNow): now, in whole
-    seconds.
-
-    The window prints a time of day as the seeded moment's distance from StillNow laid on WINDOW_CLOCK, and a
-    reading's resets are whole seconds after the seed (sample_usage: int(now) + ...). Seeded at a fractional now,
-    every reset came out that fraction of a second early on the window's clock - the weekly reset, which falls on a
-    whole minute, read 12:59 where the envelope's (seeded at the whole ENVELOPE_NOW) and the README motion's read
-    13:00, depending only on the instant the capture began. Whole, the two are the same to the second."""
-    return float(int(clock()))
-
-
-# v0.6.20: whether the window's stills are photographed (`--capture`) rather than drawn offscreen at PINNED_DPI, and
-# the window compiled for the offscreen drawing (`window_exe`), which a run compiles once and hands its jobs.
-WINDOW_CAPTURE = False
+# Compiled once in the parent and handed to every offscreen job.
 WINDOW_EXE = None
 
 
 def window_dpi() -> int:
-    """The DPI the window's stills are drawn at: PINNED_DPI, whatever the display - or, photographed (`--capture`), the
-    display's own (`system_dpi`)."""
-    return (system_dpi() or 96) if WINDOW_CAPTURE else PINNED_DPI
+    """The window's resolution is independent of the machine drawing it."""
+    return PINNED_DPI
 
 
 def window_exe() -> Path:
@@ -2979,10 +2815,7 @@ def window_exe() -> Path:
 
 
 def draw_window(targets: dict, design: str | None = None, captured=None) -> dict:
-    """Each page of the window into its published picture (v0.6.20): drawn offscreen at PINNED_DPI
-    (`render_window_offscreen`), or with `--capture` photographed (`render_window`)."""
-    if WINDOW_CAPTURE:
-        return render_window(targets, design=design, captured=captured)
+    """Draw each page offscreen at the pinned scale."""
     return render_window_offscreen(targets, design=design, captured=captured)
 
 
@@ -2990,14 +2823,11 @@ def render_window_offscreen(targets: dict, theme: str | None = None, design: str
                             captured=None) -> dict:
     """Draw each page of the window offscreen, as the still a capture on a monitor at PINNED_DPI takes (v0.6.20).
 
-    The window draws itself (src/gui/WindowRender.cs, the render mode the motion pictures are drawn with): built, never
+    The window draws itself (car-window's dashboard_job, as for the motion pictures): built, never
     shown and on no screen, at the pinned scale and Windows' plain text size, answered from the bridge's own replies
     asked of the pinned scratch installation (scripts/build/motion_window.py answers - the same records, clock, registry and
     engine the envelope is asked of) in the language this job is in, with `theme` and `design` stored; each page at
-    rest, its light at the capture's moment. Each is framed as scripts/build/capture_window.ps1 frames a capture - the
-    corners cut round - and
-    written where the capture wrote it. Nothing is shown on the screen, no pointer matters, and nothing of a real
-    installation is read. On a 200 % laptop every picture so drawn was the committed 150 % capture, byte for byte.
+    rest, with the light at its first moment. Each job writes the complete still with its corners cut round.
     v0.6.24: no title bar above it - the window's caption is its own, in its client area (still_job)."""
     import motion_window
     theme, design = theme or THEME, design or brand.DEFAULT_DESIGN
@@ -3032,125 +2862,6 @@ def render_window_offscreen(targets: dict, theme: str | None = None, design: str
                 captured(page, target)
     return {page: dimensions(target) for page, target in targets.items()}
 
-
-def render_window(targets: dict, theme: str | None = None, design: str | None = None,
-                  captured=None) -> dict:
-    """Capture each page of the window, with the watcher's mutex held but no watcher running: the published pictures
-    with `--capture` (`draw_window`), and the audit's sheets.
-
-    The window reports "watching" when the single-instance mutex is taken, so taking it
-    is enough to show the product in its ordinary state. Starting a real watcher would
-    put a recovery engine on the user's own Codex history for the length of a
-    documentation build, which is not a trade this makes.
-
-    `targets` maps a page name to the image it is captured into. One installation serves
-    every page, so the pages show the same records at nearly the same moment. `theme` is stored in
-    it, THEME unless the audit sheets ask for the other, and `design`, Soft unless the picture is of
-    another design (DESIGNS_PICTURED): the window reads both in one parse before its first control.
-    `captured(page, target)`, when given, is called as each page's picture is written, while the
-    others are captured.
-
-    Each page is captured as soon as its window says it holds still, CAPTURE_WAIT seconds at the
-    longest (scripts/build/capture_window.ps1), and what the capture said is printed beside the picture.
-    """
-    with tempfile.TemporaryDirectory() as name:
-        workspace = Path(name)
-        home = scratch_installation(workspace, theme, design)
-        codex, local = workspace / "codex", workspace / "LocalAppData"
-        now = capture_moment()
-        seed_window_state(home, codex, now)
-        word = seed_compatibility(home, codex, local, now)
-        # The heartbeat the envelope's installation has, with its usage reading (sample_usage): the capture's
-        # mutex holder beats every second with no reading, which leaves this one as it is. Until v0.6.16 only the
-        # envelope had it, so the window was photographed with no "Codex usage, read ..." line the envelope said.
-        write_heartbeat(config.Paths(home), now, word)
-        owner_only(config.Paths(home).state_dir)
-        # The window reads conversation names from Codex's own state, found through
-        # CODEX_HOME - pointed here at the synthetic one, so a capture can never show,
-        # or even open, the user's. It finds the Codex engine the compatibility report is
-        # bound to under LOCALAPPDATA, pointed at the scratch installation's own for the
-        # same reason; and the product's own overrides are unset, as for the envelope.
-        # The window is told the moment these records were seeded at, and reads it instead of its
-        # own clock (Soft.StillNow). Every page is then photographed at one moment rather than at
-        # whatever second its capture began, so a countdown reads the same on the Overview and on
-        # Pending. The records themselves are still seeded at the real clock, because the bridge
-        # behind the window runs with the real one - giving the product a clock it can be told is
-        # not something to add for a picture - so the window is told too which moment to print
-        # that one as (Soft.StillClock, WINDOW_CLOCK): History's dates and times were the run's,
-        # and the only thing that moved between two runs.
-        # And the window's bridge answers where the watcher and it run (control/tools.py host_app) as the envelope's
-        # pinned installation does, outside every app: the pictures are made from inside Claude desktop, whose
-        # descendants a live walk finds inside it, and the capture's mutex holder is no watcher the walk can place
-        # (CODEX_AR_STILL_HOST, read by that one answer alone).
-        environment = dict(os.environ, CODEX_HOME=str(codex), LOCALAPPDATA=str(local.resolve()),
-                           CODEX_AR_STILL_NOW=repr(now), CODEX_AR_STILL_CLOCK=repr(WINDOW_CLOCK),
-                           CODEX_AR_STILL_HOST="outside")
-        for override in (config.ENV_HOME, config.ENV_CODEX_EXE):
-            environment.pop(override, None)
-        holder = subprocess.Popen(
-            [str(home / "runtime" / "python.exe"), "-c", HOLD_MUTEX,
-             str(home / "app" / "src"), str(home), word],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace",
-            creationflags=NO_WINDOW)
-        try:
-            if (holder.stdout.readline() or "").strip() != "held":
-                raise SystemExit("could not hold the watcher mutex for the capture")
-            # `enable` through the engine rather than by writing the file: the window
-            # reads what the engine reports, so the picture should too.
-            subprocess.run([str(home / "runtime" / "python.exe"), "-c",
-                            "import sys;sys.path.insert(0, sys.argv[1]);"
-                            "from codex_auto_resume.controlcli import main;"
-                            "sys.exit(main(['--home', sys.argv[2], 'enabled', sys.argv[3]]))",
-                            str(home / "app" / "src"), str(home),
-                            json.dumps({"enabled": True})],
-                           check=True, capture_output=True, timeout=120, creationflags=NO_WINDOW)
-            printing = threading.Lock()
-
-            def capture(page, target):
-                with window_turn():
-                    done = run_contained(
-                        ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-                         "Bypass", "-File", str(ROOT / "scripts" / "build" / "capture_window.ps1"),
-                         "-Exe", str(home / "CodexAutoResumeSettings.exe"),
-                         "-Out", str(target), "-Wait", str(CAPTURE_WAIT), "-Arguments",
-                         # The Settings page opens on the section with the most to show.
-                         "--page=settings --section=continuation" if page == "settings"
-                         else "--page=" + page],
-                        timeout=CAPTURE_LIMIT, env=environment)
-                if done.returncode != 0:
-                    raise SystemExit("the capture of %s failed:\n%s%s" % (
-                        shown_path(target), done.stdout.decode("utf-8", "replace"),
-                        done.stderr.decode("utf-8", "replace")))
-                said = re.search(r"\((?:not )?ready after [^)]*\)", done.stdout.decode("utf-8", "replace"))
-                with printing:
-                    print("  %s  %s  %s" % (shown_path(target), dimensions(target),
-                                            said.group(0) if said else "(the capture did not say when)"))
-                if captured is not None:
-                    captured(page, target)
-
-            # Every page asked for at once, each its own window on the one installation, as `window_turn`
-            # lets them open. They read the same records through bridges of their own, and none writes
-            # anything another reads but the cache of the window's words, which each writes whole and each
-            # can do without.
-            from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=max(1, len(targets))) as pages:
-                for running in [pages.submit(capture, page, target) for page, target in targets.items()]:
-                    running.result()
-        finally:
-            release(holder)
-    return {page: dimensions(target) for page, target in targets.items()}
-
-
-# The longest a window may take to say it holds still, in seconds (scripts/build/capture_window.ps1): what
-# every picture waited, whatever its window was doing, until v0.6.11.
-CAPTURE_WAIT = 15
-
-# The longest one capture may take once its window's turn has come, in seconds: a window that has not
-# answered by then is taken to be hung, and its job fails. It was five minutes until v0.6.11, which a
-# busy machine outran - with every processor taken by other work, a window took more than five minutes
-# to answer, and the old generator and this one alike failed a run over a window that was only slow.
-# A slow window is waited for; a picture taken of it is the same bytes (see CAPTURE_WAIT).
-CAPTURE_LIMIT = 30 * 60
 
 # How many of the generator's windows are open at once on the machine, from every job and every run:
 # one, unless `--windows N` asks for more (`windows_at_once`). A window spends most of its start
@@ -3225,13 +2936,7 @@ def window_turn():
 
 
 def run_contained(argv, timeout, env) -> subprocess.CompletedProcess:
-    """`subprocess.run(argv)`, its output captured, in a Windows job that ends with it: whatever it started -
-    the window a capture opens, and the window's bridge - is ended when it has, however it ended.
-
-    A capture that ran out of time was killed and its window went on: open on the desktop, its scratch
-    installation deleted under it, it read the missing settings as the defaults and opened itself again in
-    them. Started suspended, put in the job and then let go, so nothing it starts can begin outside it.
-    Off Windows, or where a job cannot be made, it is `subprocess.run`."""
+    """Limit a renderer and all its children to the lifetime of this job, including on timeout."""
     job = kill_on_close_job()
     if job is None:
         return subprocess.run(argv, capture_output=True, timeout=timeout, env=env, creationflags=NO_WINDOW)
@@ -3317,7 +3022,7 @@ def shown_path(path) -> str:
 # ------------------------------------------------------------ what the window is shown
 # The window's Python half, as the window receives it (see WINDOW_INPUTS).
 #
-# `window_envelopes` builds the installation `render_window` builds (`pinned_installation`) -
+# `window_envelopes` uses the same scratch installation as the render job (`pinned_installation`) -
 # the stored settings in the pinned theme, the Dashboard's records written by the product's
 # own store, the synthetic Codex home the names come from, the compatibility report the
 # watcher's evaluator writes for it, the watcher's mutex held and its heartbeat written,
@@ -3444,7 +3149,7 @@ def _registry_stand_in():
 
 @contextmanager
 def _watcher_mutex_held(paths):
-    """Hold the watcher's single-instance mutex for `paths`, as the capture's holder does.
+    """Hold the watcher's single-instance mutex for `paths`, for the duration of the job.
 
     From another thread: a Windows mutex is re-entrant for the thread that owns it, so a
     probe from the owning thread would be granted it and report no watcher. The name is
@@ -3465,7 +3170,7 @@ def _watcher_mutex_held(paths):
         try:
             with Mutex(str(paths.state_dir), timeout=0.0):
                 held.set()
-                done.wait(120)
+                done.wait()
         except Exception as exc:                        # noqa: BLE001 - re-raised below
             failure.append(exc)
             held.set()
@@ -3563,8 +3268,7 @@ def pinned_installation(workspace: Path, *, watching: bool = True, engine: bool 
         stack.enter_context(patch.object(
             time, "localtime", side_effect=lambda seconds=None: time.gmtime(
                 ENVELOPE_NOW if seconds is None else seconds)))
-        # The part of `scratch_installation` the bridge reads: the settings it stores. The
-        # interpreter and the compiled window are not read by any answer.
+        # Only the stored settings are needed for the window's answers.
         write_settings(home, design=design)
         seed_window_state(home, codex, ENVELOPE_NOW)
         # `engine=False` is the wire goldens': no engine to discover and no report about one, so
@@ -3586,7 +3290,12 @@ def pinned_installation(workspace: Path, *, watching: bool = True, engine: bool 
             stack.enter_context(_watcher_mutex_held(paths))
         write_heartbeat(paths, ENVELOPE_NOW, word)
         surface = control.Control(paths)
-        # Switched on through the bridge before anything is read, as `render_window` does.
+        if watching and surface.watcher_running() is None:
+            # The scratch holder acquired the mutex, but a restricted desktop may
+            # not let the probe read its integrity label. Keep a definite answer
+            # from the probe, including False when the mutex is actually free.
+            stack.enter_context(patch.object(surface, "watcher_running", return_value=True))
+        # Switch on through the bridge before reading any page.
         switched = ask(surface, "enabled", {"enabled": True})
         if not switched.get("ok"):
             raise RuntimeError("the scratch installation could not be switched on: %r" % switched)
@@ -3683,7 +3392,7 @@ def render_inputs() -> dict:
     definitions that draw it (`popup_render_input`, `card_render_input`), and the icon's GIF
     by what it pictures and the definitions its frames are made from (`icon_render_input`).
     Only the compiled window has no such handle - running it is the only way to see its
-    output - so its files are listed in WINDOW_INPUTS, and a comment in `SettingsApp.cs`
+    output - so its files are listed in window.inputs, and a comment in the window's source
     will still fire this check unnecessarily. That is a real cost and it is the smaller one:
     the alternative is not noticing that the picture is wrong.
     """
@@ -3745,22 +3454,15 @@ BINARY_INPUTS = (".ico", ".png", ".zip")
 
 
 def window_sources() -> list:
-    """The window's compile list, read from `src/gui/window.sources`, in compile order."""
-    names = [line.split("#", 1)[0].strip()
-             for line in (ROOT / "src" / "gui" / "window.sources").read_text(encoding="utf-8").splitlines()]
-    # The `[group]` markers divide the list for the tests; every source is compiled.
-    return [name for name in names if name and not name.startswith("[")]
+    """The Rust Dashboard and the program that draws its pictures."""
+    import picture_jobs
+    return picture_jobs.sources("window", ROOT)
 
 
 def window_digest() -> str:
-    """One digest over every compiled source, in compile order.
-
-    The order is part of it: csc takes its sources in the order given, and the release is
-    reproducible byte for byte, so two builds that compile the same files differently are two
-    different windows.
-    """
-    return sha256("".join("%s\0%s\0" % (name, input_digest(ROOT / name))
-                          for name in window_sources()).encode("utf-8"))
+    """Hash names and contents, including the lock, words and shared painter."""
+    import picture_jobs
+    return picture_jobs.digest("window", ROOT)
 
 def input_digest(path: Path) -> str:
     """Hash an input in a way a fresh checkout can reproduce.
@@ -3781,14 +3483,14 @@ def input_digest(path: Path) -> str:
 
 
 # v0.6.20: the scale every window still is drawn at, whatever display this machine has. The stills are drawn by the
-# window itself, offscreen (src/gui/WindowRender.cs, a job naming `scale`) - so a picture made on the laptop's panel at
+# window itself, offscreen (dashboard_job, a job naming `scale`) - so a picture made on the laptop's panel at
 # 200 % is the picture a capture on a monitor at 150 % made, byte for byte (the maintainer, 2026-10-30: every picture the
 # same, whatever monitor is connected). 150 % is what every committed window picture has been since v0.6.11. v0.6.24:
 # a still is the window's client area alone, its caption its own - Windows' title bar, once taken from a capture at this
 # scale and kept beside this generator, is on no window any more and went.
 PINNED_DPI = 144
 PINNED_SCALE = PINNED_DPI / 96.0
-# The window's opening client height in logical px (src/gui/SettingsApp.cs OpeningHeight): a still's whole height.
+# The window's opening client height in logical px (dashboard_job): a still's whole height.
 OPENING_HEIGHT = 618
 # The corners Windows rounds a window with at 96 DPI, which scripts/build/capture_window.ps1 cuts a capture's round with (8 px at
 # the window's DPI): a still drawn offscreen is cut the same.
@@ -3801,7 +3503,7 @@ def still_radius(dpi: int) -> int:
 
 
 def still_job(dpi: int) -> dict:
-    """The render job's `still` (src/gui/WindowRender.cs FramedStill): the corners' radius and the resolution a capture's
+    """The render job's `still` (dashboard_job): the corners' radius and the resolution a capture's
     bitmap has at `dpi`. No title bar: the window's caption is its own (v0.6.24). And, only while the window cuts its own
     outer corner (brand.WINDOW_SQUIRCLE, plans/v0624-stage1-design.md 5.6), the corner's kind: the card's squircle at
     `dpi` and its hairline (WindowRender CornerStill), in place of the 8 px circle Windows rounds a window with."""
@@ -3831,7 +3533,7 @@ def system_dpi() -> int:
     """
     try:
         import ctypes
-        # PER_MONITOR_AWARE_V2, as src/gui/app.manifest asks for. Ignored where unsupported.
+        # PER_MONITOR_AWARE_V2, as the Windows manifest asks for. Ignored where unsupported.
         ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
         return int(ctypes.windll.user32.GetDpiForSystem())
     except Exception:                                   # noqa: BLE001 - reporting only
@@ -3929,8 +3631,8 @@ def window_targets(locale: str) -> dict:
 # before and after.
 #
 # Everything is written under OUT, which may not be in docs/ or assets/, and the manifest is neither
-# read nor written: these are pictures to look at, not pictures to publish. The window is captured
-# from a scratch installation exactly as the published pictures are (`render_window`), so the real
+# read nor written: these are pictures to look at, not pictures to publish. The window is drawn offscreen
+# from a scratch installation exactly as the published pictures are, so the real
 # installation, its registry entries and the user's Codex are never touched. It needs what a whole
 # run needs: Windows, Edge and the compiled window.
 AUDIT_THEMES = ("light", "dark")
@@ -3968,8 +3670,8 @@ def render_audit_surfaces(folder: Path, theme: str, locale: str, scale: float) -
     """Each surface in `theme`, at `scale`, into `folder`: file stem -> picture."""
     folder.mkdir(parents=True, exist_ok=True)
     files = {stem: folder / (stem + ".png") for row in AUDIT_ROWS for stem, _label in row}
-    render_window({"overview": files["window-overview"], "pending": files["window-pending"]},
-                  theme=theme)
+    render_window_offscreen({"overview": files["window-overview"], "pending": files["window-pending"]},
+                            theme=theme)
     render_panel(files["panel"], theme=theme, scale=scale, height=AUDIT_PANEL_HEIGHT)
     # Still pictures: a sheet is a photograph of a page, and an animated picture on it would be caught
     # wherever it happened to be.
@@ -4130,10 +3832,8 @@ def audit_main(argv) -> int:
 # aware of the display's scaling, as `window_record` had made that run's before anything was drawn
 # in it. So what one job patches for the length of a call - the clock, the environment, the modules
 # a compatibility report is made with - no other job can see, and each picture is drawn by exactly
-# the code, in exactly the state, it was drawn in before. The windows may be captured side by side too,
-# WINDOWS_AT_ONCE at a time on the whole machine (`--windows N`; one unless it says): each language has its
-# installation, PrintWindow draws a window another one covers, and scripts/build/capture_window.ps1 takes the moment
-# of capture one at a time.
+# the code, in exactly the state, it was drawn in before. Each language has its own scratch installation.
+# At most WINDOWS_AT_ONCE window jobs draw at once across all runs.
 #
 # And only what is stale is drawn (`stale`). A job whose inputs are, in the manifest, what the
 # working tree gives now, whose pictures are the bytes the manifest records, with their lights, and
@@ -4241,12 +3941,7 @@ def run_job(job: dict) -> dict:
         if moved:
             print("  %s  %s" % (shown_path(path), dimensions(path)))
         return {path: None} if moved else {}
-    # As a run one after another had it by the time it drew anything in its own process: aware of the
-    # display's scaling (`window_record` asked `system_dpi`), and the language every surface resolves.
-    system_dpi()
-    # v0.6.20: photographed or drawn offscreen, as the run was told, and the window the run compiled for the drawing.
-    global WINDOW_CAPTURE, WINDOW_EXE
-    WINDOW_CAPTURE = bool(job.get("capture"))
+    global WINDOW_EXE
     if job.get("exe"):
         WINDOW_EXE = job["exe"]
     if locale is None:
@@ -4312,26 +4007,22 @@ def run_jobs(jobs: list, workers: int | None = None) -> tuple:
     no other. The jobs have no console, so Ctrl+C never reaches them: without this they went on drawing into
     the working tree after the run had said it was over. A run killed outright has no say, so on Windows every
     job runs in a job object of the run's (`kill_on_close_job`), which Windows closes with the run however it
-    ends. A job ended so ends what it started with it (the capture's `run_contained`, the mutex holder's
-    standard input).
+    ends. Each renderer runs inside the job that started it.
 
-    The windows' jobs are given the runtime first, fetched once: each unpacks the one archive into its
-    installation (`scratch_installation`), and on a machine that had none yet they all fetched it at once,
-    into the one file."""
+    All Dashboard workers share a single build of the offscreen job."""
     from concurrent.futures import ThreadPoolExecutor
     drawn, failed = {}, 0
     if not jobs:
         return drawn, failed
     windows = [job for job in jobs if job["kind"] == "window"]
     others = [job for job in jobs if job["kind"] != "window"]
+    told = {}
     if windows:
-        import make_release
-        make_release.fetch_runtime()
-    # v0.6.20: what every window job is told beside itself - photographed or drawn offscreen - and, drawn, the one
-    # window compiled for all of them before any starts (`window_exe`).
-    told = {"capture": WINDOW_CAPTURE}
-    if windows and not WINDOW_CAPTURE:
         told["exe"] = str(window_exe())
+    host = None
+    if any(job["kind"] in ("card", "popup") for job in jobs):
+        import surface_render
+        host = surface_render.executable()
     started, gate, stopping = [], threading.Lock(), threading.Event()
     contained = kill_on_close_job()
 
@@ -4342,6 +4033,8 @@ def run_jobs(jobs: list, workers: int | None = None) -> tuple:
                 raise RuntimeError("not started: the run was stopped")
             options = dict(stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
                            errors="replace", cwd=str(ROOT))
+            if job["kind"] in ("card", "popup"):
+                options["env"] = dict(os.environ, **{surface_render.HOST: str(host)})
             command = job_command(dict(job, **told) if job["kind"] == "window" else job)
             if contained is None:
                 process = subprocess.Popen(command, creationflags=NO_WINDOW, **options)
@@ -4469,15 +4162,9 @@ def main(argv=None) -> int:
     parser.add_argument("--windows", type=windows_at_once, default=WINDOWS_AT_ONCE, metavar="N",
                         help="how many windows may be drawn or open at once on this machine (default %d)"
                              % WINDOWS_AT_ONCE)
-    parser.add_argument("--capture", action="store_true",
-                        help="photograph the window's stills on the screen instead of drawing them offscreen at "
-                             "%d DPI (a proof, or to take its title bar again; needs a monitor at that scale)"
-                             % PINNED_DPI)
     options = parser.parse_args(argv)
     workers = max(1, options.jobs) if options.jobs else None
     WINDOWS_AT_ONCE = options.windows
-    global WINDOW_CAPTURE
-    WINDOW_CAPTURE = options.capture
     if options.breathe:
         breathe_pictures(everything=options.all, workers=workers)
         return 0
@@ -4485,10 +4172,9 @@ def main(argv=None) -> int:
     print("version        : %s" % config.version())
     print("theme          : %s" % THEME)
     # Aware of the display's scaling first, as the run one after another was by the time it asked for the
-    # inputs, which it did last. The window's pictures are drawn at `window_dpi`: PINNED_DPI unless photographed.
-    system_dpi()
+    # inputs, which it did last. Every window job draws at the pinned scale.
     dpi = window_dpi()
-    print("window         : %s at %d DPI" % ("photographed" if WINDOW_CAPTURE else "drawn offscreen", dpi))
+    print("window         : drawn offscreen at %d DPI" % dpi)
     inputs = render_inputs()
     try:
         recorded = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -4542,11 +4228,8 @@ def main(argv=None) -> int:
         "locales": list(LOCALES),
         "documentation_locales": list(EXTRA_LOCALES),
         "designs": list(DESIGNS_PICTURED),
-        # v0.6.20: the DPI the window's pictures are drawn at, and how: "offscreen" (at PINNED_DPI, whatever the
-        # display) or "captured" (`--capture`, the display's own). It replaces `system_dpi`, the display's, which
-        # every picture used to take.
         "window_dpi": dpi,
-        "window_drawn": "captured" if WINDOW_CAPTURE else "offscreen",
+        "window_drawn": "offscreen",
         "inputs": inputs,
         "images": {named(path): {"sha256": sha256(path.read_bytes()), "size": dimensions(path)}
                    for path in list(copies) + list(copies.values()) + extras},

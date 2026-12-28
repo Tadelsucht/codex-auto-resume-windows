@@ -104,7 +104,9 @@ impl Watcher {
                 let waiting = self.events.detach_cards();
                 if !waiting.is_empty() {
                     let paths = self.paths();
+                    let ticket = self.events.pending.begin();
                     car_machine::stack::spawn_deep(move || {
+                        let _ticket = ticket;
                         complete_untaken(
                             waiting,
                             |notice| crate::notices::complete(notice, &Value::Bool(false)),
@@ -130,14 +132,23 @@ impl Watcher {
                     None => answer(false),
                 }
             }
-            Act::Stop => answer(
-                self.stop() != 0
-                    || self
-                        .state
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .is_some(),
-            ),
+            Act::Stop => {
+                let signalled = self.stop() != 0;
+                // The launcher can still be waiting to publish its state directory.
+                if let Some(paths) = self.paths().or_else(|| {
+                    crate::app::paths(Some(self.home.as_deref()?), &self.project_root).ok()
+                }) {
+                    car_control::lifecycle::cancel_owed_start(&paths);
+                }
+                answer(
+                    signalled
+                        || self
+                            .state
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .is_some(),
+                )
+            }
             Act::Toggle(fields) | Act::DisarmPower(fields) => match self.control() {
                 Some(control) => {
                     let done = if matches!(action, Act::Toggle(_)) {
@@ -265,3 +276,6 @@ impl Watcher {
         }
     }
 }
+
+#[cfg(test)]
+mod owed;

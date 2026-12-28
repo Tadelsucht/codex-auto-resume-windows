@@ -146,10 +146,12 @@ pub(crate) fn trace(home: &Path, title: &str) {
 }
 
 fn append(home: &Path, text: &str) {
-    let logs = home.join("logs");
-    if !logs.is_dir() {
+    if !home.join("logs").is_dir() {
         return;
     }
+    let Some(file) = car_machine::pyfile::log_path(home, "errors.log") else {
+        return;
+    };
     let now = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap_or_default();
@@ -164,7 +166,7 @@ fn append(home: &Path, text: &str) {
     let _ = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(logs.join("errors.log"))
+        .open(file)
         .and_then(|mut file| file.write_all(line.as_bytes()));
 }
 

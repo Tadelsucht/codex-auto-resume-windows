@@ -129,6 +129,30 @@ fn safe_detail(detail: &Value) -> String {
     }
 }
 
+/// Only registered event names can reach the watcher's log.
+pub fn watcher_code(code: &str) -> &str {
+    if code == SKIPPED
+        || crate::vocab_gen::logbook::STATE_CODES.contains(&code)
+        || MESSAGES.iter().any(|(name, _, _)| *name == code)
+        // Engine events without a dedicated sentence in the logbook.
+        || matches!(
+            code,
+            "category_recovery_disabled"
+                | "continuation_text_fallback"
+                | "notification_failed"
+                | "post_send_bookkeeping_failed"
+                | "projection_check_unavailable"
+                | "reconciliation_available"
+                | "released_after_withdrawal"
+                | "transient_failure_detected"
+        )
+    {
+        code
+    } else {
+        "unknown_event"
+    }
+}
+
 fn template(code: &str, reason: Option<&str>) -> Option<&'static str> {
     MESSAGES
         .iter()
@@ -337,13 +361,18 @@ pub type Console = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
 impl Logbook {
     /// `setup_logging(log_file, mark=...)`: the folder made, the file opened for appending when the first line is written.
     pub fn open(log_file: &str, mark: &str, state_codes: &[&str]) -> Logbook {
-        if let Some(parent) = Path::new(log_file).parent() {
+        Self::checked(Some(log_file), mark, state_codes)
+    }
+
+    /// A failed directory check leaves only the console mirror.
+    pub fn checked(log_file: Option<&str>, mark: &str, state_codes: &[&str]) -> Logbook {
+        let log_file = log_file.filter(|path| pyfile::ordinary(Path::new(path), false));
+        if let Some(parent) = log_file.and_then(|path| Path::new(path).parent()) {
             let _ = fs::create_dir_all(parent);
         }
-        // The handler opens the file as it is made, so a log with no line yet exists, and holds it.
-        let stream = append(log_file);
+        let stream = log_file.and_then(append);
         Logbook {
-            file: log_file.to_owned(),
+            file: log_file.unwrap_or_default().to_owned(),
             stream: Mutex::new(stream),
             rename: |from, to| pyfile::rename(from, to),
             mark: mark.to_owned(),
@@ -405,6 +434,10 @@ impl Logbook {
 
     /// `logger.info(line)`: one formatted line, rolled over first where it would reach the cap.
     pub fn info(&self, line: &str, clock: &dyn Clock) {
+        self.emit(line, clock);
+    }
+
+    fn emit(&self, line: &str, clock: &dyn Clock) -> bool {
         let now = clock.now();
         let stamp = whole_seconds(now)
             .and_then(|seconds| clock.utc_offset(seconds).map(|offset| (seconds, offset)))
@@ -414,6 +447,12 @@ impl Logbook {
             })
             .unwrap_or_else(|| "0000-00-00 00:00:00".to_owned());
         let message = format!("[{stamp}] {}{line}", self.mark);
+        if self.file.is_empty() {
+            if let Some(console) = &self.console {
+                console(&format!("{message}\n"));
+            }
+            return true;
+        }
         let mut stream = self
             .stream
             .lock()
@@ -427,18 +466,23 @@ impl Logbook {
         if Path::new(&self.file).is_file() && size + adding >= MAX_BYTES {
             self.rollover(&mut stream, adding);
         }
-        if let Some(open) = stream.as_mut() {
+        let written = stream.as_mut().is_some_and(|open| {
             // The handler's text stream: every "\n" of the record and its terminator written as "\r\n".
-            let _ = open.write_all(format!("{message}\n").replace('\n', "\r\n").as_bytes());
-            let _ = open.flush();
-        }
+            open.write_all(format!("{message}\n").replace('\n', "\r\n").as_bytes())
+                .and_then(|_| open.flush())
+                .is_ok()
+        });
         drop(stream);
         if let Some(console) = &self.console {
             console(&format!("{message}\n"));
         }
+        written
     }
 
     fn already_said(&mut self) -> &mut Vec<(String, String)> {
+        if self.file.is_empty() {
+            return self.said.get_or_insert_with(Vec::new);
+        }
         if self.said.is_none() {
             let mut said = Vec::new();
             for path in [format!("{}.1", self.file), self.file.clone()] {
@@ -492,7 +536,9 @@ impl Logbook {
             (Value::Null, detail.clone())
         };
         for line in render(thread_id, code, &reason, &detail, clock)?.split('\n') {
-            self.info(line, clock);
+            if !self.emit(line, clock) && text(code) == Some("reconciliation_unavailable") {
+                return Err("OSError");
+            }
         }
         Ok(())
     }

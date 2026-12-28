@@ -2086,8 +2086,12 @@ function renderCompatibility(status, rows) {
       t('compat.status.invalid', 'The last check could not be read, so nothing in it is relied on.')));
   }
   if (usable && typeof view.acting === 'string' && view.acting !== view.overall) {
-    notices.push(t('panel.compat_acting_differs',
-      "The watcher is still acting on what it found when it started. Stop it and start it again on the Dashboard's Diagnostics page to check again."));
+    var acting = compatState(view.acting);
+    var gate = element('div', 'compat-acting');
+    gate.appendChild(element('p', 'callout', t('panel.compat_acting_differs',
+      "The watcher is still acting on what it found when it started. Stop it and start it again on the Dashboard's Diagnostics page to check again.")));
+    gate.appendChild(element('span', 'chip ' + compatTone(acting), t('compat.state.' + acting, acting.toLowerCase())));
+    meta.appendChild(gate);
   }
   // #58's follow-up: a task waiting because the Codex app runs and no server of its could be matched, read from the rows
   // this page already holds: the summary a model reads is handed nothing new for it. Every part below can still read as

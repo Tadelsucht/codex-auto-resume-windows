@@ -3,6 +3,108 @@ use car_engine::py::{get, text_of};
 use car_machine::json::Value;
 use r6_world::{NOW, World, record};
 
+#[test]
+fn a_busy_retry_lookup_defers_the_wake_decision() {
+    let w = World {
+        wake_test: true,
+        ..World::default()
+    };
+    let mut row = record();
+    row.insert("next_retry_at".into(), Value::Float(NOW - 1.0));
+    w.current.replace(Some(row));
+    let mut engine = w.engine();
+    engine
+        .policy_values
+        .insert("ask_after_sleep_minutes".into(), "m30".into());
+    let mut wake = || engine.after_sleep(NOW - 3605., 3600., NOW - 5.);
+    let first = wake();
+    assert!(called(&w, "retried_at"));
+    assert!(!called(&w, "hold_waiting"));
+    assert_eq!(first, Err("StoreError"));
+    assert_eq!(wake(), Ok(0));
+    assert!(!called(&w, "hold_waiting"));
+}
+
+#[test]
+fn retry_now_cannot_lift_a_reset_on_a_reading_from_before_the_failure() {
+    for (age, reads) in [(20.0, 1), (5.0, 1), (4.5, 1), (4.0, 0), (2.0, 0)] {
+        let w = World {
+            usage_reset: Some(NOW + 60.0),
+            ..World::default()
+        };
+        let mut before = record();
+        before.insert("category".into(), "usage_limit".into());
+        before.insert("state".into(), "waiting_reset".into());
+        before.insert("completed_at".into(), Value::Float(NOW - 5.0));
+        before.insert("next_retry_at".into(), Value::Float(NOW));
+        before.insert("reset_at".into(), Value::Float(NOW + 60.0));
+        w.current.replace(Some(before.clone()));
+        let mut engine = w.engine();
+        let available = car_engine::py::row(vec![("available", Value::Bool(true))]);
+        engine.set_usage_cache(Some((NOW - age, Value::Object(available))));
+        engine.attempt(&before).unwrap();
+        assert!(called(&w, "usage_answered"));
+        assert_eq!(
+            w.calls.borrow().iter().filter(|s| *s == "usage").count(),
+            reads,
+            "{age}"
+        );
+    }
+}
+
+#[test]
+fn corroboration_requires_a_post_failure_reading() {
+    for age in [10.0, 5.0, 4.25] {
+        let w = World {
+            unknown_age: Some(5.0),
+            ..World::default()
+        };
+        let mut engine = w.engine();
+        engine.set_usage_cache(Some((
+            NOW - age,
+            Value::Object(car_engine::py::row(vec![("available", true.into())])),
+        )));
+        engine.collect().unwrap();
+        assert!(called(&w, "usage"), "{age}");
+    }
+}
+
+#[test]
+fn an_unavailable_reading_does_not_rule_out_the_next_one() {
+    let w = World {
+        unknown_age: Some(5.),
+        ..World::default()
+    };
+    let mut engine = w.engine();
+    let reading = |fields| Some((NOW, Value::Object(car_engine::py::row(fields))));
+    engine.set_usage_cache(reading(vec![("available", Value::Null)]));
+    engine.collect().unwrap();
+    assert!(!called(&w, "register"));
+    let spent = car_engine::py::row(vec![
+        ("bucket", "codex".into()),
+        ("used_percent", 100.into()),
+    ]);
+    engine.set_usage_cache(reading(vec![
+        ("available", false.into()),
+        ("windows", Value::Array(vec![Value::Object(spent)])),
+    ]));
+    engine.collect().unwrap();
+    assert!(called(&w, "register"));
+}
+
+#[test]
+fn only_a_recent_failure_can_ask_for_usage_to_confirm_a_high_snapshot() {
+    for (age, expected) in [(900.0, true), (901.0, false), (0.0, true), (-1.0, false)] {
+        let w = World {
+            unknown_age: Some(age),
+            ..World::default()
+        };
+        w.engine().collect().unwrap();
+        assert!(called(&w, "failure_snapshot"));
+        assert_eq!(called(&w, "usage"), expected, "{age}");
+    }
+}
+
 fn chain(state: &str) -> World {
     let mut parent = record();
     parent.insert("state".into(), state.into());
@@ -24,6 +126,28 @@ fn called(w: &World, name: &str) -> bool {
 }
 
 #[test]
+fn a_turn_with_two_matches_is_never_assigned_to_the_first_parent() {
+    let mut w = chain("submission_unknown");
+    w.duplicate_proof = true;
+    assert!(w.engine().owner("fixture-thread", "child").is_err());
+    let mut engine = w.engine();
+    for _ in 0..2 {
+        engine.collect().unwrap();
+    }
+    assert!(!called(&w, "register"));
+    w.parent
+        .as_mut()
+        .unwrap()
+        .insert("last_error".into(), "duplicate_marker".into());
+    assert!(
+        w.engine()
+            .owner("fixture-thread", "child")
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
 fn a_failed_marker_lookup_cannot_start_a_new_chain() {
     let mut w = chain("submission_unknown");
     w.markers_error = true;
@@ -31,10 +155,11 @@ fn a_failed_marker_lookup_cannot_start_a_new_chain() {
         .as_mut()
         .unwrap()
         .insert("cancel_requested".into(), Value::Bool(true));
+    assert!(w.engine().owner("fixture-thread", "child").is_err());
     let result = w.engine().collect();
     assert!(called(&w, "turn_markers"));
     assert!(!called(&w, "register"), "orphaned child");
-    assert!(result.is_err());
+    result.unwrap();
     w.markers_error = false;
     // Found now, and still not this look: the next watch ties the turn to its record first (the test below).
     w.engine().collect().unwrap();
@@ -58,7 +183,7 @@ fn a_child_waits_until_the_failed_turn_was_observed_for_handover() {
     }
 }
 
-/// A turn the watch said it cannot tie to its record is waited for no longer: the failure is recovered as its own.
+/// Registration may proceed with inherited limits even without a confirmed receipt.
 #[test]
 fn a_child_of_a_receipt_that_cannot_be_told_is_registered() {
     for why in ["ambiguous_receipt", "duplicate_marker"] {
@@ -67,6 +192,7 @@ fn a_child_of_a_receipt_that_cannot_be_told_is_registered() {
         parent.insert("last_error".into(), why.into());
         w.engine().collect().unwrap();
         assert!(called(&w, "register"), "{why}");
+        assert!(called(&w, "inherited"), "{why}");
     }
 }
 
@@ -99,6 +225,25 @@ fn a_child_waits(state: &str) {
     parent.insert("state".into(), "handed_over".into());
     w.engine().collect().unwrap();
     assert!(called(&w, "register"));
+}
+
+#[test]
+fn failed_progress_reads_defer_only_the_affected_turn() {
+    let mut w = chain("turn_completed");
+    w.during_preflight = Some("progress");
+    let mut engine = w.engine();
+    for _ in 0..2 {
+        engine.collect().unwrap();
+    }
+    assert_eq!(
+        w.calls
+            .borrow()
+            .iter()
+            .filter(|name| *name == "turn_progress")
+            .count(),
+        2
+    );
+    assert!(!called(&w, "register"));
 }
 
 #[test]
@@ -164,6 +309,54 @@ fn missing_history_is_not_a_later_turn() {
 }
 
 #[test]
+fn incompatible_queue_waits_before_spending_a_daily_claim() {
+    let w = World {
+        during_preflight: Some("old_cli"),
+        ..World::default()
+    };
+    w.current.replace(Some(record()));
+    w.engine().tick().unwrap();
+    assert!(!called(&w, "reserve_ledgered"));
+    assert!(!called(&w, "send"));
+    let state = w.current.borrow();
+    let row = state.as_ref().unwrap();
+    assert_eq!(row["state"], Value::from("waiting_for_app"));
+    assert_eq!(row["last_error"], Value::from("engine_incompatible"));
+}
+
+#[test]
+fn changes_during_transport_preparation_return_the_claim_before_launch() {
+    for change in [
+        "app",
+        "loaded",
+        "latest",
+        "queued",
+        "error",
+        "lag",
+        "lock",
+        "drained",
+        "lag_after_queue",
+        "reprojected",
+        "daemon",
+        "unchanged",
+    ] {
+        let w = World {
+            during_preflight: Some(change),
+            ..World::default()
+        };
+        w.current.replace(Some(record()));
+        w.engine().tick().unwrap();
+        assert!(called(&w, "send"));
+        assert_eq!(called(&w, "launch"), change == "unchanged", "{change}");
+        assert_eq!(
+            called(&w, "release_claim"),
+            change != "unchanged",
+            "{change}"
+        );
+    }
+}
+
+#[test]
 fn a_failed_last_marker_read_gives_the_claim_back() {
     let w = World {
         marker_error: true,
@@ -204,4 +397,80 @@ fn a_failed_claim_reread_releases_only_the_claim_we_just_made() {
     w.engine().watch().unwrap();
     assert!(!called(&w, "release_claim"));
     assert!(!called(&w, "send"));
+}
+
+#[test]
+fn a_failed_reread_reports_the_new_claim_to_the_ledger() {
+    use car_policy::plug::{Answer, Guarded, Hook, Plug};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Ledger(Arc<Mutex<Vec<(Value, Value)>>>);
+    impl Plug for Ledger {
+        fn moved(&self, record: &Value, state: &str) -> Hook<()> {
+            if state == "submission_unknown"
+                && let Value::Object(row) = record
+            {
+                self.0.lock().unwrap().push((
+                    get(row, "submitted_at").clone(),
+                    get(row, "last_claim_at").clone(),
+                ));
+            }
+            Ok(Answer::Defer)
+        }
+    }
+    let w = World::default();
+    let ledger = Ledger::default();
+    let mut engine = w.engine();
+    engine.plug = Arc::new(Guarded::new(Box::new(ledger.clone())));
+    let mut before = record();
+    let (a, b) = engine.resend_window();
+    let old = Value::Float(NOW - (a + b) / 2.0);
+    before.insert("state".into(), "submission_unknown".into());
+    before.insert(
+        "last_error".into(),
+        "queue_result_unknown_do_not_resend".into(),
+    );
+    before.insert("submitted_at".into(), old.clone());
+    before.insert("last_claim_at".into(), old);
+    w.current.replace(Some(before.clone()));
+    w.fail_claim_read.set(true);
+    let limits = engine.limits();
+    engine
+        .dispatch(
+            &before,
+            &"fixture-app".into(),
+            &mut Default::default(),
+            &limits,
+            None,
+            None,
+            true,
+            false,
+        )
+        .unwrap();
+    assert!(!w.fail_claim_read.get(), "{:?}", w.calls.borrow());
+    assert!(!called(&w, "send"));
+    assert_eq!(
+        *ledger.0.lock().unwrap(),
+        vec![(Value::Float(NOW), Value::Float(NOW))]
+    );
+}
+
+#[test]
+fn an_ambiguous_parent_waits_for_handover_evidence_even_after_restart() {
+    let mut w = chain("submission_unknown");
+    w.parent
+        .as_mut()
+        .unwrap()
+        .insert("last_error".into(), "ambiguous_receipt".into());
+    w.observation_missing = true;
+    for _ in 0..2 {
+        w.engine().collect().unwrap();
+        assert!(called(&w, "turn_observation"));
+        assert!(!called(&w, "register"));
+    }
+    w.observation_missing = false;
+    w.engine().collect().unwrap();
+    assert!(called(&w, "register"));
+    assert!(called(&w, "inherited"));
 }

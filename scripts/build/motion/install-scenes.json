@@ -1,4 +1,5 @@
 {
+  "presentation_ms": [7587, 7638, 13842, 14238, 17836, 19701],
   "events": [
     {"line": "Codex Auto Resume setup: unpacking ${archive} into C:\\Users\\ExampleUser\\AppData\\Local\\Temp\\CodexAutoResume-Setup-5f0c2a9e41b7d386", "hold": 60},
     {"unpacked": 0.1, "hold": 90},

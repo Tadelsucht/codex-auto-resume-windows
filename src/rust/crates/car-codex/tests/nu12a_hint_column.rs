@@ -295,6 +295,51 @@ fn the_required_columns_are_the_decision_columns_and_the_hint_column_is_optional
 }
 
 #[test]
+fn codex_connections_are_read_only_even_without_the_query_only_guard() {
+    let (folder, _) = home("read-only", true, None);
+    for file in [
+        "state_5.sqlite",
+        "thread_history_1.sqlite",
+        "queue_1.sqlite",
+    ] {
+        let db = car_codex::sql::connect(&folder.join(file)).unwrap();
+        for (pragma, expected) in [("query_only", 1), ("trusted_schema", 0)] {
+            let value: i64 = db
+                .pragma_query_value(None, pragma, |row| row.get(0))
+                .unwrap();
+            assert_eq!(value, expected, "{file}: {pragma}");
+        }
+        // Check the URI's mode independently on this writable fixture.
+        db.execute_batch("PRAGMA query_only=OFF").unwrap();
+        let refused = db
+            .execute_batch("CREATE TABLE probe (n INTEGER)")
+            .unwrap_err();
+        assert_eq!(
+            refused.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::ReadOnly)
+        );
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn an_offset_without_a_conversation_is_no_projection() {
+    let (folder, _) = home("projection-no-id", true, None);
+    put(
+        &folder,
+        "thread_history_1.sqlite",
+        &[
+            "DROP TABLE thread_history_projection_state".to_owned(),
+            "CREATE TABLE thread_history_projection_state(next_rollout_byte_offset INTEGER)"
+                .to_owned(),
+        ],
+    );
+    let answer = check(&folder, "projection_table");
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(answer, "FAIL");
+}
+
+#[test]
 fn a_history_without_the_hint_column_is_supported_and_compat_passes() {
     let (folder, source) = home("compat-no-column", false, None);
     assert_eq!(check(&folder, "history_schema"), "PASS");

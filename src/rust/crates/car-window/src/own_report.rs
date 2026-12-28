@@ -168,4 +168,74 @@ mod tests {
         assert!(lines[7].starts_with("SHA-256: "));
         assert_eq!(&lines[8..], ["", "one", "two", "three", ""]);
     }
+
+    #[test]
+    fn the_complete_report_keeps_every_count_and_the_original_text() {
+        let data = Data::default();
+        let w = Words {
+            data: &data,
+            locale: "en",
+        };
+        let input = r#"{
+          "sha256": "abababababababababababababababababababababababababababababababab",
+          "bytes": 49,
+          "text": "{\n  \"format\": \"codex-auto-resume-own-report/1\"\n}\n",
+          "engine": {
+            "current": "codex-cli 0.163.0",
+            "from": "log"
+          },
+          "left_out": {
+            "hidden": 1,
+            "another_route": 2,
+            "beyond_reach": 3,
+            "unplaced": {
+              "no_engine_line_before": 4,
+              "engine_changed_during": 1
+            }
+          },
+          "versions":[
+            {"codex_version": "codex-cli 0.163.0", "refusal": null, "verdict": "PASS", "records": 3, "delivered": 2, "worked": true, "failed": false, "neither": false, "both": false},
+            {"codex_version": "codex-cli 0.162.0", "refusal": null, "verdict": "PASS", "records": 3, "delivered": 2, "worked": true, "failed": true, "neither": false, "both": true},
+            {"codex_version": "codex-cli 0.161.0", "refusal": null, "verdict": "PASS", "records": 3, "delivered": 2, "worked": false, "failed": true, "neither": false, "both": false},
+            {"codex_version": "codex-cli 0.160.0", "refusal": null, "verdict": "PASS", "records": 3, "delivered": 2, "worked": false, "failed": false, "neither": true, "both": false},
+            {"codex_version": "codex-cli 0.159.0", "refusal": "too_many_records", "verdict": null, "records": null, "delivered": null, "worked": null, "failed": null, "neither": null, "both": null}
+          ]
+        }"#;
+        let report = car_machine::json::from_str(input).unwrap();
+        let reply = Ok(Reply::Ok(Map::from([("result".into(), report)])));
+        let result = content(&w, &reply);
+        assert_eq!(
+            result.copy.as_deref(),
+            Some("{\n  \"format\": \"codex-auto-resume-own-report/1\"\n}\n")
+        );
+        assert_eq!(result.shown, [
+            "Codex in use now: codex-cli 0.163.0",
+            "codex-cli 0.163.0: worked - 3 records, 2 delivered",
+            "codex-cli 0.162.0: worked and failed - 3 records, 2 delivered",
+            "codex-cli 0.161.0: failed - 3 records, 2 delivered",
+            "codex-cli 0.160.0: neither - 3 records, 2 delivered",
+            "codex-cli 0.159.0: more records than a report holds",
+            "Left out: 1 hidden with Clear history, 2 carried another way, 3 whose way cannot be told, 5 not placed on one version.",
+            "SHA-256: abababababababababababababababababababababababababababababababab",
+            "",
+            "{",
+            "  \"format\": \"codex-auto-resume-own-report/1\"",
+            "}",
+            "",
+        ].join("\r\n"));
+        for (reason, expected) in [
+            (
+                "no_state",
+                "No report could be written: the watcher has written no records yet.",
+            ),
+            (
+                "no_engine_version",
+                "No report could be written: no Codex version is named in this product's log yet.",
+            ),
+            ("state_busy", "No report could be written: state_busy."),
+        ] {
+            let m = Map::from([("refusal".into(), Value::from(reason))]);
+            assert_eq!(render(&w, Some(&m)).as_deref(), Some(expected));
+        }
+    }
 }

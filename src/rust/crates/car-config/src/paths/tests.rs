@@ -88,6 +88,41 @@ impl Links for JunctionAt {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn an_older_installation_can_reclaim_its_root_while_a_scanner_holds_the_markers() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let home = std::env::temp_dir().join(format!("car-config-held-{}", std::process::id()));
+    let os = Os::here(false, Arc::new(NoLinks));
+    let paths = Paths::new(home.to_str(), "root", &env, os).unwrap();
+    paths.ensure().unwrap();
+    assert!(paths.owns_home().unwrap());
+    assert!(paths.claim_home());
+    let markers = [home.clone(), home.join("config"), home.join("logs")].map(|dir| {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.join(OWNER_MARKER))
+            .unwrap()
+    });
+    let accepts = paths.claim_home() && paths.ensure().is_ok();
+    drop(markers);
+    std::fs::remove_dir_all(home).unwrap();
+    assert!(accepts);
+}
+
+#[test]
+fn ownership_requires_a_file_for_each_marker() {
+    let home = std::env::temp_dir().join(format!("car-config-owner-{}", std::process::id()));
+    std::fs::create_dir_all(home.join("config").join(OWNER_MARKER)).unwrap();
+    std::fs::create_dir_all(home.join(OWNER_MARKER)).unwrap();
+    let os = Os::here(false, Arc::new(JunctionAt(String::new())));
+    let paths = Paths::new(home.to_str(), "root", &env, os).unwrap();
+    let refused = paths.ensure().is_err() && !paths.claim_home();
+    std::fs::remove_dir_all(home).unwrap();
+    assert!(refused);
+}
+
 /// F1 (AUDIT-v0628): an owned folder that is a junction is refused as a symbolic link is, and nothing is made in it.
 #[test]
 fn ensure_refuses_a_junction_at_config_or_logs() {
@@ -121,4 +156,23 @@ fn ensure_refuses_a_junction_at_config_or_logs() {
     assert!(paths.ensure().is_ok());
     assert!(scratch.join("config").join(OWNER_MARKER).is_file());
     let _ = std::fs::remove_dir_all(&scratch);
+}
+
+#[test]
+fn purge_recognizes_only_an_empty_report_marker() {
+    let scratch = std::env::temp_dir().join(format!("car-config-marker-{}", std::process::id()));
+    let paths = Paths::new(
+        scratch.to_str(),
+        "C:\\root",
+        &env,
+        Os::here(false, Arc::new(NoLinks)),
+    )
+    .unwrap();
+    paths.ensure().unwrap();
+    let marker = format!("{}.unavailable", paths.compat_report_file);
+    std::fs::write(&marker, b"").unwrap();
+    assert!(paths.owned_state_files().contains(&marker));
+    std::fs::write(&marker, b"other").unwrap();
+    assert!(!paths.owned_state_files().contains(&marker));
+    std::fs::remove_dir_all(scratch).unwrap();
 }

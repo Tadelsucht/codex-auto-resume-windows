@@ -83,7 +83,12 @@ impl Call {
     pub fn read(command: &str) -> Self {
         Self {
             command: command.into(),
-            argument: String::new(),
+            // Request authoritative editor reads and the displayed failure time on
+            // both the persistent pipe and a single-command retry.
+            argument: match command {
+                "settings" | "dashboard" | "status" => r#"{"editing":true}"#.into(),
+                _ => String::new(),
+            },
             mode: Mode::Normal,
         }
     }
@@ -108,9 +113,12 @@ impl Call {
     }
 }
 
+fn document(bytes: &[u8]) -> Option<Value> {
+    json::from_slice_bounded(bytes, 64).ok()
+}
+
 pub fn envelope(line: &str, id: u32) -> Answer {
-    let env = json::from_str(line)
-        .ok()
+    let env = document(line.as_bytes())
         .and_then(Envelope::from_value)
         .ok_or(Error::Unreadable)?;
     if env.id != Some(id.into()) {

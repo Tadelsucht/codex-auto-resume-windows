@@ -1,5 +1,53 @@
 [
  {
+  "id": "D2-sign-in-length",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_store_values",
+  "test": "SignInDiff.test_the_sign_ins_a_heartbeat_keeps",
+  "cases": {
+   "sign-ins": {
+    "reference": {"$sha256": "127bb7ae3935e8c5332614dbdd0e4e1ab22ec7aae871ab9ca1141e10f3249c08"},
+    "rust": {"$sha256": "8a02355b8bb30c63a77eb8b78b256fe2b818b2026244271df146d85b72ed4da4"}
+   }
+  },
+  "summary": "D2 excludes controls in stored identifiers. A sign-in with a final newline is discarded, as every other malformed sign-in is."
+ },
+ {
+  "id": "D4-journal-retention",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_store",
+  "test": "ScriptDiff.test_the_journal_is_pruned_alike",
+  "cases": {
+   "prune-retention": {
+    "reference": {"$sha256": "8fe346817c1530cb73420ba48959ae62535b0f80d6512e532b2180a40b48ab7c"},
+    "rust": {"$sha256": "fc0942ef233075b152d3e45f9645b8fb3394988fc0d48c67872c5caab9b5ac00"}
+   }
+  },
+  "summary": "D4 bounds the journal on every write. After 5,499 changes the reference keeps 5,123 rows and Rust keeps exactly the newest 5,000 of those same rows."
+ },
+ {
+  "id": "A27-no-nul-in-custom-words",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_classify_continuation",
+  "test": "CheckDiff.test_checks_of_a_persons_words",
+  "cases": {
+   "continuation-checks: [\"continuation.validate_custom\", \"a\\u0000b\"]": {
+    "reference": {"ok": ["ok", "a\u0000b"]},
+    "rust": {"ok": ["refused", "not_text", null, "A custom message has to be text."]}
+   }
+  },
+  "summary": "A Custom message containing NUL is refused before saving or claiming because it cannot reach Codex as one Windows argument."
+ },
+ {
   "id": "O3-m1-completions",
   "source": {
    "file": "AUDIT-v0628.md",
@@ -902974,7 +903022,7 @@
      "$bytes": "7b226964223a20352c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a202263616e6e6f7420736176652073657474696e6773222c20226572726f725f636f6465223a2022726571756573745f6661696c6564227d7d0a"
     },
     "rust": {
-     "$bytes": "7b226964223a20352c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a20227468652073657474696e67732066696c6520636f756c64206e6f742062652072656164206a757374206e6f7720285065726d697373696f6e4572726f72293b2074727920616761696e222c20226572726f725f636f6465223a2022726571756573745f6661696c6564227d7d0a"
+     "$bytes": "7b226964223a20352c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a20227468652073746174652069732062757379222c20226572726f725f636f6465223a202273746174655f62757379227d7d0a"
     }
    },
    "a folder / line 7": {
@@ -902982,7 +903030,7 @@
      "$bytes": "7b226964223a20372c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a202263616e6e6f7420736176652073657474696e6773222c20226572726f725f636f6465223a2022726571756573745f6661696c6564227d7d0a"
     },
     "rust": {
-     "$bytes": "7b226964223a20372c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a20227468652073657474696e67732066696c6520636f756c64206e6f742062652072656164206a757374206e6f7720285065726d697373696f6e4572726f72293b2074727920616761696e222c20226572726f725f636f6465223a2022726571756573745f6661696c6564227d7d0a"
+     "$bytes": "7b226964223a20372c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a20227468652073746174652069732062757379222c20226572726f725f636f6465223a202273746174655f62757379227d7d0a"
     }
    },
    "a folder / line 9": {
@@ -902990,11 +903038,11 @@
      "$bytes": "7b226964223a20392c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a202263616e6e6f7420736176652073657474696e6773222c20226572726f725f636f6465223a2022726571756573745f6661696c6564227d7d0a"
     },
     "rust": {
-     "$bytes": "7b226964223a20392c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a20227468652073657474696e67732066696c6520636f756c64206e6f742062652072656164206a757374206e6f7720285065726d697373696f6e4572726f72293b2074727920616761696e222c20226572726f725f636f6465223a2022726571756573745f6661696c6564227d7d0a"
+     "$bytes": "7b226964223a20392c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a20227468652073746174652069732062757379222c20226572726f725f636f6465223a202273746174655f62757379227d7d0a"
     }
    }
   },
-  "summary": "The bridge refuses to edit or reset settings when the path names a directory."
+  "summary": "R4 (e832ceaa3) checks for ordinary files before taking the settings lock. A directory now stops the edit or reset with state_busy before any read."
  },
  {
   "id": "R4-owned",
@@ -903903,11 +903951,11 @@
      "$sha256": "dfed0e545d2293821fd5fc3965f6795a80938f5ed6712bb93ee23dafb6193483"
     },
     "rust": {
-     "$sha256": "482f9cd121d29dcd14146e07dd68a6eb83520ef8082f27c67706ce104698e637"
+     "$sha256": "96e2ddc355e79be22a46e67b2dba08242711632866db326c3d392de41c11889a"
     }
    }
   },
-  "summary": "Write the kept uninstall command and installation location before the display values so a repair can recognise an interrupted registration. The final key, returned results and refusal of foreign entries stay the same."
+  "summary": "H5b-11 writes the uninstall command and location first for repair. Before writing, e832ceaa3 checks and retires the other owned entry of the other edition to avoid duplicate listings. The final key, returned results and refusal of foreign entries stay the same."
  },
  {
   "id": "H2-6-newer-settings-kept-bridge",
@@ -905473,5 +905521,3601 @@
    }
   },
   "summary": "A process running under another account keeps its process and parent IDs but discloses no image, start time or package family, so the watcher cannot select that account's engine."
+ },
+ {
+  "id": "standards-queue-help",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_lines",
+  "test": "LinesDiff.test_rules",
+  "cases": {
+   "queue help case 0, op 0 (offers_many)": {
+    "reference": "90880034032a32650a08082c08002595347240704878008c0020817000241e1a34c402189099002188d800412dcd84588ad44210640324002e6cb3900005d0004124021c20507140c0289306e0000d4450104000a2d43284036012d81c1f040203300236504875200e3072848810d5804d8a0c9010b23b061c39610c280082060c161021a90007a53070038e24407c04c66bc990410a3844908494c2ca98a909ae572485708441944400023480c5a10a813d80e00ea0025c024520100004a39245402080e147124350194984238402001444028518f48448808250a06110a1418640903802497004b0609000401231216e0700630902428208c2",
+    "rust": "000000000200300400000004000001840010002000200008000000000004080200800000800100008880000004080018080000000400000000001010000500000000020400100000400800000000000000000000000000000100000008120000000000041000700008100000000041000500001000002002100100000000000400020000200000041000000c0000300000000080000800040000000000000100000000004000000000000000000000000000008002800000004020000000220040402000014200410009010000000000100000800010000080800000000000000200100000004000000000000000000020000000000000800000"
+   },
+   "queue declarations case 0, op 3 (offers)": {
+    "reference": {"ok": true},
+    "rust": {"ok": false}
+   },
+   "queue declarations case 0, op 4 (offers)": {
+    "reference": {"ok": true},
+    "rust": {"ok": false}
+   }
+  },
+  "summary": "A queue option can be a switch or take a lowercase value. A sentence about a removed option is no declaration. Each hexadecimal digit pins four successive answers from the seeded help corpus, most significant bit first."
+ },
+ {
+  "id": "standards-queue-malformed",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_transport",
+  "test": "TransportDiff.test_corrupt_help",
+  "cases": {
+   "malformed message option": {
+    "reference": ["PASS", {"ok": null}, "codex-cli 0.171.0", 2],
+    "rust": ["FAIL", {"error": "AdapterError", "code": "unsupported_codex_version"}, null, 6]
+   }
+  },
+  "summary": "A damaged option name cannot demonstrate compatibility. Each check probes again and no engine version is accepted."
+ },
+ {
+  "id": "standards-daemon-compatibility",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_transport",
+  "test": "TransportDiff.test_sends",
+  "cases": {
+   "sends case 47, op 1 (backend.queue_daemon_remote)": {
+    "reference": {"ok": false},
+    "rust": {"error": "AdapterError", "code": "engine_incompatible"}
+   },
+   "sends case 48, op 1 (backend.queue_daemon_remote)": {
+    "reference": {"ok": false},
+    "rust": {"error": "AdapterError", "code": "process_inventory_unavailable"}
+   },
+   "sends case 48, op 2 (backend.send)": {
+    "reference": {"ok": {"outcome": "not_started", "error_code": "queue_preflight_failed"}},
+    "rust": {"ok": {"outcome": "not_started", "error_code": "engine_incompatible"}}
+   }
+  },
+  "summary": "Before remote support is known, a daemon or unreadable inventory precludes local routing. A refused route waits without spending a launch attempt."
+ },
+ {
+  "id": "standards-retry-time",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_store",
+  "test": "ScriptDiff.test_the_same_writes_and_each_reads_the_others",
+  "cases": {
+   "Retry now before any gates": {
+    "reference": null,
+    "rust": "{\"retry_now_at\":1700000138.0}"
+   }
+  },
+  "summary": "The same transaction records the latest click beside the schedule. Schema 5 readers can read the additive gate metadata even after the journal is pruned."
+ },
+ {
+  "id": "standards-sign-in-length",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_store",
+  "test": "ScriptDiff.test_sign_in_length",
+  "cases": {
+   "sign-in length": {
+    "reference": {"open": null, "migrated_from": null, "results": [null, {
+     "pid": 1, "started_at": 1700000100.0, "last_tick_at": 1700000100.0, "last_tick_ok": true,
+     "engine_state": "verified", "code_version": "v", "usage": null, "awake_since": null,
+     "memory_peak": null, "end_mark": "running", "ended_at": null, "sign_in": "0123456789abcdef\n",
+     "booted_at": null, "homes": null
+    }]},
+    "rust": {"open": null, "migrated_from": null, "results": [null, {
+     "pid": 1, "started_at": 1700000100.0, "last_tick_at": 1700000100.0, "last_tick_ok": true,
+     "engine_state": "verified", "code_version": "v", "usage": null, "awake_since": null,
+     "memory_peak": null, "end_mark": "running", "ended_at": null, "sign_in": null,
+     "booted_at": null, "homes": null
+    }]}
+   }
+  },
+  "summary": "Only sixteen lowercase hexadecimal digits are a valid sign-in identifier. A trailing newline that the reference regex permitted is rejected."
+ },
+ {
+  "id": "standards-retry-wait",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine",
+  "test": "EngineTraceDiff.test_corpus",
+  "cases": {
+   "Retry now in a waiting turn": {
+    "reference": ["NoneType", null],
+    "rust": ["str", "{\"retry_now_at\":1788628071.0}"]
+   }
+  },
+  "summary": "The exact time of a successful Retry now remains on the waiting record even when a later usage check changes its deadline."
+ },
+ {
+  "id": "hunt-icon-8-stop-retry",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_cli",
+  "test": "CommandsDiff.test_activate_diagnostics_downgrade",
+  "cases": {
+   "refused power stop offers the same button again": {
+    "reference": {
+     "calls": [
+      [
+       "power_stop",
+       "codex-auto-resume:power-stop?n=0123456789abcdef"
+      ]
+     ]
+    },
+    "rust": {
+     "calls": [
+      [
+       "power_stop",
+       "codex-auto-resume:power-stop?n=0123456789abcdef"
+      ],
+      [
+       "activation_failed",
+       "codex-auto-resume:power-stop?n=0123456789abcdef"
+      ]
+     ]
+    }
+   }
+  },
+  "summary": "A refused stop from notification history now reports the failure and offers the same stop again. The exit status stays unchanged."
+ },
+ {
+  "id": "hunt-icon-21-stop-once",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_coreport2",
+  "test": "ActivateDiff.test_a_power_stop",
+  "cases": {
+   "pressed_again": {
+    "reference": {
+     "log": [
+      "power action stopped from a notification; this PC stays on this time",
+      "power action stopped from a notification; this PC stays on this time"
+     ],
+     "toasts": 1
+    },
+    "rust": {
+     "log": [
+      "power action stopped from a notification; this PC stays on this time"
+     ],
+     "toasts": 0
+    }
+   }
+  },
+  "summary": "Stopping the same batch twice succeeds both times. Only the first stop writes a confirmation to the log and shows a toast."
+ },
+ {
+  "id": "G7-live-check-binary",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "The words of v0.6.29: every translation reviewed, every sentence held against the code (main session, 2026-12-23)"
+  },
+  "family": "diffs_codex_compat_io",
+  "test": "ViewsDiff.test_views",
+  "cases": {
+   "views case 0, op 225 (registry.live_report)": {
+    "reference": {
+     "$sha256": "5cc5c61a0a50b41f59effce3bf6ac1b1223902918373bfa4d6b55c4d803332f7"
+    },
+    "rust": {
+     "$sha256": "d2821abcae1cc58428ca449139143750a9f0423d76a679ce4268c212c926d630"
+    }
+   },
+   "views case 0, op 226 (registry.live_report)": {
+    "reference": {
+     "$sha256": "2347fcaa70b3ecf8ddaa2f4c8a7bb6f0627074a329e5c6e09226ea8b51b25c3b"
+    },
+    "rust": {
+     "$sha256": "5ad1da07a9983607134051770b70373a6dc29a44565ce5e5cee45eaf56d33c7f"
+    }
+   },
+   "views case 0, op 227 (registry.live_view)": {
+    "reference": {
+     "$sha256": "7d5c6d3d8a965e7fec8d6c93cdf58aafd34130572b82234102c8a4d8447597c8"
+    },
+    "rust": {
+     "$sha256": "95e3af043e74859bde49f31927d5e41528a0327d6042c51c5537abc36b130502"
+    }
+   }
+  },
+  "summary": "G7 binds a watcher check to the executable it checked. Without a matching path and file signature the live check is unavailable, even if an earlier check failed."
+ },
+ {
+  "id": "G6-future-publication",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "The words of v0.6.29: every translation reviewed, every sentence held against the code (main session, 2026-12-23)"
+  },
+  "family": "diffs_codex_compat_io",
+  "test": "FilesDiff.test_cache",
+  "cases": {
+   "cache reads case 5, op 0 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "e8e7e4d7f57cfbdfcfac290e52b42ba021550d0b2369bcc706c59067d94bd02c"
+    },
+    "rust": {
+     "$sha256": "ff67aa28c71260b9fa900be2872aeb694966978904b45486061193ff350a5489"
+    }
+   },
+   "cache reads case 5, op 12 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "e8e7e4d7f57cfbdfcfac290e52b42ba021550d0b2369bcc706c59067d94bd02c"
+    },
+    "rust": {
+     "$sha256": "ff67aa28c71260b9fa900be2872aeb694966978904b45486061193ff350a5489"
+    }
+   },
+   "cache reads case 5, op 16 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "d933a29782952b9ea3cfb47e43bb111310904209422b289353fc388acb51e2d0"
+    },
+    "rust": {
+     "$sha256": "12e7886fd4dad69ed2ef55060347319aefd56489933dd318bce3cab373410e9a"
+    }
+   },
+   "cache reads case 5, op 28 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "d933a29782952b9ea3cfb47e43bb111310904209422b289353fc388acb51e2d0"
+    },
+    "rust": {
+     "$sha256": "12e7886fd4dad69ed2ef55060347319aefd56489933dd318bce3cab373410e9a"
+    }
+   },
+   "cache reads case 5, op 128 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "ebbdb5903350103b946671f6f444c5ef7489a97f581d4e1b40287a5487a87fb0"
+    },
+    "rust": {
+     "$sha256": "4dcdcb0a0d0c80342a113765dcade7b15625f7cce3dce76dd5a577d94937037a"
+    }
+   },
+   "cache reads case 5, op 140 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "ebbdb5903350103b946671f6f444c5ef7489a97f581d4e1b40287a5487a87fb0"
+    },
+    "rust": {
+     "$sha256": "4dcdcb0a0d0c80342a113765dcade7b15625f7cce3dce76dd5a577d94937037a"
+    }
+   },
+   "cache reads case 5, op 192 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "e8e7e4d7f57cfbdfcfac290e52b42ba021550d0b2369bcc706c59067d94bd02c"
+    },
+    "rust": {
+     "$sha256": "ff67aa28c71260b9fa900be2872aeb694966978904b45486061193ff350a5489"
+    }
+   },
+   "cache reads case 5, op 204 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "e8e7e4d7f57cfbdfcfac290e52b42ba021550d0b2369bcc706c59067d94bd02c"
+    },
+    "rust": {
+     "$sha256": "ff67aa28c71260b9fa900be2872aeb694966978904b45486061193ff350a5489"
+    }
+   },
+   "cache reads case 6, op 0 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "76c6d7a70613433711784ba53e09ade3575df9ba0b70518b9995e93fa72b769e"
+    },
+    "rust": {
+     "$sha256": "c234d59e80d2dd7287104114c54f9efa0e3a5c10d970db3ef9cff8222ce7bf32"
+    }
+   },
+   "cache reads case 6, op 12 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "76c6d7a70613433711784ba53e09ade3575df9ba0b70518b9995e93fa72b769e"
+    },
+    "rust": {
+     "$sha256": "c234d59e80d2dd7287104114c54f9efa0e3a5c10d970db3ef9cff8222ce7bf32"
+    }
+   },
+   "cache reads case 6, op 16 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "35f71569ffe50097504801f245418a57c0687f8e6d42ef63efb8d640e2d048e8"
+    },
+    "rust": {
+     "$sha256": "f0cd2885fac3166015832fb4b97a9948cd29593991eb210a9ac2e559cef4a614"
+    }
+   },
+   "cache reads case 6, op 28 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "35f71569ffe50097504801f245418a57c0687f8e6d42ef63efb8d640e2d048e8"
+    },
+    "rust": {
+     "$sha256": "f0cd2885fac3166015832fb4b97a9948cd29593991eb210a9ac2e559cef4a614"
+    }
+   },
+   "cache reads case 6, op 128 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "feeecb5cfd49c70ad358baddf396acc61ede03262f0a6f608348cd16e2b0e2dc"
+    },
+    "rust": {
+     "$sha256": "5594d4dce8861f653873b15de7386f381b7cdd5bc8bb4b2f6825a5d37356ae2d"
+    }
+   },
+   "cache reads case 6, op 140 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "feeecb5cfd49c70ad358baddf396acc61ede03262f0a6f608348cd16e2b0e2dc"
+    },
+    "rust": {
+     "$sha256": "5594d4dce8861f653873b15de7386f381b7cdd5bc8bb4b2f6825a5d37356ae2d"
+    }
+   },
+   "cache reads case 6, op 192 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "76c6d7a70613433711784ba53e09ade3575df9ba0b70518b9995e93fa72b769e"
+    },
+    "rust": {
+     "$sha256": "c234d59e80d2dd7287104114c54f9efa0e3a5c10d970db3ef9cff8222ce7bf32"
+    }
+   },
+   "cache reads case 6, op 204 (registry.read_cache)": {
+    "reference": {
+     "$sha256": "76c6d7a70613433711784ba53e09ade3575df9ba0b70518b9995e93fa72b769e"
+    },
+    "rust": {
+     "$sha256": "c234d59e80d2dd7287104114c54f9efa0e3a5c10d970db3ef9cff8222ce7bf32"
+    }
+   }
+  },
+  "summary": "G6 permits a document published later today to be imported for restrictions. It cannot lend trust until its publication time."
+ },
+ {
+  "id": "G12-unsupported-tier",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "The words of v0.6.29: every translation reviewed, every sentence held against the code (main session, 2026-12-23)"
+  },
+  "family": "diffs_codex_compat_registry",
+  "test": "RegistryDiff.test_reports",
+  "cases": {
+   "reports and views case 0, op 1311 (registry.build_report)": {
+    "reference": {
+     "$sha256": "f7460412fa02003f025d87775b20d0403c3b17d4dee158c43685cb60be69c013"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   }
+  },
+  "summary": "G12 fixes the tiers of unsupported capabilities. A report giving one a conservative tier fails its own validation."
+ },
+ {
+  "id": "G7-required-checks",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "The words of v0.6.29: every translation reviewed, every sentence held against the code (main session, 2026-12-23)"
+  },
+  "family": "diffs_codex_compat_registry",
+  "test": "RegistryDiff.test_reports",
+  "cases": {
+   "reports and views case 0, op 159 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "ee9237e2d6654affd07ecc9deadab9fe0142b17b96ed1f149bae3cae78c87d47"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 555 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "ce23d65ad506b546b7bf9a33235082e3ee197b1490bc6890a6eb26292b15616d"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 579 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "3613295ef0ad3c4ae45e14d9679564dab4e68238383559405c17a8f12d57abce"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 603 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "c7151e2c5e43796662ba5c211cd35231837b5215bfd7e293ca8763685c59a43f"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 627 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "521977809db50e53a5ad333295f611f5a52f93910cc6115040dc1bc1275f9145"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 651 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "87e307e709b38bf7fe335faf28b9ef9d5a7cf2ab8de1de926926926138f869b7"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 675 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "e784edb177f6b610643e284ea7e60699f34b75878b7d4a1e83b31b2722ec9347"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 699 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "b1d7227555f51bf0f1bde2ef5b728256d74f324d2cc216383d0fde4701641bab"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 723 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "66435867633a97bfcb0375048bfff53374b2cc76506e551d16733dc1dc4656e0"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 747 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "a55936598f000a991583f1ddb8048b1ed7201414b2a94b91b34349e6bedfa3bc"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 771 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "ff479158e96a3dd0a4f9e68dfd5358f831cc8414d6778ead667010efce779616"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 795 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "f0c57c134dc30b89e930c925e5157ba479af1a42d71039b1f860224bd057b123"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 819 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "cad3f5c5e86898920297f344420c0137265188e9f4498b017ddee6140ba77846"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 843 (registry.validate_report)": {
+    "reference": {
+     "$sha256": "67109c2171dbc73a86e1c92d3d10664be7f6ed246d5007ec57515155432dcc57"
+    },
+    "rust": {
+     "ok": null
+    }
+   },
+   "reports and views case 0, op 1118 (registry.build_report)": {
+    "reference": {
+     "$sha256": "0656b3d0df6ea60c2046258f337ffe4be9826f4a3fa181d29b57b68fab3e45a5"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1121 (registry.build_report)": {
+    "reference": {
+     "$sha256": "ced1ac5202f45192126aecaae951909645eb02919c15d46bc1a3451fcd9b8e64"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1123 (registry.build_report)": {
+    "reference": {
+     "$sha256": "c83ad8880b6aa59e98938bae26b950423f332b00ae077cd807327dd0b0013846"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1166 (registry.build_report)": {
+    "reference": {
+     "$sha256": "94932fceb08f8312eb851ba232468814c3726cade05da3fc8846565c3b8f5bfb"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1185 (registry.build_report)": {
+    "reference": {
+     "$sha256": "bf41be562a48347aec6d6354a62e5928a8d50ddbc480f7e4f188c653b4ccd16b"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1214 (registry.build_report)": {
+    "reference": {
+     "$sha256": "73fd3d661efbb3019dc0a8a7e704f72937bdaed574bb6bac405300b226fd3d60"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1219 (registry.build_report)": {
+    "reference": {
+     "$sha256": "c385674765b67bb1e0d9f87c99397fdda94321293b30f98c8d8d2abaf1459a7b"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1222 (registry.build_report)": {
+    "reference": {
+     "$sha256": "a72091ab956ee025d963c433e469595929fd538e552c8594874eeca2c7c3e1b0"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1266 (registry.build_report)": {
+    "reference": {
+     "$sha256": "03531c550dff20b91290600cb750c4a752ed2b11b5532aad272f6e990ea9978c"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1268 (registry.build_report)": {
+    "reference": {
+     "$sha256": "018ad90c943bc1da6fe147d54d7b63e45c7a560a419fe62c8007afb8a1825a12"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1281 (registry.build_report)": {
+    "reference": {
+     "$sha256": "0362f43d56b4b0c96231be8f365bbd877795fcdac8951991a2b2f684539a470e"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1285 (registry.build_report)": {
+    "reference": {
+     "$sha256": "22fb07813e2fcba38c1faf1506f1da905fdac17a48e321dfaf308cfc2c5a1a07"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1291 (registry.build_report)": {
+    "reference": {
+     "$sha256": "f38b7b35e1e95244c05b30d5bfb8578754cc420545405832dcac81aa79b951bd"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1298 (registry.build_report)": {
+    "reference": {
+     "$sha256": "4e619a36490db8d6b01702a6e4f935800f55de61d7deaba245301b310e1b94ba"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1312 (registry.build_report)": {
+    "reference": {
+     "$sha256": "8c6ad7d042aee9d4234cbd506b1ef4d53623194c2dfa4f1fa9ea329eb1f88deb"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1318 (registry.build_report)": {
+    "reference": {
+     "$sha256": "c6ab051ff90abeccb15f789490dfb687e4ec97f679b10d891902107ac844cf88"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1329 (registry.build_report)": {
+    "reference": {
+     "$sha256": "66bcdc0dd1671decc3995b2fcd861682c11d616cda00e95cf9741fe36088a3bd"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1331 (registry.build_report)": {
+    "reference": {
+     "$sha256": "d75079c2f265e93fddbaea54107d5515dbf5b444638eae5e22bc0aecd0721093"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1344 (registry.build_report)": {
+    "reference": {
+     "$sha256": "f22a4c48eca851329e773cb79368b3402b80fc8bb1f1f8f0dcad40e740055998"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1381 (registry.build_report)": {
+    "reference": {
+     "$sha256": "66b73301b196906a8af140b1d803278efbd8b3feeb293df18302d4d11b73aac0"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1399 (registry.build_report)": {
+    "reference": {
+     "$sha256": "c7346794b68f666b79886eb459a55d5cf5de1a722461893c8a19d08c6a045693"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1433 (registry.build_report)": {
+    "reference": {
+     "$sha256": "66306dc6b2cfa13f272bd4ccaf5b80e126f92cffcee6e87628bdbf65b8b2001f"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "reports and views case 0, op 1456 (registry.build_report)": {
+    "reference": {
+     "$sha256": "7de7417a539e503c1611aed3a18c97cc39257c458bfc790f3210a1d8293e68a7"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   }
+  },
+  "summary": "G7 rejects a positive capability whose required checks were omitted. An inconsistent supplied report is invalid and a writer cannot publish it."
+ },
+ {
+  "id": "G7-inconsistent-report-views",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "The words of v0.6.29: every translation reviewed, every sentence held against the code (main session, 2026-12-23)"
+  },
+  "family": "diffs_codex_compat_io",
+  "test": "ViewsDiff.test_views",
+  "cases": {
+   "views case 0, op 0 (registry.read_report)": {
+    "reference": {
+     "$sha256": "a59902dfdf255861ed29f3ea3e88d103b8eff40fcd89a781c5bc9d5010a1afe2"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 1, op 0 (registry.read_report)": {
+    "reference": {
+     "$sha256": "a59902dfdf255861ed29f3ea3e88d103b8eff40fcd89a781c5bc9d5010a1afe2"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 7 (registry.read_report)": {
+    "reference": {
+     "$sha256": "a59902dfdf255861ed29f3ea3e88d103b8eff40fcd89a781c5bc9d5010a1afe2"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 1, op 7 (registry.read_report)": {
+    "reference": {
+     "$sha256": "a59902dfdf255861ed29f3ea3e88d103b8eff40fcd89a781c5bc9d5010a1afe2"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 15 (registry.read_report)": {
+    "reference": {
+     "$sha256": "25f2e4c094c237981a7c66f64c2295ddd96ea6a313e0fd5c391010c4ec1c5bb0"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 1, op 15 (registry.read_report)": {
+    "reference": {
+     "$sha256": "25f2e4c094c237981a7c66f64c2295ddd96ea6a313e0fd5c391010c4ec1c5bb0"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 22 (registry.read_report)": {
+    "reference": {
+     "$sha256": "25f2e4c094c237981a7c66f64c2295ddd96ea6a313e0fd5c391010c4ec1c5bb0"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 1, op 22 (registry.read_report)": {
+    "reference": {
+     "$sha256": "25f2e4c094c237981a7c66f64c2295ddd96ea6a313e0fd5c391010c4ec1c5bb0"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 30 (registry.read_report)": {
+    "reference": {
+     "$sha256": "668bd1dfe838626e70bc2424e603ee7e2efccce08cd89ad1914e265e514845e6"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 1, op 30 (registry.read_report)": {
+    "reference": {
+     "$sha256": "668bd1dfe838626e70bc2424e603ee7e2efccce08cd89ad1914e265e514845e6"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 37 (registry.read_report)": {
+    "reference": {
+     "$sha256": "668bd1dfe838626e70bc2424e603ee7e2efccce08cd89ad1914e265e514845e6"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 1, op 37 (registry.read_report)": {
+    "reference": {
+     "$sha256": "668bd1dfe838626e70bc2424e603ee7e2efccce08cd89ad1914e265e514845e6"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 45 (registry.read_report)": {
+    "reference": {
+     "$sha256": "aa960f75f917d80c3f9f6dd5dd7c5f98ff4d4466f35b86c08729745815f3dcf2"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 52 (registry.read_report)": {
+    "reference": {
+     "$sha256": "aa960f75f917d80c3f9f6dd5dd7c5f98ff4d4466f35b86c08729745815f3dcf2"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 60 (registry.read_report)": {
+    "reference": {
+     "$sha256": "1aa5a3e9635ff86d1504061488d023dc59ca0febeecae40eda59bbb2e93686c0"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 67 (registry.read_report)": {
+    "reference": {
+     "$sha256": "1aa5a3e9635ff86d1504061488d023dc59ca0febeecae40eda59bbb2e93686c0"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 75 (registry.read_report)": {
+    "reference": {
+     "$sha256": "fe8dee165f108dfe559b65794e0ee0102714abdb2db2a4fe94ae9b428002b916"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 82 (registry.read_report)": {
+    "reference": {
+     "$sha256": "fe8dee165f108dfe559b65794e0ee0102714abdb2db2a4fe94ae9b428002b916"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 97 (registry.read_report)": {
+    "reference": {
+     "$sha256": "a816e5f9ceb3d97e315ca29cf8b8a7259a8daea82978486f05c91eebec52870f"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 105 (registry.read_report)": {
+    "reference": {
+     "$sha256": "279e713597ca7d88ca5d479801dfc1db69b26e677d2eda71c9b516e6c1db3cc7"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 112 (registry.read_report)": {
+    "reference": {
+     "$sha256": "279e713597ca7d88ca5d479801dfc1db69b26e677d2eda71c9b516e6c1db3cc7"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 179 (registry.read_report)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 186 (registry.read_report)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "ok": [
+      null,
+      "invalid"
+     ]
+    }
+   },
+   "views case 0, op 1 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 1, op 1 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 16 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 1, op 16 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 31 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 1, op 31 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 46 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 61 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 98 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 106 (registry.watchers_server_check)": {
+    "reference": {
+     "ok": "FAIL"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 180 (registry.watchers_server_check)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 187 (registry.watchers_server_check)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "ok": "UNAVAILABLE"
+    }
+   },
+   "views case 0, op 2 (registry.read_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 2 (registry.read_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 3 (registry.read_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 3 (registry.read_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 4 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 4 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 5 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 5 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 6 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 6 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "3246d3a61a11d2b4d9f6bd5d5f106b4aef4f69e185eb5efaf164119bf126927b"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 9 (registry.read_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 9 (registry.read_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 10 (registry.read_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 10 (registry.read_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 11 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 11 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 12 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 12 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 13 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 13 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9761e0730e846cdeb43b393cdeeb509f772773a99b4a52b2de9707df3deda4a9"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 17 (registry.read_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 17 (registry.read_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 18 (registry.read_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 18 (registry.read_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 19 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 19 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 20 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 20 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 21 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 21 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "ba535093daaed45a0cf175bc1353d4d9cdcfe817ddb1b57959288a1a0c592ed1"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 24 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 24 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 25 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 25 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 26 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 26 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 27 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 27 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 28 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 28 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 32 (registry.read_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 32 (registry.read_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 33 (registry.read_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 33 (registry.read_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 34 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 34 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 35 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 35 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 36 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 36 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 39 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 1, op 39 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 40 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 41 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 42 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 43 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 47 (registry.read_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 48 (registry.read_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 49 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 50 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 51 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "f149aa88397792e9b7f3a40228a5c22f792bb76957a3ba8e2286ddc8b0934c75"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 54 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 55 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 56 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 57 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 58 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d656b255711b71963edd2d1d113a9a84df73acb202e1e920b0f9000c77533e36"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 62 (registry.read_view)": {
+    "reference": {
+     "$sha256": "9f18b254b19ea533e05c2d76d46fe48ca9444f97862484d11a1acb1e64fd5d4d"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 63 (registry.read_view)": {
+    "reference": {
+     "$sha256": "cc87fc9178a26ae31c337dac6a0c0255230ccdd4ef38df90d34b906af90ba52a"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 64 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "cc87fc9178a26ae31c337dac6a0c0255230ccdd4ef38df90d34b906af90ba52a"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 65 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "cc87fc9178a26ae31c337dac6a0c0255230ccdd4ef38df90d34b906af90ba52a"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 66 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "9f18b254b19ea533e05c2d76d46fe48ca9444f97862484d11a1acb1e64fd5d4d"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 69 (registry.read_view)": {
+    "reference": {
+     "$sha256": "2f3ec3731de6033667ca75b22198cd65f41b2078b574ef2e761bf9cbd7a5d2e8"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 70 (registry.read_view)": {
+    "reference": {
+     "$sha256": "2f3ec3731de6033667ca75b22198cd65f41b2078b574ef2e761bf9cbd7a5d2e8"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 71 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "2f3ec3731de6033667ca75b22198cd65f41b2078b574ef2e761bf9cbd7a5d2e8"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 72 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "2f3ec3731de6033667ca75b22198cd65f41b2078b574ef2e761bf9cbd7a5d2e8"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 73 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "2f3ec3731de6033667ca75b22198cd65f41b2078b574ef2e761bf9cbd7a5d2e8"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 77 (registry.read_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 78 (registry.read_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 79 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 80 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 81 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 84 (registry.read_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 85 (registry.read_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 86 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 87 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 88 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "a8dd8c849179829b7661cc45acaed529c5ded04444d9397cb539a30db3488dda"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 99 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d9bfbf1dd14d14f2eade0fc0975a6e534a632fd10238fa91ef1a5a0b34dfa676"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 100 (registry.read_view)": {
+    "reference": {
+     "$sha256": "d9bfbf1dd14d14f2eade0fc0975a6e534a632fd10238fa91ef1a5a0b34dfa676"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 101 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d9bfbf1dd14d14f2eade0fc0975a6e534a632fd10238fa91ef1a5a0b34dfa676"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 102 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d9bfbf1dd14d14f2eade0fc0975a6e534a632fd10238fa91ef1a5a0b34dfa676"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 103 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "d9bfbf1dd14d14f2eade0fc0975a6e534a632fd10238fa91ef1a5a0b34dfa676"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 107 (registry.read_view)": {
+    "reference": {
+     "$sha256": "4b04ae840a8d708b6b80994afdd2f863d613776e9db0aed41aff5856cd2b0735"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 108 (registry.read_view)": {
+    "reference": {
+     "$sha256": "4b04ae840a8d708b6b80994afdd2f863d613776e9db0aed41aff5856cd2b0735"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 109 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "4b04ae840a8d708b6b80994afdd2f863d613776e9db0aed41aff5856cd2b0735"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 110 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "4b04ae840a8d708b6b80994afdd2f863d613776e9db0aed41aff5856cd2b0735"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 111 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "4b04ae840a8d708b6b80994afdd2f863d613776e9db0aed41aff5856cd2b0735"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 114 (registry.read_view)": {
+    "reference": {
+     "$sha256": "faf9e2f06fd0a58e7c209cbd49194f2483d150907538009ddfc188b9b6c6ca07"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 115 (registry.read_view)": {
+    "reference": {
+     "$sha256": "faf9e2f06fd0a58e7c209cbd49194f2483d150907538009ddfc188b9b6c6ca07"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 116 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "faf9e2f06fd0a58e7c209cbd49194f2483d150907538009ddfc188b9b6c6ca07"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 117 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "faf9e2f06fd0a58e7c209cbd49194f2483d150907538009ddfc188b9b6c6ca07"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 118 (registry.reader_view)": {
+    "reference": {
+     "$sha256": "faf9e2f06fd0a58e7c209cbd49194f2483d150907538009ddfc188b9b6c6ca07"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 181 (registry.read_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 182 (registry.read_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 183 (registry.reader_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 184 (registry.reader_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 185 (registry.reader_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 188 (registry.read_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 189 (registry.read_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 190 (registry.reader_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 191 (registry.reader_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 192 (registry.reader_view)": {
+    "reference": {
+     "error": "OverflowError"
+    },
+    "rust": {
+     "$sha256": "65b94587add38b3e53a62fa40720d74a2cc5a0a0f0fc4e1060ec8538082ff4eb"
+    }
+   },
+   "views case 0, op 213 (registry.assemble)": {
+    "reference": {
+     "$sha256": "a9e109c67f166f094660d8c87898647da9eedb891cbecc6bd064c2295bd3176a"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "views case 0, op 214 (registry.assemble)": {
+    "reference": {
+     "$sha256": "1f2d8b7164252ca58043078e1e0624ebe5ee37567717b6c7f168a9f199fdfa90"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "views case 0, op 219 (registry.assemble)": {
+    "reference": {
+     "$sha256": "d3cecfaa288c0de9df290de3388ddada246a3ddc828539e990cc11ff6c7105e8"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   },
+   "views case 0, op 220 (registry.assemble)": {
+    "reference": {
+     "$sha256": "7b5e2dbad46273a2ae80668daa16530acb50cf8fb23310c0c8ada6814dbb3132"
+    },
+    "rust": {
+     "error": "ValueError"
+    }
+   }
+  },
+  "summary": "G7 and J13 require local evidence for a positive report. A report containing only an app-server check cannot establish recovery or usage support. Readers return invalid or unavailable. A positive gate with neither candidate evidence nor a binding cannot be assembled."
+ },
+ {
+  "id": "panel-light-scroll-thumb",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_mcp",
+  "test": "PanelDiff.test_assets",
+  "cases": {
+   "scroll thumb": {
+    "reference": null,
+    "rust": "background-color: light-dark(var(--card-ground), var(--raised));"
+   }
+  },
+  "summary": "The light panel scroll handle matches the cards as in the Dashboard, while the dark handle stays raised."
+ },
+ {
+  "id": "installation-command-ownership",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "platform_diffs",
+  "test": "CommandLines.test_the_value_the_run_key_holds_equals_the_reference",
+  "cases": {
+   "command ownership": {
+    "reference": [true, true, false, true, true, true, false, false],
+    "rust": [false, false, false, false, false, false, false, false]
+   }
+  },
+  "summary": "F2. Run and protocol ownership requires the executable and arguments of this installation. A foreign interpreter with a script inside the home or an unrelated program with --home no longer qualifies."
+ },
+ {
+  "id": "pick-before-first-state",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_cli",
+  "test": "CommandsDiff.test_pick_before_the_first_state",
+  "cases": {
+   "an installed home without a state": {
+    "reference": {
+     "calls": [
+      [
+       "signal",
+       "stop"
+      ],
+      [
+       "watcher_mutex",
+       60.0
+      ]
+     ],
+     "code": 1,
+     "stdout": "downgrade: failed\r\n"
+    },
+    "rust": {
+     "calls": [
+      [
+       "signal",
+       "stop"
+      ],
+      [
+       "watcher_running"
+      ],
+      [
+       "watcher_mutex",
+       60.0
+      ]
+     ],
+     "code": 0,
+     "stdout": "downgrade: nothing\r\n"
+    }
+   }
+  },
+  "summary": "An installation can have program files before the first state database. After checking outstanding work there is nothing to convert. As with other stop requests the watcher is probed once before waiting on its mutex."
+ },
+ {
+  "id": "send-compatibility-after-reservation",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_transport",
+  "test": "TransportDiff.test_sends",
+  "cases": {
+   "sends case 51, op 1 (backend.send)": {
+    "reference": {"ok": {"outcome": "not_started", "error_code": "queue_preflight_failed"}},
+    "rust": {"ok": {"outcome": "not_started", "error_code": "engine_incompatible"}}
+   }
+  },
+  "summary": "If the engine fails the compatibility check after reservation, no process starts. The watcher releases the claim and waits for a compatible engine without charging a retry or a recovery attempt."
+ },
+ {
+  "id": "INST-6-folder-backup",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-22, inst: retries retain the original installation, edition and watcher, failed first copies are cleared, uninstall keeps the retry program and unregisters through the archive, purge includes owned config backups and caches, and literal brackets work (INST-1 to 4, 6, 9 to 11)."
+  },
+  "family": "diffs_install_retry",
+  "test": "InstallRetryDiff.test_purge",
+  "cases": {
+   "state.v6-backup-20261222T101500Z.sqlite": {
+    "reference": false,
+    "rust": true
+   }
+  },
+  "summary": "Purge takes the folder writer's schema 6 backup with the rest of the recovery history."
+ },
+ {
+  "id": "issue85-engine-parent",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_pairing",
+  "test": "PairingDiff.test_generated_rows",
+  "cases": {
+   "generated rows case 116, op 33 (under_app)": {
+    "reference": {"ok":false},
+    "rust": {"ok":true}
+   },
+   "generated rows case 541, op 11 (under_app)": {
+    "reference": {"ok":false},
+    "rust": {"ok":true}
+   },
+   "generated rows case 541, op 29 (under_app)": {
+    "reference": {"ok":false},
+    "rust": {"ok":true}
+   }
+  },
+  "summary": "A conversation writer can descend from another engine through a continuous chain of app helpers and engines with ordered start times."
+ },
+ {
+  "id": "issue85-live-main",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_codex_appserver_pairing",
+  "test": "PairingDiff.test_known_layouts",
+  "cases": {
+   "known layouts case 0, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.915.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 3, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.915.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 4, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 4, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 7, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 7, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 4, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 5, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 6, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 7, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.930.2377.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 12, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1111.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 15, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1111.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 16, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 16, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 19, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 19, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 24, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 27, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 28, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 31, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 16, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 17, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 18, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 19, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 36, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1200.1.0_x64__2p2nqsd0c76g0\\openai codex.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 39, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1200.1.0_x64__2p2nqsd0c76g0\\openai codex.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 44, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 44, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 46, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 46, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 47, op 6 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 47, op 7 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":true}}}
+   },
+   "known layouts case 44, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 45, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 46, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   },
+   "known layouts case 47, op 8 (desktop_pair)": {
+    "reference": {"code":"desktop_server_missing_or_ambiguous","error":"AdapterError","seen":{}},
+    "rust": {"ok":{"paired":{"created":100,"path":"c:\\program files\\windowsapps\\openai.codex_26.1300.1.0_x64__2p2nqsd0c76g0\\app\\chatgpt.exe","pid":10,"server":null},"seen":{"server_holds":false}}}
+   }
+  },
+  "summary": "When several engines could serve the app or the databases give repeated evidence, recovery keeps the checked main without naming a server. A second home still needs positive proof. The exclusive live writer determines which conversation is open."
+ },
+ {
+  "id": "F3-first-launch-status",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_stdfix_launcher",
+  "test": "HeldWordDiff.test_the_held_word_is_a_word_as_python_reads_letters",
+  "cases": {
+   "held 'not_armed'": {"reference": null, "rust": "4242 not_armed\r\n"},
+   "held 'a_'": {"reference": null, "rust": "4242 a_\r\n"},
+   "held '_a'": {"reference": null, "rust": "4242 _a\r\n"},
+   "held 'ǅ'": {"reference": null, "rust": "4242 ǅ\r\n"},
+   "held 'ʰ'": {"reference": null, "rust": "4242 ʰ\r\n"},
+   "held '中文'": {"reference": null, "rust": "4242 中文\r\n"},
+   "held '한글'": {"reference": null, "rust": "4242 한글\r\n"},
+   "held '𝒳'": {"reference": null, "rust": "4242 𝒳\r\n"},
+   "held 'İstanbul'": {"reference": null, "rust": "4242 İstanbul\r\n"},
+   "held 'state_busy'": {"reference": null, "rust": "4242 state_busy\r\n"},
+   "held 'check_failed'": {"reference": null, "rust": "4242 check_failed\r\n"},
+   "held 'ß'": {"reference": null, "rust": "4242 ß\r\n"},
+   "held 'ﬁ'": {"reference": null, "rust": "4242 ﬁ\r\n"},
+   "held 'ª'": {"reference": null, "rust": "4242 ª\r\n"},
+   "held 'ǆ_ǅ'": {"reference": null, "rust": "4242 ǆ_ǅ\r\n"},
+   "held 'ᾈ'": {"reference": null, "rust": "4242 ᾈ\r\n"},
+   "held 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'": {"reference": null, "rust": "4242 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n"}
+  },
+  "summary": "F3 (e832ceaa3) creates and marks the logs directory before writing startup files. On first launch the Dashboard can read the reason even before the first error log creates that directory in v0.6.26."
+ },
+ {
+  "id": "F3-mcp-settings-owner",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_mcp",
+  "test": "ToolsDiff.test_homes_and_policies",
+  "cases": {
+   "home empty: home/config/.owned-by-codex-auto-resume": {"reference": null, "rust": "Created by codex-auto-resume. Deleting this file makes `uninstall` skip this directory.\r\n"},
+   "home fresh: home/config/.owned-by-codex-auto-resume": {"reference": null, "rust": "Created by codex-auto-resume. Deleting this file makes `uninstall` skip this directory.\r\n"}
+  },
+  "summary": "F3 (e832ceaa3) marks the settings directory before the first write so removal can distinguish owned data."
+ },
+ {
+  "id": "H14-sleep-probes",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_watcher_pieces",
+  "test": "AfterWorkDiff.test_afterwork",
+  "cases": {
+   "sleep checks by case and tick": {
+    "reference": {"sessions": {}, "activity": {}},
+    "rust": {
+     "sessions": {
+      "1": [0, 1, 2, 3], "2": [0, 1], "3": [0, 1], "4": [0, 1, 2],
+      "5": [0, 1, 2, 3], "6": [0, 3], "10": [0, 2, 4, 5],
+      "13": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], "14": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+     },
+     "activity": {"13": [8], "14": [8]}
+    }
+   }
+  },
+  "summary": "H14 (6861aa45c, rev-stb 3 and 9) checks other sessions before idle time for sleep and rechecks activity immediately before acting so another session or newly queued work can prevent sleep."
+ },
+ {
+  "id": "H14-grace-delivery",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_covstd",
+  "test": "WatcherNoticeDiff.test_watcher_notices",
+  "cases": {
+   "grace 17": {"reference": [true, 1, 0], "rust": [true, 0, 1]},
+   "grace 18": {"reference": [true, 0, 1], "rust": [false, 0, 0]},
+   "grace 19": {"reference": [true, 0, 1], "rust": [false, 0, 0]},
+   "grace 21": {"reference": [true, 1, 0], "rust": [true, 0, 1]},
+   "grace 23": {"reference": [true, 1, 0], "rust": [true, 0, 1]}
+  },
+  "summary": "H14 (6861aa45c, rev-stb 2) requires a visible countdown warning. A queued card cannot confirm delivery, and a locked session or disabled sender cannot authorize the action. Each triple records success, cards and toast calls."
+ },
+ {
+  "id": "J7-5-interrupted-save",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_advstore",
+  "test": "ScriptDiff.test_script",
+  "cases": {
+   "script#6fd79c6d92e2": {"reference": "{\"ok\": true}", "rust": "{\"ok\": false}"},
+   "script 207 row 3 state": {"reference": "waiting", "rust": "held"}
+  },
+  "summary": "J7-5 (828a19033) keeps a hold without a reason in place because an older writer may have stopped before saving the pictures. Releasing it could send text alone."
+ },
+ {
+  "id": "J7-1-installed-manifest",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_portfixc",
+  "test": "DeepManifest.test_manifest_below_the_limit_names_the_edition",
+  "cases": {
+   "setup, a manifest of 2000 lists": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 5000 lists": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 14000 lists": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 2000 objects": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 5000 objects": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 14000 objects": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]}
+  },
+  "summary": "J7-1 (b37f02181 and 6861aa45c) keeps the existing recovery setting on reinstall. Skipping enable removes its log line and its watcher probe, preserving a person's pause."
+ },
+ {
+  "id": "J7-1-oversize-manifest",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_portfixc",
+  "test": "DeepManifest.test_manifest_past_the_limit",
+  "cases": {
+   "setup, a manifest of 20000 lists": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 40000 lists": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 20000 objects": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]},
+   "setup, a manifest of 40000 objects": {"reference": ["[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n", ["watcher_running"]], "rust": ["", null]}
+  },
+  "summary": "J7-1 (b37f02181 and 6861aa45c) keeps the existing recovery setting on reinstall. Skipping enable removes its log line and its watcher probe, preserving a person's pause."
+ },
+ {
+  "id": "F3-foreign-handler",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_covinst",
+  "test": "RegistrationsDiff.test_install",
+  "cases": {
+   "foreign-handler": {
+    "reference": {
+     "action": "registered",
+     "root": {"": ["URL:Codex Auto Resume", 1], "URL Protocol": ["", 1]},
+     "command": {"": ["\"<home>\\app\\bin\\codex-auto-resume.exe\" \"--home\" \"<home>\" \"activate\" \"%1\"", 1]}
+    },
+    "rust": {
+     "action": "unavailable (Cannot register the URL protocol for the current user)",
+     "root": {},
+     "command": {"": ["\"C:\\Other\\x.exe\" \"%1\"", 1]}
+    }
+   }
+  },
+  "summary": "F3 (e832ceaa3) refuses to replace a URL handler belonging to another program and reports the unavailable registration."
+ },
+ {
+  "id": "single-home-record-owners",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_records",
+  "test": "EngineRecordsDiff.test_records_and_ledger",
+  "cases": {
+   "pr_sent_then_delivered: usage-answers.sqlite": {"reference": [], "rust": [3, 4, 5, 6, 7, 8, 9, 10]},
+   "pr_ledger_hold_raise_defer: usage-answers.sqlite": {"reference": [], "rust": [7, 8, 9]},
+   "pr_paused: usage-answers.sqlite": {"reference": [], "rust": [3, 4, 5]},
+   "pr_observe_only_noted_once: usage-answers.sqlite": {"reference": [], "rust": [3, 4, 5, 6, 7]},
+   "pr_send_raise: usage-answers.sqlite": {"reference": [], "rust": [4, 5, 6]},
+   "pr_send_unknown: usage-answers.sqlite": {"reference": [], "rust": [4, 5, 6]},
+   "pr_sent_then_paused: usage-answers.sqlite": {"reference": [], "rust": [3, 4, 5, 6, 7, 8, 9, 10]}
+  },
+  "summary": "109976658 records the original home alongside single-home records so a later change of home cannot misassign them. The main database stays readable by older versions. Each list names the steps with the ownership file."
+ },
+ {
+  "id": "H7-reload-observe-only",
+  "source": {"file":"AUDIT-v0628.md","text":"v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_watcher_reload",
+  "test": "ReloadDiff.test_reload",
+  "cases": {
+   "engine returns: observe_only": {"reference":0,"rust":1},
+   "home refused: observe_only": {"reference":0,"rust":1},
+   "state repaired: observe_only": {"reference":0,"rust":1}
+  },
+  "summary": "H7 (6861aa45c) restores Observe only in the state on the next unchanged reload after a missing engine, a home refusal or a damaged settings row prevented the write."
+ },
+ {
+  "id": "F2-run-value-bridge",
+  "source": {"file":"AUDIT-v0628.md","text":"v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_bridge_commands",
+  "test": "WorldDiff.test_the_run_value_that_belongs_here",
+  "cases": {
+   "Run value 'pythonw.exe {home}\\\\watcher-launcher.py run': startup_enabled": {"reference":{"$bytes":"74727565"},"rust":{"$bytes":"66616c7365"}},
+   "Run value 'pythonw.exe -X x {home}\\\\watcher-launcher.py run': startup_enabled": {"reference":{"$bytes":"74727565"},"rust":{"$bytes":"66616c7365"}},
+   "Run value 'pythonw.exe C:\\\\somewhere\\\\auto_resume.py --home {home}\\\\ run': startup_enabled": {"reference":{"$bytes":"74727565"},"rust":{"$bytes":"66616c7365"}}
+  },
+  "summary": "F2 (e832ceaa3) reports startup enabled only for a command belonging to this installation. A foreign interpreter or script cannot claim it."
+ },
+ {
+  "id": "F2-state-owner-bridge",
+  "source": {"file":"AUDIT-v0628.md","text":"v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_bridge_commands",
+  "test": "DamagedDiff.test_no_home_and_no_state",
+  "cases": {
+   "fresh, watcher True: config owner": {"reference":null,"rust":{"$bytes":"4372656174656420627920636f6465782d6175746f2d726573756d652e2044656c6574696e6720746869732066696c65206d616b65732060756e696e7374616c6c6020736b69702074686973206469726563746f72792e0d0a"}},
+   "fresh, watcher False: config owner": {"reference":null,"rust":{"$bytes":"4372656174656420627920636f6465782d6175746f2d726573756d652e2044656c6574696e6720746869732066696c65206d616b65732060756e696e7374616c6c6020736b69702074686973206469726563746f72792e0d0a"}},
+   "fresh, watcher None: config owner": {"reference":null,"rust":{"$bytes":"4372656174656420627920636f6465782d6175746f2d726573756d652e2044656c6574696e6720746869732066696c65206d616b65732060756e696e7374616c6c6020736b69702074686973206469726563746f72792e0d0a"}},
+   "empty, watcher True: config owner": {"reference":null,"rust":{"$bytes":"4372656174656420627920636f6465782d6175746f2d726573756d652e2044656c6574696e6720746869732066696c65206d616b65732060756e696e7374616c6c6020736b69702074686973206469726563746f72792e0d0a"}},
+   "empty, watcher False: config owner": {"reference":null,"rust":{"$bytes":"4372656174656420627920636f6465782d6175746f2d726573756d652e2044656c6574696e6720746869732066696c65206d616b65732060756e696e7374616c6c6020736b69702074686973206469726563746f72792e0d0a"}},
+   "empty, watcher None: config owner": {"reference":null,"rust":{"$bytes":"4372656174656420627920636f6465782d6175746f2d726573756d652e2044656c6574696e6720746869732066696c65206d616b65732060756e696e7374616c6c6020736b69702074686973206469726563746f72792e0d0a"}}
+  },
+  "summary": "The first settings edit marks the new state directory for safe removal (e832ceaa3, a6841f1cb)."
+ },
+ {
+  "id": "F1-junction-downgrade",
+  "source": {"file":"AUDIT-v0628.md","text":"v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_store",
+  "test": "JunctionDiff.test_a_junction_is_a_folder",
+  "cases": {
+   "a junction home, downgrade to 4": {"reference":{"changed":true,"made_final":0,"rows":1},"rust":{"raised":"StoreError","message":"Cannot open valid auto-resume state"}},
+   "a junction home, downgrade to 2": {"reference":{"changed":true,"made_final":0,"rows":1,"short_markers":1,"postponed":0,"conversations_off":0,"unfollowed_off":0,"observe_only_paused":false},"rust":{"raised":"StoreError","message":"Cannot open valid auto-resume state"}}
+  },
+  "summary": "F1 (415cdd1de) refuses to rewrite state through a junction, just as opening it refuses the link. Direct downgrades still agree."
+ },
+ {
+  "id": "D4-migrated-journal",
+  "source": {"file":"AUDIT-v0628.md","text":"v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_store",
+  "test": "MigrationDiff.test_every_old_schema_migrates_to_the_same_file",
+  "cases": {
+   "v0.6.10 events read": {"reference":{"$sha256":"1a7ef9132062dd61f4102e1229b889451b75b082af890edd6b74a53194ef48d5"},"rust":{"$sha256":"533bab53e433e8cb1bf679cccb11c90514dab39a4b41642f606e12eafc24d7bb"}},
+   "v0.6.10 events stored": {"reference":{"$sha256":"5edb5efdcb450eeed2046cca7c51ac252cddd9fde4a2e7c7a0013b3d38689bc5"},"rust":{"$sha256":"655c03d90d4407e4daeb6690693a94671d8f4ba4f56d23085f386af943633572"}},
+   "v0.6.13 events read": {"reference":{"$sha256":"1a7ef9132062dd61f4102e1229b889451b75b082af890edd6b74a53194ef48d5"},"rust":{"$sha256":"533bab53e433e8cb1bf679cccb11c90514dab39a4b41642f606e12eafc24d7bb"}},
+   "v0.6.13 events stored": {"reference":{"$sha256":"5edb5efdcb450eeed2046cca7c51ac252cddd9fde4a2e7c7a0013b3d38689bc5"},"rust":{"$sha256":"655c03d90d4407e4daeb6690693a94671d8f4ba4f56d23085f386af943633572"}}
+  },
+  "summary": "D4 (76e0ed77b) enforces the 90-day limit on the migration write. Only the new migration event remains in the journal and its readback."
+ },
+ {
+  "id": "D4-open-state-journal",
+  "source": {"file":"AUDIT-v0628.md","text":"v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_store",
+  "test": "OpenStateDiff.test_policies",
+  "cases": {
+   "open_state {'mutex_free': True, 'legacy': 'never', 'reducing': False, 'install_in_progress': None, 'hold_while_installing': False} events stored": {"reference":{"$sha256":"5edb5efdcb450eeed2046cca7c51ac252cddd9fde4a2e7c7a0013b3d38689bc5"},"rust":{"$sha256":"655c03d90d4407e4daeb6690693a94671d8f4ba4f56d23085f386af943633572"}},
+   "open_state {'mutex_free': True, 'legacy': 'never', 'reducing': False, 'install_in_progress': False, 'hold_while_installing': True} events stored": {"reference":{"$sha256":"5edb5efdcb450eeed2046cca7c51ac252cddd9fde4a2e7c7a0013b3d38689bc5"},"rust":{"$sha256":"655c03d90d4407e4daeb6690693a94671d8f4ba4f56d23085f386af943633572"}},
+   "open_state {'mutex_free': True, 'legacy': 'if_reducing', 'reducing': True, 'install_in_progress': None, 'hold_while_installing': False} events stored": {"reference":{"$sha256":"5edb5efdcb450eeed2046cca7c51ac252cddd9fde4a2e7c7a0013b3d38689bc5"},"rust":{"$sha256":"655c03d90d4407e4daeb6690693a94671d8f4ba4f56d23085f386af943633572"}},
+   "open_state {'mutex_free': True, 'legacy': 'if_reducing', 'reducing': True, 'install_in_progress': False, 'hold_while_installing': True} events stored": {"reference":{"$sha256":"5edb5efdcb450eeed2046cca7c51ac252cddd9fde4a2e7c7a0013b3d38689bc5"},"rust":{"$sha256":"655c03d90d4407e4daeb6690693a94671d8f4ba4f56d23085f386af943633572"}},
+   "open_state {'mutex_free': True, 'legacy': 'if_reducing', 'reducing': False, 'install_in_progress': None, 'hold_while_installing': False} events stored": {"reference":{"$sha256":"5edb5efdcb450eeed2046cca7c51ac252cddd9fde4a2e7c7a0013b3d38689bc5"},"rust":{"$sha256":"655c03d90d4407e4daeb6690693a94671d8f4ba4f56d23085f386af943633572"}},
+   "open_state {'mutex_free': True, 'legacy': 'if_reducing', 'reducing': False, 'install_in_progress': False, 'hold_while_installing': True} events stored": {"reference":{"$sha256":"5edb5efdcb450eeed2046cca7c51ac252cddd9fde4a2e7c7a0013b3d38689bc5"},"rust":{"$sha256":"655c03d90d4407e4daeb6690693a94671d8f4ba4f56d23085f386af943633572"}},
+   "open_state {'mutex_free': True, 'legacy': 'always', 'reducing': False, 'install_in_progress': None, 'hold_while_installing': False} events stored": {"reference":{"$sha256":"5edb5efdcb450eeed2046cca7c51ac252cddd9fde4a2e7c7a0013b3d38689bc5"},"rust":{"$sha256":"655c03d90d4407e4daeb6690693a94671d8f4ba4f56d23085f386af943633572"}},
+   "open_state {'mutex_free': True, 'legacy': 'always', 'reducing': False, 'install_in_progress': False, 'hold_while_installing': True} events stored": {"reference":{"$sha256":"5edb5efdcb450eeed2046cca7c51ac252cddd9fde4a2e7c7a0013b3d38689bc5"},"rust":{"$sha256":"655c03d90d4407e4daeb6690693a94671d8f4ba4f56d23085f386af943633572"}},
+   "open_state {'mutex_free': True, 'legacy': 'never', 'superseded': False, 'check': True} events stored": {"reference":{"$sha256":"5edb5efdcb450eeed2046cca7c51ac252cddd9fde4a2e7c7a0013b3d38689bc5"},"rust":{"$sha256":"655c03d90d4407e4daeb6690693a94671d8f4ba4f56d23085f386af943633572"}}
+  },
+  "summary": "D4 (76e0ed77b) expires journal rows older than 90 days when opening the old state triggers a migration."
+ },
+ {
+  "id": "A4-history-marker-evidence",
+  "source": {"file":"AUDIT-v0628.md","text":"v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_codex_homes",
+  "test": "HomeDiff.test_items_and_markers",
+  "cases": {
+   "items and markers case 0, call 103 (marker_rows)": {"reference":{"$sha256":"e91866ef181e51501eb8b7cfba8d3f781531d78bdf9a721b1a5df63d5c321aa5"},"rust":{"$sha256":"adfb6927b45cc942c03ca07a977c430b2f9298a2e9673d91385c4840264e2d54"}},
+   "items and markers case 0, call 127 (marker_rows)": {"reference":{"$sha256":"cf8662dde982ea0bf7d5f2f1f7abea2abd6d7e64faa93ff7f73b835153220929"},"rust":{"$sha256":"93d0422807e07e3d6fa3745cddf93dae91b29a51fd8403b3b4f45b94e3668f78"}},
+   "items and markers case 0, call 467 (turn_markers)": {"reference":["[codex-auto-resume:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]"],"rust":["[codex-auto-resume:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]","[codex-auto-resume:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]"]},
+   "items and markers case 0, call 483 (turn_markers)": {"reference":["[codex-auto-resume:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]"],"rust":{"message":"","raised":"SourceError"}},
+   "items and markers case 0, call 499 (turn_markers)": {"reference":["[codex-auto-resume:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]"],"rust":{"message":"","raised":"SourceError"}},
+   "items and markers case 0, call 515 (turn_markers)": {"reference":["[codex-auto-resume:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]"],"rust":[]},
+   "items and markers case 0, call 547 (turn_markers)": {"reference":["[codex-auto-resume:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]"],"rust":{"message":"","raised":"SourceError"}},
+   "items and markers case 0, call 579 (turn_markers)": {"reference":["0a1b2c3d-0001-7000-8000-000000009ca4"],"rust":[]},
+   "items and markers case 0, call 643 (turn_markers)": {"reference":["[codex-auto-resume:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]"],"rust":{"message":"Codex local state unavailable or unsupported","raised":"SourceError"}}
+  },
+  "summary": "A4 (76e0ed77b, 074fd1f83) counts duplicate proofs up to two, accepts only user text or an exact client ID and defers on unreadable evidence so an ambiguous turn cannot claim a recovery."
+ },
+ {
+  "id": "A4-odd-history-markers",
+  "source": {"file":"AUDIT-v0628.md","text":"v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"},
+  "family": "diffs_codex_homes",
+  "test": "HomeDiff.test_odd_rows",
+  "cases": {
+   "odd rows (full) case 0, call 2009 (marker_rows)": {"reference":{"$sha256":"ab8cbcf9db78c18063035ce8a8c07a85f381011d58a798e3342deccd06c93716"},"rust":{"$sha256":"cafe85980c28cf4a026fe199688e8ff00c66fd0c63aa2526fda97588dca98d4e"}}
+  },
+  "summary": "A4 (074fd1f83) stops collecting history matches after the second proves the marker is ambiguous."
+ },
+ {
+  "id": "settings-ownership-before-restore",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_review_bridge",
+  "test": "ReplaceDiff.test_a_dangling_junction_at_the_first_set_aside_name",
+  "cases": {
+   "defaults beside a dangling junction: config owner": {
+    "reference": null,
+    "rust": {
+     "$bytes": "4372656174656420627920636f6465782d6175746f2d726573756d652e2044656c6574696e6720746869732066696c65206d616b65732060756e696e7374616c6c6020736b69702074686973206469726563746f72792e0d0a"
+    }
+   }
+  },
+  "summary": "e832ceaa3 checks and marks the settings directory before locking it so uninstall can identify files of this installation, even when the first backup name is taken."
+ },
+ {
+  "id": "settings-ownership-junction",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_review_bridge",
+  "test": "ReplaceDiff.test_settings_saved_over_a_dangling_junction",
+  "cases": {
+   "update and defaults over a settings junction / line 1": {
+    "reference": {
+     "$bytes": "7b226964223a20312c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a202263616e6e6f7420736176652073657474696e6773222c20226572726f725f636f6465223a2022726571756573745f6661696c6564227d7d0a"
+    },
+    "rust": {
+     "$bytes": "7b226964223a20312c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a20227468652073746174652069732062757379222c20226572726f725f636f6465223a202273746174655f62757379227d7d0a"
+    }
+   },
+   "update and defaults over a settings junction / line 2": {
+    "reference": {
+     "$bytes": "7b226964223a20322c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a202263616e6e6f7420736176652073657474696e6773222c20226572726f725f636f6465223a2022726571756573745f6661696c6564227d7d0a"
+    },
+    "rust": {
+     "$bytes": "7b226964223a20322c20227265706c79223a207b226f6b223a2066616c73652c20226572726f72223a20227468652073746174652069732062757379222c20226572726f725f636f6465223a202273746174655f62757379227d7d0a"
+    }
+   }
+  },
+  "summary": "e832ceaa3 refuses a link at the settings path before taking the write lock. Both edits report busy before a save can be attempted."
+ },
+ {
+  "id": "standards-retry-wait-plug",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_corpus_with_a_deferring_plug",
+  "cases": {
+   "Retry now in a waiting turn": {
+    "reference": [
+     "NoneType",
+     null
+    ],
+    "rust": [
+     "str",
+     "{\"retry_now_at\":1788628071.0}"
+    ]
+   }
+  },
+  "summary": "074fd1f83 preserves the time of a Retry now click across gate refreshes with a deferring plug too."
+ },
+ {
+  "id": "draft-home-binding",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_bridge_acting",
+  "test": "ActionsDiff.test_every_action_over_every_key",
+  "cases": {
+   "every action, watcher True / draft home": {
+    "reference": 0,
+    "rust": 1
+   },
+   "every action, watcher False / draft home": {
+    "reference": 0,
+    "rust": 1
+   }
+  },
+  "summary": "c548b99ee binds one-time words to the resolved Codex home so a different home cannot send the private draft."
+ },
+ {
+  "id": "startup-ownership-golden",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_bridge_acting",
+  "test": "GoldenActsDiff.test_every_golden_case",
+  "cases": {
+   "startup: registered, unregistered, refused / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install script",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "python_launcher",
+     "install script",
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: registered, unregistered, refused / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   }
+  },
+  "summary": "e832ceaa3 (F2) reads the Run value before writing. Only this installation's bundled command belongs to it. An external Python launcher cannot establish ownership, and a foreign value must be preserved."
+ },
+ {
+  "id": "startup-ownership-one-shot",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_bridge_acting",
+  "test": "RegistryDiff.test_the_one_shot_form",
+  "cases": {
+   "one shot ('startup', '-') / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install script",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "python_launcher",
+     "install script",
+     "startup_read"
+    ]
+   },
+   "one shot ('startup', '-') / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   }
+  },
+  "summary": "e832ceaa3 (F2) reads the Run value before writing. Only this installation's bundled command belongs to it. An external Python launcher cannot establish ownership, and a foreign value must be preserved."
+ },
+ {
+  "id": "startup-ownership-worlds",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_bridge_acting",
+  "test": "WatcherDiff.test_startup",
+  "cases": {
+   "startup: nothing registered / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install script",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "python_launcher",
+     "install script",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "python_launcher",
+     "install script",
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: nothing registered / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: nothing registered / line 3 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: nothing registered / line 6 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: with the stable launcher / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install launcher",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "python_launcher",
+     "install launcher",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "python_launcher",
+     "install launcher",
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: with the stable launcher / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: with the stable launcher / line 3 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: with the stable launcher / line 6 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: with the bundled runtime / Run calls": {
+    "reference": [
+     "install bundled",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "install bundled",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "install bundled",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "startup_read",
+     "install bundled",
+     "startup_read"
+    ]
+   },
+   "startup: a foreign value is left alone / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install script",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "python_launcher",
+     "install script",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: a foreign value is left alone / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: a foreign value is left alone / line 3 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: a foreign value is left alone / line 6 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: our own value / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install launcher",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "python_launcher",
+     "install launcher",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: our own value / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: our own value / line 3 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: our own value / line 6 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: the Run key cannot be read / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install script",
+     "startup_read",
+     "startup_read",
+     "python_launcher",
+     "install script",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: the Run key cannot be written / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install launcher",
+     "startup_read",
+     "startup_read",
+     "python_launcher",
+     "install launcher"
+    ],
+    "rust": [
+     "startup_read",
+     "python_launcher",
+     "install launcher",
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "python_launcher",
+     "install launcher"
+    ]
+   },
+   "startup: the value cannot be removed / Run calls": {
+    "reference": [
+     "python_launcher",
+     "install launcher",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "python_launcher",
+     "install launcher",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "startup_read"
+    ]
+   },
+   "startup: the value cannot be removed / line 1 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: the value cannot be removed / line 3 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: the value cannot be removed / line 6 / startup_enabled": {
+    "reference": true,
+    "rust": false
+   },
+   "startup: bundled removal refused / Run calls": {
+    "reference": [
+     "install bundled",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "install bundled",
+     "startup_read"
+    ],
+    "rust": [
+     "startup_read",
+     "install bundled",
+     "startup_read",
+     "startup_read",
+     "startup_uninstall",
+     "startup_read",
+     "install bundled",
+     "startup_read"
+    ]
+   },
+   "startup: no windowless interpreter / Run calls": {
+    "reference": [
+     "python_launcher",
+     "startup_read",
+     "startup_read",
+     "python_launcher"
+    ],
+    "rust": [
+     "startup_read",
+     "python_launcher",
+     "startup_read",
+     "startup_read",
+     "startup_read",
+     "python_launcher"
+    ]
+   },
+   "startup: the Run key cannot be read / line 1": {
+    "reference": {
+     "id": 1,
+     "reply": {
+      "ok": true,
+      "startup_enabled": false
+     }
+    },
+    "rust": {
+     "id": 1,
+     "reply": {
+      "ok": false,
+      "error": "Cannot read the current user's Run key",
+      "error_code": "request_failed"
+     }
+    }
+   },
+   "startup: the Run key cannot be read / line 3": {
+    "reference": {
+     "id": 3,
+     "reply": {
+      "ok": true,
+      "startup_enabled": false
+     }
+    },
+    "rust": {
+     "id": 3,
+     "reply": {
+      "ok": false,
+      "error": "Cannot read the current user's Run key",
+      "error_code": "request_failed"
+     }
+    }
+   },
+   "startup: the value cannot be removed / line 2": {
+    "reference": {
+     "id": 2,
+     "reply": {
+      "ok": false,
+      "error": "Cannot remove the current user's Run value",
+      "error_code": "request_failed"
+     }
+    },
+    "rust": {
+     "id": 2,
+     "reply": {
+      "ok": true,
+      "startup_enabled": false
+     }
+    }
+   }
+  },
+  "summary": "e832ceaa3 (F2) reads the Run value before writing. Only this installation's bundled command belongs to it. An external Python launcher cannot establish ownership, and a foreign value must be preserved."
+ },
+ {
+  "id": "install-startup-read",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_cli",
+  "test": "CommandsDiff.test_install_and_uninstall",
+  "cases": {
+   "--home H install --startup / before install": {
+    "reference": [],
+    "rust": [
+     [
+      "startup_read"
+     ]
+    ]
+   },
+   "--home H install --startup --edition-from advanced / before install": {
+    "reference": [],
+    "rust": [
+     [
+      "startup_read"
+     ]
+    ]
+   }
+  },
+  "summary": "e832ceaa3 (F2) checks whose Run value is present before installing the startup command."
+ },
+ {
+  "id": "setup-keeps-existing-state",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_cli",
+  "test": "SetupDiff.test_every_command",
+  "cases": {
+   "setup {} / enable log": {
+    "reference": 1,
+    "rust": 0
+   },
+   "setup {\"launch\": {\"pid\": 9, \"polls\": [null]}, \"probes\": [false], \"watcher_running\": true} / enable log": {
+    "reference": 1,
+    "rust": 0
+   },
+   "setup {\"launch\": {\"pid\": 9, \"polls\": [1]}, \"probes\": [false, false], \"watcher_running\": false} / enable log": {
+    "reference": 1,
+    "rust": 0
+   },
+   "setup {\"environ\": {\"CODEX_AUTO_RESUME_PROGRESS_LINES\": \"1\", \"CODEX_AUTO_RESUME_SETUP_ENGLISH\": \"1\", \"CODEX_AUTO_RESUME_SETUP_WILL_LOOK_AGAIN\": \"1\"}, \"launch\": {\"pid\": 9, \"polls\": [null]}, \"watcher_running\": false} / enable log": {
+    "reference": 1,
+    "rust": 0
+   },
+   "setup --edition-from advanced {\"watcher_running\": true} / enable log": {
+    "reference": 1,
+    "rust": 0
+   },
+   "setup --replace-existing {\"startup_value\": \"\\\"C:\\\\other\\\\x.exe\\\" run\", \"watcher_running\": true} / enable log": {
+    "reference": 1,
+    "rust": 0
+   }
+  },
+  "summary": "b37f02181 (hunt3-j2 #2) preserves a previous pause on reinstall. Setup skips the enable command and its watcher probe for an existing database, so it no longer logs a new user choice."
+ },
+ {
+  "id": "notice-receipts-corpus",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine",
+  "test": "EngineTraceDiff.test_corpus",
+  "cases": {
+   "e15b_unknown_outcome_never_resent: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "e15c_transport_raises: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "e_crash_unknown_then_receipt: notice receipts": {
+    "reference": null,
+    "rust": [
+     9,
+     "usage-answers.sqlite"
+    ]
+   },
+   "e_queued_then_not_loaded_withdraws: notice receipts": {
+    "reference": null,
+    "rust": [
+     12,
+     "usage-answers.sqlite"
+    ]
+   },
+   "e_queued_withdrawn_after_timeout: notice receipts": {
+    "reference": null,
+    "rust": [
+     10,
+     "usage-answers.sqlite"
+    ]
+   },
+   "e_cleanup_unconfirmed: notice receipts": {
+    "reference": null,
+    "rust": [
+     17,
+     "usage-answers.sqlite"
+    ]
+   },
+   "t02a_two_marker_rows: notice receipts": {
+    "reference": null,
+    "rust": [
+     8,
+     "usage-answers.sqlite"
+    ]
+   },
+   "t05_withdrawal_over_stale_history: notice receipts": {
+    "reference": null,
+    "rust": [
+     11,
+     "usage-answers.sqlite"
+    ]
+   },
+   "p_pause_unknown_is_final: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "t28_not_restored_after_reset: notice receipts": {
+    "reference": null,
+    "rust": [
+     8,
+     "usage-answers.sqlite"
+    ]
+   }
+  },
+  "summary": "6861aa45c (J9) keeps a receipt for each result so a second recovery's result is distinguishable from the first after a restart. The step names the first appearance of the receipt database."
+ },
+ {
+  "id": "folder-migration-corpus",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine",
+  "test": "EngineTraceDiff.test_corpus",
+  "cases": {
+   "s_extra_home: folder migration": {
+    "reference": [
+     3,
+     [],
+     5,
+     false
+    ],
+    "rust": [
+     3,
+     [
+      "state.v5-backup-<UTC>.sqlite"
+     ],
+     6,
+     []
+    ]
+   }
+  },
+  "summary": "dfb7328b2 and 109976658 back up form 5 and add record_folders when a second home needs distinct ownership. Recoveries retain their decisions when homes change roles."
+ },
+ {
+  "id": "notice-receipts-walks",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine",
+  "test": "EngineTraceDiff.test_generated",
+  "cases": {
+   "walk_030: notice receipts": {
+    "reference": null,
+    "rust": [
+     51,
+     "usage-answers.sqlite"
+    ]
+   },
+   "walk_037: notice receipts": {
+    "reference": null,
+    "rust": [
+     63,
+     "usage-answers.sqlite"
+    ]
+   },
+   "walk_041: notice receipts": {
+    "reference": null,
+    "rust": [
+     62,
+     "usage-answers.sqlite"
+    ]
+   },
+   "walk_043: notice receipts": {
+    "reference": null,
+    "rust": [
+     24,
+     "usage-answers.sqlite"
+    ]
+   },
+   "walk_044: notice receipts": {
+    "reference": null,
+    "rust": [
+     51,
+     "usage-answers.sqlite"
+    ]
+   }
+  },
+  "summary": "6861aa45c (J9) keeps a receipt for each result so a second recovery's result is distinguishable from the first after a restart. The step names the first appearance of the receipt database."
+ },
+ {
+  "id": "notice-receipts-plug-corpus",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_corpus_with_a_deferring_plug",
+  "cases": {
+   "pd_e15b_unknown_outcome_never_resent: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_e15c_transport_raises: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_e_crash_unknown_then_receipt: notice receipts": {
+    "reference": null,
+    "rust": [
+     9,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_e_queued_then_not_loaded_withdraws: notice receipts": {
+    "reference": null,
+    "rust": [
+     12,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_e_queued_withdrawn_after_timeout: notice receipts": {
+    "reference": null,
+    "rust": [
+     10,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_e_cleanup_unconfirmed: notice receipts": {
+    "reference": null,
+    "rust": [
+     17,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_t02a_two_marker_rows: notice receipts": {
+    "reference": null,
+    "rust": [
+     8,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_t05_withdrawal_over_stale_history: notice receipts": {
+    "reference": null,
+    "rust": [
+     11,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_p_pause_unknown_is_final: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pd_t28_not_restored_after_reset: notice receipts": {
+    "reference": null,
+    "rust": [
+     8,
+     "usage-answers.sqlite"
+    ]
+   }
+  },
+  "summary": "6861aa45c (J9) keeps a receipt for each result so a second recovery's result is distinguishable from the first after a restart. The step names the first appearance of the receipt database."
+ },
+ {
+  "id": "folder-migration-plug-corpus",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_corpus_with_a_deferring_plug",
+  "cases": {
+   "pd_s_extra_home: folder migration": {
+    "reference": [
+     3,
+     [],
+     5,
+     false
+    ],
+    "rust": [
+     3,
+     [
+      "state.v5-backup-<UTC>.sqlite"
+     ],
+     6,
+     []
+    ]
+   }
+  },
+  "summary": "dfb7328b2 and 109976658 back up form 5 and add record_folders when a second home needs distinct ownership. Recoveries retain their decisions when homes change roles."
+ },
+ {
+  "id": "notice-receipts-plug-walks",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_random_walks_with_a_plug",
+  "cases": {
+   "pw_walk_002: notice receipts": {
+    "reference": null,
+    "rust": [
+     28,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pw_walk_030: notice receipts": {
+    "reference": null,
+    "rust": [
+     51,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pw_walk_037: notice receipts": {
+    "reference": null,
+    "rust": [
+     55,
+     "usage-answers.sqlite"
+    ]
+   }
+  },
+  "summary": "6861aa45c (J9) keeps a receipt for each result so a second recovery's result is distinguishable from the first after a restart. The step names the first appearance of the receipt database."
+ },
+ {
+  "id": "notice-receipts-plug-paths",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_scripted_paths",
+  "cases": {
+   "pl_capacity_window_closes: notice receipts": {
+    "reference": null,
+    "rust": [
+     17,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pl_resend_after_lost_send: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pl_resend_not_started_again: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pl_resend_held: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pl_resend_gate_hold: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   },
+   "pl_resend_receipt_arrives_duplicate: notice receipts": {
+    "reference": null,
+    "rust": [
+     6,
+     "usage-answers.sqlite"
+    ]
+   }
+  },
+  "summary": "6861aa45c (J9) keeps a receipt for each result so a second recovery's result is distinguishable from the first after a restart. The step names the first appearance of the receipt database."
+ },
+ {
+  "id": "duplicate-cleanup-corpus",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine",
+  "test": "EngineTraceDiff.test_corpus",
+  "cases": {
+   "t02a_two_marker_rows: next_retry_at": {
+    "reference": [
+     8,
+     [
+      "float",
+      "1788631721.0"
+     ]
+    ],
+    "rust": [
+     8,
+     [
+      "float",
+      "1788631671.0"
+     ]
+    ]
+   }
+  },
+  "summary": "c548b99ee schedules the next duplicate queue cleanup after ten seconds instead of sixty so extra copies can be withdrawn promptly without holding the sending lock."
+ },
+ {
+  "id": "duplicate-cleanup-plug",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_corpus_with_a_deferring_plug",
+  "cases": {
+   "pd_t02a_two_marker_rows: next_retry_at": {
+    "reference": [
+     8,
+     [
+      "float",
+      "1788631721.0"
+     ]
+    ],
+    "rust": [
+     8,
+     [
+      "float",
+      "1788631671.0"
+     ]
+    ]
+   }
+  },
+  "summary": "c548b99ee schedules the next duplicate queue cleanup after ten seconds instead of sixty so extra copies can be withdrawn promptly without holding the sending lock."
+ },
+ {
+  "id": "duplicate-cleanup-resend",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_scripted_paths",
+  "cases": {
+   "pl_resend_receipt_arrives_duplicate: next_retry_at": {
+    "reference": [
+     18,
+     [
+      "float",
+      "1788632685.0"
+     ]
+    ],
+    "rust": [
+     18,
+     [
+      "float",
+      "1788632635.0"
+     ]
+    ]
+   }
+  },
+  "summary": "c548b99ee schedules the next duplicate queue cleanup after ten seconds instead of sixty so extra copies can be withdrawn promptly without holding the sending lock."
+ },
+ {
+  "id": "second-result-resend",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_engine_plug",
+  "test": "EnginePlugDiff.test_scripted_paths",
+  "cases": {
+   "pl_resend_after_lost_send: result at 12": {
+    "reference": [],
+    "rust": [
+     [
+      "result",
+      {
+       "thread_id": "11111111-1111-7111-8111-111111111111",
+       "interruption_id": "a3a2b72e866c6073d0cacfa5d32d0d01c5895ffad4490a4c2d8c1b1e01f530c6",
+       "category": "usage_limit",
+       "reset_at": 1788631600.0,
+       "state": "submission_unknown",
+       "reason": "queue_result_unknown_do_not_resend"
+      }
+     ]
+    ]
+   },
+   "pl_resend_not_started_again: result at 12": {
+    "reference": [],
+    "rust": [
+     [
+      "result",
+      {
+       "thread_id": "11111111-1111-7111-8111-111111111111",
+       "interruption_id": "a3a2b72e866c6073d0cacfa5d32d0d01c5895ffad4490a4c2d8c1b1e01f530c6",
+       "category": "usage_limit",
+       "reset_at": 1788631600.0,
+       "state": "submission_unknown",
+       "reason": "queue_result_unknown_do_not_resend"
+      }
+     ]
+    ]
+   },
+   "pl_resend_receipt_arrives_duplicate: result at 18": {
+    "reference": [],
+    "rust": [
+     [
+      "result",
+      {
+       "thread_id": "11111111-1111-7111-8111-111111111111",
+       "interruption_id": "a3a2b72e866c6073d0cacfa5d32d0d01c5895ffad4490a4c2d8c1b1e01f530c6",
+       "category": "usage_limit",
+       "reset_at": 1788631600.0,
+       "state": "submission_unknown",
+       "reason": "duplicate_marker"
+      }
+     ]
+    ]
+   }
+  },
+  "summary": "6861aa45c (J9) announces the result of a distinct second submission even when its state and interruption ID repeat the first."
+ },
+ {
+  "id": "setup-retained-probe",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_cli",
+  "test": "SetupDiff.test_every_command",
+  "cases": {
+   "setup {\"launch\": {\"pid\": 9, \"polls\": [null]}, \"probes\": [false], \"watcher_running\": true} / launch after probe": {
+    "reference": [],
+    "rust": [
+     [
+      "launch",
+      "<watcher>",
+      "<home>",
+      520
+     ],
+     [
+      "watcher_running"
+     ]
+    ]
+   }
+  },
+  "summary": "b37f02181 (hunt3-j2 #2) keeps a previous pause. With no enable probe to consume the scripted False, setup starts the watcher and checks that it is running."
  }
 ]

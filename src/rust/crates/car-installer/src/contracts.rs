@@ -1,10 +1,15 @@
 //! Non-window twins of the released page, shortcut and watcher examples.
 mod choices;
 mod finish;
+mod language;
 mod measured;
 mod outcomes;
+mod phases;
+mod relay;
+mod results;
 mod sheets;
 mod sizing;
+mod stages;
 mod work;
 use crate::{
     pages::Item,

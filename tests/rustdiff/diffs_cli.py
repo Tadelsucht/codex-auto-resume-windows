@@ -91,7 +91,7 @@ def all_that_differs(workspace, ran) -> tuple[dict, dict]:
 
 class CliBase(ActingBase):
     def run_cli(self, argv, *, kind="acts", world=None, tune=None, mode="dispatch", label="", stdin=b"", tree=None,
-                meant=""):
+                meant="", compare_enable=None):
         """`meant`: the case's name in the intended differences, for a run whose whole answer is meant to be another: all
         that differs is held to the entry at once (`all_that_differs`), and the rest is the same as everywhere."""
         ran = []
@@ -127,9 +127,32 @@ class CliBase(ActingBase):
             "<made>" if world else "{}")
         intended.held(self, "%s [%s] %s" % (named, kind, shown), code, code2,
                       "%s: the exit code (reference stderr %r, rust %r)" % (label, err[-800:], err2[-400:]))
+        if asked[-2:] == ["install", "--startup"] or asked[-4:] == ["install", "--startup", "--edition-from", "advanced"]:
+            # The Run key is checked before installation, also when its value already matches.
+            self.assertEqual(calls[0], ["startup_install", cw_rust_watcher(workspace)])
+            intended.held(self, named + " / before install", [], calls2[:1])
+            calls2 = calls2[1:]
+        if compare_enable is None and asked[:1] == ["setup"] and "--keep-state" not in asked and tune and kind == "acts":
+            log = "home/logs/auto-resume.log"
+            if log in files and files[log] != files2.get(log):
+                # The acts workspace has a database already. Preserve all other lines and their order.
+                line = b"[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n"
+                intended.held(self, named + " " + shown + " / enable log", files[log].count(line), files2[log].count(line))
+                files[log] = files[log].removesuffix(line)
+                # The tag's enable command probes the watcher just before startup registration.
+                self.assertEqual(calls[4:6], [["watcher_running"], ["startup_install", cw_rust_watcher(workspace)]])
+                calls = calls[:4] + calls[5:]
+                if made.get("probes") == [False] and made.get("watcher_running") is True:
+                    # Without enable, setup sees the scripted False itself, then confirms the launch.
+                    self.assertEqual(calls2[8], ["launch", "<watcher>", str(home), 520])
+                    intended.held(self, named + " " + shown + " / launch after probe",
+                                  calls[8:10], [["launch", "<watcher>", "<home>", 520], calls2[9]])
+                    calls2 = calls2[:8] + calls2[10:]
         if b"Traceback" not in err:
             self.assertEqual(err2.decode("utf-8", "replace"), err.decode("utf-8", "replace"),
                              "%s: stderr differs" % label)
+        if compare_enable is not None:
+            compare_enable(label, files, files2, calls, calls2)
         for what, mine, theirs in (("the files written", files2, files), ("the state written", state2, state),
                                    ("the Host and Outside calls", calls2, calls)):
             if what == "the Host and Outside calls" and stop_asking(asked):
@@ -139,7 +162,7 @@ class CliBase(ActingBase):
                 self.fail("%s: %s differ at %s (reference stderr %r)" % (label, what, first_difference(theirs, mine),
                                                                        err[-600:]))
         COUNTS["runs"] += 1
-        COUNTS["calls"] += len(calls or [])
+        COUNTS["calls"] += len(ran[0][5] or [])
         return out
 
 
@@ -283,6 +306,11 @@ class CommandsDiff(CliBase):
             self.run_cli(["--home", H, "uninstall"], world={"watcher_running": False},
                          meant="an uninstall with no word about the data")
 
+    def test_pick_before_the_first_state(self):
+        self.run_cli(["--home", H, "downgrade-state", "--to", "3", "--stop-watcher"],
+                     kind="empty", tune=make(*INSTALLED, ".owned-by-codex-auto-resume"),
+                     meant="an installed home without a state")
+
     def test_activate_diagnostics_downgrade(self):
         nonce = "0123456789abcdef"
         uris = ["codex-auto-resume:cancel?i=%s" % BACKOFF, "codex-auto-resume:cancel?i=%s&c=1" % RECOVERED,
@@ -294,7 +322,9 @@ class CommandsDiff(CliBase):
         for uri in uris:
             for world in ({}, {"open_dashboard": True, "open_chat": True, "power_stop": "stopped"}):
                 with self.subTest(uri=uri, world=world):
-                    self.run_cli(["--home", H, "--quiet", "activate", uri], world=world)
+                    refused = uri == "codex-auto-resume:power-stop?n=%s" % nonce and not world
+                    self.run_cli(["--home", H, "--quiet", "activate", uri], world=world,
+                                 meant="refused power stop offers the same button again" if refused else "")
         for argv in (["diagnostics", "--out", lambda ws: str(ws / "bundle.json")],
                      ["diagnostics", "--out", lambda ws: str(ws / "home")]):
             with self.subTest(argv=argv[:1]):

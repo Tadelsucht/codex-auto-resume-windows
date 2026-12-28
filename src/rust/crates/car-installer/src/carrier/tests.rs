@@ -31,6 +31,7 @@ fn unpacking_is_the_plans_first_and_only_announcement() {
     let mut events = vec![];
     let mut hear = |d| events.push(d);
     let mut out = Output {
+        confirmation: None,
         send: &|_, _| panic!(),
         hear: Some(&mut hear),
         log: None,
@@ -83,6 +84,7 @@ fn digest_precedes_the_zip_and_the_checked_bytes_are_unpacked() {
     let mut events = vec![];
     let mut hear = |d| events.push(d);
     let mut output = Output {
+        confirmation: None,
         send: &|_, _| panic!("unexpected bytes"),
         hear: Some(&mut hear),
         log: None,
@@ -166,6 +168,7 @@ fn hooks_remove_the_folder_even_on_bad_paths_and_never_install() {
         let mut refused = vec![];
         let mut hear = |d| refused.push(d);
         let mut output = Output {
+            confirmation: None,
             send: &|_, _| panic!("unexpected bytes"),
             hear: Some(&mut hear),
             log: None,
@@ -385,6 +388,7 @@ fn disk_log_omits_counts_and_records_the_actual_outcome() {
     let path = dir.path.join("CodexAutoResume-Setup.log");
     std::fs::write(&path, "old".repeat(999)).unwrap();
     let mut out = Output {
+        confirmation: None,
         send: &|_, _| panic!("unexpected bytes"),
         hear: Some(&mut |_| {}),
         log: fresh_log(&dir.path),
@@ -447,4 +451,95 @@ fn each_window_run_leaves_only_its_own_log_with_both_streams_and_the_exit_code()
             ]
         );
     }
+}
+
+#[test]
+fn silent_stops_cannot_ask_for_input_or_show_a_dialog() {
+    for args in [
+        vec!["-sIlEnT"],
+        vec!["-Uninstall", "-Purge", "-Silent"],
+        vec!["-Silent", "-SkipStartup"],
+        vec!["-Silent", "-Other"],
+    ] {
+        let choice = route(&args.into_iter().map(String::from).collect::<Vec<_>>());
+        assert_eq!(choice, Some(Route::Silent));
+        assert_eq!(
+            on_stop(choice.as_ref(), || panic!("prompted")),
+            Stop::Return
+        );
+    }
+    let source = include_str!("../carrier.rs");
+    assert_eq!(source.matches("io::stdin()").count(), 1);
+    assert_eq!(source.matches("setup::tell(").count(), 1);
+    assert!(source.contains("match on_stop(route.as_ref(), setup::console_processes)"));
+    assert!(source.contains("Err((code, text)) => return stop(code, &text)"));
+}
+
+#[test]
+fn the_linked_manifest_and_setup_paths_require_only_user_rights() {
+    let resource = include_bytes!(concat!(env!("OUT_DIR"), "/window.res"));
+    let manifest = include_str!("../../setup.manifest")
+        .replace("\r\n", "\n")
+        .replace('\n', "\r\n");
+    assert_eq!(manifest.matches("requestedExecutionLevel").count(), 1);
+    assert!(manifest.contains(r#"<requestedExecutionLevel level="asInvoker" uiAccess="false" />"#));
+    assert_eq!(
+        resource
+            .windows(manifest.len())
+            .filter(|&w| w == manifest.as_bytes())
+            .count(),
+        1
+    );
+
+    for source in [
+        include_str!("../carrier.rs"),
+        include_str!("../install.rs"),
+        include_str!("../window.rs"),
+        include_str!("../flow.rs"),
+        include_str!("../remove.rs"),
+        include_str!("../live.rs"),
+        include_str!("../handover.rs"),
+        include_str!("../dashboard.rs"),
+        include_str!("../install/shortcut.rs"),
+        include_str!("../live/delivery.rs"),
+        include_str!("../live/answers.rs"),
+        include_str!("../live/visibility.rs"),
+        &include_str!("../start.rs").replace(r#""RunAsInvoker""#, ""),
+        include_str!("../look.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap(),
+        include_str!("../bin/car-setup-carrier.rs"),
+        include_str!("../folder.rs"),
+        include_str!("../runner.rs"),
+        include_str!("../archive.rs"),
+        include_str!("../native.rs"),
+    ] {
+        let lower = source.to_ascii_lowercase();
+        for api in [
+            "hklm",
+            "localmachine",
+            "hkey_local_machine",
+            "runas",
+            "requireadministrator",
+            "reqwest",
+            "winhttp",
+            "wininet",
+            "tcpstream",
+            "udpsocket",
+            "std::net",
+            "regsetvalue",
+            "regcreatekey",
+            "shellexecute",
+            "command::new",
+        ] {
+            assert!(!lower.contains(api), "{api}");
+        }
+    }
+    let source = include_str!("../install.rs")
+        .split("#[cfg(test)]")
+        .next()
+        .unwrap();
+    assert_eq!(source.matches("SystemStarter.launch(").count(), 1);
+    assert!(source.contains("Spawn::install_cmd(folder, args)"));
 }

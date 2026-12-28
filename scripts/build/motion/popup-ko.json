@@ -1,6 +1,7 @@
 {
   "format": "car-motion/1",
   "name": "popup-ko",
+  "combine_ms": [4512, 6465, 6531, 6699, 6732, 8778, 8811, 8844, 10766, 10813],
   "output": "docs/images/tray-popup-motion-ko.png",
   "locale": "ko",
   "scenes_from": "popup-scenes.json",

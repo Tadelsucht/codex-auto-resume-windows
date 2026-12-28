@@ -54,3 +54,21 @@ pub(super) fn not_stopped(running: Option<bool>) -> &'static str {
         _ => "watcher state could not be verified",
     }
 }
+
+pub(super) fn install_startup(app: &super::App) -> Result<(String, bool), super::CliError> {
+    if let Some(current) = app
+        .host()
+        .startup_read()
+        .map_err(|raised| CliError(raised.message))?
+        && !current.is_empty()
+        && !car_platform::startup::run_belongs_to(&current, &app.paths.home)
+    {
+        return Err(CliError("Cannot write the current user's Run key".into()));
+    }
+    let command = watcher_command(&app.paths.home);
+    let changed = app
+        .host()
+        .startup_install(&command)
+        .map_err(|raised| CliError(raised.message))?;
+    Ok((command, changed))
+}

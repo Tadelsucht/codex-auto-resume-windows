@@ -416,3 +416,96 @@ fn seen_names_only_the_failure_shown_at_the_click() {
     let request = rx.recv_timeout(Duration::from_secs(5)).unwrap().request();
     assert_eq!(crate::wire::get(&request, "through"), &Value::from(10.));
 }
+
+#[test]
+fn tip_failure_returns_the_label_to_the_shell() {
+    let (mut h, _rx) = host();
+    h.views.popup = None;
+    let tray = &h.icon.as_ref().unwrap().tray;
+    tray.system_tip.set(false);
+    crate::stage::ERROR.set(Some("CreateWindowExW"));
+    h.input(Input::Tip((900, 670)));
+    assert!(h.tip.is_none());
+    let tray = &h.icon.as_ref().unwrap().tray;
+    assert!(tray.system_tip.get());
+    assert_eq!(
+        tray.calls.borrow().last(),
+        Some(&car_platform::ui::tray::Change::Modify)
+    );
+    h.actions.log.flush(Duration::from_secs(1));
+}
+
+#[test]
+fn tray_cards_attach_and_detach_only_when_the_stack_was_made() {
+    struct Refuse;
+    impl Factory for Refuse {
+        fn popup(&self, _: &Content, _: Actions) -> Drawn<Box<dyn Popup>> {
+            panic!("no popup requested")
+        }
+        fn cards(&self, _: &Content, _: Actions) -> Drawn<Box<dyn Cards>> {
+            Err(car_platform::ui::DrawError {
+                step: "test stack",
+                code: 0,
+            })
+        }
+    }
+    for mode in 0..3 {
+        let (actions, rx) = crate::stage::actions();
+        let mut h = Host::new(actions);
+        h.factory = match mode {
+            0 => None,
+            1 => Some(Box::new(Refuse)),
+            _ => Some(Box::new(Live)),
+        };
+        let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        h.start(&Value::Null);
+        assert!(h.icon.is_some());
+        assert_eq!(h.cards.is_some(), mode == 2);
+        if mode == 1 {
+            let pair = [next(), next()];
+            assert!(pair.contains(&Action::TrayStarted));
+            assert!(pair.contains(&Action::Log(
+                "notification card unavailable (RuntimeError)".into()
+            )));
+        } else {
+            if mode == 2 {
+                assert_eq!(next(), Action::CardsAttached);
+            }
+            assert_eq!(next(), Action::TrayStarted);
+        }
+        h.close();
+        assert!(h.icon.is_none() && h.cards.is_none());
+        if mode == 2 {
+            assert_eq!(next(), Action::CardsDetached);
+        }
+        assert_eq!(next(), Action::Closed);
+    }
+}
+
+#[test]
+fn tray_popup_command_reuses_the_click_target_without_toggling_or_posting() {
+    let (mut h, rx) = host();
+    let events = Rc::new(RefCell::new(vec![]));
+    h.views.popup = Some(Box::new(StandIn(events.clone(), false)));
+    h.input(Input::Select(false));
+    h.act(6);
+    h.act(6);
+    assert_eq!(
+        events
+            .borrow()
+            .iter()
+            .filter(|s| s.as_str() == "Show")
+            .count(),
+        2
+    );
+    assert!(h.views.visible() && rx.try_recv().is_err());
+    events.take();
+    h.views.broken = true;
+    assert!(!h.can_open());
+    h.act(6);
+    h.views.broken = false;
+    h.factory = None;
+    assert!(!h.can_open());
+    h.act(6);
+    assert!(events.borrow().is_empty() && rx.try_recv().is_err());
+}

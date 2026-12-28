@@ -296,7 +296,19 @@ fn setup(edition: &str, words: &[String]) -> i32 {
     let log = std::env::temp_dir().join(SETUP_LOG);
     let window = progress_argv(&root, &handover);
     let code = run_handed_after(
-        || answers::ask(&root, install_home().as_deref()).handed(),
+        || {
+            let replacement = handover
+                .mode
+                .as_deref()
+                .filter(|s| matches!(*s, "another" | "update"));
+            let mut answers =
+                answers::preflight(&root, install_home().as_deref(), replacement.is_some())
+                    .handed()?;
+            if let Some(mode) = replacement {
+                answers.push((handed::UPDATE.into(), mode.into()));
+            }
+            Ok(answers)
+        },
         installer_argv(&powershell, &installer, &handover),
         &root,
         &log,

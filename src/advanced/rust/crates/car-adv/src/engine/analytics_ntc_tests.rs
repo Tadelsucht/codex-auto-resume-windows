@@ -137,8 +137,7 @@ fn a_read_tells_what_mtoks_automatic_half_would_see() {
 #[test]
 fn the_check_changes_nothing_the_reader_keeps() {
     // The numbers by day of a read with and without total_tokens are the same: the check is read beside them.
-    let folder =
-        std::env::temp_dir().join(format!("car-v0627-nt-c-ua-same-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("car-v0627-nt-c-days-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("scratch folder");
     let read = |name: &str, lines: &[String]| {

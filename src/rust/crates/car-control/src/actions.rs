@@ -23,8 +23,9 @@ use crate::error::{
 };
 use crate::host::{Event, Judge};
 use crate::layer::{Control, State, from_store};
-use crate::oncewords::{OnceWords, Put};
 
+mod cancel;
+mod drafts;
 mod project;
 
 /// `CHANGED`: a record that moved meanwhile, which Rescan leaves as it is.
@@ -182,70 +183,6 @@ impl Control {
         Ok(object(vec![
             ("thread_id", Value::from(thread.as_str())),
             ("enabled", Value::Bool(on)),
-        ]))
-    }
-
-    /// `cancel_interruption(interruption_id, actor="gui")`: one exact interruption stopped, and what continues it.
-    /// Retried while the watcher is writing, for CANCEL_RETRY_SECONDS.
-    pub fn cancel_interruption(&self, id: &Value, actor: &str) -> Res<Value> {
-        let key = interruption_id(id)?;
-        let deadline = self.host.monotonic() + CANCEL_RETRY_SECONDS;
-        let (result, row) = loop {
-            let store = self.open_current()?;
-            // The cancel and the record read after it, in one `try`: a StoreError of either is tried again.
-            let attempt = store
-                .cancel_interruption(&key, self.host.now(), actor)
-                .and_then(|result| match result {
-                    Some(result) => {
-                        self.host
-                            .after_cancel(self.paths.path(Which::StateDir), &key);
-                        store.get(&key).map(|row| Some((result, row)))
-                    }
-                    None => Ok(None),
-                });
-            match attempt {
-                Ok(None) => return Err(no_such()),
-                Ok(Some((result, Some(row)))) => break (result, row),
-                // F10 (AUDIT-v0628): a record gone between the cancel and the read after it is one that is no more -
-                // the refusal for an interruption that does not exist - where v0.6.26 answered the generic refusal
-                // (a TypeError reading its row) for a cancel that had worked.
-                Ok(Some((_, None))) => return Err(no_such()),
-                Err(StoreError::Store(..)) => {
-                    drop(store);
-                    if self.host.monotonic() >= deadline {
-                        return refuse(
-                            "the state is busy; the cancel was not recorded",
-                            "state_busy",
-                        );
-                    }
-                    self.host.sleep(CANCEL_PAUSE_SECONDS);
-                }
-                Err(other) => return Err(from_store(other)),
-            }
-        };
-        let changed = pyval::truthy(get(&result, "changed"));
-        let effects = get(&result, "effects").clone();
-        let requested = match &effects {
-            Value::Object(map) => map
-                .values()
-                .any(|effect| pyval::text(effect) == Some("cancel_requested")),
-            _ => false,
-        };
-        let message = if !changed {
-            "already finished; nothing to stop"
-        } else if requested {
-            "cancelled; a continuation already handed to Codex is withdrawn if it is still queued, and one already \
-             running is not stopped"
-        } else {
-            "cancelled"
-        };
-        Ok(object(vec![
-            ("interruption_id", Value::from(key.as_str())),
-            ("thread_id", get(&row, "thread_id").clone()),
-            ("state", get(&row, "state").clone()),
-            ("changed", get(&result, "changed").clone()),
-            ("effects", effects),
-            ("message", Value::from(message)),
         ]))
     }
 
@@ -606,67 +543,6 @@ impl Control {
                 Value::from("nothing is sent now; every safety check still applies"),
             ),
         ]))
-    }
-
-    /// `set_once_words(interruption_id, thread_id, text)`: words for this time for one exact waiting recovery, or
-    /// taken away (None, or nothing but spaces).
-    pub fn set_once_words(&self, id: &Value, thread: &Value, text: &Value) -> Res<Value> {
-        let key = interruption_id(id)?;
-        let thread = thread_id(thread)?;
-        let held = OnceWords::of(&self.paths.once_words_file, &*self.host);
-        let blank = match text {
-            Value::Null => true,
-            Value::Str(each) => each
-                .as_str()
-                .is_some_and(|plain| car_machine::pytext::strip(plain).is_empty()),
-            _ => false,
-        };
-        let reply = |set: bool| {
-            object(vec![
-                ("interruption_id", Value::from(key.as_str())),
-                ("thread_id", Value::from(thread.as_str())),
-                ("set", Value::Bool(set)),
-            ])
-        };
-        let still_waiting = || -> Res<()> {
-            let row = bound_record(&self.open_current()?, &key, &thread)?;
-            if pyval::truthy(get(&row, "cancel_requested")) {
-                return refuse("that recovery was cancelled", "cancel_requested");
-            }
-            if among(&row, CLAIMED) {
-                return refuse("that recovery is being sent now", "being_sent");
-            }
-            if among(&row, OBSERVING) {
-                return refuse("that recovery is already running in Codex", "observing");
-            }
-            if !among(&row, WAITING) {
-                return refuse("that recovery is already in Codex", "in_flight");
-            }
-            Ok(())
-        };
-        let result = if blank {
-            held.clear(&key, || {
-                if record(&self.open_current()?, &key)?.is_some_and(|row| among(&row, CLAIMED)) {
-                    return refuse("that recovery is being sent now", "being_sent");
-                }
-                Ok(())
-            })
-        } else {
-            self.validated_text(text)?;
-            still_waiting()?;
-            held.put(&key, text, None, still_waiting)
-        };
-        match result {
-            Ok(true) => Ok(reply(!blank)),
-            Ok(false) => refuse("the state is busy", "state_busy"),
-            Err(Put::Guard(failure)) => Err(failure),
-            Err(Put::Raised(class)) => Err(Failure::Other(class.to_owned())),
-            Err(Put::Words(error)) => match error.code.as_str() {
-                "too_many_messages" => refuse(error.message, "too_many_messages"),
-                "state_busy" => refuse("the state is busy", "state_busy"),
-                _ => refuse(error.message, "request_failed"),
-            },
-        }
     }
 
     /// `set_thread_tier(thread_id, tier, interruption_id=None, actor="gui")`: how much one conversation asks first.

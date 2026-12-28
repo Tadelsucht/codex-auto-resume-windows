@@ -348,50 +348,66 @@ impl Settings {
             return false;
         }
         let clock = s.clock();
-        s.with_dialog(|d| {
-            let id = r.id;
-            if let Some(f) = d.tree.get::<dropdown::Field>(id) {
-                let result = f.combo.borrow_mut().perform(
-                    &clock,
-                    r.act.clone(),
-                    r.part.clone().and_then(crate::page::choice),
-                );
-                if result == Some(car_ui::combo::Event::Opened) {
-                    let mut layer = None;
-                    d.tree.walk(|n| {
-                        if let Some(l) = d.tree.get::<dropdown::Layer>(n.id) {
-                            layer = Some(l.clone())
-                        }
-                    });
-                    if let Some(l) = layer {
-                        l.show(&mut d.tree, id, d.room)
+        let handled = s
+            .with_dialog(|d| self.access_field(key, d, &clock, r))
+            .unwrap_or(false);
+        if handled && key == "own" && self.own.as_mut().is_some_and(own::Own::edited) {
+            s.reviewed(false);
+        }
+        handled
+    }
+    pub(super) fn access_field(
+        &mut self,
+        key: Key,
+        d: &mut Dialog,
+        clock: &Clock,
+        r: &crate::page::DialogAction,
+    ) -> bool {
+        let id = r.id;
+        if let Some(f) = d.tree.get::<dropdown::Field>(id) {
+            let result = f.combo.borrow_mut().perform(
+                clock,
+                r.act.clone(),
+                r.part.clone().and_then(crate::page::choice),
+            );
+            if result == Some(car_ui::combo::Event::Opened) {
+                let mut layer = None;
+                d.tree.walk(|n| {
+                    if let Some(l) = d.tree.get::<dropdown::Layer>(n.id) {
+                        layer = Some(l.clone())
                     }
-                }
-                d.tree.mark(id)
-            } else if d.tree.get::<Editor>(id).is_some() {
-                d.tree.change::<Editor>(id, |e| {
-                    let _ = e.perform(r.act.clone());
-                    Some(Change::Look)
-                })
-            } else if d.tree.get::<Number>(id).is_some() {
-                d.tree.change::<Number>(id, |n| {
-                    if let Some(to) = Number::asked(&r.act) {
-                        return n.set(to);
-                    }
-                    Some(Change::Look)
                 });
-            } else if d.tree.get::<Spoken<Check>>(id).is_some()
-                && matches!(r.act, Act::Press | Act::Toggle)
-            {
-                d.tree
-                    .change::<Spoken<Check>>(id, |b| b.0.set_on(&clock, !b.0.is_on()));
-            } else {
-                return false;
+                if let Some(l) = layer {
+                    l.show(&mut d.tree, id, d.room)
+                }
             }
-            self.dialog_input(key, d, None, &clock);
-            true
-        })
-        .unwrap_or(false)
+            d.tree.mark(id)
+        } else if d.tree.get::<Editor>(id).is_some() {
+            d.tree.change::<Editor>(id, |e| {
+                let _ = e.perform(r.act.clone());
+                Some(Change::Look)
+            })
+        } else if d.tree.get::<Number>(id).is_some() {
+            d.tree.change::<Number>(id, |n| {
+                if let Act::Write(_) = &r.act {
+                    return n
+                        .editor()
+                        .perform(r.act.clone())
+                        .unwrap_or(false)
+                        .then_some(Change::Look);
+                }
+                Number::asked(&r.act).and_then(|to| n.set(to))
+            });
+        } else if d.tree.get::<Spoken<Check>>(id).is_some()
+            && matches!(r.act, Act::Press | Act::Toggle)
+        {
+            d.tree
+                .change::<Spoken<Check>>(id, |b| b.0.set_on(clock, !b.0.is_on()));
+        } else {
+            return false;
+        }
+        self.dialog_input(key, d, None, clock);
+        true
     }
     pub fn route_dialog(&mut self, key: Key, session: &Session, event: Option<&Event>) {
         if !matches!(key, "own" | "homes.alias") {

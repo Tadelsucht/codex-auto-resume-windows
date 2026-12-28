@@ -24,6 +24,7 @@
 use std::collections::BTreeSet;
 
 use car_machine::json::{Map, Str, Value};
+use car_machine::lax::Fault;
 use car_machine::pyval::Py;
 use car_policy::classify::gates::{Limits, Vector};
 use car_policy::plug::Point;
@@ -84,6 +85,25 @@ pub struct Session {
 
 /// The engine's store: the reference's `Store` methods the engine calls, beyond the watch's.
 pub trait Store: car_scheduler::Store {
+    fn queue_digest(&self, _id: &str, _save: Option<&str>) -> Py<Option<String>> {
+        Ok(None)
+    }
+
+    /// A transient store has no prior session. A persisted journal can recognize repeat results.
+    fn entered_before(&self, _id: &str, _state: &str) -> Py<bool> {
+        Ok(false)
+    }
+
+    /// Bind a watcher engine to its physical folder before its first read.
+    fn bind_home(&self, _home: &str, _default: &str) -> Result<(), Fault> {
+        Ok(())
+    }
+
+    /// A row handed to dispatch can predate a change of default.
+    fn owns_record(&self, _id: &str, _folder: &str) -> Result<bool, Fault> {
+        Ok(true)
+    }
+
     /// No snapshot or a failed snapshot means the caller asks for consent
     /// first and reads the record only if it still needs it.
     fn record_facts(&self, _interruption_id: &str, _thread_id: &str) -> Option<Py<RecordFacts>> {
@@ -124,10 +144,47 @@ pub trait Store: car_scheduler::Store {
         interruption_id: &str,
         body: &mut dyn FnMut(bool) -> Value,
     ) -> Py<Value>;
+    fn submission_consent(
+        &self,
+        id: &str,
+        body: &mut dyn FnMut(Option<bool>) -> Value,
+    ) -> Py<Value> {
+        self.submission_guard(id, &mut |allowed| body(Some(allowed)))
+    }
     fn recent_claims(&self, thread_id: &str, since: f64) -> Py<Vec<Value>>;
     fn recent_claim_count(&self, thread_id: &str, since: f64) -> Py<i64>;
     fn others_in_flight(&self, thread_id: &str, exclude: &str) -> Py<i64>;
     fn reserve_detailed(&self, interruption_id: &str, now: f64, claim: &Claim) -> Py<Claimed>;
+    fn refund_launch(
+        &self,
+        before: &Row,
+        _submitted: &Value,
+        target: &str,
+        reason: &str,
+        now: f64,
+        next: f64,
+    ) -> Py<bool> {
+        let key = crate::py::text_of(before, "interruption_id").ok_or("KeyError")?;
+        // Older stores cannot release a resend to submission_unknown.
+        // Restore only the previous submission fields, never a stop flag.
+        if target == "submission_unknown" {
+            let mut changes = Row::new();
+            for field in [
+                "state",
+                "last_error",
+                "submitted_at",
+                "last_claim_at",
+                "attempt_count",
+                "gate_eval",
+                "gate_eval_at",
+            ] {
+                changes.insert(field.into(), crate::py::get(before, field).clone());
+            }
+            self.update(key, &changes, Some(now), None, 0)?;
+            return Ok(true);
+        }
+        self.release_claim(key, target, reason, now, Some(next))
+    }
     fn release_claim(
         &self,
         interruption_id: &str,
@@ -136,6 +193,9 @@ pub trait Store: car_scheduler::Store {
         now: f64,
         next_retry_at: Option<f64>,
     ) -> Py<bool>;
+    fn default_owner(&self, _row: &Row) -> Py<Option<String>> {
+        Ok(None)
+    }
     fn claimed_on_thread(&self, thread_id: &str) -> Py<Vec<Row>>;
     fn chain_parent(
         &self,
@@ -154,6 +214,22 @@ pub trait Store: car_scheduler::Store {
     fn raise_notice(&self, notice_key: &str, thread_id: &str, kind: &str, now: f64) -> Py<bool>;
     fn watcher_status(&self) -> Py<Option<Row>>;
     fn usage_checks_asked(&self, now: f64) -> Py<Row>;
+    fn usage_snapshot(&self, now: f64) -> Row {
+        self.usage_checks_asked(now).unwrap_or_default()
+    }
+    fn usage_left(
+        &self,
+        key: &str,
+        _token: &Value,
+        now: f64,
+        why: Option<&str>,
+    ) -> Result<(), Fault> {
+        match why {
+            Some(why) => self.usage_not_checked(key, now, why),
+            None => self.usage_check_taken(key).map(|_| ()),
+        }
+        .map_err(Fault::from_class)
+    }
     fn usage_not_checked(&self, interruption_id: &str, now: f64, why: &str) -> Py<()>;
     fn usage_check_taken(&self, interruption_id: &str) -> Py<Value>;
     /// What a reading said, written of the record, and the request of `asked` it answers taken once it is: the
@@ -169,9 +245,13 @@ pub trait Store: car_scheduler::Store {
     fn usage_check_done(&self, _interruption_id: &str, _asked: f64, _now: f64) -> bool {
         false
     }
-    /// Whether a person's Retry now set the record's next look to `at`; where that cannot be read, that one did.
-    fn retried_at(&self, _interruption_id: &str, _at: f64) -> bool {
-        false
+    /// An unreadable click time defers the wake decision.
+    fn retried_at(
+        &self,
+        _interruption_id: &str,
+        _at: f64,
+    ) -> Result<bool, car_machine::lax::Fault> {
+        Ok(false)
     }
     fn early_check_asked(&self, now: f64) -> Py<bool>;
     fn early_check_taken(&self) -> Py<()>;
@@ -306,6 +386,10 @@ pub trait Source: car_scheduler::Source {
 /// conversation switched off that commits a moment before cannot be launched past. A backend that reads the permission
 /// and launches after `enter` returns sends under a doubt the reference holds.
 pub trait LaunchGuard {
+    /// Recheck external state after slow transport preparation, before taking the write lock.
+    fn prepared(&self) -> bool {
+        true
+    }
     fn enter(&self, body: &mut dyn FnMut(bool) -> Value) -> Py<Value>;
     /// The record whose `store.submission_guard(key)` this is, where there is one: what a backend that is handed the
     /// reference's own guard object (the scenario proxy's, asked back over a pipe) builds it from.
@@ -320,10 +404,18 @@ pub trait LaunchGuard {
 pub trait Backend {
     /// `app_identity()`: the app's process identity, or `None` (`Value::Null`).
     fn app_identity(&self) -> Py<Value>;
+    /// A home may need its own writer lock to establish which app serves it.
+    fn app_for_thread(&self, _thread_id: &str) -> Py<Value> {
+        self.app_identity()
+    }
     /// `loaded(thread_id, app_identity)`: "loaded", "notLoaded", "elsewhere" or "unknown".
     fn loaded(&self, thread_id: &str, app_identity: &Value) -> Py<Value>;
     /// `usage()`: `{"available", "reset_at", "limit_type", "reason"}`.
     fn usage(&self) -> Py<Value>;
+    /// A known routing refusal should not spend a daily claim. Recheck at launch.
+    fn queue_ready(&self) -> bool {
+        true
+    }
     /// `send(thread_id, prompt, launch_guard=...)`: `{"outcome", ...}` (anything else is unknown).
     fn send(&self, thread_id: &str, prompt: &Str, launch_guard: &dyn LaunchGuard) -> Py<Value>;
     /// `delete_queue(thread_id, queue_id)`: only `True` is a delete.
@@ -370,6 +462,9 @@ impl<T: Backend + ?Sized> Backend for std::sync::Arc<T> {
     fn app_identity(&self) -> Py<Value> {
         (**self).app_identity()
     }
+    fn app_for_thread(&self, thread_id: &str) -> Py<Value> {
+        (**self).app_for_thread(thread_id)
+    }
     fn loaded(&self, thread_id: &str, app_identity: &Value) -> Py<Value> {
         (**self).loaded(thread_id, app_identity)
     }
@@ -408,8 +503,21 @@ impl<T: Backend + ?Sized> Backend for std::sync::Arc<T> {
 /// A person's words for this time (`control/oncewords.py`'s `OnceWords`).
 pub trait OnceWords {
     fn words(&self, interruption_id: &str) -> Py<Value>;
+    fn preparing(
+        &self,
+        key: &str,
+        folder: &str,
+        proven: &dyn Fn() -> Py<bool>,
+    ) -> Py<Option<Value>> {
+        let words = self.words(key)?;
+        Ok((words == Value::Null || folder.is_empty() || proven()?).then_some(words))
+    }
     /// True, False, or None for a file that cannot be had.
     fn unchanged(&self, interruption_id: &str, seen: &Value) -> Py<Value>;
+    /// A file-backed sender also checks the revocable spending ticket.
+    fn ready(&self, _key: &str, _spent: bool) -> Py<bool> {
+        Ok(true)
+    }
     /// Consume only if the entry under the writer lock still matches the words being sent.
     fn remove(&self, interruption_id: &str, seen: &Value) -> Py<Value>;
     fn forget(&self, _interruption_id: &str) -> Py<()> {

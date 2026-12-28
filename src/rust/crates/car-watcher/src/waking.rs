@@ -71,6 +71,7 @@ impl PowerPort for ThisPower {
 
 /// What the engine is told after a sleep: `engine.after_sleep(since, slept)`, and when this PC woke, by its wall clock now.
 pub trait Sleeper {
+    fn watch_stop(&mut self, _pending: Box<dyn Fn(bool) -> bool>) {}
     /// Stop a send until the next look has dealt with a sleep in this tick.
     fn watch_wake(&mut self, _pending: WakeCheck) {}
     fn after_sleep(&mut self, since: f64, slept: f64, woke: f64) -> Res<()>;
@@ -204,16 +205,18 @@ impl Waking {
     /// When this PC woke, by a wall clock that reads `at` with the counts at `now`: as long ago as it has been awake
     /// since Windows said so. `at` where the look came first, for then the sleep has only just ended.
     fn woke_when(&self, at: f64, now: (f64, f64)) -> f64 {
-        match *self
+        let mut stamp = self
             .woken_at
             .lock()
-            .unwrap_or_else(|held| held.into_inner())
+            .unwrap_or_else(|held| held.into_inner());
+        // If the uptime counts spoke first, retain that boundary across a failed read.
+        // A later notification of the same wake must not move it forward either.
+        if stamp
+            .is_none_or(|before| asleep_in_all(now) - asleep_in_all(before) >= SAME_SLEEP_SECONDS)
         {
-            Some(woken) if asleep_in_all(now) - asleep_in_all(woken) < SAME_SLEEP_SECONDS => {
-                at - (now.1 - woken.1).max(0.0)
-            }
-            _ => at,
+            *stamp = Some(now);
         }
+        at - (now.1 - stamp.unwrap_or(now).1).max(0.0)
     }
 
     fn listen(&mut self) {

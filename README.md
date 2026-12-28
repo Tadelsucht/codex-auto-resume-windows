@@ -41,6 +41,11 @@ interrupted streams - but only a failure it can name, and only where it is safe 
 **It deliberately does not retry everything**, and it fails closed: when unsure it waits rather
 than sends, and never resends a message that may already have been delivered.
 
+**Before you install**
+
+In the standard edition, Codex must have the conversation loaded. After a restart, open it again in the app.
+We have confirmed delivery after real usage limits. Recovery from temporary errors has been confirmed only in tests so far, not yet during a real outage.
+
 This page is the short version. **[The full guide](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/docs/GUIDE.md)** has everything else: every
 setting, the notification, the command line, the safety model and privacy in full.
 
@@ -200,7 +205,7 @@ gives the threat model and how to report a vulnerability.
 ## Requirements
 
 - Windows 10 (version 1703 or later) or Windows 11, and the official Windows ChatGPT/Codex desktop app, running.
-- Nothing to install first on either route: the installation is its own programs, written in Rust, with no Python.
+- Nothing to install first on either route. All programs, including the windows, are written in Rust. No Python is installed.
   Building it needs the Rust toolchain, and its tests Python 3.13 or newer; [the guide](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/docs/GUIDE.md#running-it-from-source) says how.
 
 ## Uninstall
@@ -235,7 +240,7 @@ its provenance marker), and Windows registrations that belong to this installati
 
 Built by **songyb111-gachon** with the assistance of two AI development tools, OpenAI Codex and
 Anthropic Claude Code; [CONTRIBUTORS.md](docs/CONTRIBUTORS.md) has the full breakdown. Thanks to everyone who
-reported a problem, suggested a feature, tested a fix or sent one - [@cervinho](https://github.com/cervinho), [@barkshah2002-pixel](https://github.com/barkshah2002-pixel), [@ZionZhang42](https://github.com/ZionZhang42), [@aca22jy](https://github.com/aca22jy), [@Hunweibyn](https://github.com/Hunweibyn), [@TheEleage](https://github.com/TheEleage), [@Zephreo](https://github.com/Zephreo), [@Kdevaulo](https://github.com/Kdevaulo), [@weng-wen-jun](https://github.com/weng-wen-jun), [@kano0222](https://github.com/kano0222), [@CuuuuteBrainGoo](https://github.com/CuuuuteBrainGoo), [@Chen017](https://github.com/Chen017), [@Amin-Tgz](https://github.com/Amin-Tgz), [@7Magicbunny](https://github.com/7Magicbunny), [@a115599663322](https://github.com/a115599663322), [@harshespop](https://github.com/harshespop), [@godadom](https://github.com/godadom), [@umeyir061](https://github.com/umeyir061), [@wwwcome2026](https://github.com/wwwcome2026), [@qiuyu07215](https://github.com/qiuyu07215) and [@dombrovsky](https://github.com/dombrovsky) among them;
+reported a problem, suggested a feature, tested a fix or sent one - [@cervinho](https://github.com/cervinho), [@barkshah2002-pixel](https://github.com/barkshah2002-pixel), [@ZionZhang42](https://github.com/ZionZhang42), [@aca22jy](https://github.com/aca22jy), [@Hunweibyn](https://github.com/Hunweibyn), [@TheEleage](https://github.com/TheEleage), [@Zephreo](https://github.com/Zephreo), [@Kdevaulo](https://github.com/Kdevaulo), [@weng-wen-jun](https://github.com/weng-wen-jun), [@kano0222](https://github.com/kano0222), [@CuuuuteBrainGoo](https://github.com/CuuuuteBrainGoo), [@Chen017](https://github.com/Chen017), [@Amin-Tgz](https://github.com/Amin-Tgz), [@7Magicbunny](https://github.com/7Magicbunny), [@a115599663322](https://github.com/a115599663322), [@harshespop](https://github.com/harshespop), [@godadom](https://github.com/godadom), [@umeyir061](https://github.com/umeyir061), [@wwwcome2026](https://github.com/wwwcome2026), [@qiuyu07215](https://github.com/qiuyu07215) and [@dombrovsky](https://github.com/dombrovsky), [@qweenhool](https://github.com/qweenhool) among them;
 [CONTRIBUTORS.md](docs/CONTRIBUTORS.md) says what each of them helped with, and the [changelog](docs/CHANGELOG.md)
 names them beside the changes it led to.
 

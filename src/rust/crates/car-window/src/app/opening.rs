@@ -168,15 +168,28 @@ pub(super) fn rest(
         Pace::Frame => {
             let canvas = canvas.borrow();
             let handles = canvas.ready().into_iter().collect::<Vec<_>>();
-            events::rest(Until::Frame(&handles));
+            if events::rest(Until::Frame(&handles)).is_some() {
+                canvas.take();
+            }
         }
-        Pace::Breath => events::rest(Until::Time(wait.min(car_ui::clock::BREATH))),
+        Pace::Breath => {
+            events::rest(Until::Time(wait.min(car_ui::clock::BREATH)));
+        }
         Pace::Still => {
             events::rest(Until::Time(wait));
             return false;
         }
     }
     true
+}
+
+/// How soon the next turn has to come. `waits`: a frame is due, and the one before it is still on its way.
+pub(super) fn pace(visible: bool, waits: bool, clock: &Clock) -> Pace {
+    match (visible, waits) {
+        (false, _) => Pace::Still,
+        (true, true) => Pace::Frame,
+        (true, false) => clock.take_pace(),
+    }
 }
 
 pub(super) fn presentation(behind: bool, maximized: bool, enabled: bool) -> Show {

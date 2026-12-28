@@ -28,6 +28,10 @@ on:
         description: "Called by release.yml: never cancelled by a later run, and release-gate says every job passed."
         type: boolean
         default: false
+      reuse:
+        description: "The release verified a successful test.yml push to main at this commit."
+        type: boolean
+        default: false
       ref:
         description: "What every job checks out: the release's own `github.event.inputs.ref || github.sha`, the commit its build builds."
         type: string
@@ -42,7 +46,7 @@ on:
         default: false
     outputs:
       tested:
-        description: "'true' only when release-gate ran: every Rust job of this call passed. Empty when any failed or none ran."
+        description: "A full pass gives 'true', a verified main run with local proofs gives 'main'. Empty otherwise."
         value: ${{ jobs.release-gate.outputs.tested }}
 
 permissions:
@@ -146,7 +150,10 @@ jobs:
           echo "RUSTFLAGS=$RUSTFLAGS" >> "$GITHUB_ENV"
 
       - name: cargo fmt --check
-        run: cargo fmt --check
+        # Crate by crate: one call names every file of the workspace, and on the runner's path that is a longer command
+        # line than Windows takes (os error 206).
+        shell: bash
+        run: for crate in crates/*/; do cargo fmt --check -p "$(basename "$crate")"; done
 
       - name: cargo clippy
         # `--all-targets` passes over a test a plain `cargo test` leaves out (`test = false`): those are named
@@ -163,7 +170,12 @@ jobs:
             cargo clippy --locked -p car-adv-window --test repeat_advanced -- -D warnings
           fi
 
+      - name: Scan the Rust sources when the suite already passed
+        if: inputs.reuse && matrix.workspace == 'src/rust'
+        run: cargo test --locked -p car-platform --test golden
+
       - name: cargo test
+        if: ${{ !inputs.reuse }}
         # The four release-only checks run against the packed programs, in the package job. Every test program runs, whatever
         # one before it did: a run names all that is wrong, not the first of it.
         run: |
@@ -372,7 +384,15 @@ jobs:
         with:
           name: rust-release-build
           path: src
+      - name: Run the tag readers in this lane
+        if: inputs.reuse
+        shell: pwsh
+        env:
+          CODEX_AR_EDITION: ${{ matrix.edition }}
+          PART: ${{ matrix.part }}
+        run: python tests/rustdiff/tagged.py core "$env:PART/7"
       - name: Run the suite on the Rust core, this part
+        if: ${{ !inputs.reuse }}
         # The hook launcher's relay tests skip only without a cargo build (tests/test_hook_launcher.py BuiltTests); here
         # there is one, so --must-run fails the part where they skip. A failure is a workflow error annotation, as in
         # test.yml.
@@ -458,7 +478,15 @@ jobs:
         with:
           name: rust-release-build
           path: src
+      - name: Run the tag readers in this lane
+        if: inputs.reuse
+        shell: pwsh
+        env:
+          CODEX_AR_SCHEMA_DIR: ${{ github.workspace }}/src/advanced/tests/data/app-server-schema
+          PART: ${{ matrix.part }}
+        run: python tests/rustdiff/tagged.py proxy "$env:PART/3"
       - name: The advanced proxy's GREEN files, on the reference and on Rust, this part
+        if: ${{ !inputs.reuse }}
         shell: pwsh
         env:
           PART: ${{ matrix.part }}
@@ -615,7 +643,7 @@ jobs:
           if-no-files-found: warn
 
   fast-check:
-    if: github.repository == 'songyb111-gachon/codex-auto-resume-windows'
+    if: github.repository == 'songyb111-gachon/codex-auto-resume-windows' && !inputs.reuse
     # What stands in for the 24-hour run (v0.6.28, tests/fastcheck.py): each edition's twenty-four simulated days on the
     # watcher's own heap, the growths of the past put back and found again, and nineteen minutes of the real host and core with a day's
     # events, the light drawn. The fourth part, everything done again and again, runs where it always did: its Rust half in
@@ -671,18 +699,22 @@ jobs:
   # release.yml's word that every Rust job of its call passed (seat relrust). A job that `needs` others and has no status
   # function in its `if` runs only when every one of them succeeded: "If a job fails or is skipped, all jobs that need it are
   # skipped unless the jobs use a conditional expression" (docs.github.com/en/actions/reference/workflows-and-actions/
-  # workflow-syntax, "jobs.<job_id>.needs"). So `tested` is 'true' only when all six jobs ran and passed, every part of every
+  # workflow-syntax, "jobs.<job_id>.needs"). Here !cancelled() allows an intentional skip, so check every result explicitly.
+  # `tested` is 'true' for a full pass, 'main' only for a verified main run with fast-check skipped and the tag readers
+  # run here. Both require successful builds and proofs and every part of each required
   # matrix; release.yml's build asks for it, so a call whose jobs were all skipped (a fork, where the guard is false) is not
   # taken for a tested one. Outside a release's call it is skipped and starts no runner. It runs nothing of the repository's.
   release-gate:
-    if: github.repository == 'songyb111-gachon/codex-auto-resume-windows' && inputs.release
+    if: github.repository == 'songyb111-gachon/codex-auto-resume-windows' && inputs.release && !cancelled() && needs.rust.result == 'success' && needs.rebuild.result == 'success' && needs.package.result == 'success' && needs.rust-build.result == 'success' && needs.rust-core.result == 'success' && needs.rust-proxy.result == 'success' && needs.fast-check.result == (inputs.reuse && 'skipped' || 'success')
     needs: [rust, rebuild, package, rust-build, rust-core, rust-proxy, fast-check]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       tested: ${{ steps.passed.outputs.tested }}
     steps:
-      - name: Every Rust job of the release passed
+      - name: Confirm the release checks
         id: passed
         shell: bash
-        run: echo "tested=true" >> "$GITHUB_OUTPUT"
+        env:
+          VERDICT: ${{ inputs.reuse && 'main' || 'true' }}
+        run: echo "tested=$VERDICT" >> "$GITHUB_OUTPUT"

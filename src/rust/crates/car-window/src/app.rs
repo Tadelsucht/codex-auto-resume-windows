@@ -1,13 +1,12 @@
 //! The application owns the UI thread. No page pumps messages.
-#[cfg(test)]
-mod tests;
-
 mod editing;
 mod floating;
 mod input;
 mod preferences;
 mod replacement;
 mod setup;
+#[cfg(test)]
+mod tests;
 mod update;
 
 use crate::{
@@ -87,6 +86,7 @@ fn open(
     } else {
         Preferences::read(root, &request, monitor, &WinRegistry::current_user())
     };
+    let _fonts = prefs.text.dashboard();
     let factor = prefs.text.factor();
     let dpi = drawn_at(monitor.dpi, factor);
     let mut at = opening(monitor.work, dpi, &request, 0);
@@ -509,12 +509,13 @@ fn open(
             capture(&window, &mail, on)
         }
         rebuild |= std::mem::take(&mut surface.book.rebuild);
+        let pending = editing::pending_edits(&mut surface.book, &state.borrow(), &dialogs);
         if updates.poll(root, &mut surface.book, false, || {
             follow.record(&window, &state.borrow(), &data, plug)
         }) {
             return Ok(Some(0));
         }
-        follow.edits(surface.book.dirty());
+        follow.edits(pending);
         surface.book.deferred_note = follow.deferred_note();
         if data.page == "settings" && surface.book.note() != note {
             note = surface.book.note();
@@ -524,7 +525,6 @@ fn open(
             window.come_forward();
             rebuild = true;
         }
-        // Named first: what a condition borrows is borrowed until its block ends, which writes to it.
         let next =
             (!plug.hold_reopen() && !updates.leaving() && !opens.blocked(&surface.book, &data))
                 .then(|| follow.start(&window, &state.borrow(), &data, plug));
@@ -606,9 +606,9 @@ fn open(
             s.update(hero);
             repaint = true
         }
-        let arrival_wait = arrival.update(&mut s, &surface, &data);
-        surface.contents(&mut s, &data);
         let visible = first || window.seen();
+        let arrival_wait = arrival.update(&mut s, &surface, &data, visible);
+        surface.contents(&mut s, &data);
         repaint |= s.damage(visible);
         let held = {
             let Scene { shell, clock, .. } = &mut *s;
@@ -628,7 +628,8 @@ fn open(
             floats.hide()
         }
         let tip_wait = floats.tips(&window, &surface, &drawing, &mut s, visible)?;
-        let shown = if visible && repaint {
+        // Drawn once the last frame is on its way, with the input there is by then.
+        let shown = if visible && repaint && canvas.borrow().is_free() {
             repaint = false;
             Some(surface.paint(&mut canvas.borrow_mut(), &mut s)?)
         } else {
@@ -642,11 +643,7 @@ fn open(
             window.stance() == Stance::Minimised,
             surface.skin.theme().day().map(|day| day.name()),
         );
-        let pace = if visible {
-            s.clock.take_pace()
-        } else {
-            Pace::Still
-        };
+        let pace = pace(visible, repaint, &s.clock);
         drop(s);
         window.set_cursor(cursor);
         editing.moved(&state, &window);

@@ -1,5 +1,193 @@
 # Changelog
 
+## v0.6.29 — Recovery after a Codex update, Rust windows and a lighter watcher
+
+> **Recoveries keep working when Codex changes.** The Dashboard opens sooner, the watcher uses less memory while it waits, and you can pick up an interrupted installation where it left off.
+
+**Kind:** Bug fixes · New features · Performance · Languages · Under the hood
+
+[The commits in this release](https://github.com/songyb111-gachon/codex-auto-resume-windows/compare/v0.6.28...v0.6.29)
+
+**From v0.6.28, an ordinary update.** *Check for updates* offers this release in your edition, including from any of the four
+v0.6.29 betas. It keeps your settings, history, armed choices and waiting recoveries. The watcher restarts on its own.
+This also applies to the v0.6.28 pre-releases, v0.6.27 and v0.6.26. Like v0.6.28, this release is unsigned.
+
+**Going back.** On Diagnostics, use *Install another version...* to return to v0.6.28. With one unchanged Codex home,
+your recovery history stays in the format it knows. With several homes, the app can write a newer format that v0.6.28
+and the four v0.6.29 betas cannot read. The app backs it up and converts it before switching. It first checks pending stops, queued
+messages, retry requests and unfinished picture saves. It refuses the switch if it cannot safely hand over the work,
+for example if a waiting recovery belongs to a folder whose role changed. If you restored defaults over unreadable
+settings, add the missing folders back one at a time first. If the Dashboard will not open, the setup program is on the
+release page of the version you want. v0.6.28 does not know the new records of answered usage checks, changes
+to the default folder or a list of folders lost when settings were reset.
+
+### Both editions
+
+- **A Codex update can rearrange its processes without stopping recoveries.** The watcher finds the Codex server that
+  has your conversation open even when the app runs more than one. (new since beta.4)
+  (reported by [@qweenhool](https://github.com/qweenhool), [#85](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues/85))
+- **All windows now use Rust.** This includes the Dashboard with its
+  dialogs, the icon with its popup, menu and cards, and the setup window that installs, updates, repairs and removes. The watcher has been
+  in Rust since v0.6.27. The designs, the languages, the keyboard and what screen readers are told are meant to be the same as before.
+- **The windows no longer use .NET Framework.** Setup still runs scripts in the Windows
+  PowerShell that comes with Windows. The new windows need Windows 10 version 1703 or later, or Windows 11.
+- **The app holds much less memory while it waits.** The watcher with its icon, which is always there, holds about 8 MB instead of 48 on a
+  Windows 11 PC in daily use with the advanced edition.
+- **The Dashboard opens sooner.** On one PC at 150 % scaling, *Overview* with its data was drawn about 0.1 seconds after the program
+  started, where the C# window took about 0.6 (the middle of several starts, with recorded answers in place of the core's, so the time the
+  core takes to answer comes on top of both). On the PC in daily use it held about 39 MB when it opened instead of 54, and about 50
+  instead of 57 once every page had been shown.
+- **The watcher's memory grows far less as your history gets longer.** At each check the watcher read every recovery it had kept, all at
+  once. It now reads them one at a time and holds only what it needs. Over 16 simulated days, what the standard edition held grew by about
+  73 KB a day instead of 240 KB. The advanced edition grew by between a third and a half of what it did before.
+- **The downloads are larger.** Each program now carries its own drawing code. The standard setup program is about 22 MB instead of
+  14 and its ZIP about 17 MB instead of 13. The advanced setup program is about 32 MB instead of 21 and its ZIP about 27 MB instead of 20.
+
+#### Recoveries
+
+- **The watcher checks again just before sending.** A pause, a stop or a change of settings during a long check still
+  counts. If the send never starts, you lose no attempt and have no extra wait, even if the record was busy. (new since beta.4)
+- **Pause, Observe only and Cancel look for the message in Codex's queue right away.** They can take it back even if
+  history is unavailable. A quick resume or restart keeps the request. A message you edited stays in place. If delivery
+  is uncertain, the watcher checks again when history catches up and never sends a second copy. (updated since beta.4)
+- **A message you wrote for one recovery stays with its Codex folder.** If the app cannot verify the folder or read or
+  save the message for five minutes, it tells you and continues with the usual sentence. It keeps the draft and never
+  sends a withdrawn or outdated copy. (new since beta.4)
+- **Changing the main Codex folder keeps each recovery with its task.** Postponements, holds and drafts follow the
+  original folder. When you remove a folder, the watcher still checks its outstanding queue entries across restarts.
+  If it cannot read the record of removals, new sends wait. (new since beta.4)
+- **Restoring defaults after settings were damaged preserves waiting recoveries.** They wait for you to add their
+  Codex folders back.
+- **Messages keep to your quiet hours, and to what you chose after a sleep.** A message whose quiet hours began just before it was sent
+  could still go out. It now waits until they end, and quiet hours also hold on the days the clocks change. With *Ask me after a sleep longer
+  than*, everything that fell due during the sleep waits for you, in every Codex home, and nothing else does. Setting the PC's clock no
+  longer counts as a sleep.
+- **Your quiet hours and your administrator's both hold.** A change to yours takes effect at the next check even while your
+  administrator's window is set. Before, it could wait until another setting changed.
+- **The watcher follows the reset time Codex reports.** A later reset that Codex names while a recovery waits is kept, and a wait it
+  names is followed for up to seven days instead of one. Quiet hours no longer use up the day after which a recovery that still finds no
+  usage is given up. An error that means you are signed out ends as *Sign-in needed*, whatever else it says, and is not tried again.
+- **A long wait is not taken for an error code.** When Codex says it will retry in 429 or 503 seconds, that number alone no longer starts a
+  recovery as a rate limit or a server error.
+- **Retry now checks the right Codex home.** With more than one Codex home, *Retry now* and *Rescan* on a task of another home always said that something
+  else held the recovery. They now check that home. A *Retry now* pressed while the watcher's own file was busy is no longer lost
+  without a word, and after a launch that did not start, Pending no longer says that a continuation went.
+- **Recovery stops only after several recoveries in a row without progress.** One that got somewhere in between now starts the count over.
+- **Rescan ignores a line Codex is still writing.** When an earlier part of a long task reappears, the latest turn
+  and its waiting recovery keep their place. A stalled Codex helper no longer holds up the watcher.
+- **Codex's program is checked again before each start where others can change it.** If another account of the PC may write to the folder it
+  is in, its signature is read again and the file is held until it has started.
+- **The watcher logs an unreadable history once.** The watcher records when it loses access and when it can read
+  the history again. (new since beta.4)
+- **The watcher checks again before sleep or shutdown.** A pause, your return, another signed-in user or work still open
+  in a watched home can prevent the action at the last moment. The notice says when the action was held back. (new since beta.4)
+
+#### Setup and removal
+
+- **Setup says which system file is missing.** Where Windows is too old for it, or lacks a file it needs, the setup program names
+  the file and stops before it changes anything, also with `-Silent`. As before, it takes Windows' files from Windows' own folder
+  alone, never from the folder you downloaded it to.
+- **Setup checks what belongs to the app before writing.** It names a file it would overwrite or delete and stops,
+  even for your own `uninstall\install.ps1`. It leaves your dated copies and other programs' registrations alone.
+  Folder names can contain square brackets. Setup also finds a Desktop shortcut kept by OneDrive.
+- **You can run setup again after an interruption.** A first installation keeps your choices. An update restarts
+  the watcher it stopped, even if you had to run setup again. A watcher you stopped yourself stays off. Reinstalling
+  over data you kept preserves a pause. (updated since beta.4)
+- **Setup remembers your sign-in choice.** Even after a partial removal, setup restores what you chose. Installing
+  without the window, as winget does, keeps *Run at Windows sign-in* off if you turned it off. A first install turns it on.
+- **A change of version applies to the installation you saw.** If it disappears or another version or edition takes its
+  place during the download, the update stops. A removal also checks what you confirmed. After an update, the Dashboard
+  reopens on the page you were reading. (updated since beta.4)
+- **A repair or update restores the Windows *Settings > Apps* entry after an interrupted version change.** It restores
+  recovery history too if the app has not run since. Setup can undo an unfinished conversion before writing again.
+  If it cannot remove the Apps entry for an older version, it rolls back the change. (updated since beta.4)
+- **You can finish an interrupted removal from *Settings > Apps*.** Close any file in use and choose *Uninstall* again.
+  A half-copied uninstaller no longer blocks setup. Deleting settings and history also removes the app's backup copies
+  of that history. You are told if anything could not be removed.
+- **The command line's `uninstall` keeps your settings, history and logs**, also when you name the folder with `--home`. Add `--purge` to
+  delete them.
+- **`enable` and `disable` say what happened.** On the command line they said auto resume was on or off even when the change was refused.
+  They now give the reason.
+
+#### Settings, notifications and diagnostics
+
+- **Settings that cannot be read do not change what the watcher does.** It keeps the settings it last read. If it has not read them once, it
+  starts no recovery until it can. A setting you save while the watcher is starting is used without saving it again.
+- **Settings and logs are kept in more cases.** Two settings changed at the same moment, in the window and in the tray for example, are
+  both kept, and you are told when a change could not be saved. Settings, history and Codex's own data open in a folder with a very long
+  path. A log that another program holds open costs at most the oldest log file.
+- **The settings panel inside Codex saves only what you changed on it.** A panel left open since an earlier day no longer puts back settings
+  you changed elsewhere since. It opens while an upgrade is pending and says why the list of waiting recoveries is missing, the keyboard
+  stays where you were, and turning the power action off says so when the saved choice could not be read.
+- **Codex tells you when older recoveries may be missing.** Lists that include finished recoveries omit entries you cleared. Starting the watcher from Codex answers within about 45 seconds.
+- **The Dashboard keeps unfinished edits and waits for a save before closing.** A refresh preserves text still being
+  composed. Opening the page again retries a failed settings read. Only failures you saw are marked as seen.
+  When the app reopens the Dashboard itself, after an update for example, a maximised window comes back on the same monitor. (updated since beta.4)
+- **The windows keep up with the pointer and the wheel.** In v0.6.29-beta.4, the light under the pointer and the scrolling
+  page could come up to half a second late, and stay late until the window was closed. (new since beta.4)
+- **The icon reflects changes right away.** *Show the icon in the notification area* takes effect without restarting the watcher, a cancel on a card is in the popup at once, and
+  the tooltip has the new time after a postponement.
+- **A notice distinguishes a cancellation request from a completed cancellation.** Clicking both the card and the
+  notification gives one answer. Busy actions are tried again and the icon finishes saving before it exits. (new since beta.4)
+- **The version and the scroll bars are no lighter than the cards.** In the light theme they were the brightest things in the window.
+- **Export diagnostics removes more personal details.** It hides Windows user names regardless of case, without cutting
+  other words apart. It removes unusual email addresses, including those with apostrophes, and credentials in web addresses.
+  It handles spaces, WSL and Linux paths, paths starting with variables and Windows paths starting with `\??\`.
+  The error after a quoted path remains readable. Read the file before sharing it.
+- **We reviewed the app in every language.** We corrected translations that disagreed with the English or with what the
+  app does. Spanish, Brazilian Portuguese and German now use the singular for one hour, minute or day in usage windows.
+
+### Advanced edition
+
+- **Conversations started in VS Code's Agents window can be continued.** *Recover CLI, TUI and VS Code conversations* now finds them too,
+  once you turn it on. We have **not measured this on a real Agents window yet**, so the option shows a warning. A message the window
+  does not take within five minutes is taken back, the recovery waits, and Pending says why. The app never runs such a conversation itself
+  in the background, because it needs permissions only VS Code knows, and *Recover every conversation but Codex's own* no longer takes
+  one for the Codex app's. (with thanks to [@dombrovsky](https://github.com/dombrovsky), who asked for it and
+  said exactly how these sessions are started, [#83](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues/83))
+- **Only Agents windows using the same Codex SDK version wait after a missed delivery.** The wait survives a restart
+  and also applies to *Queue for when a conversation is opened*. Pending shows a window as open only while it holds
+  the conversation. If another window takes over, the first message is withdrawn. Closing a window or cancelling a try
+  counts as no failure. If Codex already started the message, other conversations can go ahead.
+- **The advanced pages are in Rust too.** *Advanced features*, *Chat* and the editor for scheduled messages came along. The editor still takes
+  pictures you paste, drop on it or choose, several at a time.
+- **The question before *Send now* names the conversation** the message goes to, or its project where it has no name.
+- **The message editors say where longer messages are turned on.** Under the count of 2,000 characters stands that *Longer messages*, on
+  the page of the advanced features, allows up to 29,962. (asked by [@cervinho](https://github.com/cervinho),
+  [Discussion #84](https://github.com/songyb111-gachon/codex-auto-resume-windows/discussions/84))
+- **A scheduled message with mismatched pictures expires on time.** It can no longer block later messages indefinitely.
+  (new since beta.4)
+- **A waiting wrap-up stays with its turn after a restart.** When Codex brought back an earlier part of a long task, a watcher
+  that had just started could lose the wrap-up waiting for the turn that was still running. It now keeps it.
+- **A notification can open the conversation in Codex.** Turn on *Open Codex on a notice* and click the notification.
+- **Notices to your phone, webhook or inbox go to the right place, once.** When you change the webhook or the Telegram bot, its token or
+  chat changes with it, so a token never goes to the other service. A notice the service took is not sent again because its answer was
+  slow, and turning notices off stops the ones still waiting. Above 30 in an hour, the rest wait for the next hour instead of being dropped.
+- **Telegram obeys only the chat you paired.** A code that was replaced or is over two minutes old no longer pairs, a command read
+  before you changed the chat is not carried out, and `/cancel task` acts only on the list that chat was last sent.
+- **You can get a phone alert if the watcher stops unexpectedly.** If you picked these notices, one goes out when the watcher next starts,
+  and says whether it had stopped or was started again.
+- **Automatic actions check your settings again at the last moment.** A banked reset is not used, the account is not switched, the PC is not woken and
+  the 5-hour window is not started once you turned that feature off or what it was for is gone. A banked reset whose expiry Codex does
+  not say is not used by itself, and *Sleep or shut down after tasks you pick* leaves the PC on when it cannot tell how a task ended.
+- **A restart or a changed clock repeats nothing.** *Continue after the reset* is not sent twice, and the account is switched at most once
+  for the same waiting recoveries and ten times a day. When *Stop near a limit* cannot see what is running, it tries again for five
+  minutes and then tells you that nothing was stopped.
+- **Usage and token analytics count the right days.** *Last 7 days* and the longer periods begin on the right day in the weeks the clocks
+  change, and an export that cannot be finished leaves the file that was there before.
+- **The watcher retries failed saves for your other PCs.** An entry that could not be saved is tried again at the next check, without
+  repeating those already there.
+- **Advanced features start only from your own choice.** Changing from the standard to the advanced edition turns off what an earlier
+  advanced installation had left on before the new files are in place. Where that cannot be done, the installation says so and starts
+  nothing.
+
+### For developers
+
+- **Sources now live under `src/` and build tools under `scripts/build/`.** Installed copies use the same download addresses.
+  The core's data, storage, settings, text, engine and bridge code and the advanced libraries are split into smaller parts.
+- **Cargo builds every program in the two workspaces.** Tests still compile the C# windows for comparison. The release
+  workflow compares two builds, packs each ZIP with Python, links each installer around its ZIP and reports sizes without a cap.
+
 ## v0.6.29-beta.4 — Every window written in Rust, looking and working as before
 
 > **The windows are in Rust now.** The Dashboard, the notification-area icon with all it opens, and the setup window have been written anew in Rust. They are meant to look and work as they did; this beta is to find where they do not.

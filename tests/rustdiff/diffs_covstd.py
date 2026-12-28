@@ -456,8 +456,29 @@ class NoticeActionDiff(_Both):
 
 
 class WatcherNoticeDiff(_Both):
+    def check_grace_card(self, notices, toast):
+        """A change of route must preserve the whole warning, including the local clock and both actions."""
+        from xml.etree import ElementTree
+
+        root = ElementTree.fromstring(toast[0][1]["XML"])
+        title, line, origin = [node.text for node in root.findall("./visual/binding/text")]
+        actions = [[node.attrib["content"], node.attrib["arguments"]] for node in root.findall("./actions/action")]
+        click = root.attrib["launch"]
+        stays = root.get("scenario") == "reminder"
+        reminder = [["stays", True]] if stays else []
+        self.assertEqual(notices, [{
+            "kind": "power_grace", "status": "attention", "title": title, "line": line, "origin": origin,
+            "chip": None, "chip_tone": None, "actions": actions, "locale": "en", "key": None, "click": click,
+            "stays": stays,
+            "content": [["body", origin], ["button", actions[0][0]], ["extra", [line]], ["launch", click],
+                        ["more", actions[1:]], *reminder, ["title", title], ["uri", actions[0][1]]],
+        }])
+
     def test_watcher_notices(self):
         cases = watcher_cases()
+        # Keep the persistent reminder's XML under the same comparison as an ordinary toast.
+        cases.append(dict(next(case for case in cases if case["event"] == "power_grace"
+                               and "notices_stay" in case["settings"]), attached=False))
         system_root = self.profile("SystemRoot")
         homes = self.profile("homes")
         spec = self.profile("spec") / "spec.json"
@@ -467,6 +488,11 @@ class WatcherNoticeDiff(_Both):
         made = reference.run(WATCHER, str(spec), profile=self.profile("reference"))
         self.assertEqual(made.returncode, 0, made.stderr[-4000:].decode("utf-8", "replace"))
         expected = json.loads(made.stdout.decode("utf-8"))
+        # H14: the detached reference supplies the entire localised toast, including the clock.
+        plain_toast = next(answer["runs"] for case, answer in zip(cases, expected)
+                           if case["event"] == "power_grace" and case["lang"] == "en"
+                           and case["via"] == "show" and not case["attached"])
+        self.assertEqual(len(plain_toast), 1)
         logs = self.profile("logs")
         pipes = {}
         try:
@@ -495,6 +521,24 @@ class WatcherNoticeDiff(_Both):
                 mine = {"shown": answer.get("shown"), "raised": answer.get("failed"), "runs": answer.get("runs", []),
                         "notices": [notice_value(each) for each in taken.get("notices", [])]}
                 wanted = expected[number]
+                if case["event"] == "power_grace" and case.get("attached") and not case["final"]:
+                    if case["presence"] != ALLOWED or wanted["notices"]:
+                        # Only the route and success can change. Every toast must match the
+                        # detached reference down to the script, action, XML and timeout.
+                        grace_toast = expected[-1]["runs"] if "notices_stay" in case["settings"] else plain_toast
+                        self.assertEqual(len(grace_toast), 1)
+
+                        if wanted["notices"]:
+                            self.check_grace_card(wanted["notices"], grace_toast)
+
+                        def route(result):
+                            if result["runs"]:
+                                self.assertEqual(timed(result)["runs"], timed({"runs": grace_toast})["runs"])
+                            return [result["shown"], len(result["notices"]), len(result["runs"])]
+
+                        intended.held(self, "grace %d" % number, route(wanted), route(mine))
+                        wanted = dict(wanted, notices=[], runs=grace_toast if case["presence"] == ALLOWED else [],
+                                      shown=case["presence"] == ALLOWED)
                 if case["event"] == "power_now":
                     # J3-22: where a click on the last power notice leads. That address is judged on its own, and all
                     # the rest of the notice as ever.

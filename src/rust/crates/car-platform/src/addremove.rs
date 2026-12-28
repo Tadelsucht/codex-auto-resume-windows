@@ -16,6 +16,23 @@ use crate::pwsh;
 use crate::registry::{Registry, Value};
 use crate::startup::{self, StartupError};
 
+/// Directory IDs survive renames, but change on replacement even when Windows
+/// gives the new directory its predecessor's creation time.
+pub fn installation_id(home: &Path) -> Option<String> {
+    let (volume, root) = crate::files::file_identity(home)?;
+    let app = home.join("app");
+    let program = if app.try_exists().ok()? {
+        let (drive, file) = crate::files::file_identity(&app)?;
+        if drive != volume {
+            return None;
+        }
+        file
+    } else {
+        0
+    };
+    Some(format!("{volume}-{root}-{program}"))
+}
+
 pub const UNINSTALL_ROOT: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
 pub const BASE_NAME: &str = "CodexAutoResume";
 pub const PUBLISHER: &str = "songyb111-gachon";
@@ -365,6 +382,36 @@ fn same_values(left: &[(String, Value)], right: &[(String, Value)]) -> bool {
             .all(|(name, value)| get(right, name) == Some(value))
 }
 
+fn creation_tag(home: &Path) -> String {
+    format!(
+        "CAR-{}",
+        crate::paths::sha256_hex(text(home).to_lowercase().as_bytes())
+    )
+}
+
+fn interrupted(
+    registry: &dyn Registry,
+    edition: &str,
+    home: &Path,
+    old: &[(String, Value)],
+    repair: bool,
+) -> Result<bool, StartupError> {
+    if !old.is_empty() {
+        if old.len() != 1
+            || old[0].0 != "UninstallString"
+            || old[0].1 != Value::Str(uninstall_command(home, false))
+        {
+            return Ok(false);
+        }
+        if repair {
+            return Ok(true);
+        }
+    }
+    registry
+        .tagged_with_count(&key_path(edition), &creation_tag(home), old.len() as u32)
+        .map_err(|_| StartupError("Cannot read the current user's registry key"))
+}
+
 /// True when this key describes the installation rooted at `home`: it is installed there, and what it runs to
 /// uninstall is this home's kept uninstaller.
 pub fn owned(values: Option<&[(String, Value)]>, home: &Path) -> bool {
@@ -382,9 +429,20 @@ pub fn owned(values: Option<&[(String, Value)]>, home: &Path) -> bool {
     }
     let argv = parse_command(command);
     let script = text(&kept_script(home));
-    argv.iter()
-        .skip(1)
-        .any(|argument| startup::same_path(argument, &script))
+    match argv.as_slice() {
+        [program, flag, file] => {
+            startup::same_path(program, &text(&home.join(WINDOW)))
+                && flag == WINDOW_SWITCH
+                && startup::same_path(file, &script)
+        }
+        [program, .., file, uninstall] => {
+            startup::same_path(program, &text(&powershell()))
+                && startup::same_path(file, &script)
+                && uninstall == "-Uninstall"
+                && pwsh::matches_file(&argv, file, &[uninstall])
+        }
+        _ => false,
+    }
 }
 
 /// Write this edition's key for the installation at `home`, and take the other edition's away when it is this
@@ -418,21 +476,48 @@ pub fn register(
     // exception never authorises removal, or repair of a display name alone.
     if let Some(old) = existing.as_deref()
         && !owned(Some(old), home)
-        && old != &values[..1]
+        && !interrupted(registry, edition, home, old, true)?
     {
         return Ok(done);
+    }
+    // Only two editions. Never create a second listing if the first is foreign or cannot be retired.
+    let mut previous = None;
+    for &other in editions {
+        if other != edition
+            && let Some(old) = read(registry, other)?
+        {
+            if !owned(Some(&old), home) && !interrupted(registry, other, home, &old, false)? {
+                // Updating our existing listing creates no duplicate. Leave its neighbour alone.
+                if owned(existing.as_deref(), home) {
+                    continue;
+                }
+                return Err(StartupError("Cannot write the current user's registry key"));
+            }
+            previous = Some((other, old));
+        }
+    }
+    if let Some((other, _)) = &previous {
+        startup::delete_key(registry, &key_path(other))?;
     }
     if existing
         .as_deref()
         .is_none_or(|existing| !same_values(existing, &values))
     {
-        startup::write_key(registry, &key_path(edition), &values)?;
+        let tag = creation_tag(home);
+        if let Err(error) = startup::write_tagged(registry, &key_path(edition), &values, Some(&tag))
+        {
+            if let Some((other, old)) = previous {
+                if existing.is_none() {
+                    remove_edition(registry, edition, home)?;
+                }
+                startup::write_tagged(registry, &key_path(other), &old, Some(&tag))?;
+            }
+            return Err(error);
+        }
         done.push(format!("wrote {}", key_name(edition)));
     }
-    for &other in editions {
-        if other != edition && remove_edition(registry, other, home)? {
-            done.push(format!("removed {}", key_name(other)));
-        }
+    if let Some((other, _)) = previous {
+        done.push(format!("removed {}", key_name(other)));
     }
     Ok(done)
 }
@@ -444,7 +529,10 @@ pub fn remove_edition(
     home: &Path,
 ) -> Result<bool, StartupError> {
     let values = read(registry, edition)?;
-    if !owned(values.as_deref(), home) {
+    let Some(values) = values else {
+        return Ok(false);
+    };
+    if !owned(Some(&values), home) && !interrupted(registry, edition, home, &values, false)? {
         return Ok(false);
     }
     startup::delete_key(registry, &key_path(edition))
@@ -464,6 +552,9 @@ pub fn unregister(
     }
     Ok(removed)
 }
+
+#[cfg(test)]
+mod ownership;
 
 #[cfg(test)]
 mod tests {

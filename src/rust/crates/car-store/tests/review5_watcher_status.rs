@@ -1,10 +1,6 @@
-//! Review 5: what the heartbeat keeps and `watcher_status` reads, on values no diff feeds (REVIEW-int5.md).
-//!
-//! store/watcher.py checks the sign-in with `re.compile(r"^[0-9a-f]{16}$").match`, and `$` also matches before a
-//! trailing newline: v0.6.26-beta.2's store writes `"0123456789abcdef\n"` and reads it back as it is. car-store's
-//! `sign_in` asks for exactly 16 characters, so it writes NULL and reads None. And `"last_tick_ok": bool(row[...])`
-//! of a BLOB is `bool(bytes)`, True for `x'01'`; car-store reads a BLOB as an empty list (value.rs `from_sql`), whose
-//! truth is False. Both answers below are the tag's own store on a scratch state (Python 3.13.15).
+//! The reference's trailing-newline exception and Rust's exact identifier are pinned together
+//! in ScriptDiff.test_sign_in_length. Verify both persistence and reading here, including a
+//! heartbeat left by an older writer. The BLOB truth test still follows the reference.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -70,16 +66,30 @@ fn field(store: &Store, name: &str) -> Value {
 }
 
 #[test]
-fn a_sign_in_with_a_trailing_newline_is_kept_as_the_reference_keeps_it() {
+fn only_a_complete_sign_in_is_stored_and_read() {
     let folder = scratch("sign-in");
     let opened = store(&folder);
     opened
         .heartbeat(1_764_000_000.0, &beat("0123456789abcdef\n"))
         .unwrap();
-    let read = field(&opened, "sign_in");
-    drop(opened);
+    assert_eq!(field(&opened, "sign_in"), Value::Null);
+    let db = rusqlite::Connection::open(folder.join("state.sqlite")).unwrap();
+    let stored: Option<String> = db
+        .query_row("SELECT sign_in FROM watcher_status", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(stored, None);
+    db.execute(
+        "UPDATE watcher_status SET sign_in=?",
+        ["0123456789abcdef\n"],
+    )
+    .unwrap();
+    assert_eq!(field(&opened, "sign_in"), Value::Null);
+    opened
+        .heartbeat(1_764_000_001.0, &beat("0123456789abcdef"))
+        .unwrap();
+    assert_eq!(field(&opened, "sign_in"), Value::from("0123456789abcdef"));
+    drop((db, opened));
     let _ = std::fs::remove_dir_all(&folder);
-    assert_eq!(read, Value::from("0123456789abcdef\n"));
 }
 
 #[test]

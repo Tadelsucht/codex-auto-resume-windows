@@ -1,19 +1,9 @@
 """The state store's diffs (seat S1.2, car-store): each runs the same calls through the reference tag's store
 (reference.py) and through car-store (`car-harness serve`, core.py) and holds the answers and the files equal.
 
-* SeamVocabularyDiff - the closed lists car-store's seam answers with (src/rust/crates/car-policy/src/classify/vocab_gen.rs: the
-  policy's) against the reference's own sets, member for member and, where order means something, in order. The
-  lists car-machine holds are car-machine's, held to the reference by diffs_leaves_machine.py.
-* FreshStateDiff - a fresh state, and a fresh state opened by the watcher (the mark written): equal dumps.
-* MigrationDiff - a state written by v0.3.2 (schema 1), v0.5.6 and v0.5.7 (schema 2), v0.6.10 (3) and
-  v0.6.13 (4), each opened with migrate=True at a pinned clock: the same answer, the same dump, the same
-  forensic copy; without migrate, the same UpgradePending. And a later schema: marked readable from 5 (opened,
-  read by its own columns), unmarked or marked readable from 6 only (StateFromNewerVersion).
-* RefusalDiff - the states the store refuses to open, refused with the same class and sentence.
-* ScriptDiff - one long script of store calls - registration, claims, releases, correlation, updates, tiers,
-  holds, postponements, cancels, the heartbeat, notices, usage checks, reports - each answer equal, the file
-  equal; then the reference reads the file car-store wrote and car-store the reference's, and every read is
-  equal (the reference reads Rust's state).
+* SeamVocabularyDiff checks the tag's exact vocabulary. FreshStateDiff and MigrationDiff compare new databases,
+  old databases and backups. RefusalDiff compares failures. ScriptDiff also cross-reads the two files, including
+  the additive timestamp of Retry now.
 * DowngradeDiff - schema 5 to 4, 3 and 2, and the refusals: the same report, the same file.
 * LegacyDiff - an older watcher's state opened as LegacyStore: the same answers, the same file.
 * OpenStateDiff - openstate.open_state over its policies with a Windows stand-in: the same store opened.
@@ -44,7 +34,7 @@ import unittest
 import urllib.parse
 
 import released
-from rustdiff import core, intended, reference
+from rustdiff import core, intended, reference, retry_stamp
 from rustdiff.diffs import RECORD, Base, encode, tagged
 
 ROOT = core.ROOT
@@ -299,8 +289,16 @@ class StoreBase(Base):
         reply = json.loads(line)
         if reply.get("reply", {}).get("ok") is not True:
             self.fail("car-harness refused %s: %s" % (kind, line[-2000:]))
-        wanted = encode({"id": number, "reply": {"ok": True, "value": json.loads(
-            expected.replace(json.dumps(str(theirs))[1:-1], json.dumps(str(mine))[1:-1]))}})
+        comparable = json.loads(expected.replace(json.dumps(str(theirs))[1:-1], json.dumps(str(mine))[1:-1]))
+        if isinstance(self, ScriptDiff) and label in ("script", "cross read"):
+            retry_stamp.answers(self, label, comparable["results"], reply["reply"]["value"]["results"])
+        if isinstance(self, MigrationDiff) and label in ("v0.6.10", "v0.6.13"):
+            index = next(i for i, op in enumerate(READS) if op["method"] == "events")
+            events = comparable["results"][index]
+            kept = reply["reply"]["value"]["results"][index]
+            intended.held(self, label + " events read", events, kept)
+            comparable["results"][index] = [row for row in events if row["at"] >= CLOCK - 90 * 86400]
+        wanted = encode({"id": number, "reply": {"ok": True, "value": comparable}})
         if line != wanted:
             self.report_difference(label or kind, value, reply["reply"]["value"])
         return value, reply["reply"]["value"]
@@ -325,17 +323,21 @@ class StoreBase(Base):
 
     def same_files(self, theirs: Path, mine: Path, label: str):
         a, b = dump(theirs / "state.sqlite"), dump(mine / "state.sqlite")
-        if a != b:
-            for part in a:
-                if a[part] != b.get(part):
-                    if part == "tables":
-                        for table in a[part]:
-                            if a[part][table] != b[part].get(table):
-                                self.fail("%s: table %s differs:\nreference %s\nrust      %s" % (
-                                    label, table, json.dumps(a[part][table])[:3000],
-                                    json.dumps(b[part].get(table))[:3000]))
-                    self.fail("%s: %s differs:\nreference %s\nrust      %s" % (label, part, json.dumps(a[part])[:3000],
-                                                                            json.dumps(b.get(part))[:3000]))
+        if isinstance(self, ScriptDiff) and label in ("script", "after the cross read"):
+            retry_stamp.file(self, a["tables"]["interruptions"])
+        if label == "prune":
+            previous = a["tables"]["events"]["rows"]
+            kept = b["tables"]["events"]["rows"]
+            intended.held(self, "prune-retention", previous, kept)
+            self.assertEqual(kept, previous[-5000:])
+            a["tables"]["events"]["rows"] = previous[-5000:]
+        if (isinstance(self, MigrationDiff) and label in ("v0.6.10", "v0.6.13")
+                or isinstance(self, OpenStateDiff) and label.startswith("open_state {") and a["user_version"] == 5):
+            events = a["tables"]["events"]
+            intended.held(self, label + " events stored", events["rows"], b["tables"]["events"]["rows"])
+            at = events["columns"].index("at")
+            events["rows"] = [row for row in events["rows"] if float(row[at][1]) >= CLOCK - 90 * 86400]
+        self.assertEqual(a, b, label)
         self.assertEqual(backups(theirs), backups(mine), "%s: the forensic copies differ" % label)
         return a
 
@@ -689,6 +691,11 @@ def script_ops() -> list:
 
 
 class ScriptDiff(StoreBase):
+    def test_sign_in_length(self):
+        beat = op("heartbeat", N, pid=1, session_id="s", started_at=N, ok=True, engine_state="verified",
+                  code_version="v", sign_in="0123456789abcdef\n")
+        self.both("script", (self.home("ref"), self.home("rust")), label="sign-in length", ops=[beat, op("watcher_status")])
+
     def test_the_same_writes_and_each_reads_the_others(self):
         theirs, mine = self.home("ref"), self.home("rust")
         self.ops = script_ops()
@@ -708,7 +715,7 @@ class ScriptDiff(StoreBase):
                                  len(shape["tables"]["events"]["rows"]), reference.TAG, len(READS)))
 
     def test_the_journal_is_pruned_alike(self):
-        """Every 256th entry prunes: first by age (300 entries a day apart), then by count (5,200 at one time, past
+        """The reference prunes every 256th entry, Rust at each write: by age (300 entries a day apart), then by count (5,200 at one time, past
         EVENT_LIMIT) - entries of no record, so nothing running keeps them."""
         theirs, mine = self.home("ref"), self.home("rust")
         tiers = ("automatic", "objection_window")
@@ -720,7 +727,7 @@ class ScriptDiff(StoreBase):
         shape = self.same_files(theirs, mine, "prune")
         events = shape["tables"]["events"]["rows"]
         self.assertLess(len(events), 5500 - 100)
-        RECORD.append("journal: 5,500 entries pruned by age and by count to the same %d (first kept id %s)"
+        RECORD.append("journal: 5,500 entries pruned by age and by count to the newest %d (first kept id %s)"
                       % (len(events), events[0][0][1]))
 
 
@@ -883,9 +890,7 @@ class LegacyDiff(StoreBase):
 
 class OpenStateDiff(StoreBase):
     def test_policies(self):
-        fixtures = self.scratch / "fixtures"
-        fixtures.mkdir()
-        source = _released_store("v0.6.10", fixtures, self.profile("writer"))
+        source = _released_store("v0.6.10", self.home("fixtures"), self.profile("writer"))
         cases = []
         for mutex_free in (True, False):
             for legacy, reducing in (("never", False), ("if_reducing", True), ("if_reducing", False), ("always", False),
@@ -1046,38 +1051,37 @@ def junction(link: Path, target: Path) -> None:
 
 
 class JunctionDiff(StoreBase):
-    """A state folder that is a junction - a moved profile, a folder linked elsewhere - is a folder to Python 3.12+
-    (`Path.is_symlink()` is False), and so to car-store (`session::Links` over car-platform's `links.rs`): opened,
-    written, downgraded, read as an older watcher's, its usage-checks folder a junction too, all alike."""
+    """Check the refused junction and the same operations on its plain target."""
 
     def test_a_junction_is_a_folder(self):
         ops = [op("set_enabled", True, N), op("register", record(0, "server_5xx"), N),
                op("ask_usage_check", key(0), N + 1), op("usage_checks_asked", N + 1), op("usage_check_taken", key(0)),
                op("ask_early_check", N + 2), op("early_check_asked", N + 3), op("all_records")]
         self.ops = ops
-        # The state is made in the target folders as plain folders (equal on both sides); the junctions to them are
-        # made after, and what is asked through a junction is the legacy and downgrade reads (is_symlink alone), then
-        # the one open that F1 (AUDIT-v0628, fixa) changes: a state folder that is a junction is refused as a link by
-        # Rust, where the reference's `Path.is_symlink()` let it open.
+        # F1: Rust refuses both open and downgrade through the junction. Compare the targets directly too.
         targets = {side: self.scratch / ("target-" + side) for side in ("ref", "rust")}
-        answer, _ = self.both("script", (targets["ref"], targets["rust"]), label="a plain home", open={"clock": CLOCK},
-                              ops=ops)
+        answer, _ = self.both("script", tuple(targets.values()), "a plain home", open={"clock": CLOCK}, ops=ops)
         self.assertIsNone(answer["open"], answer["open"])
         self.same_files(targets["ref"], targets["rust"], "a plain home")
-        homes = {}
-        for side in ("ref", "rust"):
-            junction(self.scratch / ("home-" + side), targets[side])
-            homes[side] = (self.scratch / ("home-" + side), targets[side])
+        homes = tuple(self.scratch / ("home-" + side) for side in targets)
+        for link, folder in zip(homes, targets.values()):
+            junction(link, folder)
         self.ops = [op("all_records")]
-        answer, _ = self.both("script", (homes["ref"][0], homes["rust"][0]), label="a junction home",
-                              open={"clock": CLOCK}, ops=self.ops)
+        answer, _ = self.both("script", homes, "a junction home", open={"clock": CLOCK}, ops=self.ops)
         self.assertIsNone(answer["open"], answer["open"])
-        self.same_files(homes["ref"][1], homes["rust"][1], "a junction home")
-        self.both("legacy", (homes["ref"][0], homes["rust"][0]), label="a junction home, legacy", ops=[op("settings")])
+        self.same_files(targets["ref"], targets["rust"], "a junction home")
+        self.both("legacy", homes, label="a junction home, legacy", ops=[op("settings")])
+        plain = self.home("plain-ref")
+        database = targets["rust"] / "state.sqlite"
+        shutil.copyfile(targets["ref"] / "state.sqlite", plain / "state.sqlite")
         for target in (4, 2):
-            self.both("downgrade", (homes["ref"][0], homes["rust"][0]), label="a junction home, downgrade",
-                      target=target, now=N + 10)
-            self.same_files(homes["ref"][1], homes["rust"][1], "a junction home, downgraded to %d" % target)
+            label = "a junction home, downgrade to %d" % target
+            before = database.read_bytes()
+            answer, _ = self.both("downgrade", homes, label, target=target, now=N + 10)
+            self.assertEqual(database.read_bytes(), before)
+            direct, _ = self.both("downgrade", (plain, targets["rust"]), label + " directly", target=target, now=N + 10)
+            self.assertEqual(direct, answer)
+            self.same_files(targets["ref"], targets["rust"], label)
         # The usage-checks folder a junction, in an ordinary home.
         theirs, mine = self.home("ref-checks"), self.home("rust-checks")
         for home in (theirs, mine):
@@ -1090,8 +1094,7 @@ class JunctionDiff(StoreBase):
                               ops=ops)
         self.assertIs(answer["results"][2], True, answer["results"])
         self.same_files(theirs, mine, "a junction usage-checks folder")
-        RECORD.append("junctions: a state folder that is a junction opened, written, read as legacy and downgraded to 4 "
-                      "and 2 alike; a usage-checks folder that is a junction asked, read and taken alike")
+        RECORD.append("junctions: Rust refused downgrade through the link, both targets downgraded alike")
 
 
 ARABIC_THREAD = "\u0660" + THREAD[1:]

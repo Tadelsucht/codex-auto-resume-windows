@@ -79,7 +79,9 @@ impl Layers {
         if self.base.is_empty() {
             return Ok((body, shadow));
         }
-        shadow.bytes().copy_from_slice(&self.base);
+        // Asked for once: every asking waits for what GDI still has to draw.
+        let under = shadow.bytes();
+        under.copy_from_slice(&self.base);
         let scale = (scale * 10000.).round_ties_even() / 10000.;
         let src = self.body.bytes();
         let pad = self.pad as usize;
@@ -94,7 +96,7 @@ impl Layers {
             let start = ((y + pad) * width as usize + pad) * 4;
             for (i, pix) in row.as_chunks::<4>().0.iter().enumerate() {
                 if pix[3] == 255 {
-                    shadow.bytes()[start + 4 * i..start + 4 * i + 4].fill(0)
+                    under[start + 4 * i..start + 4 * i + 4].fill(0)
                 }
             }
         }
@@ -243,4 +245,11 @@ pub fn still(
         }
     }
     Ok(result)
+}
+
+#[cfg(test)]
+impl Layers {
+    pub(crate) fn uncut_for_test(&self) -> Vec<u8> {
+        self.base.clone()
+    }
 }

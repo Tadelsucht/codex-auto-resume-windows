@@ -38,6 +38,7 @@ const INSTALLER: &str = r#"$said = foreach ($name in 'CODEX_AUTO_RESUME_SETUP_CL
     $value = [Environment]::GetEnvironmentVariable($name)
     if ($null -eq $value) { '-' } else { $value }
 }
+[IO.File]::WriteAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'mode.txt'), [string]$env:CODEX_AR_HANDOVER_UPDATE)
 [IO.File]::WriteAllLines((Join-Path (Split-Path -Parent $PSScriptRoot) 'handed.txt'), [string[]]$said)
 exit 0
 "#;
@@ -229,6 +230,8 @@ fn the_core_claims_the_home_and_the_answer_is_four_lines() {
 #[test]
 fn the_installer_is_handed_the_cores_answer_and_no_other() {
     let scratch = Scratch::new("handed", Some(0));
+    std::fs::create_dir_all(scratch.home().join("app")).unwrap();
+    std::fs::write(scratch.home().join(MARKER), "ours").unwrap();
     let stale = [
         (CLAIMED_HOME, r"C:\elsewhere"),
         (CLAIMED_CORE, r"C:\other.exe"),
@@ -242,6 +245,15 @@ fn the_installer_is_handed_the_cores_answer_and_no_other() {
     let written = std::fs::read_to_string(scratch.home().join(TOKEN_FILE))
         .expect("the token beside the marker");
     assert_eq!(handed[2], written, "{handed:?}");
+
+    let scratch = Scratch::new("gone", Some(0));
+    let done = scratch.run(&["-Handover", "update", "-Silent"], &stale);
+    assert_eq!(done.status.code(), Some(0), "{}", scratch.log());
+    assert_eq!(
+        scratch.handed(),
+        Some(vec!["-".into(), "-".into(), "-".into()])
+    );
+    assert!(!scratch.home().exists());
 
     let scratch = Scratch::new("stale", None);
     let done = scratch.run(&["-Handover", "update", "-Silent"], &stale);
@@ -343,4 +355,26 @@ fn a_core_that_says_nothing_is_no_answer() {
         lines(&done)[0],
         format!("{BLOCKED}it ended without an answer (exit code 7).")
     );
+}
+
+#[test]
+fn a_published_pick_cannot_claim_a_home_removed_during_download() {
+    for codex in [Some(0), None] {
+        let scratch = Scratch::new("removed-pick", codex);
+        let done = scratch.run(
+            &["-Handover", "another", "-Edition", "standard", "-Silent"],
+            &[],
+        );
+        assert_eq!(done.status.code(), Some(0), "{}", scratch.log());
+        assert!(
+            !scratch.home().exists(),
+            "the replacement preflight recreated the home"
+        );
+        assert_eq!(
+            scratch.handed(),
+            Some(vec!["-".into(), "-".into(), "-".into()])
+        );
+        let mode = std::fs::read_to_string(scratch.archive().join("mode.txt")).unwrap();
+        assert_eq!(mode, "another");
+    }
 }

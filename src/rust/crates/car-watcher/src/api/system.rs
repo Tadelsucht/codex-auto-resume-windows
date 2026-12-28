@@ -205,6 +205,9 @@ fn python_os_error(error: &car_platform::spawn::SpawnError) -> String {
 
 /// One line in the log of the watcher at `paths`.
 pub(super) fn log_line(paths: &car_config::Paths, line: &str) {
+    if paths.ensure().is_err() {
+        return;
+    }
     let log = car_config::logbook::Logbook::open(&paths.log_file, "", &[])
         .with_rename(car_platform::files::rename);
     log.info(line, &crate::clock::LogClock::here());

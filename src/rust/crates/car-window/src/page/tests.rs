@@ -566,3 +566,71 @@ fn a_page_that_fails_leaves_the_rest_of_the_window_alive() {
         .collect();
     assert_eq!(said, ["received", "built"]);
 }
+
+#[test]
+fn busy_light_follows_pending_calls_across_ticks_until_reply() {
+    use crate::data::tests::golden;
+    use car_surface::wire::Reply;
+    for (command, running, row, before, during) in [
+        (
+            "retry-now",
+            true,
+            r#"{"code":"turn_running"}"#,
+            "recovering",
+            "checking",
+        ),
+        (
+            "rescan",
+            true,
+            r#"{"code":"turn_running"}"#,
+            "recovering",
+            "checking",
+        ),
+        (
+            "retry-now",
+            false,
+            r#"{"code":"turn_running"}"#,
+            "idle",
+            "idle",
+        ),
+        (
+            "rescan",
+            true,
+            r#"{"overlays":["held"]}"#,
+            "attention",
+            "attention",
+        ),
+    ] {
+        let mut d = Data::new();
+        let answer = format!(
+            r#"{{"ok":true,"status":{{"watcher_running":{running},"enabled":true}},"pending":[{row}],"history":[],"week":{{}}}}"#
+        );
+        let value = car_machine::json::from_str(&answer).unwrap();
+        d.complete(Read::Dashboard, Ok(Reply::read(value).unwrap()), 0);
+        d.drain();
+        let mut book = Book::default();
+        let original = Hero::read("en", &d, 0.);
+        assert_eq!(original.light.name(), before);
+        book.effects.push_back((
+            "pending",
+            Effect::Call("record", Call::read(command), Work::Action),
+        ));
+        book.flush(&mut d, 0);
+        let sent = d.drain();
+        let [(Read::Page(id), call)] = sent.as_slice() else {
+            panic!()
+        };
+        assert_eq!(call.command, command);
+        for tick in [0, 1000] {
+            book.flush(&mut d, tick);
+            assert!(d.busy.waiting());
+            let held = Hero::read("en", &d, tick as f64 / 1000.);
+            assert_eq!(held.light.name(), during);
+            assert_eq!(held.headline, original.headline);
+        }
+        book.reply(*id, golden(command), &mut d);
+        book.flush(&mut d, 1001);
+        assert!(!d.busy.waiting());
+        assert_eq!(Hero::read("en", &d, 1.001).light.name(), before);
+    }
+}

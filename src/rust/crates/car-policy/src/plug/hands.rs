@@ -10,6 +10,22 @@ use car_machine::json::{self, Map, Options, Str, Value};
 use car_machine::pyval::{self, Num, Py};
 
 use super::vocab_gen::domain_plughands as words;
+use super::{Answer, Guarded, NULL, Plug, View};
+
+impl Guarded {
+    /// P2: the records the plug hands over that core can carry out. The Python's exception class where its check
+    /// raises one (a time too large for a float).
+    pub fn records(&self, view: &dyn View) -> Result<Vec<Value>, &'static str> {
+        match self.ask(|plug| plug.records(view), || NULL.records(view)).0 {
+            Answer::Is(found) => records_of(Some(&found)),
+            Answer::Defer => Ok(Vec::new()),
+        }
+    }
+
+    pub fn resumes_after_pause(&self, id: &str) -> bool {
+        self.quietly(|plug| plug.resumes_after_pause(id), false)
+    }
+}
 
 /// How many records of the plug's own core takes in one tick (P2), at most.
 pub const RECORDS_LIMIT: usize = 8;

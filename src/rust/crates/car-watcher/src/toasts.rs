@@ -22,8 +22,9 @@ pub type Show = Arc<dyn Fn(&str, &Map) -> Res<bool> + Send + Sync>;
 /// A line for the watcher's log.
 pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
 
+use car_surface::notice_inbox::{Pending, Ticket};
 struct Queue {
-    waiting: VecDeque<(String, Map)>,
+    waiting: VecDeque<(String, Map, Ticket)>,
     alive: bool,
 }
 
@@ -39,6 +40,7 @@ struct Shared {
 #[derive(Clone)]
 pub struct Toasts {
     shared: Arc<Shared>,
+    pending: Pending,
 }
 
 impl Toasts {
@@ -49,6 +51,7 @@ impl Toasts {
     /// The same, with the thread's idle wait of a test's own.
     pub fn with_idle(show: Show, log: Log, idle_seconds: f64) -> Toasts {
         Toasts {
+            pending: Pending::default(),
             shared: Arc::new(Shared {
                 queue: Mutex::new(Queue {
                     waiting: VecDeque::new(),
@@ -60,6 +63,11 @@ impl Toasts {
                 idle: Duration::from_secs_f64(idle_seconds.max(0.0)),
             }),
         }
+    }
+
+    pub(crate) fn tracked(mut self, pending: &Pending) -> Self {
+        self.pending = pending.clone();
+        self
     }
 
     /// `toasts(event, detail)`: queued, or dropped when the queue is full - said in the log, and False.
@@ -74,7 +82,9 @@ impl Toasts {
             (self.shared.log)(&format!("notification queue full; {event} dropped"));
             return false;
         }
-        queue.waiting.push_back((event.to_owned(), detail.clone()));
+        queue
+            .waiting
+            .push_back((event.to_owned(), detail.clone(), self.pending.begin()));
         self.shared.ready.notify_one();
         if !queue.alive {
             queue.alive = true;
@@ -134,7 +144,7 @@ fn run(shared: &Shared) {
                     .unwrap_or_else(|poisoned| poisoned.into_inner().0);
             }
         };
-        let Some((event, detail)) = next else {
+        let Some((event, detail, _ticket)) = next else {
             return;
         };
         // The panic test's place in the loop, outside the notice's own span (D15).
@@ -275,4 +285,39 @@ mod tests {
             std::thread::yield_now();
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn shutdown_waits_for_queued_and_in_flight_notices() {
+    use std::sync::mpsc;
+    let events = Arc::new(crate::events::Events::new());
+    let (tx, rx) = mpsc::channel();
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let limit = Duration::from_secs(3);
+    let queue = Toasts::new(
+        Arc::new(move |event, _| {
+            if event == "first" {
+                gate.lock().unwrap().recv_timeout(limit).unwrap();
+            }
+            tx.send(event.to_owned()).unwrap();
+            Ok(true)
+        }),
+        Arc::new(|_| {}),
+    )
+    .tracked(&events.pending);
+    for event in ["first", "second"] {
+        assert!(queue.call(event, &Map::new()));
+    }
+    let (tx, done) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        events.end(0);
+        tx.send(()).unwrap();
+    });
+    let early = done.recv_timeout(Duration::from_millis(100)).is_ok();
+    release.send(()).unwrap();
+    worker.join().unwrap();
+    assert!(!early);
+    assert_eq!(rx.try_iter().collect::<Vec<_>>(), ["first", "second"]);
 }

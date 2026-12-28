@@ -20,7 +20,7 @@ class InstallRetryDiff(diffs.Base):
         (folder / ".owned-by-codex-auto-resume").touch()
         names = ["compat-advanced.download.json", "compat-advanced.json", "reopen-after-update-42.txt",
                  "sign-in-left.txt", "state.v5-backup-20261222T101500Z.sqlite", "strings-cache.42.tmp",
-                 "strings-cache.json", "update-unsaved-42.txt"]
+                 "strings-cache.json", "update-unsaved-42.txt", "state.v6-backup-20261222T101500Z.sqlite"]
         for name in names:
             (folder / name).touch()
         ref = reference.run("""

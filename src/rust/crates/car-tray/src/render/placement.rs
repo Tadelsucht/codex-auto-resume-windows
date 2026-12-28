@@ -132,3 +132,75 @@ fn supplied_folders_only_and_the_sixteen_window_bound() {
     windows.remove(0);
     assert_eq!(open(&Value::Array(windows)), Value::Bool(true));
 }
+
+#[test]
+fn recorded_placement_tracks_drag_loss_and_replacement_without_the_shell() {
+    let image = "D:/ExampleUser/App.exe";
+    let entry = |name: &str, promoted: i32| {
+        let key = format!(r"{}\{name}", Placement::SETTINGS_KEY);
+        (
+            key,
+            object([(
+                "values",
+                object([
+                    ("UID", 1.into()),
+                    ("ExecutablePath", "{folder}/APP.EXE".into()),
+                    ("IsPromoted", promoted.into()),
+                ]),
+            )]),
+        )
+    };
+    let (a, hidden) = entry("17", 0);
+    let (_, shown) = entry("17", 1);
+    let (b, other) = entry("21", 1);
+    let dirs = object([("{folder}", "d:/ExampleUser".into())]);
+    let keys = |pairs: Vec<(&str, Value)>| {
+        registry(
+            &Value::Object(
+                pairs
+                    .into_iter()
+                    .map(|(key, value)| (car_machine::json::Str::new(key), value))
+                    .collect(),
+            ),
+            &dirs,
+            1.,
+        )
+    };
+    let mut p = Placement::default();
+    let t = Instant::now();
+    let read = |p: &mut Placement, reg: &FakeRegistry, names: Option<Vec<String>>, secs| {
+        p.recorded(reg, names, image, t + Duration::from_secs(secs))
+    };
+    let first = || Some(vec!["17".into()]);
+    let reg = keys(vec![(&a, hidden.clone())]);
+    assert_eq!(read(&mut p, &reg, first(), 0), Some(true));
+    assert_eq!(read(&mut p, &reg, None, 1), Some(true));
+    assert_eq!(read(&mut p, &keys(vec![(&a, shown)]), None, 2), Some(false));
+    assert_eq!(read(&mut p, &keys(vec![]), Some(vec![]), 30), None);
+    let changed = keys(vec![(&b, other.clone())]);
+    for (s, want) in [(59, None), (60, Some(false))] {
+        assert_eq!(read(&mut p, &changed, Some(vec!["21".into()]), s), want);
+    }
+    let both = keys(vec![(&a, hidden), (&b, other)]);
+    assert_eq!(
+        read(
+            &mut Placement::default(),
+            &both,
+            Some(vec!["21".into(), "17".into()]),
+            0
+        ),
+        Some(false)
+    );
+    for fields in [
+        r#"{"UID":2,"ExecutablePath":"{folder}/App.exe"}"#,
+        r#"{"UID":1,"ExecutablePath":"{folder}/Other.exe"}"#,
+        r#"{"UID":1,"ExecutablePath":"{folder}/App.exe","IconGuid":"other"}"#,
+        r#"{"UID":1,"ExecutablePath":"{unknown}/App.exe"}"#,
+    ] {
+        let reg = keys(vec![(&a, object([("values", decode(fields))]))]);
+        assert_eq!(read(&mut Placement::default(), &reg, first(), 0), None);
+    }
+    let denied = keys(vec![(&a, object([("broken", true.into())]))]);
+    assert_eq!(read(&mut Placement::default(), &denied, first(), 0), None);
+    assert_eq!(read(&mut Placement::default(), &reg, None, 0), None);
+}

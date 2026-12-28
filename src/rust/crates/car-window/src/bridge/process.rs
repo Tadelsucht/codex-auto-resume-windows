@@ -71,11 +71,16 @@ fn the_process_streams_carry_utf8_lines_in_both_directions() {
         let mut heard = String::new();
         child.read_line(&mut heard).unwrap();
         assert_eq!(heard, line);
-        writeln!(child_out, "{{\"id\":{id},\"reply\":{{\"ok\":true}}}}").unwrap();
+        let reply = format!(r#"{{"id":{id},"reply":{{"ok":true,"text":"한글 العربية 🪟"}}}}"#);
+        writeln!(child_out, "{reply}").unwrap();
         let Event::Heard(8, Ok(answer)) = rx.recv_timeout(Duration::from_secs(3)).unwrap() else {
             panic!()
         };
-        assert!(envelope(&answer, id).is_ok());
+        assert_eq!(answer, reply);
+        let Reply::Ok(fields) = envelope(&answer, id).unwrap() else {
+            panic!()
+        };
+        assert_eq!(fields["text"], Value::from("한글 العربية 🪟"));
     }
     drop(child_out);
     assert!(matches!(
@@ -233,8 +238,7 @@ fn read_bridge(
         }
         match rx.recv_timeout(slice) {
             Ok(out) => {
-                return json::from_slice(&out?)
-                    .ok()
+                return document(&out?)
                     .and_then(Reply::read)
                     .ok_or(Error::Unreadable);
             }

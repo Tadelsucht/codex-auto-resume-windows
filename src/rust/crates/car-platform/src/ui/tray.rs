@@ -53,6 +53,7 @@ fn decode(msg: u32, w: usize, l: isize, restart: u32) -> Option<Message> {
         WM_TIMER => Message::Timer(w),
         WM_WTSSESSION_CHANGE => Message::Session(w),
         FRAMES => Message::Frames,
+        WM_ENDSESSION if w != 0 => Message::Close,
         WM_CLOSE | WM_DESTROY => Message::Close,
         m if restart != 0 && m == restart => Message::Restart,
         _ => return None,
@@ -62,6 +63,7 @@ struct Queue {
     window: HWND,
     restart: u32,
     messages: VecDeque<Message>,
+    ending: Option<Box<dyn FnOnce()>>,
 }
 thread_local! {static QUEUES:RefCell<Vec<Queue>>=const{RefCell::new(Vec::new())};}
 
@@ -70,9 +72,17 @@ unsafe extern "system" fn receive(window: HWND, msg: u32, w: WPARAM, l: LPARAM) 
         let taken = QUEUES.with_borrow_mut(|all| {
             let q = all.iter_mut().find(|q| q.window == window)?;
             q.messages.push_back(decode(msg, w.0, l.0, q.restart)?);
-            Some(())
+            Some(if msg == WM_ENDSESSION {
+                q.ending.take()
+            } else {
+                None
+            })
         });
-        if taken.is_some() {
+        if let Some(end) = taken {
+            // Windows need not give the pump another turn after we return.
+            if let Some(settle) = end {
+                settle();
+            }
             return LRESULT(0);
         }
         // SAFETY: forward the original arguments outside the queue borrow.
@@ -137,6 +147,7 @@ impl Hidden {
                     window: hwnd,
                     restart,
                     messages: VecDeque::new(),
+                    ending: None,
                 })
             });
             hidden.watch = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION).is_ok();
@@ -246,6 +257,14 @@ fn data(
     d
 }
 impl Tray {
+    pub fn on_session_end(&self, settle: impl FnOnce() + 'static) {
+        QUEUES.with_borrow_mut(|all| {
+            if let Some(q) = all.iter_mut().find(|q| q.window == self.hidden.window) {
+                q.ending = Some(Box::new(settle));
+            }
+        });
+    }
+
     pub fn new(path: &Path) -> Drawn<Self> {
         let hidden = Hidden::new()?;
         // SAFETY: an installation image is loaded by file name with no
@@ -367,6 +386,26 @@ impl Drop for Tray {
 mod tests {
     use super::*;
     #[test]
+    fn only_the_instrumented_host_hides_the_icon_on_add_modify_and_frame() {
+        for system in [true, false] {
+            for (change, changes_icon) in [
+                (Change::Add, true),
+                (Change::Version, false),
+                (Change::Frame, true),
+                (Change::Modify, true),
+                (Change::Delete, false),
+                (Change::Add, true),
+            ] {
+                let d = data(HWND::default(), HICON::default(), change, "Working", system);
+                let hidden = cfg!(feature = "soak-tray") && changes_icon;
+                assert_eq!(d.uFlags.0 & 8 != 0, hidden, "{change:?}");
+                assert_eq!(d.dwState.0, u32::from(hidden), "{change:?}");
+                assert_eq!(d.dwStateMask.0, u32::from(hidden), "{change:?}");
+            }
+        }
+    }
+
+    #[test]
     fn identity_flags_and_message_coordinates_are_the_shells() {
         for change in [
             Change::Add,
@@ -383,12 +422,24 @@ mod tests {
                 true,
             );
             assert_eq!(d.uID, 1);
-            if matches!(change, Change::Add | Change::Modify) {
-                assert_eq!(d.uFlags, NIF_MESSAGE | NIF_TIP | NIF_ICON | NIF_SHOWTIP);
-                assert_eq!(d.szTip[127], 0);
-                assert_eq!(d.uCallbackMessage, 0x8001);
-            } else if change == Change::Frame {
-                assert_eq!(d.uFlags, NIF_ICON)
+            // Match the actual shell request in both builds. A status update
+            // and an animation frame must never undo the probe's hidden state.
+            let state = if cfg!(feature = "soak-tray") {
+                NIF_STATE.0
+            } else {
+                0
+            };
+            match change {
+                Change::Add | Change::Modify => {
+                    assert_eq!(
+                        d.uFlags.0,
+                        (NIF_MESSAGE | NIF_TIP | NIF_ICON | NIF_SHOWTIP).0 | state
+                    );
+                    assert_eq!(d.szTip[127], 0);
+                    assert_eq!(d.uCallbackMessage, 0x8001);
+                }
+                Change::Frame => assert_eq!(d.uFlags.0, NIF_ICON.0 | state),
+                Change::Delete | Change::Version => assert_eq!(d.uFlags.0, 0),
             }
         }
         assert_eq!(
@@ -411,4 +462,11 @@ mod tests {
         assert_eq!(decode(0, 0, 0, 0), None);
         assert_eq!(decode(9001, 0, 0, 9001), Some(Message::Restart));
     }
+}
+
+#[test]
+fn only_confirmed_sign_out_closes_the_tray() {
+    assert_eq!(decode(WM_QUERYENDSESSION, 0, 0, 0), None);
+    assert_eq!(decode(WM_ENDSESSION, 0, 0, 0), None);
+    assert_eq!(decode(WM_ENDSESSION, 1, 0, 0), Some(Message::Close));
 }

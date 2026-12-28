@@ -1,15 +1,9 @@
 //! Claiming the right to send, and letting it go again (store/claims.py, store/ledger.py).
 //!
-//! A claim rechecks every store gate under BEGIN IMMEDIATE. A second writer waits on that
-//! lock, reads the record already submitting and is refused submission_safe/possibly_sent.
+//! BEGIN IMMEDIATE serializes the gate recheck. A second claimant sees the first submission.
 //!
-//! The edition's plug reaches the claim twice: `Claim::plugged` (`ledger.null` False) decides every branch the
-//! reference's `ledger.null` decides (an early look, a Send now past a gate, a relaxation paid for, a resend granted,
-//! each only for what the send `carried`), and a plugged claim that every check of core's granted asks the plug's claim
-//! ledger (P11) last, through `reserve_ledgered`: `ledger::ledger_holds` takes `SAVEPOINT claim_ledger`, lays the
-//! attach authorizer and asks `claim_ledger`; a HOLD, or a raise on a claim that carried an answer of the plug's, holds
-//! the claim and takes back what the ledger wrote. With `plugged` False the claim is the NULL plug's, the standard
-//! edition's: no ledger asked, no savepoint (tests/twin_crash_injection.rs).
+//! For plugged claims the ledger runs last, inside its own savepoint.
+//! A hold or an error on a claim carrying an answer rolls its writes back.
 
 use std::collections::BTreeSet;
 
@@ -299,37 +293,6 @@ impl Store {
         self.read(|connection| others_in_flight(connection, &string(thread_id), exclude))
     }
 
-    /// `submission_guard(interruption_id)`: final consent, serialized with the queue launch under the write
-    /// lock; `launch` runs inside it with whether the launch is permitted.
-    pub fn submission_guard<T>(
-        &self,
-        interruption_id: &str,
-        launch: impl FnOnce(bool) -> T,
-    ) -> Result<T> {
-        self.transaction(|connection| {
-            let row = self.row(connection, interruption_id)?;
-            let settings = read_settings(connection)?;
-            let on = |name: &str| matches!(get(&settings, name), Value::Bool(true));
-            let permitted = match &row {
-                Some(row) => {
-                    text_of(row, "state") == Some(RecordState::Submitting.as_str())
-                        && !matches!(get(row, "submitted_at"), Value::Null)
-                        && matches!(get(row, "queue_id"), Value::Null)
-                        && !truthy(get(row, "cancel_requested"))
-                        && matches!(get(row, "hold"), Value::Null)
-                        && on("enabled")
-                        && !on("observe_only")
-                        && thread_enabled(
-                            connection,
-                            text_of(row, "thread_id").unwrap_or_default(),
-                        )?
-                }
-                None => false,
-            };
-            Ok(launch(permitted))
-        })
-    }
-
     /// `reserve(interruption_id, now, ...)`.
     pub fn reserve(&self, interruption_id: &str, now: f64, options: &Claim) -> Result<bool> {
         Ok(self.reserve_detailed(interruption_id, now, options)?.0)
@@ -424,7 +387,7 @@ impl Store {
                     execute(
                         connection,
                         "UPDATE interruptions SET gate_eval=?, gate_eval_at=?, chain_first_detected_at=? WHERE interruption_id=?",
-                        &[string(encoded), Value::Float(now), counted_from(&row, now), string(interruption_id)],
+                        &[crate::schedule::waiting_gates(&row, encoded), Value::Float(now), counted_from(&row, now), string(interruption_id)],
                     )?;
                 }
                 return Ok(refused(&name, &reason));
@@ -432,7 +395,7 @@ impl Store {
             execute(
                 connection,
                 &format!(
-                    "UPDATE interruptions SET state='submitting', attempt_count=attempt_count+1, {}, recovery_client_id=CASE WHEN recovery_client_id=? THEN recovery_client_id END, submitted_at=?, last_claim_at=?, last_error=NULL, gate_eval=coalesce(?, gate_eval), gate_eval_at=coalesce(?, gate_eval_at), chain_first_detected_at=? WHERE interruption_id=?",
+                    "UPDATE interruptions SET state='submitting', withdraw_reason=NULL, attempt_count=attempt_count+1, {}, recovery_client_id=CASE WHEN recovery_client_id=? THEN recovery_client_id END, submitted_at=?, last_claim_at=?, last_error=NULL, gate_eval=coalesce(?, gate_eval), gate_eval_at=coalesce(?, gate_eval_at), chain_first_detected_at=? WHERE interruption_id=?",
                     priced(self, connection, &row, false)?
                 ),
                 &[
@@ -521,7 +484,7 @@ impl Store {
         }
         execute(
             connection,
-            "UPDATE interruptions SET state='submitting', attempt_count=attempt_count+1, submitted_at=?, last_claim_at=?, last_error=NULL, gate_eval=?, gate_eval_at=? WHERE interruption_id=?",
+            "UPDATE interruptions SET state='submitting', withdraw_reason=NULL, attempt_count=attempt_count+1, submitted_at=?, last_claim_at=?, last_error=NULL, gate_eval=?, gate_eval_at=? WHERE interruption_id=?",
             &[
                 Value::Float(now),
                 Value::Float(now),
@@ -576,7 +539,7 @@ impl Store {
             execute(
                 connection,
                 "UPDATE interruptions SET gate_eval=?, gate_eval_at=?, chain_first_detected_at=? WHERE interruption_id=?",
-                &[string(&encoded), Value::Float(now), counted_from(&row, now), string(interruption_id)],
+                &[crate::schedule::waiting_gates(&row, &encoded), Value::Float(now), counted_from(&row, now), string(interruption_id)],
             )?;
             Ok(())
         })
@@ -599,11 +562,12 @@ impl Store {
             if !has(WAITING, text_of(&row, "state").unwrap_or_default()) || !matches!(get(&row, "submitted_at"), Value::Null) {
                 return Ok(false);
             }
-            let fresh = crate::value::text(get(&row, "gate_eval")) != Some(encoded.as_str());
+            let latest = crate::schedule::waiting_gates(&row, &encoded);
+            let fresh = get(&row, "gate_eval") != &latest;
             execute(
                 connection,
                 "UPDATE interruptions SET gate_eval=?, gate_eval_at=?, next_retry_at=?, chain_first_detected_at=? WHERE interruption_id=?",
-                &[string(&encoded), Value::Float(now), Value::Float(next_retry_at), counted_from(&row, now), string(interruption_id)],
+                &[latest, Value::Float(now), Value::Float(next_retry_at), counted_from(&row, now), string(interruption_id)],
             )?;
             if fresh {
                 let state = text_of(&row, "state");

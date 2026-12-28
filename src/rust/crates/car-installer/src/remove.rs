@@ -88,7 +88,11 @@ fn copy(
     folder.leave();
     Ok(())
 }
-fn powershell(temp: &Path, run: pwsh::Run<'_>, vars: [(&str, OsString); 2]) -> io::Result<Spawn> {
+fn powershell<const N: usize>(
+    temp: &Path,
+    run: pwsh::Run<'_>,
+    vars: [(&str, OsString); N],
+) -> io::Result<Spawn> {
     let exe =
         car_platform::setup::system_directory()?.join(r"WindowsPowerShell\v1.0\powershell.exe");
     let cmd = pwsh::argv(
@@ -131,7 +135,14 @@ fn plan(home: &Path, script: &Path, flow: &Flow) -> io::Result<Spawn> {
     powershell(
         &std::env::temp_dir(),
         pwsh::Run::File(script, &words),
-        [(HOME, home.into()), (crate::progress::VARIABLE, "1".into())],
+        [
+            (HOME, home.into()),
+            (crate::progress::VARIABLE, "1".into()),
+            (
+                crate::install::CONFIRM,
+                flow.confirmation().unwrap_or_default().into(),
+            ),
+        ],
     )
 }
 fn uninstall(home: &Path, script: &Path, flow: &Flow, updates: &live::Updates) -> i32 {
@@ -463,6 +474,13 @@ fn only_the_kept_script_and_the_direct_copy_qualify() {
     assert!(!ours(&home.join("uninstall"), home));
     let w = Flow::new(Mode::Uninstall, crate::Facts::default());
     let plan = plan(home, &file, &w).unwrap();
+    assert_eq!(
+        Path::new(&plan.argv()[0]),
+        car_platform::setup::system_directory()
+            .unwrap()
+            .join(r"WindowsPowerShell\v1.0\powershell.exe")
+    );
+    assert_eq!(plan.flags() & 0x08000018, 0x08000000);
     assert_ne!(plan.flags() & 0x08000000, 0);
     assert!(plan.argv().ends_with(&[
         file.to_string_lossy().to_string(),
@@ -486,6 +504,13 @@ fn cleanup_only_passes_the_direct_copy_through_the_environment() {
     assert!(cleanup(&nested, temp).is_none());
     assert!(cleanup(&foreign, temp).is_none());
     let plan = cleanup(&copy, temp).unwrap();
+    assert_eq!(
+        Path::new(&plan.argv()[0]),
+        car_platform::setup::system_directory()
+            .unwrap()
+            .join(r"WindowsPowerShell\v1.0\powershell.exe")
+    );
+    assert_eq!(plan.flags() & 0x08000018, 0x08000000);
     assert_ne!(plan.flags() & car_platform::spawn::CREATE_NO_WINDOW, 0);
     assert_eq!(plan.argv().last().unwrap(), TIDY);
     assert!(TIDY.contains("(Split-Path -Leaf $f) -like 'CodexAutoResume-Uninstall-*'"));

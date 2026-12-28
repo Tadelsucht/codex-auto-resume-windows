@@ -230,3 +230,48 @@ fn first_hour_observed_custom_time_is_selectable() {
         );
     }
 }
+
+#[test]
+fn custom_dialog_starts_with_the_stored_units_and_weekdays() {
+    use own::InputValue;
+    let d = data(0);
+    let m = model(&d);
+    let read = |name: &str, current: &str| InputValue::read(spec(&m, name), current);
+    for (name, value, n, units, selected) in [
+        ("keep_awake_hours", "h36", 36, &["m", "h"][..], 1),
+        ("retry_wait_1", "s90", 90, &["s", "m", "h"][..], 0),
+        ("memory_guard_limit", "mb1280", 1280, &[][..], 0),
+        ("context_guard", "off", 10000, &[][..], 0),
+    ] {
+        let InputValue::Amount {
+            count,
+            units: choices,
+            selected: index,
+            ..
+        } = read(name, value)
+        else {
+            panic!("{name}")
+        };
+        assert_eq!(count, n, "{name}");
+        assert_eq!(choices, units, "{name}");
+        assert_eq!(index, selected, "{name}");
+    }
+    assert_eq!(read("quiet_hours_start", "07:05"), InputValue::Time(7, 5));
+    let InputValue::Days(days, _) = read("quiet_hours_days", "mon,fri") else {
+        panic!()
+    };
+    assert_eq!(
+        days.iter()
+            .map(|(k, v)| (k.as_str(), *v))
+            .collect::<Vec<_>>(),
+        [
+            ("mon", true),
+            ("tue", false),
+            ("wed", false),
+            ("thu", false),
+            ("fri", true),
+            ("sat", false),
+            ("sun", false)
+        ]
+    );
+}

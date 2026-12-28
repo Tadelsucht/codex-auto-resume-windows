@@ -392,3 +392,7 @@ fn it_goes_up_by_parts_of_a_pixel() {
     }
     assert!(parts > 1, "some of them stand between two pixels");
 }
+
+#[cfg(test)]
+#[path = "pill_pixels.rs"]
+mod pill_pixels;

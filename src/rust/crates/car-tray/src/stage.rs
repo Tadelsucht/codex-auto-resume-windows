@@ -42,11 +42,13 @@ pub mod presence {
 pub struct Tray {
     pub missing: Cell<bool>,
     pub calls: RefCell<Vec<Change>>,
+    pub system_tip: Cell<bool>,
     pub refuse: Cell<bool>,
     pub messages: RefCell<VecDeque<Message>>,
     pub refused: RefCell<VecDeque<Change>>,
 }
 impl Tray {
+    pub fn on_session_end(&self, _: impl FnOnce() + 'static) {}
     pub fn new(_: &Path) -> Drawn<Self> {
         Ok(Self::default())
     }
@@ -60,7 +62,8 @@ impl Tray {
     pub fn frame_size(&self) -> Option<i32> {
         None
     }
-    pub fn notify(&self, change: Change, _: &str, _: bool) -> bool {
+    pub fn notify(&self, change: Change, _: &str, system: bool) -> bool {
+        self.system_tip.set(system);
         self.calls.borrow_mut().push(change);
         if self.refused.borrow().front() == Some(&change) {
             self.refused.borrow_mut().pop_front();
@@ -111,18 +114,31 @@ thread_local! {
     pub static DAY:Cell<(i64,i64,i64)>=const{Cell::new((2026,5,9))};
     pub static CONTRAST:Cell<bool>=const{Cell::new(false)};
 }
+
+type PresentedFrame = ((i32, i32), u8);
+
 #[derive(Default)]
 pub struct Layer {
     pub events: RefCell<VecDeque<Input>>,
     pub requests: RefCell<Vec<Request>>,
-    pub nodes: RefCell<Vec<Node<'static>>>,
+    pub nodes: std::rc::Rc<RefCell<Vec<Node<'static>>>>,
     pub focus: Cell<Option<Key>>,
     pub closing: Cell<bool>,
-    pub frames: RefCell<Vec<((i32, i32), u8)>>,
+    pub frames: std::rc::Rc<RefCell<Vec<PresentedFrame>>>,
     pub body: Cell<Pixels>,
     pub plain_rows: Cell<Option<i32>>,
 }
 impl Layer {
+    // Observe the actual collections without keeping a window alive for the assertion.
+    pub fn release_check(&self) -> impl FnOnce() + use<> {
+        let nodes = std::rc::Rc::downgrade(&self.nodes);
+        let frames = std::rc::Rc::downgrade(&self.frames);
+        move || {
+            assert!(nodes.upgrade().is_none(), "accessibility nodes still held");
+            assert!(frames.upgrade().is_none(), "presented frames still held");
+        }
+    }
+
     pub fn new(_: Kind, _: &str, _: &str, _: bool) -> Drawn<Self> {
         if let Some(step) = ERROR.take() {
             return Err(DrawError { step, code: 0 });
@@ -136,6 +152,7 @@ impl Layer {
     pub fn body(&self, body: Pixels) {
         self.body.set(body)
     }
+    pub fn hide_card(&self) {}
     pub fn closing(&self, _: bool) {
         self.closing.set(true)
     }

@@ -95,6 +95,8 @@ pub fn run_handed(
     run_handed_after(|| Ok(Vec::new()), argv, folder, log, window, limits)
 }
 
+pub(crate) const UPDATE: &str = "CODEX_AR_HANDOVER_UPDATE";
+
 /// What is settled before the installer starts ([`crate::answers`]): the variables it is handed besides this program's
 /// own, or the lines that end the run.
 pub type Before = Result<Vec<(OsString, OsString)>, Vec<String>>;
@@ -176,6 +178,7 @@ fn run_logged(
         .filter(|(name, _)| {
             let name = name.to_string_lossy();
             !is_answer(&name)
+                && !name.eq_ignore_ascii_case(UPDATE)
                 && !name.eq_ignore_ascii_case(SIGN_IN_ANSWERED)
                 && !(counted && name.eq_ignore_ascii_case(PROGRESS_LINES))
         })

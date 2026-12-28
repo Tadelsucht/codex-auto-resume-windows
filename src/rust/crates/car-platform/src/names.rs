@@ -64,17 +64,19 @@ pub fn watcher_names(name: &str) -> Option<WatcherNames> {
     })
 }
 
-/// The folder a home lock's files are in: `base`, else `%LOCALAPPDATA%` (or the home, raising RuntimeError where Python's
-/// `Path.home()` does) `\codex-auto-resume\homes`.
+/// Only an explicit lock folder or the same absolute LOCALAPPDATA the uninstaller uses.
 pub fn lock_root(base: Option<&str>) -> Option<String> {
-    if let Some(base) = base.filter(|b| !b.is_empty()) {
-        return Some(pathlib_text(base));
+    if let Some(base) = base {
+        return (!base.is_empty()).then(|| pathlib_text(base));
     }
-    let local = match std::env::var("LOCALAPPDATA") {
-        Ok(value) if !value.is_empty() => pathlib_text(&value),
-        _ => crate::paths::path_home(),
+    let Ok(local) = std::env::var("LOCALAPPDATA") else {
+        // Preserve the no-profile RuntimeError, without ever placing locks in the profile.
+        crate::paths::path_home();
+        return None;
     };
-    Some(pathlib_text(&format!("{local}\\codex-auto-resume\\homes")))
+    std::path::Path::new(&local)
+        .is_absolute()
+        .then(|| pathlib_text(&format!("{local}\\codex-auto-resume\\homes")))
 }
 
 /// The file `HomeLock(codex_home, base).path` names: the SHA-256 of the home's resolved path, `.lock`.

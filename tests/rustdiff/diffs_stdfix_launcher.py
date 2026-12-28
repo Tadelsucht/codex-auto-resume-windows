@@ -73,6 +73,14 @@ class HeldWordDiff(diffs.Base):
                                 for k, v in self.files(laid_py).items()}
                     rs_files = {k: v.replace(str(Path(laid_rs["home"]).parent), "<CASE>") if v else v
                                 for k, v in self.files(laid_rs).items()}
+                    # F3: creating the guarded logs folder also lets the first status write succeed.
+                    word = scenario["script"]["held"]
+                    if word.replace("_", "").isalpha():
+                        status = "unsupervised.txt"
+                        actual = rs_files.pop(status)
+                        if actual is not None:
+                            self.assertEqual(actual, "4242 %s\r\n" % word)
+                        intended.held(self, scenario["name"], py_files.pop(status), actual)
                     self.assertEqual(py_files, rs_files)
                     named += bool(scenario["script"]["held"]) and "(%s)" % scenario["script"]["held"] in (
                         py_files["launcher.log"] or "")

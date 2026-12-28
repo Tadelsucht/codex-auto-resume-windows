@@ -25,6 +25,8 @@ use car_ui::{
     tree::Room,
 };
 use car_words::l10n;
+#[path = "countdown.rs"]
+mod countdown;
 mod hunt;
 #[path = "states.rs"]
 mod states;
@@ -667,4 +669,31 @@ fn partial_reads_keep_dashboard_facts_even_after_an_independent_status() {
     d.complete(Read::Dashboard, Err(Error::Lost), 4);
     assert!(d.dashboard_status().is_none());
     assert_eq!(Model::read("en", &d).now, ["unknown"; 4]);
+}
+
+#[test]
+fn opening_allows_the_comfort_band_but_rejects_one_more_pixel() {
+    for (scale, comfort, limit) in [(1., 24, 39), (1.5, 36, 58), (2., 48, 78)] {
+        let height = 100 + comfort;
+        let cards = [CardRow {
+            row: 0,
+            need: 100,
+            face: Pixels::new(0, 0, 200, height),
+        }];
+        for band in [limit, limit + 1, limit + 40] {
+            let mut checks = Checks::new(scale, Flow::LeftToRight);
+            checks.overview(Pixels::new(0, 0, 200, height + band), &cards, true);
+            if band == limit {
+                assert!(checks.lines.is_empty(), "{scale} {:?}", checks.lines);
+            } else {
+                assert!(
+                    checks
+                        .lines
+                        .iter()
+                        .any(|l| l.contains("opening band too tall")),
+                    "{scale} {band}"
+                );
+            }
+        }
+    }
 }

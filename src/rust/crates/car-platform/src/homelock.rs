@@ -76,19 +76,73 @@ struct Held {
     file: File,
 }
 
+/// A synced placeholder is the file itself. Accept only a recognised cloud tag
+/// (IO_REPARSE_TAG_CLOUD and its numbered variants), never an unreadable tag.
+fn cloud_entry(path: &Path, directory: bool, tag: impl FnOnce(&Path) -> Option<u32>) -> bool {
+    tag(path).is_some_and(|value| value & !0x0000_f000 == 0x9000_001a)
+        && std::fs::symlink_metadata(path).is_ok_and(|meta| {
+            if directory {
+                meta.is_dir()
+            } else {
+                meta.is_file()
+            }
+        })
+}
+
 impl Held {
-    fn take(path: &Path) -> Result<Held, AdapterError> {
+    fn take(path: &Path, startup: bool) -> Result<Held, AdapterError> {
         if let Some(parent) = path.parent() {
+            let safe = || {
+                let check = |p: &Path, directory| {
+                    use std::os::windows::fs::MetadataExt;
+                    match std::fs::symlink_metadata(p) {
+                        Ok(m) if m.file_attributes() & 0x400 != 0 => {
+                            cloud_entry(p, directory, crate::links::reparse_tag)
+                        }
+                        Ok(m) => {
+                            if directory {
+                                m.is_dir()
+                            } else {
+                                m.is_file()
+                            }
+                        }
+                        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+                    }
+                };
+                parent.parent().is_some_and(|top| check(top, true))
+                    && check(parent, true)
+                    && check(path, false)
+            };
+            if !safe() {
+                return Err(AdapterError("home_lock_unavailable"));
+            }
             std::fs::create_dir_all(parent).map_err(|_| AdapterError("home_lock_unavailable"))?;
+            if !safe() {
+                return Err(AdapterError("home_lock_unavailable"));
+            }
         }
         // Shared for reading and writing only, as os.open shares: a held lock cannot be deleted (Remove-HomeLocks).
-        let file = car_machine::pyfile::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)
-            .map_err(|_| AdapterError("home_lock_unavailable"))?;
+        // Never truncate a previous writer's bytes. Retry sharing violations
+        // only at startup, not a held byte-range lock or a periodic probe.
+        let open = || {
+            car_machine::pyfile::options()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(path)
+        };
+        let mut file = open();
+        if startup {
+            for millis in [50, 150, 350, 550] {
+                if file.as_ref().err().and_then(std::io::Error::raw_os_error) != Some(32) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(millis));
+                file = open();
+            }
+        }
+        let file = file.map_err(|_| AdapterError("home_lock_unavailable"))?;
         let mut range = locked_range();
         // SAFETY: the handle belongs to `file`, which outlives the lock.
         let locked = unsafe {
@@ -121,8 +175,7 @@ impl Drop for Held {
 /// An exclusive lock, for the watcher's whole life, on our own files for one Codex home: the one named by the
 /// home's resolved path (as since v0.6.0, so a watcher of an earlier version is still excluded by the same
 /// spelling) and one named by the folder's identity, which no spelling changes. Either busy is busy, and nothing is
-/// left held. A folder whose identity cannot be read now is locked by its path alone; a home that needs it
-/// (`require_identity`) is not locked at all then: "home_unavailable".
+/// left held. Only a missing default home can reserve its path alone until it appears.
 pub struct HomeLock {
     pub home: PathBuf,
     pub root: String,
@@ -139,8 +192,8 @@ impl HomeLock {
         base: Option<&str>,
         require_identity: bool,
     ) -> Result<Self, AdapterError> {
-        let root = crate::names::lock_root(base).ok_or(AdapterError("windows_required"))?;
-        let path = crate::names::home_lock_path(codex_home, base)
+        let root = crate::names::lock_root(base).ok_or(AdapterError("home_lock_unavailable"))?;
+        let path = crate::names::home_lock_path(codex_home, Some(&root))
             .ok_or(AdapterError("windows_required"))?;
         Ok(HomeLock {
             home: PathBuf::from(codex_home),
@@ -166,7 +219,7 @@ impl HomeLock {
             let Some(id) = folder_identity(&self.home) else {
                 return false;
             };
-            let Ok(lock) = Held::take(&identity_lock_path(&self.root, &id)) else {
+            let Ok(lock) = Held::take(&identity_lock_path(&self.root, &id), false) else {
                 return false;
             };
             self.id_lock = Some(lock);
@@ -176,13 +229,43 @@ impl HomeLock {
     }
 
     pub fn enter(&mut self) -> Result<(), AdapterError> {
-        let identity = folder_identity(&self.home);
-        if identity.is_none() && self.require_identity {
+        self.enter_with(folder_identity)
+    }
+
+    fn enter_with(
+        &mut self,
+        mut identify: impl FnMut(&Path) -> Option<String>,
+    ) -> Result<(), AdapterError> {
+        let mut identity = identify(&self.home);
+        // A scanner can briefly deny the lookup. Retry only at default-home startup,
+        // never in held() or ready(), and never substitute a path for an existing folder.
+        if identity.is_none() && !self.require_identity && self.home.is_dir() {
+            for delay in [50, 150, 350, 550] {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+                identity = identify(&self.home);
+                if identity.is_some() {
+                    break;
+                }
+            }
+            if identity.is_none() {
+                return Err(AdapterError("home_unavailable"));
+            }
+        }
+        // A default home that does not exist yet may bind later (ready). A folder
+        // Windows cannot identify, including a dangling link, is not such a home.
+        if identity.is_none()
+            && (self.require_identity
+                || !std::fs::symlink_metadata(&self.home)
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound))
+        {
             return Err(AdapterError("home_unavailable"));
         }
-        let first = Held::take(&self.path)?;
+        let first = Held::take(&self.path, !self.require_identity)?;
         let second = match &identity {
-            Some(identity) => Some(Held::take(&identity_lock_path(&self.root, identity))?),
+            Some(identity) => Some(Held::take(
+                &identity_lock_path(&self.root, identity),
+                !self.require_identity,
+            )?),
             None => None,
         };
         self.path_lock = Some(first);
@@ -206,6 +289,93 @@ mod tests {
     use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
     use windows::Win32::System::Threading::CreateMutexW;
     use windows::core::PCWSTR;
+
+    #[test]
+    fn an_older_nonempty_lock_is_taken_without_truncating_it() {
+        existing_lock("bytes", false);
+    }
+
+    #[test]
+    fn an_exclusive_open_for_a_second_does_not_stop_startup() {
+        existing_lock("held", true);
+    }
+
+    fn existing_lock(name: &str, held: bool) {
+        use std::os::windows::fs::OpenOptionsExt;
+        let base = std::env::temp_dir().join(format!("car-setup-{name}-{}", std::process::id()));
+        let root = base.join("locks");
+        let home = base.join("codex");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let make = || HomeLock::new(home.to_str().unwrap(), root.to_str(), false).unwrap();
+        let mut lock = make();
+        let bytes: &[u8] = if held { b"" } else { b"older" };
+        std::fs::write(&lock.path, bytes).unwrap();
+        let release = held.then(|| {
+            let file = std::fs::File::options()
+                .read(true)
+                .share_mode(0)
+                .open(&lock.path)
+                .unwrap();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                drop(file);
+            })
+        });
+        let result = lock.enter();
+        if let Some(release) = release {
+            release.join().unwrap();
+        }
+        if result.is_ok() {
+            assert_eq!(make().enter().unwrap_err().0, "home_lock_busy");
+        }
+        lock.exit();
+        let after = std::fs::read(&lock.path).unwrap();
+        std::fs::remove_dir_all(base).unwrap();
+        assert_eq!(after, bytes);
+        result.unwrap();
+    }
+
+    #[test]
+    fn a_briefly_unreadable_identity_is_checked_again_before_starting() {
+        let base = std::env::temp_dir().join(format!("car-lock-retry-{}", std::process::id()));
+        let home = base.join("\u{d55c}\u{ae00}.User");
+        std::fs::create_dir_all(&home).unwrap();
+        let mut lock = HomeLock::new(
+            home.to_str().unwrap(),
+            base.join("new/locks").to_str(),
+            false,
+        )
+        .unwrap();
+        let mut first = true;
+        let result = lock.enter_with(|path| {
+            if std::mem::take(&mut first) {
+                None
+            } else {
+                folder_identity(path)
+            }
+        });
+        let held = lock.held();
+        lock.exit();
+        let denied = lock.enter_with(|_| None);
+        assert_eq!(denied.unwrap_err().0, "home_unavailable");
+        assert!(!lock.held());
+        std::fs::remove_dir_all(base).unwrap();
+        result.unwrap();
+        assert!(held);
+    }
+
+    #[test]
+    fn a_redirected_lock_directory_can_be_a_cloud_placeholder_but_never_a_junction() {
+        let path = std::env::temp_dir().join(format!("car-cloud-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        let accepts = |tag| cloud_entry(&path, true, |_| tag);
+        let cloud = accepts(Some(0x9000_001a));
+        let unknown = accepts(None);
+        let junction = accepts(Some(crate::links::MOUNT_POINT_TAG));
+        std::fs::remove_dir(path).unwrap();
+        assert!(cloud && !unknown && !junction);
+    }
 
     /// A mutex made with the security `sddl` says.
     fn made(name: &str, sddl: &str) -> Handle {

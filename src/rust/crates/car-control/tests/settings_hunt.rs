@@ -34,6 +34,29 @@ fn restore_prunes_only_names_it_can_write() {
 use car_machine::json::{Value, from_str};
 
 #[test]
+fn restoring_from_codex_keeps_dashboard_only_settings() {
+    let m = made("restore-mcp");
+    let path = m.control.settings_path();
+    let before = r#"{"observe_only":true,"custom_message":"keep","custom_message_timeout":"wait","custom_message_by_thread":{"019a0000-0000-7000-8000-000000000001":"thread"},"codex_exe":"Z:\\private\\codex.exe"}"#;
+    fs::write(&path, before).unwrap();
+    let call = from_str(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"restore_default_settings","arguments":{}}}"#).unwrap();
+    let mut server = car_control::mcp::server::Server::new(&m.control);
+    let reply = server.handle(&call.into_object().unwrap()).unwrap();
+    assert!(!format!("{reply:?}").contains("private"));
+    let saved = m.control.get_settings().unwrap();
+    assert_eq!(saved["observe_only"], Value::Bool(false));
+    for (key, value) in from_str(before).unwrap().into_object().unwrap() {
+        if key.as_str() != Some("observe_only") {
+            assert_eq!(saved.get(&key), Some(&value), "{key:?}");
+        }
+    }
+    assert_eq!(
+        m.control.restore_defaults().unwrap()["custom_message"],
+        Value::Null
+    );
+}
+
+#[test]
 fn restore_never_vacates_the_settings_path() {
     let m = made("restore-failure");
     let path = m.control.settings_path();
@@ -187,4 +210,80 @@ fn a_saved_list_takes_the_word_away_or_is_not_saved() {
     drop(held);
     assert!(m.control.update_settings(&none).is_ok());
     assert!(!lost.exists());
+}
+
+#[test]
+fn editor_read_refuses_an_unavailable_file_until_the_same_file_opens() {
+    use car_control::{bridge::Command, commands};
+    use std::os::windows::fs::OpenOptionsExt;
+    let m = made("editor-read");
+    let path = m.control.settings_path();
+    let args = from_str(r#"{"editing":true}"#)
+        .unwrap()
+        .into_object()
+        .unwrap();
+    let read = || commands::run(&m.control, Command::Settings, &args);
+    assert!(read().is_ok());
+    fs::write(&path, r#"{"observe_only":true}"#).unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    assert!(read().is_err());
+    assert_eq!(
+        m.control.get_settings().unwrap()["observe_only"],
+        Value::Bool(false)
+    );
+    drop(held);
+    let reply = read().unwrap().into_value().into_object().unwrap();
+    let Value::Object(settings) = &reply["settings"] else {
+        panic!()
+    };
+    assert_eq!(settings["observe_only"], Value::Bool(true));
+}
+
+#[test]
+fn dashboard_marks_an_unreadable_message_instead_of_an_empty_one() {
+    use car_control::{bridge::Command, commands};
+    use std::os::windows::fs::OpenOptionsExt;
+    let m = made("editor-snapshot");
+    let path = m.control.settings_path();
+    let args = from_str(r#"{"editing":true}"#)
+        .unwrap()
+        .into_object()
+        .unwrap();
+    let status = || {
+        let reply = commands::run(&m.control, Command::Dashboard, &args)
+            .unwrap()
+            .into_value()
+            .into_object()
+            .unwrap();
+        reply["status"].clone().into_object().unwrap()
+    };
+    let thread = "0a1b2c3d-0001-7000-8000-000000000001";
+    fs::write(
+        &path,
+        format!(r#"{{"custom_message_by_thread":{{"{thread}":"A"}}}}"#),
+    )
+    .unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    assert_eq!(
+        status().get("settings_unreadable"),
+        Some(&Value::Bool(true))
+    );
+    drop(held);
+    let recovered = status();
+    assert!(!recovered.contains_key("settings_unreadable"));
+    let Value::Object(settings) = &recovered["settings"] else {
+        panic!()
+    };
+    let Value::Object(messages) = &settings["custom_message_by_thread"] else {
+        panic!()
+    };
+    assert_eq!(messages[thread], Value::from("A"));
 }

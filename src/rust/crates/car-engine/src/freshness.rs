@@ -17,6 +17,7 @@ use car_policy::classify::gates::{
     PASS, UNKNOWN, Vector, WAIT, gate, gate_schedule, usage_read_stopped,
 };
 use car_policy::classify::power;
+use car_policy::plug::ReadFailed;
 
 use crate::py::{self, field, get, row, s, text, text_of, truthy};
 use crate::{Engine, Rec, Row};
@@ -25,10 +26,12 @@ use crate::{Engine, Rec, Row};
 /// this at that look is not read, and the row says so.
 pub const USAGE_CHECK_LONGEST: f64 = 120.0;
 
-/// Whether two readings of a request's time are of one request (a file may say nan).
-fn same_time(one: &Value, other: &Value) -> bool {
-    let bits = |at: &Value| py::arithmetic(at).map(f64::to_bits);
-    bits(one) == bits(other)
+/// Older stores return timestamps (including NaN). The local store identifies the click itself.
+fn same_request(one: &Value, other: &Value) -> bool {
+    match (one, other) {
+        (Value::Float(a), Value::Float(b)) => a.to_bits() == b.to_bits(),
+        _ => one == other,
+    }
 }
 
 /// A time of `row`, 0 where it has none.
@@ -86,22 +89,41 @@ impl Engine {
 
     /// `usage()`: the backend's usage reading, reused for 30 seconds (C9). v0.6.18: a clock set back ends a reading.
     pub fn usage(&mut self) -> Py<Value> {
+        self.usage_releasing(|| {})
+    }
+
+    pub(crate) fn usage_releasing(&mut self, unlock: impl FnOnce()) -> Py<Value> {
         let now = self.now();
         let elapsed = (self.monotonic)();
-        let fresh = (0.0..=30.0).contains(&(elapsed - self.usage_since))
-            && self
-                .usage_cache
-                .as_ref()
-                .is_some_and(|(at, _)| (0.0..=30.0).contains(&(now - at)));
-        if !fresh {
+        if !self.usage_fresh(now, elapsed) {
+            unlock();
             let read = self.backend.usage()?;
-            self.usage_since = elapsed;
-            self.usage_cache = Some((now, read));
+            self.set_usage_cache(Some((self.now(), read)));
         }
         Ok(self
             .usage_cache
             .as_ref()
             .map_or(Value::Null, |(_, read)| read.clone()))
+    }
+
+    pub(crate) fn usage_fresh(&self, now: f64, elapsed: f64) -> bool {
+        (0.0..=30.0).contains(&(elapsed - self.usage_since))
+            && self
+                .usage_cache
+                .as_ref()
+                .is_some_and(|(at, _)| (0.0..=30.0).contains(&(now - at)))
+    }
+
+    // History may report only whole seconds. A cache entry from the same
+    // second cannot establish whether the failure had happened yet.
+    pub(crate) fn usage_after(&mut self, completed: f64, probe: f64) {
+        if self
+            .usage_cache
+            .as_ref()
+            .is_some_and(|(at, _)| at.floor() <= completed.floor() || *at < probe)
+        {
+            self.clear_usage_cache();
+        }
     }
 
     /// `_schedule_gate(row, vector, now, quiet_until)`: the schedule gate for `row`, and the record it is for.
@@ -113,6 +135,11 @@ impl Engine {
         quiet_until: Option<f64>,
     ) -> Py<((String, String), Option<Rec>)> {
         let row = rec.row();
+        // A12: a reading for another conversation cannot lift a limit reached since it was taken.
+        // Do this before both Retry now and the ordinary due-time gate.
+        if text_of(row, "category") == Some(USAGE_LIMIT) {
+            self.usage_after(time_in(row, "completed_at"), time_in(row, "usage_probe_at"));
+        }
         let found = gate_schedule(row, now, quiet_until, false, false);
         let ahead = py::or_number(get(row, "reset_at"), 0.0).unwrap_or(0.0) > now;
         if !(found.1 == "waiting_reset" || (found.1 == "not_due" && ahead)) {
@@ -225,16 +252,20 @@ impl Engine {
         }
         let _ = (|| -> Py<()> {
             let now = self.now();
-            let standing = self.store.usage_checks_asked(now)?;
-            let keys: Vec<String> = before
-                .iter()
-                .filter(|(key, asked)| standing.get(*key).is_some_and(|now| same_time(now, asked)))
-                .filter_map(|(key, _)| key.as_str().map(str::to_owned))
-                .filter(|key| !unwritten.contains(key))
-                .collect();
-            for key in keys {
-                let Some(row) = self.store.get(&key)? else {
-                    self.store.usage_check_taken(&key)?;
+            let standing = self.store.usage_snapshot(now);
+            for (name, token) in before {
+                let Some(key) = name.as_str() else { continue };
+                if unwritten.contains(key)
+                    || !standing
+                        .get(name)
+                        .is_some_and(|now| same_request(now, token))
+                {
+                    continue;
+                }
+                let Some(row) = self.store.get(key)? else {
+                    self.store
+                        .usage_left(key, token, now, None)
+                        .map_err(|err| err.class())?;
                     continue;
                 };
                 if text_of(&row, "home_key") != Some(self.home_key.as_str()) {
@@ -244,7 +275,9 @@ impl Engine {
                 let why = self
                     .not_served(&row, now, quiet, None, &Value::Null)?
                     .unwrap_or_else(|| "held".into());
-                self.store.usage_not_checked(&key, now, &why)?;
+                self.store
+                    .usage_left(key, token, now, Some(&why))
+                    .map_err(|err| err.class())?;
             }
             Ok(())
         })();
@@ -273,7 +306,7 @@ impl Engine {
         {
             return Ok(value.clone());
         }
-        let app = self.backend.app_identity()?;
+        let app = self.backend.app_for_thread(thread_id)?;
         let value = if truthy(&app) {
             self.backend.loaded(thread_id, &app)?
         } else {
@@ -341,33 +374,55 @@ impl Engine {
     }
 
     /// `valid_interruption(row)`: whether the record is still its conversation's latest failure.
-    pub fn valid_interruption(&mut self, row: &Row) -> Py<bool> {
+    pub fn valid_interruption(&self, row: &Row) -> Py<bool> {
         let Some(latest) = self.source.latest(&s(row, "thread_id"))? else {
             return Ok(false);
         };
+        self.valid_latest(row, latest).map_err(|err| err.0)
+    }
+
+    pub(crate) fn valid_latest(&self, row: &Row, latest: Map) -> Result<bool, ReadFailed> {
         if latest.is_empty() {
             return Ok(false);
         }
-        if self.compacted_since(row, &latest)? {
+        if self.compacted_since(row, &latest).map_err(ReadFailed)? {
             // v0.6.16-beta.4: still the one (engine/compaction.rs).
             return Ok(true);
         }
         let whole = Value::Object(latest);
         let found = if text_of(row, "category").is_some_and(|c| ADMISSIBLE.contains(&c)) {
-            self.source.admissible(&whole)?
+            self.source.admissible(&whole).map_err(ReadFailed)?
         } else if failures::is_corroborated(row) {
             // NU6: a usage limit corroborated from an unknown tag, whose turn Codex's history still calls unknown.
-            match self.source.detect(&whole)? {
+            match self.source.detect(&whole).map_err(ReadFailed)? {
                 Some(found) => Some(found),
-                None => self.source.needing(&whole, &[failures::UNKNOWN])?,
+                None => self
+                    .source
+                    .needing(&whole, &[failures::UNKNOWN])
+                    .map_err(ReadFailed)?,
             }
         } else {
-            self.source.detect(&whole)?
+            self.source.detect(&whole).map_err(ReadFailed)?
         };
-        let found = self.keyed(found)?;
-        Ok(found.is_some_and(|found| {
-            py::eq(get(&found, "interruption_id"), get(row, "interruption_id"))
-        }))
+        let Some(found) = found else { return Ok(false) };
+        let same = |found: &Map| py::eq(get(found, "interruption_id"), get(row, "interruption_id"));
+        // A role change routes the original record to its folder. Its id,
+        // proof in Codex and key in the person's words file never change.
+        if same(&found)
+            && (self.home_key.is_empty()
+                || text_of(row, "home_key") == Some(self.home_key.as_str()))
+        {
+            return Ok(true);
+        }
+        let folder = if self.home_key.is_empty() {
+            &self.default_home_key
+        } else {
+            &self.home_key
+        };
+        Ok(!folder.is_empty()
+            && Self::in_home(Some(found), folder)?
+                .as_ref()
+                .is_some_and(same))
     }
 
     /// Why this failure may not be continued now - the state it goes to, the reason and the delay, none for an end - or
@@ -549,7 +604,7 @@ impl Engine {
         let Some(threshold) = power::sleep_threshold(&self.policy()) else {
             return Ok(0);
         };
-        if slept == 0.0 || slept < threshold as f64 {
+        if !past_sleep_limit(slept, threshold) {
             return Ok(0);
         }
         let now = self.now();
@@ -576,6 +631,7 @@ impl Engine {
                     && self
                         .store
                         .retried_at(rec.key(), time_in(row, "next_retry_at"))
+                        .map_err(|error| error.class())?
             };
             if asleep {
                 due.push(s(row, "interruption_id"));
@@ -598,4 +654,15 @@ impl Engine {
         }
         Ok(held)
     }
+}
+
+fn past_sleep_limit(slept: f64, threshold: i64) -> bool {
+    slept > threshold as f64
+}
+
+#[test]
+fn sleep_must_last_longer_than_the_selected_interval() {
+    assert!(!past_sleep_limit(1799.99, 1800));
+    assert!(!past_sleep_limit(1800., 1800));
+    assert!(past_sleep_limit(1800.01, 1800));
 }

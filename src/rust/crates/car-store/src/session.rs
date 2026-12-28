@@ -27,12 +27,9 @@ use crate::value::{Row, checked, checked_by, execute, get, integer, rows, rows_k
 /// Python sqlite3's `timeout=10`.
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The most this connection's page cache holds, in KiB: SQLite's `cache_size` is negative for "this many KiB" (-256 is
-/// 64 pages of 4 KiB). SQLite's default is -2000 (2 MiB), and the cache grows with `state.sqlite` up to it; over a day
-/// that was the largest layer of the watcher's memory that still climbed (docs/rust/GROUNDWORK.md, "memfix2b"). The state is
-/// read in short transactions and is well under a megabyte, so a cache of a quarter of that costs a few milliseconds
-/// on a whole-table read (docs/rust/GROUNDWORK.md, "sqlcache"). A setting of this connection only: it is never written to
-/// the file, and no row it reads or writes depends on it.
+/// Per-connection page cache in KiB (64 pages at 4 KiB). Limiting SQLite's default 2 MiB
+/// costs a few milliseconds per whole-table read without changing the state file
+/// (docs/rust/GROUNDWORK.md, "memfix2b" and "sqlcache").
 pub const CACHE_SIZE_KIB: i64 = 256;
 
 /// How many KiB of dirty pages a write transaction may hold before SQLite writes them out early (`PRAGMA cache_spill`,
@@ -106,17 +103,16 @@ pub fn cap_page_cache(connection: &Connection, schema: &str) -> rusqlite::Result
     ))
 }
 
-/// Open a connection as Python's `sqlite3.connect(path, timeout=10, isolation_level=None)` does, with one difference:
-/// its page cache is capped at [`CACHE_SIZE_KIB`] where Python's keeps SQLite's default of 2 MiB (`PRAGMA cache_size`
-/// answers -256 here and -2000 there), see [`cap_page_cache`]. The cap changes no answer: the rows, the errors, the
-/// file and the moment another connection is locked out by a large transaction are the same; only the memory the
-/// connection holds is smaller.
+/// Python's connection settings with a smaller page cache. See [`cap_page_cache`].
 pub fn connect(path: &Path) -> rusqlite::Result<Connection> {
+    connect_with_timeout(path, BUSY_TIMEOUT)
+}
+pub(crate) fn connect_with_timeout(path: &Path, timeout: Duration) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
         | OpenFlags::SQLITE_OPEN_CREATE
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let connection = Connection::open_with_flags(car_machine::pyfile::extended(path), flags)?;
-    connection.busy_timeout(BUSY_TIMEOUT)?;
+    connection.busy_timeout(timeout)?;
     cap_page_cache(&connection, "main")?;
     Ok(connection)
 }
@@ -151,6 +147,7 @@ pub struct Store {
     pub(crate) clock: Clock,
     pub(crate) links: Arc<dyn Links>,
     connection: Option<Connection>,
+    pub(crate) unwritten_owners: crate::folders::Unwritten,
     pub(crate) usage_request_seen: std::cell::RefCell<Option<crate::schedule::Request>>,
     /// The schema the open upgraded from, or None.
     pub migrated_from: Option<i64>,
@@ -172,6 +169,7 @@ impl Store {
             clock: options.clock,
             links: options.links,
             connection: None,
+            unwritten_owners: Default::default(),
             usage_request_seen: Default::default(),
             migrated_from: None,
             record_sql: "SELECT * FROM interruptions".into(),
@@ -189,7 +187,6 @@ impl Store {
     }
 
     fn opening(&mut self, migrate_allowed: bool, check: bool) -> Result<()> {
-        // F1 (AUDIT-v0628): a junction is refused as a symbolic link is (the reference's `is_symlink()` let it pass).
         if self.links.is_name_surrogate(&self.state_dir) || self.links.is_name_surrogate(&self.path)
         {
             return Err(Error::store("State paths must not be symbolic links"));
@@ -209,10 +206,16 @@ impl Store {
         if version > SCHEMA_VERSION && readable_from(self.connection(), version)? > SCHEMA_VERSION {
             return Err(newer());
         }
+        let reduced = crate::pick::reduced(self, version);
+        if !migrate_allowed && (reduced || (1..SCHEMA_VERSION).contains(&version)) {
+            return Err(pending());
+        }
+        if reduced {
+            self.close();
+            crate::pick::restore(self).map_err(|_| pending())?;
+            return self.opening(false, check);
+        }
         if (1..SCHEMA_VERSION).contains(&version) {
-            if !migrate_allowed {
-                return Err(pending());
-            }
             self.forensic_copy(version)?;
         }
         let marking = migrate_allowed && version == SCHEMA_VERSION && !marked(self.connection())?;
@@ -297,7 +300,6 @@ impl Store {
         Ok(())
     }
 
-    /// `close()`.
     pub fn close(&mut self) {
         self.connection = None;
     }
@@ -441,13 +443,22 @@ impl Store {
 
     /// `_forensic_copy(version)`: a copy of the old state taken before any schema change. Forensic only,
     /// never a restore path.
-    fn forensic_copy(&self, version: i64) -> Result<()> {
-        let target = self.state_dir.join(format!(
-            "state.v{version}-backup-{}.sqlite",
-            utc_stamp(wall_clock())
-        ));
+    pub(crate) fn forensic_copy(&self, version: i64) -> Result<()> {
+        let name = |at| {
+            self.state_dir
+                .join(format!("state.v{version}-backup-{}.sqlite", utc_stamp(at)))
+        };
+        let now = wall_clock();
+        let mut target = name(now);
         if target.exists() {
-            return Ok(());
+            // A rolled-back migration can be retried in the same second. Never reuse its copy.
+            std::thread::sleep(std::time::Duration::from_secs_f64(1.001 - now.fract()));
+            target = name(wall_clock());
+        }
+        if target.exists() {
+            return Err(Error::store(
+                "Cannot take a copy of the state before upgrading it",
+            ));
         }
         let target = target.to_string_lossy().into_owned();
         execute(self.connection(), "VACUUM INTO ?", &[string(&target)])

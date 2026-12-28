@@ -371,4 +371,20 @@ class AfterWorkDiff(Pieces):
         cases_py = [[str(base / ("py-%d" % n)), steps] for n, steps in enumerate(AFTERWORK_STEPS)]
         cases_rs = [["afterwork", str(base / ("rs-%d" % n)), steps] for n, steps in enumerate(AFTERWORK_STEPS)]
         expected, actual = self.both(AFTERWORK, cases_py, cases_rs, "afterwork")
+        # H14: isolate only the two extra probes, at the exact call boundaries.
+        def probes(results):
+            sessions, activity = {}, {}
+            for case, answer in enumerate(results):
+                for tick, step in enumerate(answer["ok"]):
+                    calls = step["calls"]
+                    if calls[3:6] == [["available", "sleep"], ["others"], ["idle"]]:
+                        sessions.setdefault(str(case), []).append(tick)
+                        calls.pop(4)
+                    if (len(calls) >= 8 and calls[5][0] == "batch_finish"
+                            and calls[6:8] == [["activity", ["t1", "t2"]], ["act", "sleep"]]):
+                        activity.setdefault(str(case), []).append(tick)
+                        calls.pop(6)
+            return {"sessions": sessions, "activity": activity}
+
+        intended.held(self, "sleep checks by case and tick", probes(expected), probes(actual))
         self.same(expected, actual, cases_py, "afterwork")

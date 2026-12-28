@@ -177,11 +177,10 @@ impl Route {
         {
             return Ok(false);
         }
-        let environ = |name: &str| std::env::var(name).ok();
-        let locale = car_words::interface::language(
-            &environ,
-            &car_platform::languages::preferred_ui_languages,
-        );
+        let locale = match &values {
+            Value::Object(settings) => crate::surface::language(settings),
+            _ => crate::surface::language(&Map::new()),
+        };
         let clock = local_clock();
         let speech = car_surface::speech::Speech::new(locale, clock.as_ref());
         let stay = Value::Array(
@@ -204,7 +203,23 @@ impl Route {
         let Some(notice) = built else {
             return Ok(false);
         };
-        let card = !last && matches!(card_setting(&values), Value::Bool(true));
+        if event == crate::afterwork::GRACE {
+            // Windows can accept a toast while suppressing its popup.
+            use car_surface::notice_presence::{
+                APP_ENABLED, MODE_UNRESTRICTED, QUNS_ACCEPTS_NOTIFICATIONS,
+            };
+            let Ok(Value::Object(facts)) = presence() else {
+                return Ok(false);
+            };
+            if facts.get("notification_state") != Some(&Value::from(QUNS_ACCEPTS_NOTIFICATIONS))
+                || facts.get("notification_mode") != Some(&Value::from(MODE_UNRESTRICTED))
+                || facts.get("app_notifications") != Some(&Value::from(APP_ENABLED))
+                || facts.get("session_locked") != Some(&Value::Bool(false))
+            {
+                return Ok(false);
+            }
+        }
+        let card = card_for(event, last, &values);
         self.deliver(&notice, detail, !last, &Value::Bool(card))
     }
 }
@@ -227,8 +242,16 @@ impl WatcherNotices {
     }
 
     pub fn notice(&self, event: &str, detail: Map, last: bool) -> Res<bool> {
-        if last {
-            return self.route.watcher_notice(event, &detail, true);
+        // The countdown may start only if the card or toast actually accepted it.
+        if last || event == crate::afterwork::GRACE {
+            let accepted = self.route.watcher_notice(event, &detail, last)?;
+            if !accepted && event == crate::afterwork::GRACE {
+                return Err(Fault::named(
+                    "OSError",
+                    "power countdown notice unavailable",
+                ));
+            }
+            return Ok(accepted);
         }
         let toasts = self.toasts.get_or_init(|| {
             let route = self.route.clone();
@@ -238,6 +261,7 @@ impl WatcherNotices {
                 }),
                 Arc::clone(&self.log),
             )
+            .tracked(&self.route.events.pending)
         });
         Ok(toasts.call(event, &detail))
     }
@@ -406,5 +430,62 @@ mod tests {
                 "session_locked"
             ]
         );
+    }
+}
+
+fn card_for(event: &str, last: bool, values: &Value) -> bool {
+    event != crate::afterwork::GRACE && !last && matches!(card_setting(values), Value::Bool(true))
+}
+#[test]
+fn grace_cannot_depend_on_an_unacknowledged_card() {
+    assert!(!card_for(crate::afterwork::GRACE, false, &Value::Null));
+    assert!(card_for("ordinary", false, &Value::Null));
+}
+
+#[test]
+fn a_suppressed_warning_cannot_authorize_power() {
+    struct Accepted;
+    impl PowerShell for Accepted {
+        fn available(&self) -> bool {
+            true
+        }
+        fn run(
+            &self,
+            _: &str,
+            _: &[(&str, &str)],
+            _: std::time::Duration,
+        ) -> Result<i32, car_surface::seam::NotRun> {
+            Ok(0)
+        }
+    }
+    let route = Route {
+        settings: Arc::new(Mutex::new(Map::new())),
+        plug: Arc::new(car_policy::plug::Guarded::null()),
+        state_dir: String::new(),
+        events: Arc::new(Events::new()),
+    };
+    let detail = Map::from([
+        ("action".into(), "sleep".into()),
+        ("until".into(), Value::Float(1.8e9)),
+        ("nonce".into(), "aaaaaaaaaaaaaaaa".into()),
+    ]);
+    for mode in [0, 1] {
+        stand_in(Some(StandIn {
+            presence: Arc::new(move || {
+                Ok(Value::Object(Map::from([
+                    ("notification_state".into(), 5.into()),
+                    ("notification_mode".into(), mode.into()),
+                    ("app_notifications".into(), 0.into()),
+                    ("screen_reader".into(), Value::Bool(false)),
+                    ("remote_session".into(), Value::Bool(false)),
+                    ("session_locked".into(), Value::Bool(false)),
+                ])))
+            }),
+            powershell: Arc::new(Accepted),
+            clock: None,
+        }));
+        let accepted = route.watcher_notice(crate::afterwork::GRACE, &detail, false);
+        stand_in(None);
+        assert_eq!(accepted.unwrap(), mode == 0);
     }
 }

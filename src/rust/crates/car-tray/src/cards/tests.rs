@@ -320,3 +320,62 @@ fn a_countdown_is_withdrawn_when_the_watcher_leaves_grace() {
     stack.step(&clock, &icon);
     assert!(!stack.slots.iter().any(Slot::living));
 }
+
+#[test]
+fn presence_lock_returns_unseen_cards_only_once() {
+    let (actions, completed) = crate::stage::actions();
+    let mut stack = Stack::new(actions);
+    let mut icon = crate::stage::icon();
+    let notice = decode(
+        r#"{"id":1,"stays":true,"view":{"title":"Example","locale":"en","line":"Waiting","actions":[]}}"#,
+    );
+    stack.add(&notice, &icon).unwrap();
+    let clock = Clock::new(car_ui::clock::Motion::All);
+    icon.message(car_platform::ui::tray::Message::Session(7), false);
+    stack.step(&clock, &icon);
+    assert!(stack.slots.is_empty());
+    icon.message(car_platform::ui::tray::Message::Session(8), false);
+    stack.step(&clock, &icon);
+    assert_eq!(
+        completed.recv_timeout(Duration::from_secs(2)).unwrap(),
+        Action::NoticeComplete {
+            id: 1.into(),
+            shown: false
+        }
+    );
+    assert!(completed.try_recv().is_err());
+}
+
+#[test]
+fn a_failed_reply_while_locked_is_available_on_return() {
+    use car_platform::ui::tray::Message;
+    let (actions, completed) = crate::stage::actions();
+    let mut stack = Stack::new(actions);
+    let mut icon = crate::stage::icon();
+    let notice = decode(
+        r#"{"id":1,"stays":true,"view":{"title":"Example","locale":"en","line":"Waiting","actions":[]}}"#,
+    );
+    stack.add(&notice, &icon).unwrap();
+    let clock = Clock::new(car_ui::clock::Motion::All);
+    let (tx, rx) = std::sync::mpsc::channel();
+    stack.slots[0].body.pending_for_test(rx);
+    stack.slots[0].seen = true;
+    icon.message(Message::Session(7), false);
+    stack.step(&clock, &icon);
+    tx.send(Value::Null).unwrap();
+    stack.step(&clock, &icon);
+    assert!(stack.slots[0].body.suspended());
+    icon.message(Message::Session(8), false);
+    stack.epoch -= Duration::from_secs(1);
+    stack.step(&clock, &icon);
+    assert!(!stack.slots[0].body.suspended());
+    assert!(stack.slots[0].body.failed_for_test());
+    assert_eq!(
+        completed.recv_timeout(Duration::from_secs(2)).unwrap(),
+        Action::NoticeComplete {
+            id: 1.into(),
+            shown: true
+        }
+    );
+    assert!(completed.try_recv().is_err());
+}

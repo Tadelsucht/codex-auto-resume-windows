@@ -84,11 +84,11 @@ fn chart_uses_the_group_colour_rounded_ends_and_only_soft_lifts() {
                 assert_ne!(pixel(232, y), ink);
                 assert_ne!(pixel(232 + length - 1, y + 20), ink);
                 assert_ne!(pixel(232 + length + 2, y + 10), ink);
+                assert_eq!(
+                    pixel(232 + length / 2, y + 24) != ground,
+                    design == Design::Soft && !skin.theme().is_contrast()
+                );
             }
-            assert_eq!(
-                pixel(378, 32) != ground,
-                design == Design::Soft && !skin.theme().is_contrast()
-            );
         }
     }
 }
