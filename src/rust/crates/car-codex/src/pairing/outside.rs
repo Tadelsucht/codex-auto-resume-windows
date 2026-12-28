@@ -1,0 +1,126 @@
+//! A lock proves the conversation and home, never the client. Accept a writer
+//! outside the known tree only if Windows puts the live main and writer at
+//! opposite ends of one established local connection, or puts the writer in
+//! the app package and names it alone on the home's newest databases.
+//! Database ownership alone cannot distinguish a terminal running the same
+//! signed file. Reject IDE builds even if renamed. Both endpoints must pass
+//! the pipe server's account, session and integrity checks. Recheck the lock
+//! and both lifetimes after collecting evidence. No hint authorizes a send:
+//! the backend still probes that file and repeats pairing at the launch guard.
+use super::*;
+
+fn pid(row: &Value) -> Option<u32> {
+    let Value::Int(n) = field(row, "pid") else {
+        return None;
+    };
+    u32::try_from(n.as_i64()?).ok().filter(|n| *n != 0)
+}
+
+fn packaged(row: &Value) -> bool {
+    let Value::Str(name) = field(row, "family") else {
+        return false;
+    };
+    name.as_str()
+        .is_some_and(|s| s.eq_ignore_ascii_case(&codex_app_family()))
+}
+
+fn database_proof(system: &dyn System, lock: &str, user: &Value) -> bool {
+    let Some(home) = std::path::Path::new(lock)
+        .parent()
+        .and_then(|dir| dir.parent())
+        .and_then(|dir| dir.to_str())
+    else {
+        return false;
+    };
+    database_holders(system, Some(home))
+        .is_ok_and(|holders| matches!(holders.as_slice(),[only] if pyval::eq(only,user)))
+}
+
+/// The user is the raw unique Restart Manager result, before any intersection
+/// with the named inventory. Absence from that inventory is allowed.
+pub(super) fn writer(
+    system: &dyn System,
+    rows: &[Value],
+    app: &Value,
+    user: &Value,
+    locks: &[String],
+) -> Option<String> {
+    let main = pid(app)?;
+    let id = pid(user)?;
+    if main == id
+        || i64::from(id) == system.own_pid()
+        || own_holder(user).ok()?
+        || !system.trusted_process(id)
+        || !system.trusted_process(main)
+    {
+        return None;
+    }
+    if !same_process(app, &live_main(system, rows).ok()?) {
+        return None;
+    }
+    let process = field(user, "pid");
+    let live = system.process_identity(process).ok()?;
+    if pid(&live) != Some(id) || !pyval::eq(field(&live, "created"), field(user, "created")) {
+        return None;
+    }
+    let path = path_text(&live)?;
+    let mut listed = rows.iter().filter(|each| pid(each) == Some(id));
+    let row = listed.next();
+    if let Some(row) = row
+        && (listed.next().is_some()
+            || !pyval::eq(field(row, "created"), field(user, "created"))
+            || lower(&path_text(row)?) != lower(&path)
+            || pyval::eq(field(row, "parent"), &Value::from(system.own_pid())))
+    {
+        return None;
+    }
+    let conventional = std::path::Path::new(&path).with_file_name("codex.exe");
+    let conventional = conventional.to_str()?;
+    if extension_engine(system, conventional)
+        || agent_host_version(system, conventional).is_some()
+        || main_slot(system, &path)
+        || !system.private_image(&path)
+        || !official_engine(system, &path).0
+    {
+        return None;
+    }
+    if !(row.is_some_and(packaged) && database_proof(system, locks.first()?, user)
+        || system.connected(main, id))
+    {
+        return None;
+    }
+    let users = system.resource_users(locks).ok()?;
+    if !matches!(users.as_slice(),[still] if pyval::eq(still,user))
+        || !same_process(&live, &system.process_identity(process).ok()?)
+        || !same_process(app, &live_main(system, rows).ok()?)
+    {
+        return None;
+    }
+    Some(path)
+}
+
+/// Only discovery needs to find a first image without a thread ID. Ask about
+/// one bounded batch of canonical lock names, never their contents. Multiple
+/// writers cannot select a build. Every actual recovery proves its own lock.
+pub(crate) fn discover(system: &dyn System, rows: &[Value], home: &str) -> Option<String> {
+    let app = live_main(system, rows).ok()?;
+    let folder = std::path::Path::new(home).join("thread-writer-locks");
+    let mut locks = Vec::new();
+    for entry in std::fs::read_dir(&folder).ok()?.take(256).flatten() {
+        let name = entry.file_name();
+        if let Some(id) = name.to_str().and_then(|name| name.strip_suffix(".lock"))
+            && crate::transport::canonical_uuid(id).is_ok()
+            && entry.file_type().is_ok_and(|kind| kind.is_file())
+        {
+            locks.push(entry.path().to_str()?.to_owned());
+        }
+    }
+    if locks.is_empty() {
+        return None;
+    }
+    let users = system.resource_users(&locks).ok()?;
+    let [user] = users.as_slice() else {
+        return None;
+    };
+    writer(system, rows, &app, user, &locks)
+}

@@ -55,6 +55,7 @@ const EVERYONE_CHANGES: &str = "*S-1-1-0:(OI)(CI)(M)";
 fn an_engine_others_can_change_is_read_again_and_held_until_it_is_started() {
     let scratch = Scratch::new(&[EVERYONE_CHANGES]);
     let engine = scratch.engine();
+    assert!(!private_image(Path::new(&engine)));
     let read = std::cell::Cell::new(0);
     let ready = held(&engine, false, &|path| {
         read.set(read.get() + 1);

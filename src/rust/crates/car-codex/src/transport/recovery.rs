@@ -51,6 +51,7 @@ impl Backend {
             if path.to_lowercase() == self.codex_exe.to_lowercase() {
                 return Ok("loaded");
             }
+            self.writer_hint = Some((path.clone(), system.monotonic()));
             self.served_elsewhere = vec![path];
             return Ok("unknown");
         }
@@ -83,7 +84,13 @@ impl Backend {
 
     // Keep a writer's build across other looks until engine_moved takes it.
     pub(super) fn retain_writer(&mut self, mut previous: Vec<String>) {
-        if let Some(rows) = self.rows()
+        if let Some((path, at)) = &self.writer_hint
+            && previous.contains(path)
+            && (0.0..=pairing::INVENTORY_SECONDS).contains(&(self.system.monotonic() - at))
+        {
+            self.served_elsewhere = vec![path.clone()];
+        } else if self.app_look == Some("matched")
+            && let Some(rows) = self.rows()
             && let Ok(paths) = pairing::server_engines(self.system.as_ref(), rows)
         {
             previous.retain(|path| paths.contains(path));

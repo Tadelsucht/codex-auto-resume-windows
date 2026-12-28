@@ -49,6 +49,7 @@ pub mod kernel;
 pub mod languages;
 pub mod links;
 pub mod localclock;
+pub mod loopback;
 pub mod measurehands;
 #[cfg(feature = "soak-probe")]
 pub mod memprobe;

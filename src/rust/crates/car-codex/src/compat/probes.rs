@@ -423,37 +423,63 @@ pub fn discover_for_recovery(
     if !named
         && let Ok(rows) = pairing::inventory(system)
         && let Ok(paths) = pairing::server_engines(system, &rows)
-        && paths.len() > 1
     {
-        let wanted =
-            previous.and_then(|hint| paths.iter().find(|path| path.to_lowercase() == hint));
-        let running = if let Some(path) = wanted {
-            vec![path.clone()]
-        } else {
-            pairing::paths_for_home(system, &rows, Some(home)).unwrap_or_default()
-        };
-        // Use only paths that passed the same file, signature and interface checks.
-        let first = RefCell::new(None);
-        let check = |path: &str| {
-            compatible(path)?;
-            if running.iter().any(|p| p.eq_ignore_ascii_case(path)) {
-                first.borrow_mut().get_or_insert_with(|| path.to_owned());
+        // A moved writer can be absent even from the package inventory.
+        // Never accept the stale path itself or bypass the configured pin.
+        if (paths.is_empty()
+            || previous.is_some_and(|hint| !paths.iter().any(|p| p.to_lowercase() == hint)))
+            && let Some(image) = pairing::outside::discover(system, &rows, home)
+            && previous.is_none_or(|hint| paths.is_empty() || image.to_lowercase() == hint)
+        {
+            let check = |path: &str| {
+                if path.to_lowercase() != image.to_lowercase() || !system.private_image(path) {
+                    return Err("unsupported_codex_location".to_owned());
+                }
+                compatible(path)
+            };
+            if let Ok(found) = car_config::codex::discover_codex_exe(
+                Some(&image),
+                &check,
+                None,
+                false,
+                false,
+                env,
+                config,
+            ) {
+                return (Ok(found), true);
             }
-            Ok(())
-        };
-        let choice = car_config::codex::discover_codex_exe(
-            None,
-            &check,
-            Some(&|| Some(running.clone())),
-            true,
-            true,
-            env,
-            config,
-        );
-        return (
-            choice.or_else(|error| first.into_inner().ok_or(error)),
-            true,
-        );
+        }
+        if paths.len() > 1 {
+            let wanted =
+                previous.and_then(|hint| paths.iter().find(|path| path.to_lowercase() == hint));
+            let running = if let Some(path) = wanted {
+                vec![path.clone()]
+            } else {
+                pairing::paths_for_home(system, &rows, Some(home)).unwrap_or_default()
+            };
+            // Use only paths that passed the same file, signature and interface checks.
+            let first = RefCell::new(None);
+            let check = |path: &str| {
+                compatible(path)?;
+                if running.iter().any(|p| p.eq_ignore_ascii_case(path)) {
+                    first.borrow_mut().get_or_insert_with(|| path.to_owned());
+                }
+                Ok(())
+            };
+            let choice = car_config::codex::discover_codex_exe(
+                None,
+                &check,
+                Some(&|| Some(running.clone())),
+                true,
+                true,
+                env,
+                config,
+            );
+            return (
+                choice.or_else(|error| first.into_inner().ok_or(error)),
+                true,
+            );
+        }
     }
     discover_asking_app(
         desktop,
