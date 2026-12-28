@@ -23,8 +23,8 @@ already did is loosened (0.2). Among what it keeps:
   does not hold (0.5, A14).
 
 It holds none of the advanced edition's code. Its archive and its setup program are built from
-trees that do not include `src/advanced/`, and `scripts/build/edition_audit.py` proves from their own bytes, in
-every release build, that nothing of the advanced edition is in them ([K1](STANDARDS.md#k-the-advanced-editions-own-rules)).
+trees that do not include `src/advanced/`, and `scripts/build/rust_edition_audit.py` proves from their own bytes, in
+every release build, that they contain no advanced code and only designated files may name the package ([K1](STANDARDS.md#k-the-advanced-editions-own-rules)).
 Everything the [guide](GUIDE.md) describes is the standard edition, and the plugin added to Codex
 from GitHub installs it.
 
@@ -61,8 +61,8 @@ near a limit both need the usage meter. Turning one on when what it needs is off
 statement involved in front of you - its own, then each one it needs - and that one yes turns them all on;
 if your administrator's policy refuses any of them, a required capability failed on this PC, or any statement changed, nothing is turned on. Its
 page says what it needs. Turning a needed one off turns off first what needs it, and the page names those
-first. A capability whose need is no longer on - turned off, watched, refused by the policy, or failed here
-- turns itself off, and says why (K3, as the maintainer amended it on 2026-10-15).
+first. If a requirement becomes unavailable another way, a capability set to stay on records the reason and stays on.
+Otherwise it turns itself off and says why (K3, as the maintainer amended it on 2026-10-15).
 
 **Everywhere else, only off.** Nothing else - the panel inside Codex, the notification-area icon,
 a card - can turn a capability on. Codex's tools (MCP) can list the capabilities and turn one, or
@@ -112,7 +112,7 @@ it, and turns off one whose route rests on it as any such warning does.
 **Tripwires.** A capability turns itself off when its statement gets a new revision; when a warning
 you did not confirm says that what it stands on went wrong; when one of its parts fails; when a send
 it made becomes one whose delivery cannot be proven. The page says so under the capability's state, and
-why. You can turn it on again, with its statement as it then reads (K7). Up to v0.6.26 a new version of
+why. You can turn it on again under K6 with the current statement (K7). Up to v0.6.26 a new version of
 Codex turned it off too. From v0.6.27 it waits, acting on nothing, until the automatic check above has looked at that
 version. It stays on with a note on the page if the check passes or gives no verdict on the capability.
 A failed check can turn it off. A continuation sent once more and then found twice turns off what sent it again:
@@ -129,7 +129,7 @@ and the page say *Keep it on* for it, and setting it to watch takes Keep it on a
 turn itself off for any of the tripwires above, nor for a new version of Codex:
 the page notes the most serious of them under its state until you turn it on again; a part of it that
 fails skips only that one recovery; and a send it made whose delivery cannot be proven is held, as the
-standard edition holds one. A Codex version or a compatibility grade that cannot be read still holds
+standard edition holds one. Losing a known Codex version or encountering an unconfirmed unknown version or grade holds
 it back, its ceilings stay, and turning it off - here, from Codex or with every advanced feature at
 once - always works and lets it turn itself off again. With it you can also choose *Also send again
 when unsure*, after a warning of its own: such a send is then sent once more under the rules of Once
