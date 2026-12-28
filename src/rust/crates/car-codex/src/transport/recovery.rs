@@ -178,8 +178,12 @@ impl Backend {
         let system = self.system.as_ref();
         let rows = pairing::inventory(system).ok()?;
         let writer = self.writer_thread.as_ref().and_then(|thread| {
-            let main = pairing::live_main(system, &rows).ok()?;
-            pairing::conversation_writer(system, &rows, &main, &self.lock_path(thread))
+            let lock = self.lock_path(thread);
+            let main = pairing::live_main(system, &rows, || {
+                system.resource_users(std::slice::from_ref(&lock))
+            })
+            .ok()?;
+            pairing::conversation_writer(system, &rows, &main, &lock)
                 .ok()?
                 .0
         });
