@@ -23,6 +23,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -538,6 +539,9 @@ CHAIN_COLUMN = [column["name"] for column in _SCHEMA["fresh"]["tables"]["interru
     "chain_continuations")
 
 
+RETRY_COLUMN = [column["name"] for column in _SCHEMA["fresh"]["tables"]["interruptions"]["columns"]].index("next_retry_at")
+GATE_COLUMN = [column["name"] for column in _SCHEMA["fresh"]["tables"]["interruptions"]["columns"]].index("gate_eval")
+
 # FLOW-6 (v0.6.29): a later reset read while a usage limit waits is written into its record, so the rest of a trace may
 # differ in `reset_at` alone: held to intended.json the same way (case "<scenario>: reset_at", entry FLOW-6).
 RESET_COLUMN = [column["name"] for column in _SCHEMA["fresh"]["tables"]["interruptions"]["columns"]].index("reset_at")
@@ -599,12 +603,62 @@ def links(trace, column=CHAIN_COLUMN) -> list:
     return found
 
 
+def recovery_results(test, name, expected, actual):
+    """Duplicate queue cleanup and the result of a second submission, each at its own step."""
+    if name in ("t02a_two_marker_rows", "pd_t02a_two_marker_rows", "pl_resend_receipt_arrives_duplicate"):
+        first = 18 if name.startswith("pl_") else 8
+        before = _interruptions(expected[first])[0][RETRY_COLUMN]
+        after = _interruptions(actual[first])[0][RETRY_COLUMN]
+        intended.held(test, name + ": next_retry_at", [first, before], [first, after])
+        for step in expected[first:]:
+            row = _interruptions(step)[0]
+            test.assertEqual(row[RETRY_COLUMN], before)
+            row[RETRY_COLUMN] = after
+    if name.startswith("pl_resend_"):
+        for index, (before, after) in enumerate(zip(expected, actual)):
+            if before["notify"] != after["notify"]:
+                intended.held(test, f"{name}: result at {index}", before["notify"], after["notify"])
+                before["notify"] = after["notify"]
+
+
+def store_additions(test, name, expected, actual):
+    """Check the first appearance and persistence of each new file, leaving the rest of the trace intact."""
+    receipts = "usage-answers.sqlite"
+    extra = name in ("s_extra_home", "pd_s_extra_home")
+    first = None
+    backup = None
+    for index, (before, after) in enumerate(zip(expected, actual)):
+        old, new = before["state"], after["state"]
+        if extra:
+            paths = [p for p in new["files"] if re.fullmatch(r"state\.v5-backup-\d{8}T\d{6}Z\.sqlite", p)]
+            if paths and backup is None:
+                backup = paths[0]
+                intended.held(test, name + ": folder migration",
+                              [index, old["files"], old["user_version"], "record_folders" in old["tables"]],
+                              [index, ["state.v5-backup-<UTC>.sqlite"], new["user_version"], new["tables"]["record_folders"]])
+            if backup is not None:
+                test.assertEqual(old["user_version"], 5)
+                test.assertNotIn("record_folders", old["tables"])
+                test.assertEqual(new["user_version"], 6)
+                test.assertEqual(new["tables"]["record_folders"], [])
+                old["user_version"] = 6
+                old["tables"]["record_folders"] = []
+                old["files"].append(backup)
+        if first is None and receipts in new["files"] and receipts not in old["files"]:
+            first = index
+            intended.held(test, name + ": notice receipts", None, [first, receipts])
+        if first is not None:
+            old["files"].append(receipts)
+            old["files"].sort()
+
+
 def links_only(test, name: str, expected, actual) -> bool:
-    """Whether two traces differ only in COLUMNS (issue #73, FLOW-6, CORE-4) and in the word of a wait of the conversation's
-    spacing or day (PROM-10, pace.py): then each that differs is judged by intended.json and True returned; otherwise
-    False, and the caller reports the first difference as before."""
+    """Check storage, recovery results, pacing and COLUMNS against their named cases.
+    A difference anywhere else still fails the trace comparison."""
     if not (isinstance(expected, list) and isinstance(actual, list) and len(expected) == len(actual)):
         return False
+    store_additions(test, name, expected, actual)
+    recovery_results(test, name, expected, actual)
     expected, actual = pace.aside(test, name, expected, actual)
     if _without_links(expected) != _without_links(actual) or not _notices_say_the_record(actual):
         return False
@@ -631,8 +685,7 @@ class EngineTraceDiff(unittest.TestCase):
         problems = []
         for name in scenarios:
             if name == "s_retry_now_reads_usage":
-                columns = _SCHEMA["fresh"]["tables"]["interruptions"]["columns"]
-                retry_stamp.trace(self, expected[name], actual[name], [c["name"] for c in columns].index("gate_eval"))
+                retry_stamp.trace(self, expected[name], actual[name], GATE_COLUMN)
             found = first_difference(expected.get(name), actual.get(name))
             if found and links_only(self, name, expected.get(name), actual.get(name)):
                 found = None

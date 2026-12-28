@@ -127,6 +127,27 @@ class CliBase(ActingBase):
             "<made>" if world else "{}")
         intended.held(self, "%s [%s] %s" % (named, kind, shown), code, code2,
                       "%s: the exit code (reference stderr %r, rust %r)" % (label, err[-800:], err2[-400:]))
+        if asked[-2:] == ["install", "--startup"] or asked[-4:] == ["install", "--startup", "--edition-from", "advanced"]:
+            # The Run key is checked before installation, also when its value already matches.
+            self.assertEqual(calls[0], ["startup_install", cw_rust_watcher(workspace)])
+            intended.held(self, named + " / before install", [], calls2[:1])
+            calls2 = calls2[1:]
+        if compare_enable is None and asked[:1] == ["setup"] and "--keep-state" not in asked and tune and kind == "acts":
+            log = "home/logs/auto-resume.log"
+            if log in files and files[log] != files2.get(log):
+                # The acts workspace has a database already. Preserve all other lines and their order.
+                line = b"[2027-01-15 08:00:00] auto-resume enabled by user (lookback 6.0h)\r\n"
+                intended.held(self, named + " " + shown + " / enable log", files[log].count(line), files2[log].count(line))
+                files[log] = files[log].removesuffix(line)
+                # The tag's enable command probes the watcher just before startup registration.
+                self.assertEqual(calls[4:6], [["watcher_running"], ["startup_install", cw_rust_watcher(workspace)]])
+                calls = calls[:4] + calls[5:]
+                if made.get("probes") == [False] and made.get("watcher_running") is True:
+                    # Without enable, setup sees the scripted False itself, then confirms the launch.
+                    self.assertEqual(calls2[8], ["launch", "<watcher>", str(home), 520])
+                    intended.held(self, named + " " + shown + " / launch after probe",
+                                  calls[8:10], [["launch", "<watcher>", "<home>", 520], calls2[9]])
+                    calls2 = calls2[:8] + calls2[10:]
         if b"Traceback" not in err:
             self.assertEqual(err2.decode("utf-8", "replace"), err.decode("utf-8", "replace"),
                              "%s: stderr differs" % label)
@@ -141,7 +162,7 @@ class CliBase(ActingBase):
                 self.fail("%s: %s differ at %s (reference stderr %r)" % (label, what, first_difference(theirs, mine),
                                                                        err[-600:]))
         COUNTS["runs"] += 1
-        COUNTS["calls"] += len(calls or [])
+        COUNTS["calls"] += len(ran[0][5] or [])
         return out
 
 
