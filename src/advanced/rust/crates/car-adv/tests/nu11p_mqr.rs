@@ -1261,9 +1261,9 @@ fn r4_touches_only_the_error_row(c: &mut Checks) {
             &Opts::held(),
         );
         c.check(
-            &format!("r4_touches_only_the_error_row: {code} refused before acting, nothing queued, the error row holds"),
+            &format!("r4_touches_only_the_error_row: {code} answered, nothing queued, the error row holds"),
             ran.number("refusal_code") == Some(code)
-                && ran.flag("refused_before_acting") == Some(true)
+                && ran.flag("refused_before_acting") == Some(code != -32600)
                 && ran.flag("refusal_checked") == Some(true)
                 && ran.flag("queued_after_refusal") == Some(false)
                 && ran.flag("error_row_holds") == Some(true)
@@ -1316,7 +1316,7 @@ fn r4b_reads_a_refusal_in_the_conversation(c: &mut Checks) {
         ran.flag("r4b_ran") == Some(true)
             && ran.flag("r4b_first_accepted") == Some(true)
             && ran.number("r4b_refusal_code") == Some(-32600)
-            && ran.flag("r4b_refused_by_core") == Some(true)
+            && ran.flag("r4b_refused_by_core") == Some(false)
             && ran.flag("r4b_checked") == Some(true)
             && ran.flag("r4b_queued_after_refusal") == Some(false)
             && ran.flag("r4b_error_row_holds") == Some(true)
@@ -1330,7 +1330,7 @@ fn r4b_reads_a_refusal_in_the_conversation(c: &mut Checks) {
     c.shows(&ran);
     c.check(
         "r4b_reads_a_refusal_in_the_conversation: a -32600 that left a row is seen, the row does not hold, the row is withdrawn and never runs",
-        ran.flag("r4b_refused_by_core") == Some(true)
+        ran.flag("r4b_refused_by_core") == Some(false)
             && ran.flag("r4b_queued_after_refusal") == Some(true)
             && ran.flag("r4b_error_row_holds") == Some(false)
             && ran.flag("r4b_withdrawn") == Some(true)

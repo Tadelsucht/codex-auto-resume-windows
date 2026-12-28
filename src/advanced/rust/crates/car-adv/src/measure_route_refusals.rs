@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// Whether Codex answered with one of the errors of design 1.3's row. Core takes -32601 and -32602 as refused before
+/// acting; -32600 it does not since v0.6.30, because the handler gives it too. What it leaves behind is still measured.
+fn in_the_row(answer: &AddAnswer) -> bool {
+    let AddAnswer::Error(error) = answer else {
+        return false;
+    };
+    matches!(get(error, "code"), Some(Value::Int(code)) if matches!(code.as_i64(), Some(-32602..=-32600)))
+}
+
 // ------------------------------------------------------------------------------------------------ R4 - an add refused
 /// R4: an add to a conversation no one has, by the helper's own request so the refusal's number is seen, its answer
 /// read by core's own rule (`add_receipt`). Decides only design 1.3's error row.
@@ -55,14 +64,13 @@ pub(super) fn refused(
     put(
         &mut seen,
         "error_row_holds",
-        flag(by_core && checked && !queued_after),
+        flag(in_the_row(&answered) && checked && !queued_after),
     );
     seen
 }
 
 // ------------------------------------------------------------------------------------------------ R4b - a refusal in the conversation
-/// R4b: does an add that Codex refuses on a conversation that exists ever leave a queued row? Design 1.3 counts
-/// -32600/-32601/-32602 as refused before acting (`not_started`, which delivery retries); Codex's App Server also
+/// R4b: does an add that Codex refuses on a conversation that exists ever leave a queued row? Codex's App Server also
 /// answers -32600 for an error raised inside the add's handler, after which a row may already be written. R4 asks a
 /// conversation nobody has (refused at the lookup); R4b asks the throwaway one: two adds through the helper, the second
 /// repeating the first's client id (a well-formed add the handler itself may refuse), then every row holding R4b's own
@@ -110,6 +118,7 @@ pub(super) fn refused_in_thread(
             is_str_eq(receipt.get("error_code"), "queue_add_refused")
         });
         put(&mut seen, "r4b_refused_by_core", flag(refused));
+        let refused = second.as_ref().is_some_and(in_the_row);
         if let Some(id) = accepted_id(&second) {
             put(&mut seen, "r4b_duplicate_accepted", flag(true));
             answered.push(id);
