@@ -2369,9 +2369,10 @@
       "class": "W-i",
       "decision": "csharp1228",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "10a180f18"
       ],
-      "sha256": "b419e1d85d2ca9518437c3cfcef2d88e2d83d122437d23adf5c8b501e7c2186b",
+      "sha256": "078a70269d665ec3ea0f6bb3f56f8ebd71978dd8f00b824c0c27f081475aded1",
       "keeps": "csharp1228: Check native first-frame pixels, publication order, retained words and absolute timing budgets while retiring CLR profiling and its warm versus cold comparison.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
@@ -2507,9 +2508,10 @@
       "class": "W-i",
       "decision": "csharp1228",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "10a180f18"
       ],
-      "sha256": "85a6f3e6e2220656d2ced793d2f3488289b3a9f524f4c05c2df662d882aba832",
+      "sha256": "ca11aae00d47ff0277bcd0264688c89137c743bd0ad0270149eb81a7c3b56867",
       "keeps": "csharp1228: Compare native colours and stored preferences against Python and check editing, focus, placement and handover in the Dashboard tests.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
@@ -3715,9 +3717,10 @@
       "decision": "csharp1228",
       "commits": [
         "2acbb7cd1",
-        "ba00d3f32"
+        "ba00d3f32",
+        "10a180f18"
       ],
-      "sha256": "3da852220a7996bfbb3d0db0edbd28cf1da0ab6f23fbfc17fe08f90b4c43ea29",
+      "sha256": "975d71158837a7fbc4345e95f235e3eb070e56f09f925dfdea777e5d2acda5ab",
       "keeps": "csharp1228: Compare the Rust painter mask and blurred alpha with the same independent sixteen-sample and convolution grids. csharp1228: Keep the Rust comparison probe and its no-window flag."
     },
     "tests/test_gui_edit_menu.py": {
