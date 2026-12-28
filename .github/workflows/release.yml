@@ -24,7 +24,8 @@ name: release
 # step of `build`, and `build` started only once every part had passed. From the v0.6.27 first beta (maintainer, 2026-12-04,
 # DECISIONS.md "첫베타") the release's tests are the Rust core's: `rust` calls rust.yml, the same jobs dev runs, and `test`
 # keeps, in two parts, only the files of the old release lane that no Rust job runs (docs/rust/RELEASE-TESTS.md). `build`
-# starts only once both have passed; neither runs repository code with more than a read-only token. `rustdiff` calls
+# starts only once both have passed here, or main passed on the same commit and the tag readers and proofs passed here.
+# Neither runs repository code with more than a read-only token. `rustdiff` calls
 # rustdiff.yml, every diff family against v0.6.26, beside them; `publish` waits for it too (seat diffci).
 #
 # Two editions, one version, one release (v0.6.11). The standard archive is the one every
@@ -83,6 +84,10 @@ on:
     tags: ["v*", "!v*-*", "v*.*.*-alpha", "v*.*.*-beta", "v*.*.*-alpha.*", "v*.*.*-beta.*"]
   workflow_dispatch:
     inputs:
+      full:
+        description: "Run all tests even if main passed on this commit"
+        type: boolean
+        default: true
       ref:
         description: "Branch, tag or SHA to build and verify. Never publishes."
         required: false
@@ -100,6 +105,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # No checkout. The workflow endpoint identifies test.yml, whose push to main calls rust.yml.
+  # Missing output (including a failed lookup) selects the full suite. An explicit ref can move.
+  previous:
+    if: ${{ github.event.repository.private != true }}
+    permissions:
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      reuse: ${{ steps.lookup.outputs.reuse }}
+    steps:
+      - name: Check the tagged commit against main
+        id: lookup
+        if: startsWith(github.ref, 'refs/tags/') && !inputs.full && !inputs.ref
+        continue-on-error: true
+        shell: python
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          import json, os, subprocess
+          repo, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
+          path = f"repos/{repo}/actions/workflows/test.yml/runs?head_sha={sha}&branch=main&event=push&per_page=100"
+          try:
+              runs = json.loads(subprocess.check_output(["gh", "api", path], timeout=30))["workflow_runs"]
+              reuse = any(run["head_sha"] == sha and run["head_branch"] == "main"
+                          and run["head_repository"]["full_name"] == repo and run["event"] == "push"
+                          and run["path"] == ".github/workflows/test.yml"
+                          and run["status"] == "completed" and run["conclusion"] == "success" for run in runs)
+          except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+              print("Could not verify main. Running the full suite.")
+          else:
+              if reuse:
+                  with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                      print("reuse=true", file=output)
+
   # The release's tests are the Rust core's (maintainer, 2026-12-04, DECISIONS.md "첫베타"): rust.yml's jobs, called here, so dev
   # and the release run one definition of each check - cargo fmt, clippy, test and deny in both workspaces, the rebuild
   # without the advanced folder, the package proofs, and the suite on the Rust core in each edition's lane and through the
@@ -115,12 +155,14 @@ jobs:
   # pages, since this file names no address on GitHub), and its artifacts - the Rust build the lanes share, their outcomes - are this run's, which the runner's
   # own token moves without a grant. No secret is passed: no Rust job needs one.
   rust:
-    if: ${{ github.event.repository.private != true }}
+    needs: previous
+    if: ${{ !cancelled() && github.event.repository.private != true }}
     permissions:
       contents: read
     uses: ./.github/workflows/rust.yml
     with:
       release: true
+      reuse: ${{ needs.previous.result == 'success' && needs.previous.outputs.reuse == 'true' }}
       ref: ${{ github.event.inputs.ref || github.sha }}
 
   # What the Rust jobs do not run of the release lane the Python parts ran (`scripts/test_parts.py --lane release`):
@@ -132,7 +174,8 @@ jobs:
   test:
     # In the public repository, where every release is made: a private copy's release run builds and checks only (the
     # header says why).
-    if: ${{ github.event.repository.private != true }}
+    needs: previous
+    if: ${{ !cancelled() && github.event.repository.private != true && !(needs.previous.result == 'success' && needs.previous.outputs.reuse == 'true') }}
     # Windows, where the product and its suite run.
     runs-on: windows-latest
     # The rest is about 23 minutes on Python (tests/data/durations.json's release lane) in two parts; a hung part is
@@ -190,9 +233,10 @@ jobs:
   build:
     # Only once every Rust job and every part of the rest has passed, and rust.yml's release-gate said so (`tested`: a call
     # whose jobs were all skipped reports success and no word) - or, in a private repository, where neither runs here, at
-    # once. A failed, cancelled or skipped one stops it in the public repository; so does a missing word.
+    # once. A missing word always stops a public build. Only 'main' accepts a skipped `test`: the exact commit passed
+    # on main, and the tag readers and package proofs passed here.
     needs: [rust, test]
-    if: ${{ !cancelled() && ((needs.rust.result == 'success' && needs.rust.outputs.tested == 'true' && needs.test.result == 'success') || (needs.rust.result == 'skipped' && needs.test.result == 'skipped' && github.event.repository.private == true)) }}
+    if: ${{ !cancelled() && ((needs.rust.result == 'success' && ((needs.rust.outputs.tested == 'true' && needs.test.result == 'success') || (needs.rust.outputs.tested == 'main' && needs.test.result == 'skipped'))) || (needs.rust.result == 'skipped' && needs.test.result == 'skipped' && github.event.repository.private == true)) }}
     # The product is Windows-only, and the release contains Windows executables compiled with
     # the Rust toolchain and Windows SDK, so it can only be built on Windows.
     runs-on: windows-latest

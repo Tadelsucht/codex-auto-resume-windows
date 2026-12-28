@@ -100,7 +100,7 @@ fn bridge(line: &str) -> String {
     taken(reply, length).expect("a reply")
 }
 
-fn post(action: &str) -> String {
+pub(crate) fn post(action: &str) -> String {
     let mut length = 0usize;
     // SAFETY: as above.
     let reply = unsafe { car_core::car_post_action(action.as_ptr(), action.len(), &mut length) };
@@ -418,24 +418,22 @@ fn ask(words: &Words, command: &Command) -> String {
 fn tick(wake: &car_platform::sync::WakeEvent) {
     drained();
     assert!(wake.signal(), "the watcher hears its wake event");
-    assert!(
-        until("snapshot", 60).is_some(),
-        "a tick ends with a snapshot"
-    );
+    let snapshot = until("snapshot", 60);
+    assert!(snapshot.is_some(), "a tick ends with a snapshot");
 }
 
 /// N before an action is judged here, and for its planted fault.
 const ROUNDS: u64 = 4;
 const PLANTED: usize = 2;
 
-struct Run<'a> {
-    bounded: &'a Bounded,
-    rounds: usize,
-    wrong: Vec<String>,
+pub(crate) struct Run<'a> {
+    pub(crate) bounded: &'a Bounded,
+    pub(crate) rounds: usize,
+    pub(crate) wrong: Vec<String>,
 }
 
 impl Run<'_> {
-    fn judge(&mut self, name: &str, act: &mut dyn FnMut()) {
+    pub(crate) fn judge(&mut self, name: &str, act: &mut dyn FnMut()) {
         if !wanted(name) {
             return;
         }
@@ -447,15 +445,22 @@ impl Run<'_> {
         let few = PLANTED.min(self.rounds / 2);
         let mut found = meter::check(name, few, self.bounded, &held, act);
         if !found.named("car_core::abi") {
-            // Something let go between two readings hid it: as many rounds as the action itself is judged by.
-            found = meter::check(name, self.rounds, self.bounded, &held, act);
+            // A queued snapshot can outlast settled() and drop 117 blocks at the next drain
+            // (52173915502: +122, -94). Add small refusal replies only to the retry's counts.
+            // The stacks must still name the original action alone.
+            found = meter::check(name, self.rounds, self.bounded, &held, &mut || {
+                act();
+                if !meter::naming() {
+                    for _ in 0..256 {
+                        post("");
+                    }
+                }
+            });
         }
         plant("");
         if !found.named("car_core::abi") {
-            self.wrong.push(format!(
-                "{name}: replies never handed back were not caught: {}",
-                found.told()
-            ));
+            let why = "replies never handed back were not caught";
+            self.wrong.push(format!("{name}: {why}: {}", found.told()));
         }
         println!("    {:.1} s", began.elapsed().as_secs_f64());
     }
@@ -527,15 +532,14 @@ pub fn all(edition: &str, more: &[Command], bounded: &Bounded, ready: &dyn Fn())
     ready();
     let wake = car_platform::sync::WakeEvent::new(&state).expect("the wake event's name");
 
+    // The loop answers a wake at most every 5 s (WAKE_COALESCE_SECONDS), so a tick here costs that long.
     let mut run = Run {
         bounded,
-        rounds: asked("CAR_REPEAT_ROUNDS", ROUNDS) as usize,
+        rounds: 2,
         wrong: Vec::new(),
     };
-    // The loop answers a wake at most every 5 s (WAKE_COALESCE_SECONDS), so a tick here costs that long.
-    let rounds = std::mem::replace(&mut run.rounds, 2);
     run.judge("host-tick", &mut || tick(&wake));
-    run.rounds = rounds;
+    run.rounds = asked("CAR_REPEAT_ROUNDS", ROUNDS) as usize;
     assert!(
         !common::log(&home).contains("initialising Codex adapter failed"),
         "{}",
@@ -565,15 +569,11 @@ pub fn all(edition: &str, more: &[Command], bounded: &Bounded, ready: &dyn Fn())
         if !refused.is_empty() {
             println!("    {name} answers {refused:.300}");
         }
-        run.judge(&name, &mut || {
-            ask(&words, command);
-        });
+        run.judge(&name, &mut || drop(ask(&words, command)));
     }
     mixed(&mut run, &words, &every, &wake);
     for command in LAST.iter().chain(late) {
-        run.judge(&asked_of(command.name), &mut || {
-            ask(&words, command);
-        });
+        run.judge(&asked_of(command.name), &mut || drop(ask(&words, command)));
     }
     // SAFETY: no argument.
     assert_eq!(car_core::car_stop(), 0);

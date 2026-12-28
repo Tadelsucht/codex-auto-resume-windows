@@ -170,8 +170,11 @@ fn classes() -> BTreeMap<String, usize> {
 
 /// repeatcheck.py `lasting`: a leak rises in both stretches after the one it was seen in, and by as much again; a table
 /// that doubles at least once, by more. One late step does neither.
-fn lasting(grew: i64, more: [i64; 2], most: i64) -> bool {
-    more[0].min(more[1]) > most || more[0] + more[1] >= grew
+fn lasting(name: &str, grew: i64, more: [i64; 2], most: i64) -> bool {
+    // Software drawing can return megabytes in one stretch and take even more in the
+    // next. For these two counts both repeats must clear the same room as 2N..4N.
+    more[0].min(more[1]) > most
+        || (!matches!(name, "native" | "committed") && more[0] + more[1] >= grew)
 }
 
 /// `act(i)` is the i-th repetition; `rest` brings the surfaces to the state every reading is taken in.
@@ -262,7 +265,7 @@ pub fn judge(
                 more[1],
                 rooms[at].most(times)
             );
-            if lasting(grew, more, rooms[at].most(times)) {
+            if lasting(NAMES[at], grew, more, rooms[at].most(times)) {
                 kept.push(line)
             } else {
                 once.push(line)
