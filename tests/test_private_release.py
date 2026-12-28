@@ -276,8 +276,8 @@ class ReleaseWorkflowNamesNoRepositoryTests(unittest.TestCase):
 
 
 class EveryOtherWorkflowStaysInThePublicRepositoryTests(unittest.TestCase):
-    GUARDED = ["community-file.yml", "community-report.yml", "durations.yml", "ko-watch.yml", "python-lanes.yml",
-               "rerun-once.yml", "rust-durations.yml", "rust.yml", "rustdiff.yml", "sync-ko.yml"]
+    GUARDED = ["codex-early.yml", "community-file.yml", "community-report.yml", "durations.yml", "ko-watch.yml",
+               "python-lanes.yml", "rerun-once.yml", "rust-durations.yml", "rust.yml", "rustdiff.yml", "sync-ko.yml"]
     # Turned off in the private repository's own settings instead (the maintainer, 2026-11-29, DECISIONS.md "Gate check 2 and
     # the tag's edited tests", Q5: the main session disables it with gh when that repository is made). Until the Rust gate
     # (seat gate, v0.6.27-beta.3) that kept the file in v0.6.26's shape for the tag's tests/test_split_runs.py.
