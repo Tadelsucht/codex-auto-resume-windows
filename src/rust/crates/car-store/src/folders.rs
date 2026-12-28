@@ -286,7 +286,12 @@ impl Store {
 
     /// A marker on a claimed parent still identifies its original folder.
     pub fn default_owner(&self, row: &Row) -> Option<String> {
-        self.read(|db| self.record_owner(db, row)).ok().flatten()
+        self.checked_owner(row).ok().flatten()
+    }
+
+    /// A busy receipt is not evidence that the pending words lack an owner.
+    pub fn checked_owner(&self, row: &Row) -> Result<Option<String>> {
+        self.read(|db| self.record_owner(db, row))
     }
 
     fn record_owner(&self, connection: &Connection, row: &Row) -> Result<Option<String>> {
@@ -294,7 +299,7 @@ impl Store {
         let proven = if owners::exists(connection)? {
             owners::owner(connection, id)?
         } else {
-            self.single_owner(row)
+            self.single_owner(row)?
         };
         if let Some(key) = proven {
             return Ok(Some(key));
@@ -376,7 +381,10 @@ impl Store {
 
     pub fn watched_folders(&self) -> Result<Vec<(String, String, bool)>> {
         let path = self.receipts()?;
-        if !path.exists() {
+        if !path
+            .try_exists()
+            .map_err(|e| Error::Python("OSError", e.to_string()))?
+        {
             return Ok(vec![]);
         }
         let db = crate::session::connect_with_timeout(&path, std::time::Duration::ZERO)?;

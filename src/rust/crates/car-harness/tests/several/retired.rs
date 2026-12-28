@@ -361,7 +361,18 @@ fn a_blocked_cancellation_leaves_settings_free_after_confirmation() {
 
 #[test]
 fn a_busy_removal_survives_restart_and_readdition() {
-    let w = World::new("roles-busy", &|_, _, _| Arc::new(Guarded::null()));
+    removal_read(true);
+}
+
+#[test]
+fn an_unreadable_removal_survives_restart_and_readdition() {
+    removal_read(false);
+}
+
+fn removal_read(locked: bool) {
+    let w = World::new(&format!("roles-busy-{locked}"), &|_, _, _| {
+        Arc::new(Guarded::null())
+    });
     let side = Side::at(&w.store.state_dir.join("extra"), BASE);
     let mut app = app(&side);
     let mut homes = Homes::new();
@@ -379,14 +390,27 @@ fn a_busy_removal_survives_restart_and_readdition() {
     db.execute_batch("DROP TRIGGER busy").unwrap();
     side.clock.turn(200.);
     app.settings.0.push(side.codex());
-    let receipts =
-        rusqlite::Connection::open(w.store.state_dir.join("usage-answers.sqlite")).unwrap();
-    receipts.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let path = w.store.state_dir.join("usage-answers.sqlite");
+    let saved = path.with_extension("saved");
+    let receipts = if locked {
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        Some(db)
+    } else {
+        std::fs::rename(&path, &saved).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        None
+    };
     let mut homes = Homes::new();
     homes.sync(&mut app, &w.store).unwrap();
     homes.runs[0].engine.tick().unwrap();
     assert_eq!(side.sim.sends.load(Ordering::SeqCst), 0);
-    receipts.execute_batch("ROLLBACK").unwrap();
+    if let Some(receipts) = receipts {
+        receipts.execute_batch("ROLLBACK").unwrap();
+    } else {
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::rename(saved, path).unwrap();
+    }
     side.clock.turn(30.);
     homes.sync(&mut app, &w.store).unwrap();
     homes.runs[0].engine.tick().unwrap();

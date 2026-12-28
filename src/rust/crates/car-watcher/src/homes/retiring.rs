@@ -74,16 +74,16 @@ impl Saved {
         if self.retry_owners.is_none_or(|at| now >= at) && store.retry_folder_receipts().is_err() {
             self.retry_owners = Some(now + 30.);
         }
-        if self.loaded || self.retry.is_some_and(|at| now < at) {
+        if self.loaded || self.retry.is_some_and(|at| now < at && at <= now + 30.) {
             return false;
         }
         let rows = match store.watched_folders() {
             Ok(rows) => rows,
-            Err(error) => {
-                // A locked database may hold a confirmed removal. Reconcile
-                // queued work but do not treat a lock as an empty list.
-                self.busy = error.is_busy();
-                self.retry = Some(now + if self.busy { 30. } else { RETRY_SECONDS });
+            Err(_) => {
+                // Any unreadable list may hold a confirmed removal. Follow
+                // receipts, but start nothing until the list can be read.
+                self.busy = true;
+                self.retry = Some(now + 30.);
                 return false;
             }
         };

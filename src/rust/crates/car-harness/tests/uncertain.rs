@@ -347,6 +347,7 @@ fn a_failed_restore_survives_a_watcher_restart() {
         let file = path.to_str().unwrap();
         let held = OnceWords::of(file, &*host);
         let adapter = || Box::new(Words::of(file.to_owned(), host.clone()));
+        w.engine.default_home_key = "a".repeat(64);
         w.engine.once_words = Some(adapter());
         let outcome = if action == "unknown" {
             world::UNKNOWN
@@ -370,6 +371,7 @@ fn a_failed_restore_survives_a_watcher_restart() {
         if action == "replace" {
             assert!(put("replacement draft"));
         }
+        w.engine.default_home_key = "a".repeat(64);
         w.engine.once_words = Some(adapter());
         w.sim.outcome.store(world::QUEUED, Ordering::SeqCst);
         w.clock.turn(-15.0);

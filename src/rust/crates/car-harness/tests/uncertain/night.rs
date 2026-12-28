@@ -110,6 +110,38 @@ fn an_actual_pause_keeps_the_released_attempt_like_the_python_store() {
 }
 
 #[test]
+fn five_failed_presend_reads_cost_no_attempt_or_cooldown() {
+    let mut w = scratch("read-five");
+    let (_, id) = due(&mut w, world::QUEUED);
+    let reads = std::rc::Rc::new(std::cell::Cell::new(0));
+    let calls = reads.clone();
+    w.engine.presend_problem_replaced = Some(Box::new(move |_, _| {
+        calls.set(calls.get() + 1);
+        if calls.get() % 2 == 0 {
+            Err("OperationalError")
+        } else {
+            Ok(Some((
+                "waiting_retry".into(),
+                "released_before_send".into(),
+                60.,
+            )))
+        }
+    }));
+    for i in 1..=5 {
+        w.tick(130.);
+        assert_eq!(reads.get(), i);
+        let row = w.store.get(&id).unwrap().unwrap();
+        assert_eq!(row["attempt_count"], 0.into());
+        assert_eq!(row["last_claim_at"], Value::Null);
+        assert_eq!(row["submitted_at"], Value::Null);
+        assert_eq!(w.sim.sends.load(Ordering::SeqCst), 0);
+    }
+    w.engine.presend_problem_replaced = None;
+    w.tick(130.);
+    assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn five_busy_final_checks_cost_no_attempt_or_cooldown() {
     let mut w = scratch("busy-five");
     let (_, id) = due(&mut w, world::QUEUED);
@@ -293,8 +325,38 @@ fn expired_unknown_rows_do_not_reach_the_watch_or_projection_even_paused() {
 
 #[test]
 fn an_ordinary_night_sends_once_on_the_third_waking_look() {
-    let mut w = scratch("night");
+    ordinary_night(false);
+}
+
+#[test]
+fn an_ordinary_night_with_words_sends_once_on_the_third_waking_look() {
+    ordinary_night(true);
+}
+
+fn ordinary_night(worded: bool) {
+    let mut w = scratch(if worded { "night-words" } else { "night" });
+    let file = w.store.state_dir.join("once-words.json");
+    let host = Arc::new(car_control::host::SystemHost::new(""));
+    let path = file.to_str().unwrap();
+    w.engine.default_home_key = "a".repeat(64);
+    w.engine.once_words = Some(Box::new(car_watcher::join::engine::Words::of(
+        path.into(),
+        host.clone(),
+    )));
     let (thread, id) = due(&mut w, world::QUEUED);
+    if worded {
+        let draft = car_control::oncewords::OnceWords::of(path, &*host);
+        assert!(
+            draft
+                .put(
+                    &id,
+                    &Value::from("Overnight instructions"),
+                    Some(BASE),
+                    || Ok::<_, ()>(())
+                )
+                .unwrap()
+        );
+    }
     history(&w)
         .execute(
             "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<12000)
@@ -337,6 +399,14 @@ fn an_ordinary_night_sends_once_on_the_third_waking_look() {
         1,
         "{:?}",
         w.state(&thread)
+    );
+    let payload: String = Connection::open(w.sim.home().root.join("queue_1.sqlite"))
+        .unwrap()
+        .query_row("SELECT payload_json FROM queued_items", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        payload.matches("Overnight instructions").count(),
+        usize::from(worded)
     );
     w.tick(60.);
     assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);

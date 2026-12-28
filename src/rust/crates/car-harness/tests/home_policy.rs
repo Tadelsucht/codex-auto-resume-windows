@@ -757,22 +757,19 @@ fn words_of_a_send_that_never_started_come_back_whatever_failed_beside_it() {
     for busy_file in [false, true] {
         let mut w = scratch(&format!("words-{busy_file}"));
         let file = w.store.state_dir.join("once-words.json");
-        let host = || Arc::new(car_control::host::SystemHost::new(""));
-        let named = file.to_str().unwrap().to_owned();
+        let reader = Arc::new(car_control::host::SystemHost::new(""));
+        let named = file.to_str().unwrap();
+        w.engine.default_home_key = "a".repeat(64);
         w.engine.once_words = Some(Box::new(car_watcher::join::engine::Words::of(
-            named.clone(),
-            host(),
+            named.into(),
+            reader.clone(),
         )));
         let thread = limit(&mut w, BASE + 60.0);
         let key = w.record(&thread);
-        let reader = host();
-        let words = car_control::oncewords::OnceWords::of(&named, &*reader);
+        let words = car_control::oncewords::OnceWords::of(named, &*reader);
         let text = Value::from("Only the first");
-        assert!(
-            words
-                .put(&key, &text, Some(BASE), || Ok::<_, ()>(()))
-                .unwrap()
-        );
+        let saved = words.put(&key, &text, Some(BASE), || Ok::<_, ()>(()));
+        assert!(saved.unwrap());
         w.sim.outcome.store(world::NOT_STARTED, Ordering::SeqCst);
         let (state, blocked) = (w.store.path.clone(), file.clone());
         meter::during("backend.send", move || {
