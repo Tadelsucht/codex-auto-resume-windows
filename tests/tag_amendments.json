@@ -4543,8 +4543,8 @@
         "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
       },
       "tests/test_render_machine_pins.py": {
-        "sha256": "2e6d395e1ba39e4724c65fcb037d88dd69b651b72d367180774ee414801cdab7",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window."
+        "sha256": "6c431623bb895c8b5bd8fb76869840f879a956dbacf578b3ce1b3d53fc93dfa2",
+        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout. Under rustwindows, the compiler, job inputs and render checks follow the Rust picture programs with the same scale, clock, text and frame requirements. Under rustwindows the offscreen job keeps the pinned machine, timing and process lifetime checks without opening a window. After c6a0b2f5f met 490840307, both jobs follow Role::style into theme/dashboard.rs and still require nine regular points with no default increment and the same text factor."
       },
       "tests/test_reported_counts.py": {
         "sha256": "1214757bed53fc9da58e450a6f79f4cb56f4afb350fc5f7ffcecf9a3e28820b3",

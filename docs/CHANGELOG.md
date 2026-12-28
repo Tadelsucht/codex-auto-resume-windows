@@ -2,7 +2,7 @@
 
 ## v0.6.29 — Recovery after a Codex update, Rust windows and a lighter watcher
 
-> **Recoveries find the conversation again after Codex changes how it runs.** The Dashboard opens sooner, the watcher uses less memory while it waits, and you can pick up an interrupted installation where it left off.
+> **Recoveries keep working when Codex changes.** The Dashboard opens sooner, the watcher uses less memory while it waits, and you can pick up an interrupted installation where it left off.
 
 **Kind:** Bug fixes · New features · Performance · Languages · Under the hood
 
@@ -123,6 +123,8 @@ to the default folder or a list of folders lost when settings were reset.
 - **The Dashboard keeps unfinished edits and waits for a save before closing.** A refresh preserves text still being
   composed. Opening the page again retries a failed settings read. Only failures you saw are marked as seen.
   A maximised window reopens on the same monitor. (updated since beta.4)
+- **The windows keep up with the pointer and the wheel.** In v0.6.29-beta.4, the light under the pointer and the scrolling
+  page could come up to half a second late, and stay late until the window was closed. (new since beta.4)
 - **The icon reflects changes right away.** *Show the icon in the notification area* takes effect without restarting the watcher, a cancel on a card is in the popup at once, and
   the tooltip has the new time after a postponement.
 - **A notice distinguishes a cancellation request from a completed cancellation.** Clicking both the card and the
