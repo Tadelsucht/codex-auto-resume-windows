@@ -1,4 +1,4 @@
-# Codex Auto Resume roadmap: v0.6.3 → v0.6.30
+# Codex Auto Resume roadmap: v0.6.3 → v0.6.31
 
 This is the current development direction for Codex Auto Resume from v0.6.3.
 
@@ -1605,6 +1605,22 @@ sending and protects work that an older version cannot take over.
 - Finish restructuring the Rust core and measure the effect on startup, memory and speed. This includes ownership,
   types, error handling, concurrency, crate boundaries and access to SQLite, processes and communication between them.
 - Measure whether a real VS Code Agents window takes queued messages and how it handles a withdrawal.
+- Be ready for what a coming Codex may change: say when every recovery is stuck, and wait instead of guessing.
+
+### v0.6.30-beta 🚧 — A sorted list of advanced features, and one word when every recovery is stuck (a pre-release)
+
+The first beta of v0.6.30. In both editions one notice names the reason when every recovery waits for the same one, and an answer the app
+does not know is waited out. The advanced edition's list of features sorts by its headings. The C# sources are gone, and most of the
+restructuring is in.
+
+---
+
+## v0.6.31 — What Rust still has to give
+
+- Take out what the port from Python left behind in the Rust code, so that its structure and its types are Rust's own.
+- Use what Rust offers for speed, memory and safety wherever it is still unused, and measure each gain.
+- Move the installer's and the uninstaller's own work from PowerShell into the Rust programs. The script that downloads stays.
+- Review the size of the downloads right before the final.
 
 ## Long-term direction
 
@@ -1621,7 +1637,7 @@ against the Rust builds - and the scripts that build and check a release are sti
 
 There is currently **no planned v0.7.0 feature cycle**.
 
-After v0.6.30, the project is expected to move primarily into maintenance:
+After v0.6.31, the project is expected to move primarily into maintenance:
 
 - Codex compatibility updates,
 - Compatibility Registry updates,
@@ -1930,8 +1946,18 @@ Every window in Rust, recovery and setup fixes, and part of the core restructuri
 
         ↓
 
+v0.6.30-beta  🚧 In development
+The first beta: a sorted list of advanced features, and one word when every recovery is stuck
+
+        ↓
+
 v0.6.30
 Remove the old C# sources, finish restructuring and measure VS Code's Agents window
+
+        ↓
+
+v0.6.31
+Rust code without the traces of Python, and the installer's work in Rust
 
         ↓
 
