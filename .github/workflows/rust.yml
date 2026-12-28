@@ -170,6 +170,17 @@ jobs:
             cargo clippy --locked -p car-adv-window --test repeat_advanced -- -D warnings
           fi
 
+      - name: The Rust tests build without the Korean documents, as main's tree has none
+        # A test that takes a *.ko.md in at build time is green here and stops a release on main. Only the crates that
+        # read one are built again; the documents come back for the tests below.
+        shell: bash
+        run: |
+          if [ -n "$(git ls-files -- ':(top)*.ko.md')" ]; then
+            git rm -q -- ':(top)*.ko.md'
+            cargo clippy --locked --all-targets -- -D warnings
+            git checkout -q HEAD -- ':(top)*.ko.md'
+          fi
+
       - name: Scan the Rust sources when the suite already passed
         if: inputs.reuse && matrix.workspace == 'src/rust'
         run: cargo test --locked -p car-platform --test golden
