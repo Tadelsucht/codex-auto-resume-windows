@@ -65,6 +65,25 @@ print(json.dumps(found))
 '''
 
 
+class PatchedTests(unittest.TestCase):
+    def test_a_forwarder_is_not_a_patch_even_when_renamed(self):
+        from types import ModuleType
+        from unittest.mock import Mock
+
+        module = ModuleType("example")
+        worlds = _worlds()
+
+        def forward():
+            raise AssertionError("must not run")
+
+        module.run = forward
+        forward.__advproxy_reference__ = lambda: None
+        self.assertIsNone(worlds._patched(module, "run"))
+        module.run = Mock()
+        self.assertIs(worlds._patched(module, "run"), module.run)
+        module.run.assert_not_called()
+
+
 class LaneEnvironmentTests(unittest.TestCase):
     def setUp(self):
         self.ledger = _ledger()

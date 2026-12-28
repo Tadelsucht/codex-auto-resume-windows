@@ -31,6 +31,24 @@ fn apostrophe_in_mailbox() {
 }
 
 #[test]
+fn relative_paths_use_either_separator() {
+    assert_eq!(log_line("Clients/Acme/plan.txt"), "<path>");
+    assert_eq!(log_line("원본/개인/기록.jsonl: denied"), "<path>: denied");
+    for path in [
+        r"Clients\Acme\plan.txt",
+        "Clients/Acme/plan.txt",
+        r"Clients/Acme\plan.txt",
+        "Clients/notes",
+    ] {
+        assert_eq!(
+            log_line(&format!("open {path} failed")),
+            "open <path> failed",
+            "{path}"
+        );
+    }
+}
+
+#[test]
 fn whole_paths_and_names() {
     let redact = Redactor {
         key: vec![0; 16],

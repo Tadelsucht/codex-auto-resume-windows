@@ -107,6 +107,76 @@ fn settings_opens_whole_on_either_side_of_the_reply_and_never_takes_back_a_later
 }
 
 #[test]
+fn page_switch_keeps_text_and_presents_the_completed_page_after_hiding() {
+    use car_platform::ui::text::{Setting, Style, Weight};
+    with_settings_scene(|surface, s, d| {
+        ready(surface, s, d);
+        let line = Setting::line(Style {
+            size: 14.,
+            weight: Weight::Regular,
+        });
+        let sample = surface.setter.paragraph("Settings", &line).unwrap();
+        s.shell.tree.take_dirty();
+        for page in ["overview", "settings"] {
+            switch(surface, s, d, page);
+            assert!(std::rc::Rc::ptr_eq(
+                &sample,
+                &surface.setter.paragraph("Settings", &line).unwrap()
+            ));
+            assert!(s.damage(false));
+            assert!(s.damage(true));
+            use super::super::{Pace, pace};
+            assert_eq!(pace(false, true, &s.clock), Pace::Still);
+            assert_eq!(pace(true, true, &s.clock), Pace::Frame);
+            let areas = s.shell.tree.take_dirty();
+            assert!(!s.damage(true));
+            s.shell.tree.change_all(car_ui::tree::Change::Look);
+            assert_eq!(areas, s.shell.tree.take_dirty());
+            Drawn::of(
+                &mut s.shell.tree,
+                &surface.skin,
+                &surface.setter,
+                &s.clock,
+                surface.room,
+            );
+        }
+    });
+}
+
+#[test]
+fn dropdowns_keep_one_field_height_after_font_and_scale_changes() {
+    use car_platform::ui::{
+        Drawing,
+        text::{Reading, Typesetter},
+    };
+    with_settings_scene(|surface, s, d| {
+        ready(surface, s, d);
+        let drawing = Drawing::new().unwrap();
+        for (locale, scale) in [("ko", 1.5), ("en", 1.)] {
+            surface.setter = Typesetter::new(&drawing, locale, Reading::LeftToRight);
+            surface.locale = locale;
+            surface.room.scale = scale;
+            surface.room.width = (1000. * scale) as i32;
+            surface.room.height = (618. * scale) as i32;
+            surface.rebuild(s, d, Hero::read(locale, d, d.now));
+            surface.contents(s, d);
+            let height = car_brand::checkbox::LAYOUT.at("field_height").f() as f32;
+            let mut count = 0;
+            s.shell.tree.walk(|n| {
+                if n.widget.is_some_and(|w| w.combo().is_some()) {
+                    count += 1;
+                    assert_eq!(
+                        s.shell.tree.pixels(n.id).h,
+                        (height * scale).round_ties_even() as i32
+                    );
+                }
+            });
+            assert!(count > 0);
+        }
+    });
+}
+
+#[test]
 fn the_first_visit_has_the_room_and_the_pixels_of_a_return_visit() {
     with_settings_scene(|surface, s, d| {
         ready(surface, s, d);

@@ -3,6 +3,7 @@ use std::path::Path;
 
 #[derive(Default)]
 pub(super) struct StandIn {
+    thread: Option<Arc<std::sync::Mutex<Option<std::thread::ThreadId>>>>,
     starts: usize,
     writes: Vec<String>,
     once: Vec<(String, u64)>,
@@ -15,6 +16,15 @@ pub(super) struct StandIn {
     echo: bool,
 }
 
+impl StandIn {
+    fn record_thread(&self) {
+        if let Some(slot) = &self.thread {
+            let old = slot.lock().unwrap().replace(std::thread::current().id());
+            assert!(old.is_none(), "duplicate request");
+        }
+    }
+}
+
 impl Transport for StandIn {
     fn open(&mut self, lines: Lines) -> Result<(), Error> {
         self.starts += 1;
@@ -25,6 +35,7 @@ impl Transport for StandIn {
         Ok(())
     }
     fn write(&mut self, line: String) -> Result<(), Error> {
+        self.record_thread();
         self.writes.push(line);
         if self.fail_write {
             return Err(Error::Lost);
@@ -41,6 +52,7 @@ impl Transport for StandIn {
         self.lines = None
     }
     fn once(&mut self, c: Call, limit: Duration, _: Arc<AtomicBool>, done: Done) {
+        self.record_thread();
         self.once.push((c.command, limit.as_secs()));
         match &self.slow {
             Some(slow) => slow.send(done).unwrap_or_default(),
@@ -428,7 +440,6 @@ fn each_replacement_leaves_its_reason_in_the_log_and_nothing_of_the_call() {
 /// LateTests.test_every_command_of_the_bridge_is_a_read_or_an_action, of the core's own table.
 #[test]
 fn every_command_of_the_bridge_is_a_read_or_an_action() {
-    let source = include_str!("../../../car-control/src/bridge/command.rs");
     const READS: &[&str] = &[
         "check-setting",
         "compatibility",
@@ -455,17 +466,55 @@ fn every_command_of_the_bridge_is_a_read_or_an_action() {
     ];
     // Never on the helper's line (Mode::Once), so in neither list.
     const ONE_SHOT: &[&str] = &["compat-refresh"];
-    let table = source.split_once("commands! {").unwrap().1;
-    let table = table.split_once("\n}").unwrap().0;
-    let mut commands: Vec<_> = table
-        .lines()
-        .filter_map(|line| line.split_once("=> \"")?.1.strip_suffix("\","))
-        .collect();
-    assert!(commands.len() > 40, "{commands:?}");
+    let mut commands = bridge_commands();
     let mut listed = [ACTIONS, READS, ONE_SHOT].concat();
     commands.sort_unstable();
     listed.sort_unstable();
     assert_eq!(listed, commands, "each command once, in one list");
+}
+
+fn bridge_commands() -> Vec<&'static str> {
+    let source = include_str!("../../../car-control/src/bridge/command.rs");
+    let table = source.split_once("commands! {").unwrap().1;
+    let table = table.split_once("\n}").unwrap().0;
+    let commands: Vec<_> = table
+        .lines()
+        .filter_map(|line| line.split_once("=> \"")?.1.strip_suffix("\","))
+        .collect();
+    assert!(commands.len() > 40, "{commands:?}");
+    commands
+}
+
+#[test]
+fn every_command_leaves_the_calling_thread_on_both_routes() {
+    let caller = std::thread::current().id();
+    let thread = Arc::new(std::sync::Mutex::new(None));
+    let client = Client::start(StandIn {
+        thread: Some(thread.clone()),
+        echo: true,
+        ..Default::default()
+    })
+    .unwrap();
+    for command in bridge_commands() {
+        for mode in [Mode::Normal, Mode::Once] {
+            let mut call = Call::read(command);
+            call.mode = mode;
+            let (done, reply) = mpsc::channel();
+            client
+                .ask(call, move |answer| done.send(answer).unwrap())
+                .unwrap();
+            let limit = Duration::from_secs(10);
+            assert!(
+                reply.recv_timeout(limit).unwrap().is_ok(),
+                "{command} {mode:?}"
+            );
+            assert_ne!(
+                thread.lock().unwrap().take().unwrap(),
+                caller,
+                "{command} {mode:?}"
+            );
+        }
+    }
 }
 
 /// FallbackPastTheLockTests: the one-shot answer runs past the helper, which goes on answering.

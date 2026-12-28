@@ -1,5 +1,5 @@
 //! Where a line names a place on this PC: a drive, a share, a folder of WSL, a variable that stands for one, or
-//! folders joined by a backslash. `diagnostics.py`'s `PATH_RE` and `_paths`, read by hand: every search is bounded or
+//! relative paths. `diagnostics.py`'s `PATH_RE` and `_paths`, read by hand: every search is bounded or
 //! never reads a character twice.
 
 use super::literals::{Literal, holding};
@@ -253,6 +253,51 @@ fn leads(chars: &[char], at: usize) -> bool {
     at < chars.len() && (lead(chars, at).is_some() || web(chars, at).is_some())
 }
 
+/// Unlike a backslash, a slash also joins words, fractions, media types and
+/// host names. A file operation or a known file suffix disambiguates it.
+fn relative(chars: &[char], at: usize, export: bool) -> Option<usize> {
+    if !name(chars[at]) || before(chars, at).is_some_and(|c| name(c) || matches!(c, '/' | '\\')) {
+        return None;
+    }
+    let first = run(chars, at, LONGEST, name);
+    if !is(chars, first, '/') {
+        return None;
+    }
+    let mut end = first;
+    while separator(chars, end) {
+        let next = run(chars, end + 1, LONGEST, name);
+        if next == end + 1 {
+            break;
+        }
+        end = next;
+    }
+    if end == first {
+        return None;
+    }
+    // A report may leave this PC. Hide even a pair of ambiguous words there.
+    if export {
+        return Some(end);
+    }
+    let follows = |prefix: &str| {
+        at.checked_sub(prefix.len())
+            .is_some_and(|start| word(chars, start, prefix).is_some())
+    };
+    let suffix = |ext: &str| {
+        end.checked_sub(ext.len())
+            .is_some_and(|start| start > first && word(chars, start, ext).is_some())
+    };
+    (["open ", "file ", "path=", "folder "]
+        .into_iter()
+        .any(follows)
+        || [
+            ".txt", ".log", ".json", ".jsonl", ".toml", ".sqlite", ".db", ".csv", ".md", ".rs",
+            ".py", ".ps1", ".exe", ".zip",
+        ]
+        .into_iter()
+        .any(suffix))
+    .then_some(end)
+}
+
 /// Folders joined by a backslash with nothing before them: `Clients\Acme`, `\Users\someone`, `PC\Ana`.
 fn bare(chars: &[char], at: usize) -> Option<usize> {
     if before(chars, at).is_some_and(|c| c == '\\' || name(c)) {
@@ -396,7 +441,7 @@ fn web_end(chars: &[char], from: usize) -> usize {
 }
 
 /// Every path, whole, and whom a web address signs in as. One inside a JSON string ends with it.
-pub(super) fn find(chars: &[char], known: &[Literal], spans: &mut Vec<Span>) {
+pub(super) fn find(chars: &[char], known: &[Literal], spans: &mut Vec<Span>, export: bool) {
     let (mut at, mut floor) = (0, 0);
     while at < chars.len() {
         if let Some(from) = web(chars, at) {
@@ -426,6 +471,8 @@ pub(super) fn find(chars: &[char], known: &[Literal], spans: &mut Vec<Span>) {
                 continue;
             }
             (start, end)
+        } else if let Some(end) = relative(chars, at, export) {
+            (at, end)
         } else if let Some(end) = bare(chars, at) {
             if registry(chars, at) {
                 at = end;

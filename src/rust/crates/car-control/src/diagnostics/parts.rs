@@ -99,7 +99,7 @@ impl Control {
                 put(
                     &mut out,
                     "error",
-                    Value::from(first(&redact.text(&said(failure)), 200)),
+                    Value::from(first(&redact.report_text(&said(failure)), 200)),
                 );
                 Value::Object(out)
             }
@@ -161,7 +161,7 @@ impl Control {
             put(
                 &mut state,
                 "state_error",
-                Value::from(first(&redact.text(&said(&failure)), 200)),
+                Value::from(first(&redact.report_text(&said(&failure)), 200)),
             );
         }
         state
@@ -218,13 +218,35 @@ impl Control {
             if path.is_file() {
                 let lines = car_config::logbook::tail(&path, LOG_LINES)
                     .iter()
-                    .map(|line| Value::from(redact.text(line)))
+                    .map(|line| Value::from(redact.report_text(line)))
                     .collect();
                 put(&mut logs, name, Value::Array(lines));
             }
         }
         Value::Object(logs)
     }
+}
+
+#[test]
+fn reports_hide_relative_folders_even_without_a_file_suffix() {
+    let folder = std::env::temp_dir().join(format!("car-export-relative-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let log = folder.join("errors.log");
+    std::fs::write(&log, "failed: Clients/Acme/private").unwrap();
+    let redact = Redactor {
+        key: vec![0; 16],
+        user: Some("ExampleUser".into()),
+    };
+    let logs = Control::logs_from(&folder, &redact);
+    std::fs::remove_file(log).unwrap();
+    std::fs::remove_dir(folder).unwrap();
+    let expected = car_machine::json::from_str(r#"{"errors.log":["failed: <path>"]}"#).unwrap();
+    assert_eq!(logs, expected);
+    let fields = car_machine::json::from_str(r#"{"Clients/Acme":["backup/private"]}"#).unwrap();
+    assert_eq!(
+        redact.redacted(&fields),
+        car_machine::json::from_str(r#"{"<path>":["<path>"]}"#).unwrap()
+    );
 }
 
 #[test]

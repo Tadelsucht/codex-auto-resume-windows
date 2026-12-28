@@ -8,6 +8,56 @@ use car_platform::ui::{
 use car_ui::{chrome::header, layout::Flow};
 
 #[test]
+fn a_page_is_complete_before_the_visible_window_paints() {
+    let app = include_str!("../src/app.rs");
+    let swap = app.split_once("surface.rebuild(").unwrap().1;
+    let (before, after) = swap.split_once("surface.contents(").unwrap();
+    assert!(!before.contains(".paint("));
+    let (before, _) = after.split_once("surface.paint(").unwrap();
+    assert!(before.contains("if visible && repaint && canvas.borrow().is_free()"));
+    assert_eq!(app.matches("surface.paint(").count(), 1);
+}
+
+#[test]
+fn session_changes_and_cancelled_shutdown_leave_the_window_running() {
+    let messages = include_str!("../../car-platform/src/ui/window/answer.rs");
+    assert!(messages.contains("WM_QUERYENDSESSION => return Some(LRESULT(1))"));
+    assert!(messages.contains("WM_ENDSESSION if w.0 != 0 => self.tell(Event::EndSession)"));
+    assert_eq!(messages.matches("Event::EndSession").count(), 1);
+    assert!(messages.contains("WTS_SESSION_LOCK => self.see(Unseen::Locked, true)"));
+    assert!(messages.contains("WTS_SESSION_UNLOCK => self.see(Unseen::Locked, false)"));
+    let watch = include_str!("../../car-platform/src/ui/window/watch.rs");
+    let release = watch.split_once("impl Drop for Watching").unwrap().1;
+    assert!(release.contains("WTSUnRegisterSessionNotification(self.window)"));
+}
+
+#[test]
+fn taskbar_frames_keep_the_small_picture_and_return_both_handles() {
+    let app = include_str!("../src/app.rs");
+    let delay = app.split_once("let next_mark = mark.update(").unwrap().1;
+    let waits = delay.split_once("let delays = [").unwrap().1;
+    assert!(waits.split_once("];").unwrap().0.contains("next_mark,"));
+    assert!(waits.contains("rest(&canvas, pace, wait, delays)"));
+    let icons = include_str!("../../car-platform/src/ui/taskbar.rs");
+    let frame = icons.split_once("pub fn show(").unwrap().1;
+    let (show, release) = frame.split_once("impl Drop for Button").unwrap();
+    assert!(show.contains("self.send(WM_SETICON, Which::Big, icon)"));
+    assert!(show.contains("self.look_again()"));
+    assert!(show.contains("self.twin = Icon::copy(own)"));
+    assert!(show.contains("if now == twin { own } else { twin }"));
+    assert!(show.contains("self.send(WM_SETICON, Which::Small, next)"));
+    assert!(release.contains("self.send(WM_SETICON, Which::Big, big)"));
+    assert!(release.contains("self.send(WM_SETICON, Which::Small, small)"));
+    assert!(
+        icons
+            .split_once("impl Drop for Icon")
+            .unwrap()
+            .1
+            .contains("DestroyIcon(")
+    );
+}
+
+#[test]
 fn display_keeps_the_remaining_fraction_until_the_floor() {
     for (used, left) in [
         (0., 100),

@@ -1374,7 +1374,7 @@ Expected areas include:
 - all twenty-two translations,
 - then cleanup, fixes and refactoring, with a regression test for each confirmed bug,
 - the review of what moves from the advanced edition to the standard one (done on 2026-11-22: of 53 capabilities four could have moved, three of them only with a standard amended; the maintainer kept every one in the advanced edition),
-- the switch of the bundled Python to 3.15, if CPython 3.15.3 is out by then (v0.6.24 did not make it: 3.15.3 was not out).
+- v0.6.26 kept the bundled Python unchanged. The programs later moved to Rust without switching the bundle to CPython 3.15.3.
 
 Right after the final v0.6.26 is published and verified, the last Python version is kept as a repository of its own, as above.
 
@@ -1830,7 +1830,7 @@ The second pre-release: the fourth round's fixes and the fifth check, so that th
         ↓
 
 v0.6.26  ✅ Released
-The third round: every audit once more over the finished code, the optical audit included, then cleanup, fixes and refactoring; the review of what moves from the advanced edition to the standard one; the switch to Python 3.15 if 3.15.3 is out
+The third round: every audit once more over the finished code, the optical audit included, then cleanup, fixes and refactoring; the review of what moves from the advanced edition to the standard one. The Python bundle stayed unchanged. The programs later moved to Rust.
 → freeze Python reference behavior
 
         ↓

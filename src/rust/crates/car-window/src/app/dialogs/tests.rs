@@ -25,6 +25,7 @@ const SPEC: crate::pages::PageSpec = PageSpec {
     create: || Box::new(Asker),
 };
 const WHEEL: u16 = 0;
+mod answers;
 struct Asker;
 impl Page for Asker {
     fn build(&mut self, _: &mut crate::page::View<'_>) {}
