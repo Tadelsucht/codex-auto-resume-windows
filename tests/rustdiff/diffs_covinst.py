@@ -3,26 +3,10 @@
 Each class runs v0.6.26 and the Rust port on the same scratch machine and compares everything a person would see of
 it: exit code, standard output and error, the registry values left, the shortcuts written, the files under the home.
 
-* RegistrationsDiff - the real core's command line where it writes the machine: `install` (with and without
-  `--startup`, an icon, a settings window, over a foreign link handler, twice), `uninstall` (after an install, over a
-  foreign sign-in value, another installation's notification identity, an Apps entry with its kept uninstaller, with
-  the installer's keep-entry word, `--keep-state`), and plugin_setup's `remove-entry`, `desktop-shortcut make|remove`
-  (ours, another's, no Desktop folder), `uninstall` and `downgrade-state --stop-watcher`. The Rust side is the proof
-  core (car-platform's `proof-registry` feature: its registry is the scratch hive CAR_PROOF_REGISTRY_HIVE names, never
-  HKCU or HKLM) - so car-bin's SystemOutside (seam.rs), car-platform's startup / shortcut / addremove writers and
-  SystemHost run as on a real machine; the reference is the tag's `cli.main` / `plugin_setup.main` with its `winreg`
-  replaced by platform_registry_diffs' recorder, seeded alike, and the Rust programs' own command lines in place of
-  the Python launcher's (PLAN 6.4, as cliworld.HOOK has them). Both run on the SAME scratch folders, one after the
-  other, with APPDATA (the Start menu) and CODEX_AUTO_RESUME_DESKTOP (the Desktop) in them; the shortcuts are written
-  by Windows PowerShell on both sides and read back through the shell (target, arguments, folder, icon, description,
-  AppUserModel.ID).
-* LaunchersDiff - the MCP launcher (the tag's gui/McpLauncher.cs, compiled here, against car-bin's
-  codex-auto-resume-mcp.exe) and the Stop hook launcher (gui/HookLauncher.cs against car-adv-bin's
-  codex-auto-resume-hook.exe) over a stand-in core (StandIn below, compiled here, at the program each side starts):
-  echo, exit codes, a megabyte each way with the error stream full meanwhile, a child that never reads its input, a
-  child that is slow to end, a grandchild holding the output open past the two-second join, a child past the hook's
-  bound, an empty input, nothing installed. Equal: exit code, stdout, stderr, and what the child was given (its input
-  bytes and working folder) - car-bin launcher.rs `pump`, `relay`, `join_within`, car-adv-bin hook_launcher.rs `run`.
+* RegistrationsDiff compares the proof core's private registry hive with the tag's winreg recorder.
+  Both use the same scratch Start menu and Desktop, and compare shortcut properties through the shell.
+* LaunchersDiff compares both launchers with the tag over a stand-in child, including blocked pipes,
+  slow exits, missing programs, exit codes, input bytes, working folders and both output streams.
 * KeptUninstallerDiff - `addremove.remove_kept` over 9 homes (plain, the script missing, the folder a junction, the
   script a symbolic link, another file beside it, read-only, a folder named like the script, ...) and `powershell()`
   / `uninstall_command` with SystemRoot and windir set, empty and missing (car-platform addremove.rs `remove_kept`,
@@ -446,6 +430,18 @@ class RegistrationsDiff(diffs.Base):
             seen.append(ran)
         for number, (want, got) in enumerate(zip(*seen), 1):
             label = "%s: %s" % (name, " ".join(got["argv"]))
+            if name == "foreign-handler":
+                def handler(side):
+                    key = "HKCU|" + PROTOCOL_COMMAND
+                    command = side["store"].pop(key)
+                    command[""][0] = command[""][0].replace(str(machine.home), "<home>")
+                    root = side["store"].pop(key.split("\\shell")[0])
+                    before, action = side["out"].split("notification action   : ")
+                    answer, after = action.split("\r\n", 1)
+                    side["out"] = before + "notification action   : \r\n" + after
+                    return {"action": answer, "root": root, "command": command}
+
+                intended.held(self, name, handler(want), handler(got))
             self.assertEqual(got["out"], want["out"], "%s: stdout differs (reference stderr %r)" % (label, want["err"][-600:]))
             self.assertEqual(got["code"], want["code"], "%s: the exit code differs (reference stderr %r, rust %r)" % (
                 label, want["err"][-600:], got["err"][-600:]))

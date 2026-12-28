@@ -6,14 +6,9 @@ example on two copies of one scratch home (advstore.py) and holds every answer a
 * GeneratedDiff - the statements, words and registry facts car-adv carries are the tag's (gen_advstore.py and
   gen_advpolicy.py --check).
 * FreshDiff - a file made by the first write, and every read of a home with none: equal answers, the same file.
-* MigrationDiff - files made by older releases' own code (v0.6.11-alpha's version 1 to v0.6.25's version 9, the
-  ceiling of 12, the words' 8,192, `options` and `wordings` with their CHECKs) and by the tag's own historic
-  statements, opened by a read and by a write: the same answers, the same upgraded file. And a later version marked
-  readable from 7 (used as it is), marked from 10 or unmarked (refused as newer), a file with a table too many.
-* ScriptDiff - one long script over every method of AdvancedState - arming, keep on, the ceiling, spend, records and
-  overrides, the journal and the sampler, options, stamps, wordings, rules, admissions and samples, the reset actions,
-  continuations, keep going, prompts, the meter, runs, chat, analytics, restarts, opens, the account, steers - with
-  refusals and wrong types; then the reference reads Rust's file and Rust the reference's, every read equal.
+* MigrationDiff - historic and newer schemas, compared on read and write.
+* ScriptDiff - a script over the state methods, including refusals and wrong types, then each side reads
+  the other's file. J7-5 keeps a hold without a reason in place, compared at the decision and the next read.
 * ScopedDiff - a capability's view and every table's handle, on, off and unset, its own and another's.
 * DamagedDiff - rows hand-edited to words the vocabulary does not hold, the wrong types, a file that is not SQLite.
 * PruneDiff - the journal's 256th line and the bounds of every table, at old times.
@@ -59,9 +54,12 @@ class Base(unittest.TestCase):
         python, rust = twin.run(request)
         self.assertEqual(len(python), len(rust), "%s: answers" % label)
         for index, (one, other) in enumerate(zip(python, rust)):
-            # Seat acctmask: an op's answers through intended.held_where_named - an equal answer no entry names passes as
-            # it did, a named one is the maintainer's intended difference (#74: saved accounts' masks told apart), any other
-            # difference fails as before. Each case is the label and the op with its place in the script.
+            if label == "script" and index == 207:
+                self.assertEqual(request["ops"][index], op("prompts", pending=None))
+                left, right = one["ok"][2], other["ok"][2]
+                self.assertEqual((left["prompt_id"], right["prompt_id"]), (3, 3))
+                intended.held(self, "script 207 row 3 state", left["state"], right["state"])
+                other = dict(other, ok=other["ok"][:2] + [dict(right, state=left["state"])] + other["ok"][3:])
             one, other = advstore.comparable(one), advstore.comparable(other)
             intended.held_where_named(self, label, [index, request["ops"][index]], one, other, one == other,
                                       "%s: op %d (%s) differs" % (label, index, json.dumps(request["ops"][index])[:200]))
