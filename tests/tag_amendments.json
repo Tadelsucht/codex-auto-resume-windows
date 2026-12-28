@@ -2088,9 +2088,10 @@
       "decision": "maintainerword",
       "commits": [
         "d0da80e95",
-        "6fdd5812e"
+        "6fdd5812e",
+        "HEAD"
       ],
-      "sha256": "ee8b0d534ea1ab783de11e98d9f05177989fe484c785d98c88c211ed26229bf4",
+      "sha256": "522d2f3cb912b63294cbdba59406076281447e08e0c5c1fa7e1cb0c77575f4ab",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner; and, under decision 'words0629' (6fdd5812e): the two counts read \"Older conversations not shown: 50 (only the newest ... are).\" and \"Conversations not checked in time: 30.\"; nothing asserted is dropped"
     },
     "tests/test_chosen_start_wait.py": {
