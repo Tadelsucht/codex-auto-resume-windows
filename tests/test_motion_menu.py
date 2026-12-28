@@ -18,11 +18,13 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+CRATES = ROOT / "src/rust/crates"
+WINDOW = CRATES / "car-window/src"
+UI = CRATES / "car-ui/src"
 for _path in (str(ROOT / "src"), str(ROOT / "scripts" / "build"), str(ROOT / "tests")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-import guiscan  # noqa: E402
 import make_motion  # noqa: E402
 import motion_plan  # noqa: E402
 import motion_window  # noqa: E402
@@ -127,14 +129,15 @@ class StoryboardTests(unittest.TestCase):
 
 class SourceTests(unittest.TestCase):
     def test_the_render_mode_draws_the_menu_by_its_own_card(self):
-        render = guiscan.member_body("SettingsForm", "RenderMenu")
-        self.assertIn("FillRowMenu(", render, "filled as the menu's Opening fills it")
-        self.assertIn("SoftMenuLayer layer = pendingMenu.Layer;", render)
-        self.assertIn("layer.Render();", render)
-        self.assertIn('RenderMenu(picture, menu, Str(frame, "hover"), writer);',
-                      guiscan.member_body("SettingsForm", "RenderPicture"))
-        self.assertIn('RenderSelected(Map(frame, "selected"))', guiscan.member_body("SettingsForm", "RenderState"))
-
+        render = (WINDOW / "pending/render.rs").read_text(encoding="utf-8")
+        self.assertIn('f.map("selected")["pending"]', render)
+        self.assertIn('let plan = f.map("menu")', render)
+        self.assertIn('popup = Popup::open(v, row, centre(r), false)', render)
+        self.assertIn('popup.opening(v.room.scale, plan["appear_ms"].as_f64())', render)
+        self.assertIn("popup.highlight(v, i)", render)
+        menu = (WINDOW / "pending/menu.rs").read_text(encoding="utf-8")
+        self.assertIn("menu.paint(", menu)
+        self.assertIn("rect.moved(0., rise as f32 / p.painter.scale())", menu)
 
 class RenderTests(unittest.TestCase):
     """One small job of the real window, offscreen: the Pending page, its first row's menu open, and closed again."""

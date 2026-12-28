@@ -16,17 +16,11 @@ Held here:
 * LastWordTests - install.ps1's setup call and last word, lifted verbatim and run with setup stubbed: the code is read
   as a success, the variable is set for that one call alone, and the last word says the watcher was left stopped and
   how to start it, not "Nothing else to do".
-* WindowWordsTests - compiled into a setup program around a TEST archive (test_installer_window's) and called through
-  reflection, with no window shown: the progress title and Finish headline of an update over an older installation,
-  a repair, a first installation, an edition change and the Dashboard's update; and the Finish page's line for a
-  watcher left stopped, in English and Korean.
 """
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -34,19 +28,19 @@ from unittest.mock import patch
 
 import test_plugin
 from test_installer import VOICE, block
-from test_installer_window import CSC, POWERSHELL, NO_WINDOW, _build, _powershell
+from setup_native import NO_WINDOW, POWERSHELL, source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = ROOT / "src" / "setup" / "python" / "install.ps1"
-FLOW = (ROOT / "src" / "gui" / "InstallerFlow.cs").read_text(encoding="utf-8")
 LOCALES = ROOT / "src" / "codex_auto_resume" / "locales"
 
 
 def left_stopped_line() -> str:
-    """InstallerFlow.LeftStoppedLine, read from the window's source: the start of install.ps1's line it looks for."""
-    marker = 'internal const string LeftStoppedLine = "'
-    start = FLOW.index(marker) + len(marker)
-    return FLOW[start:FLOW.index('";', start)]
+    """The prefix the Rust window recognizes in install.ps1 output."""
+    marker = 'self.left_stopped |= s.starts_with("'
+    lines = source("lines")
+    start = lines.index(marker) + len(marker)
+    return lines[start:lines.index('")', start)]
 
 
 class SetupSaysLeftStoppedTests(unittest.TestCase):
@@ -158,142 +152,3 @@ class LastWordTests(unittest.TestCase):
         said = self.last_word(False)
         self.assertIn("Recommended settings are already on. Nothing else to do.", said)
         self.assertNotIn(left_stopped_line(), said)
-
-
-WINDOW_PROBE = r"""
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$any = [Reflection.BindingFlags]'Static,Instance,NonPublic,Public'
-function T($name) { $assembly.GetType('CodexAutoResume.' + $name, $true) }
-$FlowType = T 'InstallerFlow'
-$WindowType = T 'InstallerWindow'
-$WordsType = T 'InstallerWords'
-function Of($object, $name) { $object.GetType().GetProperty($name, $any).GetValue($object, $null) }
-function CallOn($object, $name, $arguments) { $object.GetType().GetMethod($name, $any).Invoke($object, [object[]]$arguments) }
-function NewFlow($mode, $edition, $installed, $from) {
-    $flow = $FlowType.GetConstructors($any)[0].Invoke([object[]]@([string]$mode, 'C:\Users\ExampleUser\.codex-auto-resume',
-                                                               [string]$edition, $installed, '9.9.9'))
-    $FlowType.GetField('From', $any).SetValue($flow, [string]$from)
-    $flow
-}
-function TextOf($control) {
-    $notice = $control.GetType().GetField('notice', $any)
-    if ($notice) { return [string]$notice.GetValue($control) }
-    [string]$control.Text
-}
-function Rows($window) { @(@(CallOn $window 'ShownRows' @()) | ForEach-Object { TextOf $_ }) }
-function LightOf($window) {
-    $dot = $WindowType.GetField('light', $any).GetValue($window)
-    [string]$dot.GetType().GetProperty('State', $any).GetValue($dot, $null)
-}
-$parse = $FlowType.GetMethod('ParseObject', $any)
-$english = $WordsType.GetConstructors($any)[0].Invoke([object[]]@($null, 'en'))
-$korean = $WordsType.GetConstructors($any)[0].Invoke([object[]]@(
-    $parse.Invoke($null, [object[]]@([IO.File]::ReadAllText($env:CAR_KO, [Text.Encoding]::UTF8))), 'ko'))
-$font = [System.Drawing.SystemFonts]::MessageBoxFont
-function Window($flow, $words) { $WindowType.GetConstructors($any)[0].Invoke([object[]]@($flow, $words, $null, $null, $null, $font)) }
-# Its progress title, then its Finish page's first row after `lines`, ended with 0.
-function Words($flow, $lines) {
-    $window = Window $flow $english
-    $null = CallOn $window 'ShowPage' @('progress')
-    $progress = (Rows $window)[0]
-    $null = CallOn $window 'Finished' @(0, [string]$lines)
-    @($progress, (Rows $window)[0])
-}
-$out = @{}
-$ended = "  Checking the installation`nUpdated. Your settings and pending recoveries were kept."
-$out.older = Words (NewFlow 'install' 'advanced' 'advanced' '9.9.8') $ended
-$out.newer = Words (NewFlow 'install' 'advanced' 'advanced' '10.0.0') $ended
-$out.unreadable = Words (NewFlow 'install' 'standard' 'standard' '') $ended
-$out.first = Words (NewFlow 'install' 'standard' $null '') "Installed and running."
-$repair = NewFlow 'install' 'standard' 'standard' '9.9.9'
-$FlowType.GetField('Maintaining', $any).SetValue($repair, $true)
-$out.repair = Words $repair "Repaired. Your settings and pending recoveries were kept."
-$change = NewFlow 'install' 'standard' 'advanced' '9.9.8'
-$FlowType.GetField('ChangeEdition', $any).SetValue($change, $true)
-$out.edition_change = Words $change $ended
-$out.dashboard_update = Words (NewFlow 'update' 'standard' 'standard' '9.9.8') $ended
-$out.updates_installed = @{}
-foreach ($name in @('older', 'first', 'repair', 'change', 'dashboard')) {
-    $flow = switch ($name) { 'older' { NewFlow 'install' 'advanced' 'advanced' '9.9.8' } 'first' { NewFlow 'install' 'standard' $null '' }
-                             'repair' { $repair } 'change' { $change } 'dashboard' { NewFlow 'update' 'standard' 'standard' '9.9.8' } }
-    $out.updates_installed[$name] = [bool](Of $flow 'UpdatesInstalled')
-}
-
-# A watcher left stopped: install.ps1's last word, then the Finish page, in English and in Korean.
-$left = "Updated. Your settings and pending recoveries were kept.`n" + $env:CAR_LEFT_LINE
-foreach ($pair in @(@('left_en', $english), @('left_ko', $korean))) {
-    $window = Window (NewFlow 'install' 'advanced' 'advanced' '9.9.8') $pair[1]
-    $null = CallOn $window 'Finished' @(0, $left)
-    $out[$pair[0]] = @{ rows = (Rows $window); light = (LightOf $window) }
-}
-$window = Window (NewFlow 'install' 'advanced' 'advanced' '9.9.8') $english
-$null = CallOn $window 'Finished' @(0, $ended)
-$out.running = @{ rows = (Rows $window); light = (LightOf $window) }
-$window = Window (NewFlow 'update' 'advanced' 'advanced' '9.9.8') $english
-$null = CallOn $window 'Finished' @(0, $left)
-$out.dashboard_left = @{ rows = (Rows $window); light = (LightOf $window) }
-$out | ConvertTo-Json -Depth 6 -Compress
-"""
-
-
-@unittest.skipUnless(CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
-class WindowWordsTests(unittest.TestCase):
-    """The setup window's words for each way it runs, and its Finish page for a watcher left stopped."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.work = Path(tempfile.mkdtemp(prefix="installer-left-stopped-"))
-        exe = _build(cls.work)
-        cls.left = left_stopped_line() + "update, so it was left stopped; nothing is being watched yet."
-        cls.result = _powershell(WINDOW_PROBE, cls.work, 600, CAR_EXE=str(exe), CAR_KO=str(LOCALES / "ko.json"),
-                                 CAR_LEFT_LINE=cls.left)
-        cls.answer = json.loads(cls.result.stdout) if cls.result.returncode == 0 and cls.result.stdout.strip() else {}
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.work, ignore_errors=True)
-
-    def setUp(self):
-        if not self.answer:
-            self.fail("the probe did not run: " + (self.result.stderr or self.result.stdout)[-3000:])
-
-    def test_an_update_over_an_older_installation_says_updating_and_updated(self):
-        """The acceptance's G1: v0.6.23-beta.2 -> v0.6.23 through the setup program said 설치 중 / 설치되었습니다."""
-        self.assertEqual(self.answer["older"], ["Updating", "Codex Auto Resume is updated."])
-        # Another version than the one there, either way, and one that cannot be read: the Options page's Update.
-        self.assertEqual(self.answer["newer"], ["Updating", "Codex Auto Resume is updated."])
-        self.assertEqual(self.answer["unreadable"], ["Updating", "Codex Auto Resume is updated."])
-
-    def test_the_other_ways_keep_their_words(self):
-        self.assertEqual(self.answer["first"], ["Installing", "Codex Auto Resume is installed."])
-        self.assertEqual(self.answer["repair"], ["Repairing", "Codex Auto Resume is repaired."])
-        self.assertEqual(self.answer["edition_change"], ["Installing", "Codex Auto Resume is installed."],
-                         "an edition change installs the other edition, and says so")
-        self.assertEqual(self.answer["dashboard_update"], ["Updating", "Updated to v9.9.9"])
-        self.assertEqual(self.answer["updates_installed"],
-                         {"older": True, "first": False, "repair": False, "change": False, "dashboard": False})
-
-    def test_the_finish_page_says_the_watcher_was_left_stopped(self):
-        english = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))["installer.done.left_stopped"]
-        korean = json.loads((LOCALES / "ko.json").read_text(encoding="utf-8"))["installer.done.left_stopped"]
-        rows = self.answer["left_en"]["rows"]
-        self.assertEqual(rows[0], "Codex Auto Resume is updated.")
-        self.assertIn(english, rows, "under the headline")
-        self.assertLess(rows.index("Exit code: 0"), rows.index(english))
-        self.assertEqual(self.answer["left_en"]["light"], "idle", "nothing is being watched")
-        self.assertIn(korean, self.answer["left_ko"]["rows"])
-        self.assertEqual(self.answer["left_ko"]["rows"][0], "Codex Auto Resume이 업데이트되었습니다.")
-        # The Dashboard's own update reads install.ps1's last word alike.
-        self.assertIn(english, self.answer["dashboard_left"]["rows"])
-        self.assertEqual(self.answer["dashboard_left"]["light"], "idle")
-
-    def test_a_watcher_that_runs_gets_no_such_line(self):
-        english = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))["installer.done.left_stopped"]
-        self.assertNotIn(english, self.answer["running"]["rows"])
-        self.assertEqual(self.answer["running"]["light"], "monitoring")
-
-
-if __name__ == "__main__":
-    unittest.main()

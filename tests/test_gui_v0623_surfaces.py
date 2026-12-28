@@ -1,24 +1,15 @@
-r"""v0.6.23: the special days on the other surfaces (by the maintainer's word). Nothing here reads today's date.
-
-Part GUI (it compiles the window and draws): run on its own, through gui_lock.sh.
-"""
+"""Calendar, panel and native day surfaces."""
 from __future__ import annotations
 
-import base64
 import json
 from pathlib import Path
 import subprocess
-import tempfile
 import unittest
 from unittest import mock
 
-import guiscan
 from codex_auto_resume import brand
 from codex_auto_resume.ui import popup as tray_popup
 from codex_auto_resume.ui.popup import hidden as popup_hidden
-from codex_auto_resume.ui.tray.motion import IconFrames
-from test_gui_v0611_access import compile_window, run_probe
-from test_gui_v0623_motion import PROBE_HEAD, PROBE_HELPERS, PROBE_TAIL
 
 ROOT = Path(__file__).resolve().parents[1]
 LOOKS = tuple(brand.DAY_LOOKS)
@@ -152,188 +143,6 @@ class PopupSweepDrawnTests(unittest.TestCase):
         self.assertGreaterEqual(self.halo["sweep_reach"], self.halo["radius"] * 0.5)
 
 
-PROBE_WINDOW = r"""
-$out.parity = @{}
-$times = @(0.0, 1.3, 9.7)
-foreach ($look in 'birthday', 'new_year', 'christmas', 'seollal', 'chuseok') {
-    $elements = S 'DayArt' 'Parse' @((S 'Brand' 'DayScene' @($look)))
-    $all = @()
-    foreach ($seconds in $times) {
-        foreach ($element in $elements) {
-            $call = [object[]]@($element, [double]$seconds, $null, [double]0)
-            $null = (T 'DayArt').GetMethod('At', $static).Invoke($null, $call)
-            $all += ,@(@($call[2] | ForEach-Object { [double]$_ }), [double]$call[3])
-        }
-    }
-    $out.parity[$look] = $all
-}
-$out.todayOff = (S 'DayArt' 'Today' @()) -eq $null
-function Fit([int]$end, [int]$width) {
-    $call = [object[]]@('birthday', [int]$end, [int]0, [int]$width, [int]($width - 1), [int]1, [int]65, [int]0, [double]0, [int]0)
-    $ok = (T 'DayArt').GetMethod('Fit', $static).Invoke($null, $call)
-    return @([bool]$ok, [int]$call[7], [double]$call[8], [int]$call[9])
-}
-$out.fitRoom = Fit 120 400
-$out.fitNone = Fit 380 400
-$card = (SProp 'Palette' 'Card')
-$scene = Make 'SoftDayScene'
-$form.Controls.Add($scene)
-$scene.GetType().GetMethod('Place', $instance).Invoke($scene, [object[]]@($true, 'chuseok', [int]100, [int]10, [int]300, [int]60, [double](60.0 / 66.0), [int]60)) | Out-Null
-Pump 30
-$out.scene = @{ visible = [bool]$scene.Visible; moving = [bool](P $scene 'Moving') }
-function Paint {
-    $bitmap = New-Object Drawing.Bitmap $scene.Width, $scene.Height
-    $g = [Drawing.Graphics]::FromImage($bitmap)
-    $e = New-Object Windows.Forms.PaintEventArgs $g, $scene.ClientRectangle
-    $null = Call $scene 'OnPaint' @($e)
-    $g.Dispose()
-    return $bitmap
-}
-$bitmap = Paint
-$first = @(); foreach ($y in 0, 20, 40, 59) { $first += (Argb $bitmap.GetPixel(0, $y)) }
-$out.scene.first = $first
-$out.scene.card = (Argb $card)
-$out.scene.far = (Argb $bitmap.GetPixel($scene.Width - 40, 30))
-$bitmap.Dispose()
-$scene.Visible = $false
-Pump 30
-$out.scene.hiddenMoving = [bool](P $scene 'Moving')
-$scene.Visible = $true
-Pump 30
-Reduce $true
-$null = Call $scene 'Sync' @()
-$out.scene.reducedMoving = [bool](P $scene 'Moving')
-Reduce $false
-$null = Call $scene 'Sync' @()
-$out.scene.allowedAgain = [bool](P $scene 'Moving')
-$scene.GetType().GetMethod('Place', $instance).Invoke($scene, [object[]]@($false, 'chuseok', [int]0, [int]0, [int]0, [int]0, [double]0, [int]0)) | Out-Null
-$out.scene.off = @([bool]$scene.Visible, [bool](P $scene 'Moving'))
-"""
-
-
-class DashboardSceneTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.folder = tempfile.TemporaryDirectory()
-        work = Path(cls.folder.name)
-        exe = compile_window(work)
-        cls.answer = run_probe(PROBE_HEAD + PROBE_HELPERS + PROBE_WINDOW + PROBE_TAIL, work, 200, CAR_EXE=str(exe))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def test_the_window_draws_brands_own_list(self):
-        for look in LOOKS:
-            expected = [brand.element_at(element, seconds) for seconds in (0.0, 1.3, 9.7) for element in brand.scene_elements(look)]
-            got = self.answer["parity"][look]
-            self.assertEqual(len(got), len(expected), look)
-            for (numbers, opacity), (_, python, _, alpha) in zip(got, expected):
-                self.assertAlmostEqual(opacity, alpha, places=2, msg=look)
-                for one, other in zip(numbers, python):
-                    self.assertAlmostEqual(one, other, delta=0.01, msg=look)
-
-    def test_no_window_looks_at_the_date_unless_a_person_opened_it(self):
-        self.assertTrue(self.answer["todayOff"])
-        self.assertIn("if (!On || Palette.Contrast) return null;", guiscan.member_body("DayArt", "Today"))
-        self.assertIn("DayArt.On = Soft.StillClock < 0;", guiscan.settings())
-
-    def test_the_words_leave_room_or_there_is_no_scene(self):
-        ok, left, unit, fade = self.answer["fitRoom"]
-        self.assertTrue(ok)
-        self.assertGreaterEqual(left, 128)
-        self.assertGreater(fade, 0)
-        self.assertFalse(self.answer["fitNone"][0])
-
-    def test_there_is_no_seam(self):
-        scene = self.answer["scene"]
-        self.assertEqual(scene["first"], [scene["card"]] * 4)
-        self.assertNotEqual(scene["far"], scene["card"])
-
-    def test_it_moves_only_while_it_can_be_seen_and_motion_is_allowed(self):
-        scene = self.answer["scene"]
-        self.assertTrue(scene["moving"])
-        self.assertFalse(scene["hiddenMoving"])
-        self.assertFalse(scene["reducedMoving"])
-        self.assertTrue(scene["allowedAgain"])
-        self.assertEqual(scene["off"], [False, False])
-
-    def test_classic_has_none_and_a_frame_lays_nothing_out(self):
-        self.assertIn("dayLook = Palette.AccentBar ? null : DayArt.Today();", guiscan.settings())
-        self.assertNotIn("PerformLayout", guiscan.type_body("SoftDayScene"))
-        self.assertIn("dayScene.Sync();", guiscan.member_body("SettingsForm", "UpdateCountdowns"))
-
-    def test_the_scene_stands_clear_of_the_words(self):
-        body = guiscan.member_body("SettingsForm", "PlaceDayScene")
-        self.assertIn("WordsEnd(headline, mirrored, width), WordsEnd(detail, mirrored, width)", body)
-        self.assertIn("DayArt.Fit(", body)
-
-
-PROBE_TASKBAR = r"""
-$out.frames = @{}
-$head = [Drawing.Color]::FromArgb(10, 200, 90)
-$plain = (T 'MarkFrames').GetMethod('For', $static).Invoke($null, [object[]]@([int]32))
-foreach ($look in 'birthday', 'chuseok', 'seollal') {
-    $themed = Call $plain 'Themed' @($look)
-    $out.frames[$look] = [Convert]::ToBase64String([byte[]](Call $themed 'Compose' @([int]0, $head)))
-}
-function Turned([int]$r, [int]$g, [int]$b) {
-    $from = [Drawing.Color]::FromArgb(238, 132, 104); $to = [Drawing.Color]::FromArgb(158, 58, 75)
-    $call = [object[]]@([int]32, [int]16, $from, $to, [int]$r, [int]$g, [int]$b)
-    $ok = (T 'DayIcon').GetMethod('Turn', $static).Invoke($null, $call)
-    return @([bool]$ok, [int]$call[4], [int]$call[5], [int]$call[6])
-}
-$out.turnHead = Turned 0x4F 0xE0 0xF5
-$out.small = @((T 'DayIcon').GetMethod('Mark', $static).Invoke($null, [object[]]@('chuseok', [int]16)) -eq $null)
-"""
-
-
-class TaskbarTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.folder = tempfile.TemporaryDirectory()
-        work = Path(cls.folder.name)
-        exe = compile_window(work)
-        script = PROBE_HEAD + PROBE_HELPERS + PROBE_TASKBAR + PROBE_TAIL
-        cls.answer = run_probe(script, work, 200, CAR_EXE=str(exe))
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def test_the_taskbars_frames_are_the_tray_icons_on_the_days_body(self):
-        head = (10, 200, 90)
-        for look, text in self.answer["frames"].items():
-            window = base64.b64decode(text)
-            frames = IconFrames(32, look=look)
-            icon = frames.compose(0, head)
-            self.assertEqual(len(window), len(icon))
-            cover = frames._mark
-            for y in range(32):
-                for x in range(32):
-                    at = (y * 32 + x) * 4
-                    if icon[at + 3] != 255 or (x, y) in cover or any((x + dx, y + dy) in cover for dx in (-1, 1) for dy in (-1, 1)):
-                        continue
-                    for channel in range(3):
-                        self.assertLessEqual(abs(window[at + channel] - icon[at + channel]), 14, (look, x, y))
-
-    def test_the_mark_is_there_from_24_px_and_not_below(self):
-        window = base64.b64decode(self.answer["frames"]["chuseok"])
-        at = (7 * 32 + 26) * 4
-        self.assertLessEqual(max(abs(window[at + 2 - channel] - brand.rgb("#F6E7B4")[channel]) for channel in range(3)), 10)
-        self.assertTrue(self.answer["small"][0])
-
-    def test_the_head_is_never_turned(self):
-        self.assertFalse(self.answer["turnHead"][0])
-
-    def test_it_is_the_windows_own_icon_so_the_state_stays_as_it_is(self):
-        marks = guiscan.type_body("TaskbarMark")
-        self.assertIn("ApplyDay();", marks)
-        self.assertIn("frames = frames.Themed(look);", marks)
-        self.assertIn("Send(WM_SETICON, ICON_SMALL, daySmall);", marks)
-        self.assertIn("Brand.Mark.HeadColour(state)", marks, "the head keeps the state's colour")
-
-
 class PanelTests(unittest.TestCase):
     SCRIPT = (ROOT / "src/codex_auto_resume/mcp/assets/panel.js").read_text(encoding="utf-8")
 
@@ -364,7 +173,8 @@ class PanelTests(unittest.TestCase):
                          " out[look] = []; [0, 1.3, 9.7].forEach(function (t) { cases[look].forEach(function (e) {"
                          " out[look].push(dayElementAt(e, t)); }); }); });"
                          " process.stdout.write(JSON.stringify(out));" % json.dumps(cases))
-        done = subprocess.run(["node", "-e", program], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        done = subprocess.run(["node", "-e", program], capture_output=True, text=True, encoding="utf-8", timeout=60,
+                              creationflags=subprocess.CREATE_NO_WINDOW)
         self.assertEqual(done.returncode, 0, done.stderr[-400:])
         got = json.loads(done.stdout)
         for look in LOOKS:
@@ -414,3 +224,15 @@ class PanelTests(unittest.TestCase):
         self.assertIn("now < aside[0] ? aside[0] : now < aside[1] ? aside[1] : null", self.body("watchClock"), "on the page's one clock")
         from codex_auto_resume.mcp import panel
         self.assertIn("status.aside", panel.panel_keys()[0])
+
+
+class SourceTests(unittest.TestCase):
+    def test_the_scene_obeys_the_motion_setting(self):
+        source = (ROOT / "src/rust/crates/car-ui/src/days.rs").read_text(encoding="utf-8")
+        self.assertIn('scene_frame(look, ms).unwrap_or_default()', source)
+        self.assertIn('if clock.motion() == Motion::All {', source)
+
+    def test_the_taskbar_mark_uses_the_days_icon_frames(self):
+        source = (ROOT / "src/rust/crates/car-ui/src/controls/mark.rs").read_text(encoding="utf-8")
+        self.assertIn('frames: IconFrames::new(size, 1, look).ok()?,', source)
+        self.assertIn('made.look.as_deref() == look', source)

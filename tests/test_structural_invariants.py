@@ -17,7 +17,6 @@ import importlib
 from pathlib import Path
 import re
 import sys
-import guiscan
 import unittest
 
 _HERE = str(Path(__file__).resolve().parent)
@@ -414,8 +413,17 @@ class PinnedPathTests(unittest.TestCase):
                 with self.subTest(consumer=consumer, name=name):
                     self.assertIn(name, text)
                     self.assertTrue((ROOT / "src" / name.replace("payload/app/src/", "").replace("\\", "/")).is_file())
-        self.assertIsNone(re.search(r'foreach \(string name in new\[\] \{[^}]*\.py"', guiscan.settings()),
-                          "the window keys its cache on no .py file since v0.6.27")
+        window = ROOT / "src/rust/crates/car-window/src"
+        data = (window / "data.rs").read_text(encoding="utf-8")
+        self.assertIn('Self::Strings => "strings"', data)
+        self.assertIn("data.ask(Read::Strings)", data)
+        for path in window.rglob("*.rs"):
+            source = path.read_text(encoding="utf-8")
+            # The version pill test creates a dummy Python package.
+            if path.name == "pill_tests.rs":
+                source = source.replace('package.join("__init__.py")', "")
+            self.assertNotRegex(source, r'"[^"\n]*\.py"', path)
+            self.assertNotIn("strings-cache.json", source, path)
 
 
 if __name__ == "__main__":

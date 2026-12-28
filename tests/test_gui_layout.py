@@ -44,135 +44,74 @@ POWERSHELL = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
               / "WindowsPowerShell" / "v1.0" / "powershell.exe")
 
 
-class RowLayoutTests(unittest.TestCase):
-    def setUp(self):
-        self.source = guiscan.settings()
-        start = self.source.index("private Control NewRow(")
-        self.row = self.source[start:self.source.index("private string Humanise(", start)]
-
-    def test_the_editor_is_anchored_to_the_top_and_not_only_to_the_right(self):
-        anchors = re.findall(r"editor\.Anchor\s*=\s*([^;]+);", self.row)
-        self.assertEqual(len(anchors), 1, "NewRow should set the editor anchor exactly once")
-        self.assertIn("Top", anchors[0],
-                      "a Right-only anchor centres the editor in a row measured before the "
-                      "editor had its real height, and its bottom border hangs below the row")
-        self.assertIn("Right", anchors[0], "the editor still aligns to the right of its cell")
-
-    def test_the_row_height_is_reserved_from_the_editors_real_height(self):
-        # The label's margins are what make the row tall enough, because the row is
-        # measured from the label's cell. A fixed margin cannot know how tall the
-        # editor will turn out to be at this scaling, in this font.
-        self.assertIn("Math.Max(editor.Height, editor.PreferredSize.Height)", self.row,
-                      "a drop-down's PreferredSize answered 33 for a 42-pixel field; its "
-                      "Height is what the row has to hold")
-        self.assertIn("label.PreferredSize.Height", self.row,
-                      "centring the label needs its own measured height")
-        self.assertNotRegex(
-            self.row, r"label\.Margin\s*=\s*Pad\(",
-            "a Pad(...) margin here is a fixed row height again; use the measured one")
-
-    def test_the_margins_are_worked_out_again_when_a_height_or_a_font_changes(self):
-        """Worked out once, in NewRow, they were worked out in the default font.
-
-        The row has no parent there, so neither the label nor the editor has the window's
-        font yet, and the drop-down has not taken its real height. Both change after NewRow
-        returns, and nothing measured the row again.
-        """
-        for hook in ("editor.SizeChanged +=", "editor.FontChanged +=", "label.FontChanged +="):
-            with self.subTest(hook):
-                self.assertIn(hook, self.row)
-
-    def test_the_editor_carries_no_vertical_margin(self):
-        """Measured: a vertical margin on the editor re-introduces the clipping at 125%.
-
-        The row does not grow to accommodate it, because the row is measured from the
-        label's cell - so the margin only pushes the editor further down inside a row that
-        never got taller.
-        """
-        margins = re.findall(r"editor\.Margin\s*=\s*([^;]+);", self.row)
-        self.assertEqual(len(margins), 1)
-        self.assertIn("new Padding(0)", margins[0])
+WINDOW = ROOT / "src/rust/crates/car-window/src"
+UI = ROOT / "src/rust/crates/car-ui/src"
 
 
-class WatcherStartReportingTests(unittest.TestCase):
-    """The window may not say the watcher is running on the strength of a launch."""
-
-    def setUp(self):
-        self.source = guiscan.settings()
-        start = self.source.index("private void StartWatcher()")
-        # Both halves: the click handler that dispatches, and the continuation that
-        # BeginInvoke brings back to the UI thread.
-        self.method = self.source[start:self.source.index("private void Save()", start)]
-
-    def test_it_does_not_wait_a_fixed_time_and_hope(self):
-        self.assertNotIn("Thread.Sleep", self.method,
-                         "a fixed wait is both slower than an ordinary start and shorter "
-                         "than a slow one; the engine now waits for the real answer")
-
-    def test_the_wait_does_not_happen_on_the_ui_thread(self):
-        """A guard the first version of this needed and did not have.
-
-        Removing `Thread.Sleep` did not remove the wait: it moved into the bridge call,
-        which starts python.exe and blocks until it exits, and the engine behind it now
-        waits up to 45 seconds for the watcher to report in. On the click handler that
-        is 45 seconds without pumping messages, and Windows retitles a window that has
-        not pumped for five "Not Responding" and paints a grey ghost of it. The old test
-        passed throughout, because it only looked for the word `Sleep`.
-        """
-        self.assertIn("QueueUserWorkItem", self.method,
-                      "the blocking call must not run on the click handler")
-        self.assertIn("BeginInvoke", self.method,
-                      "the answer has to come back to the UI thread to touch a control")
-        call = self.method.index('bridge.CallOnce("start-watcher"')
-        worker = self.method.index("QueueUserWorkItem")
-        self.assertLess(worker, call, "the call must be inside the worker, not before it")
-
-    def test_it_reads_the_state_the_engine_reported(self):
-        self.assertIn('"state"', self.method,
-                      "the window must report what the engine observed, not that the call "
-                      "returned")
-        for state in ('"running"', '"already-running"', '"exited"'):
-            self.assertIn(state, self.method, state)
+def native(path):
+    return " ".join(path.read_text(encoding="utf-8").split())
 
 
-class BufferedPaintTests(unittest.TestCase):
-    """Every control that paints itself is double-buffered.
+class NativeLayoutTests(unittest.TestCase):
+    def test_the_window_opens_at_a_size_the_overview_fits_and_does_not_grow(self):
+        opening = native(WINDOW / "app/opening.rs")
+        self.assertIn("let size = (wide(1000.), dpi.pixels(618.).min(work.h))", opening)
+        self.assertIn("let min = (wide(800.), dpi.pixels(420.).min(work.h))", opening)
+        self.assertLessEqual(round(1000 * 1.5) + 22, 1920)
+        self.assertLessEqual(round(618 * 1.5), SHORTEST_AT_150)
 
-    Three captures in a row lost something drawn in a Paint handler - the status dot, the
-    header's hairline, then a whole card's border and accent rail - because an unbuffered
-    control is erased to its background first and painted a moment later, and anything
-    that looks in between sees the erased state. Fixing them one at a time only moved the
-    bug to the next painter, so this checks all of them.
-    """
+    def test_a_page_switch_does_not_ask_again_for_a_snapshot_it_has_just_had(self):
+        data = native(WINDOW / "data.rs")
+        self.assertIn("self.snapshot.is_none() || now.saturating_sub(self.last_good) >= 2000", data)
+        self.assertEqual(data.count("self.last_good = now;"), 1)
 
-    BUFFERED = {"BufferedPanel", "BufferedTable"}
+    def test_only_the_selected_page_is_mounted_and_uses_the_current_catalog(self):
+        header = native(WINDOW / "header.rs")
+        self.assertIn("if let Some(spec) = pages.iter().find(|p| p.name == data.page) { book.mount(", header)
+        opening = native(WINDOW / "app/opening.rs").split("fn initial_data(", 1)[1].split("#[cfg(test)]", 1)[0]
+        self.assertLess(opening.index("client.ask(call"), opening.index("rx.recv_timeout(wait)"))
+        self.assertLess(opening.index("data.complete(Read::Strings"), opening.index("let locale = data"))
+        self.assertIn('unwrap_or("en")', opening)
+        self.assertNotIn("fs::", opening)
+        self.assertIn("data.ask(Read::Strings)", native(WINDOW / "data.rs"))
 
-    def test_every_paint_handler_is_on_a_buffered_control(self):
-        # Both files of the window. Since v0.6.4 the strips draw no rule of their own - the
-        # header and footer are cards on grounds, which are buffered by construction - so there
-        # may be no handler left at all; any that returns is held to the rule.
-        source = guiscan.window()
-        self.assertRegex(source, r"\.Paint \+=|override void OnPaint\(",
-                         "nothing in the window paints itself - the patterns are wrong")
-        painters = sorted(set(re.findall(r"(\w+)\.Paint \+=", source)))
-        for name in painters:
-            declared = re.search(r"(?:var|Panel|TableLayoutPanel)\s+%s\s*=\s*new\s+(\w+)\(" % name, source)
-            with self.subTest(name):
-                self.assertIsNotNone(declared, "cannot find where %s is created" % name)
-                self.assertIn(declared.group(1), self.BUFFERED,
-                              "%s paints itself but is a plain %s" % (name, declared.group(1)))
+    def test_the_editor_owns_its_height_and_the_label_takes_the_remaining_width(self):
+        row = native(WINDOW / "settings/rows.rs").split("pub fn editor_row(", 1)[1].split("#[derive", 1)[0]
+        self.assertIn("row(12.).pad(pad(indent, 6., 6.))", row)
+        self.assertLess(row.index("Style::default().grow(1)"), row.index("column(0.)"))
+        self.assertIn("column(0.).pad(pad(0., 0., 2.)).place(Place::Start)", row)
 
-    def test_every_control_that_draws_itself_is_buffered(self):
-        """A control class with its own OnPaint - the outcome chart - is the same painter."""
-        source = guiscan.window()
-        classes = re.split(r"\n\s*(?:internal|public|private)\s+(?:sealed\s+)?(?:partial\s+)?class\s+", source)
-        drawn = [body for body in classes if "override void OnPaint(" in body]
-        self.assertTrue(drawn, "no OnPaint override found - the pattern is wrong")
-        for body in drawn:
-            name = body.split(None, 1)[0]
-            with self.subTest(name):
-                self.assertIn("ControlStyles.OptimizedDoubleBuffer", body,
-                              "%s paints itself without a back buffer" % name)
+    def test_watcher_result_is_reported_after_the_background_call(self):
+        prompts = native(WINDOW / "prompts.rs")
+        self.assertIn('Some("running" | "already-running") => None', prompts)
+        self.assertIn('Some("exited") => Some("start.exited")', prompts)
+        self.assertIn('_ => Some("start.unconfirmed")', prompts)
+        self.assertNotIn("thread::sleep", prompts)
+        self.assertIn('worker("bridge once", move ||', native(WINDOW / "bridge/process.rs"))
+
+    def test_the_whole_tree_paints_inside_the_buffer(self):
+        scene = native(WINDOW / "app/scene.rs")
+        paint = scene.split("canvas.draw(", 1)[1]
+        self.assertLess(paint.index("p.fill(area, ground)"), paint.index("tree.paint(&paint, area)"))
+        self.assertIn("let areas = tree.take_dirty()", scene)
+
+    def test_footer_height_includes_the_wrapped_note_and_both_buttons(self):
+        footer = native(WINDOW / "header.rs").split("let footer =", 1)[1]
+        self.assertIn("let nw = (rx - px(9.) - px(8.) - nx).max(0)", footer)
+        self.assertIn("note.height(m, dpi.dips(nw))", footer)
+        self.assertIn("save .height(m, dpi.dips(sw)) .max(restore.height(m, dpi.dips(rw)))", footer)
+        self.assertIn("let fh = nh.max(bh) + 2 * px(10.)", footer)
+        self.assertIn("let fy = room.height - px(12.) - fh", footer)
+        self.assertIn("let by = fy + (fh - bh) / 2", footer)
+
+    def test_only_the_number_edit_gets_a_scaled_physical_left_inset(self):
+        number = native(UI / "controls/number.rs")
+        self.assertIn("const INDENT: f32 = 4.0", number)
+        room = number.split("pub fn room(", 1)[1].split("fn edit_room(", 1)[0]
+        self.assertIn("let inset = exact(INDENT, scale)", room)
+        self.assertIn("room.w = (room.w - inset).max(0.)", room)
+        self.assertIn("room.moved(rect.x + inset, rect.y)", room)
+        self.assertNotIn("self.", room)
 
 
 # v0.6.27 (P6 S6.2a): the window starts the installation's core, `codex-auto-resume.exe bridge ...`, whose bridge role
@@ -198,12 +137,10 @@ class PersistentBridgeTests(unittest.TestCase):
         import subprocess
         import sys
         import tempfile
-        source = guiscan.dashboard()
-        start = source.index("private void StartLocked()")
-        method = source[start:source.index("internal void Stop()", start)]
-        self.assertIn("info.FileName = once.Core;", method, "the one-shot bridge's own core")
-        words = re.search(r'info\.Arguments = "([^"]*)";', method).group(1).split()
-        self.assertEqual(words, ["bridge", "serve"], "the core's bridge role, serving")
+        method = native(WINDOW / "bridge/process.rs").split("fn program(", 1)[1].split("fn streams(", 1)[0]
+        self.assertIn('self.core.to_string_lossy().into_owned(), "bridge".into()', method)
+        self.assertIn('else { args.push("serve".into())', method)
+        words = ["bridge", "serve"]
         request = json.dumps({"id": 1, "command": "strings"}) + "\n"
         with tempfile.TemporaryDirectory() as home:
             # --home keeps this off the real installation; the rest is the words the window hands the core's bridge.
@@ -228,28 +165,22 @@ class OneShotBridgeTests(unittest.TestCase):
     """
 
     def setUp(self):
-        source = guiscan.settings()
-        start = source.index("internal Dictionary<string, object> Call(string command, string argument)")
-        self.method = source[start:source.index("internal static string Quote(", start)]
+        self.method = native(WINDOW / "bridge/process.rs")
 
     def test_the_argument_is_written_to_stdin_and_not_to_the_command_line(self):
-        self.assertNotIn("Quote(argument)", self.method)
-        self.assertIn('arguments.Append(" -")', self.method)
-        self.assertIn("info.RedirectStandardInput = true", self.method)
-        self.assertIn("new UTF8Encoding(false).GetBytes(argument)", self.method,
-                      "a redirected stdin takes the console code page unless the bytes are UTF-8")
-        # v0.6.18: closed on its own task beside the reads, so a child that never reads cannot hold the write.
-        self.assertIn("Stream input = process.StandardInput.BaseStream;", self.method)
-        self.assertIn("input.Close();", self.method)
+        args = self.method.split("fn program(", 1)[1].split("fn streams(", 1)[0]
+        self.assertIn('if !call.argument.is_empty() { args.push("-".into())', args)
+        self.assertEqual(args.count("call.argument"), 1)
+        self.assertIn("with_streams(Stream::Piped, Stream::Piped, Stream::Null)", self.method)
+        self.assertIn('worker("bridge once input", move || { let _ = input.write_all(argument.as_bytes());', self.method)
 
     def test_the_command_line_it_builds_reads_its_argument_from_stdin(self):
         import json
         import subprocess
         import sys
         import tempfile
-        self.assertIn("info.FileName = core;", self.method)
-        self.assertIn('var arguments = new StringBuilder("bridge");', self.method)
-        self.assertIn("arguments.Append(' ').Append(command);", self.method)
+        self.assertIn('self.core.to_string_lossy().into_owned(), "bridge".into()', self.method)
+        self.assertIn("args.push(call.command.clone())", self.method)
         code = CONTROLCLI
         message = "Keep going — 계속 \U0001f9e9\nwith a second line"
         with tempfile.TemporaryDirectory() as home:
@@ -261,138 +192,6 @@ class OneShotBridgeTests(unittest.TestCase):
         reply = json.loads(result.stdout)
         self.assertIs(reply["ok"], True)
         self.assertEqual(reply["settings"]["custom_message"], message)
-
-
-class FooterTests(unittest.TestCase):
-    """The strip along the bottom is as tall as what it holds.
-
-    A user reported the three buttons losing their bottom borders. The cause was not the
-    buttons: the strip's height was `MeasureText("Ag") + Px(46)`, a text measurement plus
-    a constant, and the row of buttons needed six pixels more than that arithmetic left -
-    the FlowLayoutPanel's default margin is 3px on every side and does not scale with the
-    display. The strip came out two pixels short, the row was clipped to 46 of its 48
-    pixels, and the last thing inside those two rows was every button's own bottom border.
-
-    Measured from a layout dump of the running window at 150%: the strip was 94 tall with
-    42 of padding, giving 52 to a grid whose preferred height was 54.
-
-    Since v0.6.4 the strip is a ground holding the save bar card, and the card is the grid:
-    the height is the card's content, the card's padding and the strip's padding, and it is
-    measured again whenever the window's font changes.
-    """
-
-    def setUp(self):
-        # By braces. This used to end at "the next `private void `" - a string that stops
-        # appearing the day the method after it is a `private static void`, after which the
-        # slice ran to the end of the file and every assertion below was made about the whole
-        # window rather than about the footer.
-        self.source = guiscan.settings()
-        self.method = guiscan.member_body("SettingsForm", "BuildFooter")
-
-    def test_the_height_is_measured_rather_than_derived_from_a_font(self):
-        self.assertNotIn('MeasureText("Ag", Font).Height + Px(46)', self.method,
-                         "a strip sized by a formula cannot know how tall an AutoSize "
-                         "button becomes once the font is applied")
-        self.assertIn("PreferredSize.Height", self.method,
-                      "the strip must be sized from what it contains")
-        self.assertIn("savebar.Padding.Vertical", self.method,
-                      "and must add the padding of the card the buttons sit in")
-        self.assertIn("footer.Padding.Vertical", self.method,
-                      "and must add the padding it declares")
-        self.assertIn("FontChanged += fit", self.method,
-                      "a height measured once is wrong again after the font changes")
-
-    def test_the_button_row_declares_its_margin(self):
-        self.assertIn("row.Margin = new Padding(0)", self.method,
-                      "the default 3px margin does not scale and is what went missing")
-
-    def test_the_height_is_set_after_the_content_exists(self):
-        add = self.method.index("footer.Controls.Add(savebar)")
-        height = self.method.index("footer.Height =")
-        self.assertLess(add, height,
-                        "measuring before the children are added measures nothing")
-
-    def test_the_reopen_note_is_measured_in_the_width_the_window_gives_it(self):
-        """The card grows to hold the reopen note, and the width it measures the note in must be the
-        one the note is about to get - worked out from the window's own width - not the width the card
-        was last laid out at. Showing the note is what asks for the height, and a window just made
-        narrower has not always laid the card out at its new width by then; measured at the card's old
-        width the note was given two lines where it takes four, and the layout a taller card asks for
-        from inside the layout that is running is dropped when that one ends. On CI's fonts that cut the
-        note off in Spanish, German and French from 150% up (v0.6.4; LayoutAuditTests measures both
-        orders now)."""
-        start = self.source.index("private int NoteWidth(Control row)")
-        width = self.source[start:self.source.index("\n        }\n", start)]
-        self.assertIn("DisplayRectangle.Width", width,
-                      "the note's room follows the window's width, which is never a layout behind")
-        self.assertNotIn("savebar.ClientSize", width,
-                         "the card's own width is the width it was last laid out at")
-        self.assertIn("footer.PerformLayout();", self.method,
-                      "a card left short by a layout that was already running is laid out again")
-        self.assertIn("Resize += follow;", self.method,
-                      "and that is asked for once the window's own layout is over")
-
-
-class NumericInsetTests(unittest.TestCase):
-    """The number in a Limits field is set in from the border, and by the border's rules.
-
-    A NumericUpDown paints its value hard against its frame, which reads as a number
-    pushed up against the box rather than placed inside it. WinForms offers no inner
-    padding for the control, so the space comes from the native edit underneath, through
-    the message an edit control has always had for this. Measured on the finished window
-    at 150%: the digit sits 8-9 device pixels in, or 5.3-6.0 logical, against the
-    ComboBox below it at 4.0.
-
-    Two ways of getting this wrong are worth pinning, because both are silent. Hooking
-    the *spinner's* `HandleCreated` looks right and does nothing - the spinner has a
-    handle before its child does, and the message goes to a control that is not there
-    yet, with no error. And padding the text with spaces would move the digit just as
-    well while changing the string the control parses, which is a data change wearing a
-    cosmetic one's clothes.
-    """
-
-    def setUp(self):
-        self.source = guiscan.settings()
-        self.method = guiscan.member_body("SettingsForm", "GiveTextRoom")
-
-    def test_the_margin_goes_to_the_edit_control_underneath(self):
-        self.assertIn("EM_SETMARGINS", self.method)
-        self.assertIn("EC_LEFTMARGIN", self.method,
-                      "only the left margin: the spinner buttons own the right edge")
-
-    def test_it_waits_for_the_edit_to_have_a_handle_not_the_spinner(self):
-        self.assertIn("edit.HandleCreated", self.method,
-                      "the spinner has a handle before its child does, so hooking the "
-                      "spinner sends the message into nothing and reports success")
-        self.assertNotIn("spin.HandleCreated", self.method)
-
-    def test_the_inset_scales_with_the_display(self):
-        self.assertIn("Px(INSET)", self.method,
-                      "a raw pixel count would shrink to nothing at 200%")
-        declared = re.search(r"private const int INSET = (\d+);", self.source)
-        self.assertIsNotNone(declared, "the inset should be named, not inlined")
-        self.assertLessEqual(int(declared.group(1)), 6,
-                             "past six logical pixels the number looks indented")
-
-    def test_the_value_itself_is_never_touched(self):
-        self.assertNotIn('" "', self.method,
-                         "leading spaces would move the digit and change what Save writes")
-        self.assertNotIn("TextAlign", self.method,
-                         "the number stays left aligned; only the margin changed")
-
-    def test_only_the_numeric_fields_ask_for_it(self):
-        """Retry timing is a ComboBox and is deliberately left alone."""
-        self.assertEqual(self.source.count("GiveTextRoom(spin)"), 2,
-                         "one call site on the NumericUpDown the two Limits rows share, and, from v0.6.11, one on "
-                         "the number of a value of the person's own (SettingsOwn.cs)")
-        self.assertEqual(self.source.count("GiveTextRoom(number.Spin)"), 1,
-                         "and one on the hour and the minute of a time of day of the person's own")
-        self.assertEqual(self.source.count("GiveTextRoom("), 4, "the declaration and those three calls")
-        # Every drop-down on the page is built by ChoiceCombo or LanguageCombo.
-        for builder in ("private SoftCombo ChoiceCombo(", "private SoftCombo LanguageCombo("):
-            start = self.source.index(builder)
-            body = self.source[start:self.source.index("return combo;", start)]
-            self.assertNotIn("GiveTextRoom", body, builder)
 
 
 def card_room(scale: float) -> tuple:
@@ -602,71 +401,6 @@ class WindowCompositionTests(unittest.TestCase):
         start = source.index(signature)
         return source[start:source.index("\n        }\n", start)]
 
-    def test_the_window_opens_at_a_size_the_overview_fits_and_does_not_grow(self):
-        """1000 by 618 (v0.6.24, the maintainer's decision of 2026-11-18; 588 in v0.6.24-beta.2, 664 from v0.6.5): the Overview whole in every
-        language at every scaling, each card a little taller than what it holds and the page's rhythm under the last row
-        (LayoutAuditTests holds the page to it) - the pages as tall as in the beta's 1000 by 681, which had a footer card
-        under every page and a header card 14 px taller. It now fits a 1920 by 1080 screen at 150% whole; on a shorter
-        one KeepOnScreen makes it as tall as the work area and the Overview still fits (LayoutAuditTests measures the
-        shortest window)."""
-        self.assertIn("ClientSize = new Size(Px(OpeningWidth), Px(OpeningHeight));", self.window)
-        width = int(re.search(r"internal const int OpeningWidth = (\d+);", self.window).group(1))
-        height = int(re.search(r"internal const int OpeningHeight = (\d+);", self.window).group(1))
-        self.assertEqual((width, height), (1000, 618))
-        # The work area of 1920 by 1080 at 150% with the taskbar (72 device pixels), and the frame the window keeps there
-        # with no title bar of Windows' (v0.6.24): 11 px below its client area at 144 DPI (SHORTEST_AT_150).
-        self.assertLessEqual(round(width * 1.5) + 22, 1920)
-        self.assertLessEqual(round(height * 1.5), SHORTEST_AT_150, "it no longer fits there; the reasoning above is out of date")
-        self.assertIn("ClientSize = new Size(Math.Max(Px(340), Math.Min(ClientSize.Width, screen.Width - frameWidth)),",
-                      self.method(self.window, "private void KeepOnScreen("), "a smaller screen makes the window smaller")
-        self.assertIn("MinimumSize = new Size(Px(800), Px(420));", self.window)
-        self.assertIn("KeepOnScreen();", self.window)
-        self.assertNotIn("FitToContent", self.window + self.dashboard,
-                         "growing to the tallest section laid everything out twice before the first paint")
-
-    def test_nothing_in_the_window_is_see_through(self):
-        """A see-through row asked its card to repaint its background - shadow and all - for
-        every repaint of the row and of each label in it: 540 card backgrounds, 11 s, in one
-        measured session of v0.6.3."""
-        for name, source in (("[settings]", self.window), ("[dashboard]", self.dashboard)):
-            with self.subTest(name):
-                self.assertNotIn("Color.Transparent", source)
-
-    def test_both_swaps_stop_painting_and_start_it_again_in_finally(self):
-        redraw = self.method(self.window, "private static bool Redraw(")
-        self.assertIn("WM_SETREDRAW", redraw)
-        self.assertIn("RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME", redraw)
-        self.assertIn("!control.Visible", redraw,
-                      "turning painting back on makes a window visible, so a hidden one is left alone")
-        for source, signature, host in ((self.dashboard, "private void ShowPage(", "pageHost"),
-                                        (self.window, "private void ShowSection(", "sectionScroll")):
-            body = self.method(source, signature)
-            with self.subTest(signature):
-                stop = body.index("bool paused = Redraw(%s, false);" % host)
-                attempt = body.index("try", stop)
-                finally_ = body.index("finally", attempt)
-                self.assertIn("if (paused) Redraw(%s, true);" % host, body[finally_:])
-
-    def test_a_swap_hides_and_shows_rather_than_removing_and_adding(self):
-        """Removing a page moved every native control in it to the parking window and back."""
-        for source, signature in ((self.dashboard, "private void ShowPage("),
-                                  (self.window, "private void ShowSection(")):
-            body = self.method(source, signature)
-            with self.subTest(signature):
-                self.assertNotIn("Controls.Clear()", body)
-                self.assertIn(".Visible = true;", body)
-
-    def test_a_page_switch_does_not_ask_again_for_a_snapshot_it_has_just_had(self):
-        show = self.method(self.dashboard, "private void ShowPage(")
-        self.assertRegex(show, r"snapshotAge\.ElapsedMilliseconds >= FreshMilliseconds\)\) RefreshNow\(\);")
-        self.assertIn("private const int FreshMilliseconds = 2000;", self.dashboard)
-        # The age of the read, so it starts again only when a read answers. A page built later is
-        # handed the snapshot already held (PageFor), and that made an old one look new.
-        self.assertRegex(self.method(self.dashboard, "private void Reread("),
-                         r"if \(Ok\(reply\)\)\s*\{\s*snapshotAge\.Restart\(\);\s*ApplySnapshot\(reply\);")
-        self.assertNotIn("snapshotAge", self.method(self.dashboard, "private void ApplySnapshot("))
-        self.assertNotIn("snapshotAge", self.method(self.dashboard, "private Control PageFor("))
-
     def test_nothing_out_of_sight_keeps_a_state_it_was_told_to_drop(self):
         """Pages and sections stay parented and hidden, and `Visible` answers false for anything in
         one, whatever the control itself was told - as `Enabled` does under a disabled parent. A
@@ -684,16 +418,6 @@ class WindowCompositionTests(unittest.TestCase):
         self.assertIn("Application.Idle += idle;", later)
         self.assertNotIn('pages["overview"] = BuildOverview();', self.dashboard)
         self.assertIn("if (snapshot != null) ApplySnapshot(snapshot);", self.method(self.dashboard, "private Control PageFor("))
-
-    def test_fonts_are_not_made_on_every_switch(self):
-        # v0.6.23 (perffix): ShowPage chooses its tab through MarkTab, which a page pressed before it is ready calls too.
-        self.assertIn("MarkTab(name);", self.method(self.dashboard, "private void ShowPage("))
-        for source, signature in ((self.dashboard, "private void MarkTab("),
-                                  (self.window, "private void ShowSection(")):
-            with self.subTest(signature):
-                body = self.method(source, signature)
-                self.assertNotIn("new Font(", body)
-                self.assertIn("Soft.RoleFont(", body)
 
     def test_a_scrolling_page_keeps_room_for_a_cards_lift(self):
         """A page that scrolls is the edge of every shadow on it, so the cards' lift must fit
@@ -942,39 +666,6 @@ class WindowCompositionTests(unittest.TestCase):
         self.assertIn('if (row != null && HasOverlay(row, "engine_unavailable")) return false;', known)
         self.assertIn("if (!KnownRunning(status, pending)) return Said(strings, \"status.not_running\"",
                       self.method(self.dashboard, "internal static string Headline("))
-
-    def test_the_strings_cache_is_checked_before_it_is_used(self):
-        constructor = self.window[self.window.index("private SettingsForm(PersistentBridge bridge, Dictionary<string, object> catalog"):]
-        constructor = constructor[:constructor.index("\n        }\n")]
-        self.assertLess(constructor.index("StringsCache.Key(root)"), constructor.index("StringsCache.Read(root, cacheKey)"))
-        self.assertLess(constructor.index("Task.Factory.StartNew"), constructor.index("Font = windowFont ?? AtDisplayScale(TextScale.Apply(SystemFonts.MessageBoxFont, textRead, TextSize));"),
-                        "the strings are asked for while the fonts and the icon are made")
-        read = self.method(self.window, "internal static Dictionary<string, object> Read(")
-        self.assertIn("(string)stored != key) return null;", read)
-        key = self.method(self.window, "internal static string Key(")
-        for part in ('"|window "', 'PreferencePart', '"|windows "', '"locales"', '"CODEX_AUTO_RESUME_LANG"'):
-            with self.subTest(part):
-                self.assertIn(part, key)
-        # v0.6.9: the settings file's own digest is not in the key. The only thing in that file these
-        # words depend on is the Interface language, which is in it by name, and keying on the whole
-        # file made every save of anything - a theme, a limit - open the next window cold.
-        self.assertNotIn("sha.ComputeHash(stored)", key)
-
-    def test_the_strings_cache_is_kept_in_config(self):
-        """Uninstall -Purge removes config\\, and the product writes only its own config\\ and logs\\."""
-        cache = self.window[self.window.index("internal static class StringsCache"):]
-        cache = cache[:cache.index("\n    }\n")]
-        self.assertIn('Path.Combine(Path.Combine(root, "config"), "strings-cache.json")',
-                      self.method(cache, "private static string PathIn("))
-        self.assertNotIn('"cache"', cache)
-
-    def test_the_strings_cache_is_written_under_a_short_name(self):
-        """.NET Framework refuses a path of 260 characters. With a GUID in the temporary file's
-        name, an installation in a deep folder failed every write - silently, because a failed
-        write is only a miss - and the window never once opened from its cache (measured)."""
-        write = self.method(self.window, "internal static void Write(string root, string key,")
-        self.assertNotIn("Guid", write)
-        self.assertIn("OwnProcess.Id", write)
 
 
 PROBE = r"""

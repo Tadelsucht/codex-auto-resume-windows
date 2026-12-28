@@ -19,6 +19,7 @@ CRATES = ROOT / "src/rust/crates"
 WINDOW = (CRATES / "car-ui/src/render_job/window.rs").read_text(encoding="utf-8")
 INSTALLER = (CRATES / "car-installer/src/render_job.rs").read_text(encoding="utf-8")
 THEME = (CRATES / "car-ui/src/theme.rs").read_text(encoding="utf-8")
+ROLES = (CRATES / "car-ui/src/theme/dashboard.rs").read_text(encoding="utf-8")
 PIN = "Theme::new(appearance, design, None)"
 
 
@@ -48,8 +49,10 @@ def check_font(test, source):
     test.assertIn("text: TextSize::default()", source)
     test.assertNotIn("message_font", source)
     test.assertIn("TextSize(1.0)", braces(THEME, THEME.index("impl Default for TextSize")))
-    style = braces(THEME, THEME.index("pub fn style(self, text: TextSize)"))
-    test.assertIn("_ => 9.0,", style)
+    test.assertIn("mod dashboard;", THEME)
+    style = braces(ROLES, ROLES.index("pub fn style(self, text: TextSize)"))
+    test.assertIn("_ => 0.0,", braces(style, style.index("let larger = match self")))
+    test.assertIn("let points = 9.0 + larger / DASHBOARD.get();", style)
     test.assertIn("_ => Weight::Regular,", style)
     test.assertIn("points / 72.0 * 96.0 * text.factor()", style)
 

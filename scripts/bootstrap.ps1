@@ -2437,30 +2437,28 @@ function Confirm-OlderReader {
         Resume-InterruptedPick -Home_ $Home_ -NoStartup:$NoStartup
         $stopped = Test-CurrentWatcherStopped -Home_ $Home_
         if ($null -eq $stopped) { return $false }
-        # Setup's untagged Test-OwedStart record also survives a reboot on form 5.
-        $name = '.codex-auto-resume-installing'
-        $path = Join-Path $Home_ $name
+        $name = '.codex-auto-resume-installing'; $path = Join-Path $Home_ $name
         $tag = Join-Path (Join-Path $Home_ 'app') $name
         if (-not $stopped) {
             $signin = if ($NoStartup) { 'off' } else { 'on' }
-            try {
+            $bytes = [Text.Encoding]::ASCII.GetBytes("$Edition running $signin $Was")
+            $publish = {
                 # Complete-InstallRecord can leave a tag without a record.
                 if (Test-Path -LiteralPath $tag) { [IO.File]::Delete($tag) }
                 $temp = $path + '.writing'
                 [IO.File]::Delete($temp)
                 $stream = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
-                try {
-                    $bytes = [Text.Encoding]::ASCII.GetBytes("$Edition running $signin $Was")
-                    $stream.Write($bytes, 0, $bytes.Length)
-                    $stream.Flush($true)
-                } finally { $stream.Dispose() }
+                try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
                 if (Test-Path -LiteralPath $path) {
                     [IO.File]::Replace($temp, $path, [System.Management.Automation.Language.NullString]::Value)
                 } else { [IO.File]::Move($temp, $path) }
-            } catch { return $false }
-            $script:RestartAfterCheck = $true
+            }
+            try { & $publish } catch { return $false }
+            $script:RestartAfterCheck = $true  # The installed stop cancels Setup's Test-OwedStart record, even on timeout.
+            $script:ReaderTimeout = (Stop-WatcherBeforeConversion -Home_ $Home_) -ne $true
+            try { & $publish } catch { return $false }
             $script:ReaderStart = Get-Item -LiteralPath $path -Force -ErrorAction Stop
-            if ((Stop-WatcherBeforeConversion -Home_ $Home_) -ne $true) { $script:ReaderTimeout = $true; return $false }
+            if ($ReaderTimeout) { return $false }
         } elseif (Test-Path -LiteralPath $path -PathType Leaf) {
             $info = [IO.FileInfo]::new($path)
             if ($info.Length -le 256 -and -not ($info.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
@@ -2509,7 +2507,6 @@ function Confirm-OlderReader {
 }
 
 function Complete-ReaderStart {
-    # A newer Setup can have replaced our record while we waited for its window.
     param([string]$Home_, $Record)
     $lock = [Threading.Mutex]::new($false, 'Local\CodexAutoResume.Install')
     try {
@@ -2818,8 +2815,8 @@ function Get-StateForm {
                 $size = 256 * $head[16] + $head[17]
                 if ($size -eq 1) { $size = 65536 }
                 $pages = 16777216 * [int64]$head[28] + 65536 * $head[29] + 256 * $head[30] + $head[31]
-                if ($read -ne 72 -or ($head[60..63] -join '.') -cne '0.0.0.6' -or
-                    ($head[68..71] -join '.') -cne '67.65.6.5' -or $pages * $size -ne $stream.Length) { return $null }
+                if ($read -ne 72 -or ($head[60..63] -join ',') -cne '0,0,0,6' -or
+                    ($head[68..71] -join ',') -cne '67,65,6,5' -or $pages * $size -ne $stream.Length) { return $null }
             }
         } finally { $stream.Dispose() }
         if ([Text.Encoding]::ASCII.GetString($head, 0, 15) -cne 'SQLite format 3') { return $null }
@@ -3293,7 +3290,7 @@ if ($CheckOnly -or $Update) {
 }
 
 # Whether what is installed is older than, the same as, or newer than what would be
-# installed. Null where there is no installation, or one whose manifest cannot be read.
+# installed. Null where there is no installation, 'unreadable' for one whose manifest cannot be read.
 #
 # A manifest that reads and declares a version this copy cannot read is not "no installation".
 # A copy of this script knows the version words of the day it was published and no later one:
@@ -3836,10 +3833,11 @@ try {
         }
         $ReaderLock.Dispose()
     }
-    if ((Test-Path variable:RestartAfterCheck) -and $RestartAfterCheck) {
+    # A subsequent explicit Stop can withdraw the republished start.
+    if ((Test-Path variable:RestartAfterCheck) -and $RestartAfterCheck -and
+        (-not (Test-Path variable:ReaderStart) -or [IO.File]::Exists($ReaderStart.FullName))) {
         try {
-            $after = Start-WatcherAfterOlder -Home_ $installHome -NoStartup:$NoStartup
-            if ($after -ceq 'started') { $script:ReaderTimeout = $false }
+            if ((Start-WatcherAfterOlder -Home_ $installHome -NoStartup:$NoStartup) -ceq 'started') { $script:ReaderTimeout = $false }
         }
         catch { Warn ('The watcher could not be started: ' + $_.Exception.Message) }
     }

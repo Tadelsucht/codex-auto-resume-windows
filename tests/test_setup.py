@@ -1,8 +1,5 @@
 """The one-file installers: scripts/build/make_setup.py and the program it builds, car-installer's car-setup-carrier.
 
-v0.6.29: that program is the Rust one, and every class that builds and runs a setup program here builds and runs that one,
-around the same TEST archives and with the same answers wanted. src/setup/window/Setup.cs, which it replaced, is still what the
-install pictures are drawn from; SourceTests holds it as before.
 
 Each release ships CodexAutoResume-Setup-v<version>.exe and CodexAutoResume-Advanced-Setup-v<version>.exe: the
 edition's release ZIP, byte for byte, inside a small program that unpacks it into a new folder of its own and
@@ -24,7 +21,7 @@ runs that archive's Install.cmd there. What is held here:
 * LongTempTests - a temporary folder long enough that the release's own entries run past 260 characters below
   it: everything is unpacked, run and removed all the same.
 * SilentTests - with -Silent, a stop ends the program by itself with its own code.
-* SourceTests, ReleaseTests, DocsTests - what the source, the release build and workflow, and the install
+* ReleaseTests, DocsTests - what the source, the release build and workflow, and the install
   instructions have to say.
 
 Every run points TEMP and TMP at a folder of the test's own, so nothing is unpacked anywhere else, and every
@@ -47,7 +44,6 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest import mock
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,16 +56,10 @@ if _TESTS not in sys.path:
 
 import languages  # noqa: E402
 import make_setup  # noqa: E402
+from setup_native import build, source  # noqa: E402
 
-CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
 CARGO = shutil.which("cargo")
-# The release's own profile links the whole program anew for each archive (fat LTO, one unit), minutes on a runner. The same
-# sources and flags are built here without that; the release build's own bytes are held by `make_setup.py --check` in
-# release.yml and by tests/test_rust_release.py.
-QUICK = {"CARGO_PROFILE_RELEASE_LTO": "off", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "16", "CARGO_PROFILE_RELEASE_OPT_LEVEL": "1"}
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-SOURCE = (ROOT / make_setup.SOURCE).read_text(encoding="utf-8")
-WINDOW = (ROOT / make_setup.WINDOW).read_text(encoding="utf-8")
 WORKFLOW = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
 
 # What the test archive's Install.cmd writes down, one line each, and the code it ends with - both through the
@@ -153,11 +143,6 @@ class Scratch:
 
     def left(self) -> list:
         return sorted(path.name for path in self.temp.iterdir())
-
-
-def build(archive: Path, out: Path, edition: str, version: str) -> Path:
-    with mock.patch.dict(os.environ, QUICK):
-        return make_setup.build(archive, out, edition, version)
 
 
 def build_around(entries: dict, folder: Path, edition: str = "standard", name: str = "Test-v9.9.9-win-x64.zip"):
@@ -516,151 +501,8 @@ class SilentTests(unittest.TestCase):
                     self.assertIn("code=7", out)
 
 
-def method(name: str) -> str:
-    """The text of a method of Setup.cs, from its signature to its closing brace."""
-    found = re.search(r"\n([ \t]+)(?:public |internal |private )?static \w+(?:<\w+>|\[\])? %s\(" % re.escape(name), SOURCE)
-    if not found:
-        raise AssertionError("Setup.cs has no method %s" % name)
-    end = SOURCE.index("\n" + found.group(1) + "}\n", found.end())
-    return SOURCE[found.start():end]
-
-
-class SourceTests(unittest.TestCase):
-    def test_the_first_thing_main_does_is_take_dlls_from_system32_alone_or_stop(self):
-        main = method("Main")
-        body = main[main.index("{") + 1:].strip()
-        self.assertTrue(body.startswith("if (!Dlls.FromSystem32Only())"), body[:80])
-        self.assertLess(main.index("Dlls.FromSystem32Only()"), main.index("Dlls.ConfigBeside()"))
-        self.assertLess(main.index("Dlls.ConfigBeside()"), main.index("Started("))
-        self.assertIn("\n[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]\n",
-                      SOURCE.replace("\r\n", "\n"))
-        self.assertEqual(SOURCE.count("DefaultDllImportSearchPaths"), 1)
-        self.assertIn("const uint LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x800;", SOURCE)
-        self.assertIn("return SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) && SetDllDirectory(\"\");",
-                      SOURCE)
-        self.assertIn("catch (EntryPointNotFoundException)", SOURCE)
-
-    def test_it_calls_into_kernel32_alone_by_exact_names(self):
-        imports = re.findall(r"\[DllImport\(([^\]]*)\)\]", SOURCE)
-        self.assertEqual(len(imports), 7)
-        for declaration in imports:
-            with self.subTest(declaration):
-                self.assertTrue(declaration.startswith('"kernel32.dll"'))
-                self.assertIn("ExactSpelling = true", declaration)
-                self.assertEqual("CharSet" in declaration, "EntryPoint" in declaration)
-
-    def test_it_reaches_no_network_no_registry_and_starts_only_cmd_from_system32(self):
-        """Setup.cs starts cmd.exe and, before it, the archive's own setup program by its full path in the folder just
-        unpacked, with the one switch that only asks (v0.6.28-beta.2, tests/test_setup_answers.py) - nothing else, and
-        neither with a window of its own. The window it shows
-        (src/setup/window/SetupWindow.cs) starts one more program, once it has finished and only where the person left
-        "Open the Dashboard" on: the installation's Dashboard, by its full path in the home it has just installed.
-        The window reads Windows' theme and text size from the registry, as the settings window does
-        (src/gui/SoftTheme.cs), and writes nothing there; the guide is a link the person follows in their browser."""
-        for forbidden in (r"System\.Net", r"WebClient", r"WebRequest", r"Socket", r"Microsoft\.Win32\.Registry",
-                          r"RegistryKey", r"runas", r"(?<!Use)ShellExecute", r"CreateProcess", r"UseShellExecute = true"):
-            for name, text in (("Setup.cs", SOURCE), ("SetupWindow.cs", WINDOW)):
-                with self.subTest(forbidden, file=name):
-                    self.assertIsNone(re.search(forbidden, text))
-        self.assertIn("start.UseShellExecute = false;", SOURCE)
-        self.assertIn("start.CreateNoWindow = true;", method("Install"))
-        self.assertEqual(make_setup.REFERENCES, ("System.dll", "System.IO.Compression.dll", "System.Drawing.dll",
-                                                 "System.Windows.Forms.dll"))
-        self.assertEqual(SOURCE.count("Process.Start("), 2)
-        self.assertEqual(SOURCE.count("new ProcessStartInfo("), 2)
-        asked = method("Asked")
-        self.assertIn('string program = Path.Combine(folder, "payload\\\\app\\\\bin\\\\codex-auto-resume-setup.exe");', asked)
-        self.assertIn("new ProcessStartInfo(program, AnswersSwitch)", asked)
-        self.assertIn('const string AnswersSwitch = "-Answers";', SOURCE)
-        self.assertIn("start.UseShellExecute = false;", asked)
-        self.assertIn("start.CreateNoWindow = true;", asked)
-        self.assertIn('new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))', SOURCE)
-        install = method("Install")
-        self.assertIn("start.UseShellExecute = false;", install)
-        self.assertIn('start.Arguments = "/d /s /c \\"\\"" + script + "\\""', install)
-        self.assertIn("start.WorkingDirectory = folder;", install)
-        self.assertIn('string script = Path.Combine(folder, "Install.cmd");', install)
-        # The Dashboard is started in front by HostApp.StartInFront (v0.6.17, src/gui/HostApp.cs), with no shell:
-        # tests/test_no_console_windows.py holds that line.
-        self.assertEqual(WINDOW.count("Process.Start("), 0)
-        self.assertIn("string exe = Path.Combine(home, Dashboard);", WINDOW)
-        self.assertIn('internal const string Dashboard = "CodexAutoResumeSettings.exe";', WINDOW)
-
-    def test_without_the_switch_or_a_hook_it_is_the_window_and_a_stop_is_a_message_box(self):
-        started = method("Started")
-        self.assertLess(started.index("if (wait)"), started.index("return Windowed(arguments);"))
-        self.assertLess(started.index("return Windowed(arguments);"), started.index("Carried.Read()"))
-        stopped = method("Stopped")
-        self.assertIn("else if (wait && processes == 0)", stopped)
-        self.assertIn("SetupWindow.Tell(text);", stopped)
-        self.assertIn("[STAThread]\n        static int Main(", SOURCE.replace("\r\n", "\n"))
-
-    def test_every_stop_asks_whether_it_may_wait_and_silent_says_no(self):
-        # Each Say.Stopped is told, not left to wait: by a hook or -Silent, which nothing else is.
-        stops = re.findall(r"Say\.Stopped\([^;]*?\);", SOURCE)
-        self.assertGreaterEqual(len(stops), 7)
-        for stop in stops:
-            self.assertTrue(stop[:-2].endswith(("wait", "Waits(arguments)", "!Passed.Silent(arguments)")), stop)
-        self.assertIn("return !Hook(arguments) && !Passed.Silent(arguments);", SOURCE)
-        self.assertIn('string.Equals(argument, "-Silent", StringComparison.OrdinalIgnoreCase)', SOURCE)
-
-    def test_its_manifest_asks_for_no_elevation(self):
-        manifest = (ROOT / make_setup.MANIFEST).read_text(encoding="utf-8")
-        self.assertIn('<requestedExecutionLevel level="asInvoker" uiAccess="false" />', manifest)
-        self.assertEqual(make_setup.manifest_bytes().count(b"\r\n"), make_setup.manifest_bytes().count(b"\n"))
-
-    def test_its_own_exit_codes_are_apart_from_install_cmds_and_from_each_other(self):
-        codes = [int(value) for value in re.findall(r"internal const int \w+ = (\d+);", SOURCE)]
-        self.assertEqual(len(codes), 8, "and since v0.6.16 Cancelled, the window closed before anything ran")
-        self.assertEqual(len(set(codes)), len(codes))
-        self.assertFalse(set(codes) & {0, 1, 14}, "Install.cmd passes back 0, 1 and 14")
-        installer = (ROOT / "src" / "setup" / "python" / "install.ps1").read_text(encoding="utf-8")
-        self.assertEqual(set(re.findall(r"(?m)exit (\d+)", installer)), {"0", "1"})
-        self.assertIn("$EDITION_CHANGE_REFUSED = 14", installer)
-
-    def test_every_file_it_writes_or_removes_goes_by_its_long_name(self):
-        into = method("Into")
-        self.assertIn("string written = LongName.Of(target);", into)
-        self.assertIn("new FileStream(written,", into)
-        self.assertNotIn("new FileStream(target,", into)
-        self.assertIn("CreateDirectory(LongName.Of(path), IntPtr.Zero)", SOURCE)
-        self.assertIn("CreateFile(LongName.Of(path),", SOURCE)
-        self.assertIn("new DirectoryInfo(LongName.Of(Path))", SOURCE)
-        self.assertIn('[assembly: TargetFramework(".NETFramework,Version=v4.8"', make_setup.version_source(
-            "standard", "9.9.9"), "a \\\\?\\ name needs .NET Framework 4.6.2's path handling, not 4.0's")
-
-    def test_a_closed_console_window_is_heard_and_the_folder_removed_first(self):
-        self.assertIn("SetConsoleCtrlHandler(heard, true);", SOURCE)
-        self.assertIn("static readonly Handler heard = Heard;", SOURCE, "the handler outlives the collector")
-        started = method("Started")
-        self.assertLess(started.index("Closing.Watch();"), started.index("Folder.Fresh("))
-        cleanup = started[started.index("finally"):]
-        self.assertLess(cleanup.index("folder.Remove()"), cleanup.index("Closing.Done();"))
-
-    def test_no_console_handler_is_added_or_taken_away_after_the_one_that_waits_for_the_folder(self):
-        """Windows holds its list of console handlers while one of them runs, and Closing's runs until the folder
-        is removed. Install added Console.CancelKeyPress's handler for Ctrl+C and took it away as Install.cmd
-        ended: when the window closed at that moment, taking it away waited for Closing's handler, which waited
-        for the folder, until Windows ended the program with the folder there (CloseTests, on GitHub and here).
-        Ctrl+C is answered by Closing's handler instead, from Install.cmd's start on."""
-        code = "\n".join(line for line in SOURCE.splitlines() if not line.lstrip().startswith("//"))
-        self.assertNotIn("CancelKeyPress", code)
-        self.assertEqual(len(re.findall(r"\bSetConsoleCtrlHandler\(", code)), 2, "its declaration and Watch's call")
-        heard = method("Heard")
-        self.assertLess(heard.index("return outliveCtrlC;"), heard.index("cleaned.WaitOne("))
-        install = method("Install")
-        self.assertLess(install.index("Closing.OutliveCtrlC();"), install.index("Process.Start("))
-
-    def test_it_unpacks_the_bytes_it_checked(self):
-        started = method("Started")
-        self.assertLess(started.index("Carried.Read()"), started.index("Folder.Fresh("))
-        self.assertLess(started.index("Folder.Fresh("), started.index("Unpacking.Into(archive, folder.Path)"))
-        self.assertIn("finally", started)
-        self.assertIn("folder.Remove()", started[started.index("finally"):])
-
-
 class CarrierSourceTests(unittest.TestCase):
-    """The Rust setup program: the order of its start and what it starts, as SourceTests holds them for Setup.cs."""
+    """The Rust setup program: the order of its start and what it starts."""
 
     @classmethod
     def setUpClass(cls):
@@ -691,12 +533,20 @@ class CarrierSourceTests(unittest.TestCase):
             for other in ("Command::new", "ShellExecute", "runas"):
                 self.assertNotIn(other, text)
 
-    def test_its_manifest_asks_for_no_elevation_and_its_codes_are_setup_cs_s(self):
+    def test_its_manifest_asks_for_no_elevation_and_its_codes_are_reserved(self):
         manifest = (ROOT / make_setup.NATIVE_MANIFEST).read_text(encoding="utf-8")
         self.assertIn('level="asInvoker"', manifest)
         codes = re.findall(r"pub const \w+: i32 = (\d+);", self.carrier)
         self.assertEqual(codes, [str(code) for code in range(40, 47)])
-        self.assertLessEqual(set(codes), set(re.findall(r"internal const int \w+ = (\d+);", SOURCE)))
+        self.assertIn("pub const CANCELLED: i32 = 47;", source("flow"))
+        installer = (ROOT / "src" / "setup" / "python" / "install.ps1").read_text(encoding="utf-8")
+        self.assertEqual(set(re.findall(r"(?m)exit (\d+)", installer)), {"0", "1"})
+        self.assertIn("$EDITION_CHANGE_REFUSED = 14", installer)
+
+    def test_ctrl_c_is_handled_before_starting_the_installer(self):
+        # car-platform's setup tests also exercise a close during cleanup.
+        self.assertLess(self.install.index("setup::outlive_ctrl_c();"),
+                        self.install.index("install_with(folder, args, out, &home(), &mut launch)"))
 
 
 class ReleaseTests(unittest.TestCase):

@@ -265,9 +265,8 @@ impl Engine {
                 return Ok(());
             }
         }
-        let app = self.backend.app_identity()?;
-        // P16: a conversation the app does not hold waits for it to be opened (A11) - and, with no app, for the app -
-        // unless the plug names a route that continues it otherwise, which core carries out (engine/routes.rs).
+        let app = self.backend.app_for_thread(thread)?;
+        // P16: wait for the app and the conversation unless the plug names a route.
         let (route, loaded) = self.route(row, &app, &mut vector)?;
         if !truthy(&app) && route.is_none() {
             let reason = self.no_app_reason();
@@ -613,10 +612,10 @@ impl Engine {
         {
             return self.refund_launch(current, &claim, "waiting_retry", "released_before_send");
         }
-        let Some(message) = self.spend_once_words(current, &claim, once, message, plain)? else {
+        let Some(msg) = self.spend_once_words(current, &claim, once, message, plain)? else {
             return Ok(());
         };
-        let Some(words) = self.queue_words(current, message, client.is_some(), resend)? else {
+        let Some(words) = self.queue_words(current, &claim, msg, client.is_some(), resend)? else {
             return Ok(());
         };
         self.log(Some(&thread), "queue_submission_started", Value::Null);
@@ -644,7 +643,7 @@ impl Engine {
                 }
             };
             if let (Some(slot), Some(pool)) = (slot, self.pool.as_mut()) {
-                pool.launch(slot, call, Some(key), rec);
+                pool.launch(slot, call, Some(key), (rec, claim));
             }
             return Ok(());
         }
@@ -669,7 +668,7 @@ impl Engine {
                 _ => py::row(vec![("outcome", Value::from("unknown"))]),
             }
         };
-        self.settle_launch(current, &response, resend);
+        self.settle_launch(current, &claim, &response, resend);
         Ok(())
     }
 

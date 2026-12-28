@@ -281,12 +281,14 @@ impl Settings {
         }
     }
     pub fn update_controls(&mut self, v: &mut View<'_>) {
-        if self.input.focus != v.nodes.focused {
+        // The shell routes its own tabs, including whether focus came from the pointer.
+        let focus = v.nodes.focused.filter(|&id| v.nodes.key(id).is_some());
+        if self.input.focus != focus {
             if let Some(id) = self.input.focus {
                 feed(v.tree, id, v.clock, v.room, Input::Blur);
             }
-            self.input.focus = v.nodes.focused;
-            if let Some(id) = v.nodes.focused {
+            self.input.focus = focus;
+            if let Some(id) = focus {
                 let by = if self
                     .input
                     .pointer

@@ -18,7 +18,7 @@ use std::os::windows::io::{AsRawHandle, BorrowedHandle};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WAIT_FAILED, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WAIT_FAILED, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_TAB;
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE,
@@ -113,8 +113,9 @@ fn tray_dispatches_release_before_checking_for_close() {
     );
 }
 
-/// Sleeps. A message that has not been handled yet ends it at once, one seen before too.
-pub fn rest(until: Until<'_>) {
+/// Sleeps. A message that has not been handled yet ends it at once, one seen before too. Answers which of the chains
+/// ended it: that wait took the place the chain had ([`super::device::Canvas::take`]).
+pub fn rest(until: Until<'_>) -> Option<usize> {
     let mut handles = [HANDLE::default(); MOST];
     let (count, time) = match until {
         Until::Message => (0, u32::MAX),
@@ -140,6 +141,8 @@ pub fn rest(until: Until<'_>) {
         // A handle nobody can wait for: a frame's time, or the loop would turn without rest.
         std::thread::sleep(FRAME);
     }
+    let which = ended.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
+    (which < count).then_some(which)
 }
 
 /// Never less than asked for, or a loop that waits for a moment turns without end before it.

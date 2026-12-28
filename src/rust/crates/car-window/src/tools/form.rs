@@ -84,7 +84,7 @@ impl Frame {
         m: Measuring<'_>,
         room: Room,
         skin: &Skin,
-        title: &str,
+        (title, maximise): (&str, Option<&str>),
         locale: &str,
         size: (f32, f32),
     ) -> Drawn<(Dialog, Self)> {
@@ -100,7 +100,7 @@ impl Frame {
                     sizing: Sizing::Resizable {
                         minimum: (320., 240.),
                     },
-                    maximise: None,
+                    maximise,
                 },
             },
             setter,

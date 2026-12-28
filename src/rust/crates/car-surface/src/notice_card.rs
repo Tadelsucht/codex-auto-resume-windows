@@ -463,7 +463,7 @@ pub fn mirror(plan: &Value) -> Py<Value> {
         if parts.len() != 4 {
             return Err("ValueError");
         }
-        let minus = |value: &Value| -> Py<Value> { subtract(&width, value) };
+        let minus = |value: &Value| subtract(&width, value);
         Ok(Value::Array(vec![
             minus(&parts[2])?,
             parts[1].clone(),

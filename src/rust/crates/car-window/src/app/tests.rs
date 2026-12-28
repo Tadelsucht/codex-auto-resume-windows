@@ -623,3 +623,5 @@ mod dismiss_tests;
 mod first_frame_tests;
 #[path = "switch_tests.rs"]
 mod switch_tests;
+#[path = "tab_faces.rs"]
+mod tab_faces;

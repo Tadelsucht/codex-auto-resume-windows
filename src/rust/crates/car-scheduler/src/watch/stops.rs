@@ -69,9 +69,8 @@ pub(super) fn remember<H: Host>(host: &H, row: &Row, queued: &[Map]) -> Result<(
 pub(super) fn without_history<H: Host>(
     host: &mut H,
     row: &Row,
-    error: Option<&'static str>,
+    unavailable: impl FnOnce() -> Result<(), Fault>,
 ) -> Result<(), Fault> {
-    let unavailable = || error.map_or(Ok(()), |class| Err(Fault::from_class(class)));
     let reason = if settling(row) {
         None
     } else if let Some(reason) = requested(host, row)? {
@@ -195,9 +194,7 @@ pub(super) fn guard<H: Host>(
             return Ok(());
         }
     }
-    if host.watch_source().queue_fingerprints()
-        && ownership::edited(host, row, queued).map_err(Fault::from_class)?
-    {
+    if host.watch_source().queue_fingerprints() && ownership::edited(host, row, queued)? {
         return Ok(());
     }
     remember(host, row, queued)?;

@@ -122,7 +122,7 @@ impl Engine {
         reason: &str,
     ) -> Py<()> {
         let now = self.now();
-        let next = now + self.word_delay();
+        let next = now + self.word_delay(&s(before, "interruption_id"));
         let stamp = get(claim, "submitted_at");
         match self
             .store

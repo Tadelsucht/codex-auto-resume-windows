@@ -3,6 +3,8 @@
 
 #[path = "support/desktop.rs"]
 mod desktop;
+#[path = "support/trees.rs"]
+mod trees;
 
 use std::sync::Arc;
 
@@ -43,6 +45,12 @@ fn main() {
         row(23, 11, &updated, 150, false), // a different build during an update
     ];
     let mut stand = Stand::new(rows, &[20]);
+    stand.only_lock = Some(
+        folder
+            .join(format!("{THREAD}.lock"))
+            .to_string_lossy()
+            .into_owned(),
+    );
     stand.signed_engines = vec![path.to_string(), updated.to_string()];
     let stand = Arc::new(stand);
     let mut backend = Backend::new(
@@ -58,7 +66,7 @@ fn main() {
         (vec![(20, 130)], "loaded"),
         (vec![], "notLoaded"),
         (vec![(20, 131)], "unknown"), // reused pid
-        (vec![(21, 120)], "unknown"), // sibling engine
+        (vec![(21, 120)], "loaded"),  // the sibling owns this conversation
         (vec![(20, 130), (21, 120)], "unknown"),
         (vec![(22, 140)], "elsewhere"),
     ] {
@@ -70,11 +78,46 @@ fn main() {
         );
     }
     *stand.locks.lock().unwrap() = vec![(20, 130)];
+    for (pid, born, image) in [
+        (20, 131, path.as_ref()),
+        (20, 130, updated.as_ref()),
+        (10, 101, app.as_str()),
+    ] {
+        *stand.switch.lock().unwrap() = Some((
+            pid,
+            car_codex::system::object(vec![
+                ("pid", pid.into()),
+                ("created", born.into()),
+                ("path", image.to_lowercase().as_str().into()),
+            ]),
+        ));
+        assert_eq!(backend.loaded(THREAD, &identity).unwrap(), "unknown");
+    }
     assert_eq!(backend.loaded("invalid", &identity).unwrap(), "unknown");
     for holders in [vec![], vec![20, 21], vec![21]] {
         *stand.holders.lock().unwrap() = holders;
-        assert_eq!(backend.loaded(THREAD, &identity).unwrap(), "unknown");
+        assert_eq!(backend.loaded(THREAD, &identity).unwrap(), "loaded");
     }
+    *stand.holders.lock().unwrap() = vec![];
+    assert!(backend.app_identity().unwrap().is_none());
+    assert_ne!(
+        backend.recovery_identity(Some(THREAD)).unwrap(),
+        car_machine::json::Value::Null
+    );
+    let second_home = scratch.join("other");
+    std::fs::create_dir_all(second_home.join("thread-writer-locks")).unwrap();
+    let mut other = Backend::new(
+        stand.clone(),
+        &second_home.to_string_lossy(),
+        &path,
+        true,
+        "1",
+    );
+    assert_eq!(
+        other.recovery_identity(Some(THREAD)).unwrap(),
+        car_machine::json::Value::Null
+    );
+    assert_eq!(other.loaded(THREAD, &identity).unwrap(), "unknown");
     *stand.holders.lock().unwrap() = vec![23];
     backend.named_engine = true;
     assert!(backend.app_identity().unwrap().is_none());
@@ -82,6 +125,16 @@ fn main() {
     assert_eq!(backend.served_elsewhere, vec![updated.to_string()]);
     assert_eq!(backend.codex_exe, path);
     assert_eq!(backend.loaded(THREAD, &identity).unwrap(), "unknown");
+    backend.named_engine = false;
+    *stand.holders.lock().unwrap() = vec![20, 23];
+    let mixed = backend.app_identity().unwrap().unwrap();
+    *stand.locks.lock().unwrap() = vec![(23, 150)];
+    assert_eq!(backend.loaded(THREAD, &mixed).unwrap(), "unknown");
+    assert_eq!(backend.served_elsewhere, vec![updated.to_string()]);
+    let Some(car_machine::json::Value::Object(layout)) = backend.layout.as_deref() else {
+        panic!("missing layout")
+    };
+    assert_eq!(layout.get("database_holders"), Some(&2.into()));
     drop(backend);
     // The exec-server a restart left, alone, with nobody seen holding the databases: paired and not proven. The conversation
     // is loaded only where that very process holds its lock, so the app-server that comes next is never mistaken for it.
@@ -119,6 +172,7 @@ fn main() {
             "{locks:?}"
         );
     }
+    trees::trees();
     std::fs::remove_dir_all(scratch).unwrap();
     println!("ok   exactly one writer with the paired server identity is loaded");
 }

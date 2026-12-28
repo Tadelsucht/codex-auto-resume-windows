@@ -116,6 +116,14 @@ impl Tab {
         self.chosen
     }
 
+    /// A rebuilt strip keeps the selection glide. Pointer and keyboard state belong to the old router.
+    pub fn continue_selection(&mut self, clock: &Clock, old: &Tab) -> Option<Change> {
+        let chosen = self.chosen;
+        self.turn = old.turn;
+        self.chosen = old.chosen;
+        self.set_chosen(clock, chosen)
+    }
+
     pub fn set_chosen(&mut self, clock: &Clock, chosen: bool) -> Option<Change> {
         if self.chosen == chosen {
             return None;
@@ -319,5 +327,29 @@ impl Tabs {
         };
         let to = if on { at + 1 } else { at + count - 1 };
         Some(self.tabs[to % count])
+    }
+}
+
+#[test]
+fn only_a_horizontal_strip_reverses_left_and_right() {
+    use crate::layout::Style;
+    let mut tree = Tree::new(Style::default(), None);
+    let ids: Vec<_> = (0..3)
+        .map(|_| tree.add(tree.root(), Style::default(), None).unwrap())
+        .collect();
+    for (stand, flow, left, right) in [
+        (Stand::Strip, Flow::LeftToRight, 0, 2),
+        (Stand::Strip, Flow::RightToLeft, 2, 0),
+        (Stand::Column, Flow::RightToLeft, 0, 2),
+    ] {
+        let group = Tabs::new(ids.clone(), stand);
+        for (key, index) in [
+            (Key::Left, left),
+            (Key::Right, right),
+            (Key::Up, 0),
+            (Key::Down, 2),
+        ] {
+            assert_eq!(group.arrow(ids[1], key, flow), Some(ids[index]));
+        }
     }
 }

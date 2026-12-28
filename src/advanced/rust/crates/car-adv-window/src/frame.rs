@@ -234,6 +234,7 @@ impl Features {
         );
         list.locale = v.locale.into();
         list.left_chips = true;
+        list.reveal_on_click = false;
         let rail_box = group(
             v,
             p,
@@ -373,7 +374,11 @@ impl Features {
         if place.rect.h > 0. && self.reveal {
             self.reveal = false;
             v.tree.change::<List>(id, |l| {
-                l.reveal_selection(place);
+                // Choosing before layout used a one-row viewport. Restore the list independently of the cards.
+                l.set_first_row(place, self.list_top.unwrap_or(0));
+                if self.list_top.is_none() {
+                    l.reveal_selection(place);
+                }
                 Some(Change::Look)
             });
             if let Some(scroll) = v.nodes.scroll {
@@ -576,6 +581,7 @@ impl Features {
         {
             self.open(id, out)
         }
+        self.list_top = v.tree.get::<List>(id).map(List::first_row);
     }
     pub fn list_input(
         &mut self,
@@ -662,6 +668,9 @@ impl Features {
         });
         if let Some(s) = chosen {
             self.open(s, out)
+        }
+        if used {
+            self.list_top = v.tree.get::<List>(id).map(List::first_row);
         }
         used
     }

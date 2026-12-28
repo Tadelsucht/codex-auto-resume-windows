@@ -7,7 +7,7 @@
 pub mod depth;
 pub mod shape;
 
-use std::cell::{Ref, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use car_platform::ui::painter::{Painter, Stroke};
@@ -153,7 +153,7 @@ impl Skin {
         size: (i32, i32),
         radius: f32,
         inset: f32,
-    ) -> Option<Ref<'_, Geometry>> {
+    ) -> Option<Geometry> {
         let scale = painter.scale();
         let key = OutlineKey {
             size,
@@ -180,7 +180,9 @@ impl Skin {
             }
             outlines.insert(key, made);
         }
-        Ref::filter_map(self.outlines.borrow(), |outlines| outlines.get(&key)).ok()
+        // A clipped dialog can add more outlines while it paints. Keep the
+        // geometry handle, without borrowing the cache across the callback.
+        self.outlines.borrow().get(&key).cloned()
     }
 
     fn radius(&self, painter: &Painter<'_>, corner: Corner, pixels: Pixels) -> f32 {

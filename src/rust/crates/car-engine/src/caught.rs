@@ -284,6 +284,7 @@ impl Source for Caught<dyn Source> {
 impl Backend for Caught<dyn Backend> {
     held_each! {
         fn app_identity() -> Value;
+        fn app_for_thread(thread_id: &str) -> Value;
         fn loaded(thread_id: &str, app_identity: &Value) -> Value;
         fn usage() -> Value;
         fn delete_queue(thread_id: &str, queue_id: &str) -> Value;

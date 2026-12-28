@@ -26,8 +26,8 @@ pub struct Raised {
 }
 
 impl Raised {
-    pub fn new(class: &str, message: impl Into<String>) -> Raised {
-        Raised {
+    pub fn new(class: &str, message: impl Into<String>) -> Self {
+        Self {
             class: class.to_owned(),
             message: message.into(),
         }
@@ -509,16 +509,15 @@ impl Outside for SystemOutside {
                 .collect(),
         );
         let said = std::cell::RefCell::new(Vec::new());
-        let logged = |line: &str| -> Result<(), car_surface::seam::Raised> {
+        let logged = |line: &str| {
             said.borrow_mut().push(line.to_owned());
             Ok(())
         };
-        let announce =
-            |notice: car_surface::notifier::Notice| -> Result<(), car_surface::seam::Raised> {
-                car_watcher::notices::deliver(&notice, None, &Value::Bool(false))
-                    .map(|_| ())
-                    .map_err(|failed| car_surface::seam::Raised::new(failed.class()))
-            };
+        let announce = |notice: car_surface::notifier::Notice| {
+            car_watcher::notices::deliver(&notice, None, &Value::Bool(false))
+                .map(|_| ())
+                .map_err(|failed| car_surface::seam::Raised::new(failed.class()))
+        };
         let buttons = crate::uris::StopButton(app);
         let with = car_surface::notifier::Activation {
             control: Some(&buttons),

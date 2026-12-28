@@ -128,16 +128,14 @@ class WorldDiff(QuietBase):
                                label="watcher %s, Run value %r" % (running, value))
 
     def test_the_run_value_that_belongs_here(self):
-        def build(workspace):
-            return [request("status", ident=1)]
-
         for form in ("pythonw.exe {home}\\watcher-launcher.py run", "pythonw.exe -X x {home}\\watcher-launcher.py run",
                      "{home}\\runtime\\pythonw.exe {home}\\app\\src\\auto_resume.py --home {home} run",
                      "pythonw.exe C:\\somewhere\\auto_resume.py --home {home}\\ run"):
             with self.subTest(form=form):
-                self.asked("golden", build, label="Run value %r" % form, world=lambda workspace, form=form: {
-                    "watcher_running": True, "now": golden_now(),
-                    "startup_value": form.format(home=str(workspace / "home"))})
+                self.same("golden", lines(request("status")), label="Run value %r" % form,
+                          judge_startup=True, world=lambda workspace, form=form: {
+                              "watcher_running": True, "now": golden_now(),
+                              "startup_value": form.format(home=str(workspace / "home"))})
 
     def test_managed_keys(self):
         for held in managed_worlds():

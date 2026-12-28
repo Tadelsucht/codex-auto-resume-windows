@@ -307,3 +307,84 @@ fn the_stored_look_is_read_as_the_settings_layer_reads_it_in_one_parse() {
     }
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+// The Python settings reader and the opening window see exactly the same scratch files.
+#[test]
+#[ignore = "test_gui_theme supplies scratch files and compares the two readers"]
+fn python_appearance_cases() {
+    use car_ui::theme::{Corner, Recipe, Token};
+    let root = std::path::PathBuf::from(std::env::var_os("CAR_APPEARANCE_CASES").unwrap());
+    for entry in std::fs::read_dir(root).unwrap() {
+        let case = entry.unwrap();
+        let file = case.path().join("config/settings.json");
+        let map = stored(file);
+        let resolve = |mode| {
+            Preferences::resolve(
+                &map,
+                &Request::default(),
+                &plain_monitor(),
+                &registry(Some(mode)),
+                None,
+            )
+        };
+        let dark = resolve(0);
+        let light = resolve(1);
+        let theme = match (dark.theme.appearance(), light.theme.appearance()) {
+            (Appearance::Dark, Appearance::Light) => "system",
+            (Appearance::Dark, Appearance::Dark) => "dark",
+            (Appearance::Light, Appearance::Light) => "light",
+            _ => panic!("invalid appearance"),
+        };
+        println!(
+            "case {} {theme} {} {}",
+            case.file_name().to_str().unwrap(),
+            dark.theme.design().name(),
+            dark.reduced
+        );
+    }
+    let system = SystemColours {
+        window: Colour::rgb(1, 0, 0),
+        window_text: Colour::rgb(2, 0, 0),
+        window_frame: Colour::rgb(3, 0, 0),
+        control: Colour::rgb(4, 0, 0),
+        grey_text: Colour::rgb(5, 0, 0),
+        highlight: Colour::rgb(6, 0, 0),
+        highlight_text: Colour::rgb(7, 0, 0),
+    };
+    for design in Design::ALL {
+        let name = design.name();
+        for (light, a) in [
+            ("light", Appearance::Light),
+            ("dark", Appearance::Dark),
+            ("contrast", Appearance::Contrast(system)),
+        ] {
+            let theme = Theme::new(a, design, None);
+            for t in Token::ALL {
+                let v = theme.colour(t);
+                println!(
+                    "colour {name} {light} {t:?} #{:02X}{:02X}{:02X}",
+                    v.r, v.g, v.b
+                );
+            }
+            for corner in [Corner::Card, Corner::Control, Corner::Small, Corner::Check] {
+                println!(
+                    "radius {name} {light} {corner:?} {}",
+                    theme.radius(corner, 100.)
+                );
+            }
+            for recipe in Recipe::ALL {
+                for s in theme.shadows(recipe) {
+                    println!(
+                        "shadow {name} {light} {recipe:?} {} {} {} {} {} {}",
+                        s.token,
+                        s.dx.f(),
+                        s.dy.f(),
+                        s.blur.f(),
+                        s.alpha.f(),
+                        s.inset
+                    );
+                }
+            }
+        }
+    }
+}

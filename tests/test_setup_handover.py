@@ -33,7 +33,6 @@ _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import guiscan  # noqa: E402
 from download_standin import BRIDGE  # noqa: E402
 from test_edition_bootstrap import PACKAGE, required_entries, stub_installer  # noqa: E402
 import test_version_picker as picker  # noqa: E402  (its PickerRun harness; none of its tests run here)
@@ -501,137 +500,55 @@ def lifted(functions, body: str, **environment) -> str:
 
 
 # ------------------------------------------------------------------------------------------- the Dashboard's side
-# name -> (what the bootstrap printed, its exit code, RunBootstrap's answer)
-UPDATES = {
-    "handed_over": ("update: available 0.6.26 0.6.27\nupdate: handover 0.6.26 0.6.27 0", 17, "handover"),
-    "not_finished": ("update: available 0.6.26 0.6.27\nupdate: handover 0.6.26 0.6.27 1602", 17, "handover-unfinished"),
-    "line_without_its_code": ("update: handover 0.6.26 0.6.27", 17, "failed"),
-    "code_without_its_line": ("update: available 0.6.26 0.6.27", 17, "failed"),
-    "line_with_another_code": ("update: handover 0.6.26 0.6.27 0", 0, "failed"),
-    "installed_as_before": ("update: available 0.6.26 0.6.27", 0, "installed"),
-}
-# name -> (what -Pick printed, its exit code, PickLine's outcome, the version and edition it read)
-OFFERED = "pick: offered newer,release,kept,latest"
-PICKS = {
-    "handed_over": (OFFERED + "\npick: handover 0.6.27 standard 0", 17, "handover", "0.6.27 standard"),
-    "not_finished": (OFFERED + "\npick: handover 0.6.27 advanced 5", 17, "handover-unfinished", "0.6.27 advanced"),
-    "not_offered_first": ("pick: handover 0.6.27 standard 0", 17, "failed", None),
-    "another_code": (OFFERED + "\npick: handover 0.6.27 standard 0", 0, "failed", None),
-    "no_edition": (OFFERED + "\npick: handover 0.6.27 0", 17, "failed", None),
-    "a_bad_version": (OFFERED + "\npick: handover 0.6.27;x standard 0", 17, "failed", None),
-    "two_endings": (OFFERED + "\npick: handover 0.6.27 standard 0\npick: installed 0.6.27 standard", 17, "failed", None),
-}
-
-PROBE = r"""
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$form = $assembly.GetType('CodexAutoResume.SettingsForm', $true)
-$flow = $assembly.GetType('CodexAutoResume.InstallerFlow', $true)
-$flags = [Reflection.BindingFlags]'Static,NonPublic,Public'
-$run = $form.GetMethod('RunBootstrap', $flags)
-$pick = $form.GetMethod('PickLine', $flags)
-$code = $form.GetMethod('PickCode', $flags)
-$handedCode = $form.GetField('HandedCode', $flags)
-$handoverCode = $form.GetMethod('HandoverCode', $flags)
-$out = @{ updates = @{}; picks = @{}; codes = @{}; handed = @{}; endings = @{} }
-$work = [string]$env:CAR_WORK
-foreach ($case in (ConvertFrom-Json $env:CAR_UPDATES).PSObject.Properties) {
-    $script = [string](Join-Path $work ($case.Name + '.ps1'))
-    $body = @()
-    foreach ($line in ($case.Value[0] -split "`n")) { $body += ("Write-Host " + ($line | ConvertTo-Json)) }
-    $body += ('exit ' + $case.Value[1])
-    [IO.File]::WriteAllText($script, ($body -join "`r`n"), (New-Object Text.UTF8Encoding $false))
-    $arguments = [object[]]@($work, $script, '-Update', 60000, $null, $null, $null, $null, $null, $null, $null)
-    $null = $run.Invoke($null, $arguments)
-    $out.updates[$case.Name] = @($arguments[4], $arguments[5], $arguments[6])
-    $out.handed[$case.Name] = $handedCode.GetValue($null)
-    $handedCode.SetValue($null, 0)
-}
-foreach ($case in (ConvertFrom-Json $env:CAR_PICKS).PSObject.Properties) {
-    $arguments = [object[]]@([string]$case.Value[0], [int]$case.Value[1], $null, $null, $null)
-    $outcome = $pick.Invoke($null, $arguments)
-    $out.picks[$case.Name] = @($outcome, $arguments[4], $arguments[2])
-}
-foreach ($outcome in 'handover', 'handover-unfinished', 'installed', 'failed') {
-    $out.codes[$outcome] = $code.Invoke($null, [object[]]@('done', $outcome, 17))
-}
-$out.handed_over = $flow.GetField('HandedOver', $flags).GetValue($null)
-foreach ($word in '3', '-1073741819', '1602', '-1', '-2', '-3', '-4', '0', '-2147483648', 'x', '') {
-    $out.endings[$word] = $handoverCode.Invoke($null, [object[]]@([string]$word))
-}
-$out | ConvertTo-Json -Depth 5 -Compress
-"""
-
-
-@unittest.skipUnless(CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
 class DashboardReadsTheHandoverTests(unittest.TestCase):
-    """The Dashboard takes a handover for neither a failure nor an install: its own installer window closes (the setup
-    program's said how it went), and the Dashboard closes as after an update where that program ended with 0."""
-
     @classmethod
     def setUpClass(cls):
-        cls.folder = tempfile.TemporaryDirectory()
-        work = Path(cls.folder.name)
-        exe = work / "CodexAutoResumeSettings.exe"
-        subprocess.run([str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/out:" + str(exe),
-                        "/reference:System.dll", "/reference:System.Drawing.dll",
-                        "/reference:System.Windows.Forms.dll", *[str(path) for path in guiscan.sources()]],
-                       check=True, capture_output=True, timeout=300)
-        probe = work / "probe.ps1"
-        probe.write_text(PROBE, encoding="utf-8")
-        done = subprocess.run([str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                               "-File", str(probe)], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=600,
-                              env=dict(os.environ, CAR_EXE=str(exe), CAR_WORK=str(work),
-                                       CAR_UPDATES=json.dumps({k: list(v[:2]) for k, v in UPDATES.items()}),
-                                       CAR_PICKS=json.dumps({k: list(v[:2]) for k, v in PICKS.items()})))
-        cls.done = done
-        cls.answer = json.loads(done.stdout) if done.returncode == 0 and done.stdout.strip() else {}
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def setUp(self):
-        if not self.answer:
-            self.fail("the probe did not run: " + (self.done.stderr or self.done.stdout)[-2000:])
+        crates = Path(__file__).resolve().parents[1] / "src/rust/crates"
+        cls.window = crates / "car-window/src"
+        cls.installer = crates / "car-installer/src"
+        cls.update = (cls.window / "maintenance/answer.rs").read_text(encoding="utf-8")
+        cls.pick = (cls.window / "versions/parse.rs").read_text(encoding="utf-8")
 
     def test_the_update_line_is_read_with_the_code_it_came_with(self):
-        for name, (_, _, expected) in UPDATES.items():
-            with self.subTest(name):
-                self.assertEqual(self.answer["updates"][name][0], expected)
-        self.assertEqual(self.answer["updates"]["handed_over"][1:], ["0.6.26", "0.6.27"])
+        self.assertIn('last("update: ").unwrap_or_default().split(\' \')', self.update)
+        self.assertIn('match (code, fields[0])', self.update)
+        done = '(17, "handover") if fields.len() == 4 && fields[3] == "0" => "handover"'
+        incomplete = '(17, "handover") if fields.len() == 4 => "handover-unfinished"'
+        self.assertLess(self.update.index(done), self.update.index(incomplete))
+        self.assertIn('(0, "available") => "installed"', self.update)
+        self.assertIn('_ => "failed"', self.update)
+        for key, index in (("current", 1), ("latest", 2)):
+            self.assertIn(f'{key}: fields.get({index}).unwrap_or(&"").to_string()', self.update)
 
     def test_the_pick_line_is_read_in_its_closed_grammar(self):
-        for name, (_, _, outcome, installed) in PICKS.items():
-            with self.subTest(name):
-                self.assertEqual(self.answer["picks"][name][:2], [outcome, installed])
-        self.assertEqual(self.answer["picks"]["not_finished"][2], "5", "the setup program's code, for the window")
+        for part in ('bad |= offered || end.is_some()', 'bad |= end.replace(line).is_some()',
+                     'Package::new(v, e).as_ref() == Some(expected)', '["handover", v, e, c]',
+                     'if code == 17 && offered && converted.is_none() && matches(v, e)',
+                     'handover(c)', '_ => Failed'):
+            self.assertIn(part, self.pick)
+        self.assertRegex(self.pick, r"let outcome = if bad \{\s+Failed")
 
     def test_a_handover_that_did_not_finish_ends_the_window_on_its_code(self):
-        """The window keeps its log and says "It did not finish (exit code N)." as for a failed installer, in every
-        language the window speaks - never one of the window's own codes, which it would read as something else."""
-        self.assertEqual(self.answer["handed"]["not_finished"], 1602)
-        self.assertEqual(self.answer["handed"]["installed_as_before"], 0, "set by a handover alone")
-        self.assertEqual(self.answer["endings"], {"3": 3, "-1073741819": -1073741819, "1602": 1602, "-1": 1, "-2": 1,
-                                                  "-3": 1, "-4": 1, "0": 1, "-2147483648": 1, "x": 1, "": 1})
-        update = guiscan.member_body("SettingsForm", "InstallUpdate")
-        self.assertIn(': answer == "handover-unfinished" ? HandedCode', update)
-        pick = guiscan.member_body("SettingsForm", "InstallPick")
-        self.assertIn('return outcome == "handover-unfinished" ? HandoverCode(reason) : PickCode(ran, outcome, code);', pick)
+        self.assertIn('if outcome == "handover-unfinished"', self.update)
+        self.assertIn("match fields[3].parse::<i32>()", self.update)
+        self.assertIn("Ok(i32::MIN | -4..=0) | Err(_) => 1", self.update)
+        self.assertIn("Ok(value) => value", self.update)
+        self.assertIn("_ => self.code", self.update)
+        self.assertIn("Outcome::Unfinished(match s.parse::<i32>()", self.pick)
+        self.assertIn("Ok(n) if n != i32::MIN && !(-4..=0).contains(&n) => n", self.pick)
+        self.assertIn("Unfinished(n) => n", self.pick)
 
     def test_a_handover_is_the_windows_own_ending_never_an_exit_code(self):
-        handed = self.answer["handed_over"]
-        self.assertLess(handed, 0)
-        self.assertEqual(self.answer["codes"], {"handover": handed, "handover-unfinished": 17, "installed": 0,
-                                                "failed": 17})
-        ended = guiscan.member_body("InstallerWindow", "Ended")
-        self.assertIn("if (ended == InstallerFlow.Later || ended == InstallerFlow.HandedOver)", ended)
-        update = guiscan.member_body("SettingsForm", "InstallUpdate")
-        self.assertIn('if (answer == "handover") { Close(); return; }', update)
-        pick = guiscan.member_body("SettingsForm", "InstallPick")
-        self.assertIn('if (outcome == "handover") { Close(); return; }', pick)
+        self.assertIn("pub const HANDED_OVER: i32 = -4;", (self.installer / "flow.rs").read_text(encoding="utf-8"))
+        self.assertIn('"handover" => HANDED_OVER', self.update)
+        self.assertIn('"installed" => 0', self.update)
+        self.assertIn("Handover => -4", self.pick)
+        self.assertIn("if matches!(code, LATER | HANDED_OVER)", (self.installer / "window.rs").read_text(encoding="utf-8"))
+        setup = (self.window / "app/setup.rs").read_text(encoding="utf-8")
+        self.assertIn("if ended.code == Some(car_installer::HANDED_OVER)", setup)
+        maintenance = (self.window / "maintenance.rs").read_text(encoding="utf-8")
+        self.assertLess(maintenance.index('if result.outcome == "handover"'), maintenance.index("return out.push(Effect::Close)"))
+        self.assertIn("Outcome::Handover => CLOSE.set(true)", (self.window / "versions.rs").read_text(encoding="utf-8"))
 
 
 class SourceTests(unittest.TestCase):

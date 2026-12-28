@@ -146,6 +146,7 @@ fn picker_and_confirmation() {
         let mut picker = fake.new_picker(locale);
         let m = crate::page::measure(setter, room);
         let mut d = picker.build(setter, m, room, skin).unwrap();
+        assert!(d.caption().maximise.is_some_and(|b| b.on));
         assert!(fake.listed.borrow().is_empty());
         let mut issues = checks(&d, setter, skin);
         h.step(&mut picker, &mut d, 0, None, None);

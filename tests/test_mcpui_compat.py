@@ -19,7 +19,6 @@ import shutil
 import subprocess
 import sys
 import time
-import guiscan
 import unittest
 from unittest.mock import patch
 
@@ -215,8 +214,8 @@ class CardTests(unittest.TestCase):
         unusable = dict(compat.mcp_view(compat.unusable_view("engine_changed")), acting="incompatible", cache="expired")
         self.assertEqual(page(with_compat(unusable))["callout"], [ENGLISH["compat.status.engine_changed"]])
         # The same caveats as the window's card names, no more and no fewer.
-        dashboard = guiscan.dashboard()
-        window = re.search(r'if \((cache == "[a-z_]+"(?: \|\| cache == "[a-z_]+")*)\)', dashboard).group(1)
+        dashboard = (ROOT / "src/rust/crates/car-window/src/compat/model.rs").read_text(encoding="utf-8")
+        window = re.search(r'cache @ \(([^)]+)\),\s*\) = text\(map\("data"\), "cache"\)', dashboard).group(1)
         self.assertEqual(set(re.findall(r'"([a-z_]+)"', window)), set(caveats))
         self.assertEqual(set(caveats), set(compat.CACHE_STATES) - {"absent", "ok"})
 

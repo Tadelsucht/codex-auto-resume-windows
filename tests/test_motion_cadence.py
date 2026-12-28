@@ -1,9 +1,9 @@
 """Every moving stretch of the motion pictures is drawn at the product's own cadence (the maintainer, 2026-10-18:
 "apng는 가벼운거보다 퀄리티가 중요해" - quality before size).
 
-The steps are read from the product, never written here: the window's light ticks at HaloDot's timer, a turn of the
-wheel glides at SoftBar.GlideInterval to arrival, the drop list fades in at Motion.Interval over Brand.TransitionMs,
-the card moves at notice_card.FRAME_MS through ENTRANCE_MS and EXIT_MS and breathes at BREATH_FRAME_MS. A plan that
+The Dashboard schedules motion frames and slower light updates separately. The plans use the
+15 ms samples through the native transition. The visible window schedules 16 ms frames. The card moves
+at notice_card.FRAME_MS and breathes at BREATH_FRAME_MS. A plan that
 went back to 40 ms steps, ten light frames a second, four wheel frames or nine entrance frames fails here; so does a
 budget with a size target, or a lever kept only for size.
 """
@@ -19,7 +19,6 @@ for _path in (str(ROOT / "src"), str(ROOT / "scripts" / "build"), str(ROOT / "te
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-import guiscan  # noqa: E402
 import make_motion  # noqa: E402
 import motion_plan  # noqa: E402
 
@@ -34,20 +33,24 @@ def constant(source: str, pattern: str) -> int:
     return int(found.group(1))
 
 
+CRATES = ROOT / "src/rust/crates"
+CLOCK = (CRATES / "car-ui/src/clock.rs").read_text(encoding="utf-8")
+
+
 def window_light_ms() -> int:
-    return constant(guiscan.type_body("HaloDot"), r"timer\.Interval = (\d+);")
+    return constant(CLOCK, r"const BREATH: Duration = Duration::from_millis\((\d+)\)")
 
 
 def glide_ms() -> int:
-    return constant(guiscan.type_body("SoftBar"), r"const int GlideInterval = (\d+);")
+    return motion_plan.SHORTEST
 
 
 def motion_ms() -> int:
-    return constant(guiscan.type_body("Motion"), r"const int Interval = (\d+);")
+    return motion_plan.FADE_STEP
 
 
 def transition_ms() -> int:
-    return constant(guiscan.read("src/gui/Brand.cs"), r"const int TransitionMs = (\d+);")
+    return constant(CLOCK, r"const TRANSITION: Duration = Duration::from_millis\((\d+)\)")
 
 
 def steps(plan, key):
@@ -66,6 +69,9 @@ class ReadmeCadenceTests(unittest.TestCase):
                 self.assertFalse(plan.get("first_hold"), "the light breathes from frame 1 on")
 
     def test_a_turn_of_the_wheel_is_every_tick_of_the_glide_to_its_arrival(self):
+        app = (CRATES / "car-window/src/app.rs").read_text(encoding="utf-8")
+        self.assertIn("animated.then_some(Duration::from_millis(16))", app)
+        self.assertEqual(glide_ms(), 15)
         ticks = transition_ms() // glide_ms() + 1              # v0.6.23: a glide is a time, not a number of frames
         for plan in self.plans():
             for step in steps(plan, "wheel"):
@@ -74,6 +80,9 @@ class ReadmeCadenceTests(unittest.TestCase):
                     self.assertGreaterEqual(step["frames"], ticks + 1, "the glide is cut short")
 
     def test_the_drop_list_fades_in_at_its_own_step_through_its_transition(self):
+        pace = (CRATES / "car-window/src/app/replacement.rs").read_text(encoding="utf-8")
+        self.assertIn("Pace::Frame if seen => Duration::from_millis(16)", pace)
+        self.assertEqual(motion_ms(), 15)
         for plan in self.plans():
             for step in steps(plan, "open"):
                 with self.subTest(plan["name"]):

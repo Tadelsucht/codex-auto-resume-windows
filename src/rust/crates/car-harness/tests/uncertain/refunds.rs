@@ -2,14 +2,20 @@ use super::*;
 
 #[test]
 fn a_failed_refund_precedes_reconciliation_even_after_five_minutes() {
-    for action in ["retry", "cancel", "pause", "restart", "later"] {
+    for action in ["exclusive", "retry", "cancel", "pause", "restart", "later"] {
         let mut w = scratch(&format!("refund-{action}"));
         let (_, id) = due(&mut w, world::QUEUED);
         let state = w.store.path.clone();
         let writer = Connection::open(&state).unwrap();
         w.engine.log_sink = Box::new(move |_, event, _| {
             if event == "queue_submission_started" {
-                writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+                writer
+                    .execute_batch(if action == "exclusive" {
+                        "BEGIN EXCLUSIVE"
+                    } else {
+                        "BEGIN IMMEDIATE"
+                    })
+                    .unwrap();
             }
         });
         w.tick(130.);
@@ -42,7 +48,7 @@ fn a_failed_refund_precedes_reconciliation_even_after_five_minutes() {
         w.tick(130.);
         assert_eq!(
             w.sim.sends.load(Ordering::SeqCst),
-            u64::from(action == "retry")
+            u64::from(matches!(action, "retry" | "exclusive"))
         );
     }
 }

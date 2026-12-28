@@ -27,7 +27,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-import guiscan                                                             # noqa: E402
 import srcscan                                                             # noqa: E402
 from codex_auto_resume import brand, l10n, mcpserver               # noqa: E402
 from codex_auto_resume.mcp import panel as mcpui
@@ -88,12 +87,10 @@ def choices(name):
 
 LANGS = choices("interface_language")
 
-# The window's list, which the panel's is the same as: the window's control sources,
-# concatenated in compile order, whichever files `src/gui/window.sources` names them in.
-CONTROLS = guiscan.controls()
-# How many rows a list shows before it scrolls (SoftCombo's MaxDropDownItems), and how long letters typed
-# one after another make one search (SoftCombo.TypeAhead). About ten since v0.6.11, the maintainer's number
-# for the language pickers, whose seventeen choices scroll.
+UI = ROOT / "src" / "rust" / "crates" / "car-ui" / "src"
+COMBO = (UI / "combo.rs").read_text(encoding="utf-8")
+SCROLL = (UI / "scroll.rs").read_text(encoding="utf-8")
+# The panel shows ten rows. The native window's eight are also pinned by car-ui/tests/ledger/w1c_lists.rs.
 ROWS = 10
 TYPING_MS = 1000
 # Page Up and Page Down move what shows less one, as the window's list does - a list that shows all its
@@ -729,23 +726,23 @@ def sides(value: str):
 
 
 class OneListTests(unittest.TestCase):
-    """The drop-down list is one design on both surfaces: the panel's is drawn by the numbers the
-    Windows Dashboard's SoftDropList is drawn by (src/gui/SoftCombo.cs, read through guiscan), each on its own
-    surface's type - the window's field is set in the system's message font, this one's in the panel's."""
+    """The panel and the Dashboard use the same spacing, entry height, type-ahead and scrollbar dimensions."""
 
     PAD = brand.SPACING["s"]
     GAP = brand.SPACING["xs"]
     HAIRLINE = brand.LAYOUT["hairline"]
 
     def test_the_window_builds_its_list_from_these_numbers(self):
-        for source in (r"pad = Soft\.Px\(Brand\.SpaceS\);", r"rowGap = Soft\.Px\(Brand\.SpaceXs\);",
-                       r"pill = TextRenderer\.MeasureText\(\"Ag\", font, unbounded, Flags\)\.Height"
-                       r" \+ 2 \* Soft\.Px\(Brand\.SpaceS\);",
-                       # v0.6.10: the design's small radius (Palette), as the panel's list takes its design's.
-                       r"float radius = Soft\.PxF\(Palette\.RadiusSmall\);\s+int words = Soft\.Px\(Brand\.SelectPadLeft\);",
-                       r"field\.X - pad", r"MaxDropDownItems = %d;" % ROWS, r"const int TypeAhead = %d;" % TYPING_MS):
+        for source in ("const PAD: f32 = %d.;" % self.PAD, "const GAP: f32 = %d.;" % self.GAP,
+                       "let (p, g) = (px(PAD), px(GAP));", "let pill = px(line) + 2 * p;",
+                       "let pitch = (pill + g).max(1);", "field.x - p", 'LAYOUT.at("select_pad")',
+                       "px(widest) + 2 * px(pad(3))", "count.min(limit)", "Duration::from_secs(1)"):
             with self.subTest(source):
-                self.assertRegex(CONTROLS, source)
+                self.assertIn(source, COMBO)
+        self.assertEqual((ROWS, TYPING_MS), (10, 1000))
+        self.assertIn("corner: Corner::Small", (UI / "combo/draw.rs").read_text(encoding="utf-8"))
+        picker = UI.parents[1] / "car-window/src/settings/dropdown.rs"
+        self.assertIn("room.flow, count, 10, self.line, self.widest", picker.read_text(encoding="utf-8"))
 
     def test_the_card_holds_its_items_a_pad_in_from_its_edge(self):
         # The window's pad, SPACING s: the card's hairline and its padding, then the room around the items
@@ -841,7 +838,7 @@ class OneListTests(unittest.TestCase):
         self.assertEqual(declared("::-webkit-scrollbar", "width"), "var(--space-m)")
         self.assertEqual(declared("::-webkit-scrollbar", "height"), "var(--space-m)")
         self.assertEqual(resolved(declared("::-webkit-scrollbar", "width")), 12)
-        self.assertRegex(CONTROLS, r"const int TrackWidth = 12;")
+        self.assertIn("pub const TRACK_WIDTH: f32 = 12.0;", SCROLL)
         self.assertEqual(declared("::-webkit-scrollbar-track:horizontal", "margin"), "0 var(--space-xs)")
         self.assertEqual(declared("::-webkit-scrollbar-corner", "background"), "var(--inset)")
         self.assertEqual(declared("::-webkit-scrollbar-thumb", "min-width"), "var(--space-xxl)")
@@ -856,8 +853,8 @@ class OneListTests(unittest.TestCase):
                           declared(thumb, "box-shadow"), declared(thumb, "min-height")),
                          ("var(--raised)", "padding-box", "2px solid transparent", "inset 0 0 0 1px var(--line)",
                           "var(--space-xxl)"))
-        self.assertRegex(CONTROLS, r"const int ThumbInset = 2;")
-        self.assertRegex(CONTROLS, r"const int MinThumb = 32;")
+        self.assertIn("pub const PILL_INSET: f32 = 2.0;", SCROLL)
+        self.assertIn("pub const LEAST_PILL: f32 = 32.0;", SCROLL)
         self.assertEqual(resolved(declared(thumb, "min-height")), 32)
 
     def test_it_rises_into_place_on_the_one_curve(self):
@@ -965,9 +962,10 @@ class MotionStyleTests(unittest.TestCase):
                           declared("input.check:checked::before", "visibility")), ("1", "visible"))
 
     def test_nothing_moves_in_high_contrast_or_with_less_motion(self):
-        # High Contrast is less motion too, as the window has it (Soft.ReduceMotion): a switch, a check box,
+        # High Contrast is less motion too, as in car-ui's clock: a switch, a check box,
         # a list and its items - everything on the page simply changes, with or without Windows' animations.
-        self.assertRegex(CONTROLS, r"Palette\.Contrast")
+        self.assertRegex((UI / "clock.rs").read_text(encoding="utf-8"),
+                         r"quiet\.contrast \|\| quiet\.unseen \{\s*Motion::Nothing")
         for context in (FORCED, REDUCED):
             for selector in ("*", "*::before", "*::after"):
                 with self.subTest(context=context, selector=selector):

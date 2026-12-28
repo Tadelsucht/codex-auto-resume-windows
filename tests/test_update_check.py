@@ -410,15 +410,9 @@ class EndToEndTests(unittest.TestCase):
 class NeverGoesBackwardsTests(unittest.TestCase):
     """An installation is replaced by an older one only on purpose.
 
-    `-Update` leaves the machine ahead of the plugin tree it was started from: Codex's copy
-    of the plugin is still whatever version it fetched, and the installation is now newer.
-    The next ordinary run of this script then sees a version it does not have. Before this
-    guard, that run downloaded it and installed it over the newer one - silently, under the
-    name of setting the plugin up, which Codex may do on its own.
-
-    The installation here is a directory laid out the way `Get-InstalledVersion` reads it,
-    with no network reachable, so a run that decides to download fails loudly instead of
-    quietly succeeding.
+    A plugin can be older than the installation it updated. An ordinary setup must
+    never silently roll it back, including when a broken manifest hides its version.
+    The unreachable download address makes each attempted replacement visible.
     """
 
     @classmethod
@@ -500,7 +494,12 @@ class NeverGoesBackwardsTests(unittest.TestCase):
                                                                     encoding="utf-8")
         self.plugin_at("0.6.0")
         result = self.run_it(home)
-        self.assertIn("Downloading v0.6.0", result.stdout)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("version unreadable", result.stdout)
+        self.assertIn("Add -Force to install v0.6.0 over it.", result.stdout)
+        self.assertNotIn("Downloading", result.stdout)
+        self.assertNotIn("already installed", result.stdout)
+        self.assertIn("Downloading v0.6.0", self.run_it(home, "-Force").stdout)
 
 
 # The network as the two tests below see it: the update question is answered with a redirect to a

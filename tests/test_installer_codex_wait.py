@@ -6,9 +6,7 @@ waiting without a limit, the step list standing on its first step, done, with th
   past it the codex.exe it started is ended and the uninstall says, rather than leaves unsaid, that the plugin stays
   registered at the folder it removes, and what to do. Lifted out of the script and run against a stand-in codex.exe
   compiled here that sleeps (never Codex), with the limit made short.
-* src/gui/InstallerFlow.cs - the step list: an uninstall's first steps begin after a setup program's unpacking, and the wait
-  on Codex is a step of its own (codex_wait); the Finish page says the plugin was left (installer.done.plugin_left).
-  Compiled into a setup program around a TEST archive and called through reflection; the window is built, never shown.
+* car-installer uses the same milestone, warning and time limit.
 """
 from __future__ import annotations
 
@@ -26,14 +24,12 @@ _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import test_installer_window as window_tests  # noqa: E402
+from setup_native import POWERSHELL, source  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = ROOT / "src" / "setup" / "rust" / "install.ps1"
 INSTALL_PS1 = INSTALL.read_text(encoding="utf-8").replace("\r\n", "\n")
-FLOW = (ROOT / "src" / "gui" / "InstallerFlow.cs").read_text(encoding="utf-8")
-POWERSHELL = window_tests.POWERSHELL
-CSC = window_tests.CSC
+CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # A console program that stands in for codex.exe: sleeps CAR_SLEEP_MS, then prints CAR_SLEEP_OUT. Whatever its arguments.
@@ -155,13 +151,13 @@ class UninstallSourceTests(unittest.TestCase):
 
     def test_the_limit_is_five_minutes_and_the_window_says_the_same(self):
         self.assertIn("\n$CodexListSeconds = 300\n", INSTALL_PS1)
-        self.assertIn("internal const int CodexListMinutes = 5;", FLOW)
+        self.assertIn('w.fill("installer.done.plugin_left", &[("minutes", "5")])', source("pages"))
 
     def test_a_step_line_is_said_before_codex_is_asked(self):
         branch = self.branch()
         said = branch.index("Step 'Asking Codex which plugins it has (this can take a few minutes)'")
         self.assertLess(said, branch.index("$pluginSource = Get-InstalledPluginSource"))
-        self.assertIn('new Milestone("Asking Codex which plugins it has", 0.30, "codex_wait")', FLOW)
+        self.assertIn('("Asking Codex which plugins it has", 0.30, "codex_wait")', source("progress"))
 
     def test_a_timed_out_list_is_said_with_what_to_do_and_codex_is_not_asked_again(self):
         branch = self.branch()
@@ -171,102 +167,5 @@ class UninstallSourceTests(unittest.TestCase):
         self.assertIn("'       codex plugin marketplace remove ' + $MarketplaceName", branch)
         self.assertIn("if (-not $script:CodexTimedOut) { $marketplaceRoot = Get-MarketplaceRoot", branch)
         # The window reads the warning as Warn prints it, trimmed: '  [!]  ' and the sentence.
-        self.assertIn('internal const string PluginLeftLine = "[!]  Codex did not answer within ";', FLOW)
+        self.assertIn('self.plugin_left |= s.starts_with("[!]  Codex did not answer within ");', source("lines"))
         self.assertIn("function Warn { param([string]$m) Write-Host ('  [!]  ' + $m)", INSTALL_PS1)
-
-
-PROBE = r"""
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$any = [Reflection.BindingFlags]'Static,Instance,NonPublic,Public'
-function T($name) { $assembly.GetType('CodexAutoResume.' + $name, $true) }
-$FlowType = T 'InstallerFlow'
-$Progress = T 'InstallerProgress'
-$out = @{}
-# The bar and the step from a setup program's unpacking on, line by line, as the window reads them (place = reached).
-$advance = $Progress.GetMethod('Advance', $any)
-$listed = $Progress.GetMethod('Listed', $any)
-$at = [double](($Progress.GetField('UnpackedAt', $any)).GetValue($null)); $step = 'unpack'
-$under = New-Object 'System.Collections.Generic.List[string]'
-$under.Add('unpack')
-$seen = @()
-foreach ($line in (ConvertFrom-Json $env:CAR_LINES)) {
-    $arguments = [object[]]@('uninstall', [string]$line, $at, $step)
-    $moved = $advance.Invoke($null, $arguments)
-    $at = [double]$arguments[2]; $step = [string]$arguments[3]
-    if (-not $under.Contains($step)) { $under.Add($step) }
-    $list = @($listed.Invoke($null, [object[]]@('uninstall', $true, $true, $step, [string[]]$under.ToArray())) | ForEach-Object { $_[0] + '=' + $_[1] })
-    $seen += ,@($moved, $at, $step, ($list -join ' '))
-}
-$out.unpacked = $seen
-# The Finish page of an uninstall whose list did not answer: the callout, in English's words.
-$WordsType = T 'InstallerWords'
-$english = $WordsType.GetConstructors($any)[0].Invoke([object[]]@($null, 'en'))
-$WindowType = T 'InstallerWindow'
-$font = [System.Drawing.SystemFonts]::MessageBoxFont
-function NewFlow($mode) {
-    $FlowType.GetConstructors($any)[0].Invoke([object[]]@([string]$mode, 'C:\Users\ExampleUser\.codex-auto-resume', 'standard', 'standard', '9.9.9'))
-}
-function Callouts($lines, $mode) {
-    $window = $WindowType.GetConstructors($any)[0].Invoke([object[]]@((NewFlow $mode), $english, $null, $null, $null, $font))
-    $null = $window.GetType().GetMethod('Finished', $any).Invoke($window, [object[]]@(0, [string]$lines))
-    $rows = @($window.GetType().GetMethod('ShownRows', $any).Invoke($window, [object[]]@()))
-    @($rows | Where-Object { $_.GetType().Name -eq 'SoftCallout' } | ForEach-Object { [string]$_.GetType().GetField('notice', $any).GetValue($_) })
-}
-$left = "  Asking Codex which plugins it has (this can take a few minutes)`n  [!]  Codex did not answer within 5 minutes, so its plugin was left registered.`nRemoved. Settings and pending recoveries were kept."
-$out.left = @(Callouts $left 'uninstall')
-$out.answered = @(Callouts "  Removing the Codex plugin`nRemoved. Settings and pending recoveries were kept." 'uninstall')
-$out | ConvertTo-Json -Depth 5 -Compress
-"""
-
-REMOVING = ["Codex Auto Resume", "  Closing the Dashboard so its files can be removed", "  [ok] The Dashboard closed",
-            "  Removing the watcher, autostart, notification identity and Start Menu entry",
-            "  Asking Codex which plugins it has (this can take a few minutes)",
-            "  Removing the Codex plugin", "  Removing program files", "Removed. Settings and pending recoveries were kept."]
-
-
-@unittest.skipUnless(CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
-class StepListTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.work = Path(tempfile.mkdtemp(prefix="car-codexwait-window-"))
-        exe = window_tests._build(cls.work)
-        cls.result = window_tests._powershell(PROBE, cls.work, 300, CAR_EXE=str(exe), CAR_LINES=json.dumps(REMOVING))
-        cls.answer = json.loads(cls.result.stdout) if cls.result.returncode == 0 and cls.result.stdout.strip() else {}
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.work, ignore_errors=True)
-
-    def setUp(self):
-        if not self.answer:
-            self.fail("the probe did not run: " + (self.result.stderr or self.result.stdout)[-3000:])
-
-    def test_after_unpacking_each_uninstall_step_begins_in_turn(self):
-        steps = [each[2] for each in self.answer["unpacked"]]
-        self.assertEqual(steps, ["unpack", "dashboard", "dashboard", "unregister", "codex_wait", "remove_plugin",
-                                 "remove_files", "finishing"])
-
-    def test_the_bar_never_goes_back_and_stands_still_inside_the_unpacking_share(self):
-        places = [each[1] for each in self.answer["unpacked"]]
-        self.assertEqual(places, sorted(places))
-        self.assertEqual(places[:4], [0.25, 0.25, 0.25, 0.25])
-        self.assertEqual(places[4], 0.30)
-
-    def test_while_codex_is_asked_the_list_shows_that_wait_under_way_and_the_step_before_it_done(self):
-        listed = self.answer["unpacked"][4][3].split()
-        self.assertIn("codex_wait=now", listed)
-        self.assertIn("unregister=done", listed)
-        self.assertIn("unpack=done", listed)
-
-    def test_the_finish_page_says_the_plugin_was_left_and_what_to_do(self):
-        self.assertEqual(len(self.answer["left"]), 1, self.answer)
-        said = self.answer["left"][0]
-        self.assertTrue(said.startswith("Codex did not answer within 5 minutes, so its plugin is still registered"), said)
-        self.assertIn("run the two commands in the log below", said)
-        self.assertEqual(self.answer["answered"], [])
-
-
-if __name__ == "__main__":
-    unittest.main()
