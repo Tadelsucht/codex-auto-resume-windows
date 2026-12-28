@@ -6,6 +6,38 @@
 use windows::Management::Deployment::PackageManager;
 use windows::core::HSTRING;
 
+/// Read just the sole application entry. A family and image do not say which
+/// application was activated when the package declares several. Parse only
+/// the supplied text, with no DTD or external resource resolution.
+pub fn application_executable(xml: &str) -> Option<String> {
+    use windows::Data::Xml::Dom::{XmlDocument, XmlElement, XmlLoadSettings};
+    use windows::core::Interface;
+    let settings = XmlLoadSettings::new().ok()?;
+    settings.SetProhibitDtd(true).ok()?;
+    settings.SetResolveExternals(false).ok()?;
+    settings.SetMaxElementDepth(64).ok()?;
+    let document = XmlDocument::new().ok()?;
+    document
+        .LoadXmlWithSettings(&HSTRING::from(xml), &settings)
+        .ok()?;
+    let ns = "http://schemas.microsoft.com/appx/manifest/foundation/windows10";
+    let query = format!(
+        "/*[local-name()='Package' and namespace-uri()='{ns}']\
+         /*[local-name()='Applications' and namespace-uri()='{ns}']\
+         /*[local-name()='Application' and namespace-uri()='{ns}']"
+    );
+    let entries = document.SelectNodes(&HSTRING::from(query.as_str())).ok()?;
+    if entries.Length().ok()? != 1 {
+        return None;
+    }
+    let entry = entries.Item(0).ok()?.cast::<XmlElement>().ok()?;
+    if entry.GetAttribute(&HSTRING::from("Id")).ok()?.is_empty() {
+        return None;
+    }
+    let path = entry.GetAttribute(&HSTRING::from("Executable")).ok()?;
+    (!path.is_empty()).then(|| path.to_string_lossy())
+}
+
 /// The package of this user with this full name (`Name_Version_Arch_ResourceId_PublisherId`) is there and its status
 /// is OK. False where Windows does not know it, will not say, or says anything else.
 pub fn package_status_ok(full_name: &str) -> bool {

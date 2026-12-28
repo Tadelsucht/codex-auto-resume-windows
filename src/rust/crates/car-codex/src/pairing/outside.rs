@@ -58,7 +58,8 @@ pub(super) fn writer(
     {
         return None;
     }
-    if !same_process(app, &live_main(system, rows).ok()?) {
+    let current = || live_main(system, rows, || Ok(vec![user.clone()])).ok();
+    if !same_process(app, &current()?) {
         return None;
     }
     let process = field(user, "pid");
@@ -81,7 +82,7 @@ pub(super) fn writer(
     let conventional = conventional.to_str()?;
     if extension_engine(system, conventional)
         || agent_host_version(system, conventional).is_some()
-        || main_slot(system, &path)
+        || manifest::named_main(system, &path)
         || !system.private_image(&path)
         || !official_engine(system, &path).0
     {
@@ -98,7 +99,7 @@ pub(super) fn writer(
     let users = system.resource_users(locks).ok()?;
     if !matches!(users.as_slice(),[still] if pyval::eq(still,user))
         || !same_process(&live, &system.process_identity(process).ok()?)
-        || !same_process(app, &live_main(system, rows).ok()?)
+        || !same_process(app, &current()?)
     {
         return None;
     }
@@ -109,7 +110,12 @@ pub(super) fn writer(
 /// one bounded batch of canonical lock names, never their contents. Multiple
 /// writers cannot select a build. Every actual recovery proves its own lock.
 pub(crate) fn discover(system: &dyn System, rows: &[Value], home: &str) -> Option<String> {
-    let app = live_main(system, rows).ok()?;
+    let mains = app_mains(system, rows).ok()?;
+    let app = match mains.len() {
+        0 => return None,
+        1 => Some(live_main(system, rows, || Ok(Vec::new())).ok()?),
+        _ => None,
+    };
     let folder = std::path::Path::new(home).join("thread-writer-locks");
     let mut locks = Vec::new();
     for (index, entry) in std::fs::read_dir(&folder).ok()?.enumerate() {
@@ -131,6 +137,14 @@ pub(crate) fn discover(system: &dyn System, rows: &[Value], home: &str) -> Optio
     let users = system.resource_users(&locks).ok()?;
     let [user] = users.as_slice() else {
         return None;
+    };
+    // No unscoped pairing was possible with several roots. Only one
+    // verified writer across the whole batch can suggest a build here.
+    let Some(app) = app else {
+        let main = live_main(system, rows, || Ok(users.clone())).ok()?;
+        return desktop::checked_writer(system, rows, &main, &locks, users)
+            .ok()?
+            .0;
     };
     // Ordinary discovery has already judged the desktop engines. A failed
     // child must not get a second probe as an outside candidate.

@@ -28,6 +28,7 @@ pub struct Stand {
     pub holders: Mutex<Vec<i64>>,
     locks: Mutex<std::collections::BTreeMap<String, Holders>>,
     pub signed_engines: Vec<String>,
+    pub packages: Option<Vec<car_codex::system::PackageRecord>>,
     pub switch: Mutex<Option<(i64, Value)>>,
     changed: Mutex<Option<(i64, Value)>>,
 }
@@ -45,6 +46,7 @@ impl Stand {
             holders: Mutex::new(holders.to_vec()),
             locks: Mutex::default(),
             signed_engines: Vec::new(),
+            packages: None,
             switch: Mutex::default(),
             changed: Mutex::default(),
         }
@@ -176,7 +178,16 @@ impl System for Stand {
         true
     }
     fn package_roots(&self, _family: &str) -> Result<Vec<String>> {
-        Ok(Vec::new())
+        Ok(self
+            .packages
+            .iter()
+            .flatten()
+            .map(|p| p.root.clone())
+            .collect())
+    }
+    fn package_records(&self, family: &str) -> Result<Vec<car_codex::system::PackageRecord>> {
+        assert_eq!(family, codex_app_family());
+        self.packages.clone().ok_or(Error::Os)
     }
 }
 

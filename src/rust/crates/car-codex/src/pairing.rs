@@ -17,11 +17,13 @@ use crate::system::{PolicyOs, System, object};
 
 mod desktop;
 pub(crate) mod held;
+mod manifest;
 pub(crate) mod outside;
 mod reported;
 pub use desktop::{bind_desktop, bind_inventory, conversation_writer, desktop_pair};
 pub(crate) use desktop::{live_main, paths_for_home, same_process};
 pub use held::{start_engine, start_engine_here};
+pub use manifest::main_place;
 pub use reported::{agent_host_version, reported_apps};
 
 pub const INVENTORY_NAMES: [&str; 2] = ["ChatGPT.exe", "codex.exe"];
@@ -31,7 +33,7 @@ pub const INVENTORY_SECONDS: f64 = 3.0;
 pub const OPENAI_SIGNER: &str = "OpenAI OpCo, LLC";
 /// v0.6.27 beta (seat nu-c, NO-UPKEEP-PLAN NU8; DECISIONS.md "The no-upkeep plan's questions" Q8): the reason a codex.exe
 /// whose signer is not [`OPENAI_SIGNER`] is official all the same - its signer is the signer of the installed Codex app
-/// package's main (`app\ChatGPT.exe` of a package of the app's family), which Windows checked when it installed the
+/// package's main (the declared application of a package of the app's family), which Windows checked when it installed the
 /// package. The exact name stays the first answer; this one is asked only where it did not match. The reference (v0.6.26)
 /// has no such answer: there such a file is `wrong_signer`.
 pub const PACKAGE_SIGNER: &str = "package_signer";
@@ -93,6 +95,7 @@ fn state() -> std::sync::MutexGuard<'static, State> {
 /// A fresh process's module state (for the harness and tests).
 pub fn reset() {
     *state() = State::default();
+    manifest::forget();
     reported::forget();
 }
 
@@ -132,6 +135,7 @@ pub fn forget_inventory() {
     let mut held = state();
     held.listed = None;
     held.forgotten += 1;
+    manifest::forget();
     reported::forget();
 }
 
@@ -251,11 +255,10 @@ fn judged(system: &dyn System, identity: &str) -> Answer {
 /// Seat nu-c (NU8), narrowed by seat nufix (REVIEW-nu NUR-N1, NUR-N2; DECISIONS.md "REVIEW-nu's findings"): whether
 /// the Codex app's own package - a package of the app's family whose identity name is the app's ([`CODEX_APP_NAME`])
 /// and that the Store installed (not a developer-mode registration, not sideloaded: `System::package_records`, the
-/// installer's own filter) - has its main, `<package folder>\app\ChatGPT.exe` (the folder as the package manager names
+/// installer's own filter) - has its main, the Store application (the folder as the package manager names
 /// it, never an environment variable; the main as resolved still inside it, a file), carrying a valid, trusted
 /// Authenticode signature whose signer is exactly `identity` - the whole subject and chain (`System::signer_identity`),
-/// never an empty one. Only signatures are read (car-platform's WinVerifyTrust: offline, no dialog); nothing is
-/// started or opened for writing. Anything that cannot be read is no.
+/// never an empty one. Read the package manifest and signatures offline, without a dialog or a write.
 pub fn app_signed_by(system: &dyn System, identity: &str) -> bool {
     if identity.is_empty() {
         return false;
@@ -267,13 +270,16 @@ pub fn app_signed_by(system: &dyn System, identity: &str) -> bool {
         .iter()
         .filter(|each| each.from_store && each.name == CODEX_APP_NAME && !each.root.is_empty())
         .any(|each| {
-            let main = winpath::path_str(&winpath::join(&each.root, PACKAGE_MAIN));
-            let (Some(resolved), Some(root)) = (system.resolve(&main), system.resolve(&each.root))
-            else {
+            let Some(root) = system.resolve(&each.root) else {
                 return false;
             };
-            inside(&resolved, &root)
-                && main_signer(system, &resolved).is_some_and(|signer| signer == identity)
+            let main = manifest::entry(system, &root).or_else(|| {
+                system.resolve(&winpath::path_str(&winpath::join(&each.root, PACKAGE_MAIN)))
+            });
+            main.is_some_and(|path| {
+                inside(&path, &root)
+                    && main_signer(system, &path).is_some_and(|signer| signer == identity)
+            })
         })
 }
 
@@ -504,18 +510,6 @@ pub fn main_slot(system: &dyn System, path: &str) -> bool {
             .is_some_and(|parts| parts.len() == 2 && refold::exactly(parts[0], 0, "app"))
 }
 
-/// `_main_place(path)`: directly in the package's `app` folder, or directly in the package's own folder.
-pub fn main_place(system: &dyn System, path: &str) -> bool {
-    if main_slot(system, path) {
-        return true;
-    }
-    let text = points(path);
-    let one = package_parts(system, &text).is_some_and(|(segment, rest)| {
-        ends_with_publisher(segment) && components(rest).is_some_and(|parts| parts.len() == 1)
-    });
-    package_file(system, path) && one
-}
-
 fn named_codex(path: &str) -> bool {
     lower(&crate::paths::name_of(path)) == points("codex.exe")
 }
@@ -523,7 +517,7 @@ fn named_codex(path: &str) -> bool {
 /// `engine_row(row)`: a process of a file called codex.exe, whatever its case, but not where the app's main is.
 pub fn engine_row(system: &dyn System, row: &Value) -> bool {
     match path_text(row) {
-        Some(path) if is_dict(row) => named_codex(&path) && !main_slot(system, &path),
+        Some(path) if is_dict(row) => named_codex(&path) && !manifest::named_main(system, &path),
         _ => false,
     }
 }
@@ -533,10 +527,10 @@ pub fn app_process(system: &dyn System, row: &Value) -> bool {
     let Some(path) = path_text(row).filter(|_| is_dict(row)) else {
         return false;
     };
-    if named_codex(&path) && !main_slot(system, &path) {
+    if named_codex(&path) && !manifest::named_main(system, &path) {
         return false;
     }
-    if package_app(system, &path) {
+    if package_app(system, &path) && manifest::main(system, &path).is_none() {
         return true;
     }
     let family = match field(row, "family") {
@@ -798,9 +792,9 @@ pub fn extension_engine(system: &dyn System, path: &str) -> bool {
 
 /// `app_running(rows)`: whether any process of the Codex app's package is among the rows.
 pub fn app_running(system: &dyn System, rows: &[Value]) -> Result<bool> {
-    match app_main(system, rows) {
-        Ok(_) => return Ok(true),
-        Err(Error::Adapter("desktop_main_missing_or_ambiguous")) => {}
+    match app_mains(system, rows) {
+        Ok(mains) if !mains.is_empty() => return Ok(true),
+        Ok(_) => {}
         Err(Error::Adapter(_)) => return Ok(true),
         Err(other) => return Err(other),
     }

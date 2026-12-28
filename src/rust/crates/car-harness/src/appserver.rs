@@ -217,11 +217,7 @@ impl System for World {
         }
     }
 
-    /// Seat nufix (REVIEW-nu NUR-N1): the world's `package_records` (`[{"root", "name", "from_store"}]`) where it
-    /// names them; else each of its `packages` folders as the package manager would list it - the identity name its
-    /// folder's name starts with, and installed from the Store where it is a package folder of the app's own family
-    /// in the world's WindowsApps (`pairing::package_app` of its main): a folder elsewhere or of another publisher is
-    /// what Windows would never list as the family's Store package. `{"raise": spec}` raises as `package_roots`.
+    /// Older worlds omit both package fields. An empty list explicitly reports no installation.
     fn package_records(
         &self,
         family: &str,
@@ -235,6 +231,9 @@ impl System for World {
                     from_store: matches!(field(each, "from_store"), Value::Bool(true)),
                 })
                 .collect());
+        }
+        if matches!(field(&self.read(), "packages"), Value::Null) {
+            return Err(Error::Os);
         }
         let roots = self.package_roots(family)?;
         Ok(roots

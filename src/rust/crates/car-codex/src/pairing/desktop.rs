@@ -123,8 +123,50 @@ pub(crate) fn same_process(a: &Value, b: &Value) -> bool {
         .all(|key| pyval::eq(field(a, key), field(b, key)))
 }
 
-pub(crate) fn live_main(system: &dyn System, rows: &[Value]) -> Result<Value> {
-    let live = checked_identity(system, app_main(system, rows)?)?;
+/// A home or a database does not choose between two roots. Only the raw
+/// exclusive lock owner can do so, along a unique, time-ordered lineage.
+fn writer_main<'a>(
+    system: &dyn System,
+    rows: &'a [Value],
+    mains: &[&'a Value],
+    users: &[Value],
+) -> Result<&'a Value> {
+    let ambiguous = || Error::Adapter("desktop_main_missing_or_ambiguous");
+    let [user] = users else {
+        return Err(ambiguous());
+    };
+    confirm_row(rows, user)?;
+    let row = rows
+        .iter()
+        .find(|row| pyval::eq(field(row, "pid"), field(user, "pid")))
+        .ok_or_else(ambiguous)?;
+    if !matches!(born(row), Born::At(_)) {
+        return Err(ambiguous());
+    }
+    let mut found = None;
+    for &main in mains {
+        if under_app(system, rows, row, index(main, "pid")?)? {
+            if found.is_some() || !matches!(born(main), Born::At(_)) {
+                return Err(ambiguous());
+            }
+            found = Some(main);
+        }
+    }
+    found.ok_or_else(ambiguous)
+}
+
+pub(crate) fn live_main(
+    system: &dyn System,
+    rows: &[Value],
+    users: impl FnOnce() -> Result<Vec<Value>>,
+) -> Result<Value> {
+    let mains = super::app_mains(system, rows)?;
+    let main = match mains.as_slice() {
+        [] => return Err(Error::Adapter("desktop_main_missing_or_ambiguous")),
+        [main] => *main,
+        _ => writer_main(system, rows, &mains, &users()?)?,
+    };
+    let live = checked_identity(system, main)?;
     confirm_row(rows, &live)?;
     Ok(live)
 }
@@ -138,21 +180,39 @@ pub fn conversation_writer(
     app: &Value,
     lock: &str,
 ) -> Result<(Option<String>, Vec<Value>)> {
-    let main = app_main(system, rows)?;
-    let live = checked_identity(system, main)?;
-    confirm_row(rows, &live)?;
+    let locks = [lock.to_owned()];
+    let mut owners = None;
+    let live = live_main(system, rows, || {
+        let users = system.resource_users(&locks)?;
+        if let [only] = users.as_slice() {
+            owners = Some(vec![only.clone()]);
+        }
+        Ok(users)
+    })?;
     if !same_process(&live, app) {
         return Err(Error::Adapter("process_identity_changed"));
     }
-    let locks = [lock.to_owned()];
-    let users = system.resource_users(&locks)?;
+    let users = match owners {
+        Some(users) => users,
+        None => system.resource_users(&locks)?,
+    };
+    checked_writer(system, rows, &live, &locks, users)
+}
+
+pub(super) fn checked_writer(
+    system: &dyn System,
+    rows: &[Value],
+    main: &Value,
+    locks: &[String],
+    users: Vec<Value>,
+) -> Result<(Option<String>, Vec<Value>)> {
     if let [user] = users.as_slice() {
         let pid = field(user, "pid");
         if let Some(row) = rows.iter().find(|row| pyval::eq(field(row, "pid"), pid))
             && engine_row(system, row)
             && under_app(system, rows, row, index(main, "pid")?)?
         {
-            if !same_process(&live, &checked_identity(system, main)?) {
+            if !same_process(main, &checked_identity(system, main)?) {
                 return Err(Error::Adapter("process_identity_changed"));
             }
             let before = checked_identity(system, row)?;
@@ -161,13 +221,13 @@ pub fn conversation_writer(
                 ("pid", field(&before, "pid").clone()),
                 ("created", field(&before, "created").clone()),
             ]);
-            if pyval::eq(&expected, user) && system.resource_users(&locks)? == users {
+            if pyval::eq(&expected, user) && system.resource_users(locks)? == users {
                 let pair = checked_pair(system, main, row, Some(user))?;
-                if same_process(&live, &pair) && same_process(&before, index(&pair, "server")?) {
+                if same_process(main, &pair) && same_process(&before, index(&pair, "server")?) {
                     return Ok((path_text(row), users));
                 }
             }
-        } else if let Some(path) = super::outside::writer(system, rows, app, user, &locks) {
+        } else if let Some(path) = super::outside::writer(system, rows, main, user, locks) {
             return Ok((Some(path), users));
         }
     }

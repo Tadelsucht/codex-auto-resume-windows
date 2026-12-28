@@ -13,6 +13,8 @@ mod parent;
 mod terminal;
 #[path = "support/trees.rs"]
 mod trees;
+#[path = "support/two_mains.rs"]
+mod two_mains;
 
 use std::sync::Arc;
 
@@ -183,6 +185,7 @@ fn main() {
         );
     }
     let result = std::panic::catch_unwind(|| {
+        two_mains::check(&scratch, &path, &updated);
         parent::without_outside_proof(&scratch, &path, &updated);
         outside::refreshed_descendants(&scratch, &path, &updated);
         outside::check(&scratch, &path);

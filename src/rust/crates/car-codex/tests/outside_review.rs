@@ -138,6 +138,42 @@ impl World {
 }
 
 #[test]
+fn two_roots_can_discover_the_only_writer_without_naming_a_global_main() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut world = World::new(true);
+    world
+        .stand
+        .rows
+        .push(row(30, 1, &main_path("26.1229.0.0"), 150, true));
+    world.stand.rows.push(row(40, 30, &world.child, 160, true));
+    let expected = world.child.to_lowercase();
+    world.lock(0, vec![(40, 160)]);
+    for previous in [None, Some(expected.as_str())] {
+        assert_eq!(
+            world.choose(None, previous, &|_| Ok(())).0,
+            Ok(expected.clone())
+        );
+    }
+    assert!(
+        world
+            .choose(None, None, &|_| Err("incompatible".into()))
+            .0
+            .is_err()
+    );
+    assert!(
+        world
+            .choose(Some("missing.exe"), None, &|_| Ok(()))
+            .0
+            .is_err()
+    );
+    world.lock(1, vec![(21, 120)]);
+    assert!(world.choose(None, None, &|_| Ok(())).0.is_err());
+    world.lock(1, vec![]);
+    world.lock(0, vec![(40, 161)]);
+    assert!(world.choose(None, None, &|_| Ok(())).0.is_err());
+}
+
+#[test]
 fn only_failed_or_moved_unpinned_discovery_needs_the_outside_writer() {
     let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut world = World::new(true);
