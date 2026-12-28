@@ -93,54 +93,42 @@
     "tests/test_tray_reuses_window.py": {
       "class": "W-i",
       "decision": "csharp1228",
-      "commits": [
-        "2acbb7cd1"
-      ],
+      "commits": ["2acbb7cd1"],
       "sha256": "d6d65fc0519348816c95d04e445f3de9f7e79f2654aa4056da493a232f3dced8",
       "keeps": "csharp1228: Follow native first-show filtering, deferred activation and shared handover constants, with all page acceptances and refusals exercised in car-window reopen tests."
     },
     "tests/test_edition_audit.py": {
       "class": "W-i",
       "decision": "csharp1228",
-      "commits": [
-        "b6cba3ee9"
-      ],
+      "commits": ["b6cba3ee9"],
       "sha256": "dea73dfe8e45208ccfad1de9307075df556018d46ac74af5d155f8db9524bff6",
       "keeps": "csharp1228: Verify both newline digests for every native edition window source and every remaining managed source alongside package and skill files."
     },
     "advanced/tests/test_advanced_window_findings.py": {
       "class": "W-i",
       "decision": "csharp1228",
-      "commits": [
-        "2acbb7cd1"
-      ],
+      "commits": ["2acbb7cd1"],
       "sha256": "ebdb30dfff03152c9ec7b0af4565e986af06451d3bd565257b7977a20871e055",
       "keeps": "csharp1228: Check refreshed selections in checked_rows.rs, the card landing in opening.rs and paste expiry in pictures_tests.rs while retaining listing, editor-order and language assertions."
     },
     "advanced/tests/test_advanced_state.py": {
       "class": "W-i",
       "decision": "asked1227",
-      "commits": [
-        "363895566"
-      ],
+      "commits": ["363895566"],
       "sha256": "5c7931015e2a6ccbd20531d065f27421e2675c13d0d6cc4d79141ec0eead9811",
       "keeps": "every test and assertion is the tag's but for the paths of the new layout; an uninstall PurgeTests makes to delete the data says --purge to the Rust core, whose bare uninstall keeps it"
     },
     "tests/test_installer.py": {
       "class": "W-i",
       "decision": "asked1227",
-      "commits": [
-        "363895566"
-      ],
+      "commits": ["363895566"],
       "sha256": "684105850a94880da1212c2703ab091444e867cbd045254b6c3f5cc52045316c",
       "keeps": "every test and assertion is the tag's, on the same source inputs in the new layout; the purge KeepDataKeepsTheLogTests makes says --purge to the Rust core, whose bare uninstall keeps the data"
     },
     "tests/test_conversation_message.py": {
       "class": "W-i",
       "decision": "words0629",
-      "commits": [
-        "a14526500"
-      ],
+      "commits": ["a14526500"],
       "sha256": "f3f0505df0dd6faa1044b92c57a231e4c347b061d9e8401b5702e27b5ae8605c",
       "keeps": "every test and assertion is the tag's, and BUILT, the digest of every message the styles send, is unchanged; the eighteen catalogs' pinned digests of the styles' words are renewed for one of their 21 keys, help.style.custom, the window's description of Custom, which now says that the placeholders are filled in and is never sent"
     },
@@ -1058,12 +1046,10 @@
     },
     "tests/test_gui_v065_words.py": {
       "class": "W-i",
-      "decision": "rtl-wrap",
-      "commits": [
-        "457e7d451"
-      ],
-      "sha256": "28748b5b0cfef9257e7eff6bf517bc93237eb193fab02fb70d5475929acd5e2e",
-      "keeps": "every tag check of the word audit; Soft.Wrap's pin reads BreaksItself, which still sends every text with Korean to the window's own breaking and adds text read right to left"
+      "decision": "csharp1228",
+      "commits": ["457e7d451"],
+      "sha256": "061fd1ff607674d1f4aeb41d21c64620b693fe48ff22b69dea2732d670b54b10",
+      "keeps": "csharp1228: Measure all long Korean catalog lines and mounted notification help at the original scales using the native paragraph path shared by measure and paint."
     },
     "tests/test_wrap_measure_cache.py": {
       "class": "W-i",
@@ -2329,12 +2315,10 @@
     },
     "tests/test_gui_v0620_menus.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "b8fc7400d317642de8d11658b4ab8e2ec684f683925932609034ebc8f197d8a9",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "271c7451c920c0368bcbcb45e6c212144884c93c0a9b961f7a96c615ebb111b1",
+      "keeps": "csharp1228: Check native Pending and editor menu routing, their common palette, parent and submenu drawing and high contrast fallback."
     },
     "tests/test_gui_v0623_days.py": {
       "class": "W-i",
@@ -2404,12 +2388,10 @@
     },
     "tests/test_gui_v0624_dialog_on_owner.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "5d6f9ab3d1b3f562a65c6f700122d350aced82ca93635a36cfb02f4a28ccc9c2",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "1a427713983bd388b0964ea4fc94a9b6a777a81e95261109188decded620d7eb",
+      "keeps": "csharp1228: Test visible dialog placement on all work edges and require a held owner for every native modal."
     },
     "tests/test_gui_v0624_dialog_title_row.py": {
       "class": "W-i",
@@ -2422,40 +2404,32 @@
     },
     "tests/test_gui_v0624_focus_visible.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "ba324b67791547ab360ff233fe7119feb0ee8091e085a6323f177af4a531e127",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "c2384058af9bdeec2d863c5c4e48c0fbfaf331fcf88e56981fa9ff885aba6ea1",
+      "keeps": "csharp1228: Preserve tab rings across keyboard navigation and hide them on mouse and popup presses."
     },
     "tests/test_gui_v0624_light_sweep.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "a4ff4dec2b96bd92d39077a84d8219a28b502ad1ccc300c4630aaa51313c47b6",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "4802e7816e78661f7d86cf191e7966f87e44e23c3dfe56beef474c6c0e986804",
+      "keeps": "csharp1228: Check native opening and off-to-watching motion only on visible interactive windows, including quiet and reopened sessions."
     },
     "tests/test_gui_v0624_opening618.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "f0da38afc76b28924b665238346f3bfa2424b8a595345508628048a3f2f0f4cd",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "b022cfaa3943e66f28693fc790066a7e2048f16c449bdc15627b86c716d483a9",
+      "keeps": "csharp1228: Keep the generator and motion canvases tied to the native opening and test the exact grid limit at three scales.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
     "tests/test_gui_v0624_question_start.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "79cd98b21c71b89bb4e1bd37b38bf52cbc188d14247f2cc26037eef48e82a55f",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "2a8b196eb0183de602f258ae187dcf922290f52fd1cefce73f6ed541f1a74f37",
+      "keeps": "csharp1228: Check the accent independently of keyboard dismissal on all five destructive questions and the resume prompt."
     },
     "tests/test_gui_v0624_setup_600.py": {
       "class": "W-i",
@@ -2485,12 +2459,10 @@
     },
     "tests/test_gui_v0626_optical.py": {
       "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "ebb40dc6a6c944d9569d51c4a0619788eecf1ac777044e2ac0edd3d508bc220a",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
+      "decision": "csharp1228",
+      "commits": ["d0da80e95"],
+      "sha256": "76e201ab1b8f8fadb287ccb7264406377fa98d284e8ffe96ddbb59003ccad444",
+      "keeps": "csharp1228: Keep the chart flush with its heading and both Overview tables aligned at both audited scales."
     },
     "tests/test_gui_v0626_window_fixes.py": {
       "class": "W-i",
@@ -3491,6 +3463,12 @@
   "moved": {
     "decision": "2026-12-22: the folder move: reads the same files (maintainer)\nmaintainer 2026-12-25: \"v0.6.26에서 고정한 테스트들 수정 필요한건 해도돼\"\nThe replay gate passed at 2e54ae3cc360d500f1faf06cc0e40a9f6b2cabb9.",
     "files": {
+      "tests/test_gui_v0611_tools.py": {"decision": "csharp1228", "sha256": "d7379bb2397573bc37e8df8127e1cf80ce6a43db16962b36ca75e9feaca2e0d1", "keeps": "csharp1228: Check notification defaults against the schema and hold tool ordering, busy and sample restrictions, log refresh and watcher words on native pages."},
+      "tests/test_gui_veil_plain.py": {"decision": "csharp1228", "sha256": "2c5065904130dd7e4d3570f92295e4e474b2829862c5e1296515777bd9d32191", "keeps": "csharp1228: Use constant Windows alpha without an owner bitmap for plain veils and preserve partial corner coverage on shaped owners."},
+      "tests/test_gui_layout_codex_changed.py": {"decision": "csharp1228", "sha256": "64a9f2032e70df08151e89c3e2ca2943999799729c52e441822d183ca002c3bf", "keeps": "csharp1228: Exercise changed status in all three native page audits with full header, overlay and diagnostic words plus two oversized controls."},
+      "tests/test_gui_v0614_hang.py": {"decision": "csharp1228", "sha256": "c0f26872e6d8b103a0cc6c278bcf17adad0b3cc9e359ad510dd52460c6127fb7", "keeps": "csharp1228: Keep repeated measurements cached and verify idle layouts, visible countdowns and unchanged status in the native pages."},
+      "tests/test_gui_v0620_keep.py": {"decision": "csharp1228", "sha256": "5dc1d32874011396c9f6864fe21ea4b818bedaa22871ce64074053ceb9c5501d", "keeps": "csharp1228: Keep oversized requests inside the work area at 200 and 225 percent with the actual frame edges."},
+      "tests/test_gui_v0611_waits.py": {"decision": "csharp1228", "sha256": "6bcf7d73f8d2bfcee32c090471a0c7e3c7802e8b9a616806024b636448d4ec85", "keeps": "csharp1228: Preserve panel and ladder comparisons while testing native preset, custom, missing schema, warning and attempt cases."},
       "tests/test_gui_v0617_diagnostics.py": {"decision": "csharp1228", "sha256": "73d2ff1628cd84657ef84ce176a8cb1eb245bb2ace0b8caf64c18af3b1c5a538", "keeps": "csharp1228: Retain the order and single host read alongside native state, advice and two-app layout checks."},
       "tests/test_gui_update.py": {"decision": "csharp1228", "sha256": "ed3ae0acfcca508b9e0a5a637607614bd36fcf17ada8deee594eeb18a17e53c3", "keeps": "csharp1228: Keep all reply and version vectors, exact notices, consent and repair entry cases against the native bootstrap."},
       "tests/test_gui_rescan.py": {"decision": "csharp1228", "sha256": "31830265a941485212e18d885c713825afb5cef01383a6a65058611ab6a744b7", "keeps": "csharp1228: Rescan shares the bulk action eligibility and reports all four counts only after confirmation."},
@@ -4211,25 +4189,13 @@
         "keeps": "paths"
       },
       "tests/test_gui_chrome_top_level.py": {"decision": "csharp1228", "sha256": "762de205f483797d038b113317f0f5ee3434d9cd52621bf5f0f8fffb445b7cc8", "keeps": "csharp1228: Move top-level caption, restore, title, drag, grip, high contrast and auto-hide checks to the mounted window and native frame."},
-      "tests/test_gui_first_switch_whole.py": {
-        "sha256": "100d2ee5831e73b37556f76708ef729f00d2e77a486dbf3fecc6c1ee9a3dcbc8",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
+      "tests/test_gui_first_switch_whole.py": {"decision": "csharp1228", "sha256": "c6d794b8e02868f8fe9156ae1c2e85763313acc8688aa3466cb996245401fe9f", "keeps": "csharp1228: Verify a single presentation after the page and compatibility reply settle and repaint all changed pixels."},
       "tests/test_gui_hidden_pages_wait.py": {"decision": "csharp1228", "sha256": "54e1eafc0845b67708c573515786af6ba124bff2d0c7abfea2c9e80eecd8ca32", "keeps": "csharp1228: Only the mounted page and its extension receive refreshes before the next switch."},
-      "tests/test_gui_idle_turns.py": {
-        "sha256": "6a0731f1ee786cb6811ea2fe7840dba51b73937ec3e04e9ab9ef09001a554720",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
-      "tests/test_gui_json.py": {
-        "sha256": "de8c2a3e5c2fad16046be59e7cdb660f8c16c90fa52bfdd4ce6d374c1f3eb91e",
-        "keeps": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-      },
+      "tests/test_gui_idle_turns.py": {"decision": "csharp1228", "sha256": "38c10d6ea27241d64beb5e8f2c05f591659e485e8ffb4a0569c906317298eff8", "keeps": "csharp1228: Guard detached builds once, dispose replaced settings controls and keep idle turns free of deferred editor work."},
+      "tests/test_gui_json.py": {"decision": "csharp1228", "sha256": "df00e453661868633a6a1d1759dd6cf25beabff6d0195d343419a3ceb8161ef9", "keeps": "csharp1228: Require both window reply paths to use the same 64-level document reader, retaining ordinary JSON limits elsewhere."},
       "tests/test_gui_list_rows_in_place.py": {"decision": "csharp1228", "sha256": "e5595cc26068b33cd34c4d7304407710ca98470ebbfac05990787d386ab69ba6", "keeps": "csharp1228: Both editions use the same five History columns aligned to the list after a sideways scroll."},
       "tests/test_gui_long_steps.py": {"decision": "csharp1228", "sha256": "82abc566e6e8b11e68608043f70f79bfe445a93dcae754b679b378f4e732cc5a", "keeps": "csharp1228: A single layout places the mounted page with all its rows before display."},
-      "tests/test_gui_one_line.py": {
-        "sha256": "d9e3b2e25df04b571ee2edf2e3b88b3d2cedd6d5ed90cd23f4f48d3dea44c030",
-        "keeps": "paths"
-      },
+      "tests/test_gui_one_line.py": {"decision": "csharp1228", "sha256": "bf8580912852db7e6f3af151d61a766ddcc3773cf22796647170402d11eba06e", "keeps": "csharp1228: Keep one-line editors centred, audit their clipping and draw nonempty home details and actions directly on their card."},
       "tests/test_gui_pill_first_paint.py": {"decision": "csharp1228", "sha256": "b11b2bf04a9fc046c8579243ccff0de24a88042ec91891860771c52af6251209", "keeps": "csharp1228: Local version and edition are loaded before the first layout and do not shift the tabs when status arrives."},
       "tests/test_gui_reopen_behind_finish.py": {"decision": "csharp1228", "sha256": "682f083a6305a34bbf1c818d81d558326b8858e6a6c1dd72f3482654932ab5fd", "keeps": "csharp1228: A window reopened by setup stays behind the active window without taking its keyboard or becoming topmost."},
       "tests/test_gui_reopen_hand_over.py": {"decision": "csharp1228", "sha256": "8a6172cdbc20606ef8dfb8cd21a206320f25f1e3de2f3f588d5da918f50712ec", "keeps": "csharp1228: A waiting Dashboard holds input until the replacement presents its first frame or exits."},
@@ -4239,22 +4205,13 @@
         "keeps": "paths"
       },
       "tests/test_gui_v0619_own_report.py": {"decision": "csharp1228", "sha256": "3f05ca9d9c494aa0403549765cc7d59503ff8280d0708a4c41d5995980b5bff8", "keeps": "csharp1228: Keep report routing, the read-only field and all catalog entries alongside exact native output and copy checks."},
-      "tests/test_gui_v0624_cues_at_start.py": {
-        "sha256": "694bf9f52a22a760bfa587bff3d4d1eb2a4f4d2458c38666caffae2e6ffaced4",
-        "keeps": "paths"
-      },
+      "tests/test_gui_v0624_cues_at_start.py": {"decision": "csharp1228", "sha256": "656a7ca26eca28e31fc45a4b86aa84be5048962c7ef47c4fcc70f43607a8b552", "keeps": "csharp1228: Start ordinary windows and dialogs with quiet focus even after keyboard navigation in another window."},
       "tests/test_gui_v0624_day_header.py": {
         "sha256": "7778a6dc5be4e0f3f0eb961895e7e6635b7592b096d5a19ff6c3ae28d46b5146",
         "keeps": "paths"
       },
-      "tests/test_gui_v0624_held_dialogs.py": {
-        "sha256": "e53bb3924a41d9f0a19c78f3bc6170cca1fab29279aaa69fccf9cfe2c74633d2",
-        "keeps": "paths"
-      },
-      "tests/test_gui_v0624_question_words.py": {
-        "sha256": "cd42b59c8b3abc931baf8456f368079cf1d0aa948ddcd9cb3b3d55446fe7d45e",
-        "keeps": "paths"
-      },
+      "tests/test_gui_v0624_held_dialogs.py": {"decision": "csharp1228", "sha256": "f1905e536523e3022de466c23bb62117dc9e703e5b3f0dfbb1be6a8f59c2e406", "keeps": "csharp1228: Check both native message editors when screen bounds suppress only the clipped line finding and leave name checks active."},
+      "tests/test_gui_v0624_question_words.py": {"decision": "csharp1228", "sha256": "a41e520e4c370ea7f9b9b158223d2a67a47af9346c042b374e2a4d563c89b51d", "keeps": "csharp1228: Exercise Korean word boundaries in actual native prompts at both original scales using the shared label layout."},
       "tests/test_gui_v065_controls.py": {
         "sha256": "683092786ce61f4ee95df2b33cb5991c484562ec4cf2b2d17e6bdb6ea4f4784a",
         "keeps": "paths"
@@ -4271,10 +4228,7 @@
         "sha256": "cc3fbf85e05dbee71e9345e224c48b53271dbd396b3370c0f83cbb8af2d08d30",
         "keeps": "paths"
       },
-      "tests/test_gui_v069_idle.py": {
-        "sha256": "2c4f15e816c58620efa14d4a50d7dc9d7506ddc014038b4795c94cfe461c5aef",
-        "keeps": "paths"
-      },
+      "tests/test_gui_v069_idle.py": {"decision": "csharp1228", "sha256": "a348dad37460c6d27b56e6c096467fd714e494f5084db06cd8f65e00c0ef880c", "keeps": "csharp1228: Check native lists and safety checks on equal snapshots before and after one changed record."},
       "tests/test_gui_versions.py": {
         "sha256": "32d964408fb4792d3f5014fdca7a1ce045f211893b9ad3d65070989431e7b8c3",
         "keeps": "paths"

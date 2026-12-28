@@ -448,3 +448,64 @@ fn adding_is_for_waiting_rows_but_removing_is_still_offered_after_submission() {
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn undo_only_a_live_personal_postponement_and_never_act_on_a_sample() {
+    use crate::actions::tests::map;
+    for (until, code, cancel, demo, busy, allowed) in [
+        (101, "scheduled", false, false, false, true),
+        (100, "scheduled", false, false, false, false),
+        (0, "waiting_reset", false, false, false, false),
+        (101, "scheduled", true, false, false, false),
+        (101, "recovered", false, false, false, false),
+        (101, "scheduled", false, true, false, false),
+        (101, "scheduled", false, false, true, false),
+    ] {
+        let mut d = Data::new();
+        d.now = 100.;
+        if busy {
+            d.busy.change(false, true);
+        }
+        let w = Words {
+            locale: "en",
+            data: &d,
+        };
+        let row = map(&format!(
+            r#"{{"interruption_id":"a","thread_id":"b","code":"{code}",
+            "reset_at":120,"postponed_until":{until},"cancel_requested":{cancel},"demo":{demo}}}"#
+        ));
+        let items = entries(&w, &row, &mut vec![]);
+        let undo = items[0].children.last().unwrap();
+        assert_eq!(undo.label, w.s("menu.unpostpone"));
+        assert_eq!(
+            undo.enabled, allowed,
+            "{until} {code} {cancel} {demo} {busy}"
+        );
+        for (index, key) in [
+            (0, "menu.postpone"),
+            (1, "action.continue"),
+            (3, "menu.tier"),
+            (5, "menu.project_never"),
+            (7, "menu.conversation_message"),
+        ] {
+            assert_eq!(items[index].label, w.s(key));
+        }
+        if demo {
+            for action in [
+                Action::Timeline,
+                Action::Switch,
+                Action::Thread,
+                Action::Message,
+                Action::Cancel,
+                Action::Retry,
+            ] {
+                assert!(!action.offered(Some(&row), true, d.now));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "menu_paint.rs"]
+mod menu_paint;

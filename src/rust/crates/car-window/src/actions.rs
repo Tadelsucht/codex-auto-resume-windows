@@ -17,6 +17,8 @@ use car_ui::{
 #[cfg(test)]
 mod gaps;
 mod notes;
+#[cfg(test)]
+pub(crate) mod questions;
 pub(crate) mod table;
 #[cfg(test)]
 pub(crate) mod tests;

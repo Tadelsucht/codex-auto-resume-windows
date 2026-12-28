@@ -113,9 +113,12 @@ impl Call {
     }
 }
 
+fn document(bytes: &[u8]) -> Option<Value> {
+    json::from_slice_bounded(bytes, 64).ok()
+}
+
 pub fn envelope(line: &str, id: u32) -> Answer {
-    let env = json::from_str(line)
-        .ok()
+    let env = document(line.as_bytes())
         .and_then(Envelope::from_value)
         .ok_or(Error::Unreadable)?;
     if env.id != Some(id.into()) {

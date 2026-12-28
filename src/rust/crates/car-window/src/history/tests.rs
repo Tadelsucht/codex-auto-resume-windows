@@ -507,6 +507,18 @@ fn the_thread_button_follows_its_row_while_history_is_hidden() {
         b.update(&mut view(&mut s, &d, layout));
         assert_eq!(list(&s).selected().unwrap().key, "r");
         assert!(shown(&s), "offered for a conversation that is off");
+        s.tree.arrange_slots(s.room, layout.measure, &s.slots);
+        let before = s.tree.laid();
+        for _ in 0..10 {
+            d.snapshot_revision += 1;
+            b.update(&mut view(&mut s, &d, layout));
+            if s.tree.is_stale(s.room) {
+                s.tree.arrange_slots(s.room, layout.measure, &s.slots);
+            }
+            assert_eq!(s.tree.laid(), before);
+            assert_eq!(list(&s).selected().unwrap().key, "r");
+            assert!(shown(&s));
+        }
         d.page = "overview".into();
         let _ = mount(layout, &d, &mut b);
         d.snapshot.as_mut().unwrap().history = snapshot(true);

@@ -377,4 +377,87 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn five_second_refresh_keeps_the_top_and_selection_until_the_reader_follows() {
+        let mut log = Log::new("en", "thread");
+        let mut d = build(&mut log);
+        let mut h = Harness::default();
+        h.step(&mut log, &mut d, 0, None, None);
+        h.one("logs");
+        h.step(&mut log, &mut d, 1, None, Some(("logs", answer(0, 200))));
+        let table = &log.parts.as_ref().unwrap().table;
+        let id = table.id;
+        let list = table.get(&d);
+        assert_eq!(list.rows().len(), 200);
+        assert!(table.following(&d, &h.input.clock, list.rows()));
+        let key = list.rows()[60].key.clone();
+        let at = place(&d, id, &h.input.clock);
+        d.tree.change::<List>(id, |l| {
+            l.perform(at, Some(&Part::Row(key.clone())), Act::Choose);
+            l.show(at, 50);
+            Some(Change::Look)
+        });
+        let top = |d: &Dialog, h: &Harness| {
+            let mut provider = Providers::default();
+            let (nodes, _) = provider.read(&d.tree, &h.input.clock, d.name(), d.focus, d.room.flow);
+            nodes
+                .iter()
+                .find_map(|node| {
+                    if let Some((owner, Part::Row(k))) = provider.target(node.key)
+                        && owner == id.key()
+                        && node.shown.h > 0
+                    {
+                        Some(k.clone())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap()
+        };
+        let reading = top(&d, &h);
+        assert!(reading.contains("thread 50 "), "{reading}");
+        for (time, first) in [(5000, 0), (10000, 1), (15000, 2)] {
+            h.step(&mut log, &mut d, time, None, None);
+            h.one("logs-refresh");
+            h.step(
+                &mut log,
+                &mut d,
+                time + 1,
+                None,
+                Some(("logs-refresh", answer(first, first + 200))),
+            );
+            let list = d.tree.get::<List>(id).unwrap();
+            if first < 2 {
+                assert_eq!(top(&d, &h), reading);
+                assert_eq!(list.selected().unwrap().key, key);
+            } else {
+                assert_ne!(top(&d, &h), reading);
+                assert!(log.parts.as_ref().unwrap().table.following(
+                    &d,
+                    &h.input.clock,
+                    list.rows()
+                ));
+            }
+            if first == 1 {
+                list.show(place(&d, id, &h.input.clock), 199);
+            }
+        }
+        let search = log.parts.as_ref().unwrap().search;
+        d.tree
+            .get::<List>(id)
+            .unwrap()
+            .show(place(&d, id, &h.input.clock), 0);
+        h.step(&mut log, &mut d, 16000, Some(search), None);
+        h.one("logs");
+        h.step(
+            &mut log,
+            &mut d,
+            16001,
+            None,
+            Some(("logs", answer(2, 202))),
+        );
+        let table = &log.parts.as_ref().unwrap().table;
+        assert!(table.following(&d, &h.input.clock, table.get(&d).rows()));
+    }
 }

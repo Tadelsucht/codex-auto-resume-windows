@@ -143,13 +143,13 @@ fn the_sentence_waits_fades_in_holds_what_it_is_told_and_goes_back_the_same_way(
     stage("en", None, Motion::All, |surface, s, data| {
         let mut a = Arrival::new(1);
         // The light's own first reading is not a turn that plays.
-        a.update(s, surface, data);
+        a.update(s, surface, data, true);
         let detail = s.hero.detail.clone();
         let aside = word("en", "status.aside");
         a.press(s, surface, data);
         let mut at = |s: &mut Scene, ms: u64| {
             s.clock.tick(Duration::from_millis(ms));
-            a.update(s, surface, data);
+            a.update(s, surface, data, true);
             let l = line(s);
             (l.name().to_owned(), l.arriving().map(|x| x.0))
         };
@@ -180,7 +180,7 @@ fn with_motion_reduced_the_sentence_is_there_at_once_and_goes_without_a_fade() {
         a.press(s, surface, data);
         for (ms, words) in [(0, &aside), (HOLD - 1, &aside), (HOLD, &detail)] {
             s.clock.tick(Duration::from_millis(ms));
-            a.update(s, surface, data);
+            a.update(s, surface, data, true);
             assert_eq!(line(s).name(), words, "{ms}");
             assert_eq!(line(s).arriving(), None);
         }

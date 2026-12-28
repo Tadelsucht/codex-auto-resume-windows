@@ -69,7 +69,13 @@ fn pending_layout_and_destructive_default() {
                 *row = PendingRow::read(Value::Object(m)).unwrap();
             }
         }
-        audit(&mount(layout, &changed, &mut Book::default()), layout, skin);
+        let shown = mount(layout, &changed, &mut Book::default());
+        let overlay = crate::hero::word(layout.locale, "overlay.codex_changed");
+        assert!(!list(&shown).rows().is_empty());
+        for row in list(&shown).rows() {
+            assert!(row.cells[1].contains(&overlay), "{:?} {overlay}", row.cells);
+        }
+        audit(&shown, layout, skin);
         book.send(Message::Press("pending.cancel_recovery"), &d);
         let mut d = data("pending");
         book.flush(&mut d, 0);
@@ -595,3 +601,59 @@ fn the_reasons_are_the_watchers_checks_in_its_order() {
 
 #[path = "press_tests.rs"]
 mod press_tests;
+
+#[test]
+fn changed_state_paints_once_and_equal_snapshots_leave_rows_and_checks_alone() {
+    crate::pages::statistics::audit::matrix_one("en", |layout, _, _| {
+        let row = |code: &str| {
+            let mut record = map(
+                r#"{"interruption_id":"r","thread_id":"t","gates":{"consent":["BLOCK","observe_only"]}}"#,
+            );
+            record.insert("code".into(), code.into());
+            Part::Got(vec![PendingRow::read(Value::Object(record)).unwrap()])
+        };
+        for page in ["pending", "history"] {
+            let mut d = data(page);
+            d.snapshot.as_mut().unwrap().pending = row("scheduled");
+            let mut book = Book::default();
+            let mut shell = mount(layout, &d, &mut book);
+            assert!(!list(&shell).rows().is_empty());
+            let first = list(&shell).rows()[0].cells.clone();
+            if page == "pending" {
+                assert_eq!(first[1], "retry scheduled");
+                let gates = shell.nodes.id("pending.gates").unwrap();
+                assert_eq!(
+                    shell.tree.get::<Gates>(gates).unwrap().checks.rows.len(),
+                    13
+                );
+            }
+            shell.tree.take_dirty();
+            for tick in 1..=5 {
+                d.snapshot.as_mut().unwrap().pending = row(if tick < 3 {
+                    "scheduled"
+                } else {
+                    "waiting_thread"
+                });
+                d.snapshot_revision += 1;
+                book.send(Message::Tick, &d);
+                book.update(&mut view(&mut shell, &d, layout));
+                if tick == 3 && page == "pending" {
+                    assert!(shell.tree.dirty());
+                    shell
+                        .tree
+                        .arrange_slots(shell.room, layout.measure, &shell.slots);
+                } else {
+                    assert!(!shell.tree.is_stale(shell.room), "{page} {tick}");
+                    assert!(!shell.tree.dirty(), "{page} {tick}");
+                }
+                let cells = &list(&shell).rows()[0].cells;
+                if tick >= 3 && page == "pending" {
+                    assert_eq!(cells[1], "waiting for the conversation");
+                } else {
+                    assert_eq!(cells, &first);
+                }
+                shell.tree.take_dirty();
+            }
+        }
+    });
+}

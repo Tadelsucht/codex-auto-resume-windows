@@ -238,8 +238,7 @@ fn read_bridge(
         }
         match rx.recv_timeout(slice) {
             Ok(out) => {
-                return json::from_slice(&out?)
-                    .ok()
+                return document(&out?)
                     .and_then(Reply::read)
                     .ok_or(Error::Unreadable);
             }

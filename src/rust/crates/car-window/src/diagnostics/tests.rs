@@ -222,11 +222,24 @@ fn the_host_and_state_folder_facts_explain_only_a_reported_problem() {
                 r#"{{"ok":true,"result":{{"bridge":{{"state":"{bs}","app":"Example"}},"watcher":{{"state":"{ws}","app":"Example"}}}}}}"#
             ),
         );
-        for access in ["codex_sandbox", "owner_only", "shared", "unknown", "other"] {
+        for access in [
+            "codex_sandbox",
+            "owner_only",
+            "shared",
+            "unknown",
+            "other",
+            "",
+            "null",
+        ] {
+            let value = if access == "null" {
+                "null".to_owned()
+            } else {
+                format!(r#""{access}""#)
+            };
             deliver(
                 &mut d,
                 Read::Access,
-                &format!(r#"{{"ok":true,"result":{{"access":"{access}"}}}}"#),
+                &format!(r#"{{"ok":true,"result":{{"access":{value}}}}}"#),
             );
             let w = Words {
                 locale: "en",
@@ -240,7 +253,11 @@ fn the_host_and_state_folder_facts_explain_only_a_reported_problem() {
                 String::new()
             };
             assert_eq!(h.notes[3], expected);
-            let access = if access == "other" { "unknown" } else { access };
+            let access = if matches!(access, "other" | "" | "null") {
+                "unknown"
+            } else {
+                access
+            };
             assert_eq!(h.values[9], w.s(&format!("diag.state_access.{access}")));
             assert_eq!(
                 h.notes[2],
@@ -298,6 +315,12 @@ fn mend_demo_visits_both_lists_and_retires() {
         assert_eq!(c.command, "demo");
         book.reply(id, golden("demo"), &mut d);
         book.flush(&mut d, 0);
+        let rows = r#"[{"interruption_id":"a","thread_id":"t1","code":"scheduled","name":"First"},
+                        {"interruption_id":"b","thread_id":"t2","code":"scheduled","name":"Second"}]"#;
+        let body = CHANGED
+            .replace(r#""pending":[]"#, &format!(r#""pending":{rows}"#))
+            .replace(r#""history":[]"#, &format!(r#""history":{rows}"#));
+        deliver(&mut d, Read::Dashboard, &body);
         for (page, seconds) in [("pending", 0), ("history", 60), ("history", 60)] {
             if seconds > 0 {
                 d.now += 60.;
@@ -307,9 +330,26 @@ fn mend_demo_visits_both_lists_and_retires() {
             assert_eq!(d.page, page);
             let s = mount(layout, &d, &mut book);
             if d.now >= 1800000120. {
-                assert!(list(&s).rows().is_empty());
+                assert_eq!(
+                    list(&s)
+                        .rows()
+                        .iter()
+                        .map(|r| r.key.as_str())
+                        .collect::<Vec<_>>(),
+                    ["a", "b"]
+                );
                 continue;
             }
+            let items = list(&s).rows();
+            assert_eq!(items.len(), 3);
+            let sample = if page == "pending" { 2 } else { 0 };
+            assert_eq!(items[sample].switch, None);
+            assert_eq!(items[sample].key, list(&s).selected().unwrap().key);
+            let start = usize::from(page == "history");
+            assert_eq!(
+                [items[start].key.as_str(), items[start + 1].key.as_str()],
+                ["a", "b"]
+            );
             assert_eq!(
                 list(&s).selected().unwrap().cells[0],
                 d.word("en", "demo.conversation")
@@ -460,5 +500,90 @@ fn current_memory_disappears_and_never_exceeds_the_displayed_peak() {
         };
         h.read(&w, None, &Default::default());
         assert_eq!(&h.values[7..=8], expected);
+    }
+}
+
+#[test]
+fn changed_header_and_diagnostic_words_fit_and_reject_a_four_hundred_letter_word() {
+    use car_ui::tree::Label;
+
+    matrix(|layout, skin, _| {
+        let mut d = start();
+        let status = CHANGED
+            .replace(r#""upgrade_pending":true"#, r#""upgrade_pending":false"#)
+            .replace(r#""watcher_running":false"#, r#""watcher_running":true"#);
+        deliver(&mut d, Read::Dashboard, &status);
+        let (mut shell, _) = mount(layout, &d);
+        check(&shell, layout, skin);
+        let header = shell.labels[1];
+        let note = shell.nodes.id("diag.codex_note").unwrap();
+        let cause = word(layout.locale, "overlay.codex_changed");
+        let detail = shell.tree.get::<Label>(header).unwrap().name();
+        assert!(detail.starts_with(&cause), "{detail:?} {cause:?}");
+        let text = shell.tree.get::<Label>(note).unwrap().name();
+        assert!(text.contains(&word(layout.locale, "selfcheck.held_elsewhere")));
+        assert!(text.contains("Example label"));
+        assert!(text.contains("responseStreamConnectionFailedOnRetry"));
+        assert_eq!(text.matches("123456.123456.123456-beta.999").count(), 2);
+        for id in [header, note] {
+            let available = shell.tree.pixels(id).w;
+            assert!(available > 0);
+            for canary in [false, true] {
+                if canary {
+                    shell
+                        .tree
+                        .change::<Label>(id, |l| l.set_text(&"W".repeat(400)));
+                }
+                let label = shell.tree.get::<Label>(id).unwrap();
+                let widths = label.widths(&layout.measure);
+                let need = layout.measure.up(if id == header {
+                    widths.ideal
+                } else {
+                    widths.least
+                });
+                assert_eq!(
+                    need > available,
+                    canary,
+                    "{} {} {need}/{available} {}",
+                    layout.locale,
+                    layout.room.scale,
+                    label.name()
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn only_diagnostics_dates_the_stop_and_the_tools_follow_the_watcher() {
+    assert_eq!(
+        &BUTTONS[4..9],
+        &[
+            "action.stop_watcher",
+            "action.search_logs",
+            "action.demo",
+            "action.pick_version",
+            "action.detection_check"
+        ]
+    );
+    for (why, key) in [
+        ("unexpected", "stopped_unexpectedly"),
+        ("memory_guard", "stopped_memory_guard"),
+    ] {
+        let mut d = start();
+        let status = format!(
+            r#"{{"ok":true,"status":{{"watcher_running":false,"watcher":{{"ended":"{why}","ended_at":1799827200}}}},"week":{{}},"history":[],"pending":[]}}"#
+        );
+        deliver(&mut d, Read::Dashboard, &status);
+        let w = Words {
+            locale: "en",
+            data: &d,
+        };
+        let mut h = Health::default();
+        h.read(&w, Some("test"), &Default::default());
+        assert_eq!(
+            h.values[1],
+            word("en", &format!("diag.{key}")).replace("{time}", "2027-01-13 08:00")
+        );
     }
 }

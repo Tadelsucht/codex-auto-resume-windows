@@ -166,3 +166,58 @@ fn each_special_egg_says_its_sentence_and_nothing_moves_where_nothing_may() {
         assert_eq!(said(&a), Some(word("en", "status.aside").as_str()));
     })
 }
+
+#[test]
+fn hidden_reads_consume_the_transition_without_leaving_a_sweep_or_delayed_detail() {
+    mounted(Motion::All, |s, surface, d| {
+        let mut a = Arrival::new(1);
+        let read = |d: &mut Data, enabled: bool| {
+            let text = format!(
+                r#"{{"ok":true,"status":{{"watcher_running":true,"enabled":{enabled}}},"pending":[],"history":[],"week":{{}}}}"#
+            );
+            d.complete(
+                Read::Dashboard,
+                Ok(Reply::read(car_machine::json::from_str(&text).unwrap()).unwrap()),
+                0,
+            );
+        };
+        read(d, false);
+        a.update(s, surface, d, true);
+        assert_eq!(a.previous, Some(State::Paused));
+        d.busy.change(true, true);
+        assert_eq!(Hero::read("en", d, 0.).light, State::Checking);
+        a.update(s, surface, d, true);
+        assert!(!sweeps(s));
+        d.busy.change(true, false);
+        read(d, true);
+        for visible in [false, true] {
+            assert_eq!(a.update(s, surface, d, visible), None);
+            assert_eq!(a.previous, Some(State::Monitoring));
+            assert!(!sweeps(s));
+            assert!(a.start.is_none());
+        }
+        read(d, false);
+        a.update(s, surface, d, true);
+        read(d, true);
+        a.update(s, surface, d, true);
+        assert!(sweeps(s));
+        assert!(a.aside.is_none());
+        assert_eq!(a.start, Some(0));
+        s.clock.tick(Duration::from_millis(200));
+        read(d, false);
+        a.update(s, surface, d, true);
+        read(d, true);
+        a.update(s, surface, d, true);
+        assert_eq!(a.start, Some(0), "never restart a running sweep");
+        assert_eq!(a.update(s, surface, d, false), None);
+        assert!(!sweeps(s));
+        assert!(
+            s.shell
+                .tree
+                .get::<Label>(s.shell.labels[1])
+                .unwrap()
+                .arriving()
+                .is_none()
+        );
+    })
+}

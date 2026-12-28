@@ -606,9 +606,9 @@ fn open(
             s.update(hero);
             repaint = true
         }
-        let arrival_wait = arrival.update(&mut s, &surface, &data);
-        surface.contents(&mut s, &data);
         let visible = first || window.seen();
+        let arrival_wait = arrival.update(&mut s, &surface, &data, visible);
+        surface.contents(&mut s, &data);
         repaint |= s.damage(visible);
         let held = {
             let Scene { shell, clock, .. } = &mut *s;

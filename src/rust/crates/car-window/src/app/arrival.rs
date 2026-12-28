@@ -201,6 +201,7 @@ impl Arrival {
         s: &mut Scene,
         surface: &Surface<'_>,
         data: &Data,
+        visible: bool,
     ) -> Option<Duration> {
         let ms = s.clock.now().as_millis() as u64;
         if data.status.is_some() && !data.start_hold && data.settings_error.is_none() {
@@ -210,6 +211,7 @@ impl Arrival {
                 .replace(state)
                 .map_or(self.open, |old| turns_on(old, state));
             if play
+                && visible
                 && s.shell
                     .tree
                     .get::<Spoken<Light>>(s.shell.light)
@@ -222,7 +224,13 @@ impl Arrival {
         } else if !data.snapshot_wait && data.status.is_none() && self.previous.is_some() {
             self.previous = Some(State::Idle)
         }
-        let motion = s.clock.motion() != Motion::Nothing;
+        if !visible {
+            s.shell
+                .tree
+                .change::<Spoken<Light>>(s.shell.light, |l| l.0.stop_sweep(&s.clock));
+            self.start = None;
+        }
+        let motion = visible && s.clock.motion() != Motion::Nothing;
         let scale = s.shell.room.scale;
         let mut words = &s.hero.detail;
         let mut ended = false;
@@ -271,24 +279,16 @@ fn the_opening_detail_and_only_a_watching_light_arrive() {
     assert_eq!(arrive(-1., 1.), None);
     assert_eq!(arrive(850., 2.), Some((0., 5.)));
     assert_eq!(arrive(1250., 1.), None);
-    for from in [
-        State::Paused,
-        State::Idle,
-        State::Attention,
-        State::Checking,
-    ] {
-        for to in [
-            State::Monitoring,
-            State::Checking,
-            State::Recovering,
-            State::Waiting,
-            State::Paused,
-            State::Attention,
-        ] {
+    for from in State::ALL {
+        for to in State::ALL {
             assert_eq!(
                 turns_on(from, to),
                 matches!(from, State::Paused | State::Idle)
-                    && !matches!(to, State::Paused | State::Attention)
+                    && matches!(
+                        to,
+                        State::Monitoring | State::Waiting | State::Checking | State::Recovering
+                    ),
+                "{from:?} -> {to:?}"
             )
         }
     }
@@ -363,17 +363,17 @@ fn opening_and_pill_drive_the_mounted_light_only_when_motion_is_allowed() {
                 .sweeps(&s.clock)
         };
         assert!(!sweeps(&s));
-        a.update(&mut s, &surface, &data);
+        a.update(&mut s, &surface, &data, true);
         assert_eq!(sweeps(&s), generation == 0 && motion == Motion::All);
         s.clock.tick(Duration::from_secs(2));
-        a.update(&mut s, &surface, &data);
+        a.update(&mut s, &surface, &data, true);
         assert!(!sweeps(&s));
         a.press(&mut s, &surface, &mut data);
         assert_eq!(sweeps(&s), motion == Motion::All);
         let begin = 2000 + if motion == Motion::All { DELAY } else { 0 };
         assert_eq!(a.aside, Some((begin, word("en", "status.aside"))));
         s.clock.tick(Duration::from_millis(begin + HOLD + OUT));
-        a.update(&mut s, &surface, &data);
+        a.update(&mut s, &surface, &data, true);
         assert!(a.aside.is_none());
         assert!(s.shell.day_band().is_none());
         surface.follow_day(&mut s, Some(car_ui::theme::Day::NewYear));

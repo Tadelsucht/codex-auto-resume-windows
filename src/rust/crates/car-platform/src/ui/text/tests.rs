@@ -245,3 +245,19 @@ fn pictures_use_the_windows_face_of_each_script() {
         assert_eq!(face_of(locale), family, "{locale}");
     }
 }
+
+#[test]
+fn korean_command_and_unit_hints_keep_the_original_offsets() {
+    let text = "명령 /usage에서 {limit}MB";
+    let shown = Shown::of(text);
+    assert!(shown.units().contains(&0x200b));
+    for at in 0..=text.encode_utf16().count() {
+        assert_eq!(shown.back(shown.forward(at)), at);
+        assert_eq!(shown.back(shown.forward_end(at)), at);
+    }
+    let setter = korean();
+    let p = setter.paragraph(text, &Setting::words(BODY, 100.)).unwrap();
+    assert_eq!(p.text(), text);
+    assert_eq!(p.slice(0..usize::MAX), text);
+    assert!(p.lines().iter().any(|l| p.slice(l.range.clone()).contains("{limit}MB")));
+}

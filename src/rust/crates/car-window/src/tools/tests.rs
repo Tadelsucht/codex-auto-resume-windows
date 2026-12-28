@@ -518,3 +518,63 @@ fn a_message_is_saved_whatever_else_is_in_flight() {
     });
     assert_eq!(saves.collect::<Vec<_>>(), [true]);
 }
+
+#[test]
+fn constrained_editors_keep_their_names_and_the_next_dialog_checks_lines_again() {
+    let drawing = Drawing::new().unwrap();
+    let setter = Typesetter::new(&drawing, "en", Reading::LeftToRight);
+    let skin = Skin::new(&drawing, Theme::new(Appearance::Light, Design::Soft, None));
+    let data = Data::default();
+    let w = Words {
+        locale: "en",
+        data: &data,
+    };
+    for key in ["message", "once_words"] {
+        let mut draft = Draft::new(&w, key, &row()).unwrap();
+        draft.current = Some("Continue".into());
+        let mut d = build(&mut draft);
+        let m = measure(&setter, d.room);
+        let edit = d.focus.unwrap();
+        let names = |d: &Dialog| {
+            let mut names = Vec::new();
+            d.tree.walk(|n| {
+                if d.stops().contains(&n.id) {
+                    names.push(n.widget.unwrap().said().name.to_string());
+                }
+            });
+            names
+        };
+        let spoken = names(&d);
+        assert!(
+            spoken.len() >= 3 && spoken.iter().all(|n| !n.trim().is_empty()),
+            "{spoken:?}"
+        );
+        assert!(checks(&d, &setter, &skin).is_empty());
+        let mut clipped = d.tree.pixels(edit);
+        clipped.h = 4;
+        d.tree.arrange_slots(d.room, m, &[(edit, clipped)]);
+        let root = d.tree.pixels(d.tree.root());
+        let mut audit = Checks::new(1., d.room.flow);
+        for (limit, cut) in [
+            ((root.w, root.h + 1), false),
+            ((root.w + 1, root.h + 1), true),
+            ((root.w + 1, root.h), false),
+            ((root.w + 1, root.h + 1), true),
+        ] {
+            audit.lines.clear();
+            audit.track_limit(root, limit);
+            audit.tree(key, &d.tree, &skin, m, d.room.flow);
+            assert_eq!(names(&d), spoken);
+            assert_eq!(
+                audit
+                    .lines
+                    .iter()
+                    .filter(|l| l.contains("text line cut"))
+                    .count(),
+                usize::from(cut),
+                "{key} {:?}",
+                audit.lines
+            );
+        }
+    }
+}

@@ -191,3 +191,176 @@ fn a_refresh_off_page_only_fills_the_list_when_shown_with_the_new_names_in_order
         }
     });
 }
+
+fn rings(s: &Scene) -> Vec<usize> {
+    use car_ui::controls::Control;
+    s.shell
+        .tabs
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &id)| {
+            let tab = s.shell.tree.get::<Spoken<Tab>>(id).unwrap();
+            tab.0.touch().shows_ring(&s.clock).then_some(index)
+        })
+        .collect()
+}
+
+fn key(code: u16) -> Event {
+    Event::Key(car_platform::ui::window::Key {
+        code,
+        down: true,
+        again: false,
+        held: Held::default(),
+    })
+}
+
+#[test]
+fn keyboard_focus_elsewhere_never_lights_a_new_window() {
+    use car_ui::controls::By;
+    with_settings_scene(|surface, s, d| {
+        s.focus_page("settings", By::Keyboard);
+        assert_eq!(rings(s).len(), 1);
+        s.open_focus(&Default::default(), d);
+        assert!(rings(s).is_empty());
+        s.focus_page("settings", By::Keyboard);
+        // Recreate the shell as on open, without a saved page or explicit focus target.
+        s.shell = surface.build(d, &s.clock, &s.hero);
+        s.router = Default::default();
+        s.open_focus(&Default::default(), d);
+        assert!(rings(s).is_empty());
+    });
+}
+
+#[test]
+fn the_keyboard_ring_survives_the_arrow_switch_and_mouse_focus_stays_quiet() {
+    use super::super::floating::outside_scene;
+    use car_platform::ui::frame::Bounds;
+    with_settings_scene(|surface, s, d| {
+        switch(surface, s, d, "overview");
+        switch(surface, s, d, "pending");
+        assert_eq!(s.router.focus, Some(s.shell.tabs[1]));
+        assert!(rings(s).is_empty());
+        for code in [16, 9] {
+            outside_scene(s, &key(code));
+            s.input(key(code), &d.page);
+            if code == 16 {
+                assert!(rings(s).is_empty());
+            }
+        }
+        assert_eq!(rings(s), [2]);
+        let at = s.shell.tree.rect(s.shell.page).centre();
+        outside_scene(
+            s,
+            &Event::Pointer(Pointer::Down {
+                at,
+                press: Press::Right,
+                twice: false,
+                held: Held::default(),
+            }),
+        );
+        assert!(rings(s).is_empty());
+        outside_scene(s, &key(37));
+        assert_eq!(s.input(key(37), &d.page), Some(Action::Page("pending")));
+        assert_eq!(rings(s), [1]);
+        outside_scene(s, &key(39));
+        assert_eq!(s.input(key(39), &d.page), Some(Action::Page("history")));
+        d.show("history", 2);
+        surface.rebuild(s, d, Hero::read("en", d, d.now));
+        surface.contents(s, d);
+        selected(s, "history");
+        assert_eq!(rings(s), [2], "the new page lost its keyboard ring");
+        let picture = |s: &mut Scene| {
+            Drawn::of(
+                &mut s.shell.tree,
+                &surface.skin,
+                &surface.setter,
+                &s.clock,
+                surface.room,
+            )
+        };
+        let at = s.shell.tree.pixels(s.shell.tabs[2]);
+        let shown = picture(s);
+        outside_scene(
+            s,
+            &Event::Menu(Some(s.shell.tree.rect(s.shell.page).centre())),
+        );
+        assert!(rings(s).is_empty());
+        let quiet = picture(s);
+        let changed = shown.changed(&quiet);
+        assert!(changed.len() > 20);
+        assert!(changed.iter().all(|&(x, y)| x >= at.x - 4
+            && x < at.right() + 4
+            && y >= at.y - 4
+            && y < at.bottom() + 4));
+        s.focus_page("history", car_ui::controls::By::Pointer);
+        assert!(quiet.changed(&picture(s)).is_empty());
+    });
+}
+
+#[test]
+fn first_diagnostics_press_and_complete_reply_cover_every_changed_pixel() {
+    with_settings_scene(|surface, s, d| {
+        ready(surface, s, d);
+        d.complete(Read::Dashboard, golden("dashboard"), 0);
+        switch(surface, s, d, "overview");
+        let picture = |surface: &Surface<'_>, s: &mut Scene| {
+            Drawn::of(
+                &mut s.shell.tree,
+                &surface.skin,
+                &surface.setter,
+                &s.clock,
+                surface.room,
+            )
+        };
+        assert!(s.shell.nodes.id("compat.title").is_none());
+        let mut prior = picture(surface, s);
+        s.shell.tree.take_dirty();
+        for reply in [false, true] {
+            if reply {
+                let report = crate::actions::tests::map(
+                    r#"{"status":"ok","overall":"COMPATIBLE","engine":{"version":"codex-cli 0.155.0"},"checked_at":100}"#,
+                );
+                d.results.insert(Read::Compatibility, report);
+                surface.contents(s, d);
+                let mut written = false;
+                s.shell.tree.walk(|n| {
+                    written |= n.widget.is_some_and(|w| w.name().contains("0.155.0"));
+                });
+                assert!(written);
+            } else {
+                switch(surface, s, d, "diagnostics");
+                assert!(s.shell.nodes.id("compat.title").is_some());
+            }
+            let page = s.shell.tree.pixels(s.shell.page);
+            s.shell.tree.settle(&s.clock);
+            let damage = s.shell.tree.take_dirty();
+            let first = picture(surface, s);
+            let changed = prior.changed(&first);
+            let on_page = changed
+                .iter()
+                .filter(|&&(x, y)| {
+                    x >= page.x && x < page.x + page.w && y >= page.y && y < page.y + page.h
+                })
+                .count();
+            assert!(
+                on_page > if reply { 20 } else { 1000 },
+                "{on_page} pixels, reply={reply}"
+            );
+            for (x, y) in changed {
+                assert!(
+                    damage.iter().any(|r| {
+                        x >= r.x.floor() as i32
+                            && x < (r.x + r.w).ceil() as i32
+                            && y >= r.y.floor() as i32
+                            && y < (r.y + r.h).ceil() as i32
+                    }),
+                    "missed {x} {y}, reply={reply}"
+                );
+            }
+            assert!(!s.shell.tree.is_stale(surface.room));
+            assert!(!s.shell.tree.dirty());
+            assert!(first.changed(&picture(surface, s)).is_empty());
+            prior = first;
+        }
+    });
+}

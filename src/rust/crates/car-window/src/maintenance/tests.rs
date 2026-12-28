@@ -154,7 +154,11 @@ fn stop_and_repair_cancel_accept_reread_and_refuse_inside() {
     let mut p = Page::new();
     for (key, tag) in [("action.stop_watcher", "stop"), ("action.repair", "repair")] {
         let open = || Message::Press(key);
-        assert!(matches!(&p.send(open())[..],[Effect::Ask(k,_)] if *k==tag));
+        let ask = p.send(open());
+        assert!(matches!(&ask[..],[Effect::Ask(k,_)] if *k==tag));
+        if tag == "stop" {
+            crate::actions::questions::check(ask, "Stop watcher", "Cancel", true);
+        }
         assert!(p.send(answer(tag, false)).is_empty());
         assert!(p.send(answer(tag, true)).is_empty());
         p.send(open());
