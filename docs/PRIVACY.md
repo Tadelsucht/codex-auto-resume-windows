@@ -660,6 +660,10 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   the request that was answered, so that one request is read for once. No title, path, text or usage. It goes with
   the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it only if
   you pass `--purge`;
+- `config/dashboard-place.txt` — when you close the Dashboard, it saves six numbers so it can reopen in the same place.
+  They give the restored window's position and size in physical pixels, its DPI and whether it was maximised.
+  While saving, it uses `config/dashboard-place.tmp`. Both files go with the rest of `config/` under
+  `Uninstall.cmd -Purge` or the command line's `uninstall --purge`.
 - `config/default-home.txt`, from v0.6.29: which folder your default Codex home has been, as a digest of its path
   (never the path itself), and since when - one line for each change. By it a failure in a folder that becomes
   one of the other Codex homes in Settings, or the default one, is known again and not continued twice. It goes with

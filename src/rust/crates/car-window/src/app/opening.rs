@@ -202,6 +202,29 @@ pub(super) fn presentation(behind: bool, maximized: bool, enabled: bool) -> Show
     }
 }
 
+pub(super) fn show(window: &Window, request: &Request, behind: bool) {
+    // Keep the window disabled through the maximise and placement behind
+    // the foreground application. If the hold fails, show without activation.
+    let inactive = (behind && request.maximized).then(|| window.hold_input());
+    window.show(presentation(behind, request.maximized, window.enabled()));
+    if behind {
+        window.stand_behind_front();
+    } else if request.front(false) {
+        window.come_forward();
+    }
+    drop(inactive);
+}
+
+pub(super) fn motion(prefs: &Preferences) -> Quiet {
+    Quiet {
+        reduced: prefs.reduced,
+        battery_saver: car_platform::presence::battery_saver(),
+        animations_off: !desktop::animations(),
+        contrast: prefs.theme.is_contrast(),
+        ..Quiet::default()
+    }
+}
+
 pub(super) fn stamp(root: &Path) -> u64 {
     let Ok(m) = root.join("config/settings.json").metadata() else {
         return 0;

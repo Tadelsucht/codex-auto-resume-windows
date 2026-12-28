@@ -534,10 +534,7 @@ impl Paths {
             "codex-layout.json",
             "selfcheck.json",
         ];
-        let mut files: Vec<String> = names
-            .iter()
-            .map(|name| child(&self.state_dir, name))
-            .collect();
+        let mut files = Vec::from(names.map(|name| child(&self.state_dir, name)));
         let listing = entries(&self.state_dir).unwrap_or_default();
         for (prefix, suffix) in [
             ("settings.", ".tmp"),
@@ -583,6 +580,8 @@ impl Paths {
                     "compat-advanced.json"
                         | "compat-advanced.download.json"
                         | "sign-in-left.txt"
+                        | "dashboard-place.txt"
+                        | "dashboard-place.tmp"
                         | "strings-cache.json"
                         | "advanced-words-cache.json"
                 ) || (name == "compatibility.json.unavailable"

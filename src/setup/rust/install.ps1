@@ -1702,7 +1702,7 @@ function Remove-PurgeRemainder {
                 continue
             }
             $known = $name -cmatch '^(state|usage-answers)\.sqlite(-journal|-wal|-shm)?\z' -or
-                $name -cmatch '^(default-home|homes-lost|edition-left|sign-in-left)\.txt\z' -or
+                $name -cmatch '^((default-home|homes-lost|edition-left|sign-in-left)\.txt|dashboard-place\.(txt|tmp))\z' -or
                 ($name -cmatch '^\.state-(.+\.tmp)(-journal)?\z' -and (& $temporary $Matches[1])) -or
                 $name -cmatch '^(\.state-new\.lock|state\.sqlite-mj[0-9a-fA-F]+|state\.sqlite\.restoring|once-words-[0-9a-f]{64}\.spent)\z' -or
                 $name -cmatch '^(settings|compatibility|compat-cache|failure-seen|status|power-action|split-chains|once-words|codex-layout|selfcheck|compat-advanced(\.download)?|strings-cache|advanced-words-cache)\.json\z' -or
