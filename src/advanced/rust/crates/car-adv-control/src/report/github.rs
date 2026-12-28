@@ -388,7 +388,7 @@ fn pages(text: &str) -> Gh<Vec<Value>> {
             Err(_) => return Err(GhError::refused(ReportRefusal::GhFailed)),
         };
         at = end;
-        let Value::Array(items) = value else {
+        let Ok(items) = value.into_array() else {
             return Err(GhError::refused(ReportRefusal::GhFailed));
         };
         found.extend(items);

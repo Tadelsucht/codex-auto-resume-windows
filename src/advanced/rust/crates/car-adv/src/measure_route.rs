@@ -479,7 +479,7 @@ fn carried(ctx: &Context<'_>) -> [bool; 3] {
     let Ok(raw) = String::from_utf8(raw) else {
         return none;
     };
-    let Ok(Value::Object(record)) = car_machine::compat::loads(&raw.replace("\r\n", "\n")) else {
+    let Ok(Value::Object(record)) = &car_machine::compat::loads(&raw.replace("\r\n", "\n")) else {
         return none;
     };
     let version = |value: Option<&Value>| value.map(car_surface::py::str_of);

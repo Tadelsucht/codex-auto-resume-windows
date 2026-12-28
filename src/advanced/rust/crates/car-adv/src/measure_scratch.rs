@@ -67,7 +67,7 @@ fn path_value(path: &Path) -> Value {
 fn scratch_cli(ctx: &mut Context<'_>, home: &Path, arguments: &[String]) -> Option<String> {
     let given = Value::Array(arguments.iter().map(|each| text(each)).collect());
     match ctx.hand("scratch_cli", &[path_value(home), given]) {
-        Some(Value::Str(found)) => Some(car_machine::pytext::py_str(&Value::Str(found))),
+        Some(found @ Value::Str(_)) => Some(car_machine::pytext::py_str(&found)),
         _ => None,
     }
 }
@@ -502,7 +502,7 @@ pub(super) fn mb2(ctx: &mut Context<'_>) -> Res<Found> {
         (
             "override_in_force",
             Value::Bool(
-                matches!(config_value(&read, "model_provider"), Some(Value::Str(found)) if found.as_bytes() == PROVIDER.as_bytes()),
+                matches!(&config_value(&read, "model_provider"), Some(Value::Str(found)) if found.as_bytes() == PROVIDER.as_bytes()),
             ),
         ),
         (

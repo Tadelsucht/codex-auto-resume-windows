@@ -588,8 +588,8 @@ fn dirname(path: &str) -> String {
 pub fn folder_problem(folder: &Value, guarded: &[String]) -> Option<&'static str> {
     let calls = installed();
     if let Some(found) = calls.replaced("folder_problem", std::slice::from_ref(folder)) {
-        return match found {
-            Ok(Value::Str(found)) => Some(word_said(&found)),
+        return match &found {
+            Ok(Value::Str(found)) => Some(word_said(found)),
             Ok(_) => None,
             Err(Access::NotFound) => Some(MISSING),
             Err(_) => Some(HELD),
@@ -775,10 +775,10 @@ pub fn write(folder: &str, alias: &str, value: &Value, wrote_before: &Value) -> 
     };
     let args = [said(folder), said(alias), value.clone(), kept];
     if let Some(found) = calls.replaced("write", &args) {
-        return match found {
-            Ok(Value::Str(found)) => Wrote::Word(word_said(&found)),
+        return match &found {
+            Ok(Value::Str(found)) => Wrote::Word(word_said(found)),
             Ok(_) => Wrote::Access(Access::Other),
-            Err(found) => Wrote::Access(found),
+            Err(found) => Wrote::Access(*found),
         };
     }
     write_in(&*calls, folder, alias, value, wrote_before)

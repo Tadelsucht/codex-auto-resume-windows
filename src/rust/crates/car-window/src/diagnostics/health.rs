@@ -332,8 +332,8 @@ fn all_wait_diagnostics_show_the_reason_without_repeating_the_detection_word() {
         locale: "en",
         data: &data,
     };
-    let Value::Object(details)=car_machine::json::from_str(r#"{"self_check":{"blocked":"detection_blocked:history_unreadable","all_wait":{"cause":"history_unreadable","since":1,"count":0}},"last_tick_at":61}"#).unwrap() else{panic!()};
-    let line = codex(&w, &details);
+    let Value::Object(details)=&car_machine::json::from_str(r#"{"self_check":{"blocked":"detection_blocked:history_unreadable","all_wait":{"cause":"history_unreadable","since":1,"count":0}},"last_tick_at":61}"#).unwrap() else{panic!()};
+    let line = codex(&w, details);
     assert!(line.contains(&w.s("activity.attention")));
     assert_eq!(
         line.matches(&w.s("selfcheck.history_unreadable")).count(),

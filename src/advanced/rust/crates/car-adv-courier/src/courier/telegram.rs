@@ -395,23 +395,22 @@ impl Poller {
                 http::MAX_REPLY,
             )
             .ok()?;
-            let Ok(Some(Value::Object(found))) = crate::courier::feed::loads_bytes(&reply) else {
+            let Ok(Some(Value::Object(found))) = &crate::courier::feed::loads_bytes(&reply) else {
                 return None;
             };
             let name = if matches!(found.get("ok"), Some(Value::Bool(true))) {
                 match found.get("result") {
-                    Some(Value::Object(result)) => result.get("username").cloned(),
+                    Some(Value::Object(result)) => result.get("username"),
                     Some(_) => return None,
                     None => None,
                 }
             } else {
                 None
             };
-            self.name = match name {
-                Some(Value::Str(name)) if !name.is_empty() => address::text_of(&Value::Str(name))
-                    .map(|name| (token.to_owned(), name.to_lowercase())),
-                _ => None,
-            };
+            self.name = name
+                .filter(|value| matches!(value, Value::Str(name) if !name.is_empty()))
+                .and_then(address::text_of)
+                .map(|name| (token.to_owned(), name.to_lowercase()));
         }
         self.name.as_ref().map(|(_, name)| name.clone())
     }

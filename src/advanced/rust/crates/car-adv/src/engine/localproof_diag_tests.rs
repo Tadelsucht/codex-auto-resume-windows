@@ -32,9 +32,9 @@ fn field_of(value: &Value, name: &str) -> Value {
 }
 
 fn entries_of(value: &Value) -> Vec<Value> {
-    match field_of(value, "capabilities") {
-        Value::Array(entries) => entries,
-        other => panic!("{other:?}"),
+    match field_of(value, "capabilities").into_array() {
+        Ok(entries) => entries,
+        Err(other) => panic!("{other:?}"),
     }
 }
 

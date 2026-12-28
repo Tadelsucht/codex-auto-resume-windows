@@ -150,7 +150,7 @@ fn word(runtime: &dyn Runtime, on: bool, alive: bool, seams: &CardSeams<'_>) -> 
 pub fn recorded_addresses(runtime: &dyn Runtime) -> Vec<String> {
     let mut found = Vec::new();
     for key in LAN_KEYS {
-        if let Ok(Value::Int(value)) = runtime.state().stamped(&string(API), &string(key))
+        if let Ok(Value::Int(value)) = &runtime.state().stamped(&string(API), &string(key))
             && let Some(value) = value.as_i64()
             && (0..=i64::from(u32::MAX)).contains(&value)
         {

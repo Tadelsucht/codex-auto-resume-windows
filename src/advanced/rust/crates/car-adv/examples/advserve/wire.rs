@@ -30,22 +30,24 @@ pub fn read() -> Option<Value> {
 
 /// JSON has no NaN or infinity: the pipe carries one as `{"__float__": "nan" | "inf" | "-inf"}` (pipe.py's rule).
 fn floats_in(value: Value) -> Value {
-    match value {
-        Value::Object(map) if map.len() == 1 && map.contains_key("__float__") => {
-            match word(field(&Value::Object(map.clone()), "__float__")) {
+    match value.into_object() {
+        Ok(map) if map.len() == 1 && map.contains_key("__float__") => {
+            match map.get("__float__").and_then(word) {
                 Some("nan") => Value::Float(f64::NAN),
                 Some("inf") => Value::Float(f64::INFINITY),
                 Some("-inf") => Value::Float(f64::NEG_INFINITY),
                 _ => Value::Object(map),
             }
         }
-        Value::Object(map) => Value::Object(
+        Ok(map) => Value::Object(
             map.into_iter()
                 .map(|(key, item)| (key, floats_in(item)))
                 .collect(),
         ),
-        Value::Array(items) => Value::Array(items.into_iter().map(floats_in).collect()),
-        other => other,
+        Err(value) => match value.into_array() {
+            Ok(items) => Value::Array(items.into_iter().map(floats_in).collect()),
+            Err(other) => other,
+        },
     }
 }
 

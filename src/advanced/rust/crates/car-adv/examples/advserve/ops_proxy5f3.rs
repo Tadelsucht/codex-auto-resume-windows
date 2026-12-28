@@ -99,12 +99,12 @@ pub fn steer_world(session: i64, capability: &str) -> SteerWorld {
         // where it raises the steer is left for the next tick
         home: Arc::new(move || home.look("home", Vec::new()).map(|_| ()).map_err(|_| ())),
         // `latest_status(home, thread)`: a text, or None (anything else is not RUNNING)
-        status: Arc::new(
-            move |thread: &Value| match status.look("status", vec![thread.clone()]) {
+        status: Arc::new(move |thread: &Value| {
+            match &status.look("status", vec![thread.clone()]) {
                 Ok(Value::Str(found)) => found.as_str().map(str::to_owned),
                 _ => None,
-            },
-        ),
+            }
+        }),
         // `latest_started(home, thread)`: as the history says it - an int is when, anything else unknown
         started: Arc::new(move |thread: &Value| {
             started
@@ -113,7 +113,7 @@ pub fn steer_world(session: i64, capability: &str) -> SteerWorld {
         }),
         // `holders(home, thread)`: the test answers `not count` as 0 or 1 (the reference's only use of it)
         holders: Arc::new(move |thread: &Value| {
-            match holders.look("holders", vec![thread.clone()]) {
+            match &holders.look("holders", vec![thread.clone()]) {
                 Ok(Value::Int(count)) => count.as_i64(),
                 _ => None,
             }
@@ -141,7 +141,7 @@ pub fn steer_world(session: i64, capability: &str) -> SteerWorld {
                     Value::Null
                 })
                 .map_err(|HookFailed| ())?;
-                match said {
+                match &said {
                     Some(Ok(Value::Str(found))) => {
                         Ok(found.as_str().unwrap_or_default().to_owned())
                     }

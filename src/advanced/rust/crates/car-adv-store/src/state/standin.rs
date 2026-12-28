@@ -25,41 +25,29 @@ pub fn raised(class: &str) -> Error {
 
 /// A dict answer (`options()`, `wordings()`): a dict is its rows; anything else is what `dict.get` on it would meet.
 pub fn row(found: Value) -> Result<Row> {
-    match found {
-        Value::Object(map) => Ok(map),
-        _ => Err(raised("AttributeError")),
-    }
+    found.into_object().map_err(|_| raised("AttributeError"))
 }
 
 /// A row or None (`admission()`, `request()`).
 pub fn maybe_row(found: Value) -> Result<Option<Row>> {
-    match found {
-        Value::Null => Ok(None),
-        Value::Object(map) => Ok(Some(map)),
+    match found.into_object() {
+        Err(Value::Null) => Ok(None),
+        Ok(map) => Ok(Some(map)),
         _ => Err(raised("TypeError")),
     }
 }
 
 /// A list of rows (`rules()`).
 pub fn rows(found: Value) -> Result<Vec<Row>> {
-    match found {
-        Value::Array(items) => items
-            .into_iter()
-            .map(|item| match item {
-                Value::Object(map) => Ok(map),
-                _ => Err(raised("TypeError")),
-            })
-            .collect(),
-        _ => Err(raised("TypeError")),
-    }
+    items(found)?
+        .into_iter()
+        .map(|item| item.into_object().map_err(|_| raised("TypeError")))
+        .collect()
 }
 
 /// A list (`journal_times()`, seat proxy5b2): its items as they came; anything else is what iterating it would meet.
 pub fn items(found: Value) -> Result<Vec<Value>> {
-    match found {
-        Value::Array(items) => Ok(items),
-        _ => Err(raised("TypeError")),
-    }
+    found.into_array().map_err(|_| raised("TypeError"))
 }
 
 /// A truth value, as `if scoped.count(...)` reads it.
@@ -69,9 +57,9 @@ pub fn truth(found: Value) -> bool {
 
 /// A whole number (`counted_since()`).
 pub fn whole(found: Value) -> Result<i64> {
-    match found {
+    match &found {
         Value::Int(number) => number.as_i64().ok_or_else(|| raised("OverflowError")),
-        Value::Bool(flag) => Ok(i64::from(flag)),
+        Value::Bool(flag) => Ok(i64::from(*flag)),
         _ => Err(raised("TypeError")),
     }
 }
@@ -79,7 +67,7 @@ pub fn whole(found: Value) -> Result<i64> {
 /// A dict keyed by tuples (`meter.rows()`: {(bucket, minutes): row}) as it crosses: `{"__pairs__": [[key, row], ...]}`,
 /// or `{}` where it is empty; each key a pair.
 pub fn keyed_rows(found: Value) -> Result<Vec<((Value, Value), Row)>> {
-    let Value::Object(map) = found else {
+    let Value::Object(map) = &found else {
         return Err(raised("AttributeError"));
     };
     let Some(pairs) = map.get("__pairs__") else {

@@ -534,7 +534,7 @@ pub fn results_for(advanced_dir: &Path, engine: Option<&str>) -> Py<Results> {
     let Some(engine) = engine else {
         return Ok(Results::new());
     };
-    let Some(Value::Object(record)) = read_record(advanced_dir)? else {
+    let Some(Value::Object(record)) = &read_record(advanced_dir)? else {
         return Ok(Results::new());
     };
     let same_engine =
@@ -560,7 +560,7 @@ pub fn results_for(advanced_dir: &Path, engine: Option<&str>) -> Py<Results> {
 
 /// `diagnostics(paths)`: what Diagnostics' export says of the last check, or none where no check ever wrote.
 pub fn diagnostics(advanced_dir: &Path) -> Py<Option<Value>> {
-    let Some(Value::Object(record)) = read_record(advanced_dir)? else {
+    let Some(Value::Object(record)) = &read_record(advanced_dir)? else {
         return Ok(None);
     };
     let mut out = Map::new();
@@ -613,8 +613,8 @@ pub fn write(paths: &car_config::Paths, record: &Value) -> Result<(), WriteError
 pub fn engine_key(system: &dyn System, exe: &str) -> Py<Option<Value>> {
     let signature = car_codex::compat::files::signature(exe)?;
     let digest = car_codex::compat::files::path_digest(system, exe);
-    Ok(match (signature, digest) {
-        (Value::Array(parts), Some(digest)) if !parts.is_empty() => {
+    Ok(match (signature.into_array(), digest) {
+        (Ok(parts), Some(digest)) if !parts.is_empty() => {
             let mut key = vec![Value::from(digest)];
             key.extend(parts);
             Some(Value::Array(key))
@@ -1090,7 +1090,7 @@ pub fn run_once(
     let Some((version, answer)) = found else {
         return Ok(());
     };
-    let Value::Object(mut done) = record.clone() else {
+    let Ok(mut done) = record.clone().into_object() else {
         return Ok(());
     };
     done.insert("engine".into(), Value::from(version));

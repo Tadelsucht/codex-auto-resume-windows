@@ -546,13 +546,13 @@ pub fn go_on(runtime: &dyn Context, rule: &Value, asked: &Value) -> Result<Value
         }
         Err(error) => return Err(error),
     };
-    let Value::Object(found) = found else {
+    let Value::Object(found) = &found else {
         return Ok(refused_here(Refusal::UnknownRule, runtime));
     };
-    if !is(&get(&found, "state"), RuleState::Held.as_str()) {
+    if !is(&get(found, "state"), RuleState::Held.as_str()) {
         return Ok(refused_here(Refusal::UnknownRule, runtime));
     }
-    let on_now = match get(&found, "capability") {
+    let on_now = match &get(found, "capability") {
         Value::Str(text) => text.as_str().is_some_and(|text| on(runtime, text)),
         _ => false,
     };

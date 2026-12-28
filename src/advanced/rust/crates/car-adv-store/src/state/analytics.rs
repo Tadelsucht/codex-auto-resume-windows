@@ -133,14 +133,14 @@ impl AdvancedState {
             if !day_shaped(&day) {
                 return Err(Error::state("invalid day"));
             }
-            let Value::Array(numbers) = numbers else {
+            let Value::Array(numbers) = &numbers else {
                 return Err(Error::state("invalid numbers"));
             };
             if numbers.len() != 5 {
                 return Err(Error::state("invalid numbers"));
             }
             let mut row = vec![day];
-            for number in &numbers {
+            for number in numbers {
                 row.push(count(number, "count")?);
             }
             rows.push(row);

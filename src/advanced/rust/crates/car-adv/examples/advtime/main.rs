@@ -33,21 +33,21 @@ fn main() {
 fn run() {
     let path = std::env::args().nth(1).expect("a request file");
     let request = std::fs::read_to_string(path).expect("the request");
-    let Value::Object(request) = car_machine::compat::loads(&request).expect("a JSON request")
+    let Value::Object(request) = &car_machine::compat::loads(&request).expect("a JSON request")
     else {
         panic!("the request is an object");
     };
-    let cases = match get(&request, "cases") {
+    let cases = match get(request, "cases") {
         Value::Array(cases) => cases.clone(),
         _ => Vec::new(),
     };
     let mut results = Vec::new();
     for case in cases {
-        let Value::Object(case) = case else {
+        let Value::Object(case) = &case else {
             results.push(object(vec![("error", Value::Str("TypeError".into()))]));
             continue;
         };
-        let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer(&case)));
+        let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer(case)));
         results.push(match found {
             Ok(Ok(value)) => object(vec![("ok", value)]),
             Ok(Err(class)) => object(vec![("error", Value::Str(class.as_str().into()))]),

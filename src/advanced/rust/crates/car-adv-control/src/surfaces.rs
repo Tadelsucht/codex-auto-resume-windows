@@ -415,11 +415,13 @@ pub fn status(runtime: &dyn Live) -> Result<Map> {
     let there = |pid: i64| {
         u32::try_from(pid).is_ok_and(|pid| car_platform::kernel::process_identity(pid).is_ok())
     };
-    if let Value::Object(found) = supervised::view(
+    if let Ok(found) = supervised::view(
         supervised,
         std::path::Path::new(&runtime.paths().logs_dir),
         &there,
-    ) {
+    )
+    .into_object()
+    {
         shown.extend(found);
     }
     // v0.6.27 betas: the Goal channel's tries per engine (#70, seat goaldiag) and what this PC proved of each narrowed
@@ -926,15 +928,12 @@ fn compacting(row: &Map) -> bool {
 fn listed(runtime: &dyn Live) -> Result<Vec<Map>> {
     // A test's patch of the reference's `surfaces._listed` answers first (crate::asked; never in the product).
     if let Some(found) = crate::asked::ask("surfaces._listed", &[]) {
-        return match found {
-            Ok(Value::Array(rows)) => Ok(rows
+        return match found.map(Value::into_array) {
+            Ok(Ok(rows)) => Ok(rows
                 .into_iter()
-                .filter_map(|row| match row {
-                    Value::Object(row) => Some(row),
-                    _ => None,
-                })
+                .filter_map(|row| row.into_object().ok())
                 .collect()),
-            Ok(_) => Err(Error::python("TypeError", "the test's _listed is no list")),
+            Ok(Err(_)) => Err(Error::python("TypeError", "the test's _listed is no list")),
             Err(class) => Err(Error::python(
                 crate::control::resets::class_of(&class),
                 "the test's _listed raised",

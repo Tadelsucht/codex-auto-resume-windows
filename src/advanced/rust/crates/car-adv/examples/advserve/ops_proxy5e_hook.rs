@@ -327,11 +327,11 @@ pub fn call(method: &str, line: &Value, args: &[Value]) -> Result<Value, Fault> 
             Ok(handler::read_input(&data).map_or(Value::Null, Value::Object))
         }
         "handler.stop_of" => {
-            let Value::Object(picked) = arg(args, 0) else {
+            let Value::Object(picked) = &arg(args, 0) else {
                 return Ok(Value::Null);
             };
             Ok(
-                handler::stop_of(&picked).map_or(Value::Null, |(thread, turn)| {
+                handler::stop_of(picked).map_or(Value::Null, |(thread, turn)| {
                     Value::Array(vec![
                         Value::from(thread.as_str()),
                         turn.as_deref().map_or(Value::Null, Value::from),
@@ -346,7 +346,7 @@ pub fn call(method: &str, line: &Value, args: &[Value]) -> Result<Value, Fault> 
             let side = Side::open(line).ok_or_else(|| Fault::class("OSError"))?;
             let hands = SideHands { side };
             let claiming = AtomicBool::new(false);
-            let Value::Object(picked) = arg(args, 0) else {
+            let Value::Object(picked) = &arg(args, 0) else {
                 return Ok(object([
                     ("reason", Value::Null),
                     ("claiming", Value::Bool(false)),
@@ -357,7 +357,7 @@ pub fn call(method: &str, line: &Value, args: &[Value]) -> Result<Value, Fault> 
                 given => Some(float(&given)),
             };
             let reason = handler::decide_within(
-                &picked,
+                picked,
                 &hands,
                 started,
                 Some(&claiming),

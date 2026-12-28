@@ -27,7 +27,7 @@ use car_adv_policy::measured::Table;
 use car_adv_policy::registry::{CapabilityDef, Registry};
 use car_adv_policy::seam::{Edges, Unavailable};
 use car_adv_policy::statement::Catalogs;
-use car_machine::json::{Map, Str, Value};
+use car_machine::json::{Map, NULL, Str, Value};
 use car_machine::pyval::Py;
 use car_machine::vocab_gen::domain_public::RELEASABLE_WITHDRAWALS;
 use car_policy::classify::value::{get, number, text_of};
@@ -182,8 +182,8 @@ impl Session for FakeSession {
         let params = params.unwrap_or(Value::Null);
         lock(&self.codex.calls).push((method.clone(), params.clone()));
         let thread = text(match &params {
-            Value::Object(map) => map.get("threadId").unwrap_or(&Value::Null),
-            _ => &Value::Null,
+            Value::Object(map) => map.get("threadId").unwrap_or(&NULL),
+            _ => &NULL,
         })
         .unwrap_or_default();
         if method == goal::SET {
@@ -199,8 +199,8 @@ impl Session for FakeSession {
             let id = self.codex.queue_id();
             let proof = lock(&self.codex.proof).clone();
             if let Some(client) = text(match &params {
-                Value::Object(map) => map.get("clientUserMessageId").unwrap_or(&Value::Null),
-                _ => &Value::Null,
+                Value::Object(map) => map.get("clientUserMessageId").unwrap_or(&NULL),
+                _ => &NULL,
             }) {
                 lock(&self.codex.clients).insert(proof.clone(), client);
             }

@@ -216,7 +216,7 @@ pub struct ImageChannel {
 /// `p5a3` channel.send); the picture channel's own send is unchanged.
 pub fn image_input(images: Vec<String>) -> impl FnOnce(&Str) -> Value {
     move |prompt| {
-        let Value::Array(mut items) = text_input(prompt) else {
+        let Ok(mut items) = text_input(prompt).into_array() else {
             return Value::Array(Vec::new());
         };
         for path in &images {

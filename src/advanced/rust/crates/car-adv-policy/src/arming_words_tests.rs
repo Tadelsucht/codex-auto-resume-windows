@@ -10,9 +10,10 @@ fn statement_of(definition: &CapabilityDef, catalogs: &Catalogs) -> car_machine:
     match catalogs
         .statement(definition, Some("ko"), &[ArmingWarning::MeasurementFailed])
         .unwrap()
+        .into_object()
     {
-        Value::Object(map) => map,
-        other => panic!("{other:?}"),
+        Ok(map) => map,
+        Err(other) => panic!("{other:?}"),
     }
 }
 

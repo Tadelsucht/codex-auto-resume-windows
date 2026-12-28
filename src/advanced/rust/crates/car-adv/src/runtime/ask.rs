@@ -3,7 +3,7 @@
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
-use car_machine::json::Value;
+use car_machine::json::{NULL, Value};
 use car_policy::classify::gates::{PASS, gate_schedule};
 use car_policy::plug::{Alternative, Point, alternatives};
 
@@ -56,7 +56,7 @@ pub fn send_again_replaced<R>(replaced: SendAgain, body: impl FnOnce() -> R) -> 
 
 /// The hook of `point`, called with the point's arguments (`getattr(code, HOOKS[point])(*arguments)`).
 pub(crate) fn hook(code: &mut dyn Code, point: Point, args: &[&Value]) -> Spoke {
-    let arg = |index: usize| args.get(index).copied().unwrap_or(&Value::Null);
+    let arg = |index: usize| args.get(index).copied().unwrap_or(&NULL);
     match point {
         Point::Gates => code.gate(arg(0), arg(1), arg(2)),
         Point::Text => code.text(arg(0), arg(1)),
@@ -173,7 +173,7 @@ impl Runtime {
         }
         let states = self.states(false, &[]);
         let record: Option<&Value> =
-            sending(point).map(|index| args.get(index).copied().unwrap_or(&Value::Null));
+            sending(point).map(|index| args.get(index).copied().unwrap_or(&NULL));
         if point == Point::Schedule
             && let Some(record) = record
             && object(record).is_some()
@@ -369,7 +369,7 @@ impl Runtime {
             return Ok(said.is(Alternative::Silent));
         }
         if point == Point::Admission {
-            let facts = args.first().copied().unwrap_or(&Value::Null);
+            let facts = args.first().copied().unwrap_or(&NULL);
             let offered = match object(facts).and_then(|map| map.get("takes")) {
                 Some(Value::Array(takes)) => said
                     .text()

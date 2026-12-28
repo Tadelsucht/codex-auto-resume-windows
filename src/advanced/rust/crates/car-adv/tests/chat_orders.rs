@@ -384,7 +384,7 @@ fn a_restarted_chat_knows_which_queued_item_to_withdraw() {
         let record = car_adv::engine::chat::watched(&row.into(), 1800000200., &[])
             .unwrap()
             .unwrap();
-        let Value::Object(record) = record else {
+        let Value::Object(record) = &record else {
             panic!()
         };
         assert_eq!(record["withdraw"], Value::Bool(true));
@@ -505,7 +505,7 @@ fn a_chat_message_left_at_its_stamp_is_watched_and_ends() {
         assert!(add("b").is_err(), "one at a time");
         let row = state.chats_in_flight().unwrap().remove(0);
         let record = car_adv::engine::chat::watched(&row.into(), 1800000200., &[]);
-        let Some(Value::Object(record)) = record.unwrap() else {
+        let Some(Value::Object(record)) = &record.unwrap() else {
             panic!()
         };
         assert_eq!(record["state"], Value::from("in_flight"));

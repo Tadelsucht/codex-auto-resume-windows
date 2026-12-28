@@ -50,7 +50,7 @@ fn opt_s(value: Option<&str>) -> Value {
 }
 
 fn get<'m>(map: &'m Map, name: &str) -> &'m Value {
-    map.get(name).unwrap_or(&Value::Null)
+    map.get(name).unwrap_or(&car_machine::json::NULL)
 }
 
 fn float_of(value: &Value) -> f64 {
@@ -171,7 +171,7 @@ impl Edges for FakeEdges {
     }
 
     fn sending_points(&self) -> Vec<Point> {
-        match self.setting("sending") {
+        match &self.setting("sending") {
             Value::Array(items) => items
                 .iter()
                 .filter_map(|each| match each {
@@ -242,7 +242,7 @@ impl Edges for FakeEdges {
                 Value::Array(windows.iter().map(|each| int(*each)).collect()),
             ],
         );
-        match self.setting("order") {
+        match &self.setting("order") {
             Value::Str(word) if word.as_str() == Some("order") => (Some("order".to_owned()), None),
             Value::Str(word) if word.as_str() == Some("warn") => {
                 (None, Some("stop_before_words".to_owned()))
@@ -276,14 +276,14 @@ impl Edges for FakeEdges {
     }
 
     fn wording_limit(&self) -> i64 {
-        match self.setting("wording_limit") {
+        match &self.setting("wording_limit") {
             Value::Int(each) => each.as_i64().unwrap_or(0),
             _ => 0,
         }
     }
 
     fn wording_placeholders(&self) -> Vec<String> {
-        match self.setting("placeholders") {
+        match &self.setting("placeholders") {
             Value::Array(items) => items
                 .iter()
                 .filter_map(|each| match each {
@@ -415,7 +415,7 @@ impl FakeState {
             ("keep_on", Value::Bool(keep)),
             ("send_again", Value::Bool(false)),
         ]);
-        let Value::Object(row) = row else { return };
+        let Ok(row) = row.into_object() else { return };
         let mut inner = self.inner.borrow_mut();
         match inner.rows.iter_mut().find(|(held, _)| held == cap) {
             Some(held) => held.1 = row,
@@ -1958,7 +1958,7 @@ fn step(
             }
         }
         "trip" => {
-            let capability = match a(0) {
+            let capability = match &a(0) {
                 Value::Str(word) => word.as_str().unwrap_or("").to_owned(),
                 _ => String::new(),
             };
@@ -1970,7 +1970,7 @@ fn step(
             }
         }
         "kept" => {
-            let capability = match a(0) {
+            let capability = match &a(0) {
                 Value::Str(word) => word.as_str().unwrap_or("").to_owned(),
                 _ => String::new(),
             };
@@ -2013,7 +2013,7 @@ fn step(
                 .collect(),
         ),
         "set_env" => {
-            if let Value::Object(change) = a(0) {
+            if let Ok(change) = a(0).into_object() {
                 let mut env = run.env.borrow_mut();
                 for (key, value) in change {
                     env.value.insert(key, value);

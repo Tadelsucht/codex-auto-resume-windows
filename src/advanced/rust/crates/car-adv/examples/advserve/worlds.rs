@@ -309,10 +309,10 @@ impl Channel for AskObject {
         session_answer(self.asked("call", vec![text(method), params.unwrap_or(Value::Null)]))
     }
     fn drain_events(&mut self) -> Vec<Value> {
-        match self.asked("drain_events", Vec::new()) {
-            Ok(Value::Array(items)) => items,
-            _ => Vec::new(),
-        }
+        self.asked("drain_events", Vec::new())
+            .ok()
+            .and_then(|v| v.into_array().ok())
+            .unwrap_or_default()
     }
     fn exit(&mut self) {
         let _ = self.asked("__exit__", Vec::new());
@@ -351,7 +351,7 @@ pub fn usage_world(session: i64, capability: &str, catalogs: &str) -> usage::Wor
     usage::World {
         catalogs: catalogs_of(session, catalogs),
         clock: Arc::new(car_platform::localclock::Crt),
-        locale: Arc::new(move |_: &Paths| match locale.ask("locale", Vec::new()) {
+        locale: Arc::new(move |_: &Paths| match &locale.ask("locale", Vec::new()) {
             Ok(Value::Str(found)) => Ok(found.as_str().unwrap_or_default().to_owned()),
             _ => Err(()),
         }),
@@ -718,10 +718,10 @@ impl AskLooks {
 
 impl Looks for AskLooks {
     fn recent(&self, since: f64) -> Result<Vec<Value>, Unreadable> {
-        match self.look("recent", vec![Value::Float(since)])? {
-            Value::Array(items) => Ok(items),
-            _ => Ok(Vec::new()),
-        }
+        Ok(self
+            .look("recent", vec![Value::Float(since)])?
+            .into_array()
+            .unwrap_or_default())
     }
     fn latest(&self, thread_id: &Value) -> Result<Option<Turn>, Unreadable> {
         let found = self.look("latest", vec![thread_id.clone()])?;
@@ -749,7 +749,7 @@ impl Looks for AskLooks {
         Ok(car_machine::pyval::truthy(&found))
     }
     fn children(&self, parent: &Value) -> Result<Vec<Child>, Unreadable> {
-        match self.look("children", vec![parent.clone()])? {
+        match &self.look("children", vec![parent.clone()])? {
             Value::Array(items) => Ok(items
                 .iter()
                 .map(|child| Child {
@@ -915,7 +915,7 @@ pub fn start_world(
                     Value::Float(timeout.as_secs_f64()),
                 ],
             ) {
-                Ok(found) => match found {
+                Ok(found) => match &found {
                     Value::Int(whole) => Ok(whole.as_i64().unwrap_or(-1) as i32),
                     _ => Err(RunError::PowerShell(PowerShellError(
                         "pwsh.run answered no exit code",

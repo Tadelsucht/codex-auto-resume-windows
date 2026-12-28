@@ -512,10 +512,9 @@ fn look(inner: &mut Inner, scoped: &Scoped<'_>, view: &dyn View, now: f64) -> Re
         return Ok(()); // a switch not settled yet: no other
     }
     let rows = match replaced("waiting", &[Value::Float(now)]) {
-        Some(found) => match found? {
-            Value::Array(rows) => rows,
-            _ => return Err(Fault::new("TypeError", "the waiting rows")),
-        },
+        Some(found) => found?
+            .into_array()
+            .map_err(|_| Fault::new("TypeError", "the waiting rows"))?,
         None => waiting(view, now)?,
     };
     let why = match replaced("why_not", &[Value::Array(rows.clone())]) {

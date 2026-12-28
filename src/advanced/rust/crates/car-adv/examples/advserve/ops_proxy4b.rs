@@ -50,8 +50,8 @@ pub fn call(line: &Value) -> Result<Value, Fault> {
             let rows = arg(&args, 0);
             let app_open = car_machine::pyval::truthy(&arg(&args, 1));
             let own = list(&ask(line, "own", vec![])?);
-            let rows = match rows {
-                Value::Array(rows) => Some(rows),
+            let rows = match &rows {
+                Value::Array(rows) => Some(rows.as_slice()),
                 _ => None,
             };
             let app_main = |rows: &[Value]| -> Option<Value> {
@@ -70,7 +70,7 @@ pub fn call(line: &Value) -> Result<Value, Fault> {
                     .map_err(|fault| car_adv_codex::codex::authfile::Fault::new(&fault.class, ""))
             };
             car_adv_codex::codex::swap::other_engines_with(
-                rows.as_deref(),
+                rows,
                 app_open,
                 &own,
                 &app_main,

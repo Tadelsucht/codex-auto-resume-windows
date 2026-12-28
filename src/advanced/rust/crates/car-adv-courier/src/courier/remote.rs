@@ -145,8 +145,8 @@ fn item<'a>(row: &'a Value, key: &str) -> Result<&'a Value, Failed> {
 
 fn field<'a>(row: &'a Value, key: &str) -> &'a Value {
     match row {
-        Value::Object(map) => map.get(key).unwrap_or(&Value::Null),
-        _ => &Value::Null,
+        Value::Object(map) => map.get(key).unwrap_or(&car_machine::json::NULL),
+        _ => &car_machine::json::NULL,
     }
 }
 
@@ -269,7 +269,7 @@ pub fn metrics(document: &Value) -> Result<String, Failed> {
         } else if name.ends_with("_pending") {
             lines.push(format!("{name} {}", percent_d(&get("pending")?)?));
         } else if name.ends_with("pending_state") {
-            let Value::Object(states) = get("states")? else {
+            let Value::Object(states) = &get("states")? else {
                 return Err(Failed::Raised("AttributeError".into()));
             };
             for (code, count) in states.iter() {

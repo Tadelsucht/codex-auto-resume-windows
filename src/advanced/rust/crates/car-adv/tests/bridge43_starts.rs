@@ -106,7 +106,7 @@ fn server() {
     let mut stdout = std::io::stdout();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
-        let Ok(Value::Object(request)) = loads(&line) else {
+        let Ok(Value::Object(request)) = &loads(&line) else {
             continue;
         };
         let Some(id) = request.get("id") else {

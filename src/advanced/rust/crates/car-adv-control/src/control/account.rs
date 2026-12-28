@@ -281,7 +281,7 @@ pub fn view(runtime: &dyn Context) -> Result<Value> {
     let mut found = Map::new();
     found.insert(Str::new("done"), Value::Bool(true));
     found.insert(Str::new("refusal"), Value::Null);
-    if let Value::Object(shown) = shown {
+    if let Ok(shown) = shown.into_object() {
         // Seat acctmask (#74): the card's address as the saved accounts' list shows it (masked among them, or whole
         // where Show full email addresses is on); `shown` itself keeps v0.6.26's mask, which the restart compares.
         let masked = !matches!(shown.get("mask"), None | Some(Value::Null));

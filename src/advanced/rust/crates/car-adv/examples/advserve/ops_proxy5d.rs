@@ -158,15 +158,14 @@ impl Wire for AskedWire {
         ask(&self.asker, "write", vec![("message", message.clone())]).map(|_| ())
     }
     fn read(&mut self, seconds: f64) -> Result<Map, Fail> {
-        match ask(
+        // `found.get(...)` of what is no dict raises (AttributeError)
+        ask(
             &self.asker,
             "read",
             vec![("seconds", Value::Float(seconds))],
-        )? {
-            Value::Object(found) => Ok(found),
-            // `found.get(...)` of what is no dict raises (AttributeError)
-            _ => Err(Fail::Raised),
-        }
+        )?
+        .into_object()
+        .map_err(|_| Fail::Raised)
     }
     fn close(&mut self) {
         let _ = ask(&self.asker, "close", Vec::new());

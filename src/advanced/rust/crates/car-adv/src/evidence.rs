@@ -687,7 +687,7 @@ pub fn complete(
     let decoded = decoded.replace("\r\n", "\n").replace('\r', "\n");
     // `json.loads`: NaN, the infinities and a lone surrogate escape are read, as Python reads them.
     let record = car_machine::compat::loads(&decoded).map_err(|_| unreadable)?;
-    let Value::Object(mut record) = record else {
+    let Ok(mut record) = record.into_object() else {
         return Err(Fault::Evidence("the file is not a measurement record"));
     };
     let is = |record: &Map, name: &str, wanted: &str| matches!(record.get(&Str::new(name)), Some(Value::Str(found)) if found.as_bytes() == wanted.as_bytes());

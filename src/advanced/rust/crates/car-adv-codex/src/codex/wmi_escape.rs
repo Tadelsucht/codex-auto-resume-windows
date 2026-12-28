@@ -358,7 +358,7 @@ pub fn probe(chain: &mut dyn Chain, src_paths: &str) -> Result<Facts, Raised> {
             return Ok(facts.clone());
         };
         facts.started = true;
-        let Value::Object(heartbeat) = heartbeat else {
+        let Value::Object(heartbeat) = &heartbeat else {
             return Err(Raised("AttributeError"));
         };
         heartbeat_pid = int_pid(heartbeat.get("pid"));

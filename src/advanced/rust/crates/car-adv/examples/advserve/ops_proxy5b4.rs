@@ -155,7 +155,7 @@ fn poller_new(line: &Value) -> Result<Value, Fault> {
         words: Words {
             catalogs: Arc::new(catalogs(line)),
             locale: word(field(line, "locale")).map(str::to_owned),
-            current: Arc::new(move || match ask(&current_asker, "current", Vec::new()) {
+            current: Arc::new(move || match &ask(&current_asker, "current", Vec::new()) {
                 Ok(Value::Str(found)) => found.as_str().unwrap_or("en").to_owned(),
                 _ => "en".to_owned(),
             }),
@@ -437,10 +437,7 @@ fn api_rules(method: &str, line: &Value) -> Result<Value, Fault> {
             )
         }),
         "page.render" => {
-            let catalog = match arg(0) {
-                Value::Object(catalog) => catalog,
-                _ => Map::new(),
-            };
+            let catalog = arg(0).into_object().unwrap_or_default();
             Ok(
                 match car_adv_courier::courier::page::render(&catalog, &arg(1)) {
                     Ok(made) => bytes(&made),
@@ -472,7 +469,7 @@ const RAISED: CredError = CredError("the test's backend raised");
 
 impl Backend for TargetAsked {
     fn read(&self, target: &str) -> Result<Option<String>, CredError> {
-        match ask(&self.asker, "backend.read", vec![("target", text(target))]) {
+        match &ask(&self.asker, "backend.read", vec![("target", text(target))]) {
             Ok(Value::Str(found)) => Ok(found.as_str().map(str::to_owned)),
             Ok(_) => Ok(None),
             Err(_) => Err(RAISED),

@@ -81,7 +81,7 @@ fn generation(value: &Value) -> i64 {
 fn times(row: Row) -> Vec<(String, Vec<f64>)> {
     row.into_iter()
         .map(|(key, value)| {
-            let found = match value {
+            let found = match &value {
                 Value::Array(items) => items.iter().filter_map(py::as_f64).collect(),
                 _ => Vec::new(),
             };

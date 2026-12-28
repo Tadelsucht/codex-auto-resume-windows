@@ -130,7 +130,7 @@ pub fn store_of(spec: &Value) -> Result<(Profiles, Vec<String>), Fault> {
         for each in updates {
             let Value::Array(parts) = each else { continue };
             let id = ids_at(&ids, arg(parts, 0))?;
-            let fields: Vec<(String, Value)> = match unhex(arg(parts, 1)) {
+            let fields: Vec<(String, Value)> = match &unhex(arg(parts, 1)) {
                 Value::Object(map) => map
                     .iter()
                     .map(|(key, value)| {
@@ -179,20 +179,20 @@ fn target_of(value: &Value, ids: &[String]) -> Result<Value, Fault> {
 pub fn with_world<T>(spec: &Value, body: impl FnOnce(&World) -> T) -> T {
     let script = RefCell::new(Script::new(spec));
     let clock = Cell::new(0.0f64);
-    let own = match script.borrow_mut().take("own", Value::Array(Vec::new())) {
-        Ok(Value::Array(items)) => items,
-        _ => Vec::new(),
-    };
+    let own = script
+        .borrow_mut()
+        .take("own", Value::Array(Vec::new()))
+        .ok()
+        .and_then(|v| v.into_array().ok())
+        .unwrap_or_default();
     let system = car_codex::system::Platform::new();
     let inventory = || {
         log(vec![text("inventory")]);
-        match script
+        script
             .borrow_mut()
             .take("inventory", Value::Array(Vec::new()))
-        {
-            Ok(Value::Array(rows)) => Some(rows),
-            _ => None,
-        }
+            .ok()
+            .and_then(|v| v.into_array().ok())
     };
     let running = || {
         log(vec![text("app_running")]);

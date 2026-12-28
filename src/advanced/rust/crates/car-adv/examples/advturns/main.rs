@@ -352,7 +352,9 @@ fn main() {
         _ => Vec::new(),
     };
     for step in steps {
-        let Value::Array(step) = step else { continue };
+        let Ok(step) = step.into_array() else {
+            continue;
+        };
         let op = step
             .first()
             .and_then(|op| op.as_text())
@@ -371,8 +373,8 @@ fn main() {
         };
         let out: Result<Value, String> = shared.enter(|runtime| match op.as_str() {
             "clock" => {
-                if let Some(at) = match arg(0) {
-                    Value::Float(at) => Some(at),
+                if let Some(at) = match &arg(0) {
+                    Value::Float(at) => Some(*at),
                     Value::Int(at) => at.as_i64().map(|at| at as f64),
                     _ => None,
                 } {
@@ -492,10 +494,9 @@ fn main() {
                 let record = arg(0);
                 match runtime.ask(Point::Sender, &[&record]) {
                     Ok(Said::Channel(channel)) => Ok(if op == "send" {
-                        let prompt = match arg(2) {
-                            Value::Str(prompt) => prompt,
-                            _ => car_machine::json::Str::new(""),
-                        };
+                        let prompt = arg(2)
+                            .into_text()
+                            .unwrap_or_else(|_| car_machine::json::Str::new(""));
                         let client = arg(3);
                         channel.send(
                             arg(1).as_text().unwrap_or_default(),

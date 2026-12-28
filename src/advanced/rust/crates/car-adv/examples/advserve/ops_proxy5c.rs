@@ -357,15 +357,14 @@ fn profiles_call(method: &str, line: &Value, args: &[Value]) -> Result<Value, Fa
             .map(int)
             .map_err(failed),
         "state" => {
-            let found = match arg(args, 0) {
-                Value::Object(map) => map,
-                _ => return Err(Fault::new("AttributeError", "get")),
+            let Value::Object(found) = &arg(args, 0) else {
+                return Err(Fault::new("AttributeError", "get"));
             };
             let now = match arg(args, 1) {
                 Value::Null => None,
                 other => Some(float(&other)),
             };
-            Ok(text(store.state(&found, now)))
+            Ok(text(store.state(found, now)))
         }
         "view" => store
             .view()
@@ -475,10 +474,9 @@ impl Asked {
         .is_ok_and(|answer| own_private(&answer, directory))
     }
     fn inventory(&self) -> Option<Vec<Value>> {
-        match ask(self.session, "inventory", vec![]) {
-            Ok(Value::Array(rows)) => Some(rows),
-            _ => None,
-        }
+        ask(self.session, "inventory", vec![])
+            .ok()
+            .and_then(|v| v.into_array().ok())
     }
     fn own(&self) -> Vec<Value> {
         ask(self.session, "own", vec![])
@@ -627,7 +625,7 @@ fn restart_of(session: i64, handed: bool) -> AskRestart {
         };
         let found = ask_serving(session, "restart", vec![("token", int(token))], &mut serve)
             .map_err(auth)?;
-        match found {
+        match &found {
             Value::Array(pair) if pair.len() == 2 => Ok(Some((pair[0].clone(), pair[1].clone()))),
             Value::Null => Ok(None),
             _ => Err(AuthFault::new("TypeError", "cannot unpack")),
@@ -1012,9 +1010,9 @@ fn standin_binding(session: i64, marks: &Marks) -> Result<car_adv::capabilities:
     let mut state = car_adv_store::state::AdvancedState::new(
         marks.paths()?,
         registry,
-        Box::new(move || match clock.call("now", Vec::new()) {
+        Box::new(move || match &clock.call("now", Vec::new()) {
             Ok(Value::Int(whole)) => whole.as_i64().map_or(f64::NAN, |each| each as f64),
-            Ok(Value::Float(each)) => each,
+            Ok(Value::Float(each)) => *each,
             _ => f64::NAN,
         }),
         Arc::new(car_adv_platform::credentials::SystemTokens),
@@ -1386,9 +1384,9 @@ fn card_call(method: &str, args: &[Value]) -> Result<Value, Fault> {
         "in_use" => {
             let rows = list(&arg(args, 0))
                 .into_iter()
-                .map(|row| match row {
-                    Value::Object(map) => Ok(map),
-                    _ => Err(Fault::new("AttributeError", "get")),
+                .map(|row| {
+                    row.into_object()
+                        .map_err(|_| Fault::new("AttributeError", "get"))
                 })
                 .collect::<Result<Vec<Map>, Fault>>()?;
             Ok(car_adv_control::control::autoswitch::in_use(&rows))
@@ -1603,7 +1601,7 @@ fn card_world() -> car_adv_control::surfaces::World {
             None => busy(paths),
         }),
         restart_run: Arc::new(move |paths| match card() {
-            Some(session) => match ask(session, "card_restart_run", vec![]) {
+            Some(session) => match &ask(session, "card_restart_run", vec![]) {
                 Ok(Value::Array(pair)) if pair.len() == 2 => (
                     static_word(&pair[0], &restarts::OUTCOMES),
                     match &pair[1] {
@@ -1658,10 +1656,7 @@ fn card_account_call(method: &str, line: &Value, args: &[Value]) -> Result<Value
             card::switch(runtime).map_err(|error| Fault::new(error.class(), &error.message()))
         }
         "restart" => {
-            let argument = match arg(args, 0) {
-                Value::Object(map) => map,
-                _ => Map::new(),
-            };
+            let argument = arg(args, 0).into_object().unwrap_or_default();
             card::restart(runtime, &argument)
                 .map_err(|error| Fault::new(error.class(), &error.message()))
         }

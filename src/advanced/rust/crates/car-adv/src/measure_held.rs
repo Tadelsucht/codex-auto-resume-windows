@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use car_machine::json::{Map, Value};
+use car_machine::pytext::py_str;
 use car_machine::pyval::{self, Num};
 
 use super::history::{latest_kinds, turns_after};
@@ -87,12 +88,12 @@ impl Context<'_> {
                 turn_id: car_machine::pytext::py_str(&field_of(&value, "turn_id")),
                 status: car_machine::pytext::py_str(&field_of(&value, "status")),
                 errored: pyval::truthy(&field_of(&value, "errored")),
-                completed_at: match field_of(&value, "completed_at") {
+                completed_at: match &field_of(&value, "completed_at") {
                     Value::Int(at) => at.as_i64(),
                     _ => None,
                 },
                 final_agent: pyval::truthy(&field_of(&value, "final_agent")),
-                ordinal: match field_of(&value, "ordinal") {
+                ordinal: match &field_of(&value, "ordinal") {
                     Value::Int(at) => at.as_i64().map_or(0, i128::from),
                     _ => 0,
                 },
@@ -168,7 +169,7 @@ pub(super) fn lock_users(ctx: &mut Context<'_>, thread: &str) -> Option<usize> {
 /// `_look(ctx, thread)`: (core's loaded check finds the app holding it, the lock's holder count or None).
 pub(super) fn look(ctx: &mut Context<'_>, thread: &str) -> (bool, Option<usize>) {
     if let Some(found) = replaced(ctx, "_look", vec![Value::Null, text(thread)]) {
-        return match found {
+        return match &found {
             Ok(Value::Array(pair)) if pair.len() == 2 => {
                 (pyval::truthy(&pair[0]), count_of(&pair[1]))
             }
@@ -195,7 +196,7 @@ fn app_holds(ctx: &Context<'_>, thread: &str) -> bool {
     let Some(loaded) = backend.loaded.as_ref() else {
         return false;
     };
-    matches!(loaded(thread, &identity), Ok(Value::Str(word)) if word.as_bytes() == b"loaded")
+    matches!(&loaded(thread, &identity), Ok(Value::Str(word)) if word.as_bytes() == b"loaded")
 }
 
 /// `_holds(look)`.
@@ -565,7 +566,7 @@ pub(super) fn mqp(ctx: &mut Context<'_>) -> Res<Found> {
         "_fresh_client_ids",
         vec![Value::from(threads.len() as i64)],
     ) {
-        Some(found) => match found? {
+        Some(found) => match &found? {
             Value::Array(given) => given.iter().map(car_machine::pytext::py_str).collect(),
             _ => return Err(Raised::Other("TypeError".into())),
         },
@@ -899,8 +900,9 @@ fn stop_runs(events: &[Value], thread: &str) -> (i64, i64, Option<Value>) {
 
 /// `ctx.m4_hook_note()`.
 fn m4_hook_note(ctx: &mut Context<'_>) -> Vec<Value> {
-    match ctx.hand("m4_hook_note", &[]) {
-        Some(Value::Array(found)) => found.into_iter().filter(is_dict).collect(),
+    let note = ctx.hand("m4_hook_note", &[]);
+    match note.and_then(|v| v.into_array().ok()) {
+        Some(found) => found.into_iter().filter(is_dict).collect(),
         _ => vec![],
     }
 }
@@ -926,7 +928,7 @@ fn note_keys(note: &Value) -> Res<Vec<String>> {
     if !pyval::truthy(&keys) {
         return Ok(vec![]);
     }
-    Ok(match keys {
+    Ok(match &keys {
         Value::Array(items) => items
             .iter()
             .filter_map(|each| as_text(Some(each)))
@@ -935,10 +937,7 @@ fn note_keys(note: &Value) -> Res<Vec<String>> {
             .keys()
             .map(|name| car_machine::pytext::py_str(&Value::Str(name.clone())))
             .collect(),
-        Value::Str(found) => car_machine::pytext::py_str(&Value::Str(found))
-            .chars()
-            .map(String::from)
-            .collect(),
+        Value::Str(_) => py_str(&keys).chars().map(String::from).collect(),
         _ => return Err(Raised::Other("TypeError".into())),
     })
 }
@@ -1300,7 +1299,7 @@ fn steer_over_ipc(ctx: &mut Context<'_>, thread: &str) -> (bool, Option<String>)
         text(MSTEER_TEXT),
         text(SAMPLE_MSTEER2_CLIENT_ID),
     ]) {
-        Ok(Value::Str(word)) => (true, Some(car_machine::pytext::py_str(&Value::Str(word)))),
+        Ok(word @ Value::Str(_)) => (true, Some(py_str(&word))),
         Ok(_) | Err(_) => (true, None),
     }
 }

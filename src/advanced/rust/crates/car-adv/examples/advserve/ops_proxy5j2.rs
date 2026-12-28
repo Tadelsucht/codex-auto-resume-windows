@@ -110,10 +110,7 @@ fn managed_of(value: &Value) -> Managed {
         },
         quiet_hours: list(field(value, "quiet_hours"))
             .into_iter()
-            .filter_map(|each| match each {
-                Value::Object(window) => Some(window),
-                _ => None,
-            })
+            .filter_map(|each| each.into_object().ok())
             .collect(),
         disable_power_action: flag("disable_power_action"),
     }

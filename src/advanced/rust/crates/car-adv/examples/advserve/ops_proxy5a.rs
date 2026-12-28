@@ -98,7 +98,7 @@ pub fn call(line: &Value) -> Result<Value, Fault> {
 fn rollout_of(value: &Value) -> Result<tokens::Rollout, Fault> {
     let parts = list(value);
     let at = |index: usize| parts.get(index).cloned().unwrap_or(Value::Null);
-    let changed_ns = match at(4) {
+    let changed_ns = match &at(4) {
         Value::Int(number) => number
             .to_string()
             .parse::<i128>()
@@ -760,7 +760,7 @@ enum Held {
 
 impl AskFollows {
     fn which(&self) -> Held {
-        match world_ask(self.session, &self.capability, "run_follower", Vec::new()) {
+        match &world_ask(self.session, &self.capability, "run_follower", Vec::new()) {
             Ok(Value::Int(number)) => Held::Ours(
                 number
                     .as_i64()
@@ -1005,10 +1005,10 @@ fn runcode_call(name: &str, line: &Value) -> Result<Value, Fault> {
                             routes.insert(number, route);
                             number
                         });
-                        let mut answer = match MADE_ROUTE.with(|made| made.borrow_mut().take()) {
-                            Some(Value::Object(map)) => map,
-                            _ => Map::new(),
-                        };
+                        let mut answer = MADE_ROUTE
+                            .with(|made| made.borrow_mut().take())
+                            .and_then(|v| v.into_object().ok())
+                            .unwrap_or_default();
                         answer.insert("route".into(), Value::from(number));
                         Ok(Value::Object(answer))
                     }

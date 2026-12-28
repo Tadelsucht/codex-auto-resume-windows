@@ -24,7 +24,7 @@ fn file(store: &Profiles) -> Result<Option<Vec<i64>>, bool> {
         Some(found) => found,
         None => store.attempts().map_err(Fault::from),
     };
-    match attempts {
+    match &attempts {
         Ok(Value::Array(times)) => Ok(Some(
             times
                 .iter()

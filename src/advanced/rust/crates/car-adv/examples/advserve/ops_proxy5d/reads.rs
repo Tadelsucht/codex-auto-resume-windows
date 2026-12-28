@@ -170,7 +170,7 @@ pub fn threads_own(args: &[Value]) -> Result<Value, Fault> {
         .ok_or_else(|| Fault::class("TypeError"))?
         .to_owned();
     let limit = whole(&arg(args, 1)).ok_or_else(|| Fault::class("TypeError"))?;
-    let skip: BTreeSet<String> = match arg(args, 2) {
+    let skip: BTreeSet<String> = match &arg(args, 2) {
         Value::Array(items) => items
             .iter()
             .filter_map(|each| word(each).map(str::to_owned))

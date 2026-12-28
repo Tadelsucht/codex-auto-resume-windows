@@ -52,9 +52,9 @@ impl System for World {
     }
 
     fn processes_named(&self, _names: &[&str], _families: &[&str]) -> Result<Vec<Value>> {
-        match self.field("processes") {
-            Value::Array(rows) => Ok(rows),
-            Value::Object(_) => Err(Error::Adapter("process_inventory_unavailable")),
+        match self.field("processes").into_array() {
+            Ok(rows) => Ok(rows),
+            Err(Value::Object(_)) => Err(Error::Adapter("process_inventory_unavailable")),
             _ => Ok(Vec::new()),
         }
     }
@@ -68,7 +68,7 @@ impl System for World {
     }
 
     fn signer(&self, path: &str) -> std::result::Result<String, Option<&'static str>> {
-        if let Value::Object(signers) = self.field("signers") {
+        if let Value::Object(signers) = &self.field("signers") {
             for (name, value) in signers.iter() {
                 let name = String::from_utf8_lossy(name.as_bytes()).to_lowercase();
                 if name == path.to_lowercase() {
@@ -85,15 +85,15 @@ impl System for World {
     }
 
     fn own_pid(&self) -> i64 {
-        match self.field("pid") {
+        match &self.field("pid") {
             Value::Int(pid) => pid.as_i64().unwrap_or(999_999),
             _ => 999_999,
         }
     }
 
     fn monotonic(&self) -> f64 {
-        match self.field("clock") {
-            Value::Float(at) => at,
+        match &self.field("clock") {
+            Value::Float(at) => *at,
             Value::Int(at) => at.as_i64().unwrap_or(1000) as f64,
             _ => 1000.0,
         }
@@ -113,7 +113,7 @@ impl System for World {
     /// The case's package folders (`packages`, as advcodex.py's `fake_packages` reads it): none unless it names some,
     /// never this PC's.
     fn package_roots(&self, _family: &str) -> Result<Vec<String>> {
-        match self.field("packages") {
+        match &self.field("packages") {
             Value::Array(items) => Ok(items
                 .iter()
                 .filter_map(|each| match each {

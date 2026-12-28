@@ -256,8 +256,8 @@ impl Flow {
             }),
             _ => None,
         };
-        match status {
-            Some(Value::Object(mut status)) => {
+        match status.and_then(|v| v.into_object().ok()) {
+            Some(mut status) => {
                 // `dict(status, done=True, job=job)`.
                 status.insert(Str::from("done"), Value::Bool(true));
                 status.insert(Str::from("job"), job.clone());
@@ -403,11 +403,11 @@ impl Flow {
             Value::Object(map) => map.get(name).cloned().unwrap_or(Value::Null),
             _ => Value::Null,
         };
-        let left_out = match found.value() {
+        let left_out = match &found.value() {
             Value::Object(map) => map.get("left_out").cloned().unwrap_or(Value::Null),
             _ => Value::Null,
         };
-        let count = match part("records") {
+        let count = match &part("records") {
             Value::Array(records) => records.len() as i64,
             _ => 0,
         };

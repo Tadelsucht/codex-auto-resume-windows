@@ -181,10 +181,10 @@ impl MeasureSession for AskedSession {
         self.ask("call", args)
     }
     fn drain_events(&mut self) -> Vec<Value> {
-        match self.ask("drain_events", vec![]) {
-            Ok(Value::Array(events)) => events,
-            _ => Vec::new(),
-        }
+        self.ask("drain_events", vec![])
+            .ok()
+            .and_then(|v| v.into_array().ok())
+            .unwrap_or_default()
     }
     fn declined_count(&mut self) -> Value {
         self.ask("declined_count", vec![]).unwrap_or(Value::Null)
@@ -282,7 +282,7 @@ impl measure::World for AskedWorld {
         );
     }
     fn uuid4(&mut self) -> String {
-        match asked(&self.asker, "uuid4", vec![]) {
+        match &asked(&self.asker, "uuid4", vec![]) {
             Ok(Value::Str(found)) => found.as_str().unwrap_or_default().to_owned(),
             _ => String::new(),
         }
@@ -433,10 +433,9 @@ pub fn seams(line: &Value, asker: &Value) -> Result<measure::Seams, crate::Fault
         if admit(&said, &std::env::temp_dir(), &real_homes()).is_err() {
             return Err(measure::Raised::Other("RuntimeError".into()));
         }
-        match asked(&users, "resource_users", vec![("path", said)])? {
-            Value::Array(found) => Ok(found),
-            _ => Err(measure::Raised::Other("TypeError".into())),
-        }
+        asked(&users, "resource_users", vec![("path", said)])?
+            .into_array()
+            .map_err(|_| measure::Raised::Other("TypeError".into()))
     }));
     let kinds = asker.clone();
     seams.holder_kind = Some(Box::new(move |user: &Value, codex_exe: Option<&Value>| {

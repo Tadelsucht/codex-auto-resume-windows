@@ -50,7 +50,7 @@ pub fn check(data: &[u8]) -> Result<Vec<u8>, Failure> {
     let Ok(text) = std::str::from_utf8(data) else {
         return Err(Failure("not a sign-in file".into()));
     };
-    match car_machine::compat::loads(text) {
+    match &car_machine::compat::loads(text) {
         Ok(Value::Object(map)) if !map.is_empty() => Ok(data.to_vec()),
         Err(car_machine::compat::LoadsError::Recursion) => Err(Failure(RECURSION.into())),
         _ => Err(Failure("not a sign-in file".into())),

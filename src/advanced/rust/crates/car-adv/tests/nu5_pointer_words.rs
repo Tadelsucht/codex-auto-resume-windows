@@ -9,7 +9,7 @@ fn word(locale: &str, key: &str) -> String {
         .join("../../../src/codex_auto_resume_advanced/locales")
         .join(format!("{locale}.json"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path:?}: {error}"));
-    match car_machine::json::from_str(&text).expect("a catalog") {
+    match &car_machine::json::from_str(&text).expect("a catalog") {
         car_machine::json::Value::Object(map) => match map.get(key) {
             Some(car_machine::json::Value::Str(name)) => name.as_str().expect("text").to_owned(),
             other => panic!("{locale}: {other:?}"),

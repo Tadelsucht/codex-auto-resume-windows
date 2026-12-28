@@ -114,7 +114,7 @@ fn dispatch(context: &Context, op: &str, args: &[Value]) -> Out {
 fn main() {
     let mut raw = String::new();
     std::io::stdin().read_to_string(&mut raw).expect("stdin");
-    let Ok(Value::Object(request)) = car_machine::compat::loads(&raw) else {
+    let Ok(Value::Object(request)) = &car_machine::compat::loads(&raw) else {
         eprintln!("the request is not a JSON object");
         std::process::exit(2);
     };

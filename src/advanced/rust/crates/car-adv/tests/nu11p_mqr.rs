@@ -204,7 +204,7 @@ fn app_takes(home: &Path, take: Take) {
                 rusqlite::params![id],
             )
             .expect("taken");
-        let Ok(Value::Object(map)) = loads(&payload) else {
+        let Ok(Value::Object(map)) = &loads(&payload) else {
             continue;
         };
         let Some(Value::Object(input)) = map.get("UserInput") else {
@@ -247,10 +247,10 @@ fn beside() -> PathBuf {
 
 fn script() -> Map {
     let text = std::fs::read_to_string(beside().join("mqr.json")).unwrap_or_default();
-    match loads(&text) {
-        Ok(Value::Object(map)) => map,
-        _ => Map::new(),
-    }
+    loads(&text)
+        .ok()
+        .and_then(|v| v.into_object().ok())
+        .unwrap_or_default()
 }
 
 fn said(script: &Map, key: &str) -> String {
@@ -454,7 +454,7 @@ fn on_delete(script: &Map, home: &Path, params: &Value, id: &str) -> String {
             |row| row.get(0),
         )
         .ok()
-        .and_then(|payload: String| match loads(&payload) {
+        .and_then(|payload: String| match &loads(&payload) {
             Ok(Value::Object(map)) => match map.get("UserInput") {
                 Some(Value::Object(input)) => Some(text_of(input.get("client_id"))),
                 _ => None,
@@ -497,7 +497,7 @@ fn on_delete(script: &Map, home: &Path, params: &Value, id: &str) -> String {
         "ghost" => {
             // Confirmed, gone from the queue - and delivered all the same.
             if let Some(payload) = remove()
-                && let Ok(Value::Object(map)) = loads(&payload)
+                && let Ok(Value::Object(map)) = &loads(&payload)
                 && let Some(Value::Object(input)) = map.get("UserInput")
                 && let Some(Value::Array(items)) = input.get("content")
                 && let Some(Value::Object(item)) = items.first()
@@ -523,7 +523,7 @@ fn server(script: &Map) {
     for line in std::io::stdin().lines() {
         let Ok(line) = line else { break };
         log(&format!("stdin {line}"));
-        let Ok(Value::Object(message)) = loads(&line) else {
+        let Ok(Value::Object(message)) = &loads(&line) else {
             continue;
         };
         let (Some(Value::Str(method)), Some(id)) = (message.get("method"), message.get("id"))

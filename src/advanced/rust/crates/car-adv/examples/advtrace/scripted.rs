@@ -172,7 +172,7 @@ impl Scripted {
         arguments: &[&Value],
         told: Option<Box<dyn FnOnce() + Send>>,
     ) -> Spoke {
-        if let Some(Value::Array(items)) = get(&spec, "seq").cloned() {
+        if let Some(Value::Array(items)) = get(&spec, "seq") {
             let index = self.calls.entry(hook.to_owned()).or_insert(0);
             let chosen = items
                 .get((*index).min(items.len().saturating_sub(1)))

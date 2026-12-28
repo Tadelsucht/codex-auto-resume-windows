@@ -16,7 +16,7 @@ fn writer(
     let [Value::Object(held)] = users else {
         return None;
     };
-    let Value::Object(live) = identity(held.get("pid")?)? else {
+    let Value::Object(live) = &identity(held.get("pid")?)? else {
         return None;
     };
     if live.get("created")? != held.get("created")? {

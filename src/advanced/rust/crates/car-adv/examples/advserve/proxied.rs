@@ -519,10 +519,7 @@ fn count(value: &Value) -> i64 {
 }
 
 fn rows(value: Value) -> Vec<Value> {
-    match value {
-        Value::Array(items) => items,
-        _ => Vec::new(),
-    }
+    value.into_array().unwrap_or_default()
 }
 
 impl View for ProxyView {
@@ -634,7 +631,7 @@ impl Edges for AskEdges {
             .map_err(|_| Unavailable)?;
         let mut results = BTreeMap::new();
         for row in rows(plain_of(&found)) {
-            if let Value::Array(parts) = row
+            if let Value::Array(parts) = &row
                 && let (Some(m), Some(r)) = (parts.first(), parts.get(1))
                 && let (Some(m), Some(r)) = (
                     word(m).and_then(parse::<Measurement>),
@@ -689,7 +686,7 @@ impl Edges for AskEdges {
         }
         let windows = Value::Array(windows.iter().map(|each| int(*each)).collect());
         match self.ask("usage_order_problem", vec![Value::Object(outer), windows]) {
-            Ok(found) => match plain_of(&found) {
+            Ok(found) => match &plain_of(&found) {
                 Value::Array(pair) => (
                     pair.first().and_then(word).map(str::to_owned),
                     pair.get(1).and_then(word).map(str::to_owned),

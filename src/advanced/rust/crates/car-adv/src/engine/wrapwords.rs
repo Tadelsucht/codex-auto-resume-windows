@@ -167,7 +167,7 @@ pub fn reset_words(
         return Ok(None);
     }
     let hour = car_policy::classify::continuation::format_reset_time(reset_at, words.clock);
-    let Value::Str(hour) = hour else {
+    let Value::Str(hour) = &hour else {
         return Ok(None);
     };
     let hour = String::from_utf8_lossy(hour.as_bytes()).into_owned();

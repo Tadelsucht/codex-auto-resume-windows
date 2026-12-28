@@ -233,7 +233,7 @@ pub fn checked_smtp(blob: &Value) -> Result<Value, AddressRefused> {
     if let Some(problem) = host_problem_value(&get("host")) {
         return Err(refused(problem));
     }
-    let port = match get("port") {
+    let port = match &get("port") {
         Value::Int(port) => port.as_i64().filter(|port| SMTP_PORTS.contains(port)),
         _ => None,
     };
