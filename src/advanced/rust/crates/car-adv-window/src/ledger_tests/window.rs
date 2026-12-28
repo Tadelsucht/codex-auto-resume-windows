@@ -254,7 +254,9 @@ fn the_window_reopens_on_either_page_of_the_edition() {
     let script = std::fs::read_to_string(script).unwrap();
     let pages = script
         .lines()
-        .find(|l| l.trim_start().starts_with("$pages = "))
+        .skip_while(|l| !l.starts_with("function Open-ClosedDashboard "))
+        .take_while(|l| !l.starts_with('}'))
+        .find_map(|l| l.trim().strip_prefix("$pages = '")?.strip_suffix('\''))
         .expect("the pages it opens again");
     for page in ["advanced", "chat"] {
         let request = parse(vec![format!("--page={page}")]);
@@ -262,7 +264,7 @@ fn the_window_reopens_on_either_page_of_the_edition() {
         let line = request.arguments(&plug.reopen_arguments(&request), false, false);
         assert_eq!(line.iter().filter(|a| a.starts_with("--page=")).count(), 1);
         assert_eq!(parse(line).page.as_deref(), Some(page));
-        assert!(pages.contains(page), "{pages}");
+        assert!(pages.split('|').any(|name| name == page), "{pages}");
     }
 }
 

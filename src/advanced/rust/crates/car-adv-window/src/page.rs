@@ -48,6 +48,7 @@ pub(crate) struct Features {
     pub note: String,
     pub held: bool,
     pub reveal: bool,
+    pub list_top: Option<i32>,
     pub scroll_top: bool,
     /// Open the notices card was pressed (AdvancedRemote.cs OpenNoticesCard): the column goes to the courier's card once it
     /// has been read.
@@ -162,6 +163,7 @@ impl Features {
         self.draft.reset_power();
         self.fields.close_list();
         self.c.select(id);
+        self.list_top = None;
         self.prune_secrets();
         self.scroll_top = true;
         self.landing = Landing::No;

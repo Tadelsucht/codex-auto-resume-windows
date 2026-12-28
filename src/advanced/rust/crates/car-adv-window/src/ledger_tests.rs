@@ -3,6 +3,7 @@
 mod accounts;
 mod cards;
 mod fleet;
+mod list_position;
 pub(crate) mod window;
 
 use crate::{
