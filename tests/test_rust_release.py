@@ -595,17 +595,17 @@ class AuditTests(unittest.TestCase):
         self.assertNotIn((rust_release.MCP_LAUNCHER, audit.PACKAGE), used)
 
     def test_a_literal_the_standard_core_declares_is_the_cores_in_every_binary_that_carries_it(self):
-        # Integration 13's package job: 126 findings, every one a literal the standard product declares too - the
-        # protocol's fields (client_id, inProgress), the vocabulary (terminal_invalid, verified_reset), the catalogs'
-        # words (Sent to Codex) and a locked crate's message (libsqlite3-sys' "Error code").
+        # Use shared literals that still reach the audit's Rust inventory.
         audit = rust_edition_audit.audit
-        declared = ["client_id", "inProgress", "terminal_invalid", "verified_reset", "Sent to Codex", "{n} min",
-                    "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"]
+        declared = ["CODEX_AUTO_RESUME_PROGRESS_LINES", "CodexAutoResumeSettings.exe", "PRAGMA trusted_schema=OFF",
+                    "pending.col_conversation", "responseTooManyFailedAttempts", "The update check did not finish.",
+                    "{:04}-{:02}-{:02} {:02}:{:02}"]
         for literal in declared:
             self.assertIn(literal, self.tree.literals, literal)
         self.assertEqual(self.core.rust_all(declared), set(declared))
         self.assertTrue({"car-window", "car-tray", "car-installer"} <= set(self.core.crates))
-        carried = " ".join(declared).encode("utf-8")
+        carried = "\0".join(declared).encode("utf-8")
+        self.assertEqual(set(rust_edition_audit.held_literals(carried, declared)), set(declared))
         standard = build(self.folder / "declared", "standard",
                          extra={name: carried for name in ["car_core.dll", "codex-auto-resume.exe", "launcher.exe",
                                                            "host.exe", "window-standard.exe"]})
@@ -621,10 +621,11 @@ class AuditTests(unittest.TestCase):
 
     def test_a_literal_only_the_advanced_tree_declares_is_found_in_every_executable(self):
         audit = rust_edition_audit.audit
-        self.assertIn("advanced-arm", self.tree.literals)
+        command = "advanced-prompts-clear-done"
+        self.assertIn(command, self.tree.literals)
         self.assertGreater(len(self.leaks), 10, self.leaks)
         leak = self.leaks[-1]
-        planted = (leak + " advanced-arm").encode("utf-8")
+        planted = (leak + "\0" + command).encode("utf-8")
         standard = build(self.folder / "leaked", "standard", extra={
             "car_core.dll": planted, "codex-auto-resume.exe": planted.decode("utf-8").encode("utf-16-le"),
             "codex-auto-resume-setup.exe": planted, "python.exe": planted, "pythonw.exe": planted,
@@ -632,7 +633,7 @@ class AuditTests(unittest.TestCase):
             "host.exe": planted, "window-standard.exe": planted})
         found, _ = rust_edition_audit.check_executables(audit.entries(standard), self.tree, self.core)
         for entry in rust_edition_audit.RUST_EXECUTABLES:
-            for literal in (leak, "advanced-arm"):
+            for literal in (leak, command):
                 self.assertIn("(d) %s holds the literal %r" % (entry, literal), found)
 
     def test_the_core_is_read_from_the_shipped_crates_and_their_locked_dependencies(self):
@@ -679,8 +680,7 @@ const AFTER: &str = "after the tests";
 
     def test_what_only_the_advanced_rust_declares_is_found_in_text_and_in_every_rust_program(self):
         audit = rust_edition_audit.audit
-        before = audit.inventory(ROOT, without=tuple(tree for tree in rust_edition_audit.CSHARP_TREES
-                                                     if not (ROOT / tree).is_dir()))
+        before = audit.inventory(ROOT, without=())
         names = sorted(name for name in self.tree.names - before.names if name.startswith("car_adv_"))
         self.assertIn("car_adv_window", names)
         found, _ = audit.check_names({"payload/app/docs/x.md": b"a word, car_adv_window::Advanced"}, self.tree)

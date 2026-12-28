@@ -23,7 +23,8 @@ import test_privacy_claims as claims  # noqa: E402
 COURIER = "src/advanced/src/codex_auto_resume_advanced/courier/"
 # One line found in one shipped advanced file alone, standing in for a networking import or verb.
 ONLY_HERE = "src/advanced/src/codex_auto_resume_advanced/report/github.py"
-LINE = r"^\s*from \.\.codex\.wmi_escape import _ExtendedLimits\b"
+MARKER = r"\.\.codex\.wmi_escape import _ExtendedLimits"
+LINE = rf"^\s*from {MARKER}\b"
 REACHING = "test_exactly_one_shipped_file_reaches_the_network"
 
 
@@ -57,7 +58,8 @@ class AllowListTests(unittest.TestCase):
 
     def test_the_import_test_reads_it(self):
         """A networking import in a file the constant names passes; the same file unnamed fails it."""
-        found = re.compile(LINE, re.MULTILINE)
+        # Keep the bootstrap's separately checked import visible to the test.
+        found = re.compile(rf"^\s*(?:from|import)\s+(urllib\.request|{MARKER})\b", re.MULTILINE)
         self.assertFalse(outcome("test_the_recovery_runtime_imports_no_networking_module", NETWORKING=found))
         self.assertTrue(outcome("test_the_recovery_runtime_imports_no_networking_module", NETWORKING=found,
                                 ADVANCED_NETWORK_MODULES=frozenset({ONLY_HERE, COURIER})))

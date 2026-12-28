@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
@@ -23,8 +24,11 @@ class ManifestTests(unittest.TestCase):
 
     def test_the_list_names_files_that_are_there_and_says_each_once(self):
         self.assertEqual(len(set(guiscan.manifest())), len(guiscan.manifest()))
-        self.assertEqual(set(guiscan.manifest()) | set(guiscan.SEPARATE),
-                         {guiscan.relative(path) for path in guiscan.on_disk()})
+        # A temporary directory may be spelled through an alias (RUNNER~1 in CI).
+        root = guiscan.ROOT
+        with patch.object(guiscan, "ROOT", root / ".." / root.name):
+            self.assertEqual(set(guiscan.manifest()) | set(guiscan.SEPARATE),
+                             {guiscan.relative(path) for path in guiscan.on_disk()})
 
     def test_the_scan_refuses_to_answer_about_nothing(self):
         """A scan that quietly returns an empty listing proves whatever it is asked."""

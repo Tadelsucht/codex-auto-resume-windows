@@ -210,7 +210,8 @@ class GeneratorTests(unittest.TestCase):
         import motion_fidelity
         import motion_window
         self.assertIn('"scale": make_screenshots.PINNED_SCALE', inspect.getsource(motion_window.job))
-        self.assertIn('"scale": make_screenshots.PINNED_SCALE', inspect.getsource(motion_fidelity.check))
+        self.assertIn("_draw(exe,", inspect.getsource(motion_fidelity.check))
+        self.assertIn('"scale": make_screenshots.PINNED_SCALE', inspect.getsource(motion_fidelity._draw))
         self.assertIn('"scale": shots.PINNED_SCALE', inspect.getsource(advanced_shots.job))
         self.assertIn('"scale": make_screenshots.PINNED_SCALE', inspect.getsource(make_install_motion.job))
         self.assertIn('"scale": make_screenshots.PINNED_SCALE', inspect.getsource(make_install_motion.check_fidelity))

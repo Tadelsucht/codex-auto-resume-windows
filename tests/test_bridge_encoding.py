@@ -165,7 +165,10 @@ class WireEncodingTests(unittest.TestCase):
         source = process.read_text(encoding="utf-8")
         self.assertIn("for line in BufReader::new(output).lines()", source)
         self.assertIn("lines.post(Ok(text))", source)
-        self.assertIn("json::from_slice(&out?)", source)
+        self.assertIn("document(&out?)", source)
+        document = (process.parent.parent / "bridge.rs").read_text(encoding="utf-8")
+        decoder = document.split("fn document(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("json::from_slice_bounded(bytes,", decoder)
 
 
 

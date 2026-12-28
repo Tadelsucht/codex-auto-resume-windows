@@ -11,6 +11,7 @@ from older_layout import PAIRS, new_path, old_path, revision_path
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 COMPAT = "advanced/compat/codex_compat_advanced.json"
+RETIRED = {"build/setup", "gui"}
 
 
 class OlderLayoutTests(unittest.TestCase):
@@ -25,9 +26,13 @@ class OlderLayoutTests(unittest.TestCase):
             with self.subTest(old=old, new=new):
                 self.assertEqual(new_path(old), new)
                 self.assertEqual(old_path(new), old)
-                self.assertTrue((ROOT / new).exists(), new)
-                self.assertTrue(any(path == new or path.startswith(new + "/") for path in self.tracked), new)
-                if (ROOT / new).is_dir():
+                present = any(path == new or path.startswith(new + "/") for path in self.tracked)
+                self.assertEqual(present, old not in RETIRED, new)
+                if old in RETIRED:
+                    self.assertFalse((ROOT / new).exists(), new)
+                else:
+                    self.assertTrue((ROOT / new).exists(), new)
+                if old in RETIRED or (ROOT / new).is_dir():
                     self.assertEqual(new_path(old + "/example"), new + "/example")
                     self.assertEqual(old_path(new + "/example"), old + "/example")
         self.assertEqual(new_path("rustnotes/example"), "rustnotes/example")
@@ -49,12 +54,17 @@ class OlderLayoutTests(unittest.TestCase):
         self.assertEqual(revision_path(ROOT, "HEAD", COMPAT), COMPAT)
 
     def test_the_revision_chooses_the_actual_path_for_a_file_or_tree(self):
-        for old in ("build/install/install.ps1", "gui", "advanced/tests"):
+        for old in ("build/install/install.ps1", "build/setup", "gui", "advanced/tests"):
             moved = new_path(old)
             for name in (old, moved):
                 with self.subTest(name=name):
                     self.assertEqual(revision_path(ROOT, "v0.6.26", name), old)
-                    self.assertEqual(revision_path(ROOT, "HEAD", name), moved)
+                    if old in RETIRED:
+                        with self.assertRaisesRegex(ValueError, r"found \[\]"):
+                            revision_path(ROOT, "HEAD", name)
+                        self.assertEqual(revision_path(ROOT, "HEAD", name, missing_ok=True), name)
+                    else:
+                        self.assertEqual(revision_path(ROOT, "HEAD", name), moved)
 
     def test_missing_path_can_be_left_to_the_caller(self):
         name = "gui/nonexistent-fixture.cs"
