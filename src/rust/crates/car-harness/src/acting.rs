@@ -426,7 +426,7 @@ impl Launched for Stood {
         } else {
             self.polls.front().cloned()
         };
-        match answer {
+        match &answer {
             Some(Value::Int(code)) => code.as_i64(),
             _ => None,
         }
@@ -455,7 +455,7 @@ impl Judge for Judged {
         if let Some(raised) = raised_of(&found) {
             return Err(raised);
         }
-        match found {
+        match &found {
             Value::Array(pair) if pair.len() == 2 => Ok((pair[0].clone(), pair[1].clone())),
             _ => Ok((Value::from("unresolved"), Value::from("no_proof"))),
         }

@@ -269,10 +269,7 @@ fn name_of(map: &Map, key: &str) -> String {
 pub fn settings_schema() -> Value {
     let described = schema::describe(&|| car_words::l10n::DEFAULT.to_owned());
     let mut properties = Map::new();
-    for entry in described {
-        let Value::Object(entry) = entry else {
-            continue;
-        };
+    for entry in described.into_iter().filter_map(|v| v.into_object().ok()) {
         let name = name_of(&entry, "name");
         let group = name_of(&entry, "group");
         if !USER_GROUPS.contains(&group.as_str()) && !PANEL_APPEARANCE.contains(&name.as_str()) {

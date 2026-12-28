@@ -72,7 +72,7 @@ impl WorldOutside {
         }
         Ok(match found {
             Value::Null => fallback,
-            Value::Object(map) if map.contains_key("value") => {
+            Value::Object(ref map) if map.contains_key("value") => {
                 map.get("value").cloned().unwrap_or(Value::Null)
             }
             other => other,
@@ -176,11 +176,11 @@ impl Outside for WorldOutside {
         timeout: f64,
     ) -> Result<Box<dyn std::any::Any>, Raised> {
         self.acts.call("watcher_mutex", vec![Value::Float(timeout)]);
-        match self.answer("watcher_mutex", Value::from("free"))? {
+        match &self.answer("watcher_mutex", Value::from("free"))? {
             Value::Str(word) if word.as_str() == Some("free") => Ok(Box::new(())),
             other => Err(Raised::new(
                 "AdapterError",
-                text(&other).unwrap_or_else(|| "mutex_busy".to_owned()),
+                text(other).unwrap_or_else(|| "mutex_busy".to_owned()),
             )),
         }
     }
@@ -195,7 +195,7 @@ impl Outside for WorldOutside {
             ],
         );
         let found = self.answer("backend", Value::Null)?;
-        let Value::Object(map) = found else {
+        let Value::Object(map) = &found else {
             return Err(Raised::new("AdapterError", "engine_discovery_not_ported"));
         };
         Ok(Backend {
@@ -213,7 +213,7 @@ impl Outside for WorldOutside {
         self.acts
             .call("app_paired", vec![Value::from(backend.codex_exe.as_str())]);
         let found = self.get("app_paired");
-        let Value::Object(map) = found else {
+        let Value::Object(map) = &found else {
             return Paired {
                 identity: None,
                 looked: backend.clone(),
@@ -266,7 +266,7 @@ impl Outside for WorldOutside {
     }
     fn history(&self, _app: &App, _since: f64) -> History {
         self.acts.call("history", vec![]);
-        match self.get("history") {
+        match &self.get("history") {
             Value::Str(word) if word.as_str() == Some("not_yet") => History::NotYet,
             Value::Str(word) if word.as_str() == Some("readable") => History::Readable,
             Value::Str(class) => History::Failed(class.as_str().unwrap_or_default().to_owned()),

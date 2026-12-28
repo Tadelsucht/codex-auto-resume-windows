@@ -36,7 +36,7 @@ fn norm(text: &Str) -> Str {
 /// `dismissed_with(stored, path)`: the folders set aside once `path` is: added last, any other spelling of it
 /// dropped, the oldest let go past DISMISSED_MAX.
 pub fn dismissed_with(os: &dyn Os, stored: &Value, path: &Str) -> Value {
-    let Value::Array(held) = coerce_dismissed(os, stored, &Value::Array(Vec::new())) else {
+    let Ok(held) = coerce_dismissed(os, stored, &Value::Array(Vec::new())).into_array() else {
         return Value::Array(Vec::new());
     };
     let wanted = homes::as_written(os, path);
@@ -97,7 +97,7 @@ pub fn app_homes(host: &dyn Host, base: Option<&str>) -> Vec<Str> {
         let Ok(text) = std::str::from_utf8(body) else {
             continue;
         };
-        let Ok(Value::Object(map)) = car_machine::compat::loads(text) else {
+        let Ok(Value::Object(map)) = &car_machine::compat::loads(text) else {
             continue;
         };
         let Some(Value::Array(entries)) = map.get("entries") else {
@@ -182,7 +182,7 @@ fn candidates(os: &dyn Os, values: &Map, default_home: &Str, named: &[Str]) -> V
     }
     let mut keys: Vec<String> = taken.iter().filter_map(|path| key_of(os, path)).collect();
     let mut ids: Vec<String> = taken.iter().filter_map(identity).collect();
-    let aside: Vec<Str> = match coerce_dismissed(
+    let aside: Vec<Str> = match &coerce_dismissed(
         os,
         values.get(DISMISSED).unwrap_or(&null),
         &Value::Array(Vec::new()),
@@ -244,7 +244,7 @@ impl Control {
         let named = found(&*os, &*self.host);
         let offered = candidates(&*os, &values, &Str::from(self.host.codex_home()), &named);
         let null = Value::Null;
-        let full = match homes::coerce(
+        let full = match &homes::coerce(
             &*os,
             values.get(homes::FIELD).unwrap_or(&null),
             &Value::Array(Vec::new()),
@@ -275,7 +275,8 @@ impl Control {
             return refuse("name the folder to set aside", "request_failed");
         };
         self.edit_settings(|stored| {
-            let stored = car_machine::pyval::get(stored, DISMISSED).unwrap_or(&Value::Null);
+            let stored =
+                car_machine::pyval::get(stored, DISMISSED).unwrap_or(&car_machine::json::NULL);
             let mut changes = Map::new();
             changes.insert(
                 Str::from(DISMISSED),

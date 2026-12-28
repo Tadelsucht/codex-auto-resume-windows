@@ -172,6 +172,14 @@ impl Value {
         Err(self)
     }
 
+    /// Take the integer, returning the original value unchanged for any other kind.
+    pub fn into_int(mut self) -> Result<Int, Value> {
+        if let Value::Int(int) = &mut self {
+            return Ok(std::mem::replace(int, Int::from(0)));
+        }
+        Err(self)
+    }
+
     fn is_container(&self) -> bool {
         matches!(self, Value::Array(_) | Value::Object(_))
     }

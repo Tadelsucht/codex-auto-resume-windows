@@ -292,10 +292,7 @@ impl Control {
             .unwrap_or(false);
         let rows = car_policy::settings::demo::rows(&Value::Float(self.host.now()))
             .map_err(|class| crate::error::Failure::Other(class.to_owned()))?;
-        let mut map = match rows {
-            Value::Object(map) => map,
-            _ => Map::new(),
-        };
+        let mut map = rows.into_object().unwrap_or_default();
         map.insert(Str::from("asked"), Value::Bool(asked));
         Ok(Value::Object(map))
     }

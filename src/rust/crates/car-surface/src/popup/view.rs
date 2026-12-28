@@ -28,13 +28,13 @@ impl PopupModel {
 
     /// The harness can give us a partial payload or sequences of pairs instead of objects.
     pub(super) fn apply_payload(&mut self, payload: Value) -> Result<(), &'static str> {
-        let Value::Object(mut map) = payload else {
+        let Ok(mut map) = payload.into_object() else {
             return Err("TypeError");
         };
         let rows = map.shift_remove("rows").ok_or("KeyError")?;
-        let rows = match rows {
-            Value::Array(rows) => rows,
-            other => py::items(&other)?,
+        let rows = match rows.into_array() {
+            Ok(rows) => rows,
+            Err(other) => py::items(&other)?,
         };
         // The reference assigns the rows before it asks for status.
         self.apply_rows(rows)?;

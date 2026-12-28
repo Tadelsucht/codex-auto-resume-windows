@@ -240,7 +240,7 @@ fn graded_counts_delivered_records_only() {
         Value::Object(map)
     };
     let graded = evidence::graded(&[record(true, "recovered"), record(false, "failed")]);
-    let Value::Object(graded) = graded else {
+    let Value::Object(graded) = &graded else {
         panic!("an object")
     };
     assert_eq!(graded.get("worked"), Some(&Value::Bool(true)));

@@ -186,7 +186,7 @@ impl Control {
             };
             // `read_text(encoding="utf-8")` raises a ValueError for bytes that are not text, which is "invalid".
             if let Ok(text) = String::from_utf8(bytes) {
-                match loads(&text) {
+                match &loads(&text) {
                     Ok(Value::Object(map)) => {
                         value = map.get("seen_at").and_then(number);
                     }

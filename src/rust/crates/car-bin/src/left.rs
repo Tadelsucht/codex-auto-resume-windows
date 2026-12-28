@@ -299,7 +299,7 @@ pub(crate) fn restore_uninstaller(home: &Path, version: &str) -> bool {
     let Ok(text) = std::fs::read_to_string(record) else {
         return false;
     };
-    let Ok(Value::Object(pick)) = from_str(&text) else {
+    let Ok(Value::Object(pick)) = &from_str(&text) else {
         return false;
     };
     let Some(Value::Bool(stopped)) = pick.get("stopped") else {

@@ -70,10 +70,7 @@ impl Control {
                 .host
                 .signal(Event::Wake, &self.state_dir())
                 .unwrap_or(false);
-        let mut map = match result {
-            Value::Object(map) => map,
-            _ => Map::new(),
-        };
+        let mut map = result.into_object().unwrap_or_default();
         map.insert(Str::from("woke_watcher"), Value::Bool(woke));
         Ok(Value::Object(map))
     }
@@ -91,10 +88,9 @@ impl Control {
             Ok(view) => view,
             Err(_) => self.with_local(self.host.compat_view(&self.state_dir(), &Map::new())),
         };
-        let mut map = match outcome {
-            Value::Object(map) => map,
-            _ => return Err(Failure::Other("TypeError".into())),
-        };
+        let mut map = outcome
+            .into_object()
+            .map_err(|_| Failure::Other("TypeError".into()))?;
         map.insert(Str::from("compatibility"), view);
         Ok(Value::Object(map))
     }

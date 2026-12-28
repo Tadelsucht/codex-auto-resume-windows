@@ -349,17 +349,14 @@ fn gate_document(row: &Row) -> Option<Value> {
 
 /// `gate_vector(row)`.
 pub fn gate_vector(row: &Row) -> Map {
-    match gate_document(row) {
-        Some(Value::Object(map)) => map,
-        _ => Map::new(),
-    }
+    gate_document(row)
+        .and_then(|v| v.into_object().ok())
+        .unwrap_or_default()
 }
 
 /// `gate_passed(row, name)`: True or False, or None when the evaluation is not a JSON object.
 fn gate_passed(row: &Row, name: &str) -> Option<bool> {
-    let Some(Value::Object(found)) = gate_document(row) else {
-        return None;
-    };
+    let found = gate_document(row)?.into_object().ok()?;
     Some(match found.get(name) {
         Some(Value::Array(gate)) => gate.first().is_some_and(|first| pyval::is(first, PASS)),
         _ => false,

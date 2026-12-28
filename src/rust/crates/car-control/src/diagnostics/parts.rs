@@ -61,7 +61,7 @@ impl Control {
     }
 
     pub(super) fn bundle_status(&self, redact: &Redactor) -> Value {
-        match self.get_status() {
+        match &self.get_status() {
             Ok(Value::Object(status)) => {
                 let mut out = Map::new();
                 for key in [
@@ -99,7 +99,7 @@ impl Control {
                 put(
                     &mut out,
                     "error",
-                    Value::from(first(&redact.text(&said(&failure)), 200)),
+                    Value::from(first(&redact.text(&said(failure)), 200)),
                 );
                 Value::Object(out)
             }
@@ -253,7 +253,7 @@ fn hunt_project_rules_leave_only_counts_in_each_export() {
         ),
         (Str::from(projects::NEVER), Value::from("")),
     ]);
-    let Value::Object(public) = Control::public_settings(settings) else {
+    let Value::Object(public) = &Control::public_settings(settings) else {
         panic!()
     };
     assert_eq!(public[projects::ALWAYS], Value::from(2i64));

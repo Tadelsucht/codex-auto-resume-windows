@@ -68,7 +68,7 @@ pub struct Observed {
 // Both store editions use SQLite COUNT(*). The order is the store's, including first occurrence of codes.
 pub(super) fn counts(map: Map) -> Vec<(Str, i64)> {
     map.into_iter()
-        .filter_map(|(key, value)| match value {
+        .filter_map(|(key, value)| match &value {
             Value::Int(n) => n.as_i64().map(|count| (key, count)),
             _ => None,
         })

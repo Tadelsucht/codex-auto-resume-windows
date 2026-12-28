@@ -217,7 +217,7 @@ fn all_or_nothing(
 }
 
 fn get<'a>(row: &'a Map, name: &str) -> &'a Value {
-    row.get(name).unwrap_or(&Value::Null)
+    row.get(name).unwrap_or(&car_machine::json::NULL)
 }
 
 #[test]

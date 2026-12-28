@@ -49,15 +49,15 @@ fn call(request: &Map) -> Value {
         "words" => crate::coreproxy_words::batch(&cases),
         other => return entry("error", Value::from(format!("NotPorted:{other}").as_str())),
     };
-    match answers {
-        Value::Array(mut found) if found.len() == 1 => found.pop().unwrap_or(Value::Null),
+    match answers.into_array() {
+        Ok(mut found) if found.len() == 1 => found.pop().unwrap_or(Value::Null),
         _ => entry("error", Value::from("NotPorted:batch")),
     }
 }
 
 /// A case's entry changed, as the mutation switch asks: an error becomes `{"ok": null}`, a value another of its kind.
 pub fn fault(found: Value) -> Value {
-    match found {
+    match &found {
         Value::Object(map) if map.contains_key("ok") => {
             let value = map.get("ok").cloned().unwrap_or(Value::Null);
             entry("ok", crate::coreproxy_store::fault(value))
@@ -65,12 +65,12 @@ pub fn fault(found: Value) -> Value {
         Value::Object(map) if map.contains_key("error") => {
             let named = text(map.get("error"));
             if named.starts_with("NotPorted") {
-                Value::Object(map)
+                found
             } else {
                 entry("ok", Value::Null)
             }
         }
-        other => other,
+        _ => found,
     }
 }
 

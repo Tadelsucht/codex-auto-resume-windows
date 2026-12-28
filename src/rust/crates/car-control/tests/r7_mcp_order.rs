@@ -47,7 +47,7 @@ fn validation_precedes_notification_then_params_then_method_lookup() {
             r"unknown method: \ud800",
         ),
     ] {
-        let Value::Object(map) = from_str(request).unwrap() else {
+        let Value::Object(map) = &from_str(request).unwrap() else {
             unreachable!()
         };
         let expected = (!id.is_empty()).then(|| {
@@ -56,6 +56,6 @@ fn validation_precedes_notification_then_params_then_method_lookup() {
             ))
             .unwrap()
         });
-        assert_eq!(server.handle(&map), expected, "{request}");
+        assert_eq!(server.handle(map), expected, "{request}");
     }
 }

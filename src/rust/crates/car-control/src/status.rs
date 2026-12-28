@@ -86,8 +86,8 @@ fn worded(control: &Control, found: Value) -> Value {
 }
 
 /// `worded` in `locale`: a self-check with an `unknown_label` gets that label's `text`.
-pub fn worded_in(found: Value, locale: &str) -> Value {
-    let Value::Object(mut check) = found else {
+pub fn worded_in(mut found: Value, locale: &str) -> Value {
+    let Value::Object(check) = &mut found else {
         return found;
     };
     if let Some(Value::Object(label)) = check.get_mut("unknown_label") {
@@ -104,7 +104,7 @@ pub fn worded_in(found: Value, locale: &str) -> Value {
             car_words::beta::label_text(locale, &word("kind"), &word("word"), count, pointer);
         label.insert(Str::from("text"), Value::from(said));
     }
-    Value::Object(check)
+    found
 }
 
 /// `read_self_check(paths, status)`: the running watcher's self-check, or None.
@@ -277,7 +277,7 @@ impl Control {
         let version = (|| -> Option<Value> {
             let loaded = car_policy::settings::load(&*os, &self.settings_path()).ok()?;
             let reported = self.host.compat_view(&self.state_dir(), &loaded);
-            let Value::Object(view) = reported else {
+            let Value::Object(view) = &reported else {
                 return None;
             };
             match view.get("engine") {

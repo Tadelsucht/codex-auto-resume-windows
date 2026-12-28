@@ -72,7 +72,7 @@ pub fn read_version(manifest: &str) -> Result<String, ConfigError> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let document =
         loads(&text).map_err(|_| ConfigError("the plugin manifest is not JSON".into()))?;
-    let Value::Object(map) = document else {
+    let Value::Object(map) = &document else {
         return Err(ConfigError(
             "the plugin manifest is not a JSON object".into(),
         ));

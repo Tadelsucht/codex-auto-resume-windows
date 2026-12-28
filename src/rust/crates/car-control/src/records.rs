@@ -95,7 +95,7 @@ pub fn describe_record(
     let record = Value::Object(row.clone());
     let described = public::describe(&record, enabled, &Value::Bool(thread_enabled), watcher)
         .map_err(other_class)?;
-    let Value::Object(described) = described else {
+    let Value::Object(described) = &described else {
         unreachable!("describe answers an object")
     };
     let part = |name: &str| described.get(name).cloned().unwrap_or(Value::Null);
@@ -182,12 +182,12 @@ pub(crate) fn other_homes(control: &Control, configured: &Value) -> Vec<(String,
     } else {
         Value::Array(Vec::new())
     };
-    let Value::Array(entries) = homes::coerce(&*os, &configured, &Value::Array(Vec::new())) else {
+    let Value::Array(entries) = &homes::coerce(&*os, &configured, &Value::Array(Vec::new())) else {
         return Vec::new();
     };
     let mut found: Vec<(String, (Value, Str))> = Vec::new();
     for entry in entries {
-        let Value::Object(map) = &entry else { continue };
+        let Value::Object(map) = entry else { continue };
         let (Some(Value::Str(path)), Some(alias)) = (map.get("path"), map.get("alias")) else {
             continue;
         };

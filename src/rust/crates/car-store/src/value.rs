@@ -402,9 +402,9 @@ pub fn scalar(connection: &Connection, sql: &str, parameters: &[Value]) -> rusql
 
 /// A whole number read back from SQLite (a PRAGMA's answer, a count).
 pub fn integer(connection: &Connection, sql: &str, parameters: &[Value]) -> rusqlite::Result<i64> {
-    Ok(match scalar(connection, sql, parameters)? {
+    Ok(match &scalar(connection, sql, parameters)? {
         Value::Int(number) => number.as_i64().unwrap_or(0),
-        Value::Float(number) => number as i64,
+        Value::Float(number) => *number as i64,
         _ => 0,
     })
 }

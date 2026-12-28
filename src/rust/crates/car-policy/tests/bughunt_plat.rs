@@ -183,7 +183,7 @@ fn saves_at_once_all_stay() {
         .collect();
     std::fs::remove_dir_all(dir).unwrap();
     for edit in edits {
-        let Value::Object(edit) = loads(edit).unwrap() else {
+        let Ok(edit) = loads(edit).unwrap().into_object() else {
             unreachable!()
         };
         for (name, value) in edit {

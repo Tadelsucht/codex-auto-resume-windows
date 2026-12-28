@@ -319,7 +319,7 @@ impl Control {
         }
         let newest: &[Row] = &placed[placed.len().saturating_sub(NEWEST)..];
         let progress = vec![None; newest.len()];
-        let Ok(Value::Object(body)) = evidence::body(version, newest, &lines, None, &progress)
+        let Ok(Value::Object(body)) = &evidence::body(version, newest, &lines, None, &progress)
         else {
             return Worked::unavailable();
         };
@@ -376,14 +376,11 @@ impl Control {
 
     /// `view` with one more key, `local`, after the rest (`reported` is the last of them): the grade of the engine the
     /// view names. A view that is not an object (no view at all) is returned as it is. Nothing else of it changes.
-    pub fn with_local(&self, view: Value) -> Value {
+    pub fn with_local(&self, mut view: Value) -> Value {
         let local = self.worked_here(&view).to_value();
-        match view {
-            Value::Object(mut map) => {
-                map.insert(Str::from("local"), local);
-                Value::Object(map)
-            }
-            other => other,
+        if let Value::Object(map) = &mut view {
+            map.insert(Str::from("local"), local);
         }
+        view
     }
 }

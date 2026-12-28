@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn a_row_has_the_keys_both_sides_write_in_order() {
         let row = Row::of("tick", Some(10), &[3_000_000, 1_000_000, 2_000_000]);
-        let Value::Object(map) = row.to_value() else {
+        let Value::Object(map) = &row.to_value() else {
             panic!("an object")
         };
         let keys: Vec<&str> = map.keys().filter_map(|key| key.as_str()).collect();
@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn the_report_names_its_schema_and_profile() {
-        let Value::Object(map) = report(&[]) else {
+        let Value::Object(map) = &report(&[]) else {
             panic!("an object")
         };
         assert_eq!(map.get("schema"), Some(&Value::from(SCHEMA)));

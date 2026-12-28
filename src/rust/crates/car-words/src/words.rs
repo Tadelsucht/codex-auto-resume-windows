@@ -195,12 +195,11 @@ pub fn share(window: &Value) -> Py<Int> {
     }
     match used {
         Value::Bool(on) => Ok(Int::from(i64::from(on))),
-        Value::Int(int) => Ok(int),
         Value::Float(x) if x.is_finite() => {
             Int::parse(&format!("{:.0}", x.floor())).ok_or("ValueError")
         }
         Value::Float(_) => Err("ValueError"),
-        _ => Err("TypeError"),
+        other => other.into_int().map_err(|_| "TypeError"),
     }
 }
 

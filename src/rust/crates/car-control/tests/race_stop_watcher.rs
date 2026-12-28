@@ -188,9 +188,7 @@ fn stop(name: &str, refusing: Option<&'static str>) -> Asked {
     let control = Control::new(paths, host.clone(), Arc::new(Guarded::null()));
     let answer = control.stop_watcher();
     let _ = std::fs::remove_dir_all(&folder);
-    let Ok(Value::Object(answer)) = answer else {
-        panic!("not an answer: {answer:?}");
-    };
+    let answer = answer.expect("an answer").into_object().expect("an object");
     Asked {
         answer,
         signals: host.signals.load(Ordering::SeqCst),

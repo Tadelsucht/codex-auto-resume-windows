@@ -50,7 +50,7 @@ impl Scripted {
     }
 
     fn word(&self, hook: &str, args: Vec<Value>) -> Hook<Alternative> {
-        Ok(match self.call(hook, args)? {
+        Ok(match &self.call(hook, args)? {
             Value::Str(word) => word
                 .as_str()
                 .and_then(Alternative::parse)
@@ -60,10 +60,10 @@ impl Scripted {
     }
 
     fn kinds(&self, hook: &str) -> Hook<Vec<Value>> {
-        Ok(match self.call(hook, Vec::new())? {
-            Value::Array(found) => Answer::Is(found),
-            _ => Answer::Defer,
-        })
+        Ok(self
+            .call(hook, Vec::new())?
+            .into_array()
+            .map_or(Answer::Defer, Answer::Is))
     }
 }
 
@@ -80,12 +80,10 @@ impl Plug for Scripted {
     }
 
     fn text(&self, record: &Value, text: &Str) -> Hook<Str> {
-        Ok(
-            match self.call("text", vec![record.clone(), Value::Str(text.clone())])? {
-                Value::Str(words) => Answer::Is(words),
-                _ => Answer::Defer,
-            },
-        )
+        Ok(self
+            .call("text", vec![record.clone(), Value::Str(text.clone())])?
+            .into_text()
+            .map_or(Answer::Defer, Answer::Is))
     }
 
     fn sender(&self, record: &Value) -> Hook<Box<dyn Channel>> {
@@ -132,10 +130,10 @@ impl Plug for Scripted {
 
     fn records(&self, _view: &dyn car_policy::plug::View) -> Hook<Vec<Value>> {
         // P2 (seat S7.2a2): the records the script hands over, each carried out by core.
-        Ok(match self.call("records", Vec::new())? {
-            Value::Array(found) => Answer::Is(found),
-            _ => Answer::Defer,
-        })
+        Ok(self
+            .call("records", Vec::new())?
+            .into_array()
+            .map_or(Answer::Defer, Answer::Is))
     }
 
     fn claim_ledger(

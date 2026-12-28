@@ -104,14 +104,10 @@ impl PopupField {
             Value::Null => None,
             view => Some(PopupView::read(view)?),
         };
-        let Value::Array(items) = map.shift_remove("menus")? else {
-            return None;
-        };
+        let items = map.shift_remove("menus")?.into_array().ok()?;
         let mut menus = Vec::with_capacity(items.len());
         for item in items {
-            let Value::Array(pair) = item else {
-                return None;
-            };
+            let pair = item.into_array().ok()?;
             let [id, menu]: [Value; 2] = pair.try_into().ok()?;
             menus.push((id, menu));
         }

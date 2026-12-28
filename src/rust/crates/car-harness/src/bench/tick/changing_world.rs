@@ -186,7 +186,7 @@ impl World {
                     .find(|r| field(r, "thread_id") == Value::from(second))
                     .ok_or("second record missing")?;
                 let id = field(&row, "interruption_id");
-                let Value::Str(id) = id else {
+                let Value::Str(id) = &id else {
                     return Err("missing interruption ID".into());
                 };
                 let id = id.as_str().ok_or("invalid interruption ID")?;

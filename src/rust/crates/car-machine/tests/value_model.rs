@@ -299,6 +299,12 @@ fn into_takes_the_payload_or_gives_the_value_back() {
     let mut map = Map::new();
     map.insert(Str::lit("k"), Value::Bool(true));
     assert_eq!(Value::Object(map.clone()).into_object().ok(), Some(map));
+    let big = Int::parse("18446744073709551616").unwrap();
+    assert_eq!(
+        Value::Int(big).into_int().unwrap().to_string(),
+        "18446744073709551616"
+    );
+    assert_eq!(Value::Null.into_int(), Err(Value::Null));
     assert_eq!(Value::Null.into_object().err(), Some(Value::Null));
     assert_eq!(Value::lit("t").into_text().ok(), Some(Str::new("t")));
     assert_eq!(Value::Float(1.5).into_text().err(), Some(Value::Float(1.5)));

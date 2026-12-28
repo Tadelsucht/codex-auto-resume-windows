@@ -34,7 +34,7 @@ fn run(case: &str, passed: Option<Vec<String>>, looks: usize) -> (Vec<Value>, Op
     );
     request.insert("script".into(), from_str(&script).expect("script"));
     let done = car_harness::watcher::run_loop(&request);
-    let Value::Object(done) = done else {
+    let Value::Object(done) = &done else {
         panic!("{done:?}")
     };
     let Some(Value::Array(calls)) = done.get("calls") else {

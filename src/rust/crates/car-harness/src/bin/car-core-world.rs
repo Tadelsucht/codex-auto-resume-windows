@@ -22,8 +22,9 @@ fn run() {
     let world: Map = match std::fs::read_to_string(&named)
         .ok()
         .and_then(|text| from_str(&text).ok())
+        .and_then(|value| value.into_object().ok())
     {
-        Some(Value::Object(map)) => map,
+        Some(map) => map,
         _ => {
             eprintln!("car-core-world: CAR_CORE_WORLD names no world");
             std::process::exit(97);

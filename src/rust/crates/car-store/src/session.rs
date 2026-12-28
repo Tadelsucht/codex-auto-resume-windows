@@ -511,7 +511,7 @@ fn pending() -> Error {
 }
 
 fn integer_text(connection: &Connection, sql: &str) -> Result<String> {
-    Ok(match crate::value::scalar(connection, sql, &[])? {
+    Ok(match &crate::value::scalar(connection, sql, &[])? {
         Value::Str(found) => found.as_str().unwrap_or_default().to_string(),
         _ => String::new(),
     })

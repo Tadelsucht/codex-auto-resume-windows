@@ -214,7 +214,7 @@ impl LegacyStore {
                 "SELECT thread_id FROM interruptions WHERE interruption_id=?",
                 std::slice::from_ref(&key),
             )?;
-            let Some(Value::Str(thread)) = row.map(|mut row| row.remove(0)) else {
+            let Some(thread) = row.and_then(|mut row| row.remove(0).into_text().ok()) else {
                 return Ok(None);
             };
             let mut waiting = vec![Value::Float(now), key.clone()];

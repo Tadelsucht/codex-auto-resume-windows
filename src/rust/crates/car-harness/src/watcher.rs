@@ -173,7 +173,7 @@ impl TickEngine for ScriptEngine {
         }
     }
     fn last_usage(&mut self) -> Res<Option<(Value, Value)>> {
-        match self.script.next("usage", Value::Null) {
+        match &self.script.next("usage", Value::Null) {
             Value::Array(pair) if pair.len() == 2 => Ok(Some((pair[0].clone(), pair[1].clone()))),
             _ => Ok(None),
         }
@@ -208,7 +208,7 @@ struct Memory {
 
 impl OwnProcess for Memory {
     fn memory(&self) -> Option<(u64, u64)> {
-        match self.script.next("memory", Value::Null) {
+        match &self.script.next("memory", Value::Null) {
             Value::Array(pair) if pair.len() == 2 => {
                 Some((number(&pair[0]) as u64, number(&pair[1]) as u64))
             }

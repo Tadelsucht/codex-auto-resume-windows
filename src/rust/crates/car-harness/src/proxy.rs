@@ -90,7 +90,10 @@ fn read_value() -> Py<Map> {
         if line.is_empty() {
             continue;
         }
-        let Ok(Value::Object(answer)) = car_machine::compat::loads(line) else {
+        let Some(answer) = car_machine::compat::loads(line)
+            .ok()
+            .and_then(|v| v.into_object().ok())
+        else {
             return Err("OSError");
         };
         if answer.contains_key("call") {
@@ -233,38 +236,26 @@ fn integer(found: Py<Value>) -> Py<i64> {
 }
 
 fn map(found: Py<Value>) -> Py<Map> {
-    match found? {
-        Value::Object(map) => Ok(map),
-        _ => Err("TypeError"),
-    }
+    found?.into_object().map_err(|_| "TypeError")
 }
 
 fn opt_map(found: Py<Value>) -> Py<Option<Map>> {
-    match found? {
-        Value::Null => Ok(None),
-        Value::Object(map) => Ok(Some(map)),
-        _ => Err("TypeError"),
+    match found?.into_object() {
+        Ok(map) => Ok(Some(map)),
+        Err(Value::Null) => Ok(None),
+        Err(_) => Err("TypeError"),
     }
 }
 
 fn maps(found: Py<Value>) -> Py<Vec<Map>> {
-    match found? {
-        Value::Array(items) => items
-            .into_iter()
-            .map(|item| match item {
-                Value::Object(map) => Ok(map),
-                _ => Err("TypeError"),
-            })
-            .collect(),
-        _ => Err("TypeError"),
-    }
+    values(found)?
+        .into_iter()
+        .map(|item| map(Ok(item)))
+        .collect()
 }
 
 fn values(found: Py<Value>) -> Py<Vec<Value>> {
-    match found? {
-        Value::Array(items) => Ok(items),
-        _ => Err("TypeError"),
-    }
+    found?.into_array().map_err(|_| "TypeError")
 }
 
 fn texts(found: Py<Value>) -> Py<Vec<String>> {
@@ -871,7 +862,7 @@ impl Backend for AskBackend {
     }
     fn holder(&self, thread_id: &str) -> Option<Py<Value>> {
         // [has the call, what it answered]
-        match backend("holder", vec![s(thread_id)]) {
+        match &backend("holder", vec![s(thread_id)]) {
             Ok(Value::Array(pair)) if pair.first().is_some_and(truthy) => {
                 Some(Ok(pair.get(1).cloned().unwrap_or(Value::Null)))
             }
@@ -981,7 +972,7 @@ fn asked_presend_problem(
             Value::Bool(forced),
         ],
     )?;
-    match found {
+    match &found {
         Value::Null => Ok(None),
         Value::Array(parts) if parts.len() == 3 => {
             let target = text(&parts[0]).ok_or("TypeError")?.to_owned();
@@ -1514,9 +1505,7 @@ pub fn answer(method: &str, request: &Map) -> Value {
 
 /// A `proxy.*` request line, read as Python's `json.loads` reads it (NaN, a lone surrogate): (id, reply).
 pub fn line(line: &str) -> Option<(Value, Value)> {
-    let Ok(Value::Object(request)) = car_machine::compat::loads(line) else {
-        return None;
-    };
+    let request = car_machine::compat::loads(line).ok()?.into_object().ok()?;
     let id = match request.get("id") {
         Some(Value::Int(int)) => int.as_i64().map_or(Value::Null, Value::from),
         _ => Value::Null,
@@ -1546,7 +1535,7 @@ fn asked_record_problem(
         "engine.record_problem",
         vec![Value::Object(record.clone()), app.clone()],
     )?;
-    match found {
+    match &found {
         Value::Null => Ok(None),
         Value::Array(parts) if parts.len() == 3 => {
             let movement = text(&parts[0])
