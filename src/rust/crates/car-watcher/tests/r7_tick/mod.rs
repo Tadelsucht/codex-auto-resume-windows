@@ -44,12 +44,14 @@ impl EngineMaker for Make {
         Ok(Box::new(Engine {
             store: store.clone(),
             failure: self.tick,
+            policy: None,
         }))
     }
 }
 
 pub(super) struct Engine {
     pub(super) store: Rc<Store>,
+    pub(super) policy: Option<Rc<RefCell<Vec<Value>>>>,
     pub(super) failure: Option<&'static str>,
 }
 impl Drop for Engine {
@@ -73,6 +75,9 @@ impl car_watcher::afterwork::Activity for Engine {
 }
 impl TickEngine for Engine {
     fn tick(&mut self) -> Res<()> {
+        if let Some(policy) = &self.policy {
+            policy.borrow_mut().push("tick".into());
+        }
         match self.failure {
             Some(word) => Err(Fault::named(word, "detail")),
             None => Ok(()),
@@ -93,7 +98,16 @@ impl TickEngine for Engine {
     fn handed_waits(&self) -> Map {
         Map::new()
     }
-    fn apply_policy(&mut self, _: &Value, _: &Managed) {}
+    fn apply_policy(&mut self, values: &Value, _: &Managed) {
+        if let Some(policy) = &self.policy {
+            let Value::Object(map) = values else {
+                panic!("settings")
+            };
+            policy
+                .borrow_mut()
+                .push(map.get("quiet_hours_start").cloned().unwrap_or(Value::Null));
+        }
+    }
     fn set_retiring(&mut self, _: bool) {}
     fn latest_failures(&mut self, _: f64) -> Res<Vec<Value>> {
         Ok(Vec::new())

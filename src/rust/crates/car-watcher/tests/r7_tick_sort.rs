@@ -446,6 +446,7 @@ mod retirement {
                 lock: Rc::new(std::cell::RefCell::new(Box::new(Held))),
                 backend: Box::new(Held),
                 engine: Box::new(r7_tick::Engine {
+                    policy: None,
                     store: store.clone(),
                     failure: None,
                 }),
@@ -503,4 +504,20 @@ fn retiring_withdrawn() {
 #[test]
 fn retiring_busy() {
     retirement::removed("retiring_busy", "busy")
+}
+
+#[path = "r7_tick/first.rs"]
+mod first;
+
+#[test]
+fn first_tick_keeps_unchanged_settings() {
+    first::check("first_tick_keeps_unchanged_settings", false);
+}
+
+#[test]
+fn first_tick_honours_quiet_hours_saved_during_discovery() {
+    first::check(
+        "first_tick_honours_quiet_hours_saved_during_discovery",
+        true,
+    );
 }

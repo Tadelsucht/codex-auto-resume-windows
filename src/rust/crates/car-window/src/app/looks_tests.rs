@@ -238,14 +238,14 @@ fn the_stored_look_is_read_before_the_first_thing_that_is_drawn() {
     let mut last = 0;
     for step in [
         "Preferences::read(root, &request, monitor",
-        "reduced: prefs.reduced",
+        "let mut quiet = motion(&prefs)",
         "Clock::new(Motion::of(quiet))",
         "framed: Some(chrome::framed(&prefs.theme))",
         "Window::new(plan, &mail)",
         "window.set_dark(prefs.theme.appearance() == Appearance::Dark)",
         "skin: Skin::new(&drawing, prefs.theme)",
         "surface.build(&data, &clock, &hero)",
-        "window.show(",
+        "show(&window, &request",
     ] {
         let at = open.find(step).unwrap_or_else(|| panic!("no {step}"));
         assert!(at > last, "{step} comes too early");
