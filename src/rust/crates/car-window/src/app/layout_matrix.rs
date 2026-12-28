@@ -210,3 +210,44 @@ fn a_change_of_design_keeps_the_whole_dashboard_in_place() {
         }
     });
 }
+
+#[test]
+fn an_unnamed_save_is_reported_once_and_a_named_save_is_quiet() {
+    let drawing = Drawing::new().unwrap();
+    let setter = Typesetter::new(&drawing, "en", Reading::LeftToRight);
+    let clock = Clock::new(Motion::Nothing);
+    let skin = Skin::new(&drawing, Theme::new(Appearance::Light, Design::Soft, None));
+    let room = Room {
+        width: 1000,
+        height: 618,
+        scale: 1.,
+        flow: Flow::LeftToRight,
+    };
+    let measure = crate::page::measure(&setter, room);
+    let layout = Layout {
+        locale: "en",
+        room,
+        measure,
+        theme: skin.theme(),
+        clock: &clock,
+        commands: ["Minimize", "Maximize", "Close"].map(String::from),
+        dirty: true,
+        note: false,
+    };
+    let mut shell = built(&layout, "settings", "general");
+    let save = shell.footer.unwrap()[1];
+    for (name, want) in [("Save", 0), ("", 1), ("Save", 0)] {
+        shell
+            .tree
+            .change::<Spoken<Button>>(save, |b| b.0.set_text(name));
+        let lines = shell.audit(&skin, measure);
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|s| s.contains("has no name a screen reader can say"))
+                .count(),
+            want,
+            "{lines:?}"
+        );
+    }
+}

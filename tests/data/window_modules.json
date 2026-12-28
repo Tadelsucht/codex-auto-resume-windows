@@ -17,7 +17,6 @@
     "tests/test_gui_text_size_audit_2.py",
     "tests/test_gui_text_size_audit_3.py",
     "tests/test_gui_text_size_audit_4.py",
-    "tests/test_gui_v0611_access.py",
     "tests/test_gui_v0623_round_two.py",
     "tests/test_gui_v0624_corner_frame.py",
     "tests/test_gui_v0624_dialog_card.py",

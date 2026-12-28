@@ -632,16 +632,7 @@
       "sha256": "cce0f9fe80dc8e3868661d97cc022ecbe3a79eddd869afb1482c296b72ee23dc",
       "keeps": "csharp1228: Keep both reply routes and only one additional language reopen for manual, theme and update launches with no marker saved by the installer."
     },
-    "tests/test_gui_layout.py": {
-      "class": "W-i",
-      "decision": "csharp1228",
-      "commits": ["23aacba3b", "d0da80e95"],
-      "sha256": "586d0e5acc39fb9c0d54975d186692e2e8f658235e78ccdd77fff8d3f0fe9941",
-      "keeps": "csharp1228: Keep both scratch bridge runs and inspect the native editor, watcher, backing surface, footer, numeric inset and process arguments.",
-      "also": [
-        "maintainerword"
-      ]
-    },
+    "tests/test_gui_layout.py": {"class": "W-i", "decision": "csharp1228", "commits": ["23aacba3b", "d0da80e95"], "sha256": "f225b8efdf2b5ee03ff653d2c4a148087dddc18bd51396f15685bccac4826e1b", "keeps": "csharp1228: Test native opening dimensions, fresh catalog selection, snapshot reuse, page layout and bridge input while retaining the shared layout audit.", "also": ["maintainerword"]},
     "tests/test_gui_one_frame.py": {
       "class": "W-i",
       "decision": "csharp1228",
@@ -659,15 +650,7 @@
       "sha256": "3cf17b102412cf427891eabe6ef05582e38c36031d472862af56d34d6849bc04",
       "keeps": "csharp1228: Startup writes follow actual edits and the first readable registration, and every catalog explains an unreadable status."
     },
-    "tests/test_gui_v0611_access.py": {
-      "class": "W-i",
-      "decision": "cispeed",
-      "commits": [
-        "5037352fd"
-      ],
-      "sha256": "aea6420d3c79dc2d76e01616527e8aeecec328c528db5b634fba4028120b4313",
-      "keeps": "every test and case is the tag's: WindowTests is untouched; TextSizeAuditTests' two tests moved unchanged into the mixin TextSizeAuditShare over the languages in AUDITED (the whole of l10n.LOCALES at the tag), the class keeps share 1 of 4 and test_the_text_size_audit_modules_together_audit_every_language_once, which holds that tests/test_gui_text_size_audit_2/_3/_4 run the same two tests over the other shares and the four are all 22 languages once (CI-SPEED-PLAN step 6)"
-    },
+    "tests/test_gui_v0611_access.py": {"class": "W-i", "decision": "csharp1228", "commits": ["5037352fd"], "sha256": "2f265af562a11715255572e2b617dfac3bfd89a605bd1c652744813601a78f9c", "keeps": "csharp1228: Check native scale fitting, spoken names and usage with the shared text size audit still available to its callers."},
     "tests/test_gui_v0620_audit.py": {
       "class": "W-i",
       "decision": "S6.2a",
@@ -2419,16 +2402,7 @@
       "sha256": "eb909f3e315b19703b0b26d3f6005882b4aa97b5459d93ce0bba750e4c69579f",
       "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner"
     },
-    "tests/test_gui_theme.py": {
-      "class": "W-i",
-      "decision": "maintainerword",
-      "commits": [
-        "d0da80e95"
-      ],
-      "sha256": "bd5a0e6053a78471661877ef072e49218c2757830276a41603c932d90335287a",
-      "keeps": "every test and assertion is the tag's; only comments, docstrings and messages name the maintainer where they named the owner",
-      "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
-    },
+    "tests/test_gui_theme.py": {"class": "W-i", "decision": "csharp1228", "commits": ["d0da80e95"], "sha256": "85a6f3e6e2220656d2ced793d2f3488289b3a9f524f4c05c2df662d882aba832", "keeps": "csharp1228: Compare native colours and stored preferences against Python and check editing, focus, placement and handover in the Dashboard tests.", "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."},
     "tests/test_gui_v0620_menus.py": {
       "class": "W-i",
       "decision": "csharp1228",
@@ -4386,10 +4360,7 @@
       "tests/test_gui_reopen_behind_finish.py": {"decision": "csharp1228", "sha256": "682f083a6305a34bbf1c818d81d558326b8858e6a6c1dd72f3482654932ab5fd", "keeps": "csharp1228: A window reopened by setup stays behind the active window without taking its keyboard or becoming topmost."},
       "tests/test_gui_reopen_hand_over.py": {"decision": "csharp1228", "sha256": "8a6172cdbc20606ef8dfb8cd21a206320f25f1e3de2f3f588d5da918f50712ec", "keeps": "csharp1228: A waiting Dashboard holds input until the replacement presents its first frame or exits."},
       "tests/test_gui_text_menu_fits.py": {"decision": "csharp1228", "sha256": "7158e823f2d289a0049ff0d9492a0e5ce6dd5daf92d00af3fa346245f04027f7", "keeps": "csharp1228: Check the native edit menu anchor and both display paths alongside placement at three scales."},
-      "tests/test_gui_v0610_designs.py": {
-        "sha256": "1243c6c0d56e97c1902633adb4bed5324eec413bbf92b09a5d629367ff18d38c",
-        "keeps": "paths"
-      },
+      "tests/test_gui_v0610_designs.py": {"sha256": "0ad247b0c7be7a558efc044b412b916de01909cc1c051ddb745d964c1f9d7b78", "keeps": "csharp1228: Check native paint, motion gates, palettes, list rows and identical geometry across all designs.", "decision": "csharp1228"},
       "tests/test_gui_v0619_own_report.py": {"decision": "csharp1228", "sha256": "3f05ca9d9c494aa0403549765cc7d59503ff8280d0708a4c41d5995980b5bff8", "keeps": "csharp1228: Keep report routing, the read-only field and all catalog entries alongside exact native output and copy checks."},
       "tests/test_gui_v0624_cues_at_start.py": {"decision": "csharp1228", "sha256": "656a7ca26eca28e31fc45a4b86aa84be5048962c7ef47c4fcc70f43607a8b552", "keeps": "csharp1228: Start ordinary windows and dialogs with quiet focus even after keyboard navigation in another window."},
       "tests/test_gui_v0624_day_header.py": {

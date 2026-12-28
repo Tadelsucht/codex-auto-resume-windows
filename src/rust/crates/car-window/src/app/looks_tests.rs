@@ -105,9 +105,10 @@ fn nothing_is_cut_off_at_windows_largest_text_size_in_any_language() {
             Reading::LeftToRight
         };
         let setter = Typesetter::new(&drawing, locale, reading);
-        for dpi in [1f32, 2.] {
-            let _fonts = TextSize::new(2.25).dashboard();
-            let scale = dpi * TextSize::new(2.25).factor();
+        for (dpi, factor) in [(1f32, 2.25), (1.25, 1.5), (2., 2.25)] {
+            let _fonts = TextSize::new(factor).dashboard();
+            let scale = dpi * TextSize::new(factor).factor();
+            let mut spoken = 0;
             let room = Room {
                 width: (1000. * scale).round_ties_even() as i32,
                 height: (618. * scale).round_ties_even() as i32,
@@ -128,10 +129,20 @@ fn nothing_is_cut_off_at_windows_largest_text_size_in_any_language() {
             for (page, section) in PAGES_AND_SECTIONS {
                 let mut shell = built(&layout, page, section);
                 unfold(&mut shell, measure);
+                shell.tree.walk(|node| {
+                    if let Some(widget) = node.widget {
+                        let said = widget.said();
+                        if said.can_act() {
+                            assert!(!said.name.trim().is_empty(), "{locale} {page}/{section}");
+                            spoken += 1;
+                        }
+                    }
+                });
                 for line in shell.audit(&skin, measure) {
                     found.push(format!("{locale} {dpi} {page}/{section} {line}"));
                 }
             }
+            assert!(spoken > 150, "{locale} {dpi} {factor}: {spoken}");
         }
     }
     assert!(

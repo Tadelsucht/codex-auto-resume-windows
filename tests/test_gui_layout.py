@@ -53,6 +53,28 @@ def native(path):
 
 
 class NativeLayoutTests(unittest.TestCase):
+    def test_the_window_opens_at_a_size_the_overview_fits_and_does_not_grow(self):
+        opening = native(WINDOW / "app/opening.rs")
+        self.assertIn("let size = (wide(1000.), dpi.pixels(618.).min(work.h))", opening)
+        self.assertIn("let min = (wide(800.), dpi.pixels(420.).min(work.h))", opening)
+        self.assertLessEqual(round(1000 * 1.5) + 22, 1920)
+        self.assertLessEqual(round(618 * 1.5), SHORTEST_AT_150)
+
+    def test_a_page_switch_does_not_ask_again_for_a_snapshot_it_has_just_had(self):
+        data = native(WINDOW / "data.rs")
+        self.assertIn("self.snapshot.is_none() || now.saturating_sub(self.last_good) >= 2000", data)
+        self.assertEqual(data.count("self.last_good = now;"), 1)
+
+    def test_only_the_selected_page_is_mounted_and_uses_the_current_catalog(self):
+        header = native(WINDOW / "header.rs")
+        self.assertIn("if let Some(spec) = pages.iter().find(|p| p.name == data.page) { book.mount(", header)
+        opening = native(WINDOW / "app/opening.rs").split("fn initial_data(", 1)[1].split("#[cfg(test)]", 1)[0]
+        self.assertLess(opening.index("client.ask(call"), opening.index("rx.recv_timeout(wait)"))
+        self.assertLess(opening.index("data.complete(Read::Strings"), opening.index("let locale = data"))
+        self.assertIn('unwrap_or("en")', opening)
+        self.assertNotIn("fs::", opening)
+        self.assertIn("data.ask(Read::Strings)", native(WINDOW / "data.rs"))
+
     def test_the_editor_owns_its_height_and_the_label_takes_the_remaining_width(self):
         row = native(WINDOW / "settings/rows.rs").split("pub fn editor_row(", 1)[1].split("#[derive", 1)[0]
         self.assertIn("row(12.).pad(pad(indent, 6., 6.))", row)
@@ -379,71 +401,6 @@ class WindowCompositionTests(unittest.TestCase):
         start = source.index(signature)
         return source[start:source.index("\n        }\n", start)]
 
-    def test_the_window_opens_at_a_size_the_overview_fits_and_does_not_grow(self):
-        """1000 by 618 (v0.6.24, the maintainer's decision of 2026-11-18; 588 in v0.6.24-beta.2, 664 from v0.6.5): the Overview whole in every
-        language at every scaling, each card a little taller than what it holds and the page's rhythm under the last row
-        (LayoutAuditTests holds the page to it) - the pages as tall as in the beta's 1000 by 681, which had a footer card
-        under every page and a header card 14 px taller. It now fits a 1920 by 1080 screen at 150% whole; on a shorter
-        one KeepOnScreen makes it as tall as the work area and the Overview still fits (LayoutAuditTests measures the
-        shortest window)."""
-        self.assertIn("ClientSize = new Size(Px(OpeningWidth), Px(OpeningHeight));", self.window)
-        width = int(re.search(r"internal const int OpeningWidth = (\d+);", self.window).group(1))
-        height = int(re.search(r"internal const int OpeningHeight = (\d+);", self.window).group(1))
-        self.assertEqual((width, height), (1000, 618))
-        # The work area of 1920 by 1080 at 150% with the taskbar (72 device pixels), and the frame the window keeps there
-        # with no title bar of Windows' (v0.6.24): 11 px below its client area at 144 DPI (SHORTEST_AT_150).
-        self.assertLessEqual(round(width * 1.5) + 22, 1920)
-        self.assertLessEqual(round(height * 1.5), SHORTEST_AT_150, "it no longer fits there; the reasoning above is out of date")
-        self.assertIn("ClientSize = new Size(Math.Max(Px(340), Math.Min(ClientSize.Width, screen.Width - frameWidth)),",
-                      self.method(self.window, "private void KeepOnScreen("), "a smaller screen makes the window smaller")
-        self.assertIn("MinimumSize = new Size(Px(800), Px(420));", self.window)
-        self.assertIn("KeepOnScreen();", self.window)
-        self.assertNotIn("FitToContent", self.window + self.dashboard,
-                         "growing to the tallest section laid everything out twice before the first paint")
-
-    def test_nothing_in_the_window_is_see_through(self):
-        """A see-through row asked its card to repaint its background - shadow and all - for
-        every repaint of the row and of each label in it: 540 card backgrounds, 11 s, in one
-        measured session of v0.6.3."""
-        for name, source in (("[settings]", self.window), ("[dashboard]", self.dashboard)):
-            with self.subTest(name):
-                self.assertNotIn("Color.Transparent", source)
-
-    def test_both_swaps_stop_painting_and_start_it_again_in_finally(self):
-        redraw = self.method(self.window, "private static bool Redraw(")
-        self.assertIn("WM_SETREDRAW", redraw)
-        self.assertIn("RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME", redraw)
-        self.assertIn("!control.Visible", redraw,
-                      "turning painting back on makes a window visible, so a hidden one is left alone")
-        for source, signature, host in ((self.dashboard, "private void ShowPage(", "pageHost"),
-                                        (self.window, "private void ShowSection(", "sectionScroll")):
-            body = self.method(source, signature)
-            with self.subTest(signature):
-                stop = body.index("bool paused = Redraw(%s, false);" % host)
-                attempt = body.index("try", stop)
-                finally_ = body.index("finally", attempt)
-                self.assertIn("if (paused) Redraw(%s, true);" % host, body[finally_:])
-
-    def test_a_swap_hides_and_shows_rather_than_removing_and_adding(self):
-        """Removing a page moved every native control in it to the parking window and back."""
-        for source, signature in ((self.dashboard, "private void ShowPage("),
-                                  (self.window, "private void ShowSection(")):
-            body = self.method(source, signature)
-            with self.subTest(signature):
-                self.assertNotIn("Controls.Clear()", body)
-                self.assertIn(".Visible = true;", body)
-
-    def test_a_page_switch_does_not_ask_again_for_a_snapshot_it_has_just_had(self):
-        show = self.method(self.dashboard, "private void ShowPage(")
-        self.assertRegex(show, r"snapshotAge\.ElapsedMilliseconds >= FreshMilliseconds\)\) RefreshNow\(\);")
-        self.assertIn("private const int FreshMilliseconds = 2000;", self.dashboard)
-        # The age of the read, so it starts again only when a read answers. A page built later is
-        # handed the snapshot already held (PageFor), and that made an old one look new.
-        self.assertRegex(self.method(self.dashboard, "private void Reread("),
-                         r"if \(Ok\(reply\)\)\s*\{\s*snapshotAge\.Restart\(\);\s*ApplySnapshot\(reply\);")
-        self.assertNotIn("snapshotAge", self.method(self.dashboard, "private void ApplySnapshot("))
-        self.assertNotIn("snapshotAge", self.method(self.dashboard, "private Control PageFor("))
-
     def test_nothing_out_of_sight_keeps_a_state_it_was_told_to_drop(self):
         """Pages and sections stay parented and hidden, and `Visible` answers false for anything in
         one, whatever the control itself was told - as `Enabled` does under a disabled parent. A
@@ -461,16 +418,6 @@ class WindowCompositionTests(unittest.TestCase):
         self.assertIn("Application.Idle += idle;", later)
         self.assertNotIn('pages["overview"] = BuildOverview();', self.dashboard)
         self.assertIn("if (snapshot != null) ApplySnapshot(snapshot);", self.method(self.dashboard, "private Control PageFor("))
-
-    def test_fonts_are_not_made_on_every_switch(self):
-        # v0.6.23 (perffix): ShowPage chooses its tab through MarkTab, which a page pressed before it is ready calls too.
-        self.assertIn("MarkTab(name);", self.method(self.dashboard, "private void ShowPage("))
-        for source, signature in ((self.dashboard, "private void MarkTab("),
-                                  (self.window, "private void ShowSection(")):
-            with self.subTest(signature):
-                body = self.method(source, signature)
-                self.assertNotIn("new Font(", body)
-                self.assertIn("Soft.RoleFont(", body)
 
     def test_a_scrolling_page_keeps_room_for_a_cards_lift(self):
         """A page that scrolls is the edge of every shadow on it, so the cards' lift must fit
@@ -719,39 +666,6 @@ class WindowCompositionTests(unittest.TestCase):
         self.assertIn('if (row != null && HasOverlay(row, "engine_unavailable")) return false;', known)
         self.assertIn("if (!KnownRunning(status, pending)) return Said(strings, \"status.not_running\"",
                       self.method(self.dashboard, "internal static string Headline("))
-
-    def test_the_strings_cache_is_checked_before_it_is_used(self):
-        constructor = self.window[self.window.index("private SettingsForm(PersistentBridge bridge, Dictionary<string, object> catalog"):]
-        constructor = constructor[:constructor.index("\n        }\n")]
-        self.assertLess(constructor.index("StringsCache.Key(root)"), constructor.index("StringsCache.Read(root, cacheKey)"))
-        self.assertLess(constructor.index("Task.Factory.StartNew"), constructor.index("Font = windowFont ?? AtDisplayScale(TextScale.Apply(SystemFonts.MessageBoxFont, textRead, TextSize));"),
-                        "the strings are asked for while the fonts and the icon are made")
-        read = self.method(self.window, "internal static Dictionary<string, object> Read(")
-        self.assertIn("(string)stored != key) return null;", read)
-        key = self.method(self.window, "internal static string Key(")
-        for part in ('"|window "', 'PreferencePart', '"|windows "', '"locales"', '"CODEX_AUTO_RESUME_LANG"'):
-            with self.subTest(part):
-                self.assertIn(part, key)
-        # v0.6.9: the settings file's own digest is not in the key. The only thing in that file these
-        # words depend on is the Interface language, which is in it by name, and keying on the whole
-        # file made every save of anything - a theme, a limit - open the next window cold.
-        self.assertNotIn("sha.ComputeHash(stored)", key)
-
-    def test_the_strings_cache_is_kept_in_config(self):
-        """Uninstall -Purge removes config\\, and the product writes only its own config\\ and logs\\."""
-        cache = self.window[self.window.index("internal static class StringsCache"):]
-        cache = cache[:cache.index("\n    }\n")]
-        self.assertIn('Path.Combine(Path.Combine(root, "config"), "strings-cache.json")',
-                      self.method(cache, "private static string PathIn("))
-        self.assertNotIn('"cache"', cache)
-
-    def test_the_strings_cache_is_written_under_a_short_name(self):
-        """.NET Framework refuses a path of 260 characters. With a GUID in the temporary file's
-        name, an installation in a deep folder failed every write - silently, because a failed
-        write is only a miss - and the window never once opened from its cache (measured)."""
-        write = self.method(self.window, "internal static void Write(string root, string key,")
-        self.assertNotIn("Guid", write)
-        self.assertIn("OwnProcess.Id", write)
 
 
 PROBE = r"""
