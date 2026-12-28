@@ -1,6 +1,5 @@
 """No registry, account, real engine or GitHub in these checks."""
 import base64
-import copy
 import hashlib
 import io
 import json
@@ -109,6 +108,21 @@ class Filing(unittest.TestCase):
 
 
 class Engine(unittest.TestCase):
+    def test_login_required_is_unmeasured(self):
+        with patch.object(early, "run", return_value=(1, "", "Please sign in to continue")):
+            facts = self.read()
+        self.assertTrue(all(value is None for value in facts.values()))
+        self.assertIsNone(early.plan(report(**facts), [], TODAY))
+
+    def test_rejected_initialization_never_counts_as_a_handshake(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            reply = {"id": 1, "result": {"codexHome": folder, "platformOs": "windows"}}
+            self.assertEqual(early.initialized(reply, home), "ok")
+            self.assertEqual(early.initialized(dict(reply, error=None), home), "changed")
+            self.assertIsNone(early.initialized({"error": {"message": "Authentication required"}}, home))
+            self.assertEqual(early.initialized({"result": []}, home), "changed")
+
     def fake(self, argv, args, home, timeout):
         self.assertEqual(argv, ["fake"])
         self.assertGreater(timeout, 0)

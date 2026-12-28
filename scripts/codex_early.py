@@ -267,6 +267,20 @@ def environment(home):
     return env
 
 
+LOGIN = re.compile(r"sign[ -]?in|log[ -]?in|authentication required|not authenticated", re.I)
+
+
+def initialized(reply, home):
+    if "error" in reply:
+        return None if LOGIN.search(str(reply["error"])) else "changed"
+    result = reply.get("result")
+    if (not isinstance(result, dict) or result.get("platformOs") != "windows" or
+            not isinstance(result.get("codexHome"), str) or
+            Path(result.get("codexHome", "")).resolve() != home.resolve()):
+        return "changed"
+    return "ok"
+
+
 def handshake(child, home, until):
     from _winapi import PeekNamedPipe
     from msvcrt import get_osfhandle
@@ -294,12 +308,10 @@ def handshake(child, home, until):
             reply = json.loads(line)
             if reply.get("id") != 1:
                 continue
-            result = reply.get("result") or {}
-            if (result.get("platformOs") != "windows" or
-                    Path(result.get("codexHome", "")).resolve() != home.resolve()):
-                return "changed"
-            send({"method": "initialized"})
-            return "ok"
+            answer = initialized(reply, home)
+            if answer == "ok":
+                send({"method": "initialized"})
+            return answer
         if len(pending) > MIB:
             return "changed"
     raise TimeoutError
@@ -369,16 +381,25 @@ def declares(text, flag):
     return False
 
 
+def probe(argv, args, home, timeout):
+    code, out, err = run(argv, args, home, timeout)
+    if code and LOGIN.search(err + "\n" + (out or "")):
+        return None, None, ""
+    return code, out, err
+
+
 def protocol(facts, argv, home):
-    code, features, _ = run(argv, auto.FEATURE_ARGUMENTS, home, 20)
-    if code:
+    code, features, _ = probe(argv, auto.FEATURE_ARGUMENTS, home, 20)
+    if code != 0:
         features = None
     until = time.monotonic() + auto.CHILD_SECONDS
     for experimental in (True, False):
         folder = home.parent / ("experimental" if experimental else "plain")
         folder.mkdir()
         args = [a for a in auto.SCHEMA_ARGUMENTS if experimental or a != "--experimental"]
-        code, _, _ = run(argv, [*args, str(folder)], home, until - time.monotonic())
+        code, _, _ = probe(argv, [*args, str(folder)], home, until - time.monotonic())
+        if code is None:
+            return
         if not code:
             break
     path = folder / auto.SCHEMA_FILE
@@ -428,13 +449,17 @@ def measure(argv, home):
     facts = dict.fromkeys(KEYS)
     home.mkdir()
     # The one server start gets an untouched home, before even --version.
-    code, answer, _ = run(argv, ["app-server", "--stdio"], home, 25)
+    code, answer, _ = probe(argv, ["app-server", "--stdio"], home, 25)
     facts["handshake"] = answer if not code else "gone"
     storage(facts, home)
-    code, line, _ = run(argv, ["--version"], home, 10)
-    facts["version"] = ("gone" if code or not line.strip() else
-                        "ok" if parse_version(line) is not None else "changed")
-    code, out, err = run(argv, ["queue", "--help"], home, 20)
+    code, line, _ = probe(argv, ["--version"], home, 10)
+    if code is not None:
+        facts["version"] = ("gone" if code or not line.strip() else
+                            "ok" if parse_version(line) is not None else "changed")
+    protocol(facts, argv, home)
+    code, out, err = probe(argv, ["queue", "--help"], home, 20)
+    if code is None:
+        return facts
     facts["help.exit"] = code
     flags = tuple(flag[2:] for flag in REQUIRED_QUEUE_FLAGS) + ("remote",)
     def listed(stream):
@@ -444,7 +469,6 @@ def measure(argv, home):
     if not code and (stderr or out.strip()):
         for flag in flags:
             facts["help." + flag] = "ok" if declares(err if stderr else out, "--" + flag) else "gone"
-    protocol(facts, argv, home)
     return facts
 
 
