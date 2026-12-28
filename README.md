@@ -205,7 +205,7 @@ gives the threat model and how to report a vulnerability.
 ## Requirements
 
 - Windows 10 (version 1703 or later) or Windows 11, and the official Windows ChatGPT/Codex desktop app, running.
-- Nothing to install first on either route: the installation is its own programs, written in Rust, with no Python.
+- Nothing to install first on either route. All programs, including the windows, are written in Rust. No Python is installed.
   Building it needs the Rust toolchain, and its tests Python 3.13 or newer; [the guide](https://github.com/songyb111-gachon/codex-auto-resume-windows/blob/main/docs/GUIDE.md#running-it-from-source) says how.
 
 ## Uninstall

@@ -336,6 +336,12 @@ cannot be read, or the list goes on past the twentieth page, it says so and list
 v0.6.1 the Dashboard cannot check a download, and v0.5 installers do not keep a paused recovery paused,
 so from them the Dashboard could not bring you back.
 
+**Going back with several Codex homes.** From v0.6.29, the app can keep a newer record of which folder owns a
+recovery. Use **Install another version...** so the app can back up that record and convert it for an older version.
+If a waiting task changed from the main folder to an additional one or the other way round, finish it first.
+The switch also waits if the app cannot tell whether it can safely withdraw a queued message. It leaves messages
+you edited alone.
+
 **Pre-releases too.** Pre-releases are offered as releases are, older and newer, in either edition: one
 you pick by name and confirm is installed as a release would be, an older one with your state converted
 first where it needs that. *Check for updates* still offers only the newest pre-release newer than both
@@ -996,7 +1002,7 @@ Measurements MP1 to MP3, that the Codex app shows the panel there as it should, 
 For development, or if you would rather build it yourself. The product is built from
 Rust: the core, the watcher's host, the settings window and the setup window in `src/rust/`, and the advanced edition's
 own parts in `src/advanced/rust/`. The C# windows of releases up to v0.6.29-beta.3 are still in `src/gui/` and `src/setup/window/`,
-where the tests compile them to compare; no release carries them. The programs are not run from the checkout: the core
+where tests compile them for comparison. The release ships only Rust windows. The programs are not run from the checkout: the core
 finds its data where an installation puts it, `app\bin\` beside `app\src\codex_auto_resume\`, so what
 you build, you install. A build needs Rust 1.100.0, which `rustup` installs from `src/rust/rust-toolchain.toml`,
 with the Visual Studio C++ build tools for its `x86_64-pc-windows-msvc` target, and Python for the build scripts (CI uses 3.14.10). From Git Bash, as CI

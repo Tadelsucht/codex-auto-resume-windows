@@ -1,4 +1,4 @@
-# Codex Auto Resume roadmap: v0.6.3 → v0.6.29
+# Codex Auto Resume roadmap: v0.6.3 → v0.6.30
 
 This is the current development direction for Codex Auto Resume from v0.6.3.
 
@@ -1421,7 +1421,7 @@ Goals include:
 - preservation of exact-thread and fail-closed safety guarantees,
 - removal of the production Python core/runtime when ready.
 
-The Windows UI is **not** planned to move to Rust in this release; v0.6.29 plans to replace it (below).
+The Windows UI is **not** planned to move to Rust in this release; v0.6.29 replaces it (below).
 
 The intended stack is:
 
@@ -1504,7 +1504,7 @@ implementation, which a later release is for.
 ## v0.6.28 — Setup and updates without PowerShell, a clearer installer and a steadier Dashboard
 
 v0.6.28 was planned as the Rust-native restructuring. Its first report and v0.6.27's last measurements came first, and on 2026-12-21 the
-maintainer made the release of what the two betas carry; the restructuring is [v0.6.29's](#v0629--the-rust-core-restructured-every-window-in-rust-and-the-final-bug-hunt).
+maintainer made the release of what the two betas carry; the restructuring starts in [v0.6.29](#v0629--the-rust-core-restructuring-every-window-in-rust-and-the-final-bug-hunt).
 
 ### v0.6.28-beta ✅ — A steadier Dashboard, a clearer installer, and a watcher that notes its own numbers (a pre-release)
 
@@ -1529,39 +1529,20 @@ The final v0.6.28 is what the two betas carry, for both editions, with nothing t
 
 ---
 
-## v0.6.29 — The Rust core restructured, every window in Rust, and the final bug hunt
+## v0.6.29 — The Rust core restructuring, every window in Rust, and the final bug hunt
 
-v0.6.29 carries everything that is left of the plan, in pre-releases and then a final: a Rust core built the way Rust code is
-usually built, every window drawn by Rust, a repository that is easier to find one's way in, and the final bug hunt. The restructuring
-was planned as v0.6.28. On 2026-12-22 the maintainer made it v0.6.29 and, the same day, put the Rust bug hunt and the windows into it
-too, which had been planned for a release after it.
+The four betas and the final brought the Rust windows, the bug fixes and part of the core restructuring
+originally planned for v0.6.28. The sources moved under `src/` and the build tools under `scripts/build/`.
+Work on the core covered data storage, reading Codex records, settings, text, the engine, the bridge and the advanced libraries.
 
-**The core.** The restructuring includes:
-
-- ownership-oriented data flow,
-- stronger enums and newtypes,
-- clearer error types,
-- improved concurrency architecture,
-- cleaner module / crate boundaries,
-- removing unnecessary cloning and serialization,
-- cleaner SQLite / IPC / process abstractions,
-- removal of Python-era structural assumptions,
-- startup, memory, and performance improvements,
-- measuring what the restructuring gains.
-
-**The repository.** Fewer folders and files at its top, with the code under one folder. The tests become Rust-centred: the
-Python-written tests reach the Rust core through a watcher proxy and an integrated host, the compatibility badge's checks and the
-Python/Rust differential checks run on CI, and the whole existing suite runs against the Rust core, unedited. *cargo-vet*, a tool that
-records who has reviewed each outside library the product is built from, is aimed at this release too.
+The original plan also called for Rust tests alongside the Python comparisons, reviews of outside libraries with
+*cargo-vet* and a second way to read Codex data if the database format changes. That alternative would need
+measurement on a real Codex installation before use.
 
 **The windows.** The Dashboard, the tray popup, the notification card and the setup window are drawn by Rust, with Windows'
-Direct2D and DirectWrite, instead of by WinForms and C# (decided on 2026-12-14; v0.6.29-beta.4 is the first to carry them). They are
-to look as the C# windows do and to keep what those do: Korean input, screen readers, the keyboard, DPI scaling and speed.
+Direct2D and DirectWrite, instead of by WinForms and C# (decided on 2026-12-14; v0.6.29-beta.4 is the first to carry them). The design kept Korean input, screen readers, keyboard controls and DPI scaling in view.
 
-**Reading Codex.** A second way of reading Codex's data, for a Codex version that changes the format of its database, is aimed at this
-release. It is measured on a real Codex before it is used.
-
-**The final bug hunt.** Its focus includes:
+**The final bug hunt.** The review covered
 
 - race conditions and deadlocks,
 - panic paths,
@@ -1580,11 +1561,7 @@ release. It is measured on a real Codex before it is used.
 - real Codex recovery,
 - fuzz or property testing where useful.
 
-Bugs found on the way are fixed with regression tests. The intended result is the:
-
-> **final stable Rust baseline**
-
-for the project.
+Regression tests cover the fixes.
 
 ### v0.6.29-beta ✅ — Fixes from a long bug hunt, and VS Code's Agents window (a pre-release)
 
@@ -1608,7 +1585,7 @@ What the reviews after the second beta found in waiting recoveries, settings, qu
 conversations of VS Code's Agents window. The watcher's memory grows far less as the history gets longer. The sources moved under `src/`,
 and the parts of the coming Rust windows are in the tree, unused.
 
-### v0.6.29-beta.4 🚧 — Every window written in Rust, looking and working as before (a pre-release)
+### v0.6.29-beta.4 ✅ — Every window written in Rust, looking and working as before (a pre-release)
 
 The first release whose Dashboard, notification-area icon with its popup, menu and cards, and setup window are Rust programs, in both
 editions. No program of the release is C# any more. The C# sources stay in the repository, where the tests still compile them, until the
@@ -1616,7 +1593,19 @@ Rust windows no longer need them to be compared with. With it come three repairs
 stopped halfway, and in the advanced edition a waiting wrap-up keeps its turn after a restart and one Agents window conversation no
 longer holds up the others.
 
+### v0.6.29 ✅ — The final after four betas
+
+The final also finds the server with the conversation open after a Codex update. It checks for a stop just before
+sending and protects work that an older version cannot take over.
+
 ---
+
+## v0.6.30 — Remaining work
+
+- Remove the old C# sources once the Rust tests cover the comparisons that still use them.
+- Finish restructuring the Rust core and measure the effect on startup, memory and speed. This includes ownership,
+  types, error handling, concurrency, crate boundaries and access to SQLite, processes and communication between them.
+- Measure whether a real VS Code Agents window takes queued messages and how it handles a withdrawal.
 
 ## Long-term direction
 
@@ -1633,7 +1622,7 @@ against the Rust builds - and the scripts that build and check a release are sti
 
 There is currently **no planned v0.7.0 feature cycle**.
 
-After v0.6.29, the project is expected to move primarily into maintenance:
+After v0.6.30, the project is expected to move primarily into maintenance:
 
 - Codex compatibility updates,
 - Compatibility Registry updates,
@@ -1932,14 +1921,18 @@ Repairs after the second beta, a lighter watcher, the sources under src/
 
         ↓
 
-v0.6.29-beta.4  🚧 In development
+v0.6.29-beta.4  ✅ Released
 Every window written in Rust, looking and working as before
 
         ↓
 
-v0.6.29
-The Rust core restructured, every window in Rust, and the final bug hunt
-→ final stable Rust baseline
+v0.6.29  ✅ Released
+Every window in Rust, recovery and setup fixes, and part of the core restructuring
+
+        ↓
+
+v0.6.30
+Remove the old C# sources, finish restructuring and measure VS Code's Agents window
 
         ↓
 
@@ -1966,4 +1959,4 @@ recovery waits, in both. v0.6.18 is a final on v0.6.17 with no pre-release of it
 pre-release, v0.6.19-beta: the maintainer moved stage 5 out of v0.6.16 on 2026-10-16, so that the v0.6.16 final came
 sooner, made v0.6.17 a final on v0.6.16 on 2026-10-19, and on 2026-10-21 put the simple parts of stage 5 into v0.6.18 and the rest into v0.6.19, and on 2026-10-26 released
 v0.6.19 with what was built and moved the rest to v0.6.20, every later release one on, and on 2026-10-31 moved the loopback API,
-remote control and the view of other PCs out of v0.6.20 into a v0.6.21 of their own, with the switch to Python 3.15, every later release one on again, and on 2026-11-04 made a hotfix final v0.6.21 of the fix for #58 and moved what had been planned as v0.6.21 on to v0.6.22, every later release one on once more. v0.6.23-beta and v0.6.23-beta.2 are out; on 2026-11-10 the maintainer moved the switch to Python 3.15 out of v0.6.23, to v0.6.24 if CPython 3.15.3 is out by then; on 2026-11-11 they moved the second round of audits out of v0.6.23 into a v0.6.24 and the Rust core on to v0.6.25, and on 2026-11-12 they decided that v0.6.23 carries the whole second round and that v0.6.24 is a third round of audits that checks everything again. On 2026-11-18 they made that third round a release of its own, v0.6.25, and moved the Rust core on to v0.6.26 and its audit to v0.6.27, so the numbers in the sentences above are those of their dates. On 2026-11-21 they made v0.6.25 a hotfix final for #67 and moved the third round on to v0.6.26 and the Rust core on to v0.6.27 and its audit to v0.6.28. On 2026-12-11 the maintainer split the v0.6.27 final in two: the final is the Rust core as the betas carry it, the Rust-native restructuring is v0.6.28 and the Rust bug hunt, which had been v0.6.28, is v0.6.29. On 2026-12-21 they made v0.6.28 of what its two betas carry, and on 2026-12-22 they made the restructuring v0.6.29 and put the Rust bug hunt and the windows drawn by Rust into the same release, so no further release is planned after it.
+remote control and the view of other PCs out of v0.6.20 into a v0.6.21 of their own, with the switch to Python 3.15, every later release one on again, and on 2026-11-04 made a hotfix final v0.6.21 of the fix for #58 and moved what had been planned as v0.6.21 on to v0.6.22, every later release one on once more. v0.6.23-beta and v0.6.23-beta.2 are out; on 2026-11-10 the maintainer moved the switch to Python 3.15 out of v0.6.23, to v0.6.24 if CPython 3.15.3 is out by then; on 2026-11-11 they moved the second round of audits out of v0.6.23 into a v0.6.24 and the Rust core on to v0.6.25, and on 2026-11-12 they decided that v0.6.23 carries the whole second round and that v0.6.24 is a third round of audits that checks everything again. On 2026-11-18 they made that third round a release of its own, v0.6.25, and moved the Rust core on to v0.6.26 and its audit to v0.6.27, so the numbers in the sentences above are those of their dates. On 2026-11-21 they made v0.6.25 a hotfix final for #67 and moved the third round on to v0.6.26 and the Rust core on to v0.6.27 and its audit to v0.6.28. On 2026-12-11 the maintainer split the v0.6.27 final in two: the final is the Rust core as the betas carry it, the Rust-native restructuring is v0.6.28 and the Rust bug hunt, which had been v0.6.28, is v0.6.29. On 2026-12-21 they made v0.6.28 of what its two betas carry, and on 2026-12-22 they made the restructuring v0.6.29 and put the Rust bug hunt and the windows drawn by Rust into the same release. The remaining work moves to v0.6.30.

@@ -293,7 +293,7 @@ record rather than folded into its state.
 
 ## 7. The Dashboard
 
-Up to v0.6.29-beta.3 the window was C#; since then the window a release carries is written in Rust. The rows below, and
+Every window in v0.6.29 is written in Rust. The last release with C# windows was v0.6.29-beta.3. The rows below, and
 those on the popup, the icon, the notification card and the setup window, were written for the C# windows. Where a row names
 `src/gui/`, or a test that compiles or reads it, its evidence is about the C# window, which stays in the repository as what
 the Rust one is held to, and it does not say that the Rust window was seen doing it. The Rust windows have their own tests, in
