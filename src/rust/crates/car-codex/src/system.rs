@@ -35,7 +35,9 @@ pub trait System: Send + Sync {
     fn private_image(&self, _path: &str) -> bool {
         false
     }
-    /// Both established endpoints, with the writer listening and the main connecting.
+    /// Both established endpoints, with the writer listening and the main connecting. The product does not ask it:
+    /// Windows' table of connections comes from a networking library, which no standard program imports (standard
+    /// C1), and standard B16 does not list the question.
     fn connected(&self, _main: u32, _writer: u32) -> bool {
         false
     }
@@ -207,9 +209,6 @@ impl System for Platform {
     }
     fn private_image(&self, path: &str) -> bool {
         car_platform::engine::private_image(std::path::Path::new(path))
-    }
-    fn connected(&self, main: u32, writer: u32) -> bool {
-        car_platform::loopback::connected(main, writer)
     }
 
     fn signer(&self, path: &str) -> std::result::Result<String, Option<&'static str>> {
