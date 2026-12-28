@@ -61,11 +61,11 @@ impl Widget for Card {
         )
     }
 }
-// Give the page itself a heading on the first accessibility walk, before any focus change.
-struct PageHeading(String);
-impl Widget for PageHeading {
+/// The page says its own name to a screen reader from the first walk on, before any focus moves.
+struct NamedPage(String);
+impl Widget for NamedPage {
     fn said(&self) -> Said<'_> {
-        Said::new(access::Role::Heading(1), &self.0)
+        Said::new(access::Role::Page, &self.0)
     }
 }
 
@@ -250,7 +250,7 @@ impl Layout<'_> {
             .iter()
             .position(|p| p.name == data.page)
             .and_then(|i| builder.tree.widget(tabs[i]))
-            .map(|tab| Box::new(PageHeading(tab.name().to_owned())) as Box<dyn Widget>);
+            .map(|tab| Box::new(NamedPage(tab.name().to_owned())) as Box<dyn Widget>);
         let page = builder.tree.add(root, Style::default(), heading).unwrap();
         let mut bottom = room.height;
         let footer = (data.page == "settings").then(|| {
@@ -541,7 +541,7 @@ fn mounted_caption_reserves_the_tabs_pill_page_and_footer_in_both_directions() {
             .find(|node| node.key == main.page.key())
             .unwrap();
         assert_eq!(page.said.name, overview.word(locale, "nav.overview"));
-        assert_eq!(page.said.role, access::Role::Heading(1));
+        assert_eq!(page.said.role, access::Role::Page);
         assert!(page.scroll.is_some());
         assert_eq!(hit((750, 918), size, grip, &main.header.caption).code(), 1);
         assert_eq!(hit((750, 926), size, grip, &main.header.caption).code(), 15);
