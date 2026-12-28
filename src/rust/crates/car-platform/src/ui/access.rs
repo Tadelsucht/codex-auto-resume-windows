@@ -171,6 +171,7 @@ pub struct Said<'a> {
     pub name: Cow<'a, str>,
     /// A sentence more, read after the name.
     pub help: Cow<'a, str>,
+    pub item_status: Cow<'a, str>,
     pub value: Value<'a>,
     pub press: Option<Press>,
     pub checked: Option<Checked>,
@@ -231,6 +232,7 @@ impl<'a> Said<'a> {
             role: self.role,
             name: owned(self.name),
             help: owned(self.help),
+            item_status: owned(self.item_status),
             value: match self.value {
                 Value::None => Value::None,
                 Value::Text(text, edit) => Value::Text(owned(text), edit),

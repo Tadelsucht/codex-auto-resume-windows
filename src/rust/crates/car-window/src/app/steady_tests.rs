@@ -45,6 +45,30 @@ fn counting(
     })
 }
 
+#[test]
+fn refreshed_header_tip_tracks_both_edges_of_clipping() {
+    use car_ui::tree::Widget;
+    super::with_settings_scene(|surface, s, d| {
+        let id = s.shell.labels[1];
+        for detail in [
+            "ok".into(),
+            "Grund ".repeat(100),
+            "Ursache ".repeat(100),
+            "ok".into(),
+        ] {
+            s.update(super::Hero {
+                detail: detail.clone(),
+                ..s.hero.clone()
+            });
+            surface.contents(s, d);
+            assert_eq!(
+                s.shell.nodes.tips.get(&id).map(|t| t.name()),
+                (detail.len() > 2).then_some(detail.as_str())
+            );
+        }
+    });
+}
+
 /// One second of the window's own loop: what it said, and how often it was laid out for it.
 fn second(
     surface: &mut super::super::Surface<'_>,

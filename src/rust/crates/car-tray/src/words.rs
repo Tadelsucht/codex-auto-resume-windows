@@ -78,7 +78,14 @@ pub fn parts(snapshot: &Value, catalog: &Value, now: f64, edition: &str) -> Part
     let has = |k| flag(snapshot, k);
     let attention = || word("activity.attention", "Needs your attention");
     if !paused(snapshot) && !text(snapshot, "all_wait").is_empty() {
-        p.line.push((text(snapshot, "all_wait").to_owned(), false));
+        let wait = text(snapshot, "all_wait");
+        // Keep both in one run so shortening the tooltip retains the start of the wait.
+        let line = if has("failed") {
+            format!("{} · {wait}", word("tray.failed", "A recovery failed"))
+        } else {
+            wait.to_owned()
+        };
+        p.line.push((line, false));
     } else if has("unavailable") {
         p.line.push((
             word("pending.unavailable", "This cannot be read right now"),
@@ -218,6 +225,36 @@ impl Parts {
 mod tests {
     use super::*;
     use crate::wire::decode;
+    #[test]
+    fn failure_precedes_even_a_long_wait_in_the_hover() {
+        for locale in car_words::l10n::LOCALES {
+            let catalog = crate::stage::catalog(locale);
+            let failed = text(&catalog, "tray.failed");
+            let Value::Object(cell) =
+                &decode(r#"{"cause":"history_unreadable","count":3,"since":0}"#)
+            else {
+                unreachable!()
+            };
+            let wait = car_surface::all_wait::line(locale, cell, 120).unwrap();
+            let mut snapshot = car_machine::json::Map::new();
+            snapshot.insert("failed".into(), Value::Bool(true));
+            snapshot.insert("all_wait".into(), wait.joined().into());
+            let s = Value::Object(snapshot);
+            let p = parts(&s, &catalog, 1., "advanced_not_loaded");
+            assert_eq!(light(&s, 1., false), "failed");
+            assert!(
+                p.joined()
+                    .ends_with(&format!("{failed} · {}", wait.joined()))
+            );
+            let tip = p.tooltip();
+            assert!(
+                tip.contains(&format!("{failed} · {}", wait.summary)),
+                "{locale}: {tip}"
+            );
+            assert!(tip.encode_utf16().count() < 128);
+        }
+    }
+
     #[test]
     fn all_wait_marks_attention_and_replaces_an_idle_hover() {
         let s = decode(r#"{"all_wait":"diagnostic"}"#);

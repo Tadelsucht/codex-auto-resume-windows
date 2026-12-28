@@ -80,6 +80,8 @@ from pathlib import Path
 import re
 import sys
 
+from rustdiff.gen_catalogs import SORT_WORDS as SORT
+
 ROOT = Path(__file__).resolve().parents[2]
 LOCALES = ROOT / "src" / "codex_auto_resume" / "locales"
 ADDED = ("compat.local", "compat.local.counts", "compat.local.none_yet", "compat.local.meaning", "compat.route",
@@ -233,9 +235,10 @@ def take_out(got: str, want=None) -> tuple[str, dict]:
         if found:
             states += [each[0] for each in found]
             got = pattern.sub("", got)
+    sorting = dict.fromkeys(SORT, 0)
     entries = compatible = moved = setup = maker = history = logs76 = memnow = weekly = 0
     for ours, old in pairs():
-        for key in ADDED + MOVED + SETUP + HISTORY + LOGS76 + MEMNOW:
+        for key in ADDED + MOVED + SETUP + HISTORY + LOGS76 + MEMNOW + SORT:
             value = ours.get(key)
             if value is None:
                 continue
@@ -262,6 +265,8 @@ def take_out(got: str, want=None) -> tuple[str, dict]:
                                         history += count
                                     elif key in LOGS76:
                                         logs76 += count
+                                    elif key in SORT:
+                                        sorting[key] += count
                                     elif key in MEMNOW:
                                         memnow += count
                                     else:
@@ -282,6 +287,8 @@ def take_out(got: str, want=None) -> tuple[str, dict]:
                                             history += count
                                         elif key in LOGS76:
                                             logs76 += count
+                                        elif key in SORT:
+                                            sorting[key] += count
                                         elif key in MEMNOW:
                                             memnow += count
                                         else:
@@ -291,6 +298,10 @@ def take_out(got: str, want=None) -> tuple[str, dict]:
         maker += put_back(ours, old, MAKER, want, box)
         weekly += put_back(ours, old, WEEKLY, want, box)
         got = box[0]
+    # The exact translations are held by O4WordsDiff. Each whole catalog already
+    # counted under memnow must carry each heading status exactly once.
+    if any(n != memnow for n in sorting.values()):
+        raise AssertionError(("heading statuses per catalog", sorting, memnow))
     return got, {"local": states, "catalog_entries": entries, "compatible_sentence": compatible, "moved_words": moved,
                  "setup_words": setup, "maker_sentence": maker, "history_words": history, "logs76_words": logs76,
                  "memnow_words": memnow, "weekly_sentence": weekly}
@@ -407,7 +418,8 @@ def added_per_catalog() -> dict | None:
         kinds = {"catalog_entries": sum(key in ADDED for key in added), "moved_words": sum(key in MOVED for key in added),
                  "setup_words": sum(key in SETUP for key in added), "history_words": sum(key in HISTORY for key in added),
                  "logs76_words": sum(key in LOGS76 for key in added),
-                 "memnow_words": sum(key in MEMNOW for key in added)}
+                 "memnow_words": sum(key in MEMNOW for key in added),
+                 "sort_words": sum(key in SORT for key in added)}
         if sum(kinds.values()) != len(added) or any(key not in ours for key in old) or found not in (None, kinds):
             return None
         found = kinds

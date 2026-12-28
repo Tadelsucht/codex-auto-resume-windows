@@ -909203,5 +909203,39 @@
    }
   },
   "summary": "A new limit kind can denote a block even with an empty usage window, so the reading no longer authorizes a send."
+ },
+ {
+  "id": "wmend-heading-order",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "RUSTIFY-STAGE2-PLAN section 6 Q3 and Q4: the catalogs (the maintainer, 2026-12-09)"
+  },
+  "family": "diffs_auditleft",
+  "test": "O4WordsDiff.test_the_strings_answer_in_every_language",
+  "cases": {
+   "heading order en": {"reference": [null, null, null], "rust": ["Ascending", "Descending", "Default order"]},
+   "heading order ko": {"reference": [null, null, null], "rust": ["오름차순", "내림차순", "기본 순서"]},
+   "heading order ja": {"reference": [null, null, null], "rust": ["昇順", "降順", "既定の順序"]},
+   "heading order zh-CN": {"reference": [null, null, null], "rust": ["升序", "降序", "默认顺序"]},
+   "heading order zh-TW": {"reference": [null, null, null], "rust": ["遞增", "遞減", "預設順序"]},
+   "heading order es": {"reference": [null, null, null], "rust": ["Ascendente", "Descendente", "Orden predeterminado"]},
+   "heading order de": {"reference": [null, null, null], "rust": ["Aufsteigend", "Absteigend", "Standardreihenfolge"]},
+   "heading order fr": {"reference": [null, null, null], "rust": ["Ordre croissant", "Ordre décroissant", "Ordre par défaut"]},
+   "heading order pt-BR": {"reference": [null, null, null], "rust": ["Crescente", "Decrescente", "Ordem padrão"]},
+   "heading order ru": {"reference": [null, null, null], "rust": ["По возрастанию", "По убыванию", "Порядок по умолчанию"]},
+   "heading order it": {"reference": [null, null, null], "rust": ["Crescente", "Decrescente", "Ordine predefinito"]},
+   "heading order tr": {"reference": [null, null, null], "rust": ["Artan", "Azalan", "Varsayılan sıra"]},
+   "heading order pl": {"reference": [null, null, null], "rust": ["Rosnąco", "Malejąco", "Kolejność domyślna"]},
+   "heading order uk": {"reference": [null, null, null], "rust": ["За зростанням", "За спаданням", "Стандартний порядок"]},
+   "heading order vi": {"reference": [null, null, null], "rust": ["Tăng dần", "Giảm dần", "Thứ tự mặc định"]},
+   "heading order id": {"reference": [null, null, null], "rust": ["Urutan menaik", "Urutan menurun", "Urutan default"]},
+   "heading order ar": {"reference": [null, null, null], "rust": ["ترتيب تصاعدي", "ترتيب تنازلي", "الترتيب الافتراضي"]},
+   "heading order he": {"reference": [null, null, null], "rust": ["סדר עולה", "סדר יורד", "סדר ברירת המחדל"]},
+   "heading order fa": {"reference": [null, null, null], "rust": ["صعودی", "نزولی", "ترتیب پیش‌فرض"]},
+   "heading order cs": {"reference": [null, null, null], "rust": ["Vzestupně", "Sestupně", "Výchozí pořadí"]},
+   "heading order hu": {"reference": [null, null, null], "rust": ["Növekvő sorrend", "Csökkenő sorrend", "Alapértelmezett sorrend"]},
+   "heading order th": {"reference": [null, null, null], "rust": ["เรียงจากน้อยไปมาก", "เรียงจากมากไปน้อย", "ลำดับเริ่มต้น"]}
+  },
+  "summary": "The window review found that the heading arrow alone conveyed sort order. UI Automation now exposes ascending, descending and default order in each catalog language."
  }
 ]

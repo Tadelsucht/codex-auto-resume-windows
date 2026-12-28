@@ -32,7 +32,8 @@ fn cause(status: &StatusSnapshot, rows: &[PendingRow]) -> Option<&'static str> {
         if matches!(w.ticking(), Lax::Typed(Some(false))) {
             return Some("status.not_responding");
         }
-        if matches!(w.self_check(),Some(Value::Object(check)) if matches!(check.get("all_wait"),Some(Value::Object(_))))
+        if matches!(status.enabled(), Lax::Typed(true))
+            && matches!(w.self_check(),Some(Value::Object(check)) if matches!(check.get("all_wait"),Some(Value::Object(_))))
         {
             return Some("activity.attention");
         }
@@ -330,6 +331,23 @@ mod tests {
             h.detail
                 .contains(&word("en", "selfcheck.history_unreadable"))
         );
+    }
+
+    #[test]
+    fn paused_ignores_the_last_wait() {
+        let status = r#"{"watcher_running":true,"enabled":false,"watcher":{"self_check":{"all_wait":{"cause":"history_unreadable","count":1,"since":40}}}}"#;
+        let h = show(status, "[]", false);
+        assert_eq!(h.light, State::Paused);
+        assert_eq!(h.headline, word("en", "status.paused"));
+        assert!(h.detail.contains(&word("en", "status.recovery_paused")));
+        let mut data = Data::new();
+        let reply = format!(r#"{{"ok":true,"status":{status}}}"#);
+        data.complete(
+            Read::Status,
+            Ok(Reply::read(json::from_str(&reply).unwrap()).unwrap()),
+            0,
+        );
+        assert_eq!(taskbar(&data, 1.), State::Paused);
     }
 
     #[test]

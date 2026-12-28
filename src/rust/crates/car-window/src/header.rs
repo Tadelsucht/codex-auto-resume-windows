@@ -83,6 +83,7 @@ pub struct Shell {
     pub footer: Option<[NodeId; 2]>,
     pub light: NodeId,
     pub labels: [NodeId; 2],
+    pub(crate) labels_changed: bool,
     pub room: Room,
     pub(crate) heading: NodeId,
     pub(crate) pill_in_header: bool,
@@ -371,6 +372,7 @@ impl Layout<'_> {
             footer,
             light,
             labels,
+            labels_changed: false,
             room,
             pill_in_header,
             heading: top,
@@ -394,15 +396,7 @@ impl Layout<'_> {
             }
         }
         shell.place_day(self.theme, *m);
-        for id in labels {
-            let label = shell.tree.get::<Label>(id).unwrap();
-            if m.up(label.widths(m).ideal) > shell.tree.pixels(id).w {
-                shell.nodes.tips.insert(
-                    id,
-                    car_ui::tip::Tip::new(label.name(), std::time::Duration::from_secs(5)),
-                );
-            }
-        }
+        shell.header_tips(m, self.clock);
         shell
     }
 }
@@ -534,6 +528,23 @@ fn mounted_caption_reserves_the_tabs_pill_page_and_footer_in_both_directions() {
 }
 
 impl Shell {
+    pub(crate) fn header_tips(&mut self, m: &Measuring<'_>, clock: &Clock) {
+        for id in self.labels {
+            let label = self.tree.get::<Label>(id).unwrap();
+            if m.up(label.widths(m).ideal) > self.tree.pixels(id).w {
+                self.nodes.tip(
+                    id,
+                    label.name().to_owned(),
+                    std::time::Duration::from_secs(5),
+                    clock,
+                );
+            } else {
+                self.nodes.tips.remove(&id);
+            }
+        }
+        self.labels_changed = false;
+    }
+
     pub fn audit(&self, skin: &Skin, m: Measuring<'_>) -> Vec<String> {
         let mut lines = audit::audit("window", &self.tree, skin, m, self.room.flow);
         let mut checks = Checks::new(self.room.scale, self.room.flow);

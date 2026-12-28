@@ -195,7 +195,7 @@ impl List {
                 .one_line()
                 .paint_cell(w, r, ink)
         };
-        for (column, &head) in self.columns.iter().zip(&v.heads) {
+        for (i, (column, &head)) in self.columns.iter().zip(&v.heads).enumerate() {
             line(head);
             let arrow = if let Some(down) = column.descending {
                 let arrow = sort_arrow(head, w.flow, s, down);
@@ -206,7 +206,11 @@ impl List {
             } else {
                 0.
             };
-            text(&column.title, inside(head, arrow), secondary)
+            text(&column.title, inside(head, arrow), secondary);
+            if self.heading_focus == Some(i) {
+                w.skin
+                    .ring(p, head.grown(-4.), crate::theme::Corner::Control);
+            }
         }
         p.clipped(v.body, |_| {
             let measuring = Measuring {
@@ -291,6 +295,7 @@ impl List {
                     }
                     if j == 0
                         && selected
+                        && self.heading_focus.is_none()
                         && self.touch.press().focus() != crate::controls::Focus::Away
                     {
                         let x = if w.flow == Flow::RightToLeft {

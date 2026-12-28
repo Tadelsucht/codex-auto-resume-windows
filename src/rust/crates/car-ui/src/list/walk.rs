@@ -21,6 +21,19 @@ pub(crate) fn prefix<'a>(
         .find(|&i| car_platform::ui::popup::starts(locale, word(i), wanted))
 }
 impl List {
+    pub fn focus_heading(&mut self, at: Where<'_>, i: usize) {
+        if !self.sortable || i >= self.columns.len() {
+            return;
+        }
+        self.heading_focus = Some(i);
+        self.view(at);
+        let widths = self.fitted.get_mut();
+        let start = widths[..i].iter().sum::<i32>();
+        let bar = &mut self.bars.get_mut()[1];
+        let end = start + widths[i] - bar.extents().viewport;
+        bar.jump(bar.target().max(end).min(start));
+    }
+
     pub fn focused(&self) -> Option<&Row> {
         self.rows.get(self.focused?)
     }
