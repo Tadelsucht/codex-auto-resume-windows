@@ -78,7 +78,7 @@ small_stack!(explicit_drop, {
 
 small_stack!(replace_child, {
     for kind in 0..3 {
-        let mut row = vec![deep(kind)];
+        let mut row = [deep(kind)];
         row[0] = Value::Null;
         assert_eq!(row[0], Value::Null);
     }

@@ -245,18 +245,15 @@ fn integers_of_any_size() {
 
 #[test]
 fn nesting_past_the_depth_is_refused() {
-    // Dropping costs no stack per level. The writer goes a call deeper for each.
-    car_machine::stack::run_deep(|| {
-        let levels = DUMPS_LIST_LEVELS as usize;
-        let mut value = Value::Array(vec![1.into()]);
-        for _ in 1..levels {
-            value = Value::Array(vec![value]);
-        }
-        let written = wire(&value);
-        assert_eq!(written.len(), 2 * levels + 1);
-        let deeper = Value::Array(vec![value]);
-        assert_eq!(to_string(&deeper, &Options::wire()), Err(Error::TooDeep));
-    });
+    let levels = DUMPS_LIST_LEVELS as usize;
+    let mut value = Value::Array(vec![1.into()]);
+    for _ in 1..levels {
+        value = Value::Array(vec![value]);
+    }
+    let written = wire(&value);
+    assert_eq!(written.len(), 2 * levels + 1);
+    let deeper = Value::Array(vec![value]);
+    assert_eq!(to_string(&deeper, &Options::wire()), Err(Error::TooDeep));
 }
 
 #[test]
