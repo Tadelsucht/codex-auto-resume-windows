@@ -68,10 +68,8 @@ impl Sheet {
         let rows = names
             .iter()
             .map(|(id, name)| {
-                let label = if counts[name.as_str()] > 1
-                    && let Some(prefix) = id.get(..8)
-                {
-                    format!("{name} ({prefix})")
+                let label = if counts[name.as_str()] > 1 {
+                    format!("{name} ({})", crate::lists::apart(id, &names))
                 } else {
                     name.clone()
                 };

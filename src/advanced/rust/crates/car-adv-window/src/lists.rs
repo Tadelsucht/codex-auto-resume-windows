@@ -35,18 +35,28 @@ pub struct State {
     pub saved: Option<String>,
     pub composing: RefCell<std::rc::Weak<RefCell<crate::editor::Draft>>>,
 }
+/// The start of an id that no other id of the list has: eight characters, and more only where conversations made within
+/// the same minute begin alike.
+pub fn apart(id: &str, names: &[(String, String)]) -> String {
+    let alike = |other: &str| id.chars().zip(other.chars()).take_while(|(a, b)| a == b);
+    let most = names
+        .iter()
+        .filter(|(other, _)| other != id)
+        .map(|(other, _)| alike(other).count())
+        .max()
+        .unwrap_or(0);
+    id.chars().take((most + 1).max(8)).collect()
+}
 pub fn add_conversation(names: &mut Vec<(String, String)>, (id, mut name): (String, String)) {
     if names.iter().any(|p| p.0 == id) {
         return;
     }
-    if names.iter().any(|(other, label)| {
-        *label == name
-            || other
-                .get(..8)
-                .is_some_and(|prefix| *label == format!("{name} ({prefix})"))
-    }) && let Some(prefix) = id.get(..8)
+    let taken = format!("{name} (");
+    if names
+        .iter()
+        .any(|(_, label)| *label == name || label.starts_with(&taken))
     {
-        name += &format!(" ({prefix})");
+        name += &format!(" ({})", apart(&id, names));
     }
     names.push((id, name))
 }
@@ -125,12 +135,12 @@ impl State {
         for (_, s) in &names {
             *counts.entry(s.clone()).or_insert(0) += 1;
         }
-        for (id, s) in &mut names {
-            if counts[s] > 1
-                && let Some(prefix) = id.get(..8)
-            {
-                *s += &format!(" ({prefix})")
-            }
+        let told: Vec<_> = names
+            .iter()
+            .map(|(id, s)| (counts[s] > 1).then(|| format!(" ({})", apart(id, &names))))
+            .collect();
+        for ((_, s), told) in names.iter_mut().zip(told) {
+            *s += &told.unwrap_or_default();
         }
         names
     }

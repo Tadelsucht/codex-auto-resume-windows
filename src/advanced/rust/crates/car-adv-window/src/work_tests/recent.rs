@@ -87,3 +87,58 @@ fn schedule_reads_recent_conversations_once_per_visit() {
     );
     assert!(bar.shared.borrow().recent.is_empty());
 }
+
+#[test]
+fn conversations_of_one_name_and_one_minute_are_told_apart() {
+    let ids = [
+        "019abcde-0001-7000-8000-000000000001",
+        "019abcde-0002-7000-8000-000000000002",
+        "019abcff-0002-7000-8000-000000000003",
+    ];
+    let mut s = crate::lists::State {
+        recent: ids.map(|id| (id.into(), "Review".into())).to_vec(),
+        ..Default::default()
+    };
+    let labels = |names: Vec<(String, String)>| -> Vec<String> {
+        names.into_iter().map(|(_, label)| label).collect()
+    };
+    assert_eq!(
+        labels(s.schedule_choices()),
+        [
+            "Review (019abcde-0001)",
+            "Review (019abcde-0002)",
+            "Review (019abcff)"
+        ]
+    );
+    s.recent.remove(0);
+    assert_eq!(
+        labels(s.schedule_choices()),
+        ["Review (019abcde)", "Review (019abcff)"],
+        "eight characters where they are enough, as before"
+    );
+    let mut names = vec![(ids[0].to_owned(), "Review".to_owned())];
+    for id in &ids[1..] {
+        crate::lists::add_conversation(&mut names, ((*id).into(), "Review".into()));
+    }
+    assert_eq!(
+        labels(names),
+        ["Review", "Review (019abcde-0002)", "Review (019abcff)"]
+    );
+    let found: Map = fields([
+        ("done", true.into()),
+        (
+            "conversations",
+            car_machine::json::Value::Array(
+                ids[..2]
+                    .iter()
+                    .map(|id| {
+                        fields([("thread_id", (*id).into()), ("name", "Review".into())]).into()
+                    })
+                    .collect(),
+            ),
+        ),
+    ]);
+    let sheet = crate::find::Sheet::find(&Default::default(), &found);
+    assert_eq!(sheet.rows[0].first(), "Review (019abcde-0001)");
+    assert_eq!(sheet.rows[1].first(), "Review (019abcde-0002)");
+}
