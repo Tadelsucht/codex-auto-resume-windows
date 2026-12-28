@@ -353,6 +353,80 @@ fn relative(chars: &[char], at: usize, export: bool) -> Option<usize> {
     .then_some(end)
 }
 
+// A word of the log following an unquoted name. Keep counts and method
+// names even when an extensionless path immediately precedes them.
+fn prose(chars: &[char], at: usize) -> bool {
+    let end = run(chars, at, LONGEST, |c| name(c) || c == '/');
+    let token = &chars[at..end];
+    if token.contains(&'/') && said_by_codex(token) {
+        return true;
+    }
+    [
+        "failed",
+        "denied",
+        "refused",
+        "missing",
+        "returned",
+        "is",
+        "was",
+        "cannot",
+        "could",
+        "not found",
+        "timed out",
+        "retry",
+        "error",
+        "HTTP",
+    ]
+    .iter()
+    .any(|text| {
+        word(chars, at, text).is_some_and(|end| {
+            chars
+                .get(end)
+                .is_none_or(|c| blank(*c) || ":,;!".contains(*c))
+        })
+    })
+}
+
+// Extend only exported relative names. Each new word either ends the span
+// or is consumed. Never search the rest of the line for every space.
+fn report_end(chars: &[char], start: usize, mut end: usize) -> usize {
+    let mut from = start;
+    let quoted = before(chars, start) == Some('\'');
+    let space = |c: char| blank(c) && !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}');
+    loop {
+        while let Some(&c) = chars.get(end) {
+            if blank(c) || "\"<>|:*?".contains(c) || quoted && c == '\'' && ends_quote(chars, end) {
+                break;
+            }
+            end += 1;
+        }
+        // Leave sentence punctuation outside a file extension.
+        let mut file = end;
+        while file > from && ".,;)]}!".contains(chars[file - 1]) {
+            file -= 1;
+        }
+        let token = &chars[from..file];
+        if let Some(dot) = token.iter().rposition(|c| *c == '.') {
+            let ext = &token[dot + 1..];
+            if ext.first().is_some_and(|c| c.is_alphabetic())
+                && ext.iter().all(|c| c.is_alphanumeric())
+            {
+                return file;
+            }
+        }
+        from = run(chars, end, usize::MAX, space);
+        if from == end
+            || from == chars.len()
+            || "\"<>|:*?".contains(chars[from])
+            || prose(chars, from)
+            || leads(chars, from)
+        {
+            return end;
+        }
+        end = from;
+    }
+}
+
 /// Folders joined by a backslash with nothing before them: `Clients\Acme`, `\Users\someone`, `PC\Ana`.
 fn bare(chars: &[char], at: usize) -> Option<usize> {
     if before(chars, at).is_some_and(|c| c == '\\' || name(c)) {
@@ -527,7 +601,14 @@ pub(super) fn find(chars: &[char], known: &[Literal], spans: &mut Vec<Span>, exp
             }
             (start, end)
         } else if let Some(end) = relative(chars, at, export) {
-            (at, end)
+            (
+                at,
+                if export {
+                    report_end(chars, at, end)
+                } else {
+                    end
+                },
+            )
         } else if let Some(end) = bare(chars, at) {
             if registry(chars, at) {
                 at = end;
@@ -542,7 +623,15 @@ pub(super) fn find(chars: &[char], known: &[Literal], spans: &mut Vec<Span>, exp
                     || "\"'<>|,;)]}".contains(chars[at])
                     || (chars[at] == ':' && (at + 1 == chars.len() || blank(chars[at + 1])))
             };
-            (at, stop(chars, end, ends))
+            let end = stop(chars, end, ends);
+            (
+                at,
+                if export {
+                    report_end(chars, at, end)
+                } else {
+                    end
+                },
+            )
         } else {
             at += 1;
             continue;

@@ -7,6 +7,8 @@
 mod installation;
 #[path = "setup_refusals/retries.rs"]
 mod retries;
+#[path = "setup_refusals/sign_in.rs"]
+mod sign_in;
 mod twin_machine;
 
 use std::path::{Path, PathBuf};

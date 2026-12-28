@@ -57,6 +57,23 @@ pub fn check(home: &Path, engine: &str) {
     touch(&here, old);
     fs::create_dir(&folder).unwrap();
     assert_eq!(look(), "notLoaded", "restart, no open conversation");
+    let mut same = Backend::new(stand.clone(), &home.to_string_lossy(), engine, true, "1");
+    let app = same.recovery_identity(None).unwrap();
+    assert_eq!(same.loaded(THREAD, &app).unwrap(), "notLoaded");
+    assert_eq!(same.loaded(THREAD, &app).unwrap(), "notLoaded");
+    touch(&other, fresh);
+    let recheck = same.loaded(THREAD, &app).unwrap();
+    touch(&other, old);
+    db.execute_batch("ALTER TABLE threads RENAME TO unavailable")
+        .unwrap();
+    let unreadable = look();
+    db.execute_batch("ALTER TABLE unavailable RENAME TO threads")
+        .unwrap();
+    assert_eq!(
+        (recheck, unreadable),
+        ("unknown", "unknown"),
+        "new unlocked write, failed history lookup"
+    );
     let kept = folder.join(format!("{other_id}.lock"));
     fs::write(&kept, []).unwrap();
     assert_eq!(look(), "notLoaded", "old leftover");

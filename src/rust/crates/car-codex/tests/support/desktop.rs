@@ -25,6 +25,7 @@ pub struct Stand {
     pub profile: Option<String>,
     pub unlisted: Option<i64>,
     pub rows: Vec<Value>,
+    pub reads: std::sync::atomic::AtomicUsize,
     pub holders: Mutex<Vec<i64>>,
     locks: Mutex<std::collections::BTreeMap<String, Holders>>,
     pub signed_engines: Vec<String>,
@@ -47,6 +48,7 @@ impl Stand {
             profile: None,
             unlisted: None,
             rows,
+            reads: Default::default(),
             holders: Mutex::new(holders.to_vec()),
             locks: Mutex::default(),
             signed_engines: Vec::new(),
@@ -90,6 +92,8 @@ impl System for Stand {
             .then(|| self.native.as_deref().unwrap_or(NATIVE).to_owned())
     }
     fn processes_named(&self, _names: &[&str], _families: &[&str]) -> Result<Vec<Value>> {
+        self.reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut rows = self.rows.clone();
         if let Some(pid) = self.unlisted {
             rows.retain(
@@ -99,6 +103,8 @@ impl System for Stand {
         Ok(rows)
     }
     fn resource_users(&self, paths: &[String]) -> Result<Vec<Value>> {
+        self.reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut users = Vec::new();
         if paths.iter().any(|path| path.ends_with(".lock")) {
             *self.changed.lock().unwrap() = self.switch.lock().unwrap().take();
@@ -134,6 +140,8 @@ impl System for Stand {
             .collect())
     }
     fn process_identity(&self, pid: &Value) -> Result<Value> {
+        self.reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let Value::Int(pid) = pid else {
             return Err(Error::Os);
         };

@@ -34,3 +34,7 @@ car-words = { path = "../car-words" }
 name = "f2_backend_outside_guard"
 path = "tests/f2_backend_outside_guard.rs"
 harness = false
+
+[[test]]
+name = "home_writer"
+harness = false

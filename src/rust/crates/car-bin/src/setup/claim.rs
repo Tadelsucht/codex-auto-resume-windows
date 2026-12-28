@@ -178,17 +178,17 @@ pub(super) fn conflicting_autostart(machine: &Machine, home: &str) -> Option<Str
 pub(super) fn active_run(command: &str) -> bool {
     let argv = car_platform::cmdline::parse_command(command);
     let Some(program) = argv.first() else {
-        return false;
+        return true;
     };
+    // Ownership has already been ruled out. Only a definitely missing file
+    // is harmless. A relative name or an unquoted path with spaces can be
+    // resolved differently at sign-in.
     let path = Path::new(program);
-    path.is_absolute()
-        && path.is_file()
-        && path
-            .ancestors()
-            .skip(1)
-            .take(3)
-            .filter_map(Path::to_str)
-            .any(|root| car_platform::startup::run_belongs_to(command, root))
+    !path.is_absolute()
+        || path.extension().is_none()
+        || program.contains('%')
+        || (argv.len() > 1 && !command.starts_with('"'))
+        || path.try_exists().unwrap_or(true)
 }
 
 /// Look only at known roots. A kept data directory alone is not an installation.

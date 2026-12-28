@@ -75,16 +75,8 @@ fn draw() -> f64 {
     (u64::from_le_bytes(word) >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
 }
 
-struct HomeTransport(Arc<Transport>);
-
-impl HomeBackend for HomeTransport {
-    fn app_identity(&mut self) -> Res<Value> {
-        held(&self.0)
-            .app_identity()
-            .map(|found| found.unwrap_or(Value::Null))
-            .map_err(|error| codex_failed(&error))
-    }
-}
+mod extra;
+pub use extra::HomeTransport;
 
 pub(crate) fn served_or_plugs(served: Vec<String>, plug: &Guarded) -> Vec<String> {
     if served.is_empty() {
@@ -105,7 +97,7 @@ pub struct Joined {
     elsewhere_seen: BTreeSet<(String, (u64, u128))>,
     elsewhere_due: f64,
     elsewhere_wait: f64,
-    compat: Option<car_codex::compat::evaluator::Evaluator>,
+    compat: Rc<RefCell<Option<car_codex::compat::evaluator::Evaluator>>>,
     layout: Option<car_codex::layout::Watch>,
     word_wait: car_engine::delivery::WordWait,
     state: Rc<RefCell<Option<String>>>,
@@ -479,7 +471,7 @@ impl EngineMaker for Joined {
     fn compatibility_tick(&mut self) {
         let result = guarded(|| {
             let bound = self.bound()?;
-            if self.compat.is_none() {
+            if self.compat.borrow().is_none() {
                 let explicit = bound.codex_exe.clone().or_else(|| {
                     std::env::var(car_config::paths::ENV_CODEX_EXE)
                         .ok()
@@ -492,7 +484,7 @@ impl EngineMaker for Joined {
                         .get_or_insert_with(|| Arc::new(car_codex::system::Platform::new())),
                 );
                 let registry = registry_of(self.bound()?, system);
-                self.compat = Some(car_codex::compat::evaluator::Evaluator::new(
+                *self.compat.borrow_mut() = Some(car_codex::compat::evaluator::Evaluator::new(
                     registry,
                     &codex_home,
                     explicit.as_deref(),
@@ -504,7 +496,8 @@ impl EngineMaker for Joined {
             }
             let transport = self.backend.borrow().clone();
             let mut guard = transport.as_ref().map(|found| held(found));
-            let compat = self.compat.as_mut().expect("made above");
+            let mut evaluator = self.compat.borrow_mut();
+            let compat = evaluator.as_mut().expect("made above");
             let word = compat
                 .tick(guard.as_deref_mut(), &self.discovery)
                 .map_err(|error| codex_failed(&error))?;
@@ -558,11 +551,16 @@ impl EngineMaker for Joined {
     fn home_backend(&mut self, path: &str, exe: &str) -> Res<Box<dyn HomeBackend>> {
         let version = Self::version(self.bound()?);
         let system = self.system();
-        let transport = Arc::new(Transport::new(Codex::new(
-            system, path, exe, true, &version,
-        )));
+        let mut backend = Codex::new(system, path, exe, true, &version);
+        backend.named_engine = self
+            .backend
+            .borrow()
+            .as_ref()
+            .is_some_and(|default| held(default).named_engine);
+        let transport = Arc::new(Transport::new(backend));
+        self.homes.retain(|_, t| Arc::strong_count(t) > 1);
         self.homes.insert(path.to_owned(), Arc::clone(&transport));
-        Ok(Box::new(HomeTransport(transport)))
+        Ok(Box::new(HomeTransport::new(transport)))
     }
     fn home_engine(
         &mut self,
@@ -583,13 +581,14 @@ impl EngineMaker for Joined {
         };
         let bound = self.bound()?;
         let source = self.source(bound, path)?;
-        let given = self.given(
+        let mut given = self.given(
             bound,
             path,
             key,
             Box::new(move || Ok(lock.borrow().held())),
             Arc::new(Guarded::null()),
         )?;
+        self.home_compatibility(&mut given, &backend, exe);
         let mut engine = Engine::new(
             Box::new(EngineStore(Rc::clone(store), None)),
             Box::new(CodexSource(source)),

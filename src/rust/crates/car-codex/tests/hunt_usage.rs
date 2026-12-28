@@ -69,6 +69,8 @@ fn only_a_new_reached_or_unreadable_window_can_hide_availability() {
         r#"[{"usedPercent":100}]"#,
         r#"{"label":1}"#,
         r#"{"usedPercent":40}"#,
+        r#"{"usedPercent":0}"#,
+        r#"{"usedPercent":99.99,"windowDurationMins":30,"resetsAt":1}"#,
     ] {
         assert_eq!(
             parse(&format!(r#","added":{value}"#), 20),
@@ -76,9 +78,27 @@ fn only_a_new_reached_or_unreadable_window_can_hide_availability() {
             "{value}"
         );
     }
-    for used in ["100", "101", "null", "true", r#""bad""#] {
+    for used in [
+        "100", "101", "1e999", "-1e999", "-1", "-0.01", "null", "true", r#""bad""#,
+    ] {
         let extra = format!(r#","added":{{"usedPercent":{used}}}"#);
         assert_eq!(parse(&extra, 20).get("available"), Some(&NULL));
         assert_eq!(parse(&extra, 100), parse("", 100));
+    }
+}
+
+#[test]
+fn timing_fields_are_checked_in_every_usage_window() {
+    for slot in ["secondary", "daily"] {
+        for bad in [
+            r#""windowDurationMins":-1"#,
+            r#""windowDurationMins":true"#,
+            r#""resetsAt":4102444801"#,
+            r#""resetsAt":-1"#,
+        ] {
+            unknown(&format!(
+                r#"{{"rateLimits":{{"primary":{{"usedPercent":20}},"{slot}":{{"usedPercent":1,{bad}}}}}}}"#
+            ));
+        }
     }
 }

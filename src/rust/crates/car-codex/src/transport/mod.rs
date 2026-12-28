@@ -127,6 +127,7 @@ pub struct Backend {
     pub queue_remote_supported: bool,
     pub served_elsewhere: Vec<String>,
     writer_hint: Option<(String, f64)>,
+    writer_thread: Option<String>,
     lock_check: Option<recovery::LockCheck>,
     pub app_look: Option<&'static str>,
     pub app_looked_at: Option<f64>,
@@ -179,6 +180,7 @@ impl Backend {
             queue_remote_supported: false,
             served_elsewhere: Vec::new(),
             writer_hint: None,
+            writer_thread: None,
             lock_check: None,
             app_look: None,
             app_looked_at: None,
@@ -354,15 +356,6 @@ impl Backend {
             return Err(Error::Adapter("unsupported_codex_version"));
         }
         Ok(())
-    }
-
-    /// `app_unmatched_reason`.
-    pub fn app_unmatched_reason(&self) -> &'static str {
-        if self.app_look_why == Some("named_engine") {
-            UNMATCHED_NAMED_ENGINE
-        } else {
-            UNMATCHED
-        }
     }
 
     /// `app_identity()`: the paired app and server, or None.
