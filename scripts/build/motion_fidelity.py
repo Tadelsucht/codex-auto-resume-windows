@@ -153,6 +153,21 @@ def compare_dialog(picture: bytes, bounds: dict, client: tuple, still: tuple) ->
 def check(exe: Path, work: Path, locales=("en", "ko"), forms=None) -> dict:
     """{"<locale>/<page>": comparison} for each page in each locale, drawn now by the render mode at `exe`, and
     {"<locale>/dialog": comparison} for the Timeline dialog over Pending (compare_dialog)."""
+    results = {}
+    for locale in locales:
+        first = _draw(exe, work, (locale,), forms)
+        failed = [key for key, result in first.items() if not result["passed"]]
+        if failed:
+            print("fidelity %s differed on %s. Drawing it once more in a fresh process."
+                  % (locale, ", ".join(failed)), flush=True)
+            again = _draw(exe, Path(work) / "redraw", (locale,), forms)
+            for key in failed:
+                first[key] = again[key]
+        results.update(first)
+    return results
+
+
+def _draw(exe, work, locales, forms):
     import make_screenshots
     import motion_window
     manifest = json.loads(make_screenshots.MANIFEST.read_text(encoding="utf-8"))

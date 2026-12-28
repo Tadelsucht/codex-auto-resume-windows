@@ -909117,5 +909117,73 @@
    }
   },
   "summary": "b37f02181 (hunt3-j2 #2) keeps a previous pause. With no enable probe to consume the scripted False, setup starts the watcher and checks that it is running."
+ },
+ {
+  "id": "J10-bridge",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_bridge_acting",
+  "test": "GoldenActsDiff.test_every_golden_case",
+  "cases": {
+   "reset-budget / line 1": {
+    "reference": {
+     "$sha256": "e5e9400ecbb97525e570afc0c59ab7c23b048e0a11f30f325ed912c2093293b3"
+    },
+    "rust": {
+     "$sha256": "3922c5671beab5196b3c2dacdcd1ef42ed0c0e60d2c53ac1ee21655a119ce9bf"
+    }
+   },
+   "retry-now, no watcher / line 1": {
+    "reference": {
+     "$sha256": "1cba5110e8203ddb875a74c07f3404004f8d6b242e9b0a406d1ee0f0c9e244d2"
+    },
+    "rust": {
+     "$sha256": "378b55200226de5f10fe52445c3158adaa1a80805022a78d4863eab3b8989a1c"
+    }
+   }
+  },
+  "summary": "J10 reminds the person that all safety checks still apply when restoring attempts or retrying."
+ },
+ {
+  "id": "J10-mcp",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_mcp",
+  "test": "GoldenMcpDiff.test_every_tool",
+  "cases": {
+   "reset_recovery_budget: an exhausted recovery given its attempts back / line 1": {
+    "reference": {
+     "$sha256": "e45756ddcae3893b4fcfecd8750a4b727685632775e3abb28cd816b7d618eaa8"
+    },
+    "rust": {
+     "$sha256": "b6d5382539f9bdce58725dbe36782d5dfc6eacf5df500ca3274b3b7ec400d1cd"
+    }
+   }
+  },
+  "summary": "J10 reminds the person that all safety checks still apply when restoring attempts or retrying."
+ },
+ {
+  "id": "J10-description",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_mcp",
+  "test": "GoldenMcpDiff.test_tool_list_and_protocol",
+  "cases": {
+   "tools/list / line 1": {
+    "reference": {
+     "$sha256": "61e23361b547ac92811f19b4670faf2429c4c78468cbdfd6467b59c375186213"
+    },
+    "rust": {
+     "$sha256": "fe94969804a4b13c71f0efef6d8f617fc3ed465dbdd259d6848c89d3c53929a7"
+    }
+   }
+  },
+  "summary": "J10 names the saved message retained by a settings reset."
  }
 ]

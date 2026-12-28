@@ -134,7 +134,7 @@ def absent_view() -> dict:
 
 class McpBase(ActingBase):
     def mcp_both(self, kind="acts", *, stream: bytes | callable, world=None, tune=None, label="") -> bytes:
-        """One stream on both sides, each on a fresh copy at one path; everything compared. The reference's output."""
+        """One stream on both sides, each on a fresh copy at one path; everything compared. The reference's output except for J10."""
         ran = []
         for side in ("reference", "rust"):
             workspace = self.workspace(kind, tune)
@@ -177,7 +177,8 @@ class McpBase(ActingBase):
         COUNTS["streams"] += 1
         COUNTS["lines"] += expected.count(b"\n")
         COUNTS["calls"] += len(calls or [])
-        return expected
+        # J10 changed these goldens. Compare the current reply after judging both versions above.
+        return actual if label == "tools/list" or label.startswith("reset_recovery_budget: ") else expected
 
 
 # ------------------------------------------------------------------------------------------ the goldens

@@ -259,8 +259,7 @@ TOOLS = [
     {
         "name": "restore_default_settings",
         "title": "Restore default settings",
-        "description": "Reset every setting to its recommended value. Pending "
-                       "recoveries are not affected.",
+        "description": "Restore the recommended settings. Your saved message and pending recoveries are kept.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
         "annotations": {"readOnlyHint": False, "destructiveHint": True,
                         "idempotentHint": True, "openWorldHint": False},

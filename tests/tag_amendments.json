@@ -2,7 +2,7 @@
   "about": "v0.6.26's own test files that differ from the tag on the Rust branch, each by a maintainer decision (DECISIONS.md 'Gate check 2 and the tag's edited tests', maintainer 2026-11-29; plans/v0627-rust/TEST-EDITS.md). tests/test_tag_amendments.py holds every tag file under tests/ and advanced/tests/ (tests/rustdiff excluded) to this list. sha256 is of the file with CRLF read as LF: a later edit fails until the entry is updated on purpose.",
   "tag": "v0.6.26",
   "decisions": {
-    "setup-final": "Frozen tests a needed change touches may be amended (maintainer 2026-12-25): they follow the size-limited download of the compatibility data, and an installation whose version cannot be read is replaced only with consent (-Force).",
+    "setup-final": "Frozen tests a needed change touches may be amended (maintainer 2026-12-25): they follow the size-limited download of the compatibility data, and an installation whose version cannot be read is replaced only with consent (-Force). J10 retains every wire field and case and clarifies the safety checks and the saved message.",
     "csharp1228": "Retire managed windows while retaining each observable contract on the Rust windows or shipped artifacts (maintainer 2026-12-25).",
     "D8": "the Python picker is retired in the Rust edition (DECISIONS.md D8, P7 Q1 (a))",
     "D16": "CI in stages: rust.yml beside test.yml (DECISIONS.md D16)",
@@ -64,6 +64,34 @@
     "A": "additive only"
   },
   "amended": {
+    "tests/golden/bridge/reset-budget.json": {
+      "class": "W-i",
+      "decision": "setup-final",
+      "commits": [],
+      "sha256": "8f3102ccf1e5a23dd2777ecf00aaeacc57e323895a212ea634ccc2fa337bf815",
+      "keeps": "All cases and fields remain exact. Only the safety reminder in the note and its copies changes."
+    },
+    "tests/golden/bridge/retry-now.json": {
+      "class": "W-i",
+      "decision": "setup-final",
+      "commits": [],
+      "sha256": "1d434452cba4f0fef423310dbbccc6ab21b23f76a58e63fe358602df5f2ed956",
+      "keeps": "All cases and fields remain exact. Only the safety reminder in the note and its copies changes."
+    },
+    "tests/golden/mcp/reset_recovery_budget.json": {
+      "class": "W-i",
+      "decision": "setup-final",
+      "commits": [],
+      "sha256": "86590ea9f17b8639f507000c8ede7a982323d20856fe5a30ddf9c545dbecd422",
+      "keeps": "All cases and fields remain exact. Only the safety reminder in the note and its copies changes."
+    },
+    "tests/golden/mcp/tools-list.json": {
+      "class": "W-i",
+      "decision": "setup-final",
+      "commits": [],
+      "sha256": "9a04a61012516344a9e9cd0ca50574fd7aed13d9bee919fc396d15bde2ea0ad3",
+      "keeps": "All cases and fields remain exact. Only the reset description changes to name what is kept."
+    },
     "advanced/tests/test_advanced_state.py": {
       "class": "W-i",
       "decision": "asked1227",
@@ -1337,8 +1365,8 @@
         "d0da80e95",
         "b992941dc"
       ],
-      "sha256": "e75b944cb4c1049a86db622ce3d37ed06bb7607d237d3375c60439c90c007b27",
-      "keeps": "every test and assertion is the tag's; test_it_overwrites_its_own writes over its own file as the PC that wrote it knows it, by the second it was written, where it gave no such second and v0.6.26 took any file of the name for its own (bug hunt H8-11: another PC given the same name lost its file); the comments, docstrings and messages of before name the maintainer",
+      "sha256": "1a7d69474c725a49529413506b999d154e9232b16aa32116ec5c96386e088072",
+      "keeps": "every test is the tag's; test_it_overwrites_its_own writes over its own file as the PC that wrote it knows it, by the second it was written, where it gave no such second and v0.6.26 took any file of the name for its own (bug hunt H8-11: another PC given the same name lost its file); the comments, docstrings and messages of before name the maintainer; the two tick tests now bound count writes and forbid waiting on the worker directly (maintainer 2026-12-28)",
       "also": [
         "maintainerword"
       ]

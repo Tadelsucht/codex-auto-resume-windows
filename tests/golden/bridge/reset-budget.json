@@ -11,7 +11,7 @@
         "result": {
           "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
           "state": "waiting_backoff",
-          "note": "automatic recovery is off for this conversation; switch it on for this recovery to run"
+          "note": "automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies"
         }
       }
     },

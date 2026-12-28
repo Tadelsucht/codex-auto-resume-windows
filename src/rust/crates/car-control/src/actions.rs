@@ -229,10 +229,10 @@ impl Control {
         let thread = text_of(&row, "thread_id").unwrap_or_default().to_owned();
         let on = store.thread_enabled(&thread).map_err(from_store)?;
         let note = if on {
-            Value::Null
+            Value::from("every safety check still applies")
         } else {
             Value::from(
-                "automatic recovery is off for this conversation; switch it on for this recovery to run",
+                "automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies",
             )
         };
         let state = match record(&store, &key)? {
@@ -289,7 +289,7 @@ impl Control {
         let later = at.is_some_and(|at| at > now + 1.0);
         let note = if let Some(why) = blocked {
             format!(
-                "usage was not checked: {}; it waits for the reset Codex gave",
+                "usage was not checked: {}; it waits for the reset Codex gave; every safety check still applies",
                 not_checked_note(why)
             )
         } else if pyval::text(&usage_check) == Some("asked") {
@@ -297,7 +297,7 @@ impl Control {
              check; otherwise it waits for the reset Codex gave"
                 .to_owned()
         } else if pyval::text(&usage_check) == Some("not_running") {
-            "the watcher is not running, so usage was not checked; it waits for the reset Codex gave".to_owned()
+            "the watcher is not running, so usage was not checked; it waits for the reset Codex gave; every safety check still applies".to_owned()
         } else if later && or_zero(get(&row, "reset_at")) >= at.unwrap_or(f64::INFINITY) {
             "the usage reset is at a later time; the watcher checks then, and every safety check still applies"
                 .to_owned()

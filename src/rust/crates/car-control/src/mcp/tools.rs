@@ -464,7 +464,7 @@ pub fn tools() -> Vec<Value> {
         tool(
             "restore_default_settings",
             "Restore default settings",
-            "Reset every setting to its recommended value. Pending recoveries are not affected.",
+            "Restore the recommended settings. Your saved message and pending recoveries are kept.",
             no_arguments(),
             annotations(false, true, true),
             None,

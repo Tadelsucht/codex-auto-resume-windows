@@ -217,3 +217,66 @@ class Guides(unittest.TestCase):
                 with self.subTest(name=title + suffix):
                     text = (ROOT / "docs" / (title + suffix)).read_text(encoding="utf-8")
                     self.assertNotIn(ko if korean else en, text)
+
+
+class Revalidation(unittest.TestCase):
+    def test_restoring_attempts_with_recovery_on_or_off_keeps_the_checks(self):
+        import test_control as fixture
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                case = fixture.BudgetTests()
+                case.setUp()
+                try:
+                    case.exhaust()
+                    with fixture.Store(case.paths.state_dir) as store:
+                        store.set_thread_enabled(fixture.THREAD, enabled)
+                    answer = case.control.reset_recovery_budget(fixture.KEY)
+                    self.assertIn("every safety check still applies", answer["note"] or "")
+                    self.assertEqual("switch it on" in answer["note"], not enabled)
+                finally:
+                    case.tearDown()
+
+    def test_no_usage_read_keeps_the_checks(self):
+        import test_control as fixture
+        from unittest.mock import patch
+        from codex_auto_resume.control import actions
+        for why in (None, *actions._NOT_CHECKED_NOTES):
+            with self.subTest(why=why):
+                case = fixture.ControlTestCase()
+                case.setUp()
+                try:
+                    case.register()
+                    with fixture.Store(case.paths.state_dir) as store:
+                        store.update(fixture.KEY, reset_at=4102444800.)
+                    with patch.object(case.control, "_not_checked", return_value=why), patch.object(
+                            actions.WakeEvent, "signal", return_value=False):
+                        answer = case.control.request_retry_now(fixture.KEY)
+                    self.assertEqual(answer["usage_check"], why or "not_running")
+                    self.assertIn("every safety check still applies", answer["note"])
+                finally:
+                    case.tearDown()
+
+
+class MotionRedraw(unittest.TestCase):
+    def test_only_the_language_that_differs_gets_one_fresh_render(self):
+        import sys
+        from unittest.mock import MagicMock, patch
+        with patch.object(sys, "path", [str(ROOT / "scripts/build"), *sys.path]):
+            import motion_fidelity as check
+        shots, window = MagicMock(), MagicMock()
+        shots.MANIFEST.read_text.return_value = "{}"
+        shots.ROOT = ROOT
+        shots.read_png.return_value = (10, 10, b"")
+        window.render.return_value = {"client": [10, 10]}
+        window.pictures.return_value = [(0, None, None)]
+        for recovered in (True, False):
+            window.render.reset_mock()
+            with self.subTest(recovered=recovered), patch.dict(sys.modules, {
+                    "motion_window": window, "make_screenshots": shots
+            }), patch.object(check, "still_path", return_value=ROOT / "example.png"), patch.object(
+                    check, "compare", return_value={"passed": True}), patch.object(
+                    check, "compare_dialog", side_effect=[{"passed": x} for x in (True, False, recovered)]):
+                result = check.check(Path("unused"), Path("work"))
+                self.assertEqual([list(call.args[1]["forms"]) for call in window.render.call_args_list],
+                                 [["en"], ["ko"], ["ko"]])
+                self.assertEqual(result["ko/dialog"]["passed"], recovered)
