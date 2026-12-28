@@ -1,10 +1,8 @@
 r"""The bootstrap's compatibility refresh: one GET, one host, one writer.
 
 The real function definitions are lifted out of `scripts/bootstrap.ps1` by the PowerShell
-parser, as tests/test_update_check.py does, into a session where `Invoke-WebRequest` is a
-stub that writes a canned body - so the shipped code runs and no test reaches the network. The
-download is asked from a runspace of its own, with a deadline (Invoke-BoundedWebRequest), which
-carries the stub over by its text alone: so the stub keeps what it was asked in a file.
+parser, as tests/test_update_check.py does. Get-DownloadResponse records each real request
+and supplies a canned stream without reaching the network.
 The validator it hands the download to is the real one: this repository's own
 `controlcli compat-import`, run by the interpreter running the tests, against a scratch
 installation home.
@@ -22,7 +20,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import guiscan
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,7 +38,8 @@ Set-StrictMode -Version 2.0
 $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:CAR_BOOTSTRAP, [ref]$null, [ref]$errors)
 if ($errors -and $errors.Count) { throw 'bootstrap.ps1 does not parse' }
-$wanted = @('Step', 'Get-FinalUri', 'Assert-TrustedHost', 'Invoke-BoundedWebRequest', 'Get-Remote',
+$wanted = @('Step', 'Get-FinalUri', 'Assert-TrustedHost', 'Get-Remote', 'New-DownloadRequest',
+            'Open-Download', 'Assert-TrustedHop', 'Save-BoundedDownload', 'Get-RateLimitReset',
             'Update-CompatibilityData', 'Get-CompatibilityExit')
 foreach ($node in $ast.FindAll({ param($n)
         $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
@@ -57,21 +55,30 @@ foreach ($name in @('$AllowedHosts', '$CompatibilityUrl', '$CompatibilityHosts',
 }
 
 [IO.File]::WriteAllText($env:CAR_REQUESTS, '')
-function Invoke-WebRequest {
-    param([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing, [switch]$PassThru,
-          [int]$MaximumRedirection, [int]$TimeoutSec, [string]$Method)
-    [IO.File]::AppendAllText($env:CAR_REQUESTS, (ConvertTo-Json -Compress @($Uri, $Method, $TimeoutSec)) + "`n")
+function Invoke-WebRequest { throw 'unexpected unbounded request' }
+function Get-DownloadResponse {
+    param($Request)
+    $uri = $Request.RequestUri.AbsoluteUri
+    $line = ConvertTo-Json -Compress @($uri, $Request.Method, ($Request.Timeout / 1000))
+    [IO.File]::AppendAllText($env:CAR_REQUESTS, $line + "`n")
     if ($env:CAR_MODE -eq 'throw') { throw 'the network is not there' }
-    # A download that is still arriving long after it was given up on: half of it is written, then it waits.
-    if ($env:CAR_MODE -eq 'slow') {
-        [IO.File]::WriteAllBytes($OutFile, [byte[]](1, 2, 3))
-        Start-Sleep -Seconds 120
+    $response = [pscustomobject]@{ StatusCode = 200; ResponseUri = [Uri]$env:CAR_FINAL
+                                  ContentLength = (Get-Item -LiteralPath $env:CAR_BODY).Length }
+    $response | Add-Member ScriptMethod Close {}
+    $response | Add-Member ScriptMethod GetResponseStream {
+        if ($env:CAR_MODE -eq 'slow') {
+            # A first chunk, then a read that blocks until its caller's timeout.
+            $stream = [pscustomobject]@{ First = $true; ReadTimeout = 120000 }
+            $stream | Add-Member ScriptMethod Read {
+                param($buffer, $offset, $count)
+                if ($this.First) { $this.First = $false; return 3 }
+                Start-Sleep -Milliseconds $this.ReadTimeout
+                throw 'read timed out'
+            }
+            return $stream
+        }
+        return [IO.MemoryStream]::new([IO.File]::ReadAllBytes($env:CAR_BODY))
     }
-    [IO.File]::WriteAllBytes($OutFile, [IO.File]::ReadAllBytes($env:CAR_BODY))
-    $base = New-Object psobject
-    $base | Add-Member -MemberType NoteProperty -Name ResponseUri -Value ([Uri]$env:CAR_FINAL)
-    $response = New-Object psobject
-    $response | Add-Member -MemberType NoteProperty -Name BaseResponse -Value $base
     return $response
 }
 
@@ -152,7 +159,7 @@ class RefreshFunctionTests(unittest.TestCase):
         self.assertEqual(len(requests), 1)
         uri, method, timeout = requests[0]
         self.assertEqual(uri, RAW)
-        self.assertIn(method, ("", None), "a plain GET: nothing is sent in a body")
+        self.assertEqual(method, "GET", "a plain GET: nothing is sent in a body")
         self.assertEqual(timeout, 60)
         self.assertIn(result["hosts"], ("raw.githubusercontent.com", ["raw.githubusercontent.com"]))
 
@@ -281,10 +288,12 @@ class UpdateCheckTimeTests(unittest.TestCase):
         cls.given = {int(elapsed): seconds for elapsed, seconds in answer["given"].items()}
 
     def window_seconds(self):
-        text = guiscan.dashboard()
-        match = re.search(r"CheckMilliseconds\s*=\s*(\d+)\s*;", text)
-        self.assertIsNotNone(match, "the window's wait for -CheckOnly is no longer where this looks")
-        return int(match.group(1)) / 1000
+        text = (ROOT / "src/rust/crates/car-window/src/bootstrap.rs").read_text(encoding="utf-8")
+        self.assertIn("Duration::from_secs(match self.flags.first()", text)
+        match = re.search(r'Some\("-CheckOnly"\)\s*=>\s*(\d+),', text)
+        self.assertIsNotNone(match)
+        return int(match[1])
+
 
     def test_the_refresh_ends_inside_the_budget_whatever_it_is_given(self):
         c = self.constants
@@ -487,6 +496,9 @@ class UpdateCheckWholeScriptTests(unittest.TestCase):
 
     def test_an_installation_is_told_the_host_and_given_only_the_time_that_is_left(self):
         home = Path(self.folder.name) / "installed"
+        manifest = home / "app" / ".codex-plugin" / "plugin.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_bytes((self.script.parent.parent / ".codex-plugin" / "plugin.json").read_bytes())
         (home / "runtime").mkdir(parents=True)
         (home / "runtime" / "python.exe").write_bytes(b"never started")
         package = home / "app" / "src" / "codex_auto_resume"

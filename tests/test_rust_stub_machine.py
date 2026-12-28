@@ -179,8 +179,10 @@ class LanePopenTests(unittest.TestCase):
         def refused(*_args, **_kwargs):
             raise Refused("a test that starts no process")
 
-        proxies = [_load("rust_stub_machine_" + name, name + ".py") for name in ("engineproxy", "surfaceproxy",
-                                                                                 "planproxy")]
+        # Every stand-alone lane proxy except the app and advanced diff drivers owns this hook.
+        files = {p for p in RUSTDIFF.glob("*proxy.py") if p.name not in {"appproxy.py", "rediff_advproxy.py"}}
+        self.assertTrue({"engineproxy.py", "surfaceproxy.py"} <= {p.name for p in files})
+        proxies = [_load("rust_stub_machine_" + p.stem, p.name) for p in sorted(files)]
         real = subprocess.Popen
         with mock.patch.object(subprocess, "Popen", refused):
             self.assertIs(shim.lane_popen(), real)

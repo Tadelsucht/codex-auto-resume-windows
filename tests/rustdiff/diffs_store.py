@@ -292,6 +292,12 @@ class StoreBase(Base):
         comparable = json.loads(expected.replace(json.dumps(str(theirs))[1:-1], json.dumps(str(mine))[1:-1]))
         if isinstance(self, ScriptDiff) and label in ("script", "cross read"):
             retry_stamp.answers(self, label, comparable["results"], reply["reply"]["value"]["results"])
+        if isinstance(self, MigrationDiff) and label in ("v0.6.10", "v0.6.13"):
+            index = next(i for i, op in enumerate(READS) if op["method"] == "events")
+            events = comparable["results"][index]
+            kept = reply["reply"]["value"]["results"][index]
+            intended.held(self, label + " events read", events, kept)
+            comparable["results"][index] = [row for row in events if row["at"] >= CLOCK - 90 * 86400]
         wanted = encode({"id": number, "reply": {"ok": True, "value": comparable}})
         if line != wanted:
             self.report_difference(label or kind, value, reply["reply"]["value"])
@@ -325,17 +331,13 @@ class StoreBase(Base):
             intended.held(self, "prune-retention", previous, kept)
             self.assertEqual(kept, previous[-5000:])
             a["tables"]["events"]["rows"] = previous[-5000:]
-        if a != b:
-            for part in a:
-                if a[part] != b.get(part):
-                    if part == "tables":
-                        for table in a[part]:
-                            if a[part][table] != b[part].get(table):
-                                self.fail("%s: table %s differs:\nreference %s\nrust      %s" % (
-                                    label, table, json.dumps(a[part][table])[:3000],
-                                    json.dumps(b[part].get(table))[:3000]))
-                    self.fail("%s: %s differs:\nreference %s\nrust      %s" % (label, part, json.dumps(a[part])[:3000],
-                                                                            json.dumps(b.get(part))[:3000]))
+        if (isinstance(self, MigrationDiff) and label in ("v0.6.10", "v0.6.13")
+                or isinstance(self, OpenStateDiff) and label.startswith("open_state {") and a["user_version"] == 5):
+            events = a["tables"]["events"]
+            intended.held(self, label + " events stored", events["rows"], b["tables"]["events"]["rows"])
+            at = events["columns"].index("at")
+            events["rows"] = [row for row in events["rows"] if float(row[at][1]) >= CLOCK - 90 * 86400]
+        self.assertEqual(a, b, label)
         self.assertEqual(backups(theirs), backups(mine), "%s: the forensic copies differ" % label)
         return a
 
@@ -888,9 +890,7 @@ class LegacyDiff(StoreBase):
 
 class OpenStateDiff(StoreBase):
     def test_policies(self):
-        fixtures = self.scratch / "fixtures"
-        fixtures.mkdir()
-        source = _released_store("v0.6.10", fixtures, self.profile("writer"))
+        source = _released_store("v0.6.10", self.home("fixtures"), self.profile("writer"))
         cases = []
         for mutex_free in (True, False):
             for legacy, reducing in (("never", False), ("if_reducing", True), ("if_reducing", False), ("always", False),
@@ -1051,38 +1051,37 @@ def junction(link: Path, target: Path) -> None:
 
 
 class JunctionDiff(StoreBase):
-    """A state folder that is a junction - a moved profile, a folder linked elsewhere - is a folder to Python 3.12+
-    (`Path.is_symlink()` is False), and so to car-store (`session::Links` over car-platform's `links.rs`): opened,
-    written, downgraded, read as an older watcher's, its usage-checks folder a junction too, all alike."""
+    """Check the refused junction and the same operations on its plain target."""
 
     def test_a_junction_is_a_folder(self):
         ops = [op("set_enabled", True, N), op("register", record(0, "server_5xx"), N),
                op("ask_usage_check", key(0), N + 1), op("usage_checks_asked", N + 1), op("usage_check_taken", key(0)),
                op("ask_early_check", N + 2), op("early_check_asked", N + 3), op("all_records")]
         self.ops = ops
-        # The state is made in the target folders as plain folders (equal on both sides); the junctions to them are
-        # made after, and what is asked through a junction is the legacy and downgrade reads (is_symlink alone), then
-        # the one open that F1 (AUDIT-v0628, fixa) changes: a state folder that is a junction is refused as a link by
-        # Rust, where the reference's `Path.is_symlink()` let it open.
+        # F1: Rust refuses both open and downgrade through the junction. Compare the targets directly too.
         targets = {side: self.scratch / ("target-" + side) for side in ("ref", "rust")}
-        answer, _ = self.both("script", (targets["ref"], targets["rust"]), label="a plain home", open={"clock": CLOCK},
-                              ops=ops)
+        answer, _ = self.both("script", tuple(targets.values()), "a plain home", open={"clock": CLOCK}, ops=ops)
         self.assertIsNone(answer["open"], answer["open"])
         self.same_files(targets["ref"], targets["rust"], "a plain home")
-        homes = {}
-        for side in ("ref", "rust"):
-            junction(self.scratch / ("home-" + side), targets[side])
-            homes[side] = (self.scratch / ("home-" + side), targets[side])
+        homes = tuple(self.scratch / ("home-" + side) for side in targets)
+        for link, folder in zip(homes, targets.values()):
+            junction(link, folder)
         self.ops = [op("all_records")]
-        answer, _ = self.both("script", (homes["ref"][0], homes["rust"][0]), label="a junction home",
-                              open={"clock": CLOCK}, ops=self.ops)
+        answer, _ = self.both("script", homes, "a junction home", open={"clock": CLOCK}, ops=self.ops)
         self.assertIsNone(answer["open"], answer["open"])
-        self.same_files(homes["ref"][1], homes["rust"][1], "a junction home")
-        self.both("legacy", (homes["ref"][0], homes["rust"][0]), label="a junction home, legacy", ops=[op("settings")])
+        self.same_files(targets["ref"], targets["rust"], "a junction home")
+        self.both("legacy", homes, label="a junction home, legacy", ops=[op("settings")])
+        plain = self.home("plain-ref")
+        database = targets["rust"] / "state.sqlite"
+        shutil.copyfile(targets["ref"] / "state.sqlite", plain / "state.sqlite")
         for target in (4, 2):
-            self.both("downgrade", (homes["ref"][0], homes["rust"][0]), label="a junction home, downgrade",
-                      target=target, now=N + 10)
-            self.same_files(homes["ref"][1], homes["rust"][1], "a junction home, downgraded to %d" % target)
+            label = "a junction home, downgrade to %d" % target
+            before = database.read_bytes()
+            answer, _ = self.both("downgrade", homes, label, target=target, now=N + 10)
+            self.assertEqual(database.read_bytes(), before)
+            direct, _ = self.both("downgrade", (plain, targets["rust"]), label + " directly", target=target, now=N + 10)
+            self.assertEqual(direct, answer)
+            self.same_files(targets["ref"], targets["rust"], label)
         # The usage-checks folder a junction, in an ordinary home.
         theirs, mine = self.home("ref-checks"), self.home("rust-checks")
         for home in (theirs, mine):
@@ -1095,8 +1094,7 @@ class JunctionDiff(StoreBase):
                               ops=ops)
         self.assertIs(answer["results"][2], True, answer["results"])
         self.same_files(theirs, mine, "a junction usage-checks folder")
-        RECORD.append("junctions: a state folder that is a junction opened, written, read as legacy and downgraded to 4 "
-                      "and 2 alike; a usage-checks folder that is a junction asked, read and taken alike")
+        RECORD.append("junctions: Rust refused downgrade through the link, both targets downgraded alike")
 
 
 ARABIC_THREAD = "\u0660" + THREAD[1:]

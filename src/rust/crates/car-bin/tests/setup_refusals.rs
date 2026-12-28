@@ -57,7 +57,9 @@ fn asked(machine: &Machine, words: &[&str]) -> (i32, String, String) {
 
 /// What an installation has where `setup` looks for one, and nothing that could run.
 fn laid_out(place: &Path, name: &str) -> PathBuf {
-    let home = fresh(place, name);
+    // Setup registers the long path even when Windows gives the runner an 8.3 TEMP.
+    let place = car_bin::setup::resolved_root(place.to_str().unwrap());
+    let home = fresh(Path::new(&place), name);
     for file in [
         "runtime/python.exe",
         "runtime/pythonw.exe",

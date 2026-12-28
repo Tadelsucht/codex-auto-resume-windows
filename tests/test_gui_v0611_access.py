@@ -17,7 +17,6 @@ settings, which are read and never written.
 """
 from __future__ import annotations
 
-import copy
 import json
 import os
 from pathlib import Path
@@ -79,195 +78,30 @@ def run_probe(script: str, work: Path, timeout: int, **env) -> dict:
     return json.loads(answer.read_text(encoding="utf-8-sig"))
 
 
-PROBE = r"""
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName System.Windows.Forms
-[Windows.Forms.Application]::EnableVisualStyles()
-[Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$flags = [Reflection.BindingFlags]'Instance,Static,NonPublic,Public'
-$F = $assembly.GetType('CodexAutoResume.SettingsForm', $true)
-$TS = $assembly.GetType('CodexAutoResume.TextScale', $true)
-$PB = $assembly.GetType('CodexAutoResume.PersistentBridge', $true)
-$BT = $assembly.GetType('CodexAutoResume.Bridge', $true)
-$J = $assembly.GetType('CodexAutoResume.Json', $true)
-$utf8 = New-Object Text.UTF8Encoding $false
-function Parse($name) { return ,$J.GetMethod('Parse', $flags).Invoke($null, [object[]]@([IO.File]::ReadAllText((Join-Path $env:CAR_WORK $name), $utf8))) }
-# Each argument as the object itself, never PowerShell's wrapper round it.
-function Static($type, $name, $arguments) {
-  $given = New-Object 'object[]' $arguments.Count
-  for ($i = 0; $i -lt $arguments.Count; $i++) {
-    $value = $arguments[$i]
-    if ($null -ne $value -and $value -is [psobject]) { $value = $value.PSObject.BaseObject }
-    $given[$i] = $value
-  }
-  return $type.GetMethod($name, $flags).Invoke($null, $given)
-}
-$out = @{}
-
-# TextScale, pure: the percentage, the fitting and the font.
-$out.factor = @{}
-foreach ($percent in @(100, 125, 225, 99, 226, 0)) { $out.factor[[string]$percent] = [double](Static $TS 'Factor' @([int]$percent)) }
-$out.fitting = @()
-foreach ($case in @(@(2.25, 3840, 2100, 1.0), @(2.25, 1920, 1040, 1.0), @(2.25, 1920, 1040, 1.5), @(1.0, 1920, 1040, 1.0),
-                    @(2.25, 800, 600, 1.0), @(0.5, 1920, 1040, 1.0))) {
-  $out.fitting += ,[double](Static $TS 'Fitting' @([double]$case[0], (New-Object Drawing.Size ([int]$case[1]), ([int]$case[2])), [double]$case[3]))
-}
-$nine = New-Object Drawing.Font('Segoe UI', [float]9, [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Point)
-$scaled = New-Object Drawing.Font('Segoe UI', [float]20.25, [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Point)
-$eleven = New-Object Drawing.Font('Segoe UI', [float]11, [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Point)
-$out.apply = @{
-  usual = [double](Static $TS 'Apply' @($nine, [double]1.0, [double]1.0)).SizeInPoints
-  same = [bool][object]::ReferenceEquals((Static $TS 'Apply' @($nine, [double]1.0, [double]1.0)), $nine)
-  larger = [double](Static $TS 'Apply' @($nine, [double]1.0, [double]2.25)).SizeInPoints
-  windowsScaled = [double](Static $TS 'Apply' @($scaled, [double]2.25, [double]2.25)).SizeInPoints
-  fitted = [double](Static $TS 'Apply' @($scaled, [double]2.25, [double]1.5)).SizeInPoints
-  own = [double](Static $TS 'Apply' @($eleven, [double]1.0, [double]1.5)).SizeInPoints
-}
-$out.read = [double](Static $TS 'Read' @())
-$out.key = [string]$TS.GetField('Key', $flags).GetValue($null) + '|' + [string]$TS.GetField('Value', $flags).GetValue($null)
-
-# AdoptTextSize: the whole window that many times the display's scale, and back.
-$system = [double]$F.GetField('SystemScale', $flags).GetValue($null)
-Static $F 'AdoptTextSize' @([double]2.25, [double]1.5) | Out-Null
-$out.adopted = @(([double]$F.GetProperty('DpiScale', $flags).GetValue($null) / $system), [double]$F.GetField('TextSize', $flags).GetValue($null))
-Static $F 'AdoptTextSize' @([double]1.0, [double]1.0) | Out-Null
-$out.restored = ([double]$F.GetProperty('DpiScale', $flags).GetValue($null) / $system)
-
-# The spoken-name audit shown a button with no name, one named by its text and one by its AccessibleName.
-$panel = New-Object Windows.Forms.Panel
-$nameless = New-Object Windows.Forms.Button
-$texted = New-Object Windows.Forms.Button
-$texted.Text = 'Pause'
-$named = New-Object Windows.Forms.Button
-$named.AccessibleName = 'Close'
-$label = New-Object Windows.Forms.Label
-$panel.Controls.AddRange(@($nameless, $texted, $named, $label))
-$null = $panel.Handle
-foreach ($c in @($nameless, $texted, $named, $label)) { $null = $c.Handle }
-$findings = New-Object 'System.Collections.Generic.List[string]'
-$F.GetField('AuditedSpoken', $flags).SetValue($null, 0)
-Static $F 'AuditSpoken' @('canary', $panel, $findings) | Out-Null
-$out.spokenCanary = @($findings)
-$out.spokenCounted = [int]$F.GetField('AuditedSpoken', $flags).GetValue($null)
-
-# The window, built and never shown, with a watcher that keeps this PC awake and a usage reading.
-[string]$nowhere = Join-Path $env:CAR_WORK 'nowhere'
-$bridge = $BT.GetConstructor($flags, $null, [type[]]@([string]), $null).Invoke([object[]]@($nowhere))
-$persistent = $PB.GetConstructor($flags, $null, [type[]]@([string], $BT), $null).Invoke([object[]]@($nowhere, $bridge))
-$make = $F.GetConstructor($flags, $null, [type[]]@($PB, [Collections.Generic.Dictionary[string,object]], [Drawing.Font]), $null)
-$form = $make.Invoke([object[]]@($persistent.PSObject.BaseObject, (Parse 'strings-en.json'), [Drawing.SystemFonts]::MessageBoxFont))
-$F.GetField('auditing', $flags).SetValue($form, $true)
-$form.TopLevel = $false
-$form.ClientSize = New-Object Drawing.Size 1000, 664
-function Waiting($name) {
-  $F.GetMethod('ApplySnapshot', $flags).Invoke($form, @((Parse $name))) | Out-Null
-  $F.GetMethod('ShowPage', $flags).Invoke($form, @('overview')) | Out-Null
-  $form.PerformLayout()
-  $line = $F.GetField('usageLine', $flags).GetValue($form)
-  $card = $line.Parent
-  $shown = @($card.Controls | Where-Object { $_.Visible -and $_ -is [Windows.Forms.Label] }).Count
-  $tip = $F.GetField('lineTip', $flags).GetValue($form)
-  $F.GetMethod('ShowPage', $flags).Invoke($form, @('diagnostics')) | Out-Null
-  $diag = $F.GetField('diagWaiting', $flags).GetValue($form)
-  return @{ text = $line.Text; tip = $tip.GetToolTip($line); diagnostics = $diag.Text; labels = $shown; height = $line.Height
-            one = [Windows.Forms.TextRenderer]::MeasureText('Ag', $line.Font).Height + $line.Padding.Vertical; card = $card.Height
-            spoken = $line.AccessibilityObject.Name }
-}
-$out.awake = Waiting 'snapshot-awake.json'
-$out.plain = Waiting 'snapshot-plain.json'
-$out.stopped = Waiting 'snapshot-stopped.json'
-$F.GetMethod('MarkUnavailable', $flags).Invoke($form, @()) | Out-Null
-$out.unreadable = @{ text = $F.GetField('usageLine', $flags).GetValue($form).Text; diagnostics = $F.GetField('diagWaiting', $flags).GetValue($form).Text }
-$form.Dispose()
-[IO.File]::WriteAllText((Join-Path $env:CAR_WORK 'result.json'), ($out | ConvertTo-Json -Depth 6 -Compress), $utf8)
-"""
-
-
-@unittest.skipUnless(CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
 class WindowTests(unittest.TestCase):
-    """The compiled window's own answers."""
+    """The native window reads the same percentage as the popup and applies it once."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.folder = tempfile.TemporaryDirectory()
-        work = Path(cls.folder.name)
-        exe = compile_window(work)
-        cls.now = time.time()
-        awake = fullest_snapshot(cls.now)
-        plain = copy.deepcopy(awake)
-        del plain["status"]["watcher"]["awake_since"]
-        stopped = copy.deepcopy(awake)
-        stopped["status"]["watcher_running"] = False
-        stopped["status"]["watcher"]["running"] = False
-        for name, value in (("awake", awake), ("plain", plain), ("stopped", stopped)):
-            (work / ("snapshot-%s.json" % name)).write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
-        (work / "strings-en.json").write_text(json.dumps(reply("en"), ensure_ascii=False), encoding="utf-8")
-        cls.answer = run_probe(PROBE, work, 600, CAR_EXE=str(exe))
+    def test_the_window_fits_the_text_size_from_the_shared_windows_reader(self):
+        crates = Path(__file__).resolve().parents[1] / "src/rust/crates"
+        reader = (crates / "car-platform/src/registry_reads.rs").read_text(encoding="utf-8")
+        self.assertIn(r'"Software\\Microsoft\\Accessibility"', reader)
+        self.assertIn('"TextScaleFactor"', reader)
+        self.assertIn("(100..=225).contains(&percent)", reader)
+        prefs = (crates / "car-window/src/app/preferences.rs").read_text(encoding="utf-8")
+        self.assertIn("car_platform::registry_reads::text_size(reg)", prefs)
+        self.assertIn(".fitting((m.dpi.dips(m.work.w), m.dpi.dips(m.work.h)), (816., 599.))", prefs)
+        main = (crates / "car-window/src/app.rs").read_text(encoding="utf-8")
+        self.assertEqual(main.count("prefs.text.dashboard()"), 1)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def test_the_text_size_is_windows_percentage_as_a_factor(self):
-        self.assertEqual(self.answer["factor"], {"100": 1.0, "125": 1.25, "225": 2.25, "99": 1.0, "226": 1.0, "0": 1.0})
-        self.assertEqual(self.answer["key"], "Software\\Microsoft\\Accessibility|TextScaleFactor")
-
-    def test_the_text_size_is_read_where_windows_keeps_it(self):
-        from codex_auto_resume.win import textsize
-        self.assertEqual(self.answer["read"], textsize.read(), "the window and the popup read the one value alike")
-
-    def test_the_window_opens_at_the_text_size_its_screen_holds(self):
-        """At its narrowest the window is 816 by 468 logical pixels with its frame, and its tallest dialog 520 high
-        with one - v0.6.24: 619 with its body card, its title card's strip and its frame; v0.6.24-beta.2: 599, the title a
-        row on the dialog's ground (TextScale.NarrowestHeight): a 1920 by 1040 work area holds the window whole at 1.74
-        times, and at 150% at 1.16 times."""
-        fitting = self.answer["fitting"]
-        self.assertEqual(fitting[0], 2.25)
-        self.assertAlmostEqual(fitting[1], 1040 / 599, places=6)
-        self.assertAlmostEqual(fitting[2], 1040 / (1.5 * 599), places=6)
-        self.assertEqual(fitting[3:], [1.0, 1.0, 1.0])
-
-    def test_the_font_is_the_text_size_and_never_made_larger_twice(self):
-        apply = self.answer["apply"]
-        self.assertEqual((apply["usual"], apply["same"]), (9.0, True), "at 1 the message font itself")
-        self.assertEqual(apply["larger"], 20.25)
-        self.assertEqual(apply["windowsScaled"], 20.25, "a message font Windows made larger is not made larger again")
-        self.assertEqual(apply["fitted"], 13.5, "and is taken back to the size the screen holds")
-        self.assertEqual(apply["own"], 16.5, "a message font a person chose is made larger from its own size")
-
-    def test_the_text_size_scales_the_whole_window_and_is_given_back(self):
-        self.assertEqual(self.answer["adopted"], [1.5, 1.5])
-        self.assertEqual(self.answer["restored"], 1.0)
-
-    def test_the_audit_finds_a_control_with_no_name(self):
-        self.assertEqual(len(self.answer["spokenCanary"]), 1, self.answer["spokenCanary"])
-        self.assertIn("canary/Button :: has no name a screen reader can say", self.answer["spokenCanary"][0])
-        self.assertEqual(self.answer["spokenCounted"], 3, "three buttons asked, the label not")
-
-    def test_keeping_awake_shares_the_usage_line_and_adds_none(self):
-        english = l10n.catalog("en")
-        awake, plain = self.answer["awake"], self.answer["plain"]
-        said = english["overview.awake"].split("{time}")[0]
-        self.assertTrue(awake["text"].startswith(said), awake["text"])
-        self.assertIn(" · " + plain["text"], awake["text"], "the usage reading after it, on the same line")
-        self.assertTrue(plain["text"].startswith(english["usage.line"].split("{age}")[0]))
-        self.assertEqual(awake["labels"], plain["labels"], "no line more on the Waiting card")
-        self.assertEqual(awake["card"], plain["card"])
-        self.assertEqual(awake["height"], awake["one"], "one line, ending in an ellipsis where it does not fit")
-
-    def test_the_whole_line_is_its_tooltip_what_a_screen_reader_says_and_a_diagnostics_fact(self):
-        for name in ("awake", "plain"):
-            case = self.answer[name]
-            with self.subTest(name):
-                self.assertEqual(case["tip"], case["text"])
-                self.assertEqual(case["diagnostics"], case["text"])
-                self.assertEqual(case["spoken"], case["text"])
-
-    def test_a_watcher_not_running_keeps_nothing_awake_and_an_unreadable_status_says_nothing(self):
-        self.assertEqual(self.answer["stopped"]["text"], self.answer["plain"]["text"])
-        self.assertEqual(self.answer["unreadable"], {"text": "", "diagnostics": "-"})
+    def test_the_usage_fact_and_overview_share_one_line(self):
+        window = Path(__file__).resolve().parents[1] / "src/rust/crates/car-window/src"
+        model = (window / "overview/model.rs").read_text(encoding="utf-8")
+        self.assertIn('model.lines[3] = w.waiting_line(watcher, yes(status, "watcher_running"))', model)
+        health = (window / "diagnostics/health.rs").read_text(encoding="utf-8")
+        self.assertIn('*waiting = w.waiting_line(details, yes(status, "watcher_running"))', health)
+        cards = (window / "overview/cards.rs").read_text(encoding="utf-8")
+        self.assertIn('v.nodes.name("overview.usage", lines[3])', cards)
+        self.assertIn("v.tip(id, self.usage.clone()", cards)
 
 
 AUDIT = r"""

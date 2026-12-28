@@ -166,3 +166,33 @@ fn only_one_handler_moves_the_backups() {
     assert_eq!(oldest, "backup 4");
     assert!(lines.contains("first") && lines.contains("competing"));
 }
+
+#[test]
+fn history_warning_reports_a_failed_append() {
+    use car_machine::json::Value;
+    let path = std::env::temp_dir().join(format!("car-v0629-leng3-log-{}", std::process::id()));
+    let held = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    let mut book = Logbook::open(path.to_str().unwrap(), "", &[]);
+    let mut warn = || {
+        book.log(
+            &Value::Null,
+            &Value::from("reconciliation_unavailable"),
+            &Value::Null,
+            &Fixed,
+        )
+    };
+    let first = warn();
+    drop(held);
+    let second = warn();
+    drop(book);
+    let lines = fs::read_to_string(&path).unwrap();
+    fs::remove_file(path).unwrap();
+    assert!(first.is_err());
+    assert!(second.is_ok());
+    assert_eq!(lines.lines().count(), 1);
+}

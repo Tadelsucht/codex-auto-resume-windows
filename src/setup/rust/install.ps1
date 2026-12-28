@@ -1677,12 +1677,13 @@ function Remove-OwnUninstallEntry {
 }
 
 function Remove-PurgeRemainder {
-    # An older installed engine can leave newer files. Match car-config paths and car-bin left under the same proof.
     param($Item)
-    $dir = $Item.FullName
-    $marker = Join-Path $dir $OwnerMarker
-    if (-not $Item.PSIsContainer -or -not (Test-PathInside $dir $OwnedHome) -or
-        -not (Test-OrdinaryFile $marker)) { return $true }
+    $dir = $Item.FullName; $marker = Join-Path $dir $OwnerMarker
+    if (-not $Item.PSIsContainer -or -not (Test-PathInside $dir $OwnedHome) -or -not (Test-OrdinaryFile $marker)) { return $true }
+    $temporary = { param($file)
+        $file -cmatch '^([1-9][0-9]{0,9})-(0|[1-9][0-9]{0,19})(?:-(0|[1-9][0-9]{0,19}))?\.tmp\z' -and
+            [long]$Matches[1] -le [uint32]::MaxValue -and [decimal]$Matches[2] -le [decimal][uint64]::MaxValue -and [decimal]$Matches[3] -le [decimal][uint64]::MaxValue
+    }
     foreach ($child in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction Stop)) {
         $name = $child.Name
         $known = $Item.Name -eq 'logs' -and $name -cmatch '^((auto-resume|errors|numbers)\.log(\.\d+)?|launcher\.log|codex-start\.log|unsupervised\.txt)\z'
@@ -1691,19 +1692,19 @@ function Remove-PurgeRemainder {
                 if ($name -cne 'usage-checks' -or -not (Test-PathInside $child.FullName $dir)) { continue }
                 try {
                     Get-ChildItem -LiteralPath $child.FullName -Force -File -ErrorAction Stop | ForEach-Object {
-                        if (-not $_.LinkType -and $_.Name -cmatch '^([a-f0-9]+|early|[0-9-]+\.tmp)(\.lock)?\z') {
+                        if (-not $_.LinkType -and ($_.Name -cmatch '^([a-f0-9]{64}|early)(\.lock)?\z' -or (& $temporary $_.Name))) {
                             [IO.File]::Delete($_.FullName)
                         }
                     }
-                    if (-not (Get-ChildItem -LiteralPath $child.FullName -Force -ErrorAction Stop | Select-Object -First 1)) {
-                        [IO.Directory]::Delete($child.FullName)
-                    }
+                    $left = Get-ChildItem -LiteralPath $child.FullName -Force -ErrorAction Stop | Select-Object -First 1
+                    if (-not $left) { [IO.Directory]::Delete($child.FullName) }
                 } catch { return $false }
                 continue
             }
             $known = $name -cmatch '^(state|usage-answers)\.sqlite(-journal|-wal|-shm)?\z' -or
                 $name -cmatch '^(default-home|homes-lost|edition-left|sign-in-left)\.txt\z' -or
-                $name -cmatch '^(default-home\.[0-9]+\.tmp|\.state-new\.lock|\.state-[0-9-]+\.tmp(-journal)?|state\.sqlite-mj[0-9a-fA-F]+|state\.sqlite\.restoring|once-words-[0-9a-f]+\.spent)\z' -or
+                ($name -cmatch '^\.state-(.+\.tmp)(-journal)?\z' -and (& $temporary $Matches[1])) -or
+                $name -cmatch '^(\.state-new\.lock|state\.sqlite-mj[0-9a-fA-F]+|state\.sqlite\.restoring|once-words-[0-9a-f]{64}\.spent)\z' -or
                 $name -cmatch '^(settings|compatibility|compat-cache|failure-seen|status|power-action|split-chains|once-words|codex-layout|selfcheck|compat-advanced(\.download)?|strings-cache|advanced-words-cache)\.json\z' -or
                 ($name -ceq 'compatibility.json.unavailable' -and $child.Length -eq 0) -or
                 $name -cmatch '^(failure-seen|power-action|once-words)\.[a-z0-9_]{8}\.tmp\z' -or
@@ -1713,7 +1714,7 @@ function Remove-PurgeRemainder {
                 $stamp = [datetime]::MinValue
                 $known = [datetime]::TryParseExact($Matches[1], 'yyyyMMddTHHmmssZ', [Globalization.CultureInfo]::InvariantCulture,
                                                    [Globalization.DateTimeStyles]::None, [ref]$stamp)
-            } elseif ($name -cmatch '^(?:edition-left|split-chains|codex-layout|power-action|strings-cache|advanced-words-cache)\.([1-9][0-9]{0,9})\.tmp\z' -or
+            } elseif ($name -cmatch '^(?:homes-lost|default-home|edition-left|split-chains|codex-layout|power-action|strings-cache|advanced-words-cache)\.([1-9][0-9]{0,9})\.tmp\z' -or
                       $name -cmatch '^(?:reopen-after-update|update-unsaved)-([1-9][0-9]{0,9})\.txt\z') {
                 $known = $known -or [long]$Matches[1] -le [uint32]::MaxValue
             } elseif ($name -cmatch '^(?:compatibility|compat-cache|selfcheck)\.([1-9][0-9]{1,29})\.json\.tmp\z') {
@@ -1730,10 +1731,7 @@ function Remove-PurgeRemainder {
         try { [IO.File]::Delete($child.FullName) } catch { return $false }
     }
     if (@(Get-ChildItem -LiteralPath $dir -Force -ErrorAction Stop).Count -gt 1) { return $true }
-    try {
-        [IO.File]::Delete($marker)
-        [IO.Directory]::Delete($dir)
-    } catch { return $false }
+    try { [IO.File]::Delete($marker); [IO.Directory]::Delete($dir) } catch { return $false }
     return $true
 }
 

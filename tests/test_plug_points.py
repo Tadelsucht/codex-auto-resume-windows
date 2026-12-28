@@ -1322,23 +1322,22 @@ class TickTests(PluggedCase):
         self.assertEqual(self.h.record()["state"], "recovered")
 
     def test_the_standard_edition_reads_no_consent_for_an_outcome_it_asks_nobody_about(self):
-        """P6 asks the plug only while consent holds, and reading consent is two transactions -
-        the settings and the conversation's switch - on every recovery turn that settles. NULL
-        is never asked, so the standard edition reads neither, as v0.6.10 did not: its trace
-        is the one there always was, and a read that failed there could not raise out of a
-        transition whose state had already been written."""
+        """After queue reconciliation, only a plug needs consent for P6.
+        NULL must incur neither the switch call nor the database read."""
         for plug, expected in ((None, 0), (Asked(), 1)):
             with self.subTest(plugged=plug is not None):
                 h = self.fresh()
                 self.due(h)
                 self.plugged(plug, h)
                 h.tick()
+                # The queue watch checks for a stop even when it finds the turn in history.
+                h.watch(advance=1)
+                self.assertEqual(h.record()["state"], "turn_started")
                 asked = []
                 switch = h.store.thread_enabled
 
                 def thread_enabled(thread_id, *arguments, _asked=asked, _switch=switch, **keywords):
-                    # Consent read (Engine.allowed: the settings, then the conversation's switch), counted at the
-                    # test's store, where Engine.allowed was replaced on the class.
+                    # Count Engine.allowed at the switch shared by the reference and Rust.
                     _asked.append(thread_id)
                     return _switch(thread_id, *arguments, **keywords)
                 h.store.thread_enabled = thread_enabled

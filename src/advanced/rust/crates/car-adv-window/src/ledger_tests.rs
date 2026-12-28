@@ -4,6 +4,7 @@ mod accounts;
 mod answers;
 mod cards;
 mod fleet;
+mod list_position;
 pub(crate) mod window;
 
 use crate::{

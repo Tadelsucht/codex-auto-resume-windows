@@ -332,6 +332,7 @@ pub struct Dialog {
     pub strip: NodeId,
     pub title: NodeId,
     pub close: NodeId,
+    minimise: Option<NodeId>,
     pub maximise: Option<NodeId>,
     pub card: NodeId,
     pub body: NodeId,
@@ -448,6 +449,18 @@ impl Dialog {
         );
         let button = |cmd, name| CaptionButton::new(cmd, name, theme);
         let leaf = Style::default();
+        // Windows keeps both places when only Maximise is available.
+        let minimise = max_word.map(|_| {
+            let mut disabled = button(Command::Minimise, "Minimize");
+            controls::Control::set_ability(
+                &mut disabled,
+                &Clock::new(Motion::Nothing),
+                controls::Ability::Off,
+            );
+            let id = add(&mut tree, band, leaf, disabled);
+            tree.add(band, leaf.least(dips(gap), 0.), None);
+            id
+        });
         let maximise = max_word.map(|word| {
             let id = add(&mut tree, band, leaf, button(Command::Maximise, word));
             tree.add(band, leaf.least(dips(gap), 0.), None);
@@ -568,6 +581,7 @@ impl Dialog {
             strip,
             title,
             close,
+            minimise,
             maximise,
             card,
             body,
@@ -592,6 +606,10 @@ impl Dialog {
     pub fn caption(&self) -> Caption {
         Caption {
             mirrored: self.room.flow == Flow::RightToLeft,
+            minimise: self.minimise.map(|id| Placed {
+                at: self.tree.pixels(id),
+                on: false,
+            }),
             maximise: self.maximise.map(|id| Placed {
                 at: self.tree.pixels(id),
                 on: true,
@@ -601,7 +619,6 @@ impl Dialog {
                 on: true,
             }),
             solid: vec![self.tree.pixels(self.card)],
-            ..Caption::default()
         }
     }
     /// Returns a hidden pair. Keep it while minimised, drop on owner close.
@@ -641,7 +658,10 @@ impl Dialog {
             framed: Some(chrome::framed(theme)),
         };
         let modal = Modal::new(plan, receiver, work, None)?;
-        for id in [Some(self.close), self.maximise].into_iter().flatten() {
+        for id in [Some(self.close), self.maximise, self.minimise]
+            .into_iter()
+            .flatten()
+        {
             self.tree.change::<CaptionButton>(id, |b| {
                 b.refresh(&modal.dialog);
                 Some(Change::Look)

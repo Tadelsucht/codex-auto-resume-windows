@@ -38,7 +38,7 @@ import unittest
 
 from rustdiff import bridgeworld as bw
 from rustdiff import cliworld as cw
-from rustdiff import core, gen_cli, reference
+from rustdiff import core, gen_cli, intended, reference
 from rustdiff.diffs import RECORD, spellings
 from rustdiff.diffs_cli import INSTALLED, CliBase, make
 from rustdiff.diffs_leaves_config import ENV, ConfigBase
@@ -387,6 +387,15 @@ class DeepManifest(DeepBase):
         body = json.dumps(self.original, ensure_ascii=False)
         self.manifest.write_text(body[:-1] + ', "deep": %s}' % nested, encoding="utf-8")
 
+    def compare_enable(self, label, files, files2, calls, calls2):
+        # J7-1: an installed home retains its policy. Only enable's own log and
+        # its watcher probe between protocol and startup registration disappear.
+        def enable(side, trace):
+            probe = trace.pop(4) if trace[4] == ["watcher_running"] else None
+            return [side.pop("home/logs/auto-resume.log").decode("utf-8"), probe]
+
+        intended.held(self, label, enable(files, calls), enable(files2, calls2))
+
     def test_manifest_past_the_limit(self):
         installed = make(*INSTALLED)
         ran = 0
@@ -396,6 +405,7 @@ class DeepManifest(DeepBase):
                 for argv in (["setup"], ["setup", "--keep-state", "--no-startup"]):
                     with self.subTest(shape=shape, levels=levels, argv=argv):
                         out = self.run_cli(argv, world={"watcher_running": True}, tune=installed,
+                                           compare_enable=self.compare_enable if argv == ["setup"] else None,
                                            label="setup, a manifest of %d %s" % (levels, shape))
                         self.assertIn(b"RecursionError", self.last["reference"])
                         # The registrations before the entry were made, in the reference's order, and none after it.
@@ -411,7 +421,7 @@ class DeepManifest(DeepBase):
                 self.write(make_text(levels))
                 with self.subTest(shape=shape, levels=levels):
                     self.run_cli(["setup"], world={"watcher_running": True}, tune=installed,
-                                 label="setup, a manifest of %d %s" % (levels, shape))
+                                 compare_enable=self.compare_enable, label="setup, a manifest of %d %s" % (levels, shape))
                     self.assertNotIn(b"RecursionError", self.last["reference"])
 
 

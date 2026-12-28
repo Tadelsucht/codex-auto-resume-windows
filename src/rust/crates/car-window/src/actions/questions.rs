@@ -167,3 +167,83 @@ fn a_new_dialog_hides_rings_until_keyboard_navigation() {
         assert!(ring(&d, yes) && !ring(&d, no));
     });
 }
+
+#[test]
+fn the_longest_question_and_action_fit_in_every_catalog() {
+    use car_ui::layout::Flow;
+    use car_words::l10n;
+    let actions = [
+        "action.cancel",
+        "action.cancel_all",
+        "action.reset_budget",
+        "action.thread_off",
+        "action.install_prerelease",
+        "action.thread_on",
+        "action.resume",
+        "action.clear_history",
+        "action.stop_watcher",
+        "action.repair",
+        "action.install",
+        "action.restore",
+        "action.rescan",
+    ];
+    for &locale in l10n::LOCALES {
+        let words = l10n::catalog(locale);
+        let body = words
+            .iter()
+            .filter(|(k, _)| k.starts_with("confirm.") || k.as_str() == "settings.confirm_restore")
+            .map(|(_, v)| v)
+            .max_by_key(|s| s.chars().count())
+            .unwrap()
+            .replace("{name}", "example-project")
+            .replace("{latest}", "0.6.7");
+        let action = actions
+            .iter()
+            .filter_map(|&key| words.get(key))
+            .max_by_key(|s| s.chars().count())
+            .unwrap();
+        matrix_one(locale, |layout, skin, setter| {
+            for label in [action, &words["action.cancel"]] {
+                let Effect::Ask(_, Ask::Dialog(make)) =
+                    prompts::say(locale, "question", body.clone(), Some(label))
+                else {
+                    panic!()
+                };
+                let d = make(setter, layout.measure, layout.room, skin).unwrap();
+                let button = |id| d.tree.get::<dialog::AnswerButton>(id).unwrap().name();
+                let yes = d.accept.unwrap();
+                let no = d.cancel.unwrap();
+                assert_eq!(button(yes), label, "{locale}");
+                let away = if label == &words["action.cancel"] {
+                    "action.close"
+                } else {
+                    "action.cancel"
+                };
+                assert_eq!(button(no), words[away], "{locale}");
+                let a = d.tree.pixels(yes);
+                let b = d.tree.pixels(no);
+                let card = d.tree.pixels(d.card);
+                assert_eq!(a.y, b.y, "{locale}");
+                assert!(
+                    if d.room.flow == Flow::LeftToRight {
+                        a.x > b.x + b.w
+                    } else {
+                        b.x > a.x + a.w
+                    },
+                    "{locale}: {a:?} {b:?}"
+                );
+                for at in [a, b] {
+                    assert!(
+                        at.x >= card.x
+                            && at.x + at.w <= card.x + card.w
+                            && at.y + at.h <= card.y + card.h,
+                        "{locale}: {at:?} {card:?}"
+                    );
+                }
+                let issues =
+                    car_ui::audit::audit("question", &d.tree, skin, layout.measure, d.room.flow);
+                assert!(issues.is_empty(), "{locale}: {issues:?}");
+            }
+        });
+    }
+}

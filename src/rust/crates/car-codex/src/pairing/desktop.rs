@@ -1,6 +1,6 @@
 //! The desktop may run app-server and exec-server from the same file or from different builds.
-//! Parentage establishes which engines belong to the app. Only a database holder distinguishes
-//! their roles. Never infer that role from the first pid, a direct parent, or a command line.
+//! A database holder can name a server but cannot identify a conversation's writer.
+//! Keep the live main even when several engines could serve the home.
 
 use std::cmp::Ordering;
 
@@ -8,6 +8,36 @@ use super::{
     Born, Error, Map, Result, Str, System, Value, app_main, born, database_holders, engine_row,
     field, held, index, lower, path_text, pyval, under_app,
 };
+
+/// A helper in the main's own image may itself be launched by an engine. Exclude
+/// it only on a continuous, time-ordered chain to another candidate main.
+pub(super) fn roots<'a>(
+    system: &dyn System,
+    rows: &[Value],
+    mains: Vec<&'a Value>,
+) -> Result<Vec<&'a Value>> {
+    if mains.len() < 2 {
+        return Ok(mains);
+    }
+    let mut roots = Vec::new();
+    'candidate: for &row in &mains {
+        for &other in &mains {
+            if !std::ptr::eq(row, other)
+                && !pyval::eq(field(row, "pid"), field(other, "pid"))
+                && rows
+                    .iter()
+                    .filter(|r| pyval::eq(field(r, "pid"), field(other, "pid")))
+                    .count()
+                    == 1
+                && under_app(system, rows, row, index(other, "pid")?)?
+            {
+                continue 'candidate;
+            }
+        }
+        roots.push(row);
+    }
+    Ok(roots)
+}
 
 fn descendants<'a>(system: &dyn System, rows: &'a [Value], main: &Value) -> Result<Vec<&'a Value>> {
     let pid = index(main, "pid")?;
@@ -65,19 +95,78 @@ fn checked_pair(
 /// using a live pair, both endpoints must instead have a unique row and the same start time.
 /// A PID can be reused even for the same executable during the inventory's three seconds.
 fn confirm_snapshot(rows: &[Value], pair: &Value) -> Result<()> {
-    for live in [pair, index(pair, "server")?] {
-        let pid = index(live, "pid")?;
-        let mut matches = rows.iter().filter(|row| pyval::eq(field(row, "pid"), pid));
-        let (Some(row), None) = (matches.next(), matches.next()) else {
-            return Err(Error::Adapter("desktop_server_missing_or_ambiguous"));
-        };
-        match born(row) {
-            Born::At(at) if pyval::eq(at, index(live, "created")?) => {}
-            Born::Untimed => {} // Older inventory rows with no creation-time field.
-            _ => return Err(Error::Adapter("process_identity_changed")),
-        }
+    confirm_row(rows, pair)?;
+    match index(pair, "server")? {
+        Value::Null => Ok(()),
+        server => confirm_row(rows, server),
+    }
+}
+
+fn confirm_row(rows: &[Value], live: &Value) -> Result<()> {
+    let pid = index(live, "pid")?;
+    let mut matches = rows.iter().filter(|row| pyval::eq(field(row, "pid"), pid));
+    let (Some(row), None) = (matches.next(), matches.next()) else {
+        return Err(Error::Adapter("desktop_server_missing_or_ambiguous"));
+    };
+    match born(row) {
+        Born::At(at) if pyval::eq(at, index(live, "created")?) => {}
+        Born::Untimed => {} // Older inventory rows with no creation-time field.
+        _ => return Err(Error::Adapter("process_identity_changed")),
     }
     Ok(())
+}
+
+/// Server names are diagnostic. Recovery compares just the same live main across looks.
+pub(crate) fn same_process(a: &Value, b: &Value) -> bool {
+    ["pid", "created", "path"]
+        .iter()
+        .all(|key| pyval::eq(field(a, key), field(b, key)))
+}
+
+pub(crate) fn live_main(system: &dyn System, rows: &[Value]) -> Result<Value> {
+    let live = checked_identity(system, app_main(system, rows)?)?;
+    confirm_row(rows, &live)?;
+    Ok(live)
+}
+
+/// The lock lookup is bracketed by live reads. The one row selected after it
+/// must still be the very same process in the same main's verified tree.
+pub fn conversation_writer(
+    system: &dyn System,
+    rows: &[Value],
+    app: &Value,
+    lock: &str,
+) -> Result<(Option<String>, Vec<Value>)> {
+    let main = app_main(system, rows)?;
+    let live = checked_identity(system, main)?;
+    confirm_row(rows, &live)?;
+    if !same_process(&live, app) {
+        return Err(Error::Adapter("process_identity_changed"));
+    }
+    let before: Vec<_> = descendants(system, rows, main)?
+        .into_iter()
+        .filter_map(|row| {
+            let engine = checked_identity(system, row).ok()?;
+            confirm_row(rows, &engine).ok()?;
+            Some((row, engine))
+        })
+        .collect();
+    let users = system.resource_users(&[lock.to_owned()])?;
+    if let [user] = users.as_slice() {
+        for (row, engine) in before {
+            let expected = super::object(vec![
+                ("pid", field(&engine, "pid").clone()),
+                ("created", field(&engine, "created").clone()),
+            ]);
+            if pyval::eq(&expected, user) {
+                let pair = checked_pair(system, main, row, Some(user))?;
+                if same_process(&live, &pair) && same_process(&engine, index(&pair, "server")?) {
+                    return Ok((path_text(row), users));
+                }
+            }
+        }
+    }
+    Ok((None, users))
 }
 
 /// For discovery and rediscovery only. Narrow different builds to one only on positive proof.
@@ -109,8 +198,8 @@ pub(crate) fn paths_for_home(
     Ok(paths)
 }
 
-/// The reference's identity query. A single engine at the configured path that nobody proves is reported with
-/// server_holds=false. A running backend always uses bind_desktop.
+/// A null server means the app is known but the databases cannot name one process.
+/// server_holds records positive evidence for the home, never proof of a loaded thread.
 pub fn desktop_pair(
     system: &dyn System,
     rows: &[Value],
@@ -118,6 +207,29 @@ pub fn desktop_pair(
     codex_home: Option<&str>,
     require_holder: bool,
     seen: Option<&mut Map>,
+) -> Result<Value> {
+    match_desktop(
+        system,
+        rows,
+        codex_exe,
+        require_holder,
+        seen,
+        false,
+        || match codex_home {
+            Some(home) => database_holders(system, Some(home)),
+            None => Ok(Vec::new()),
+        },
+    )
+}
+
+fn match_desktop(
+    system: &dyn System,
+    rows: &[Value],
+    codex_exe: &str,
+    require_holder: bool,
+    seen: Option<&mut Map>,
+    layout: bool,
+    read: impl FnOnce() -> Result<Vec<Value>>,
 ) -> Result<Value> {
     let ambiguous = || Error::Adapter("desktop_server_missing_or_ambiguous");
     let main = app_main(system, rows)?;
@@ -128,14 +240,24 @@ pub fn desktop_pair(
     if configured.is_empty() {
         return Err(ambiguous());
     }
-    let holders = if codex_home.is_some() {
-        database_holders(system, codex_home)?
-    } else {
-        Vec::new()
-    };
+    let holders = read()?;
     // Test all desktop builds together. A holder on a different path is a conflict, never
     // permission to rebind an explicit path.
     let mut owners = held(&engines, &holders);
+    // Count processes once even if both databases list them. A sole engine's
+    // count is already expressed by server_holds.
+    let mut seen = seen;
+    if engines.len() > 1
+        && layout
+        && let Some(facts) = &mut seen
+    {
+        let n = engines.iter().filter(|row| {
+            owners.iter().any(|(owner, user)| {
+                std::ptr::eq(**row, *owner) && matches!(born(owner), Born::At(at) if pyval::eq(at,field(user,"created")))
+            })
+        }).count();
+        facts.insert("database_holders".into(), Value::from(n as i64));
+    }
     if !require_holder && configured.len() == 1 {
         // A per-file inventory can report the same process for BOTH state and queue.
         // Only identical evidence for the same row coalesces. Retain the reference's
@@ -163,6 +285,32 @@ pub fn desktop_pair(
             }
             (configured[0], None)
         }
+        _ if configured.len() > 1 || owners.len() > 1 => {
+            let proven = owners.iter().any(|(row, holder)| {
+                ours(row)
+                    && checked_pair(system, main, row, Some(holder))
+                        .is_ok_and(|pair| confirm_snapshot(rows, &pair).is_ok())
+            });
+            if !proven && (require_holder || !owners.is_empty()) {
+                return Err(ambiguous());
+            }
+            if !proven
+                && !configured.iter().any(|row| {
+                    checked_pair(system, main, row, None)
+                        .is_ok_and(|pair| confirm_snapshot(rows, &pair).is_ok())
+                })
+            {
+                return Err(ambiguous());
+            }
+            let Value::Object(mut app) = checked_identity(system, main)? else {
+                return Err(ambiguous());
+            };
+            app.insert("server".into(), Value::Null);
+            if let Some(seen) = seen {
+                seen.insert("server_holds".into(), Value::Bool(proven));
+            }
+            return Ok(Value::Object(app));
+        }
         _ => return Err(ambiguous()),
     };
     let paired = checked_pair(system, main, engine, holder)?;
@@ -182,14 +330,29 @@ pub fn bind_desktop(
     require_holder: bool,
     seen: &mut Map,
 ) -> Result<Value> {
+    bind_inventory(system, rows, codex_exe, require_holder, seen, || {
+        database_holders(system, Some(home))
+    })
+}
+
+/// Bind with the database lookup supplied by the caller, after finding the app.
+pub fn bind_inventory(
+    system: &dyn System,
+    rows: &[Value],
+    codex_exe: &str,
+    require_holder: bool,
+    seen: &mut Map,
+    read: impl FnOnce() -> Result<Vec<Value>>,
+) -> Result<Value> {
     let mut facts = Map::new();
-    let pair = desktop_pair(
+    let pair = match_desktop(
         system,
         rows,
         codex_exe,
-        Some(home),
         require_holder,
         Some(&mut facts),
+        true,
+        read,
     )?;
     confirm_snapshot(rows, &pair)?;
     *seen = facts;

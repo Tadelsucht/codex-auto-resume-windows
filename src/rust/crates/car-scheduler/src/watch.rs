@@ -223,7 +223,7 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
             continue;
         }
         let mut read_history = None;
-        let looked = crate::caught(|| -> Py<()> {
+        let looked = crate::caught(|| {
             let lock = host.dispatch_lock();
             let held = lock
                 .as_ref()
@@ -257,7 +257,8 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
                             watch_one(host, row, held, &mut read_history)?;
                         }
                     } else {
-                        stops::without_history(host, row, None).map_err(|fault| fault.class())?;
+                        stops::without_history(host, row, || Ok(()))
+                            .map_err(|fault| fault.class())?;
                     }
                 } else {
                     watch_one(host, row, held, &mut read_history)?;
@@ -289,11 +290,12 @@ fn watch_one<H: Host>(
     let found = match host.watch_source().marker_rows(&thread, &marker) {
         Ok(found) => found,
         Err(error) => {
-            // A caught panic is not evidence of an unreadable database.
-            if error != "Exception" {
-                *read_history = Some(false);
-            }
-            return stops::without_history(host, row, Some(error)).map_err(|fault| fault.class());
+            // Only coalesce the history error itself, never a queue error or panic.
+            return stops::without_history(host, row, || {
+                *read_history = (error != "Exception").then_some(false);
+                Err(Fault::from_class(error))
+            })
+            .map_err(|fault| fault.class());
         }
     };
     *read_history = Some(true);
@@ -310,7 +312,7 @@ fn watch_one<H: Host>(
         false
     };
     if found.len() > 1 {
-        return correlate::duplicates(host, row, checked, held);
+        return correlate::duplicates(host, row, checked, held).map_err(|fault| fault.class());
     }
     if let Some(first) = found.first() {
         return correlate(host, row, first);
@@ -499,7 +501,7 @@ fn stored_reason(reason: &str) -> String {
 /// `withdraw(row, queue_ids, reason)`: delete our queued item. A successful delete is not proof that it never ran:
 /// Codex can report the delete after the turn has already started. The settle that follows decides.
 pub fn withdraw<H: Host>(host: &mut H, row: &Row, queue_ids: &[Value], reason: &str) -> Py<()> {
-    withdraw_checked(host, row, queue_ids, reason, false)
+    withdraw_checked(host, row, queue_ids, reason, false).map_err(|fault| fault.class())
 }
 
 fn withdraw_checked<H: Host>(
@@ -508,7 +510,7 @@ fn withdraw_checked<H: Host>(
     queue_ids: &[Value],
     reason: &str,
     strict: bool,
-) -> Py<()> {
+) -> Result<(), Fault> {
     let (shown, reason) = (reason.to_owned(), stored_reason(reason)); // v0.6.16-beta.4 (tosession.py)
     let now = host.clock();
     let (thread, marker) = (thread_of(row), host.proof(row));
@@ -551,8 +553,8 @@ fn withdraw_checked<H: Host>(
     let remaining = host.watch_source().queued_rows(&thread, &marker)?;
     if !remaining.is_empty() {
         host.sighted(&key);
-        stops::remember(host, row, &remaining).map_err(|fault| fault.class())?;
-        let attempts = plus_one(get(row, "withdraw_failures")).map_err(|fault| fault.class())?;
+        stops::remember(host, row, &remaining)?;
+        let attempts = plus_one(get(row, "withdraw_failures"))?;
         let pace = host.option("delete_retry_seconds");
         let over = number(&attempts).is_some_and(|n| n >= host.option("max_withdraw_attempts"));
         if over && state_of(row) != Some(RecordState::SubmissionUnknown) {

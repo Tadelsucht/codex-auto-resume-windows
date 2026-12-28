@@ -225,8 +225,8 @@ impl Engine {
     }
 
     // --------------------------------------------------------------- words for this time (v0.6.16-beta.3)
-    /// A failed look before launch is not an attempt. A resend must retain
-    /// the first submission's time, evidence and remaining allowance.
+    /// Give an unsent claim back. A resend stopped by the pre-send
+    /// check must stay under observation with its resend gate intact.
     pub(crate) fn give_back(
         &mut self,
         before: &Row,
@@ -240,6 +240,16 @@ impl Engine {
         } else {
             (target.as_str(), why.as_str())
         };
+        if resend && car_policy::classify::gates::was_resent(claim) {
+            // Only a freshly read claim carries this gate. A refund
+            // would reopen the resend window after a policy refusal.
+            if crate::rec::state_of(claim) != Some(RecordState::Submitting)
+                || !matches!(get(claim, "queue_id"), Value::Null)
+            {
+                return Ok(());
+            }
+            return self.transition(claim, target, Some(why), Some(1.0), None, Row::new());
+        }
         if resend || RecordState::parse(target).is_some_and(RecordState::is_waiting) {
             self.refund_launch(before, claim, target, why)?;
         } else {
@@ -261,6 +271,7 @@ impl Engine {
     pub(crate) fn queue_words(
         &mut self,
         claim: &Row,
+        reserved: &Row,
         message: String,
         marker_free: bool,
         resend: bool,
@@ -292,6 +303,7 @@ impl Engine {
             if bind().is_err() {
                 self.after_send(
                     claim,
+                    reserved,
                     &row_pairs(vec![
                         ("outcome", "not_started".into()),
                         ("error_code", "local_refusal".into()),
@@ -304,15 +316,35 @@ impl Engine {
         Ok(Some(words))
     }
 
+    // A local refusal proves non-launch even if reads are now blocked.
+    // The refund checks the original stamp and cancellation atomically.
+    pub(crate) fn settlement_row(&self, key: &str, claim: &Row, response: &Map) -> Py<Row> {
+        if text_of(response, "outcome") == Some("not_started")
+            && matches!(
+                text_of(response, "error_code"),
+                Some("local_refusal" | "engine_incompatible")
+            )
+        {
+            return Ok(claim.clone());
+        }
+        self.store.get(key)?.ok_or("TypeError")
+    }
+
     /// `_after_send(row, response, resend)`: what came of a send.
-    pub(crate) fn after_send(&mut self, row: &Row, response: &Map, resend: bool) -> Py<()> {
+    pub(crate) fn after_send(
+        &mut self,
+        row: &Row,
+        claim: &Row,
+        response: &Map,
+        resend: bool,
+    ) -> Py<()> {
         let key = s(row, "interruption_id");
         let thread = s(row, "thread_id");
         let outcome = get(response, "outcome").clone();
         let outcome_is = |word: &str| text(&outcome) == Some(word);
         // Before anything that can fail: the words were sent or were not, whatever the store says next.
         self.finish_once_words(&key, outcome_is("not_started"));
-        let reserved = self.store.get(&key)?.ok_or("TypeError")?;
+        let reserved = self.settlement_row(&key, claim, response)?;
         if crate::rec::state_of(&reserved) != Some(RecordState::Submitting) {
             return Ok(()); // The queue watch has already settled this claim.
         }
@@ -477,8 +509,9 @@ impl Engine {
         let Some(mut pool) = self.pool.take() else {
             return;
         };
-        let slot =
-            pool.take(&mut |current, response| self.settle_launch(current.row(), &response, false));
+        let slot = pool.take(&mut |(current, claim), response| {
+            self.settle_launch(current.row(), &claim, &response, false)
+        });
         self.pool = Some(pool);
         self.held_slot = Some(slot);
     }
@@ -502,12 +535,13 @@ impl Engine {
     pub(crate) fn settle_launch(
         &mut self,
         current: &Row,
+        claim: &Row,
         response: &car_machine::json::Map,
         resend: bool,
     ) {
         let held = self.dispatch_lock.clone();
         let _held = held.as_ref().map(|lock| lock.lock());
-        if self.after_send(current, response, resend).is_err() {
+        if self.after_send(current, claim, response, resend).is_err() {
             let thread = crate::py::s(current, "thread_id");
             self.log(Some(&thread), "post_send_bookkeeping_failed", Value::Null);
         }

@@ -334,17 +334,16 @@ def tracked(root: Path, *trees: str) -> list:
     return names
 
 
-def inventory(root: Path = ROOT, without=()) -> Inventory:
-    """The advanced tree of the repository at `root`, and the core it is told apart from. `without` names the trees the
-    caller knows are gone from the repository (rust_edition_audit's, of the C# windows'): any other must be there."""
+def inventory(root: Path = ROOT, without=None) -> Inventory:
+    """Use the complete native inventory unless called for its non-Rust inputs."""
+    if without is None:
+        import rust_edition_audit
+        return rust_edition_audit.inventory(root)
     advanced = {name: (root / name).read_bytes()
                 for name in tracked(root, *("src/advanced/" + tree for tree in SHIPPED if "src/advanced/" + tree not in without))}
-    # The build tools stand under scripts/ too, and no archive carries them: what they name of the advanced edition - this
-    # file does - is not core's own.
     ours = [name for name in tracked(root, "src/codex_auto_resume", "src/auto_resume.py", "scripts", "src/setup/python")
             if not name.startswith("scripts/build/")]
     python = [(root / name).read_text(encoding="utf-8") for name in ours if name.endswith(".py")]
-    # The setup program's C# is the core's as much as the window's is: both editions compile it.
     windows = [tree for tree in ("src/gui", "src/setup/window") if tree not in without]
     csharp_sources = [(root / name).read_text(encoding="utf-8") for name in (tracked(root, *windows) if windows else ())
                       if name.endswith(".cs")]

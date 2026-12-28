@@ -156,3 +156,61 @@ fn the_last_column_gives_way_first_and_then_all_in_proportion() {
         assert!(hold(least(), room, 108).iter().sum::<i32>() <= room);
     }
 }
+
+#[test]
+fn readable_cells_take_precedence_over_long_headings() {
+    // The German pending list, with the switch in the last column.
+    let fit_rows = |head: &[i32], cells: &[i32], room, switch| {
+        let columns = head
+            .iter()
+            .zip(cells)
+            .enumerate()
+            .map(|(i, (&h, &w))| {
+                let mut c = Column::new("", 1, h as f32, w as f32);
+                c.switch = switch && i + 1 == cells.len();
+                c
+            })
+            .collect::<Vec<_>>();
+        fit(&columns, room, 1.)
+    };
+    let head = [92, 53, 48, 110, 70, 150];
+    let wide = [330, 250, 104, 64, 20, 56];
+    for (cells, room, mut expected) in [
+        (wide, 464, [92, 96, 96, 64, 58, 58]),
+        ([60, 120, 90, 64, 20, 56], 500, [81, 96, 90, 81, 70, 81]),
+        ([0; 6], 464, [92, 53, 48, 100, 70, 100]),
+        (wide, 250, [48, 48, 48, 48, 48, 56]),
+        (wide, 900, [216, 250, 104, 110, 70, 150]),
+        (wide, 700, [92, 174, 104, 110, 70, 150]),
+    ] {
+        // fit includes the remainder the list gives its last column after capping.
+        expected[5] += (room - expected.iter().sum::<i32>()).max(0);
+        assert_eq!(fit_rows(&head, &cells, room, true), expected, "{room}");
+    }
+    assert_eq!(
+        fit_rows(&[100, 60, 60], &[400, 90, 50], 205, false),
+        [77, 77, 51]
+    );
+}
+
+#[test]
+fn the_version_list_stays_inside_its_room() {
+    assert_eq!(
+        hold(vec![216, 216, 216, 216], 856, 108),
+        [216, 216, 216, 208]
+    );
+    assert_eq!(hold(vec![105, 116, 80, 397], 698, 24), [105, 116, 80, 397]);
+    assert_eq!(
+        hold(vec![274, 473, 335, 1293], 2375, 108),
+        [274, 473, 335, 1293]
+    );
+    assert_eq!(
+        hold(vec![576, 576, 576, 576], 2000, 144),
+        [576, 576, 576, 272]
+    );
+    assert_eq!(
+        hold(vec![624, 624, 624, 624], 1800, 144),
+        [557, 557, 557, 129]
+    );
+    assert_eq!(hold(vec![216, 216, 216, 216], 0, 108), [0, 0, 0, 0]);
+}

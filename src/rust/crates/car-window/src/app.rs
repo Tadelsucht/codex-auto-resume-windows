@@ -15,6 +15,7 @@ use crate::{
     faults,
     header::{COMMANDS, Layout, Shell},
     hero::Hero,
+    page::{Book, Message},
     plug::WindowPlug,
     reopen::{self, Request},
     start::{self, View},
@@ -57,7 +58,6 @@ use std::{
 const TITLE: &str = "Codex Auto Resume";
 
 pub use opening::run;
-
 #[doc(hidden)]
 pub mod measure;
 mod opening;
@@ -66,7 +66,6 @@ pub mod arrival;
 mod dialogs;
 mod scene;
 mod tabs;
-use crate::page::{Book, Message};
 use scene::{Scene, Surface};
 
 fn open(
@@ -105,6 +104,7 @@ fn open(
     };
     let (mut data, drawing, locale, rx) = initial_data(&client, Duration::from_secs(5))?;
     let flow = Flow::of(&locale);
+    let fonts = probe.as_ref().map(|_| Instant::now());
     let setter = setter(&drawing, &locale, flow);
     let mut book = Book::default();
     let page = request.page.as_deref().unwrap_or("overview");
@@ -117,6 +117,7 @@ fn open(
     };
     let m = crate::page::measure(&setter, room);
     let row = crate::pages::needed(&data, &locale, plug, book.tabs_ready(), &m);
+    measure::font_elapsed(&mut probe, fonts);
     if row > 0 {
         at = opening(monitor.work, dpi, &request, row);
         room.width = at.w;
@@ -130,11 +131,10 @@ fn open(
     };
     let clock = Rc::new(Clock::new(Motion::of(quiet)));
     let mail = Rc::new(RefCell::new(Mail::default()));
-    let icons = if probe.is_none() {
-        ui::taskbar::Icon::installed(&root.join("codex-auto-resume.ico"))
-    } else {
-        None
-    };
+    let icons = probe
+        .is_none()
+        .then(|| ui::taskbar::Icon::installed(&root.join("codex-auto-resume.ico")))
+        .flatten();
     let plan = Plan {
         kind: Kind::Main,
         title: TITLE,
@@ -628,7 +628,8 @@ fn open(
             floats.hide()
         }
         let tip_wait = floats.tips(&window, &surface, &drawing, &mut s, visible)?;
-        let shown = if visible && repaint {
+        // Drawn once the last frame is on its way, with the input there is by then.
+        let shown = if visible && repaint && canvas.borrow().is_free() {
             repaint = false;
             Some(surface.paint(&mut canvas.borrow_mut(), &mut s)?)
         } else {
@@ -642,11 +643,7 @@ fn open(
             window.stance() == Stance::Minimised,
             surface.skin.theme().day().map(|day| day.name()),
         );
-        let pace = if visible {
-            s.clock.take_pace()
-        } else {
-            Pace::Still
-        };
+        let pace = pace(visible, repaint, &s.clock);
         drop(s);
         window.set_cursor(cursor);
         editing.moved(&state, &window);

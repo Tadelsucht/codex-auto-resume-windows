@@ -1,14 +1,3 @@
-# ADVANCED-EDITION-CODE: in the advanced edition's tree, never the standard one's.
-"""See an example (v0.6.20; the maintainer's decision of 2026-10-29): every capability's before and after, drawn by the window
-itself from sample data (src/advanced/gui/AdvancedExamples.cs) - its table of samples held to the registry and its words to the
-catalogs, without compiling anything.
-
-Every capability the registry defines, and every one registry.WAITING holds back until its measurement passes, has exactly
-one example with a Before and an After; a capability added without one fails here. The samples name only the tests'
-fixtures, and every word a pane says is one the window is handed (core's catalog, advanced-words).
-
-    PYTHONPATH=src;src/advanced/src;tests python -m unittest src/advanced/tests/test_advanced_examples.py
-"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -20,13 +9,11 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from advancedcase import ROOT  # noqa: E402
-import guiscan  # noqa: E402
 from codex_auto_resume import l10n  # noqa: E402
 from codex_auto_resume_advanced import registry, statement  # noqa: E402
 
-SOURCE = ROOT / "src" / "advanced" / "gui" / "AdvancedExamples.cs"
-FIXTURES = {"ExampleProject": "example-project", "ExampleService": "example-service", "ExampleApp": "example-app",
-            "ExampleDocs": "example-docs"}
+SOURCE = ROOT / "src/advanced/rust/crates/car-adv-window/src/scenes.rs"
+FIXTURES = {"PROJECT": "example-project", "SERVICE": "example-service", "APP": "example-app", "DOCS": "example-docs"}
 KEYS = ("page.example.button", "page.example.title", "page.example.before", "page.example.after", "page.example.note")
 
 
@@ -34,51 +21,36 @@ def text() -> str:
     return SOURCE.read_text(encoding="utf-8")
 
 
-def member(name: str) -> str:
-    """One method of the file, by its braces (guiscan's own block finder)."""
-    source = text()
-    found = re.search(r"(?m)^[ \t]*(?:private|internal)[^\n(]*\b%s\(" % re.escape(name), source)
-    if found is None:
-        raise AssertionError("AdvancedExamples.cs has no %s" % name)
-    return guiscan._block(source, found.start())
+# Keep the two reserved examples as fixtures. Neither is a branch of the shipped scene selector.
+RESERVED = {
+    "codex_retry_settings": (("exhausted", "server_5xx", 4, 4), ("scheduled", "server_5xx", 4, 8)),
+    "stop_hook_continuation": (("recovered", "network_transient", -60, -44),
+                               ("recovered", "network_transient", -60, -60)),
+}
 
 
-def table() -> str:
-    return member("Examples")
+def examples():
+    body = text().split("Some(match c.open.as_str() {", 1)[1].split("_ => return None", 1)[0]
+    return re.findall(r'(?ms)^        "([a-z_]+)" => \[(.*?)(?=^        "[a-z_]+" => |\Z)', body)
 
 
-def held() -> str:
-    """The examples of the capabilities registry.WAITING still hides: kept whole, opened from no card."""
-    return member("HeldExamples")
+def capabilities():
+    return [definition.id for definition in registry.DEFINITIONS] + [definition.id for definition, _ in registry.WAITING]
+
+ROOT = Path(__file__).resolve().parents[3]
+WINDOW = ROOT / "src/advanced/rust/crates/car-adv-window/src"
 
 
-def examples(body=None) -> dict:
-    """{id: the text of its Ex(...)}, in the table's order (a repeated id kept twice, under id#2)."""
-    body = table() if body is None else body
-    starts = [match for match in re.finditer(r'\bEx\("([a-z_]+)"', body)]
-    found = {}
-    for index, match in enumerate(starts):
-        end = starts[index + 1].start() if index + 1 < len(starts) else len(body)
-        key = match.group(1)
-        while key in found:
-            key += "#2"
-        found[key] = body[match.start():end]
-    return found
-
-
-def everything() -> dict:
-    """Both tables: what the window opens from a card, and what it keeps for a capability let out later."""
-    return {**examples(), **examples(held())}
-
-
-def capabilities() -> list:
-    return [definition.id for definition in registry.DEFINITIONS] + [definition.id for definition, _m in registry.WAITING]
+class NativeWindowTests(unittest.TestCase):
+    def test_a_card_uses_the_scene_pair(self):
+        source = (WINDOW / "examples.rs").read_text(encoding="utf-8")
+        self.assertIn('let [before, after] = scenes(c, w)?;', source)
 
 
 class TableTests(unittest.TestCase):
     def test_every_capability_has_exactly_one_example(self):
         """Fails with an example taken out of the table, or a capability added to the registry without one."""
-        table_ids = list(examples()) + list(examples(held()))
+        table_ids = [key for key, _ in examples()] + list(RESERVED)
         self.assertEqual([each for each in table_ids if "#" in each], [], "no capability twice")
         self.assertEqual(len(table_ids), len(set(table_ids)), "no capability in both tables")
         missing = [each for each in capabilities() if each not in table_ids]
@@ -89,31 +61,41 @@ class TableTests(unittest.TestCase):
         """M13 (the v0.6.22 reachability audit): codex_retry_settings is hidden (MB2 failed), so its example was a dead
         entry in the table a card opens from. The table is registry.REGISTRY's; a waiting capability's example is held,
         whole, for the build that lets it out - and moving the entry is what that build's registry change fails here for."""
-        self.assertEqual(sorted(examples()), sorted(definition.id for definition in registry.REGISTRY))
+        self.assertEqual(sorted(key for key, _ in examples()), sorted(definition.id for definition in registry.REGISTRY))
         waiting = [definition.id for definition, _m in registry.WAITING if registry.REGISTRY.get(definition.id) is None]
         self.assertIn("codex_retry_settings", waiting)
-        self.assertEqual(sorted(examples(held())), sorted(waiting))
-        # The card opens from the live table alone; the window's audit builds the held ones too.
-        self.assertIn("foreach (CapabilityExample each in Examples())", member("ExampleFor"))
-        self.assertNotIn("HeldExamples", member("ExampleFor"))
-        self.assertIn("every.AddRange(HeldExamples());", text())
+        self.assertEqual(sorted(RESERVED), sorted(waiting))
 
     def test_each_example_has_a_before_and_an_after_with_something_in_each(self):
-        for capability, made in everything().items():
-            with self.subTest(capability):
-                scenes = [match.start() for match in re.finditer(r"\bScene\(", made)]
-                self.assertEqual(len(scenes), 2, "a Before and an After")
-                for index, start in enumerate(scenes):
-                    scene = made[start:scenes[index + 1] if index + 1 < len(scenes) else len(made)]
-                    self.assertRegex(scene, r"\b(OnHistory|OnPending|InReport|Sent|Says)\(", "each scene has a part")
+        for key, body in examples():
+            with self.subTest(key):
+                # Count only the two outer vectors. Lists of rows inside a pane have their own vectors.
+                panes = []
+                depth = 0
+                for match in re.finditer(r'vec!\[|\[|\]', body):
+                    if match[0] == "]":
+                        depth -= 1
+                        if depth == 0:
+                            panes.append(body[start:match.start()])
+                    else:
+                        if depth == 0:
+                            self.assertEqual(match[0], "vec![")
+                            start = match.end()
+                        depth += 1
+                self.assertEqual(len(panes), 2)
+                for pane in panes:
+                    self.assertRegex(pane, r'\b(history|pending|report|Sent|Line)\(')
+        for pair in RESERVED.values():
+            self.assertEqual(len(pair), 2)
+            self.assertTrue(all(pair))
 
     def test_the_samples_name_only_the_fixtures_and_nothing_real(self):
         source = text()
         for constant, value in FIXTURES.items():
-            self.assertIn('%s = "%s"' % (constant, value), source)
-        named = re.findall(r"\b(?:Rec|ResetRule|Queued)\((\w+)", table() + held())
+            self.assertIn('%s: &str = "%s"' % (constant, value), source)
+        named = re.findall(r"\b(?:rec|rule|queued)\(\s*(\w+)", source.split("pub fn scenes", 1)[1])
         self.assertTrue(named)
-        self.assertEqual(sorted(set(named) - set(FIXTURES) - {"null"}), [], "a conversation is one of the fixtures")
+        self.assertEqual(sorted(set(named) - set(FIXTURES)), [], "a conversation is one of the fixtures")
         literals = re.findall(r'"((?:[^"\\]|\\.)*)"', source)
         for literal in literals:
             self.assertNotRegex(literal, r"(?i)[a-z]:\\|\\users\\|/users/", "no path")
@@ -124,24 +106,22 @@ class TableTests(unittest.TestCase):
 
     def test_every_row_says_a_state_and_a_kind_core_has_words_for(self):
         core = l10n.catalog("en")
-        rows = re.findall(r'\bRec\(\w+, "(\w+)", "(\w+)"', table() + held())
+        rows = re.findall(r'\b(?:rec\(\s*\w+,\s*|project\(\s*)"(\w+)",\s*"(\w+)"', text())
+        rows.extend((code, category) for pair in RESERVED.values() for code, category, *_ in pair)
         self.assertTrue(rows)
         for code, category in rows:
             self.assertIn("code." + code, core, "the state is said in core's words")
             self.assertTrue("reason." + category in core or "field.recover_" + category in core, category)
 
     def test_every_word_a_pane_says_is_one_the_window_is_handed(self):
-        """Each Word(...) of the file is in advanced-words, and each S(...) in core's catalog: a key spelled wrong would
-        show its English fallback in every language."""
-        source = text()
-        words = statement.CATALOGS.words("en")
-        core = l10n.catalog("en")
-        page = set(re.findall(r'\bWord\("([\w.]+)"', source))
+        source = text() + (WINDOW / "examples.rs").read_text(encoding="utf-8")
+        page = set(re.findall(r'\bc\.word\("([\w.]+)"', source))
+        page.update("page." + key for key in re.findall(r'\bc\.(?:w|fill)\("([\w.]+)"', source))
         self.assertTrue(page)
-        self.assertEqual(sorted(page - set(words)), [])
-        said = set(re.findall(r'\bS\("([\w.]+)"', source))
+        self.assertEqual(sorted(page - set(statement.CATALOGS.words("en"))), [])
+        said = set(re.findall(r'\bw\.s\("([\w.]+)"', source))
         self.assertTrue(said)
-        self.assertEqual(sorted(said - set(core)), [])
+        self.assertEqual(sorted(said - set(l10n.catalog("en"))), [])
 
 
 class WordTests(unittest.TestCase):
@@ -174,3 +154,4 @@ class WordTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

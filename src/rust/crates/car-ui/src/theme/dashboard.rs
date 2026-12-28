@@ -73,3 +73,29 @@ fn dashboard_roles_keep_the_windows_point_increments() {
         }
     }
 }
+
+#[test]
+fn the_screen_limits_text_once_and_dialog_sizes_are_scoped() {
+    for (dpi, expected) in [(1., 1040. / 599.), (1.5, 1040. / (1.5 * 599.)), (2., 1.)] {
+        let size = TextSize::new(2.25).fitting((1920. / dpi, 1040. / dpi), (816., 599.));
+        assert!((size.factor() - expected).abs() < 0.000001);
+    }
+    assert_eq!(
+        TextSize::new(2.25)
+            .fitting((3840., 2080.), (816., 599.))
+            .factor(),
+        2.25
+    );
+    let factor = || DASHBOARD.get();
+    assert_eq!(factor(), 1.);
+    {
+        let _outer = TextSize::new(1.5).dashboard();
+        assert_eq!(factor(), 1.5);
+        {
+            let _inner = TextSize::new(1.5).dashboard();
+            assert_eq!(factor(), 1.5);
+        }
+        assert_eq!(factor(), 1.5);
+    }
+    assert_eq!(factor(), 1.);
+}

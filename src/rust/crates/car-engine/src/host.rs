@@ -86,6 +86,13 @@ impl Host for Engine {
     fn moved(&mut self, row: &Row, state: &str) {
         Engine::moved(self, row, state)
     }
+    fn log_reconciliation(&mut self, thread: &str, code: &str) -> bool {
+        if let Some(log) = &self.reconciliation_log {
+            return log(thread, code);
+        }
+        self.log(Some(thread), code, Value::Null);
+        true
+    }
     fn log(&mut self, thread_id: Option<&str>, event: &str, detail: Value) {
         Engine::log(self, thread_id, event, detail)
     }

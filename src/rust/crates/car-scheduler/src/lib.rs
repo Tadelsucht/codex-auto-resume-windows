@@ -212,7 +212,7 @@ pub trait Host {
             if read_history == Some(false)
                 && self
                     .watch_failures()
-                    .is_some_and(|set| !set.insert(watch::key_of(row)))
+                    .is_some_and(|set| set.contains(&watch::key_of(row)))
             {
                 return;
             }
@@ -226,7 +226,16 @@ pub trait Host {
         } else {
             return;
         };
-        self.log(Some(&watch::thread_of(row)), code, Value::Null);
+        if self.log_reconciliation(&watch::thread_of(row), code)
+            && read_history == Some(false)
+            && let Some(set) = self.watch_failures()
+        {
+            set.insert(watch::key_of(row));
+        }
+    }
+    fn log_reconciliation(&mut self, thread: &str, code: &str) -> bool {
+        self.log(Some(thread), code, Value::Null);
+        true
     }
 
     /// `_records(states)`: this engine's own home's records in `states`.

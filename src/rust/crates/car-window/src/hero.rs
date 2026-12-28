@@ -560,3 +560,66 @@ fn the_first_headline_is_in_the_windows_language() {
         assert_eq!(loading.headline, word(locale, "status.loading"), "{locale}");
     }
 }
+
+#[test]
+fn every_watcher_matches_the_tray_with_its_popup_open() {
+    use crate::display::{items, number, text};
+    use car_brand::tray_motion::ICON_FOR_LIGHT;
+    use car_machine::json::{self, Map};
+    use car_surface::wire::Reply;
+
+    // test_gui_v065_taskbar checks these answers against the tray's own observation.
+    let table = json::from_slice(include_bytes!(
+        "../../../../../tests/data/taskbar_vectors.json"
+    ))
+    .unwrap()
+    .into_object()
+    .unwrap();
+    let now = number(&table, "now");
+    let rows = items(&table, "rows");
+    let vectors = items(&table, "vectors");
+    assert_eq!(vectors.len(), 560);
+    for vector in vectors {
+        let Value::Object(v) = vector else { panic!() };
+        let name = text(v, "name").unwrap();
+        let mut map = Map::new();
+        map.insert("ok".into(), true.into());
+        map.insert("status".into(), v["status"].clone());
+        match &v["rows"] {
+            Value::Null => {
+                map.insert("pending_error".into(), "unavailable".into());
+            }
+            Value::Array(ids) => {
+                let pending = ids
+                    .iter()
+                    .map(|id| {
+                        let Value::Int(i) = id else { panic!() };
+                        rows[usize::try_from(i.as_i64().unwrap()).unwrap()].clone()
+                    })
+                    .collect();
+                map.insert("pending".into(), Value::Array(pending));
+            }
+            _ => panic!("{name}"),
+        }
+        map.insert("history".into(), Value::Array(vec![]));
+        map.insert("week".into(), Value::Object(Map::new()));
+        let mut data = Data::new();
+        data.complete(
+            crate::data::Read::Dashboard,
+            Ok(Reply::read(Value::Object(map)).unwrap()),
+            0,
+        );
+        assert!(data.snapshot.is_some(), "{name}");
+        let icon = ICON_FOR_LIGHT.at(taskbar(&data, now).name()).s();
+        assert_eq!(icon, text(v, "icon").unwrap(), "{name}");
+        match name {
+            "an older watcher owns the state, watching, on" => {
+                assert_eq!(Hero::read("en", &data, now).light, State::Attention);
+            }
+            "not running, on, one submitted (queued), listed" => {
+                assert_eq!(Hero::read("en", &data, now).light, State::Idle);
+            }
+            _ => {}
+        }
+    }
+}

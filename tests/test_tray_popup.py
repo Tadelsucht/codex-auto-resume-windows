@@ -24,7 +24,6 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)        # srcscan lives next to this file
 
 import srcscan  # noqa: E402
-import guiscan  # noqa: E402
 from codex_auto_resume import brand, control, interface, l10n  # noqa: E402
 from codex_auto_resume.ui import tray
 from codex_auto_resume.ui import popup
@@ -1067,8 +1066,6 @@ class FontTests(unittest.TestCase):
         self.assertEqual(popup.font_candidates("ko", 600, None)[0], ("Malgun Gothic", 700))
 
     def test_emphasis_follows_the_windows_own_rule(self):
-        """Soft.Weighted in the window's controls (src/gui/SoftTheme.cs): a Segoe UI face's own semibold family, the face's
-        bold otherwise (Malgun Gothic and the other UI faces have no semibold)."""
         self.assertEqual(popup.font_candidates("en", 600, "Segoe UI"),
                          (("Segoe UI Semibold", 400), ("Segoe UI", 600)))
         self.assertEqual(popup.font_candidates("en", 600, MALGUN_LOCALIZED),
@@ -1078,18 +1075,16 @@ class FontTests(unittest.TestCase):
                          (("Segoe UI Variable Text Semibold", 400), ("Segoe UI Semibold", 400), ("Segoe UI", 600)))
         self.assertEqual(popup.font_candidates("de", 400, MALGUN_LOCALIZED),
                          ((MALGUN_LOCALIZED, 400), ("Segoe UI Variable Text", 400), ("Segoe UI", 400)))
-        self.assertIn('family.StartsWith("Segoe UI", StringComparison.Ordinal) && '
-                      '!family.EndsWith("Semibold", StringComparison.Ordinal)',
-                      guiscan.controls())
+        text = (ROOT / "src/rust/crates/car-platform/src/ui/text.rs").read_text(encoding="utf-8")
+        self.assertIn("Weight::Strong => strong_of(self.face)", text)
+        self.assertRegex(text, r'if face == SEGOE \|\| face == "Yu Gothic UI" \{\s+DWRITE_FONT_WEIGHT_SEMI_BOLD'
+                               r'\s+} else \{\s+DWRITE_FONT_WEIGHT_BOLD')
 
     def test_the_three_surfaces_start_from_the_same_face(self):
-        """One product: the window's every font is a variant of Windows' message font, the panel's
-        stack starts with `system-ui`, which resolves to it, and the popup asks Windows for it.
-        Putting "Segoe UI" ahead of `system-ui` in the panel would part the panel from the window
-        on every Windows whose UI font is not Segoe UI - a Korean one among them."""
         from codex_auto_resume.mcp import panel as mcpui
-        controls = guiscan.controls()
-        self.assertIn("if (baseFont == null) baseFont = SystemFonts.MessageBoxFont;", controls)
+        text = (ROOT / "src/rust/crates/car-platform/src/ui/text.rs").read_text(encoding="utf-8")
+        self.assertIn("face: face_of(language)", text)
+        self.assertIn(".map_or(SEGOE, |(_, face)| face)", text)
         stack = re.search(r"--font:\s*([^;]+);", mcpui._STYLE).group(1)
         self.assertEqual(stack.split(",")[0].strip(), "system-ui")
         panel = [face.strip().strip('"') for face in stack.split(",")[1:3]]

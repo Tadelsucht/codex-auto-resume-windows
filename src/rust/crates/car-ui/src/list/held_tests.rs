@@ -191,25 +191,31 @@ fn mirrored_the_waiting_bars_stand_at_each_columns_right() {
         clock.tick(Duration::from_secs(1));
         let picture = drawn(&l, at);
         let v = l.view(at);
-        let y = v.placeholder(0, v.body).centre().y as usize;
-        let row = &picture[y * WIDE * 4..(y + 1) * WIDE * 4];
-        let card = &row[..4];
-        for (j, head) in v.heads.iter().enumerate() {
-            let bar: Vec<_> = (head.x as usize..head.end_x() as usize)
-                .filter(|x| &row[x * 4..x * 4 + 4] != card)
-                .collect();
-            let (first, last) = (bar[0] as f32, bar[bar.len() - 1] as f32 + 1.);
-            let share = crate::skeleton::share(0, j);
-            assert!((last - first - (head.w - 14.) * share).abs() <= 2.);
-            let (near, far) = (first - head.x, head.end_x() - last);
-            assert!(
-                if flow == Flow::LeftToRight {
-                    (near - 10.).abs() <= 1. && far > near
-                } else {
-                    (far - 10.).abs() <= 1. && near > far
-                },
-                "{flow:?} {j}: {near} {far}"
-            );
+        assert_eq!(v.heads.len(), 3);
+        assert_eq!(v.body.y, 20.);
+        assert_eq!(v.cell(0, v.body).h, 35.);
+        assert_eq!(v.body.h, 70.);
+        for (i, y) in [37, 72].into_iter().enumerate() {
+            assert_eq!(v.placeholder(i, v.body).h, 35.);
+            let row = &picture[y * WIDE * 4..(y + 1) * WIDE * 4];
+            let card = &row[..4];
+            for (j, head) in v.heads.iter().enumerate() {
+                let bar: Vec<_> = (head.x as usize..head.end_x() as usize)
+                    .filter(|x| &row[x * 4..x * 4 + 4] != card)
+                    .collect();
+                let (first, last) = (bar[0] as f32, bar[bar.len() - 1] as f32 + 1.);
+                let share = [[0.78, 0.66, 0.6], [0.44, 0.7, 0.78]][i][j];
+                assert!((last - first - (head.w - 14.) * share).abs() <= 2.);
+                let (near, far) = (first - head.x, head.end_x() - last);
+                assert!(
+                    if flow == Flow::LeftToRight {
+                        (near - 10.).abs() <= 1. && far > near
+                    } else {
+                        (far - 10.).abs() <= 1. && near > far
+                    },
+                    "{flow:?} {j}: {near} {far}"
+                );
+            }
         }
     }
 }
@@ -239,4 +245,53 @@ fn forty_rows_take_only_a_vertical_bar_on_the_very_first_fill() {
         assert!(!filled.tracks[0].is_empty());
         assert!(filled.body.w < empty.body.w);
     }
+}
+
+// The same list can outlive a request. Only an owner which actually painted a bar can fade.
+#[test]
+fn a_wait_counts_from_first_show_and_stops_asking_after_the_fade() {
+    let c = Clock::new(Motion::All);
+    let at = place(&c, Flow::LeftToRight, WIDE as f32);
+    let mut l = list(at, 3);
+    let ms = Duration::from_millis;
+    l.wait.begin(&c);
+    c.tick(ms(500));
+    drawn(&l, at);
+    assert_eq!((l.wait.strength(&c), c.take_pace()), (0., Pace::Still));
+    for base in [500, 1000] {
+        c.tick(ms(base));
+        l.wait.owner(&c, true);
+        l.wait.begin(&c);
+        c.tick(ms(base + 149));
+        drawn(&l, at);
+        assert_eq!((l.wait.strength(&c), c.take_pace()), (0., Pace::Breath));
+        for offset in [150, 220] {
+            c.tick(ms(base + offset));
+            drawn(&l, at);
+            assert_eq!((l.wait.strength(&c), c.take_pace()), (1., Pace::Breath));
+        }
+        if base == 500 {
+            l.wait.owner(&c, false);
+            drawn(&l, at);
+            assert_eq!((l.wait.strength(&c), c.take_pace()), (0., Pace::Still));
+            l.wait.owner(&c, true);
+            drawn(&l, at);
+            assert_eq!((l.wait.strength(&c), c.take_pace()), (1., Pace::Breath));
+            l.wait.owner(&c, false);
+            l.wait.end(&c);
+            assert_eq!((l.wait.strength(&c), c.take_pace()), (0., Pace::Still));
+        }
+    }
+    l.wait.end(&c);
+    let mut last = 1.;
+    for offset in [20, 40, 80, 120, 140] {
+        c.tick(ms(1220 + offset));
+        let now = l.wait.strength(&c);
+        assert!(now > 0. && now < last);
+        last = now;
+        c.take_pace();
+    }
+    c.tick(ms(1380));
+    drawn(&l, at);
+    assert_eq!((l.wait.strength(&c), c.take_pace()), (0., Pace::Still));
 }

@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,7 +53,7 @@ from codex_auto_resume import edition  # noqa: E402
 
 BOOTSTRAP = ROOT / "scripts" / "bootstrap.ps1"
 INSTALLER = ROOT / "src" / "setup" / "python" / "install.ps1"
-MAKE_GUI = ROOT / "scripts" / "build" / "make_gui.ps1"
+import rust_release  # noqa: E402
 POWERSHELL = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
               / "WindowsPowerShell" / "v1.0" / "powershell.exe")
 # What stands in for what a release downloads and compiles. Each edition's window is its own.
@@ -68,6 +69,25 @@ def load_builder(name: str):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def window_inputs(root, edition, kind):
+    """Use the same stamp reader and writer with the fixture's native sources.
+
+    The real native release checks Cargo dep-info. The archive fixture has
+    no compiler output, so hash the window inputs directly for this test.
+    """
+    if kind != "window":
+        raise AssertionError(kind)
+    files = ["scripts/build/rust_release.py", gui_stamp.ICON]
+    for workspace in ["src/rust"] + (["src/advanced/rust"] if edition == "advanced" else []):
+        files.extend([workspace + "/Cargo.toml", workspace + "/Cargo.lock"])
+        trees = ["car-adv-window"] if workspace.startswith("src/advanced") else ["car-window", "car-installer", "car-ui"]
+        for name in trees:
+            crate = Path(root) / workspace / "crates" / name
+            files.append((crate / "Cargo.toml").relative_to(root).as_posix())
+            files.extend(f.relative_to(root).as_posix() for f in sorted((crate / "src").rglob("*")) if f.is_file())
+    return files
 
 
 def stand_in(builder, work: Path, root: Path = ROOT) -> None:
@@ -89,11 +109,10 @@ def stand_in(builder, work: Path, root: Path = ROOT) -> None:
     rust.mkdir(parents=True, exist_ok=True)
     (rust / builder.MCP_EXE).write_bytes(LAUNCHER)
     builder.RUST_BUILT = rust
-    # make_gui.ps1 stamps what it builds, and the build refuses an executable without its tree's stamp:
-    # the stand-ins are stamped for `root`, as a build of it would have left them.
-    gui_stamp.write(built / builder.GUI_EXE, root, "standard", "window")
-    if (root / "src" / "advanced" / "gui" / "window.sources").is_file():
-        gui_stamp.write(built / "advanced" / builder.GUI_EXE, root, "advanced", "window")
+    with mock.patch.object(gui_stamp, "inputs", window_inputs):
+        gui_stamp.write(built / builder.GUI_EXE, root, "standard", "window")
+        if (root / "src/advanced/rust/crates/car-adv-window/Cargo.toml").is_file():
+            gui_stamp.write(built / "advanced" / builder.GUI_EXE, root, "advanced", "window")
     builder.ROOT = root
     builder.CACHE = cache
     builder.BUILT = built
@@ -114,7 +133,7 @@ def build(builder, edition_name: str, output: Path) -> Path:
     # a temporary directory, and is taken off again rather than left for every later test.
     path = list(sys.path)
     try:
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(gui_stamp, "inputs", window_inputs):
             builder.main(["--edition", edition_name, "--output", str(output)])
     finally:
         sys.path[:] = path
@@ -140,9 +159,8 @@ def standard_sources(target: Path) -> Path:
         (target / source).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / source, target / source)
     shutil.copytree(ROOT / "src" / "setup" / "python", target / "src" / "setup" / "python")
-    # What the window's stamp is made of (scripts/build/gui_stamp.py): the standard sources and the two scripts.
-    shutil.copytree(ROOT / "src" / "gui", target / "src" / "gui", ignore=skip)
-    for name in gui_stamp.BUILD_SCRIPTS:
+    for name in window_inputs(ROOT, "standard", "window"):
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, target / name)
     return target
 
@@ -286,48 +304,37 @@ class CommandLineTests(unittest.TestCase):
 
 
 class WindowBuildScriptTests(unittest.TestCase):
-    """scripts/build/make_gui.ps1 -Edition: the overlay is read for the advanced window and only then."""
-
     def setUp(self):
-        self.script = MAKE_GUI.read_text(encoding="utf-8")
+        self.script = Path(rust_release.__file__).read_text(encoding="utf-8")
 
     def test_it_takes_the_two_editions_and_builds_the_standard_one_unless_told(self):
-        self.assertIn("[ValidateSet('standard', 'advanced')]", self.script)
-        self.assertIn("[string]$Edition = 'standard'", self.script)
+        self.assertEqual(set(rust_release.EDITIONS), {"standard", "advanced"})
+        self.assertIn('parser.add_argument("--edition", choices=EDITIONS, default="standard")', self.script)
 
     def test_the_overlay_is_read_only_for_the_advanced_window(self):
-        self.assertEqual(self.script.count(r"Read-SourceList 'src\advanced\gui\window.sources'"), 1)
-        # v0.6.27: and the host's own list (src/gui/host.sources), which only the standard run reads.
-        self.assertEqual(self.script.count("Read-SourceList '"), 3, "the window's list, the overlay and the host's")
-        self.assertEqual(self.script.count(r"Read-SourceList 'src\gui\host.sources'"), 1)
-        branch = self.script[self.script.index("if ($Edition -eq 'advanced') {\n    $WindowSources"):]
-        branch = branch[:branch.index("}")]
-        self.assertIn(r"Read-SourceList 'src\advanced\gui\window.sources'", branch)
-        host = self.script[self.script.index("if ($Edition -eq 'standard') {"):]
-        host = host[:host.index("\n}")]
-        self.assertIn(r"Read-SourceList 'src\gui\host.sources'", host)
-        self.assertNotIn(r"src\advanced\gui", host, "the host is one file for both editions")
+        build = self.script.split("def build(edition: str)", 1)[1].split("\ndef ", 1)[0]
+        standard = build.index('standard_build(WORKSPACES["standard"])')
+        guard = build.index('if edition == "standard":\n        return')
+        overlay = build.index("workspace = WORKSPACES[edition]")
+        self.assertLess(standard, guard)
+        self.assertLess(guard, overlay)
+        self.assertIn('host = host or built("standard") / HOST_EXE', self.script)
+        self.assertNotIn("car-adv-window", (ROOT / "src/rust/Cargo.toml").read_text(encoding="utf-8"))
 
-    def test_the_advanced_window_goes_where_the_release_build_takes_it_from(self):
-        builder = load_builder("make_release_window")
-        self.assertIn("if ($Edition -eq 'advanced') { $Out = Join-Path $Out 'advanced' }", self.script)
-        self.assertEqual(builder.BUILT / "advanced", ROOT / "build" / "advanced")
-        ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
-        self.assertIn("/build/", ignored)
+    def test_the_advanced_window_goes_where_the_release_build_takes_it(self):
+        self.assertEqual(rust_release.built("advanced"), ROOT / "src/advanced/rust/target/release")
+        self.assertEqual(rust_release.built("standard"), ROOT / "src/rust/target/release")
+        self.assertEqual(rust_release.WINDOW_EXES, {"standard": "CodexAutoResumeSettings.exe",
+                                                     "advanced": "CodexAutoResumeSettingsAdvanced.exe"})
+        self.assertIn("window = window or built(edition) / WINDOW_EXES[edition]", self.script)
+        self.assertIn("check_cargo_built(built(edition) / WINDOW_EXES[edition], WORKSPACES[edition])", self.script)
 
-    def test_it_compiles_no_launcher_and_places_cargos_since_the_rust_core(self):
-        """v0.6.27: the MCP launcher is car-bin's Rust one (D18), so make_gui.ps1 compiles the window (and the host) alone;
-        the standard run places the launcher from the standard workspace's release build beside them, as v0.6.26's
-        standard run left its own (src/advanced/tests/test_advanced_page_standard.py reads it there)."""
-        self.assertEqual(self.script.count("\nBuild -Name "), 1)
-        self.assertNotIn("-Name 'codex-auto-resume-mcp.exe'", self.script)
+    def test_it_compiles_no_launcher_and_places_cargos_since_the_rust_build(self):
+        self.assertIn('launcher = launcher or (legacy or built("standard")) / make_release.MCP_EXE', self.script)
+        self.assertEqual(self.script.count("copy(launcher, stage, MCP_LAUNCHER)"), 1)
         self.assertNotIn("McpLauncher.cs", self.script)
-        launcher = self.script.index(r"'target\release\codex-auto-resume-mcp.exe'")
-        guard = self.script.rindex("if ($Edition -eq 'standard') {", 0, launcher)
-        self.assertGreater(guard, self.script.index("Build -Name 'CodexAutoResume.exe'"), "a block of its own")
-        self.assertIn("$placed = Join-Path $Out 'codex-auto-resume-mcp.exe'", self.script[launcher:])
-        # Built, when the workspace has none yet, as scripts/build/rust_release.py's build() builds it.
-        self.assertIn("'. tools/rustflags.sh release && cargo build --release --locked'", self.script[launcher:])
+        self.assertIn("cargo build --release --locked", self.script)
+
 
 LIFT = r"""
 $ErrorActionPreference = 'Stop'

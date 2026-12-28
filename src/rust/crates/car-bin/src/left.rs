@@ -54,22 +54,45 @@ fn in_state_dir(paths: &Paths, name: &str) -> String {
 /// A person's requests to read usage (car-store's `schedule.rs`): one file each, gone once it is answered.
 const USAGE_CHECKS: &str = "usage-checks";
 
-/// `<prefix><letters><suffix>`, some letters and each one that `allowed` takes.
-fn named(name: &str, prefix: &str, suffix: &str, allowed: impl Fn(u8) -> bool) -> bool {
+/// Only a writer's exact stem between this prefix and suffix.
+fn named(name: &str, prefix: &str, suffix: &str, allowed: impl Fn(&str) -> bool) -> bool {
     name.strip_prefix(prefix)
         .and_then(|rest| rest.strip_suffix(suffix))
-        .is_some_and(|part| !part.is_empty() && part.bytes().all(allowed))
+        .is_some_and(|part| !part.is_empty() && allowed(part))
 }
 
-fn hex(byte: u8) -> bool {
-    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
+fn interruption_id(id: &str) -> bool {
+    id.len() == 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn pid(s: &str) -> bool {
+    !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit()) && s.parse::<u32>().is_ok()
+}
+
+// The pid and timestamp, with an optional sequence number.
+fn temporary(name: &str) -> bool {
+    let Some(part) = name.strip_suffix(".tmp") else {
+        return false;
+    };
+    let mut parts = part.split('-');
+    let number = |s: &str| {
+        (s == "0" || !s.starts_with('0'))
+            && s.bytes().all(|b| b.is_ascii_digit())
+            && s.parse::<u64>().is_ok()
+    };
+    parts.next().is_some_and(pid)
+        && parts.next().is_some_and(number)
+        && parts.next().is_none_or(number)
+        && parts.next().is_none()
 }
 
 /// What v0.6.29 writes beside the state, and what a watcher that was ended leaves of it: the receipts of answered
 /// requests, which folder the default home was, a state being made, SQLite's journal over the state and the receipts,
 /// and the ticket of words that were being sent.
 fn beside_the_state(name: &str) -> bool {
-    let counted = |byte: u8| byte.is_ascii_digit() || byte == b'-';
     matches!(
         name,
         "usage-answers.sqlite"
@@ -79,18 +102,20 @@ fn beside_the_state(name: &str) -> bool {
             | "default-home.txt"
             | "homes-lost.txt"
             | ".state-new.lock"
-    ) || named(name, "default-home.", ".tmp", |byte| byte.is_ascii_digit())
-        || named(name, ".state-", ".tmp", counted)
-        || named(name, ".state-", ".tmp-journal", counted)
-        || named(name, "state.sqlite-mj", "", |byte| byte.is_ascii_hexdigit())
-        || named(name, "once-words-", ".spent", hex)
+    ) || named(name, "default-home.", ".tmp", pid)
+        || named(name, "homes-lost.", ".tmp", pid)
+        || named(name, ".state-", "", temporary)
+        || named(name, ".state-", "-journal", temporary)
+        || named(name, "state.sqlite-mj", "", |s| {
+            s.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+        || named(name, "once-words-", ".spent", interruption_id)
 }
 
 /// A request of a person's, its lock, and one that was being written.
 fn a_request(name: &str) -> bool {
-    let counted = |byte: u8| byte.is_ascii_digit() || byte == b'-';
-    let name = name.strip_suffix(".lock").unwrap_or(name);
-    named(name, "", "", hex) || name == "early" || named(name, "", ".tmp", counted)
+    let key = name.strip_suffix(".lock").unwrap_or(name);
+    interruption_id(key) || key == "early" || temporary(name)
 }
 
 /// The launcher and start-with-Codex write these beside the rotating logs.
@@ -323,6 +348,7 @@ fn a_purge_names_the_receipts_the_tickets_and_the_requests() {
         "default-home.txt",
         "homes-lost.txt",
         "default-home.4242.tmp",
+        "homes-lost.4242.tmp",
         ".state-new.lock",
         ".state-4242-4745-0.tmp",
         ".state-4242-4745-0.tmp-journal",
@@ -337,6 +363,11 @@ fn a_purge_names_the_receipts_the_tickets_and_the_requests() {
         "default-home.mine.tmp",
         ".state-mine.tmp",
         "once-words-mine.spent",
+        "once-words-cafe.spent",
+        "homes-lost.0.tmp",
+        "homes-lost.4294967296.tmp",
+        "default-home.001.tmp",
+        ".state-1.tmp",
         "state.sqlite-mine",
     ] {
         assert!(!beside_the_state(name), "{name}");
@@ -345,7 +376,15 @@ fn a_purge_names_the_receipts_the_tickets_and_the_requests() {
     for name in [&id, lock.as_str(), "early", "4242-4745-0.tmp"] {
         assert!(a_request(name), "{name}");
     }
-    for name in ["notes", "notes.lock", "notes.tmp", ".tmp"] {
+    for name in [
+        "notes",
+        "notes.lock",
+        "notes.tmp",
+        ".tmp",
+        "cafe",
+        "cafe.lock",
+        "1.tmp",
+    ] {
         assert!(!a_request(name), "{name}");
     }
 }

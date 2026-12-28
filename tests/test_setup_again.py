@@ -393,12 +393,15 @@ class ArchivePurge(h.Scratch):
             ".owned-by-codex-auto-resume", "state.v6-backup-20261131T235959Z.sqlite",
             "settings.unreadable-20251131T235959Z.json", "usage-answers.sqlite.bak",
             "default-home.mine.tmp", ".state-mine.tmp", "once-words-mine.spent",
+            "once-words-cafe.spent", "once-words-" + "a" * 63 + ".spent", "homes-lost.0.tmp",
+            "homes-lost.4294967296.tmp", "default-home.001.tmp", ".state-1.tmp", ".state-4294967296-1.tmp",
             "compatibility.json.unavailable", "settings.mine.json.tmp", "selfcheck.01.json.tmp",
             "edition-left.4294967296.tmp", "compatibility.999999999999999999999999999999.json.tmp")]
-        personal.extend(requests / name for name in ("notes", "notes.lock", "notes.tmp", ".tmp"))
+        personal.extend(requests / name for name in ("notes", "notes.lock", "notes.tmp", ".tmp", "cafe", "cafe.lock", "1.tmp", "1-18446744073709551616.tmp", "a" * 65))
         for path in personal:
             path.write_bytes(b"mine")
-        for path in (requests / "early.lock", self.config / "usage-answers.sqlite"):
+        for path in (requests / "early.lock", self.config / "usage-answers.sqlite", self.config / "homes-lost.42.tmp",
+                     requests / "123-456-0.tmp", requests / ("b" * 64), self.config / ("once-words-" + "b" * 64 + ".spent")):
             path.touch()
         self.run_body(h.INSTALL, """
 if (-not (Remove-PurgeRemainder (Get-Item (Join-Path $OwnedHome 'config')))) { throw 'retry' }

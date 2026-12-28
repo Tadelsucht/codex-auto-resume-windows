@@ -115,6 +115,9 @@ pub fn snapshot(
             .unwrap_or(Value::Null),
     );
     set(&mut found, "shape", Value::Null);
+    if let Some(n) = seen.and_then(|facts| facts.get("database_holders")) {
+        set(&mut found, "database_holders", n.clone());
+    }
     let (mut mains, mut under_main, mut under_helper) = (0i64, 0i64, 0i64);
     let _ = (|| -> crate::errors::Result<()> {
         let rows: Vec<Value> = rows
@@ -268,7 +271,9 @@ fn flag(value: &Value) -> Value {
 /// `_layout(value)`: a kept snapshot's closed shape.
 fn kept_layout(value: &Value) -> Value {
     let mut kept = Map::new();
-    for name in COUNTS {
+    for name in COUNTS.into_iter().chain(
+        matches!(get(value, "database_holders"), Value::Int(_)).then_some("database_holders"),
+    ) {
         let each = get(value, name);
         let fine = matches!(each, Value::Int(_))
             && pyval::less_or_equal(&Value::from(0), each).unwrap_or(false)
@@ -501,12 +506,16 @@ impl Watch {
         if changed {
             self.key = Some(key);
             (self.log)(&format!(
-                "Codex layout: {} main, {} helper, engines {} under the main, {} under a helper, {} elsewhere; {}",
+                "Codex layout: {} main, {} helper, engines {} under the main, {} under a helper, {} elsewhere{}; {}",
                 count(get_or_zero(found, "mains")),
                 count(get_or_zero(found, "helpers")),
                 count(get_or_zero(found, "engines_under_main")),
                 count(get_or_zero(found, "engines_under_helper")),
                 count(get_or_zero(found, "engines_elsewhere")),
+                match get(found, "database_holders") {
+                    Value::Int(n) => format!(", {n} holding databases"),
+                    _ => String::new(),
+                },
                 if pyval::truthy(get(found, "paired")) {
                     "paired"
                 } else {

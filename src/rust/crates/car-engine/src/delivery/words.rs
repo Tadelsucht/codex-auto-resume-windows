@@ -1,5 +1,5 @@
 use super::*;
-use std::{cell::Cell, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 const GRACE: f64 = 300.;
 
@@ -13,33 +13,39 @@ enum Refusal {
 #[derive(Clone, Copy)]
 struct Failure {
     since: f64,
-    last: f64,
+    draft: Option<[u8; 32]>,
     at: Refusal,
     told: bool,
 }
 
-/// One clock and one notice for the file across all watched homes.
-/// A successful early read cannot prove a later lock or write works.
+/// Shared by the watcher, with one deadline per waiting recovery.
 #[derive(Default, Clone)]
-pub struct WordWait(Rc<Cell<Option<Failure>>>);
+pub struct WordWait(Rc<RefCell<HashMap<String, Failure>>>);
+
+fn fingerprint(words: &Value) -> Option<[u8; 32]> {
+    match words {
+        Value::Str(s) => Some(car_machine::hash::sha256(s.as_bytes())),
+        _ => None,
+    }
+}
 
 impl Engine {
-    fn blocked(&self, at: Refusal) -> bool {
+    fn blocked(&self, key: &str, at: Refusal) -> bool {
         let now = (self.monotonic)();
-        let mut run = self.word_wait.0.get().unwrap_or(Failure {
+        let mut waits = self.word_wait.0.borrow_mut();
+        let run = waits.entry(key.into()).or_insert_with(|| Failure {
             since: now,
-            last: now,
+            draft: self.once_seen.get(key).and_then(fingerprint),
             at,
             told: false,
         });
-        run.last = now;
         run.at = at;
-        self.word_wait.0.set(Some(run));
         now - run.since >= GRACE
     }
 
-    fn kept_plain(&self) -> bool {
-        let Some(mut run) = self.word_wait.0.get() else {
+    fn kept_plain(&self, key: &str) -> bool {
+        let mut waits = self.word_wait.0.borrow_mut();
+        let Some(run) = waits.get_mut(key) else {
             return false;
         };
         if (self.monotonic)() - run.since < GRACE {
@@ -47,16 +53,14 @@ impl Engine {
         }
         if !run.told {
             run.told = true;
-            self.word_wait.0.set(Some(run));
-            // The launch guard borrows the engine. Log outside the guard.
             self.kept_notice.set(true);
         }
         true
     }
 
-    pub(crate) fn word_delay(&self) -> f64 {
+    pub(crate) fn word_delay(&self, key: &str) -> f64 {
         let poll = self.options.state_poll_seconds;
-        if let Some(run) = self.word_wait.0.get() {
+        if let Some(run) = self.word_wait.0.borrow().get(key) {
             let left = GRACE - ((self.monotonic)() - run.since);
             if left > 0. {
                 return poll.min(left);
@@ -65,10 +69,11 @@ impl Engine {
         poll
     }
 
-    fn plain_before_launch(&self) -> bool {
+    fn plain_before_launch(&self, key: &str) -> bool {
         self.word_wait
             .0
-            .get()
+            .borrow()
+            .get(key)
             .is_some_and(|run| run.at == Refusal::Spent && (self.monotonic)() - run.since >= GRACE)
     }
 
@@ -83,13 +88,13 @@ impl Engine {
             return match file.unchanged(key, seen) {
                 Ok(Value::Bool(false)) => false,
                 Ok(Value::Bool(true)) => {
-                    let kept = self.kept_plain();
-                    if self.plain_before_launch() {
-                        self.word_wait.0.take();
+                    let kept = self.kept_plain(key);
+                    if self.plain_before_launch(key) {
+                        self.word_wait.0.borrow_mut().remove(key);
                     }
                     kept
                 }
-                _ => self.blocked(Refusal::Read) && self.kept_plain(),
+                _ => self.blocked(key, Refusal::Read) && self.kept_plain(key),
             };
         }
         match file.ready(key, spent) {
@@ -98,18 +103,19 @@ impl Engine {
                     || !self
                         .word_wait
                         .0
-                        .get()
+                        .borrow()
+                        .get(key)
                         .is_some_and(|run| run.at == Refusal::Write)
                 {
-                    self.word_wait.0.take();
+                    self.word_wait.0.borrow_mut().remove(key);
                 }
                 ready
             }
             Err(_) if spent => {
-                self.blocked(Refusal::Spent);
+                self.blocked(key, Refusal::Spent);
                 false
             }
-            Err(_) => self.blocked(Refusal::Read) && self.kept_plain(),
+            Err(_) => self.blocked(key, Refusal::Read) && self.kept_plain(key),
         }
     }
 
@@ -131,16 +137,6 @@ impl Engine {
         let Some(once) = self.once_words.as_ref() else {
             return Ok(Some((message, None)));
         };
-        // A cancelled recovery may never reach the final check. A
-        // later outage gets a fresh grace, even on a different home.
-        if self
-            .word_wait
-            .0
-            .get()
-            .is_some_and(|run| (self.monotonic)() - run.last > GRACE)
-        {
-            self.word_wait.0.take();
-        }
         // A copied turn and the first default-home note prove no ownership.
         let proven = || {
             Ok(!self.home_key.is_empty()
@@ -154,15 +150,15 @@ impl Engine {
         };
         let words = match once.preparing(&key, folder, &proven) {
             Ok(Some(words)) => words,
-            Err(_) if self.blocked(Refusal::Read) => {
-                self.kept_plain();
+            Err(_) if self.blocked(&key, Refusal::Read) => {
+                self.kept_plain(&key);
                 return Ok(Some((message, None)));
             }
             result => {
                 let (event, delay) = if result.is_ok() {
                     ("once_words_kept", 300.)
                 } else {
-                    ("once_words_unavailable", self.word_delay())
+                    ("once_words_unavailable", self.word_delay(&key))
                 };
                 self.log(Some(rec.thread()), event, Value::Null);
                 self.transition(
@@ -176,6 +172,17 @@ impl Engine {
                 return Ok(None);
             }
         };
+        // Restoring spent words can change the save time. Match their
+        // content, so a replacement never inherits a plain fallback.
+        if self
+            .word_wait
+            .0
+            .borrow()
+            .get(&key)
+            .is_some_and(|run| run.draft != fingerprint(&words))
+        {
+            self.word_wait.0.borrow_mut().remove(&key);
+        }
         self.once_seen.insert(key, words.clone()); // what the file held as this one was built
         let environ = continuation::Environ {
             variable: &|name: &str| (self.environ)(name),
@@ -198,11 +205,9 @@ impl Engine {
         Ok(Some(match joined {
             Ok(Value::Str(joined)) => {
                 let joined = String::from_utf8_lossy(joined.as_bytes()).into_owned();
-                if joined != message {
-                    (joined, Some(words))
-                } else {
-                    (message, None)
-                }
+                // A valid template can expand to nothing (for example
+                // {attempt} at a usage limit). Spend that draft too.
+                (joined, (words != Value::Null).then_some(words))
             }
             _ => (message, None),
         }))
@@ -233,7 +238,7 @@ impl Engine {
                 // Only rebuild a refused send. A newly due record still
                 // gets its own readable words, even after another's stop.
                 if text_of(before, "last_error") == Some("released_before_send")
-                    && self.plain_before_launch()
+                    && self.plain_before_launch(&key)
                 {
                     return Ok(Some(plain));
                 }
@@ -247,12 +252,12 @@ impl Engine {
                     return Ok(Some(plain));
                 }
                 if file.unchanged(&key, seen) != Ok(Value::Bool(false))
-                    && self.blocked(Refusal::Write)
+                    && self.blocked(&key, Refusal::Write)
                 {
                     return Ok(Some(plain));
                 }
             }
-            _ if self.blocked(Refusal::Read) => return Ok(Some(plain)),
+            _ if self.blocked(&key, Refusal::Read) => return Ok(Some(plain)),
             _ => (),
         }
         self.refund_launch(before, claim, "waiting_retry", "released_before_send")?;
@@ -296,6 +301,10 @@ impl Engine {
                 .and_then(crate::rec::state_of)
                 .is_some_and(|state| state.is_waiting() || state.is_claimed()))
         };
+        self.word_wait
+            .0
+            .borrow_mut()
+            .retain(|key, _| keep(key).unwrap_or(true));
         let pruned = self
             .once_words
             .as_ref()

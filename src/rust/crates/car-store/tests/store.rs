@@ -507,8 +507,7 @@ fn retry_after_wake_is_independent_of_the_journal() {
     assert_eq!(found, (true, false));
 }
 
-/// The receipts' file as a first answer that could not be written left it, one that is no database any more, and many
-/// answers: the next request is answered each time, and the file holds the newest alone.
+/// Preserve damaged receipts, initialize empty ones and bound the answer history.
 #[test]
 fn answered_requests_survive_a_broken_or_an_empty_receipts_file() {
     let home = scratch("receipts");
@@ -521,19 +520,17 @@ fn answered_requests_survive_a_broken_or_an_empty_receipts_file() {
     );
     let receipts = home.join("usage-answers.sqlite");
     let id = key(0);
-    for (round, before) in [
-        &b""[..],
-        b"not a database, and long enough to be read as one",
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    let broken = b"not a database, and long enough to be read as one";
+    for (round, before) in [&b"x"[..], broken, b""].into_iter().enumerate() {
         std::fs::write(&receipts, before).unwrap();
         let at = NOW + round as f64;
         assert!(store.ask_usage_check(&id, at, "retry").unwrap());
         assert!(!store.usage_check_done(&id, at, at).unwrap_or(false));
         store.usage_not_checked(&id, at, "busy").unwrap();
         assert_eq!(store.usage_check_asked(&id), None, "round {round}");
+        if !before.is_empty() {
+            assert_eq!(std::fs::read(&receipts).unwrap(), before);
+        }
     }
     let db = rusqlite::Connection::open(&receipts).unwrap();
     db.execute_batch(

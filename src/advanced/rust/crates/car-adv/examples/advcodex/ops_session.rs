@@ -121,6 +121,11 @@ pub fn run(context: &Context, op: &str, args: &[Value]) -> Out {
                     "no time"
                 };
                 map.insert("waited".into(), word.into());
+                // The reference asked its next question after its whole wait, when the helper was gone and its pipe
+                // closed. Asked sooner, the next request can still be written, and the answer is told otherwise.
+                if *waited < seconds && matches!(found, Ok((Err(_), _))) {
+                    std::thread::sleep(std::time::Duration::from_secs_f64(seconds - waited));
+                }
             }
             out.push(shown);
             continue;

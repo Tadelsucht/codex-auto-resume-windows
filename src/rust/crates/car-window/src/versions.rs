@@ -188,7 +188,7 @@ impl Versions {
             m,
             room,
             skin,
-            &s("pick.title"),
+            (&s("pick.title"), Some("Maximize")),
             &self.locale,
             (740., 460.),
         )?;

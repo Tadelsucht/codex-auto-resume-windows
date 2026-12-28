@@ -255,10 +255,15 @@ impl Backend for Transport {
     }
 
     fn app_identity(&self) -> Py<Value> {
-        match self.held().app_identity() {
-            Ok(found) => Ok(found.unwrap_or(Value::Null)),
-            Err(error) => Err(error.class()),
-        }
+        self.held()
+            .recovery_identity(None)
+            .map_err(|error| error.class())
+    }
+
+    fn app_for_thread(&self, thread_id: &str) -> Py<Value> {
+        self.held()
+            .recovery_identity(Some(thread_id))
+            .map_err(|error| error.class())
     }
 
     fn loaded(&self, thread_id: &str, app_identity: &Value) -> Py<Value> {

@@ -368,3 +368,80 @@ fn restored_attempts_still_need_every_check() {
     );
     assert!(message.contains("Every safety check still applies"));
 }
+
+#[test]
+fn narrow_lists_give_readable_cells_priority_in_every_catalog() {
+    use crate::pages::statistics::audit::matrix_one;
+    use car_ui::list::{Row, fit};
+    for &locale in car_words::l10n::LOCALES {
+        matrix_one(locale, |layout, _, setter| {
+            for page in ["pending", "history"] {
+                setter.set_scale(1.);
+                let shell = mount(layout, &data(page), &mut Book::default());
+                let live = list(&shell);
+                let pending = page == "pending";
+                let count = if pending { 6 } else { 5 };
+                assert_eq!(live.columns.len(), count);
+                let titles = live
+                    .columns
+                    .iter()
+                    .map(|c| (c.title.as_str(), c.weight))
+                    .collect::<Vec<_>>();
+                let cells = if pending {
+                    vec![
+                        "Example conversation",
+                        "Waiting for the next check",
+                        "Usage limit reached",
+                        "12:34",
+                        "2",
+                        "",
+                    ]
+                } else {
+                    vec![
+                        "Example conversation",
+                        "Recovered",
+                        "Usage limit reached",
+                        "12:34",
+                        "12:35",
+                    ]
+                };
+                let mut row = Row::new("one", cells.into_iter().map(String::from).collect());
+                row.chip = Some(car_ui::theme::Token::Waiting);
+                for scale in [1., 2.] {
+                    setter.set_scale(scale);
+                    let m = car_ui::layout::Measuring {
+                        scale,
+                        ..layout.measure
+                    };
+                    let mut measured = table::list(String::new(), locale, &titles, m);
+                    table::sample(&mut measured, std::slice::from_ref(&row), m);
+                    let cols = &measured.columns;
+                    let px = |n: f32| (n * scale).round_ties_even() as i32;
+                    let room = px(if pending { 464. } else { 736. });
+                    let widths = fit(cols, room, scale);
+                    let mut cut = false;
+                    let mut spare = false;
+                    for (i, (column, &given)) in cols.iter().zip(&widths).enumerate() {
+                        let floor = px(if column.switch { 56. } else { 48. });
+                        let cell = px(column.widest);
+                        let need = floor.max(if i == 0 {
+                            cell.min(px(column.heading))
+                        } else {
+                            cell
+                        });
+                        let kept = need.min(px(96.));
+                        cut |= given + 1 < kept;
+                        spare |= i + 1 < count && given > need + 1;
+                        if locale == "de" && pending && scale == 2. && (1..=4).contains(&i) {
+                            assert!(given + 1 >= kept, "{i}: {widths:?}");
+                            if i <= 2 {
+                                assert!(given > px(column.heading), "{i}: {widths:?}");
+                            }
+                        }
+                    }
+                    assert!(!(cut && spare), "{page} {locale} {scale}: {widths:?}");
+                }
+            }
+        });
+    }
+}

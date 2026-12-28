@@ -410,34 +410,38 @@ class ProbeTests(unittest.TestCase):
                   "queue": {"continuations_sent": 0, "deletes": 0}, "probe": summary}
         self.assertIn("host probe: 2 lines", soak.text_report(report))
 
-    @unittest.skipUnless(soak.CSC.is_file(), "needs the in-box C# compiler")
+    @unittest.skipUnless(shutil.which("cargo"), "the Rust toolchain is not available")
     def test_the_shipped_host_carries_no_host_probe_and_the_probe_host_does(self):
-        """HostMain.cs HostSoakProbe is compiled only with /define:SOAK_PROBE: make_gui.ps1 never passes it, and a host
-        built as it builds carries neither the probe's variable nor its field names (C# literals are UTF-16)."""
-        self.assertNotIn("SOAK_PROBE", (ROOT / "scripts" / "build" / "make_gui.ps1").read_text(encoding="utf-8"))
-        wires = [word.encode("utf-16-le") for word in ("CAR_SOAK_PROBE", "managed_after")]
+        import test_host_shell
         with tempfile.TemporaryDirectory(prefix="car-soak-test-") as folder:
-            for probe in (False, True):
-                built = Path(folder) / ("probe" if probe else "shipped")
-                built.mkdir()
-                data = soak.compile_host(built, probe=probe).read_bytes()
-                for wire in wires:
-                    with self.subTest(probe=probe, wire=wire):
-                        self.assertEqual(wire in data, probe)
+            root = Path(folder)
+            shipped = test_host_shell.build_host(root)
+            with self.assertRaises(SystemExit):
+                soak.soak_host(shipped)
+            normal = shipped.read_bytes()
+            probe = soak.compile_host(root).read_bytes()
+            for word in (b"CAR_SOAK_PROBE", b"CAR_SOAK_KEEP_ICONS"):
+                self.assertNotIn(word, normal)
+                self.assertIn(word, probe)
 
-    @unittest.skipUnless(soak.CSC.is_file(), "needs the in-box C# compiler")
     def test_only_the_tray_light_host_keeps_its_icon_hidden(self):
-        """TrayIcon.cs KeepHidden is compiled only with /define:SOAK_TRAY_HIDDEN (--tray-light): make_gui.ps1 never passes
-        it, so a host built as it builds shows its icon; both defines together build."""
-        self.assertNotIn("SOAK_TRAY_HIDDEN", (ROOT / "scripts" / "build" / "make_gui.ps1").read_text(encoding="utf-8"))
+        crates = ROOT / "src" / "rust" / "crates"
+        features = (crates / "car-tray" / "Cargo.toml").read_text(encoding="utf-8")
+        self.assertIn('soak = ["car-platform/soak-tray"]', features)
+        tray = (crates / "car-platform" / "src" / "ui" / "tray.rs").read_text(encoding="utf-8")
+        self.assertRegex(tray, r'#\[cfg\(feature = "soak-tray"\)\]\s+if matches!\(change, '
+                               r'Change::Add \| Change::Modify \| Change::Frame\) \{\s+d.uFlags \|= NIF_STATE;'
+                               r'\s+d.dwState = NIS_HIDDEN;\s+d.dwStateMask = NIS_HIDDEN;')
+        self.assertEqual(tray.count("NIS_HIDDEN;"), 2)
+
+    def test_an_ordinary_host_is_refused_before_staging(self):
         with tempfile.TemporaryDirectory(prefix="car-soak-test-") as folder:
-            for probe, hidden in ((False, False), (False, True), (True, True)):
-                built = Path(folder) / ("%s-%s" % (probe, hidden))
-                built.mkdir()
-                data = soak.compile_host(built, probe=probe, tray_hidden=hidden).read_bytes()
-                with self.subTest(probe=probe, hidden=hidden):
-                    self.assertEqual(b"KeepHidden" in data, hidden)
-                    self.assertEqual("CAR_SOAK_PROBE".encode("utf-16-le") in data, probe)
+            host = Path(folder) / "CodexAutoResume.exe"
+            with self.assertRaises(SystemExit):
+                soak.soak_host(host)
+            host.write_bytes(b"ordinary")
+            with self.assertRaises(SystemExit):
+                soak.soak_host(host)
 
     def test_the_tray_light_is_the_rust_watchers_alone(self):
         """--tray-light turns show_tray on for a Rust world only, and says so in the report; a Python world keeps it off

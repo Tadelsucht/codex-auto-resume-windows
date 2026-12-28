@@ -114,7 +114,10 @@ impl Engine {
     ) -> bool {
         use crate::py::{eq, get, s, truthy};
         let thread = s(claim, "thread_id");
-        if !self.backend.app_identity().is_ok_and(|id| eq(&id, app))
+        if !self
+            .backend
+            .app_for_thread(&thread)
+            .is_ok_and(|id| eq(&id, app))
             || !self
                 .backend
                 .loaded(&thread, app)
@@ -209,7 +212,9 @@ impl LaunchGuard for SubmissionGuard<'_> {
         result
     }
     fn key(&self) -> Option<&str> {
-        Some(&self.key)
+        // A key alone cannot reconstruct the draft check. Have the
+        // scenario backend enter this guard, including words_ready.
+        (!self.engine.once_seen.contains_key(&self.key)).then_some(self.key.as_str())
     }
 }
 

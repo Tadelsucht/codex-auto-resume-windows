@@ -23,113 +23,57 @@ use crate::rescan::RescanEngine;
 
 const NONE: &str = "AttributeError";
 
+// The read-only engine has no such service. Keep every refused call identical.
+macro_rules! absent {
+    ($(fn $name:ident(&self $(, _: $arg:ty)* $(,)?) -> $out:ty;)+) => {
+        $(fn $name(&self, $(_: $arg),*) -> Py<$out> {
+            Err(NONE)
+        })+
+    };
+}
+
 /// `None` as an engine's store.
 pub struct NoStore;
 
 impl car_scheduler::Store for NoStore {
-    fn get(&self, _: &str) -> Py<Option<Row>> {
-        Err(NONE)
-    }
-    fn update(&self, _: &str, _: &Row, _: Option<f64>, _: Option<&str>, _: i64) -> Py<()> {
-        Err(NONE)
-    }
-    fn thread_enabled(&self, _: &str) -> Py<bool> {
-        Err(NONE)
-    }
-    fn settings(&self) -> Py<Row> {
-        Err(NONE)
-    }
-    fn correlate(&self, _: &str, _: &str, _: f64, _: &Correlate) -> Py<bool> {
-        Err(NONE)
-    }
-    fn release_withdrawn(&self, _: &str, _: f64, _: &Withdrawn) -> Py<bool> {
-        Err(NONE)
-    }
-    fn records_where(
-        &self,
-        _: &[&str],
-        _: Option<&str>,
-        _: &mut dyn FnMut(&Row) -> bool,
-    ) -> Py<Vec<Row>> {
-        Err(NONE)
+    absent! {
+        fn get(&self, _: &str) -> Option<Row>;
+        fn update(&self, _: &str, _: &Row, _: Option<f64>, _: Option<&str>, _: i64) -> ();
+        fn thread_enabled(&self, _: &str) -> bool;
+        fn settings(&self) -> Row;
+        fn correlate(&self, _: &str, _: &str, _: f64, _: &Correlate) -> bool;
+        fn release_withdrawn(&self, _: &str, _: f64, _: &Withdrawn) -> bool;
+        fn records_where(&self, _: &[&str], _: Option<&str>, _: &mut dyn FnMut(&Row) -> bool) -> Vec<Row>;
     }
 }
 
 impl car_engine::Store for NoStore {
-    fn record_gates(&self, _: &str, _: &Vector, _: f64) -> Py<()> {
-        Err(NONE)
-    }
-    fn record_would_send(&self, _: &str, _: &Vector, _: f64, _: f64) -> Py<bool> {
-        Err(NONE)
-    }
-    fn submission_guard(&self, _: &str, _: &mut dyn FnMut(bool) -> Value) -> Py<Value> {
-        Err(NONE)
-    }
-    fn recent_claims(&self, _: &str, _: f64) -> Py<Vec<Value>> {
-        Err(NONE)
-    }
-    fn recent_claim_count(&self, _: &str, _: f64) -> Py<i64> {
-        Err(NONE)
-    }
-    fn others_in_flight(&self, _: &str, _: &str) -> Py<i64> {
-        Err(NONE)
-    }
-    fn reserve_detailed(&self, _: &str, _: f64, _: &Claim) -> Py<Claimed> {
-        Err(NONE)
-    }
-    fn release_claim(&self, _: &str, _: &str, _: &str, _: f64, _: Option<f64>) -> Py<bool> {
-        Err(NONE)
-    }
-    fn claimed_on_thread(&self, _: &str) -> Py<Vec<Row>> {
-        Err(NONE)
-    }
-    fn chain_parent(&self, _: &str, _: &str, _: Option<&str>) -> Py<Option<Row>> {
-        Err(NONE)
-    }
-    fn register(&self, _: &Row, _: f64, _: &Register) -> Py<bool> {
-        Err(NONE)
-    }
-    fn thread_tier(&self, _: &str) -> Py<Value> {
-        Err(NONE)
-    }
-    fn enrol_conversation(&self, _: &str, _: &str, _: f64) -> Py<bool> {
-        Err(NONE)
-    }
-    fn hold_changed(&self, _: &str, _: &Value, _: f64) -> Py<bool> {
-        Err(NONE)
-    }
-    fn hold_waiting(&self, _: &[String], _: &str, _: f64) -> Py<i64> {
-        Err(NONE)
-    }
-    fn cancel_waiting(&self, _: &[String], _: f64, _: &str) -> Py<Vec<Value>> {
-        Err(NONE)
-    }
-    fn open_objection_window(&self, _: &str, _: f64, _: f64) -> Py<bool> {
-        Err(NONE)
-    }
-    fn raise_notice(&self, _: &str, _: &str, _: &str, _: f64) -> Py<bool> {
-        Err(NONE)
-    }
-    fn watcher_status(&self) -> Py<Option<Row>> {
-        Err(NONE)
-    }
-    fn usage_checks_asked(&self, _: f64) -> Py<Row> {
-        Err(NONE)
-    }
-    fn usage_not_checked(&self, _: &str, _: f64, _: &str) -> Py<()> {
-        Err(NONE)
-    }
-    fn usage_check_taken(&self, _: &str) -> Py<Value> {
-        Err(NONE)
-    }
-    fn usage_answered(&self, _: &str, _: f64, _: f64, _: &str) -> Py<Option<Row>> {
-        Err(NONE)
-    }
-    fn early_check_asked(&self, _: f64) -> Py<bool> {
-        Err(NONE)
-    }
-    fn early_check_taken(&self) -> Py<()> {
-        Err(NONE)
+    absent! {
+        fn record_gates(&self, _: &str, _: &Vector, _: f64) -> ();
+        fn record_would_send(&self, _: &str, _: &Vector, _: f64, _: f64) -> bool;
+        fn submission_guard(&self, _: &str, _: &mut dyn FnMut(bool) -> Value) -> Value;
+        fn recent_claims(&self, _: &str, _: f64) -> Vec<Value>;
+        fn recent_claim_count(&self, _: &str, _: f64) -> i64;
+        fn others_in_flight(&self, _: &str, _: &str) -> i64;
+        fn reserve_detailed(&self, _: &str, _: f64, _: &Claim) -> Claimed;
+        fn release_claim(&self, _: &str, _: &str, _: &str, _: f64, _: Option<f64>) -> bool;
+        fn claimed_on_thread(&self, _: &str) -> Vec<Row>;
+        fn chain_parent(&self, _: &str, _: &str, _: Option<&str>) -> Option<Row>;
+        fn register(&self, _: &Row, _: f64, _: &Register) -> bool;
+        fn thread_tier(&self, _: &str) -> Value;
+        fn enrol_conversation(&self, _: &str, _: &str, _: f64) -> bool;
+        fn hold_changed(&self, _: &str, _: &Value, _: f64) -> bool;
+        fn hold_waiting(&self, _: &[String], _: &str, _: f64) -> i64;
+        fn cancel_waiting(&self, _: &[String], _: f64, _: &str) -> Vec<Value>;
+        fn open_objection_window(&self, _: &str, _: f64, _: f64) -> bool;
+        fn raise_notice(&self, _: &str, _: &str, _: &str, _: f64) -> bool;
+        fn watcher_status(&self) -> Option<Row>;
+        fn usage_checks_asked(&self, _: f64) -> Row;
+        fn usage_not_checked(&self, _: &str, _: f64, _: &str) -> ();
+        fn usage_check_taken(&self, _: &str) -> Value;
+        fn usage_answered(&self, _: &str, _: f64, _: f64, _: &str) -> Option<Row>;
+        fn early_check_asked(&self, _: f64) -> bool;
+        fn early_check_taken(&self) -> ();
     }
 }
 

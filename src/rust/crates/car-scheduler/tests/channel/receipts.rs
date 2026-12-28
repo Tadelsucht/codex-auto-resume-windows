@@ -1,5 +1,59 @@
 use super::*;
 
+impl Source for World {
+    fn marker_rows(&self, _: &str, proof: &str) -> Py<Vec<Map>> {
+        if self.outage.get() {
+            return Err("SourceError");
+        }
+        Ok(self
+            .history
+            .borrow()
+            .iter()
+            .filter(|(each, _)| each == proof)
+            .map(|(_, row)| row.clone())
+            .collect())
+    }
+    fn queued_rows(&self, thread: &str, proof: &str) -> Py<Vec<Map>> {
+        if self.queue_outage.get() {
+            return Err("SourceError");
+        }
+        Ok(self
+            .queue
+            .borrow()
+            .iter()
+            .filter(|(_, each, held)| each == thread && held == proof)
+            .map(|(id, _, _)| row_of(&[("id", Value::from(id.as_str()))]))
+            .collect())
+    }
+    fn queue_row(&self, _: &str, queue_id: &str, proof: &str) -> Py<Map> {
+        let found = self
+            .queue
+            .borrow()
+            .iter()
+            .find(|(id, _, _)| id == queue_id)
+            .map(|(_, _, held)| held == proof);
+        Ok(row_of(&[
+            ("exists", Value::Bool(found.is_some())),
+            ("has_marker", Value::Bool(found == Some(true))),
+        ]))
+    }
+    fn later_turns(&self, _: &str, _: &Value, _: &str) -> Py<Vec<Map>> {
+        if self.unreadable.get() {
+            return Err("OSError");
+        }
+        Ok(if !self.later.borrow().is_empty() {
+            self.later.borrow().clone()
+        } else if self.undetermined.get() {
+            vec![row_of(&[("kind", Value::from("undetermined"))])]
+        } else {
+            Vec::new()
+        })
+    }
+    fn foreign_queued(&self, _: &str, _: &str) -> Py<i64> {
+        Ok(0)
+    }
+}
+
 fn conflicting(duplicate: bool) -> Core {
     let mut core = Core::new(stub(false).0);
     core.world.lock = Some(Arc::new(Mutex::new(())));
@@ -420,5 +474,36 @@ fn an_overnight_history_outage_logs_only_its_edges_without_delaying_pause() {
     assert_eq!(core.logs.len(), 3);
     core.world.enabled.set(false);
     core.at(28_803.);
+    assert_eq!(core.world.deleted.get(), 1);
+}
+
+#[test]
+fn history_warning_is_retried_until_written() {
+    let mut core = Core::new(stub(false).0);
+    core.queued(&[]);
+    core.world.outage.set(true);
+    core.world.log_outage.set(true);
+    core.at(0.);
+    assert!(core.logs.is_empty());
+    core.world.log_outage.set(false);
+    core.at(1.).at(2.);
+    assert_eq!(core.logs.len(), 1);
+    assert_eq!(core.logs[0].0, "reconciliation_unavailable");
+}
+
+#[test]
+fn history_outage_does_not_hide_a_queue_error_on_pause() {
+    let mut core = Core::new(stub(false).0);
+    core.queued(&[]);
+    core.world.outage.set(true);
+    core.at(0.).at(1.);
+    assert_eq!(core.logs.len(), 1);
+    core.world.enabled.set(false);
+    core.world.queue_outage.set(true);
+    core.at(2.);
+    assert_eq!(core.logs.len(), 2);
+    assert_eq!(core.logs[1].0, "reconciliation_unavailable");
+    core.world.queue_outage.set(false);
+    core.at(3.);
     assert_eq!(core.world.deleted.get(), 1);
 }

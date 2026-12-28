@@ -25,10 +25,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)        # guiscan lives next to this file
+    sys.path.insert(0, _HERE)
 sys.path.insert(0, str(ROOT / "scripts" / "build"))
 
-import guiscan  # noqa: E402
 import gui_stamp  # noqa: E402
 import normalize_pe  # noqa: E402
 
@@ -175,28 +174,9 @@ class RandomlyNamedClassTests(unittest.TestCase):
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
-    def test_the_shipped_window_source_has_no_long_string_switch(self):
-        # The same rule, read from the source, so it fails without a compiler too.
-        for name in guiscan.manifest():
-            text = guiscan.read(name)
-            for match in re.finditer(r"\bswitch\s*\(", text):
-                start = text.find("{", match.end())
-                depth, end = 0, start
-                while end < len(text):
-                    depth += {"{": 1, "}": -1}.get(text[end], 0)
-                    if depth == 0:
-                        break
-                    end += 1
-                cases = len(re.findall(r'\bcase\s+"', text[start:end]))
-                with self.subTest(file=name, line=text.count("\n", 0, match.start()) + 1):
-                    # Measured on this compiler: six string cases produced the class, four did not.
-                    self.assertLess(cases, 5, "a string switch this long makes the build unreproducible")
-
-
 # What makes the in-box compiler write a class named <PrivateImplementationDetails>{GUID}, measured on this compiler
 # (v0.6.27, S6.3d): a string switch of six or more labels (five and fewer do not: it builds a Dictionary for six) and a
-# constant array initializer of three or more primitive elements (one and two do not). The host's sources (src/gui/host.sources)
-# are held to both here, from the text, so a failure shows without a compiler; HostBuildTests proves it with one.
+# constant array initializer of three or more primitive elements (one and two do not).
 STRING_SWITCH_LABELS = 6
 CONSTANT_ARRAY_ELEMENTS = 3
 PRIMITIVES = r"(?:int|uint|long|ulong|short|ushort|byte|sbyte|char|bool|float|double)"
@@ -342,46 +322,7 @@ def constant_arrays(text: str, constants: set) -> list:
 
 
 class HostSourceRuleTests(unittest.TestCase):
-    """The host (src/gui/host.sources) compiles to an image scripts/build/normalize_pe.py accepts: no string switch of six or more
-    labels, no constant primitive array of three or more elements. What replaces them is written in the repository's
-    way - an if chain, an array filled one element at a time (SurfaceMath.Three, Four, or `new int[4]` where the
-    elements are zero), a large table built at its first use from a compact string (src/gui/SurfaceBidi.cs)."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.names = guiscan.SEPARATE + guiscan.host_group("generated")
-        cls.texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in cls.names}
-        cls.constants = set()
-        for text in cls.texts.values():
-            cls.constants |= constants_of(code_of(text))
-
-    def test_the_host_list_is_there(self):
-        self.assertTrue(self.names, "src/gui/host.sources lists nothing")
-        self.assertIn("src/gui/SurfaceBidi.cs", self.names)
-
-    def test_no_string_switch_of_six_or_more_labels_is_in_the_host(self):
-        for name, text in self.texts.items():
-            for line, labels in string_switch_labels(text):
-                with self.subTest(file=name, line=line):
-                    self.assertLess(labels, STRING_SWITCH_LABELS,
-                                    "a string switch of %d labels makes the compiler name a class at random: write an if chain" % labels)
-
-    def test_no_constant_array_of_three_or_more_elements_is_in_the_host(self):
-        for name, text in self.texts.items():
-            for line, count in constant_arrays(text, self.constants):
-                with self.subTest(file=name, line=line):
-                    self.fail("a constant array of %d elements makes the compiler name a class at random: fill it one element "
-                              "at a time (SurfaceMath.Three, Four) or build it at its first use" % count)
-
-    def test_the_window_has_no_constant_array_either(self):
-        constants = set(self.constants)
-        window = {name: guiscan.read(name) for name in guiscan.manifest()}
-        for text in window.values():
-            constants |= constants_of(code_of(text))
-        for name, text in window.items():
-            for line, count in constant_arrays(text, constants):
-                with self.subTest(file=name, line=line):
-                    self.fail("a constant array of %d elements" % count)
+    """Keep the compiler scanner fixtures independent of the retired managed host."""
 
     def test_the_scanner_finds_what_it_is_written_to_find(self):
         """The rules above are only as good as these two readers: each is shown a switch and an array it must refuse and
@@ -409,46 +350,21 @@ class HostSourceRuleTests(unittest.TestCase):
         self.assertEqual(constant_arrays("var a = new[] { Other, 0, 1 };", const), [], "an unknown name is not a constant")
 
 
-HOST_COMPILE = ("/nologo", "/target:winexe", "/platform:x64", "/optimize+", "/reference:System.dll", "/reference:System.Drawing.dll")
-
-
-def compile_host(folder: Path) -> Path:
-    """The host's sources, in src/gui/host.sources' order, with the in-box compiler - scripts/build/make_gui.ps1's arguments less the
-    icon, manifest and version resource, which change no IL."""
-    folder.mkdir(parents=True, exist_ok=True)
-    exe = folder / "CodexAutoResume.exe"
-    sources = [str(ROOT / name) for name in guiscan.SEPARATE + guiscan.host_group("generated")]
-    done = subprocess.run([str(CSC), *HOST_COMPILE, "/out:" + str(exe), *sources],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
-    if done.returncode != 0:
-        raise AssertionError("the host did not compile:\n" + (done.stdout + done.stderr)[-2000:])
-    return exe
-
-
-@unittest.skipUnless(CSC.is_file(), "the in-box C# compiler is not available")
 class HostBuildTests(unittest.TestCase):
-    """The host, built with the real compiler twice, is one program: the normaliser accepts it and the two are equal."""
+    """The release compares the host built by the standard workspace in both builds."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.folder = Path(tempfile.mkdtemp())
-        cls.first = compile_host(cls.folder / "a").read_bytes()
-        time.sleep(1.2)                     # the PE timestamp has one-second resolution
-        cls.second = compile_host(cls.folder / "b").read_bytes()
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.folder, ignore_errors=True)
-
-    def test_the_host_has_no_randomly_named_class(self):
-        self.assertNotIn(b"<PrivateImplementationDetails>{", self.first)
-
-    def test_the_normaliser_accepts_the_host(self):
-        self.assertEqual(normalize_pe.normalise(normalize_pe.normalise(self.first)), normalize_pe.normalise(self.first))
-
-    def test_two_builds_of_the_host_are_the_same_bytes_once_normalised(self):
-        self.assertNotEqual(self.first, self.second, "the raw builds differ in the timestamp and the MVID")
-        self.assertEqual(normalize_pe.normalise(self.first), normalize_pe.normalise(self.second))
+    def test_the_shipped_host_is_in_the_workspace_built_twice(self):
+        workspace = ROOT / "src/rust"
+        cargo = (workspace / "Cargo.toml").read_text(encoding="utf-8")
+        self.assertIn('members = ["crates/*"]', cargo)
+        self.assertNotRegex(cargo, r"(?m)^(?:default-members|exclude)\s*=")
+        tray = (workspace / "crates/car-tray/Cargo.toml").read_text(encoding="utf-8")
+        self.assertIn('[[bin]]\nname = "CodexAutoResume"\npath = "src/main.rs"', tray)
+        release = (ROOT / "scripts/build/rust_release.py").read_text(encoding="utf-8")
+        self.assertIn('HOST_EXE = "CodexAutoResume.exe"', release)
+        self.assertIn('HOST = "payload/app/bin/" + HOST_EXE', release)
+        gui = release.split("GUI_EXECUTABLES = {", 1)[1].split("}", 1)[0]
+        self.assertIn('"src/rust/target/release/" + HOST_EXE: HOST', gui)
 
 
 class RefusalTests(unittest.TestCase):

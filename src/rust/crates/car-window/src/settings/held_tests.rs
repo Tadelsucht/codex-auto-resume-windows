@@ -338,3 +338,42 @@ fn each_notice_part_is_indented_and_needs_both_switches() {
         }
     })
 }
+
+#[test]
+fn appearance_changes_follow_the_latest_baseline_without_overwriting_an_edit() {
+    let d = data(0);
+    let mut m = model(&d);
+    assert!(!m.dirty());
+    let old = m.on("recover_timeout");
+    m.set("recover_timeout", (!old).into());
+    assert!(m.dirty());
+    let sent = m.changes().into_object().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent["recover_timeout"], Value::from(!old));
+    m.set("recover_timeout", old.into());
+    assert!(!m.dirty());
+    for (key, choice) in [
+        ("theme", "dark"),
+        ("design", "classic"),
+        ("interface_language", "ko"),
+        ("panel_theme", "dark"),
+    ] {
+        let original = m.get(key).to_owned();
+        m.set(key, choice.into());
+        assert!(m.dirty());
+        let sent = m.changes().into_object().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[key], Value::from(choice));
+        m.set(key, original.into());
+        assert!(!m.dirty());
+    }
+    assert_eq!(m.get("panel_theme"), "same");
+    let update = |v: &str| Map::from([("panel_theme".into(), Value::from(v))]);
+    m.observe(&update("light"), None);
+    assert_eq!(m.get("panel_theme"), "light");
+    assert!(!m.dirty() && !m.note);
+    m.set("panel_theme", "same".into());
+    m.observe(&update("dark"), None);
+    assert_eq!(m.get("panel_theme"), "same");
+    assert_eq!(m.changes().into_object().unwrap(), update("same"));
+}

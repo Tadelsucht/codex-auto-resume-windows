@@ -1,92 +1,48 @@
-"""No window the Dashboard opens inside itself has an icon in its title bar (the maintainer, 2026-11-01).
-
-The v0.6.15 rule was "the product's icon, or none": the small dialogs hid theirs and the windows with a list wore the
-Dashboard's. The live re-check of the v0.6.20 final (2026-11-01) found both kinds side by side and the maintainer chose one:
-"앱 안에서 새로 창을 띄울 때 아이콘이 없는게 더 나은 거 같아" - a dialog, picker, statement or confirmation has no icon at all.
-Only the Dashboard's main window keeps its icon (and the tray icon, the drawn menu and the popup are other things).
-
-It is decided in one place, Soft.DialogBar (src/gui/SoftTheme.cs): every Form the window builds for a dialog calls it where it
-used to call Soft.TitleBar, and it sets ShowIcon = false. This reads the window's sources, so a new dialog that forgets
-it - or one that takes an Icon again - fails here before anyone opens it. A dialog is never in the taskbar either
-(ShowInTaskbar = false), so none has a button whose icon would show. The setup window (InstallerWindow) is the setup
-program's own and keeps its icon wherever it runs. The built window is Rust: car-platform's
-`a_dialog_has_no_icon_of_its_own` (ui/window/raw.rs) asks the real dialog, as this file asked the compiled C# one.
-"""
-from __future__ import annotations
-
+"""Owned dialogs have neither an application icon nor a separate taskbar button."""
 from pathlib import Path
-import re
-import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import guiscan  # noqa: E402
-
-SOURCES = sorted(list((ROOT / "src" / "gui").glob("*.cs")) + list((ROOT / "src" / "advanced" / "gui").glob("*.cs")))
-# v0.6.24: a dialog is a SoftDialog (its caption its own, src/gui/SoftChrome.cs); a plain Form is held to the rule too.
-MADE = re.compile(r"\b(?:var|Form)\s+(\w+)\s*=\s*new (?:Form|SoftDialog)\(\)")
-# How far after `new Form()` a builder sets the window up: every builder here does it in its first dozen lines.
-REACH = 40
-
-
-def dialogs() -> list:
-    """(source, line number, name, the lines that set the dialog up) of every `new Form()` the window's sources make."""
-    found = []
-    for path in SOURCES:
-        lines = path.read_text(encoding="utf-8").splitlines()
-        for number, line in enumerate(lines, 1):
-            made = MADE.search(line)
-            if made:
-                found.append((path.relative_to(ROOT).as_posix(), number, made.group(1), lines[number:number + REACH]))
-    return found
+CRATES = ROOT / "src/rust/crates"
+WINDOW = CRATES / "car-window/src"
 
 
 class DialogIconTests(unittest.TestCase):
-    def test_the_sources_make_dialogs_at_all(self):
-        # The scan is not vacuous: the Dashboard and the advanced page build fourteen between them.
-        self.assertGreaterEqual(len(dialogs()), 14)
+    def test_dialog_builders_leave_the_caption_and_icons_to_the_shared_dialog(self):
+        builders = 0
+        for folder in (WINDOW, ROOT / "src/advanced/rust/crates/car-adv-window/src"):
+            for path in folder.rglob("*.rs"):
+                if any(part in path.stem for part in ("test", "gaps", "audit", "hunt")):
+                    continue
+                source = path.read_text(encoding="utf-8")
+                if "Dialog::build(" in source:
+                    builders += source.count("Dialog::build(")
+                    self.assertNotRegex(source, r"WM_SETICON|Icon::installed|\.originals\(", str(path))
+        self.assertGreaterEqual(builders, 14)
 
-    def test_every_dialog_takes_its_title_bar_from_the_one_place_that_hides_the_icon(self):
-        for source, line, name, after in dialogs():
-            with self.subTest(source=source, line=line):
-                self.assertTrue(any(re.search(r"\bSoft\.DialogBar\(%s\);" % re.escape(name), later) for later in after),
-                                "%s:%d: call Soft.DialogBar(%s), not Soft.TitleBar: a dialog has no icon" % (source, line, name))
-                self.assertFalse(any(re.search(r"\b%s\.TitleBar|Soft\.TitleBar\(%s\)" % (re.escape(name), re.escape(name)),
-                                               later) for later in after))
+    def test_top_level_and_nested_dialogs_have_an_owner_and_no_icon(self):
+        own = (WINDOW / "app/dialogs/own.rs").read_text(encoding="utf-8")
+        self.assertIn("Session::ask(owner,", own)
+        self.assertIn(".nested(&mail, d, work, theme)", own)
+        dialog = (CRATES / "car-ui/src/dialog.rs").read_text(encoding="utf-8")
+        self.assertRegex(dialog, r"kind: WindowKind::Dialog \{\s*owner,")
+        self.assertIn("title: self.tree.get::<Root>", dialog)
+        window = (CRATES / "car-platform/src/ui/window.rs").read_text(encoding="utf-8")
+        self.assertRegex(window, r"match kind \{\s*Kind::Main \| Kind::Installer \{ owner: None \} => Class::Main,"
+                                 r"\s*_ => Class::Beside,")
+        self.assertIn("owner: kind.owner()", window)
+        self.assertIn("d.tree.paint(", own)
+        for source in (own, dialog):
+            self.assertNotRegex(source, r"(?i)icon|WM_SETICON|taskbar::")
 
-    def test_no_dialog_is_given_an_icon_or_asks_to_show_one(self):
-        for source, line, name, after in dialogs():
-            with self.subTest(source=source, line=line):
-                for later in after:
-                    self.assertFalse(re.search(r"\b%s\.Icon\s*=" % re.escape(name), later), later)
-                    self.assertFalse(re.search(r"\b%s\.ShowIcon\s*=\s*true" % re.escape(name), later), later)
-
-    def test_no_dialog_shows_in_the_taskbar(self):
-        for source, line, name, after in dialogs():
-            with self.subTest(source=source, line=line):
-                self.assertTrue(any(re.search(r"\b%s\.ShowInTaskbar\s*=\s*false;" % re.escape(name), later) for later in after))
-
-    def test_the_one_place_hides_the_icon_and_still_makes_the_title_bar(self):
-        body = guiscan.member_body("Soft", "DialogBar")
-        self.assertIn("dialog.ShowIcon = false;", body)
-        self.assertIn("TitleBar(dialog);", body)
-
-    def test_the_main_window_and_the_setup_window_keep_theirs(self):
-        window = guiscan.type_body("SettingsForm", "src/gui/SettingsApp.cs")
-        self.assertIn("Icon = new Icon(icon);", window)
-        self.assertNotIn("ShowIcon = false", window)
-        self.assertIn("Icon = Icon.ExtractAssociatedIcon(", (ROOT / "src" / "gui" / "InstallerWindow.cs").read_text(encoding="utf-8"))
-
-    def test_a_picture_of_a_dialog_draws_no_icon_either(self):
-        """v0.6.24: nor any title bar - the dialog's title card is in the picture of its client area, drawn by itself."""
-        render = guiscan.member_body("SettingsForm", "RenderDialog")
-        self.assertNotIn("form.Icon", render)
-        paint = guiscan.member_body("SettingsForm", "PaintDialog")
-        for drawn in ("IconImage(", "titleLeft", "CaptionFont", "caption"):
-            self.assertNotIn(drawn, paint)
-        self.assertIn("g.DrawImageUnscaled(body, place.X + border, place.Y + border);", paint)
+    def test_the_dashboard_and_standalone_installer_keep_the_product_icon(self):
+        dashboard = (WINDOW / "app.rs").read_text(encoding="utf-8")
+        self.assertIn("kind: Kind::Main", dashboard)
+        self.assertIn("taskbar.originals(icons)", dashboard)
+        setup = (CRATES / "car-installer/src/live.rs").read_text(encoding="utf-8")
+        self.assertIn("(icons.as_ref(), owner)", setup)
+        for program in (dashboard, setup):
+            self.assertIn('taskbar::Icon::installed(&root.join("codex-auto-resume.ico"))', program)
 
 
 if __name__ == "__main__":

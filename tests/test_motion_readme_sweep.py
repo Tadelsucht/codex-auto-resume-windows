@@ -19,11 +19,13 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+CRATES = ROOT / "src/rust/crates"
+WINDOW = CRATES / "car-window/src"
+UI = CRATES / "car-ui/src"
 for _path in (str(ROOT / "src"), str(ROOT / "scripts" / "build"), str(ROOT / "tests")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-import guiscan  # noqa: E402
 import make_motion  # noqa: E402
 import motion_plan  # noqa: E402
 import motion_window  # noqa: E402
@@ -46,7 +48,7 @@ def job_frames(plan):
 
 
 def constant(body: str, name: str) -> int:
-    found = re.search(r"\b%s = (\d+)" % name, body)
+    found = re.search(r"\b%s: u64 = (\d+)" % name, body)
     if not found:
         raise AssertionError("no constant %s" % name)
     return int(found.group(1))
@@ -54,30 +56,32 @@ def constant(body: str, name: str) -> int:
 
 class TheProductsNumbers(unittest.TestCase):
     def test_the_sweep_lasts_what_the_light_s_own_sweep_lasts(self):
-        dot = guiscan.type_body("HaloDot")
-        self.assertIn("internal const int SweepMs = SecondRingAt + RingMs;", dot)
-        self.assertIn("sweep.To(1.0, true, SweepMs);", guiscan.member_body("HaloDot", "Sweep"))
-        self.assertEqual(motion_plan.SWEEP_MS, constant(dot, "SecondRingAt") + constant(dot, "RingMs"))
+        dot = (UI / "light.rs").read_text(encoding="utf-8")
+        self.assertIn("self.sweep.start(clock, SWEEP)", dot)
+        self.assertIn(f"const SWEEP: Duration = Duration::from_millis({motion_plan.SWEEP_MS})", dot)
+        last = re.search(r"const RINGS_AT: \[f64; 2\] = \[[\d.]+, ([\d.]+)\]", dot)
+        duration = re.search(r"const RING_MS: f64 = ([\d.]+);", dot)
+        self.assertEqual(motion_plan.SWEEP_MS, float(last[1]) + float(duration[1]))
 
     def test_the_line_has_come_in_before_the_sweep_is_over(self):
-        app = guiscan.read("src/gui/SettingsApp.cs")
-        after = int(re.search(r"AsideAfterMs = (\d+)", app).group(1))
-        glide = int(re.search(r"InMs = \d+, OutMs = (\d+)", guiscan.type_body("AsideLabel")).group(1))
-        self.assertLess(after + glide, motion_plan.SWEEP_MS)
+        app = (WINDOW / "app/arrival.rs").read_text(encoding="utf-8")
+        self.assertIn("fade(ms - DELAY as f64, OUT, scale)", app)
+        self.assertLess(constant(app, "DELAY") + constant(app, "OUT"), motion_plan.SWEEP_MS)
 
     def test_the_sweep_s_frames_are_at_its_own_timer_s_step(self):
-        """A Transition repaints on its own timer, Motion.Interval: the sweep and the line's glide move at that step."""
-        interval = int(re.search(r"internal const int Interval = (\d+);", guiscan.read("src/gui/SoftTheme.cs")).group(1))
+        interval = motion_plan.FADE_STEP
+        self.assertEqual(interval, 15)
+        driver = (WINDOW.parent / "examples/dashboard_job/driver.rs").read_text(encoding="utf-8")
+        self.assertIn("pin_sweep(sweep.map(ms))", driver)
+        self.assertIn("car_window::app::arrival::arrive(v, look.scale)", driver)
         for name in PLANS:
             with self.subTest(name):
                 self.assertEqual(plan_of(name)["sweep_step_ms"], interval)
 
     def test_resume_recovery_turns_the_light_on_and_so_sweeps_it(self):
-        """The light the read gives goes from paused to a watching one on Resume: LightTurnsOn says that sweeps."""
-        turns = guiscan.member_body("SettingsForm", "LightTurnsOn")
-        self.assertIn("LightOff(before) && LightWatching(after)", turns)
-        self.assertIn('light == "paused"', guiscan.member_body("SettingsForm", "LightOff"))
-
+        app = (WINDOW / "app/arrival.rs").read_text(encoding="utf-8")
+        self.assertIn("matches!(old, State::Idle | State::Paused)", app)
+        self.assertIn("State::Monitoring | State::Waiting | State::Checking | State::Recovering", app)
 
 class TheOpeningSweep(unittest.TestCase):
     def test_the_motion_opens_with_the_window_opening_and_its_light_sweeping(self):
@@ -155,17 +159,13 @@ class TheResumeSweep(unittest.TestCase):
 
 class TheVeil(unittest.TestCase):
     def test_every_frame_of_the_dialog_is_drawn_veiled_and_none_other(self):
-        render = guiscan.member_body("SettingsForm", "RenderDialog")
-        # v0.6.26 (audit-apng M3): the veil fades in with the dialog (gui-audit D9): its fullest times the dialog's alpha.
-        self.assertLess(render.index("PaintVeil(picture, (int)Math.Round(DialogVeil.FullNow * fade / 255.0));"),
-                        render.index("PaintDialog(picture"), "the veil under the dialog, over the window")
-        # Both of its overloads (v0.6.26: the veil at an alpha of its own while the dialog fades in).
-        source = guiscan.read("src/gui/WindowRender.cs")
-        veil = source[source.index("internal static void PaintVeil(Bitmap picture)"):source.index("internal static int Veiled(")]
-        self.assertIn("DialogVeil.FullNow", veil, "at its fullest at once, as DialogVeil comes on")
-        self.assertIn("DialogVeil.Ink()", veil)
-        self.assertIn("Palette.Contrast", veil, "none in High Contrast, as DialogVeil.Over makes none")
-        self.assertIn("full = FullNow;", guiscan.type_body("DialogVeil"))
+        render = (UI / "render_job/window.rs").read_text(encoding="utf-8")
+        self.assertLess(render.index("if let Some([alpha, red, green, blue]) = veil"),
+                        render.index("drawn(Part::Over(&under"))
+        self.assertIn("u32::from(ink) * a + u32::from(*channel) * (255 - a)", render)
+        dialog = (UI / "dialog.rs").read_text(encoding="utf-8")
+        self.assertIn("Appearance::Contrast(_) => return None", dialog)
+        self.assertIn("full * f64::from(alpha) / 255.", dialog)
         for name in PLANS:
             with self.subTest(name):
                 frames, told = job_frames(plan_of(name))

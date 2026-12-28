@@ -13,6 +13,7 @@ use std::{
 };
 
 mod process;
+mod refresh;
 pub use process::Process;
 #[cfg(test)]
 mod tests;
@@ -184,6 +185,7 @@ struct Pending {
     waiting: Option<Waiting>,
 }
 struct Owner<T> {
+    refresh: refresh::Reader,
     io: T,
     epoch: u64,
     open: bool,
@@ -200,6 +202,7 @@ struct Owner<T> {
 impl<T: Transport> Owner<T> {
     fn new(io: T, tx: mpsc::Sender<Event>, stop: Arc<AtomicBool>) -> Self {
         Self {
+            refresh: refresh::Reader::default(),
             io,
             epoch: 0,
             open: false,
@@ -389,7 +392,13 @@ impl<T: Transport> Owner<T> {
         if p.waiting.is_none() && line.is_ok() {
             return;
         }
-        match line.and_then(|s| envelope(&s, p.id)) {
+        match line.and_then(|s| {
+            if p.call.command == "dashboard" {
+                self.refresh.read(&s, p.id)
+            } else {
+                envelope(&s, p.id)
+            }
+        }) {
             Ok(reply) => {
                 self.failures = 0;
                 if let Some(w) = p.waiting {
@@ -417,6 +426,7 @@ impl<T: Transport> Owner<T> {
         }
     }
     fn replace(&mut self) {
+        self.refresh = refresh::Reader::default();
         self.io.close(true);
         self.open = false
     }

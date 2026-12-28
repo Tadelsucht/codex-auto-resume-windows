@@ -93,6 +93,7 @@ fn script(dir: &Path, mode: &str) {
         ])
         .arg(dir)
         .arg(mode)
+        .env("STOP_CLI", env!("CARGO_BIN_EXE_car-core-world"))
         .output()
         .unwrap();
     assert!(
@@ -616,3 +617,16 @@ fn pause_after_conversion_survives_sign_in_and_repair() {
 
 #[path = "roles.rs"]
 mod roles;
+
+#[test]
+fn bootstrap_stop_republishes_the_start_before_replacement() {
+    let _guard = private();
+    let w = queued_five("owed-stop");
+    for mode in ["stop-cut", "stop-timeout", "stop-person", "stop-success"] {
+        let dir = installation(&w, mode);
+        let root = dir.parent().unwrap();
+        fs::remove_file(root.join(".codex-auto-resume-pick.json")).unwrap();
+        fs::write(root.join(MARKER), "").unwrap();
+        script(&dir, mode);
+    }
+}

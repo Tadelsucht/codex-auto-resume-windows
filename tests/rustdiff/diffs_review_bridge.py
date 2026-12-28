@@ -71,7 +71,7 @@ class ReplaceDiff(BridgeBase):
         # this branch). Here so the integration sees the bridge answer move with it.
         stream = lines(request("update", {"notifications": False}, ident=1), request("defaults", ident=2))
         self.same("golden", stream, tune=lambda workspace: dangling_junction(workspace, "config/settings.json"),
-                  label="update and defaults over a settings junction")
+                  label="update and defaults over a settings junction", judge_lines=(1, 2))
 
 
 class FloatTextDiff(BridgeBase):

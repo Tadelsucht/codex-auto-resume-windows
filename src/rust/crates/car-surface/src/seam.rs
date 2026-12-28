@@ -25,15 +25,15 @@ pub struct Raised {
 }
 
 impl Raised {
-    pub fn new(class: &str) -> Raised {
-        Raised {
+    pub fn new(class: &str) -> Self {
+        Self {
             class: class.to_owned(),
             code: Value::Null,
         }
     }
 
-    pub fn coded(class: &str, code: Value) -> Raised {
-        Raised {
+    pub fn coded(class: &str, code: Value) -> Self {
+        Self {
             class: class.to_owned(),
             code,
         }

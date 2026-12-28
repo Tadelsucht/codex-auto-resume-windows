@@ -108,7 +108,8 @@ class BridgeBase(Base):
             tune(target)
         return target
 
-    def same(self, kind: str, stdin=b"", *, mode="serve", argv=(), world=None, tune=None, files=True, label="", judge_lines=()):
+    def same(self, kind: str, stdin=b"", *, mode="serve", argv=(), world=None, tune=None, files=True, label="",
+             judge_lines=(), judge_startup=False):
         """Run one stream on both sides, each in a fresh copy at the same path; assert the output, the exit code and
         the files written equal. `stdin` is bytes, or a function of the workspace giving them. Returns the
         reference's output."""
@@ -128,6 +129,13 @@ class BridgeBase(Base):
         # A beta word laid into `strings` is judged by its own diff (intended.without_added_words); only its exact bytes
         # are taken out here.
         actual = intended.without_added_words(actual)
+        if judge_startup:
+            key = b'"startup_enabled": '
+            self.assertEqual(expected.count(key), 1)
+            self.assertEqual(actual.count(key), 1)
+            before, after = (data.split(key)[1].split(b",", 1)[0] for data in (expected, actual))
+            intended.held(self, label + ": startup_enabled", before, after)
+            actual = actual.replace(key + after, key + before, 1)
         if judge_lines:
             left, right = expected.splitlines(keepends=True), actual.splitlines(keepends=True)
             self.assertEqual(len(left), len(right))
@@ -170,6 +178,10 @@ class BridgeBase(Base):
             marker = "config/homes-lost.txt"
             if marker in mine or marker in theirs:
                 intended.held(self, label + ": homes lost", theirs.pop(marker, None), mine.pop(marker, None))
+            # The first guarded settings write marks even an existing, empty config directory.
+            owner = "config/.owned-by-codex-auto-resume"
+            if (owner in mine) != (owner in theirs):
+                intended.held(self, label + ": config owner", theirs.pop(owner, None), mine.pop(owner, None))
             self.assertEqual(sorted(mine), sorted(theirs), "%s: the files written differ" % label)
             for name, data in theirs.items():
                 self.assertEqual(mine[name], data, "%s: %s differs" % (label, name))

@@ -18,8 +18,8 @@ use crate::system::{PolicyOs, System, object};
 mod desktop;
 pub(crate) mod held;
 mod reported;
-pub(crate) use desktop::paths_for_home;
-pub use desktop::{bind_desktop, desktop_pair};
+pub use desktop::{bind_desktop, bind_inventory, conversation_writer, desktop_pair};
+pub(crate) use desktop::{live_main, paths_for_home, same_process};
 pub use held::{start_engine, start_engine_here};
 pub use reported::{agent_host_version, reported_apps};
 
@@ -622,7 +622,7 @@ pub fn app_mains<'a>(system: &dyn System, rows: &'a [Value]) -> Result<Vec<&'a V
             mains.push(row);
         }
     }
-    Ok(mains)
+    desktop::roots(system, rows, mains)
 }
 
 /// `_app_main(rows)`: the one Windows Store app main. None, or several, fails closed.
@@ -634,7 +634,7 @@ pub fn app_main<'a>(system: &dyn System, rows: &'a [Value]) -> Result<&'a Value>
     Ok(mains[0])
 }
 
-/// `under_app(rows, row, main)`: whether the process `row` is one the app main whose pid is `main` runs itself.
+/// Only traverse app helpers and engines. Never jump a missing row, shell or recycled parent.
 pub fn under_app(system: &dyn System, rows: &[Value], row: &Value, main: &Value) -> Result<bool> {
     if !is_dict(row) {
         return Ok(false);
@@ -666,7 +666,10 @@ pub fn under_app(system: &dyn System, rows: &[Value], row: &Value, main: &Value)
         let Some(up) = up else {
             return Ok(false);
         };
-        if matches!(main, Value::Null) || !app_process(system, up) || !started(up, child, false) {
+        if matches!(main, Value::Null)
+            || !(app_process(system, up) || (!matches!(at, Value::Null) && engine_row(system, up)))
+            || !started(up, child, false)
+        {
             return Ok(false);
         }
         child = up;
@@ -674,12 +677,10 @@ pub fn under_app(system: &dyn System, rows: &[Value], row: &Value, main: &Value)
     }
 }
 
-/// `server_engines(rows)`: the image path of every codex.exe the one Windows Store app main runs.
 pub fn server_engines(system: &dyn System, rows: &[Value]) -> Result<Vec<String>> {
     paths_for_home(system, rows, None)
 }
 
-/// `app_engines()`: `server_engines` of the processes running now.
 pub fn app_engines(system: &dyn System) -> Result<Vec<String>> {
     server_engines(system, &inventory(system)?)
 }
@@ -687,10 +688,7 @@ pub fn app_engines(system: &dyn System) -> Result<Vec<String>> {
 /// How deep below a package's folder a codex.exe is looked for: `app\resources\codex.exe` is three names down (#58).
 pub const PACKAGE_ENGINE_DEPTH: usize = 4;
 
-/// `os.scandir(folder)` as `package_engines` reads it: each entry's path (the folder and the name joined as scandir
-/// joins them), name, and whether it is a folder (`is_dir(follow_symlinks=False) and not is_symlink()`: a junction is
-/// a folder, a symbolic link is neither) or a file (`is_file(follow_symlinks=False)`). None where the folder cannot be
-/// opened (the reference's `OSError`, then `continue`).
+/// Path, name, directory and file bits without following symbolic links.
 fn listed(folder: &str) -> Option<Vec<(String, String, bool, bool)>> {
     use car_policy::settings::os::Os;
     let mut found = Vec::new();

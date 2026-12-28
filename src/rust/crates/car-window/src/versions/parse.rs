@@ -361,3 +361,153 @@ pub(super) fn releases(w: &Words<'_>, printed: &str) -> Option<String> {
         }
     })
 }
+
+#[cfg(test)]
+mod dialog_cases {
+    use super::*;
+    use crate::display::items;
+    use car_machine::json::{self, Value};
+
+    fn cases(key: &str) -> Vec<Vec<Value>> {
+        let data = json::from_slice(include_bytes!(
+            "../../../../../../tests/data/version_dialog.json"
+        ))
+        .unwrap()
+        .into_object()
+        .unwrap();
+        let cases = items(&data, key);
+        assert!(!cases.is_empty());
+        cases
+            .iter()
+            .map(|v| v.clone().into_array().unwrap())
+            .collect()
+    }
+
+    fn string(value: &Value) -> &str {
+        let Value::Str(s) = value else {
+            panic!("{value:?}")
+        };
+        s.as_str().unwrap()
+    }
+
+    fn code(value: &Value) -> i32 {
+        let Value::Int(i) = value else {
+            panic!("{value:?}")
+        };
+        i.as_i64().unwrap().try_into().unwrap()
+    }
+
+    #[test]
+    fn listings_are_read_in_full_or_rejected() {
+        for case in cases("listings") {
+            let [name, printed, exit, state, rows, listed] = case.as_slice() else {
+                panic!()
+            };
+            let result = listing(string(printed), code(exit));
+            let cat = match string(state) {
+                "unavailable" => {
+                    assert_eq!(result.unwrap_err(), Failure::Unavailable, "{name:?}");
+                    continue;
+                }
+                "unreadable" => {
+                    assert_eq!(result.unwrap_err(), Failure::Unreadable, "{name:?}");
+                    continue;
+                }
+                "listed" => result.unwrap(),
+                _ => panic!("{name:?}"),
+            };
+            let [v, e, latest, floor, since] = parts(string(listed), ' ').unwrap();
+            assert_eq!(cat.installed, Package::new(v, e).unwrap());
+            assert_eq!((cat.floor.as_str(), cat.since.as_str()), (floor, since));
+            assert!(string(printed).contains(&format!("listed {v} {e} {latest} ")));
+            let Value::Array(expected) = rows else {
+                panic!()
+            };
+            assert_eq!(cat.rows.len(), expected.len());
+            for (row, raw) in cat.rows.iter().zip(expected) {
+                let [v, e, status, detail] = parts(string(raw), ' ').unwrap();
+                assert_eq!(row.package, Package::new(v, e).unwrap());
+                match &row.offer {
+                    Offer::Installed => assert_eq!((status, detail), ("installed", "-")),
+                    Offer::Refused(why) => assert_eq!((status, detail), ("refused", why.as_str())),
+                    Offer::Offered(words) => {
+                        assert_eq!((status, detail), ("offered", words.join(",").as_str()))
+                    }
+                }
+                assert_eq!(row.flags(false).is_some(), status == "offered");
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_named_package_and_recognised_answers_count() {
+        for case in cases("picks") {
+            let [name, printed, exit, outcome, reason, counts, installed] = case.as_slice() else {
+                panic!()
+            };
+            let expected = match installed {
+                Value::Null => "0.6.13 standard",
+                _ => string(installed),
+            };
+            let [v, e] = parts(expected, ' ').unwrap();
+            let got = pick(string(printed), code(exit), &Package::new(v, e).unwrap());
+            let wanted = match string(outcome) {
+                "installed" => Outcome::Installed,
+                "unavailable" => Outcome::Unavailable,
+                "refused" => Outcome::Refused(string(reason).into()),
+                "failed" => Outcome::Failed,
+                _ => panic!("{name:?}"),
+            };
+            assert_eq!(got.outcome, wanted, "{name:?}");
+            let expected = match counts {
+                Value::Null => None,
+                Value::Array(xs) => Some(
+                    xs.iter()
+                        .map(|x| u32::try_from(code(x)).unwrap())
+                        .collect::<Vec<_>>()
+                        .try_into()
+                        .unwrap(),
+                ),
+                _ => panic!("{name:?}"),
+            };
+            assert_eq!(got.converted, expected, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn versions_and_return_paths_follow_the_release_rules() {
+        for case in cases("versions") {
+            assert_eq!(
+                Value::Bool(version(string(&case[0])).is_some()),
+                case[1],
+                "{case:?}"
+            );
+        }
+        for case in cases("return") {
+            let [name, row, current, said] = case.as_slice() else {
+                panic!()
+            };
+            let [v, e, _, detail] = parts(string(row), ' ').unwrap();
+            let package = Package::new(v, e).unwrap();
+            let other = detail.split(',').any(|word| word == "edition");
+            let offer = words(detail, &package, other).unwrap();
+            let row = Release { package, offer };
+            let from = Package::new(
+                string(current),
+                if other == (e == "standard") {
+                    "advanced"
+                } else {
+                    "standard"
+                },
+            )
+            .unwrap();
+            assert_eq!(Value::Bool(row.way_back(&from)), *said, "{name:?}");
+            let flags = row.flags(false).unwrap();
+            assert_eq!(
+                flags.iter().any(|s| s == "-Force"),
+                other || detail.split(',').any(|s| s == "older"),
+                "{name:?}"
+            );
+        }
+    }
+}

@@ -52,6 +52,13 @@ impl Fault {
     }
 }
 
+// Preserve the class when a typed operation calls a seam that still returns Py<T>.
+impl From<&'static str> for Fault {
+    fn from(class: &'static str) -> Self {
+        Self::from_class(class)
+    }
+}
+
 impl fmt::Display for Fault {
     /// Python's last traceback line: `Class: text`, or the class alone when there is no text.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

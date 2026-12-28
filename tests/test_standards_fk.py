@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import languages
+
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = str(ROOT / "scripts" / "build")
 if BUILD not in sys.path:
@@ -189,26 +191,35 @@ $script:asked
                 self.assertEqual((base / tree / "original").read_bytes(), tree.encode())
 
 
+def document_languages():
+    """Document suffix and whether its text is Korean, including generated ko."""
+    yield ".md", languages.generated_ko_branch()
+    if languages.both_languages():
+        yield ".ko.md", True
+
+
 class ClaimsTests(unittest.TestCase):
     def test_limits_precede_setup_in_both_readmes(self):
-        for name, words in [("README.md", ("loaded", "after real usage limits", "only in tests")),
-                            ("README.ko.md", ("불러온", "실제 사용량 한도에서는", "테스트로만"))]:
-            opening = (ROOT / name).read_text(encoding="utf-8").split("| --- | --- |", 1)[0]
+        for suffix, korean in document_languages():
+            words = (("불러온", "실제 사용량 한도에서는", "테스트로만") if korean else
+                     ("loaded", "after real usage limits", "only in tests"))
+            opening = (ROOT / ("README" + suffix)).read_text(encoding="utf-8").split("| --- | --- |", 1)[0]
             for word in words:
                 self.assertIn(word, opening)
 
     def test_published_claims_name_the_archive_actually_checked(self):
-        for suffix in (".md", ".ko.md"):
+        for suffix, _ in document_languages():
             rows = (ROOT / "docs" / ("FEATURE_MATRIX" + suffix)).read_text(encoding="utf-8").splitlines()
             for row in rows:
                 if "| PUBLISHED |" in row and ("attestation-verified-" in row or "reproducible-build-" in row):
                     self.assertIn("v0.6.0", row.split("|")[1])
 
     def test_security_summary_names_the_other_requests_and_leaves_prompts_to_the_client(self):
-        for suffix, download, prompt, pause in [
-            (".md", "The only download the", "without a prompt", "Pausing runs without a prompt"),
-            (".ko.md", "가져오는 것뿐이며", "확인 창 없이", "일시 정지는 묻지 않고"),
-        ]:
+        for suffix, korean in document_languages():
+            if korean:
+                download, prompt, pause = "가져오는 것뿐이며", "확인 창 없이", "일시 정지는 묻지 않고"
+            else:
+                download, prompt, pause = "The only download the", "without a prompt", "Pausing runs without a prompt"
             for name, claim in [("GUIDE", download), ("SECURITY", prompt), ("FEATURE_MATRIX", pause)]:
                 lines = (ROOT / "docs" / (name + suffix)).read_text(encoding="utf-8").splitlines()
                 self.assertEqual([line[:100] for line in lines if claim in line], [])

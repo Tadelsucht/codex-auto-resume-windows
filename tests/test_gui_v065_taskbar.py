@@ -1,36 +1,4 @@
-r"""The window's taskbar button wears the notification-area icon's motion while the window is open (v0.6.5).
-
-The user asked, before v0.6.5's release, whether the app's icon at the bottom of Windows could move like the tray icon
-while the window is open ("윈도우 아래 앱 켜있을때 아이콘도 트레이 아이콘 처럼 할 수 있나?"). It can, and this holds it:
-
-  * Windows draws the taskbar button from the window's big icon (WM_SETICON, ICON_BIG) - measured on Windows 11 at
-    150%: the 48 px big icon, drawn at 36 - and reads it again only when the window's small icon changes; a new big
-    icon alone never reached the button. So TaskbarMark (src/gui/Marks.cs) sets each frame as the big icon and then
-    sets the small icon again with the other of two handles to one image. The small icon - the title bar's, which the
-    documentation screenshots capture - never changes by a pixel;
-  * the state is the tray icon's for the same watcher. The window reads what the icon's popup reads (get_status and
-    list_pending), and SettingsForm.TrayActivity makes of it the word tray.icon_state makes its state from, which
-    Brand.Mark.IconState maps as tray.ICON_FOR_LIGHT does: the icon as it is with its popup open, since the window,
-    like the open popup, reads the watcher now. That is held equal to tray.py's own code - snapshot_from,
-    popup_attention over a PopupModel, icon_state - for every kind of watcher and of pending record the window can
-    read, from the control layer's own describe_record; and the window itself tells its mark so. Where no icon of this
-    version can be showing - no watcher running, or an older one still owning the state - the button is the header
-    light's;
-  * the rhythms are the tray's (Brand.Mark.Frame and FrameMs against tray.icon_frame and icon_frame_ms), and the
-    frames are the tray's own pixels: MarkFrames composes, from what scripts/build/make_brand.py generated, exactly what
-    tray.IconFrames composes, at each of the .ico's entries the big icon is from 100% to 300% (32, 40, 48 and 64 px);
-  * the big icon changes over time while watching, turning and pulsing, and not at all under Reduce motion, Windows'
-    animation effects, High Contrast or battery saver, nor while the session is locked or disconnected, nor with the
-    window hidden - and moves again when the reason goes; with nothing to move there is no timer;
-  * every icon made is destroyed once the next is held: GDI and USER objects stay level over hundreds of frames, and
-    once the window closes the mark has left nothing, its timer included.
-
-Windows' animation switch, High Contrast, battery saver and a locked session are the probe's own answers
-(Soft.WindowsAnimates, Theme.HighContrastOn, TaskbarMark.BatterySaverOn and SessionLockedOn), so a runner's settings and
-its session decide nothing, and the mark's clock is the
-probe's (TaskbarMark.Clock), so each frame is asked for at a moment the probe chooses. The windows are the probe's own,
-far off the screen, shown without activation and without a taskbar button; nothing is sent to any other window.
-"""
+"""First-frame or desktop observations for the screen run, and native checks."""
 from __future__ import annotations
 
 import copy
@@ -57,15 +25,11 @@ sys.path.insert(0, str(ROOT / "scripts" / "build"))
 import make_brand                                    # noqa: E402
 import guiscan
 
-GUI = ROOT / "src" / "gui"
 ICO = ROOT / "assets" / "codex-auto-resume.ico"
 CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
 POWERSHELL = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
               / "WindowsPowerShell" / "v1.0" / "powershell.exe")
 
-LIGHTS = ("monitoring", "waiting", "checking", "recovering", "paused", "idle", "attention", "failed", "", "stopped",
-          "Monitoring", "watching")
-STATES = tray.ICON_STATES + ("", "paused", "monitoring")
 # Watching's loop is five slots of brand's monitoring breath - three breaths, then a sweep out and back in the last
 # two - so the moments cross each breath's edge, the sweep's start, its far end and the pause there, its way home,
 # its rest there and a second loop. They are built from the rhythm, not written as seconds, so that softening the
@@ -73,16 +37,8 @@ STATES = tray.ICON_STATES + ("", "paused", "monitoring")
 SLOT = int(brand.GLOW["monitoring_ms"])
 SWEEP_AT = SLOT * tray.ICON_MOTION["breaths"]
 LOOP = SLOT * (tray.ICON_MOTION["breaths"] + tray.ICON_MOTION["sweep_breaths"])
-OUT = int(SLOT * tray.ICON_MOTION["sweep_breaths"] * tray.ICON_MOTION["sweep_out"])
-HOLD = int(SLOT * tray.ICON_MOTION["sweep_breaths"] * tray.ICON_MOTION["sweep_hold"])
-MOMENTS = tuple(sorted({0, 150, SLOT // 4, SLOT // 2, SLOT // 2 + 80, SLOT - 1, SLOT, SLOT + 400, 2 * SLOT,
-                        SWEEP_AT - 1, SWEEP_AT, SWEEP_AT + 50, SWEEP_AT + OUT, SWEEP_AT + OUT + HOLD,
-                        SWEEP_AT + 2 * OUT + HOLD, LOOP - 1, LOOP, LOOP + 50, 31234, 59000}))
-# One breath, sampled to its end, and the sweep's slot from just before it to just after it.
 BREATH_WALK = tuple(range(0, SLOT + 1, max(50, SLOT // 32)))
 TURN_WALK = tuple(range(SWEEP_AT - 100, LOOP + 200, 100))
-SINCE = (-1, 0, 300, 700, 1399, 1400, 5000)
-PROBE_SIZES = (16, 24, 32, 40, 48, 56, 64, 72)
 # Windows' display scales, and the big icon's size at each: SM_CXICON, 32 px at 100%.
 SCALES = (100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500)
 BIG_SIZES = tuple(32 * scale // 100 for scale in SCALES)
@@ -91,15 +47,10 @@ COLOURS = (brand.rgb(brand.ICON_ACCENT), tray.icon_head_colour("idle"), tray.ico
 NOW = 1_800_000_000.0
 
 
-def for_light(light):
-    """The tray icon's state for a status-light word (tray.ICON_FOR_LIGHT); anything else is idle."""
-    return tray.ICON_FOR_LIGHT.get(light, "idle")
-
-
 # ------------------------------------------------------------------ one watcher, as the window and the tray read it
 def stored(index, state, now=NOW, **changes):
     """A pending record as the store keeps it: what control.describe_record and tray.snapshot_from read."""
-    value = {"interruption_id": "%064x" % index, "thread_id": "%08d-0000-7000-8000-000000000000" % index,
+    value = {"interruption_id": "%064x" % index, "thread_id": "00000000-0000-7000-8000-%012d" % index,
              "state": state, "category": "usage_limit", "detected_at": now - 900, "reset_at": None,
              "next_retry_at": None, "recovery_attempts": 1, "no_progress_count": 0, "chain_continuations": 0,
              "chain_origin_id": None, "parent_interruption_id": None, "budget_resets": 0, "cancel_requested": 0,
@@ -268,6 +219,7 @@ PROBE = r"""
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
+[Windows.Forms.Application]::SetUnhandledExceptionMode('ThrowException')
 [Windows.Forms.Application]::EnableVisualStyles()
 [Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
@@ -352,81 +304,19 @@ $palette = $assembly.GetType('CodexAutoResume.Palette', $true)
 $parse = $assembly.GetType('CodexAutoResume.Json', $true).GetMethod('Parse', $static)
 $work = [string]$env:CAR_WORK
 $utf8 = New-Object Text.UTF8Encoding $false
-$invariant = [Globalization.CultureInfo]::InvariantCulture
 function Read-Json([string]$name) { return $parse.Invoke($null, [object[]]@([IO.File]::ReadAllText((Join-Path $work $name), $utf8))) }
 function Pump([int]$ms) { $sw = [Diagnostics.Stopwatch]::StartNew(); do { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 2 } while ($sw.ElapsedMilliseconds -lt $ms) }
-function Rgb([Drawing.Color]$c) { return ,@([int]$c.R, [int]$c.G, [int]$c.B) }
 $out = @{}
 
-# ------------------------------------------------------------------ the rule, as tables
-$iconState = $rule.GetMethod('IconState', $static)
-# Pairs, not a hashtable: PowerShell's keys ignore case, and 'Monitoring' is not 'monitoring'.
-$out.lights = @()
-foreach ($light in (ConvertFrom-Json $env:CAR_LIGHTS)) { $out.lights += ,@([string]$light, [string]$iconState.Invoke($null, [object[]]@([string]$light))) }
-$out.nullLight = [string]$iconState.Invoke($null, [object[]]@($null))
-# Each watcher the window can read, as the bridge answers it: its header light (Activity), and its taskbar button's word
-# (TrayActivity) and state.
-$activity = $form.GetMethod('Activity', $static)
-$trayActivity = $form.GetMethod('TrayActivity', $static)
-$out.window = @()
-foreach ($case in (Read-Json 'cases.json')) {
-    $status = $case['status']
-    $pending = $case['rows']
-    $light = [string]$activity.Invoke($null, [object[]]@($status, $pending, [double]$env:CAR_NOW))
-    $word = [string]$trayActivity.Invoke($null, [object[]]@($status, $pending, [double]$env:CAR_NOW))
-    $out.window += ,@([string]$case['name'], $light, $word, [string]$iconState.Invoke($null, [object[]]@($word)))
-}
 $frame = $rule.GetMethod('Frame', $static)
-$frameMs = $rule.GetMethod('FrameMs', $static)
-$turn = $rule.GetMethod('Turn', $static)
-$out.frames = @()
-foreach ($state in (ConvertFrom-Json $env:CAR_STATES)) {
-    foreach ($ms in (ConvertFrom-Json $env:CAR_MOMENTS)) {
-        foreach ($since in (ConvertFrom-Json $env:CAR_SINCE)) {
-            foreach ($reduced in @($false, $true)) {
-                $arguments = [object[]]@([string]$state, [double]$ms, [double]$since, [bool]$reduced, [int]0, [int]0)
-                $null = $frame.Invoke($null, $arguments)
-                $next = [int]$frameMs.Invoke($null, [object[]]@([string]$state, [double]$ms, [double]$since, [bool]$reduced))
-                # The turn is written G17, not R: on .NET Framework R can print a double that does not read back.
-                $out.frames += ,@([string]$state, [double]$ms, [double]$since, [bool]$reduced, [int]$arguments[4], [int]$arguments[5], $next,
-                                  ([double]$turn.Invoke($null, [object[]]@([string]$state, [double]$ms))).ToString('G17', $invariant))
-            }
-        }
-    }
-}
 $head = $rule.GetMethod('HeadColour', $static)
 $level = $rule.GetMethod('LevelColour', $static)
-$out.heads = @{}
-$out.levels = @()
-foreach ($state in (ConvertFrom-Json $env:CAR_STATES)) {
-    $full = $head.Invoke($null, [object[]]@([string]$state))
-    $out.heads[[string]$state] = Rgb $full
-    foreach ($l in -1..10) { $out.levels += ,@([string]$state, $l, (Rgb $level.Invoke($null, [object[]]@($full, [int]$l)))) }
-}
-$allowed = $markType.GetMethod('MotionAllowed', $static)
-$out.allowed = @()
-foreach ($bits in 0..63) {
-    $flags = @((($bits -band 1) -ne 0), (($bits -band 2) -ne 0), (($bits -band 4) -ne 0), (($bits -band 8) -ne 0), (($bits -band 16) -ne 0),
-               (($bits -band 32) -ne 0))
-    $out.allowed += ,@($flags + @([bool]$allowed.Invoke($null, [object[]]$flags)))
-}
 # Windows' own answer for this session, as the mark reads it when no probe stands one in.
 $out.sessionLocked = [bool]$markType.GetMethod('SessionLocked', $static).Invoke($null, @())
 
 # ------------------------------------------------------------------ the frames: the tray's own pixels
 $for = $framesType.GetMethod('For', $static)
 $compose = $framesType.GetMethod('Compose', $instance)
-$positions = [int]$rule.GetField('Positions', $static).GetValue($null)
-$colours = @()
-foreach ($c in (ConvertFrom-Json $env:CAR_COLOURS)) { $colours += [Drawing.Color]::FromArgb([int]$c[0], [int]$c[1], [int]$c[2]) }
-$out.sizes = @{}
-foreach ($size in (ConvertFrom-Json $env:CAR_SIZES)) {
-    $table = $for.Invoke($null, [object[]]@([int]$size))
-    if ($table -eq $null) { $out.sizes[[string]$size] = ''; continue }
-    $digest = New-Object Digest
-    for ($p = 0; $p -lt $positions; $p++) { foreach ($c in $colours) { $digest.Add([byte[]]$compose.Invoke($table, [object[]]@([int]$p, $c))) } }
-    $out.sizes[[string]$size] = $digest.Hex()
-}
 # The .ico entry the window's big icon is at each size Windows asks for. The window makes it with new Icon(path), which
 # is Icon(path, SM_CXICON, SM_CXICON): System.Drawing takes the file's own entry nearest that size and scales none.
 $out.picked = @()
@@ -453,10 +343,10 @@ $null = $palette.GetMethod('Adopt', $static).Invoke($null, [object[]]@('light'))
 $animate = $markType.GetMethod('Animate', $instance)
 $sync = $markType.GetMethod('Sync', $instance)
 $follow = $markType.GetMethod('Follow', $instance)
-function Field($mark, [string]$name) { return $markType.GetField($name, $instance).GetValue($mark) }
+function Field($mark, [string]$name) { return $script:markType.GetField($name, $script:instance).GetValue($mark) }
 $movingProperty = $markType.GetProperty('Moving', $instance)
 $stateProperty = $markType.GetProperty('State', $instance)
-function Moving($mark) { return [bool]$movingProperty.GetValue($mark, $null) }
+function Moving($mark) { return [bool]$script:movingProperty.GetValue($mark, $null) }
 function StateOf($mark) { return [string]$stateProperty.GetValue($mark, $null) }
 function New-Host {
     $window = New-Object QuietForm
@@ -645,9 +535,20 @@ foreach ($why in @(0, 1)) {                              # a shutdown; ENDSESSIO
 # Closing: while the window is asked to close, and the close can still be called off, it carries on; once the window has
 # closed the timer is stopped, and the window ends with its own icons and nothing of the mark's.
 $closing = @{}
-$window.add_FormClosing({ $closing.asked = (Moving $mark); $closing.askedStopping = [bool](Field $mark 'closing') })
-$window.add_FormClosed({ $closing.moving = (Moving $mark); $closing.stopping = [bool](Field $mark 'closing')
-                         $closing.big = [int64][Icons]::Big($window); $closing.small = [int64][Icons]::Small($window) })
+$window.add_FormClosing({
+    try {
+        $script:closing.asked = (Moving $script:mark)
+        $script:closing.askedStopping = [bool](Field $script:mark 'closing')
+    } catch { exit 1 }
+})
+$window.add_FormClosed({
+    try {
+        $script:closing.moving = (Moving $script:mark)
+        $script:closing.stopping = [bool](Field $script:mark 'closing')
+        $script:closing.big = [int64][Icons]::Big($script:window)
+        $script:closing.small = [int64][Icons]::Small($script:window)
+    } catch { exit 1 }
+})
 $window.Close()
 Pump 50
 $closing.disposed = [bool](Field $mark 'disposed')
@@ -713,25 +614,20 @@ class TaskbarMarkTests(unittest.TestCase):
         subprocess.run([str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/out:" + str(exe),
                         "/reference:System.dll", "/reference:System.Drawing.dll", "/reference:System.Windows.Forms.dll",
                         *[str(path) for path in guiscan.sources()]],
-                       check=True, capture_output=True, timeout=300)
+                       check=True, capture_output=True, timeout=300, creationflags=subprocess.CREATE_NO_WINDOW)
         reply = {"ok": True, "language": "en", "strings": l10n.catalog("en"), "endonyms": dict(l10n.ENDONYMS),
                  "preference": "en", "system_language": "en"}
         (work / "strings-en.json").write_text(json.dumps(reply, ensure_ascii=False), encoding="utf-8")
         cls.snapshots, cls.snapshot_cases = cls.window_snapshots(time.time())
         for name, snapshot in cls.snapshots.items():
             (work / (name + ".json")).write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
-        cls.cases = window_cases()
-        (work / "cases.json").write_text(json.dumps([{"name": case["name"], "status": case["status"],
-                                                      "rows": case["rows"]} for case in cls.cases]), encoding="utf-8")
         probe = work / "taskbar.ps1"
         probe.write_text(PROBE, encoding="utf-8")
         cls.result = subprocess.run(
             [str(POWERSHELL), "-STA", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(probe)],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900,
-            env=dict(os.environ, CAR_EXE=str(exe), CAR_WORK=str(work), CAR_ICO=str(ICO), CAR_NOW=repr(NOW),
-                     CAR_LIGHTS=json.dumps(LIGHTS), CAR_STATES=json.dumps(STATES), CAR_MOMENTS=json.dumps(MOMENTS),
-                     CAR_SINCE=json.dumps(SINCE), CAR_SIZES=json.dumps(PROBE_SIZES), CAR_BIG_SIZES=json.dumps(BIG_SIZES),
-                     CAR_COLOURS=json.dumps([list(colour) for colour in COLOURS]),
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            env=dict(os.environ, CAR_EXE=str(exe), CAR_WORK=str(work), CAR_ICO=str(ICO), CAR_BIG_SIZES=json.dumps(BIG_SIZES),
                      CAR_BREATH_WALK=json.dumps(list(BREATH_WALK)),
                      CAR_TURN_WALK=json.dumps(list(TURN_WALK)),
                      CAR_SNAPSHOTS=json.dumps(list(cls.snapshots))))
@@ -781,119 +677,6 @@ class TaskbarMarkTests(unittest.TestCase):
         if not self.answer:
             self.fail("the probe did not run: " + (self.result.stderr or self.result.stdout)[-4000:])
 
-    # ---------------------------------------------------------------- the state: the tray's own rule
-    def test_every_light_is_the_tray_icon_s_state_for_it(self):
-        self.assertEqual(self.answer["nullLight"], "idle")
-        lights = dict(self.answer["lights"])
-        self.assertEqual(list(lights), list(LIGHTS))
-        for light in LIGHTS:
-            with self.subTest(light=light):
-                self.assertEqual(lights[light], for_light(light))
-        self.assertEqual({lights[light] for light in brand.STATUS_FILL}, set(tray.ICON_STATES))
-
-    def test_the_cases_are_every_kind_of_pending_record_and_every_watcher(self):
-        kinds = pending_kinds()
-        self.assertEqual({kind["state"] for kind in kinds}, machine.STATES - machine.TERMINAL)
-        codes = {machine.public_code(kind) for kind in kinds}
-        self.assertEqual(codes, set(machine.WAITING_CODES) | {"submission_claimed", "submitted", "withdrawing",
-                                                               "turn_running", "turn_finishing"})
-        self.assertEqual(len({case["name"] for case in self.cases}), len(self.cases))
-        icons = {case["tray"] for case in self.cases if case["tray"] is not None}
-        # "failed" since v0.6.8: a certain failure nobody has seen (window_cases' failure cases).
-        self.assertEqual({opened for _, opened in icons}, {"watching", "recovering", "idle", "attention", "failed"})
-
-    def test_every_watcher_the_window_can_see_is_the_tray_icon_s_state_for_it(self):
-        """The icon's state by tray.py's own code, not a snapshot or an attention written here: the last round's test
-        wrote the tray's side by hand, and the button, which followed the header light, parted from the icon for an
-        upgrade, a watcher not ticking, an incompatible engine, a record held for one, and a record being withdrawn."""
-        rows = {name: (light, word, icon) for name, light, word, icon in self.answer["window"]}
-        self.assertEqual(len(rows), len(self.cases))
-        for case in self.cases:
-            with self.subTest(case=case["name"]):
-                light, word, icon = rows[case["name"]]
-                self.assertEqual(icon, for_light(word))
-                self.assertEqual(icon, button_for(case))
-                if case["tray"] is None:
-                    self.assertEqual(icon, for_light(light), "no icon of this version: the header light's")
-
-    def test_the_button_is_the_icon_with_its_popup_closed_except_where_the_open_popup_says_attention(self):
-        """The icon reads whether a person must act only while its popup is open (tray.popup_attention); the window
-        reads the watcher now, as the open popup does. So that is the one way the button can part from the icon with
-        its popup closed - and it does, for the watchers the window's header light says need a person too."""
-        parted = []
-        for case in self.cases:
-            if case["tray"] is None:
-                continue
-            closed, opened = case["tray"]
-            with self.subTest(case=case["name"]):
-                if opened != closed:
-                    self.assertEqual(opened, "attention")
-                    parted.append(case["name"])
-        self.assertTrue(parted)
-        for name in parted:
-            self.assertTrue(name.startswith(("not ticking,", "an incompatible engine,", "watching, then ")), name)
-
-    def test_the_last_review_s_watchers(self):
-        rows = {name: (light, icon) for name, light, _, icon in self.answer["window"]}
-        expected = {
-            "watching, on, one withdrawing (withdrawn_unconfirmed), listed": "recovering",
-            "watching, on, one withdrawing (withdrawn_unconfirmed), unlisted": "recovering",
-            "an older watcher owns the state, watching, on": "attention",
-            "an older watcher owns the state, not running, on": "idle",
-            "not ticking, on, nothing pending, listed": "attention",
-            "not ticking, paused, one waiting, unlisted": "attention",
-            "an incompatible engine, on, nothing pending, listed": "attention",
-            "an incompatible engine, on, one waiting, listed": "attention",
-            "not running, on, one submitted (queued), listed": "idle",
-            "not known to run, on, one waiting, listed": "idle",
-            "watching, paused, one turn_running (turn_started), listed": "idle",
-        }
-        for name, icon in expected.items():
-            with self.subTest(case=name):
-                self.assertEqual(rows[name][1], icon)
-        # The header light is the window's own and is unchanged: an older watcher needs a person, no watcher is grey.
-        self.assertEqual(rows["an older watcher owns the state, watching, on"][0], "attention")
-        self.assertEqual(rows["not running, on, one submitted (queued), listed"][0], "idle")
-
-    # ---------------------------------------------------------------- the rhythm: the tray's own
-    def test_every_frame_and_interval_is_the_tray_icon_s(self):
-        """The frame and the interval are the icon's exactly. The sweep's angle is compared to a billionth of a
-        degree rather than bit for bit: the CLR's Math.Cos and Python's can part in the last bits, and the position
-        that angle draws - the picture anybody sees - is compared exactly."""
-        rows = self.answer["frames"]
-        self.assertEqual(len(rows), len(STATES) * len(MOMENTS) * len(SINCE) * 2)
-        for state, ms, since, reduced, position, level, interval, turned in rows:
-            entered = since if since >= 0 else None
-            with self.subTest(state=state, ms=ms, since=since, reduced=reduced):
-                self.assertEqual((position, level), tray.icon_frame(state, ms, entered, reduced=reduced))
-                expected = tray.icon_frame_ms(state, ms, entered, reduced=reduced)
-                self.assertEqual(interval, -1 if expected is None else expected)
-                turn = tray.icon_turn(state, ms)
-                if turn is None:
-                    self.assertEqual(float(turned), -1.0)
-                else:
-                    self.assertAlmostEqual(float(turned), turn, places=9)
-
-    def test_the_head_s_colours_are_the_tray_icon_s(self):
-        for state in STATES:
-            with self.subTest(state=state):
-                self.assertEqual(tuple(self.answer["heads"][state]), tray.icon_head_colour(state))
-        for state, level, colour in self.answer["levels"]:
-            with self.subTest(state=state, level=level):
-                self.assertEqual(tuple(colour), tray.icon_level_colour(tray.icon_head_colour(state), level))
-
-    def test_any_one_reason_holds_it_still(self):
-        """The icon's own rule (tray.icon_motion_allowed), a window that is not shown standing where the icon has
-        the overflow flyout: the two surfaces stop for the same reasons, a locked session among them."""
-        rows = self.answer["allowed"]
-        self.assertEqual(len(rows), 64)
-        for reduced, contrast, saver, locked, shown, frames, allowed in rows:
-            with self.subTest(reduced=reduced, contrast=contrast, saver=saver, locked=locked, shown=shown, frames=frames):
-                self.assertEqual(allowed, shown and frames and not (reduced or contrast or saver or locked))
-                self.assertEqual(allowed, tray.icon_motion_allowed(reduced=reduced, contrast=contrast,
-                                                                   battery_saver=saver, locked=locked,
-                                                                   hidden=not shown, frames=frames))
-
     def test_the_session_is_windows_own_answer_read_where_windows_writes_it(self):
         """The user's rule holds the icon and the button alike still while the session is locked; the review found the
         button went on moving - and explorer.exe on redrawing it - behind the lock screen. TaskbarMark.SessionLocked
@@ -917,17 +700,6 @@ class TaskbarMarkTests(unittest.TestCase):
         self.assertTrue(kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(mine)))
         self.assertEqual((level, session), (1, mine.value))
         self.assertEqual(self.answer["sessionLocked"], flags == 0 or state == 4)
-
-    # ---------------------------------------------------------------- the pixels: the tray's own
-    def test_the_frames_are_the_tray_icon_s_own_pixels_at_every_big_icon_size(self):
-        sizes = self.answer["sizes"]
-        self.assertEqual(make_brand.MARK_SIZES, (32, 40, 48, 64))
-        for size in PROBE_SIZES:
-            with self.subTest(size=size):
-                if size in make_brand.MARK_SIZES:
-                    self.assertEqual(sizes[str(size)], tray_frames_digest(size))
-                else:
-                    self.assertEqual(sizes[str(size)], "", "no frames at a size the big icon is never")
 
     def test_there_are_frames_for_each_ico_entry_the_big_icon_is_up_to_300_percent_and_for_no_other_size(self):
         """The big icon is one of the .ico's own entries, never scaled: 175% (56 px) is its 48 px entry, and 225% to 300%
@@ -958,7 +730,6 @@ class TaskbarMarkTests(unittest.TestCase):
         self.assertFalse(before["moving"])
         self.assertEqual(before["look"]["big"], own["big"])
 
-    # ---------------------------------------------------------------- the button over time
     def small_is_still(self, walk):
         """The small icon - the title bar's - keeps its own image in every frame, whichever of the two handles it is."""
         own = self.answer["own"]
@@ -1079,7 +850,6 @@ class TaskbarMarkTests(unittest.TestCase):
                     self.assertEqual(entry["walk"][0][2], entry["want"])
                 self.small_is_still(entry["walk"])
 
-    # ---------------------------------------------------------------- what it holds, and what it leaves
     def test_hundreds_of_frames_hold_the_gdi_and_user_objects_level(self):
         leak = self.answer["leak"]
         (_, early), (_, middle), (_, late) = leak["at"]
@@ -1126,7 +896,6 @@ class TaskbarMarkTests(unittest.TestCase):
             with self.subTest(objects=name):
                 self.assertLessEqual(closing["resources"][index], closing["baseline"][index])
 
-    # ---------------------------------------------------------------- the window
     def test_what_the_window_reads_tells_the_mark_the_tray_icon_s_state_for_that_watcher(self):
         self.assertTrue(self.answer["audited"], "a window LayoutAudit builds has no mark of its own")
         rows = {name: (dot, state, big) for name, dot, state, big, _, _ in self.answer["wired"]}
@@ -1148,110 +917,112 @@ class TaskbarMarkTests(unittest.TestCase):
             with self.subTest(light=name):
                 self.assertEqual(rows[name][0], light)
 
-    def test_the_header_s_light_headline_and_facts_are_set_together(self):
-        """v0.6.10 (F6): one method (Hero) sets the dot, the headline and the line under it, from one reading, where
-        the dot and the headline were set in two places. The headline and the facts are the window's own words, as
-        they always were - "Watching for interruptions" over "Automatic recovery is on · N pending" - except that a
-        watcher that runs and is not well never has "Automatic recovery is on" under it: the first fact names why."""
-        english = l10n.catalog("en")
-        lights = {"monitoring": "monitoring", "waiting": "waiting", "checking": "checking", "recovering": "recovering",
-                  "withdrawing": "recovering", "paused": "paused", "stopped": "idle", "an older watcher": "attention",
-                  "not ticking": "attention", "incompatible": "attention", "unlisted, one sent": "recovering",
-                  "again": "waiting"}
-        headlines = dict({name: "status.watching" for name in lights}, paused="status.paused",
-                         stopped="status.not_running")
-        first = {"monitoring": "status.recovery_on", "waiting": "status.recovery_on", "checking": "status.recovery_on",
-                 "recovering": "status.recovery_on", "withdrawing": "status.recovery_on", "paused": "status.recovery_paused",
-                 "stopped": "status.recovery_idle", "an older watcher": "diag.upgrade_pending",
-                 "not ticking": "status.not_responding", "incompatible": "overlay.compatibility_blocked",
-                 "unlisted, one sent": "status.recovery_on", "again": "status.recovery_on"}
-        rows = {name: (dot, headline, detail) for name, dot, _, _, headline, detail in self.answer["wired"]}
-        self.assertEqual(set(lights), set(rows))
-        for name, light in lights.items():
-            with self.subTest(snapshot=name):
-                dot, headline, detail = rows[name]
-                self.assertEqual(headline, english[headlines[name]])
-                self.assertEqual(dot, light)
-                facts = detail.split("   ·   ")
-                self.assertEqual(facts[0], english[first[name]])
-                self.assertEqual(len(facts), 2, "the pending count is always the second fact")
-        self.assertNotIn(english["activity.monitoring"], {headline for _, headline, _ in rows.values()})
 
-    def test_the_window_makes_its_mark_only_with_its_own_icon_and_asks_it_again_every_second(self):
-        settings = guiscan.settings()
-        dashboard = guiscan.dashboard()
-        controls = guiscan.controls()
-        block = settings[settings.index('string icon = Path.Combine(root, "codex-auto-resume.ico");'):]
-        block = block[:block.index("catch (Exception)")]
-        self.assertIn("Icon = new Icon(icon);", block)
-        self.assertIn("if (catalog == null) taskbar = new TaskbarMark(this);", block)
-        self.assertEqual(len(re.findall(r"new TaskbarMark\(", settings + dashboard)), 1)
-        tick = dashboard[dashboard.index("clock.Tick += delegate"):]
-        tick = tick[:tick.index("clock.Start();")]
-        self.assertIn("if (taskbar != null) taskbar.Sync();", tick)
-        # Told what the window read wherever its header light is told, and as seldom: the light itself tells the
-        # button nothing, and with a snapshot on screen ApplyStatus decides neither (tests/test_gui_v063.py). Since
-        # v0.6.10 the light is told in one place with the words beside it (Hero), which ApplyStatus and
-        # UpdateCountdowns call where they told it before, and which tells the button nothing itself.
-        self.assertNotIn("StateSet", settings + dashboard + controls)
-        # v0.6.20: and the fourth is Start watcher's working light, while "Starting the watcher..." is the headline.
-        self.assertEqual((settings + dashboard).count("stateDot.State ="), 4)
+def taskbar_vectors(cases):
+    """Keep repeated pending rows once. None distinguishes a failed list from an empty one."""
+    rows = []
+    vectors = []
+    for case in cases:
+        listed = case["rows"]
+        for row in listed or ():
+            if row not in rows:
+                rows.append(row)
+        vectors.append({
+            "name": case["name"],
+            "status": case["status"],
+            "rows": None if listed is None else [rows.index(row) for row in listed],
+            "icon": button_for(case),
+        })
+    return {"now": NOW, "rows": rows, "vectors": vectors}
 
-        def method(source, signature):
-            start = source.index(signature)
-            return source[start:source.index("\n        }\n", start)]
 
-        hero = method(settings, "private void Hero(")
-        self.assertEqual(hero.count("stateDot.State ="), 1)
-        self.assertNotIn("TellTaskbar(", hero)
-        for source, signature, told in ((settings, "private void StatusUnavailable(", "stateDot.State ="),
-                                        (settings, "private void ApplyStatus(", "Hero("),
-                                        (dashboard, "private void MarkUnavailable(", "stateDot.State ="),
-                                        (dashboard, "private void UpdateCountdowns(", "Hero(")):
-            with self.subTest(method=signature):
-                body = method(source, signature)
-                self.assertEqual(body.count("stateDot.State ="), 1 if told == "stateDot.State =" else 0)
-                self.assertGreaterEqual(body.count(told), 1)
-                self.assertEqual(body.count("TellTaskbar("), 1)
-                self.assertLess(body.index(told), body.index("TellTaskbar("))
-        self.assertIn("if (snapshot == null) TellTaskbar(status, null, Now());",
-                      method(settings, "private void ApplyStatus("))
+class TrayTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cases = window_cases()
 
-    def test_the_window_takes_a_taskbar_identity_of_its_own_so_its_button_can_change(self):
-        """v0.6.6. Everything above was true in v0.6.5 and the installed window's button still never moved.
+    def test_the_native_cases_match_every_watcher_and_the_trays_own_answer(self):
+        path = ROOT / "tests/data/taskbar_vectors.json"
+        expected = taskbar_vectors(self.cases)
+        recorded = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(expected["now"], recorded["now"])
+        for key in ("rows", "vectors"):
+            for index, (case, actual) in enumerate(zip(expected[key], recorded[key], strict=True)):
+                with self.subTest(key=key, index=index):
+                    self.assertEqual(case, actual)
 
-        Measured here, on Windows 11: the published executable, byte for byte, moved the button from a scratch
-        folder and did not move it from the installed one, where an instrumented build showed the window setting
-        frame after frame (state=watching, allowed=True, interval 156 then 62) into a button that stayed
-        pixel-identical for twenty-four seconds. What decides it is the location: Windows files an installed window
-        under the application registered there and paints its button from that application's icon, which no window
-        can change. A Start Menu shortcut alone does not do it - one written for a scratch folder, carrying the
-        same identity and the same icon, left the button moving.
+    def test_the_native_mark_has_every_tray_pixel_at_every_supported_size(self):
+        mark = (ROOT / "src/rust/crates/car-ui/src/controls/mark.rs").read_text(encoding="utf-8")
+        self.assertEqual(make_brand.MARK_SIZES, (32, 40, 48, 64))
+        for size in make_brand.MARK_SIZES:
+            with self.subTest(size=size):
+                self.assertIn(tray_frames_digest(size), mark)
 
-        So the window asks Windows to file it under an identity of its own, which nothing registers, and the button
-        falls back to the icon the window itself sets. With that one call the same build moved 74 of 163 frames in
-        the installed location. It is made before any window exists, which is the only time Windows accepts it, and
-        it changes this process alone: notifications are raised by the watcher under the watcher's AUMID, which is
-        what makes them attributable, and that is untouched.
-        """
+    def test_the_window_does_not_share_the_watchers_taskbar_identity(self):
         from codex_auto_resume import startup
 
-        settings = guiscan.settings()
-        self.assertIn("SetCurrentProcessExplicitAppUserModelID", settings)
-        self.assertIn('SetCurrentProcessExplicitAppUserModelID("CodexAutoResume.Settings")', settings)
-        # The window's identity is its own: sharing the watcher's would resolve to the installer's shortcut again.
-        self.assertNotIn('SetCurrentProcessExplicitAppUserModelID("%s")' % startup.AUMID, settings)
         self.assertEqual(startup.AUMID, "CodexAutoResume.Watcher")
-        main = settings[settings.index("internal static int Main(string[] argv)"):]
-        main = main[:main.index("Application.Run(")]
-        self.assertIn("TakeOwnTaskbarIdentity();", main)
-        # Before any window is made, and before the first control decides anything about itself.
-        self.assertLess(main.index("TakeOwnTaskbarIdentity();"), main.index("Application.EnableVisualStyles();"))
-        self.assertEqual(settings.count("TakeOwnTaskbarIdentity()"), 2)         # declared once, called once
-        claim = settings[settings.index("internal static void TakeOwnTaskbarIdentity()"):]
-        claim = claim[:claim.index("\n        }\n")]
-        self.assertIn("catch (Exception) { }", claim)                           # an older shell decides nothing
+        opening = (ROOT / "src/rust/crates/car-window/src/app/opening.rs").read_text(encoding="utf-8")
+        identity = 'desktop::identify("CodexAutoResume.Settings");'
+        self.assertEqual(opening.count(identity), 1)
+        self.assertLess(opening.index(identity), opening.index("let request = match start::first("))
+        self.assertNotIn(f'desktop::identify("{startup.AUMID}")', opening)
 
+    def test_the_cases_are_every_kind_of_pending_record_and_every_watcher(self):
+        kinds = pending_kinds()
+        self.assertEqual({kind["state"] for kind in kinds}, machine.STATES - machine.TERMINAL)
+        codes = {machine.public_code(kind) for kind in kinds}
+        self.assertEqual(codes, set(machine.WAITING_CODES) | {"submission_claimed", "submitted", "withdrawing",
+                                                               "turn_running", "turn_finishing"})
+        self.assertEqual(len({case["name"] for case in self.cases}), len(self.cases))
+        icons = {case["tray"] for case in self.cases if case["tray"] is not None}
+        # "failed" since v0.6.8: a certain failure nobody has seen (window_cases' failure cases).
+        self.assertEqual({opened for _, opened in icons}, {"watching", "recovering", "idle", "attention", "failed"})
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_the_button_is_the_icon_with_its_popup_closed_except_where_the_open_popup_says_attention(self):
+        """The icon reads whether a person must act only while its popup is open (tray.popup_attention); the window
+        reads the watcher now, as the open popup does. So that is the one way the button can part from the icon with
+        its popup closed - and it does, for the watchers the window's header light says need a person too."""
+        parted = []
+        for case in self.cases:
+            if case["tray"] is None:
+                continue
+            closed, opened = case["tray"]
+            with self.subTest(case=case["name"]):
+                if opened != closed:
+                    self.assertEqual(opened, "attention")
+                    parted.append(case["name"])
+        self.assertTrue(parted)
+        for name in parted:
+            self.assertTrue(name.startswith(("not ticking,", "an incompatible engine,", "watching, then ")), name)
+
+    def test_the_last_review_s_watchers(self):
+        rows = {case["name"]: button_for(case) for case in self.cases}
+        expected = {
+            "watching, on, one withdrawing (withdrawn_unconfirmed), listed": "recovering",
+            "watching, on, one withdrawing (withdrawn_unconfirmed), unlisted": "recovering",
+            "an older watcher owns the state, watching, on": "attention",
+            "an older watcher owns the state, not running, on": "idle",
+            "not ticking, on, nothing pending, listed": "attention",
+            "not ticking, paused, one waiting, unlisted": "attention",
+            "an incompatible engine, on, nothing pending, listed": "attention",
+            "an incompatible engine, on, one waiting, listed": "attention",
+            "not running, on, one submitted (queued), listed": "idle",
+            "not known to run, on, one waiting, listed": "idle",
+            "watching, paused, one turn_running (turn_started), listed": "idle",
+        }
+        for name, icon in expected.items():
+            with self.subTest(case=name):
+                self.assertEqual(rows[name], icon)
+
+class SourceTests(unittest.TestCase):
+    def test_the_window_follows_the_taskbar_state_at_each_update(self):
+        source = (ROOT / "src/rust/crates/car-window/src/app.rs").read_text(encoding="utf-8")
+        self.assertIn('mark.follow(crate::hero::taskbar(&data, desktop::seconds()));', source)
+        self.assertIn('let next_mark = mark.update(', source)
+
+    def test_the_frame_and_delay_use_the_tray_rules(self):
+        source = (ROOT / "src/rust/crates/car-ui/src/controls/mark.rs").read_text(encoding="utf-8")
+        self.assertIn('let (position, level) = icon_frame(state, now, !moves, 1).ok()?;', source)
+        self.assertIn('let next = icon_frame_ms(state, now, !moves, 1).ok()?;', source)
+        self.assertIn('let head = icon_level_colour(icon_head_colour(state).ok()?, level as f64).ok()?;', source)
