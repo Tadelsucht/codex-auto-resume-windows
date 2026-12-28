@@ -41,11 +41,11 @@ class StandardWindowTests(unittest.TestCase):
                 clean[entry] = binary.read_bytes()
                 self.assertTrue(clean[entry].startswith(b"MZ"), binary)
         self.assertEqual(audit.check_executables(clean, tree, core)[0], [])
-        # The common window requests the catalog and the bundled changelog names the report command.
-        shared = {"advanced-words", "advanced-report-check"}
+        # The common window requests the catalog.
+        shared = {"advanced-words"}
         self.assertLessEqual(shared, tree.literals)
         self.assertEqual(core.rust_all(shared), shared)
-        for literal in ("advanced-arm", "advanced-disarm-all", "advanced-prompts-clear-done"):
+        for literal in ("advanced-arm", "advanced-disarm-all", "advanced-prompts-clear-done", "advanced-report-check"):
             self.assertIn(literal, tree.literals)
             for encoding in ("utf-8", "utf-16-le"):
                 with self.subTest(literal=literal, encoding=encoding):

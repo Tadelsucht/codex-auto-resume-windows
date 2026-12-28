@@ -112,8 +112,8 @@ AMENDED = {
 # module (no test of it is in AMENDED), so v0.6.10's package and this one still run one scenario and are compared call
 # for call.
 AMENDED_MODULES = {
-    "srcscan": ("2026-12-22", "the folder move: reads the same files (maintainer)",
-                "cdd20e408b196c2d1011787ebee9b4f615a022e5ffb749b4d845e374e639f6f3"),
+    "srcscan": ("2026-12-29", "the folder move and removal of the C# window sources (maintainer)",
+                "ad2b26470f107c9aada53b70849ec8f913aed53864c410a2ad4ac487752e51bd"),
     # 2026-12-02, the no-upkeep plan's Q3 (DECISIONS.md "The no-upkeep plan's questions", the main session's routine
     # pick; the maintainer's word on this frozen module is asked): no test is judged by the date it runs on - the fixture
     # documents expire in 2099, not 2027-06-01, and one is published in 2098 (test_dated_fixtures holds it).

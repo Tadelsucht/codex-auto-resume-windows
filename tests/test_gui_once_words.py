@@ -13,7 +13,7 @@ class NativeTests(unittest.TestCase):
         production = source.split("#[cfg(test)]", 1)[0]
         for word in ("once.help", "custom.placeholders", "preview.title", "action.cancel", "action.save"):
             self.assertIn('"' + word + '"', production)
-        self.assertIn("Frame::new(setter, m, room, skin, &title", production)
+        self.assertRegex(production, r"Frame::new\(\s*setter,\s*m,\s*room,\s*skin,\s*\(&title, None\)")
         self.assertIn("Counter::custom(text)", production)
         self.assertIn("refusal(&w, m)", production)
         self.assertIn('("once_words", payload)', production)

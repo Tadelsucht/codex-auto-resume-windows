@@ -286,7 +286,8 @@ class RouteTests(unittest.TestCase):
     def test_a_setup_program_asks_only_for_its_window(self):
         setup = source("install")
         self.assertIn("environment(std::env::vars_os(), out.window())", setup)
-        self.assertIn(".chain([&VARIABLE, &ANSWERED])", setup)
+        self.assertRegex(setup, r"\.chain\(\[&VARIABLE, &ANSWERED, &CONFIRM\]\)\s*"
+                                r"\.any\(\|name\| key\.eq_ignore_ascii_case\(name\)\)")
         self.assertRegex(setup, r'if window \{\s+for key in \[VARIABLE, ANSWERED\] \{\s+env.push\(\(key.into\(\), "1".into\(\)\)\)')
 
     def test_the_dashboard_s_update_asks_only_for_its_window_and_keeps_no_progress_line(self):

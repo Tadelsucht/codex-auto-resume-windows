@@ -55,6 +55,10 @@ class NativeWindowTests(unittest.TestCase):
         calls = {}
         interpreters = {}
         shells = {}
+        isolated = {}
+        entry = (ADVANCED / "src/lib.rs").read_text(encoding="utf-8")
+        for suite in ("ledger_tests", "work_tests"):
+            self.assertRegex(entry, rf"#\[cfg\(test\)\]\s*mod {suite};")
         for root in [CRATES / name for name in ("car-window", "car-ui", "car-tray", "car-installer")] + [ADVANCED]:
             for path in rustscan.modules(root / "src"):
                 name = path.relative_to(CRATES if path.is_relative_to(CRATES) else ADVANCED.parent).as_posix()
@@ -66,6 +70,13 @@ class NativeWindowTests(unittest.TestCase):
                 targets = re.findall(r"SystemStarter\.(\w+)\(", code)
                 if targets:
                     calls[name] = targets
+                if root == ADVANCED and "alone" in text:
+                    tokens = rustscan.tokenize(text)
+                    uses = sum(token.kind == "id" and token.text == "alone"
+                               and after.kind == "punct" and after.text == "(" and before.text != "fn"
+                               for before, token, after in zip(tokens, tokens[1:], tokens[2:]))
+                    if uses:
+                        isolated[name] = uses
                 if "Command::new" in text:
                     shells[name] = text.count("Command::new")
                     self.assertIn("Command::new(std::env::current_exe().unwrap())", code)
@@ -79,7 +90,8 @@ class NativeWindowTests(unittest.TestCase):
                         self.assertNotIn('"pythonw.exe"', production)
                         self.assertEqual(negative.count('"pythonw.exe"'), 2)
                 self.assertNotRegex(text, "CreateProcess|ShellExecute|AllocConsole|WinExec|CREATE_NEW_CONSOLE|DETACHED_PROCESS")
-        self.assertEqual(shells, {
+        self.assertEqual(shells, {"car-adv-window/src/ledger_tests/window.rs": 1})
+        self.assertEqual(isolated, {
             "car-adv-window/src/ledger_tests/window.rs": 1,
             "car-adv-window/src/work_tests/waits.rs": 1,
         })
@@ -92,9 +104,9 @@ class NativeWindowTests(unittest.TestCase):
             "car-installer/src/dashboard.rs": ["launch"],
             "car-installer/src/install.rs": ["launch"],
             "car-installer/src/remove.rs": ["launch", "launch"],
-            "car-installer/src/start.rs": ["launch"],
             "car-window/src/app/replacement.rs": ["launch"],
-            "car-window/src/bootstrap.rs": ["launch"],
+            "car-window/src/bootstrap.rs": ["launch", "launch"],
+            "car-window/src/bootstrap/scratch.rs": ["start_listed", "start_listed"],
             "car-window/src/bootstrap/tests.rs": ["start_listed"],
             "car-window/src/bridge/process.rs": ["launch", "launch", "start_listed", "start_listed"],
             "car-window/src/maintenance/worker.rs": ["launch"],
@@ -109,7 +121,7 @@ class NativeWindowTests(unittest.TestCase):
                                           'Spawn::new([program.as_ref(),"-Answers"])'],
             "car-installer/src/install/shortcut": ['root.join("app/bin/codex-auto-resume.exe")',
                                                    '"desktop-shortcut",action'],
-            "car-installer/src/start": ["std::iter::once(walked.to_str()?).chain(args)", "SystemStarter.launch(spawn)"],
+            "car-installer/src/start": ["std::iter::once(walked.to_str()?).chain(args)", "letmutchild=launch(spawn)"],
             "car-installer/src/remove": [r'system_directory()?.join(r"WindowsPowerShell\v1.0\powershell.exe")',
                                          '"--uninstall-from"', "pwsh::Run::Command(TIDY)", "pwsh::Run::File(script,&words)"],
             "car-window/src/app/replacement": ["std::env::current_exe().ok()?", "Spawn::new(args).with_cwd(exe.parent()?)"],
@@ -127,5 +139,9 @@ class NativeWindowTests(unittest.TestCase):
             for fragment in fragments:
                 with self.subTest(module=module, fragment=fragment):
                     self.assertIn(fragment, code, module)
+            if module == "car-window/src/bootstrap":
+                self.assertIn("#[cfg(test)]modscratch;", code)
+                start = code.split("self.start.start(said,", 1)[1].split("move|answer|", 1)[0]
+                self.assertIn("SystemStarter.launch(plan)", start)
             if module == "car-platform/src/spawn":
                 self.assertEqual(code.count("spawn.flags()"), 3)

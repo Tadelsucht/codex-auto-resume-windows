@@ -139,7 +139,7 @@ def on_disk() -> list[Path]:
 
 
 def relative(path: Path) -> str:
-    return Path(path).resolve().relative_to(ROOT).as_posix()
+    return Path(path).resolve().relative_to(ROOT.resolve()).as_posix()
 
 
 @lru_cache(maxsize=None)
