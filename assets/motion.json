@@ -110,7 +110,7 @@
       "passed": true,
       "worst": 0
     },
-    "window": "a99915d329c9ccf32cdc962f9580f2844127b533ac5b7b2e43233f174e0ebaf4"
+    "window": "07bf19dd223874032d6b8ff2dc7e01d08861129c5c805a454c91f298847d2fae"
   },
   "images": {
     "assets/logo-motion-dark.png": {
@@ -164,61 +164,61 @@
       "size": "776x578"
     },
     "docs/images/readme-motion-ko.png": {
-      "bytes": 11975180,
+      "bytes": 11969634,
       "frames": 1908,
       "ms": 47597,
       "scenes": {
-        "S0": 315347,
-        "S1": 300680,
+        "S0": 315134,
+        "S1": 300485,
         "S10": 176181,
         "S11": 762178,
         "S12": 365568,
-        "S12b": 1357150,
-        "S13": 72602,
+        "S12b": 1355389,
+        "S13": 72559,
         "S14": 31007,
-        "S15": 331787,
+        "S15": 331741,
         "S15b": 625060,
         "S16": 55490,
         "S1m": 866551,
-        "S2a": 486244,
-        "S2b": 1166084,
-        "S2c": 2002793,
-        "S5": 595703,
-        "S6": 249416,
-        "S7": 295086,
-        "S8": 283721,
-        "S9": 1636429
+        "S2a": 486059,
+        "S2b": 1165979,
+        "S2c": 2001824,
+        "S5": 595519,
+        "S6": 249207,
+        "S7": 295201,
+        "S8": 283524,
+        "S9": 1634875
       },
-      "sha256": "523db7479bc7a23e54462b0e1e5e094a5204559a2b5a048ee18d975dbbe1180e",
+      "sha256": "80191c9f904607a97ce0fb122e502f882aff50ce71311b2d4550324e349b256e",
       "size": "1500x927"
     },
     "docs/images/readme-motion.png": {
-      "bytes": 10587572,
+      "bytes": 10586811,
       "frames": 1913,
       "ms": 47817,
       "scenes": {
-        "S0": 315237,
-        "S1": 298047,
-        "S10": 162649,
-        "S11": 659929,
+        "S0": 315208,
+        "S1": 298001,
+        "S10": 162627,
+        "S11": 659924,
         "S12": 342056,
-        "S12b": 1101365,
-        "S13": 82695,
+        "S12b": 1101001,
+        "S13": 82511,
         "S14": 33556,
-        "S15": 375986,
+        "S15": 375763,
         "S15b": 656974,
         "S16": 55341,
-        "S1m": 760799,
-        "S2a": 406823,
-        "S2b": 944858,
-        "S2c": 1757296,
-        "S5": 503184,
-        "S6": 253750,
-        "S7": 309694,
-        "S8": 289960,
-        "S9": 1277270
+        "S1m": 760826,
+        "S2a": 406770,
+        "S2b": 944772,
+        "S2c": 1757885,
+        "S5": 503142,
+        "S6": 253714,
+        "S7": 309807,
+        "S8": 289905,
+        "S9": 1276925
       },
-      "sha256": "f67b232f36df2326c118a7250ffed33cb72c499230fd59244bd8d7638039f7b8",
+      "sha256": "76a675fb767bf06cbcd41318fe4273147257348b1cb7420a23dcce66fdf2fd17",
       "size": "1500x927"
     },
     "docs/images/tray-popup-motion-ko.png": {
@@ -259,13 +259,13 @@
     }
   },
   "inputs": {
-    "<motion:card-en>": "6dbacccd0cf65a468e093658c65266818c2222142a31c740d9394b0468c8a175",
-    "<motion:card-ko>": "278cadd3e484605497bfc37506ea74d03ab1216e8b13d62f05206ffbc227e568",
+    "<motion:card-en>": "0886674852fe15e7a5a34aa4ac7e6f24eba88a434bdadd7c26d9f941426fdbcf",
+    "<motion:card-ko>": "b71fdbd8ca0155aa2829e04680f479ee0fb0374c0eba0f0bff637d6dd8167ff3",
     "<motion:logo-dark>": "2a86fee469b4044661d2a066bd20045b59ebffad0fd1f439dea553b21dac72b0",
     "<motion:logo-light>": "5511371310deee6c38238063ca6c77edd8a91afdadc461e44c978e404ed1dc18",
-    "<motion:popup-en>": "b717b227dc0c72daa89b057bf9bb326afcef89cb433814c12c266bc6178b39eb",
-    "<motion:popup-ko>": "27eece97802a33eb24c2fb3d22309331c65b149c83a17edb72cdb104f78e360f",
-    "<motion:readme-en>": "0c520a601194bf805fde9e9cf2ad5d2eacd1cf4787ac31ff479f24b3a5409bf3",
-    "<motion:readme-ko>": "290349ea1470ffd34edf512cb90ec5d748a70bf394f04f1972524308a118fd98"
+    "<motion:popup-en>": "fb0ff1916a4782be8c820af86ea36c8c7e84f2239d28dea9973b29ba8b0a97d5",
+    "<motion:popup-ko>": "9dbc8d5e751a0d67c69bf2fd62747b5cd1527ffeae57606b3cb43cb5d00ef2dd",
+    "<motion:readme-en>": "ddbcad214e8960fa9c60ff87dec24c3a6a1413b0f68a59e0005cc85fb1e8de4d",
+    "<motion:readme-ko>": "0f1e4d42d1242518001f68b64841abdba603140a9d2152a9dd2a8f0245228c44"
   }
 }

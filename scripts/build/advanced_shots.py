@@ -365,7 +365,8 @@ def advanced_reads(surface, preference, out: list) -> None:
     import make_screenshots as shots
     for command, argument in (("advanced-words", locale_argument(preference)), ("advanced-list", {}),
                               ("advanced-rules", {}), ("advanced-samples", {}), ("advanced-resets", {}),
-                              ("advanced-prompts", {}), ("advanced-keep-going", {})):
+                              ("advanced-prompts", {}), ("advanced-keep-going", {}),
+                              ("advanced-conversations", {})):
         out.append((command, argument, shots.ask(surface, command, argument)))
     listing = ask_ok(surface, "advanced-list", {})
     for item in listing["capabilities"]:
