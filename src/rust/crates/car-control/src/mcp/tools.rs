@@ -1,9 +1,7 @@
 //! `mcp/tools.py`: what this server offers Codex - the tools, their schemas, and the one resource.
 //!
-//! Declarations only - no behaviour. Every tool here is a name, a description a model reads to decide whether to
-//! call it, and a JSON Schema its arguments are validated against; what happens when one is called is
-//! [`super::server`]. The values are built key by key in the reference's order, so `tools/list` is the reference's
-//! bytes (`tests/golden/mcp/tools-list.json`).
+//! Declarations only, no behaviour: a name, a description a model reads to decide whether to call it, and a JSON Schema
+//! its arguments are checked against ([`super::server`] runs them), in the reference's order and bytes (tools-list.json).
 
 use car_machine::json::{Map, Str, Value};
 use car_machine::vocab_gen::domain_ids;
