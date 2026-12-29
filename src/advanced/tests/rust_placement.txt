@@ -142,7 +142,7 @@ engine engine::oncemore
 engine engine::opentarget state::scoped state::sql vocabulary
 engine engine::parallel proof state::sql vocabulary
 engine engine::powertasks codex::home codex::turns control::powertasks control::powertasks::list state::sql
-engine engine::promptqueue control::prompts control::resets images proof state::errors state::scoped state::sql vocabulary
+engine engine::promptqueue codex::home control::prompts control::resets images proof state::errors state::prompts state::scoped state::sql vocabulary
 engine engine::promptqueue::ntc_tests proof state::sql
 engine engine::push control::courier courier::launch courier::outbox courier::scoped report::reading state state::py state::scoped state::sql vocabulary
 engine engine::remote courier::launch courier::remote courier::resident state::py state::sql
