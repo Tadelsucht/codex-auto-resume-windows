@@ -178,15 +178,16 @@ pub(super) fn settle(db: &Connection, id: &Value, completed_only: bool) -> Resul
     let Some(row) = sql::one(db, "SELECT thread_id,position,reason FROM prompts
         WHERE prompt_id=? AND (NOT ? OR (state='done' AND reason IN ('delivered','handed_over') AND words IS NULL))",
         &[id.clone(),Value::Bool(completed_only)])? else {return Ok(())};
-    let change = if sql::get(&row, "reason") == &Value::from("delivered") {
-        "depends=0"
+    // One already due goes on to its next occurrence with nothing left to wait for.
+    let (change, states) = if sql::get(&row, "reason") == &Value::from("delivered") {
+        ("depends=0", "'waiting','ready','held'")
     } else {
-        "state='held',reason='dependency_failed'"
+        ("state='held',reason='dependency_failed'", "'waiting'")
     };
     sql::exec(
         db,
         &format!(
-            "UPDATE prompts SET {change} WHERE depends=1 AND state='waiting'
+            "UPDATE prompts SET {change} WHERE depends=1 AND state IN ({states})
         AND prompt_id=(SELECT p.prompt_id FROM prompts p WHERE p.thread_id=?1 AND p.position>?2
         AND {SAME_HOME} ORDER BY p.position LIMIT 1)"
         ),
@@ -529,33 +530,27 @@ pub(super) fn prompt_row(mut row: sql::Row) -> sql::Row {
 }
 
 // The two bounds use the options primary key for just this id's prefix.
-const SAME_HOME: &str = "(?3 IS NULL OR NOT EXISTS (
+pub(super) const SAME_HOME: &str = "(?3 IS NULL OR NOT EXISTS (
     SELECT 1 FROM options WHERE capability='prompt_queue' AND value=p.prompt_id
     AND choice >= 'home:'||p.prompt_id||':' AND choice < 'home:'||p.prompt_id||';'
     AND choice != 'home:'||p.prompt_id||':'||?3))";
 
 // Keep positions unique across all homes. Only the earlier rows in this
-// home's queue can satisfy a dependency or delay a resumed occurrence.
+// home's queue can delay a resumed occurrence.
 pub(super) fn has_before(
     db: &Connection,
     thread: &Value,
     position: &Value,
     home: &Value,
-    pending: bool,
 ) -> Result<bool> {
     sql::exists(
         db,
         &format!(
             "SELECT 1 FROM prompts p WHERE p.thread_id=?1 AND p.position<?2
-         AND (NOT ?4 OR p.state IN ('waiting','ready','held'))
+         AND p.state IN ('waiting','ready','held')
          AND {SAME_HOME}"
         ),
-        &[
-            thread.clone(),
-            position.clone(),
-            home.clone(),
-            sql::int(i64::from(pending)),
-        ],
+        &[thread.clone(), position.clone(), home.clone()],
     )
 }
 
@@ -569,7 +564,7 @@ pub(super) fn saved_home(db: &Connection, id: &Value) -> Result<Value> {
     )
 }
 
-fn digest(path: &str) -> String {
+pub(super) fn digest(path: &str) -> String {
     crate::profiles::digest(car_platform::paths::normcase(path).as_bytes())
 }
 
@@ -632,29 +627,6 @@ fn save_home(db: &Connection, id: &Value, path: &str) -> Result<()> {
 }
 
 impl When {
-    pub(super) fn check_dependency(
-        &self,
-        db: &Connection,
-        thread: &Value,
-        position: &Value,
-        edit: Option<&Value>,
-    ) -> Result<()> {
-        if sql::truthy(&self.depends) {
-            let home = match edit {
-                Some(id) => saved_home(db, id)?,
-                None => {
-                    super::py::text(&self.home).map_or(Value::Null, |p| sql::string(&digest(p)))
-                }
-            };
-            if !has_before(db, thread, position, &home, false)? {
-                return Err(super::Error::refused(
-                    crate::vocabulary::Refusal::DependencyUnknown.as_str(),
-                ));
-            }
-        }
-        Ok(())
-    }
-
     pub(super) fn save_home(&self, db: &Connection, id: &Value) -> Result<()> {
         if self.home != Value::Null {
             // Keep the home for as long as its row can be a predecessor.

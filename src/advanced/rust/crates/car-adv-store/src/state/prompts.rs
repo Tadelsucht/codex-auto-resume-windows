@@ -511,7 +511,7 @@ impl AdvancedState {
             let Some(row) = row else { return Ok(false) };
             let behind = super::prompt_save::has_before(
                 connection, sql::get(&row, "thread_id"), sql::get(&row, "position"),
-                &super::prompt_save::saved_home(connection, prompt_id)?, true,
+                &super::prompt_save::saved_home(connection, prompt_id)?,
             )?;
             let due = sql::get(&row, "due_at");
             let later = !matches!(due, Value::Null)
