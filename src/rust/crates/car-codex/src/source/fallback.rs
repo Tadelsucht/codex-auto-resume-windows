@@ -13,27 +13,30 @@ pub(super) enum About<'a> {
 
 impl About<'_> {
     fn scope(self) -> Option<Scope> {
-        let mut after = None;
-        let threads = match self {
+        let mut scope = Scope::default();
+        let id = match self {
             Self::DatabaseOnly | Self::Detection => return None,
-            Self::Thread(id) => vec![id.to_owned()],
-            Self::Chain([id]) => vec![id.clone()],
+            Self::Thread(id) => id,
+            Self::Chain([id]) => id.as_str(),
             Self::After([id], Some(turn), ordinal) if is_uuid(turn) => {
                 let n = whole(ordinal)?;
                 if !(0..SPAN).contains(&n) {
                     return None;
                 }
-                after = Some(After {
+                scope.after = Some(After {
                     turn_id: turn.to_owned(),
                     ordinal: i64::try_from(n).ok()?,
                 });
-                vec![id.clone()]
+                id.as_str()
             }
             // Split chains and ordinals without a known turn are unmeasured.
             _ => return None,
         };
-        (!threads.is_empty() && threads.iter().all(|id| is_uuid(id)))
-            .then_some(Scope { threads, after })
+        if !is_uuid(id) {
+            return None;
+        }
+        scope.threads.push(id.to_owned());
+        Some(scope)
     }
 }
 

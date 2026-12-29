@@ -201,25 +201,41 @@ fn no_supersession_from_a_missing_ordinal() {
     d.tick(65.);
     let app = d.world.sim.app_identity().unwrap();
     let mut record = d.world.store.all_records().unwrap().pop().unwrap();
-    assert_eq!(d.source.latest(&d.thread).unwrap().unwrap()["ordinal"],Value::Null);
+    assert_eq!(
+        d.source.latest(&d.thread).unwrap().unwrap()["ordinal"],
+        Value::Null
+    );
     for purpose in [RecordPurpose::Continuation, RecordPurpose::WrapUp] {
-        record.insert("purpose".into(),Value::from(purpose.as_str()));
-        assert_eq!(d.world.engine.record_problem_own(&record,&app),Err("SourceError"));
+        record.insert("purpose".into(), Value::from(purpose.as_str()));
+        assert_eq!(
+            d.world.engine.record_problem_own(&record, &app),
+            Err("SourceError")
+        );
     }
 }
 
 #[test]
 fn a_record_check_after_claim_sees_new_queue_input() {
-    use car_policy::plug::{RecordPurpose, RecordMove};
+    use car_policy::plug::{RecordMove, RecordPurpose};
     let mut d = Day::warm();
     let app = d.world.sim.app_identity().unwrap();
     let mut record = d.world.store.all_records().unwrap().pop().unwrap();
-    record.insert("purpose".into(), Value::from(RecordPurpose::Message.as_str()));
+    record.insert(
+        "purpose".into(),
+        Value::from(RecordPurpose::Message.as_str()),
+    );
     let marker = car_engine::py::text_of(&record, "marker").unwrap();
-    assert_eq!(d.source.foreign_queued(&d.thread, marker).unwrap(),0);
+    assert_eq!(d.source.foreign_queued(&d.thread, marker).unwrap(), 0);
     Connection::open(d.reads.root.join(QUEUE)).unwrap().execute(
         "INSERT INTO queued_items(id,thread_id,payload_json) VALUES('10000000-0000-4000-8000-000000000124',?,'{}')", [&d.thread]).unwrap();
-    assert_eq!(d.world.engine.record_problem_own(&record,&app), Ok(Some((RecordMove::Released,"no_newer_user_work","user_input_queued"))));
+    assert_eq!(
+        d.world.engine.record_problem_own(&record, &app),
+        Ok(Some((
+            RecordMove::Released,
+            "no_newer_user_work",
+            "user_input_queued"
+        )))
+    );
 }
 
 #[test]
@@ -227,6 +243,9 @@ fn no_power_consent_from_a_broken_database() {
     for files in [&[H], &[Q]] {
         let d = Day::broken(files);
         let activity = d.world.engine.activity(std::slice::from_ref(&d.thread));
-        assert_eq!(car_policy::settings::poweraction::judge_activity(&Value::Object(activity)),Some("codex_unknown"));
+        assert_eq!(
+            car_policy::settings::poweraction::judge_activity(&Value::Object(activity)),
+            Some("codex_unknown")
+        );
     }
 }
