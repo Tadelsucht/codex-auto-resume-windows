@@ -276,6 +276,7 @@ impl Pages<'_> {
                 return Ok(cursor.is_some());
             }
         }
-        Err(Error::unavailable())
+        // The walk is longer than one look may be. The caller waits longer for it.
+        Err(Error::Adapter("page_budget"))
     }
 }

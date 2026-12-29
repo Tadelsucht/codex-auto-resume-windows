@@ -241,12 +241,10 @@ impl Config {
             return Err("open");
         }
         held.home = Retry::default();
-        let mut result = result.map_err(|e| {
-            if matches!(e, Error::Adapter(_)) {
-                "refused"
-            } else {
-                "incomplete"
-            }
+        let mut result = result.map_err(|e| match e {
+            Error::Adapter("page_budget") => "page_budget",
+            Error::Adapter(_) => "refused",
+            _ => "incomplete",
         });
         if Instant::now() >= job.until || held.helper.as_ref().is_some_and(|h| h.broken) {
             held.helper = None;
@@ -291,7 +289,10 @@ impl Config {
 
 impl Tables for Reader {
     fn tables(&self, kind: &'static Kind, scope: &Scope) -> Result<Connection> {
-        self.fetch(kind, scope).map_err(|_| Error::unavailable())
+        self.fetch(kind, scope).map_err(|reason| match reason {
+            "page_budget" => Error::Adapter("page_budget"),
+            _ => Error::unavailable(),
+        })
     }
 }
 
