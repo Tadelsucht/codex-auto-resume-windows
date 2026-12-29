@@ -2,7 +2,7 @@
 //! Only the test's detached, reduced rows ever go to the comparison generation.
 use super::script::open;
 use super::*;
-use rusqlite::{Connection, params};
+use rusqlite::params;
 
 pub(super) const MARK: &str = "[codex-auto-resume:0123456789abcdef]";
 pub(super) const SECOND: &str = "[codex-auto-resume:fedcba9876543210]";
