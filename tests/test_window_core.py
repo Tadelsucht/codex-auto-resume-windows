@@ -98,6 +98,8 @@ class SourceTests(unittest.TestCase):
         # check still applies - no key added, taken away or moved, every other bridge golden still 6fdd5812e's.
         # From b11752c54 (v0.6.30, Discussion #84): strings.json carries the three words a sorted heading says to a screen
         # reader - added words of the strings reply, every other bridge golden still 838bbae96's.
+        # From 65c2b0e5f (v0.6.30): strings.json carries the sentence for an install held back by unsaved settings - an added
+        # word - and the uninstall's sentence says "may still be"; every other bridge golden still b11752c54's.
         # 609cd9c39 moved the consumer check to Rust and split out the field list. From 202852a71 (v0.6.30) that list names
         # two fields of the shared wait (all_wait in Diagnostics and in the heading), carried by the Rust core alone.
         for consumer, seen in (("tests/test_consumer_fields.py", "609cd9c39"), ("tests/native_fields.py", "202852a71")):
@@ -107,11 +109,11 @@ class SourceTests(unittest.TestCase):
                 self.skipTest("git could not compare with the seat's base: " + base.stderr.decode(errors="replace")[-200:])
             self.assertEqual((ROOT / consumer).read_bytes().replace(b"\r\n", b"\n"), base.stdout, consumer)
 
-        done = subprocess.run(["git", "diff", "--quiet", "b11752c54", "--", "tests/golden/bridge"], cwd=ROOT,
+        done = subprocess.run(["git", "diff", "--quiet", "65c2b0e5f", "--", "tests/golden/bridge"], cwd=ROOT,
                               capture_output=True, timeout=60, creationflags=NO_WINDOW)
         if done.returncode not in (0, 1):
             self.skipTest("git could not compare with the seat's base: " + done.stderr.decode(errors="replace")[-200:])
-        self.assertEqual(done.returncode, 0, "tests/golden/bridge changed since b11752c54")
+        self.assertEqual(done.returncode, 0, "tests/golden/bridge changed since 65c2b0e5f")
 
 
 if __name__ == "__main__":
