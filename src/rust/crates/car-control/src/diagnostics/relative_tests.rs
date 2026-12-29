@@ -8,6 +8,34 @@ fn reports_hide_whole_relative_names_and_keep_the_error() {
     };
     for (line, expected) in [
         (
+            "open 'Acme Users' Files/Report.docx Alice Smith.txt' failed",
+            "open '<path>' failed",
+        ),
+        (
+            "open 'Acme Clients/Project.txt' failed 3/5",
+            "open '<path>' failed 3/5",
+        ),
+        (
+            "open 'Acme Clients/Project.docx Alice Smith.txt' failed",
+            "open '<path>' failed",
+        ),
+        (
+            r#"open "Acme Clients\Project.docx Alice Smith.txt" failed"#,
+            r#"open "<path>" failed"#,
+        ),
+        (
+            "open 'Acme Clients/Users' Files.docx Alice Smith.txt' failed",
+            "open '<path>' failed",
+        ),
+        (
+            "open 'C%3A%5CAcme Clients%5CAlice Smith.txt' failed",
+            "open '<path>' failed",
+        ),
+        (
+            "open '/Acme Clients/Alice Smith.txt' failed",
+            "open '<path>' failed",
+        ),
+        (
             "open 'Clients/Project.docx Alice Smith.txt' failed",
             "open '<path>' failed",
         ),

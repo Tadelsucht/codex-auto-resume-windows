@@ -16,6 +16,7 @@ fn proven(cause: &str) -> bool {
         cause,
         "engine_missing"
             | "history_unreadable"
+            | "conversation_unreadable"
             | "engine_incompatible"
             | "projection_table_missing"
             | "usage_probe_broken_answer"
@@ -328,7 +329,7 @@ impl Look {
             if !self.checked_labels {
                 return Ok(None);
             }
-            ("history_unreadable", state.labels.changed)
+            ("conversation_unreadable", state.labels.changed)
         } else {
             due_cause
         };

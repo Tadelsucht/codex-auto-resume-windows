@@ -576,6 +576,34 @@ fn web_end(chars: &[char], from: usize) -> usize {
     })
 }
 
+// A space can split the first folder before the ordinary relative scan
+// sees a separator. Look ahead at most one component from the opening quote.
+fn quoted_folder(chars: &[char], at: usize) -> Option<usize> {
+    let quote = before(chars, at)?;
+    if !matches!(quote, '\'' | '"') {
+        return None;
+    }
+    // A JSON error can quote the entire operation, including its outcome.
+    if quote == '"'
+        && before(chars, at - 1) == Some(':')
+        && let Some(file) = word(chars, at, "open ")
+        && let Some(first) = relative(chars, file, true)
+        && let end = report_end(chars, file, first)
+        && blank_at(chars, end)
+        && let close = stop(chars, end + 1, |i| chars[i] == quote)
+        && prose(&chars[..close], end + 1)
+    {
+        return None;
+    }
+    let from = at + usize::from(separator(chars, at));
+    let folder = &chars[..chars.len().min(from + LONGEST)];
+    let end = stop(folder, from, |i| {
+        let c = chars[i];
+        c.is_control() || (c == quote && closes(folder, i, Some('/'))) || "/\\\"<>|:".contains(c)
+    });
+    (separator(chars, end) && chars[from..end].iter().any(|c| blank(*c))).then_some(end + 1)
+}
+
 /// Every path, whole, and whom a web address signs in as. One inside a JSON string ends with it.
 pub(super) fn find(chars: &[char], known: &[Literal], spans: &mut Vec<Span>, export: bool) {
     let (mut at, mut floor) = (0, 0);
@@ -591,7 +619,16 @@ pub(super) fn find(chars: &[char], known: &[Literal], spans: &mut Vec<Span>, exp
         }
         let (start, end) = if let Some(end) = coded(chars, at) {
             let ends = |at: usize| blank(chars[at]) || "\"'<>|&\\`".contains(chars[at]);
-            (at, stop(chars, end, ends))
+            if export && matches!(before(chars, at), Some('\'' | '"')) {
+                (at, path_end(chars, at, end, None))
+            } else {
+                (at, stop(chars, end, ends))
+            }
+        } else if export
+            && (floor == 0 || at > floor + 1)
+            && let Some(end) = quoted_folder(chars, at)
+        {
+            (at, path_end(chars, at, end, None))
         } else if let Some(end) = lead(chars, at) {
             let mut start = at;
             if chars[at] == '\\' {
