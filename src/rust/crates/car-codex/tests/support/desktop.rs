@@ -27,6 +27,7 @@ pub struct Stand {
     pub rows: Vec<Value>,
     pub reads: std::sync::atomic::AtomicUsize,
     pub holders: Mutex<Vec<i64>>,
+    pub scoped_holders: std::collections::BTreeMap<PathBuf, Vec<i64>>,
     locks: Mutex<std::collections::BTreeMap<String, Holders>>,
     pub signed_engines: Vec<String>,
     pub packages: Option<Vec<car_codex::system::PackageRecord>>,
@@ -50,6 +51,7 @@ impl Stand {
             rows,
             reads: Default::default(),
             holders: Mutex::new(holders.to_vec()),
+            scoped_holders: Default::default(),
             locks: Mutex::default(),
             signed_engines: Vec::new(),
             packages: None,
@@ -121,10 +123,14 @@ impl System for Stand {
         }
         if paths.iter().any(|path| !path.ends_with(".lock")) {
             // Preserve deliberately repeated database rows in the pairing tests.
+            let default = self.holders.lock().unwrap();
+            let holders = paths
+                .iter()
+                .filter_map(|path| std::path::Path::new(path).parent())
+                .find_map(|home| self.scoped_holders.get(home))
+                .unwrap_or(&default);
             users.extend(
-                self.holders
-                    .lock()
-                    .unwrap()
+                holders
                     .iter()
                     .filter_map(|pid| self.created(*pid).map(|(_, created)| (*pid, created))),
             );
