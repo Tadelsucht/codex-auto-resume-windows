@@ -522,10 +522,11 @@
       "commits": [
         "23aacba3b",
         "d0da80e95",
-        "6fdd5812e"
+        "6fdd5812e",
+        "e5782a806"
       ],
-      "sha256": "4259cfd9ee740cd8ffc90ad4821fe70fb35298f6e6eb70ba2bf21a8b44bc3d7f",
-      "keeps": "csharp1228: Run the full selection, busy, list failure, repair and reset cases on the native window and check its current started-turn count and dispatch rules.",
+      "sha256": "076aa5cdf3e3155d5d05bd3902f90c78b7a7dc68991c9111a7154c30f8ec732a",
+      "keeps": "csharp1228: Run the full selection, busy, list failure, repair and reset cases on the native window and check its current started-turn count and dispatch rules. Only exit 0 is called a done repair; exit 2 with a state line says that the check at the end did not pass.",
       "also": [
         "maintainerword"
       ]
@@ -742,10 +743,11 @@
         "d0da80e95",
         "300d4ca36",
         "ba00d3f32",
-        "97c4a90e2"
+        "97c4a90e2",
+        "e5782a806"
       ],
-      "sha256": "a25da75d7411166f551603cbc5e92dcfa28144370860cf6421e78db616f053f1",
-      "keeps": "the tag's scan; gui/host.manifest's identity codexautoresume.host and 1.0.0.0 are allowlisted; and, under decision 'setup-progress' (300d4ca36): CODE_NAMES carries window.code, the end code gui/SetupHandover.cs reads from the setup program's handover window, as it carries ended.code and error.code - every host rule and every other name unchanged csharp1228: The bare host scan covers native windows and setup with explicit field, version, manifest and fixture exceptions. Scan the CI script too and allow its exact registry host only there.",
+      "sha256": "139e630d190c71644a4f0b53fc586618941f965ad066a1532878e21e3c26ce0f",
+      "keeps": "the tag's scan; gui/host.manifest's identity codexautoresume.host and 1.0.0.0 are allowlisted; and, under decision 'setup-progress' (300d4ca36): CODE_NAMES carries window.code, the end code gui/SetupHandover.cs reads from the setup program's handover window, as it carries ended.code and error.code - every host rule and every other name unchanged csharp1228: The bare host scan covers native windows and setup with explicit field, version, manifest and fixture exceptions. Scan the CI script too and allow its exact registry host only there. One more name read in its file and found to be code (l.page).",
       "also": [
         "maintainerword"
       ],
