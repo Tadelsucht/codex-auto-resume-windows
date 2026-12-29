@@ -910269,5 +910269,27 @@
    }
   },
   "summary": "A sign-in value whose program is gone names no other installation, so setup goes on, where v0.6.26 stopped."
+ },
+ {
+  "id": "agentthreads-settings",
+  "source": {
+   "file": "docs/STANDARDS.md",
+   "text": "that setting is off by default, and every other check still applies (clarified on 2026-10-15; amended by the maintainer on 2026-10-28, issue #54, and on 2026-12-29, pull request #87)."
+  },
+  "family": "diffs_settings_values",
+  "test": "SettingsSchemaDiff.test_schema_and_readers",
+  "cases": {
+   "PR #87": {
+    "reference": {
+     "settings": 0,
+     "words_per_catalog": 0
+    },
+    "rust": {
+     "settings": 1,
+     "words_per_catalog": 2
+    }
+   }
+  },
+  "summary": "PR #87 adds one opt-in switch for agent-created desktop conversations, its label and its allowance notice. The settings comparisons check its exact position, default, type and group."
  }
 ]

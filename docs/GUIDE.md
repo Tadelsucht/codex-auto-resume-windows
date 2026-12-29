@@ -735,6 +735,7 @@ it, and `Uninstall.cmd -Purge` removes it with the rest of `config\`.
 - Recovers usage limits and clearly classified temporary failures, on separate policies. Never
   retries a failure it cannot classify.
 - Tracks the exact thread UUID. Never `--last`, never a guessed thread.
+- **Recover agent-created conversations** in Limits is off by default. In a desktop conversation an agent created, only failed turns you started in the input box normally qualify. Turn this on to include turns started by the queue or a goal, even when Codex did not record how a turn started. A continuation is queued too, so recovery can continue after a second limit. This uses your allowance. All other checks still apply. Turning it off cancels only pending recoveries that need it.
 - Waits for the real reset timestamp when one is available, instead of sleeping a fixed number of hours.
 - Verifies the desktop app is running and the thread is genuinely loaded before sending anything.
 - Never resumes the same interruption twice, including across a crash or a watcher restart.
