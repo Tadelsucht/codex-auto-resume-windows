@@ -64,6 +64,17 @@ def saved(data: bytes) -> bytes:
     return data
 
 
+def known(values: dict) -> dict:
+    """A full settings map of the reference as the Rust core holds it: what it lacks, at its default and in its place."""
+    result = {}
+    for key, value in values.items():
+        for name, default, before, _, _ in ADDITIONS:
+            if key == before and name not in values:
+                result[name] = default
+        result[key] = value
+    return result
+
+
 def files(made, initial):
     """Leave pre-existing files alone, including old settings a read must not rewrite."""
     for path, data in made.items():

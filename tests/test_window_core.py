@@ -140,6 +140,16 @@ class SourceTests(unittest.TestCase):
         ):
             self.assertEqual(expected.count(anchor), 1)
             expected = expected.replace(anchor, b"          " + line + b"\n" + anchor, 1)
+        # From PR #87 (v0.6.30): the name and the help of the setting for conversations made by agents.
+        for before, line in (
+            (b'"field.recover_auth_service_transient"',
+             b'"field.allow_agent_created_threads": "Recover agent-created conversations",'),
+            (b'"help.project_policy"',
+             b'"help.allow_agent_created_threads": "This also recovers turns started by the Codex queue or a goal '
+             b'and uses your allowance.",'),
+        ):
+            self.assertEqual(expected.count(b"          " + before), 1)
+            expected = expected.replace(b"          " + before, b"          " + line + b"\n          " + before, 1)
         self.assertEqual((ROOT / strings).read_bytes().replace(b"\r\n", b"\n"), expected)
 
         done = subprocess.run(["git", "diff", "--quiet", "65c2b0e5f", "--", "tests/golden/bridge",

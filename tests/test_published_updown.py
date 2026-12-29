@@ -22,6 +22,7 @@ import unittest
 from unittest import mock
 
 import published_updown as pub
+from rustdiff.rust_settings import ADDITIONS
 
 MESSAGE = "Please continue after the break."
 CORE = "app/bin/codex-auto-resume.exe"
@@ -98,6 +99,7 @@ class Round(unittest.TestCase):
 
     @contextmanager
     def real(self, stage):
+        self.stage = stage
         program = self.home / CORE
         stub = program.with_suffix(".stub")
         program.replace(stub)
@@ -162,6 +164,14 @@ class Round(unittest.TestCase):
             listed = found["advanced-list"]["result"]["capabilities"]
             row = next(c for c in listed if c["id"] == "compat_report")
             self.assertEqual((row["stored"], row["keep_on"]), ("armed", True))
+        values = found["settings"]["settings"]
+        if self.added is None:
+            # What the published program does not know yet. The new one answers each at its default, beside equal answers.
+            self.added = {name: default for name, default, *_ in ADDITIONS if name not in values}
+        elif self.stage is self.new:
+            for name, default in self.added.items():
+                self.assertIs(values.pop(name), default, name)
+        self.assertFalse(self.added.keys() & values.keys())
         now = self.pc.snapshot()
         self.assertEqual(self.up.unopened(before), self.up.unopened(now))
         self.assertTrue(now[self.up.LOG].startswith(before[self.up.LOG]))
@@ -178,7 +188,10 @@ class Round(unittest.TestCase):
                 self.assertEqual(after[path], data, path)
         self.assertTrue(after[self.up.LOG].startswith(before[self.up.LOG]))
         stored = json.loads(before[SETTINGS])
-        self.assertEqual(json.loads(after[SETTINGS]), dict(stored, max_recovery_attempts=attempts))
+        # The new program writes its added settings, an older one writes the file without them.
+        kept = {name: value for name, value in stored.items() if name not in self.added}
+        kept.update(self.added if self.stage is self.new else {}, max_recovery_attempts=attempts)
+        self.assertEqual(json.loads(after[SETTINGS]), kept)
         found = self.read()
         self.assertEqual(found["settings"]["settings"], dict(expected["settings"]["settings"], max_recovery_attempts=attempts))
         self.assertEqual(found.get("advanced-list"), expected.get("advanced-list"))
@@ -192,6 +205,7 @@ class Round(unittest.TestCase):
         return found
 
     def trip(self):
+        self.added = None
         self.install(self.old, "Installed and running.")
         with self.real(self.old):
             self.fill()

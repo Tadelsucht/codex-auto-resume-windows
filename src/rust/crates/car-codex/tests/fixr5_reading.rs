@@ -195,7 +195,7 @@ fn an_unrecorded_trigger_needs_the_switch_even_beside_every_desktop() {
         if advanced {
             wide.insert("every_desktop".to_owned());
         }
-        let taken = |w| {
+        let taken = |w: &std::collections::BTreeSet<String>| {
             reader
                 .eligibility(A, true, None, Some(T), Some(w))
                 .unwrap()
