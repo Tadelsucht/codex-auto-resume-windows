@@ -19,6 +19,13 @@
 //! copy in a scratch bin folder) it answers `--version`, `queue --help` and a send.
 //! Run: `cargo test --locked -p car-watcher --test f2_backend_outside_guard` (in src/rust/; about 2 s, 25 s on failure).
 
+#[path = "../../car-codex/tests/support/desktop.rs"]
+mod desktop;
+#[path = "../../car-engine/tests/r6_world/mod.rs"]
+mod r6_world;
+#[path = "support/retained_pairing.rs"]
+mod retained_pairing;
+
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -234,6 +241,11 @@ fn main() {
         engine(&args);
         return;
     }
+    if let Some(case) = args.iter().find_map(|arg| arg.strip_prefix("--pairing=")) {
+        retained_pairing::check(Some(case));
+        return;
+    }
+    retained_pairing::check(None);
     let scratch: PathBuf =
         std::env::temp_dir().join(format!("car-v0627-f2-guard-{}", std::process::id()));
     let bin = scratch.join("bin");

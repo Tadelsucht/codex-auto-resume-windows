@@ -131,22 +131,47 @@ fn terminal_only() {
     assert_wait(&root, stand, &daemon);
 }
 
-fn before_detaching(root: &Home, daemon: &str) {
-    let mut stand = outside(MAIN, 100, daemon, &root.lock());
+fn surviving_backend(restart: bool) {
+    use std::sync::atomic::Ordering::Relaxed;
+
+    let root = Home::new();
+    let daemon = managed(&root);
+    let mut stand = outside(MAIN, 100, &daemon, &root.lock());
     stand.client_listener = Some((MAIN as u32, DAEMON as u32));
-    let mut backend = root.backend(stand, daemon);
+    *stand.resource_log.lock().unwrap() = Some(Vec::new());
+    let stand = Arc::new(stand);
+    let mut backend = Backend::new(stand.clone(), root.0.to_str().unwrap(), &daemon, true, "1");
     let app = backend.recovery_identity(Some(THREAD)).unwrap();
     assert_ne!(app, Value::Null);
     assert_eq!(backend.loaded(THREAD, &app).unwrap(), "loaded");
+    let count = stand.inventories.load(Relaxed);
+    stand.resource_log.lock().unwrap().as_mut().unwrap().clear();
+
+    stand.disconnected.store(true, Relaxed);
+    if restart {
+        let mut rows = stand.rows.clone();
+        rows[0] = row(11, 1, &main_path("26.1218.6710.0"), 140, true);
+        *stand.live_rows.lock().unwrap() = Some(rows);
+        stand.advance.store(4, Relaxed);
+    }
+    assert_eq!(recovery(&mut backend), Err("app_server_unmatched"));
+    assert!(root.sends().is_empty());
+    let lock = root.lock();
+    let log = stand.resource_log.lock().unwrap();
+    assert!(
+        log.as_ref()
+            .unwrap()
+            .iter()
+            .any(|paths| paths == &[lock.to_str().unwrap()])
+    );
+    assert_eq!(
+        stand.inventories.load(Relaxed) - count,
+        usize::from(restart)
+    );
 }
 
 fn detached() {
-    let root = Home::new();
-    let daemon = managed(&root);
-    // The desktop initiated the turn, then detached without changing the lock or either lifetime.
-    before_detaching(&root, &daemon);
-    let stand = outside(MAIN, 100, &daemon, &root.lock());
-    assert_wait(&root, stand, &daemon);
+    surviving_backend(false);
 }
 
 fn another_home() {
@@ -164,11 +189,7 @@ fn another_home() {
 }
 
 fn restarted() {
-    let root = Home::new();
-    let daemon = managed(&root);
-    before_detaching(&root, &daemon);
-    let stand = outside(11, 140, &daemon, &root.lock());
-    assert_wait(&root, stand, &daemon);
+    surviving_backend(true);
 }
 
 fn assert_wait(root: &Home, stand: Stand, daemon: &str) {
