@@ -58,6 +58,12 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
     let Value::Object(reply) = value else {
         return Ok(unknown());
     };
+    // Codex's own word on the included usage. It answers null, with good windows beside it, whenever the backend's
+    // reply names no account to match with the one signed in: null says no more than a reply without the field.
+    let ordinary_usage = reply.get("ordinaryUsageAllowed");
+    if !matches!(ordinary_usage, None | Some(Value::Null | Value::Bool(_))) {
+        return Ok(unknown());
+    }
     let buckets = wire::RateLimits::decode(reply).buckets;
     let mut windows: Vec<Value> = Vec::new();
     let mut blocked: Vec<Map> = Vec::new();
@@ -80,7 +86,9 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
         ) {
             return Ok(unknown());
         }
-        spending |= matches!(bucket.get("spendControlReached"), Some(Value::Bool(true)));
+        // The spend cap can be reached while Codex still permits included usage.
+        spending |= !matches!(ordinary_usage, Some(Value::Bool(true)))
+            && matches!(bucket.get("spendControlReached"), Some(Value::Bool(true)));
         understood &= wire::extra_windows_clear(bucket);
         match field(bucket, "rateLimitReachedType") {
             Value::Null => {}
@@ -172,6 +180,18 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
             ("reset_at", Value::Null),
             ("limit_type", Value::lit("unattributed")),
             ("reason", Value::lit("server_reports_rate_limit_reached")),
+            ("windows", windows_value),
+        ]));
+    }
+    if matches!(ordinary_usage, Some(Value::Bool(false))) {
+        return Ok(entry(vec![
+            ("available", Value::Bool(false)),
+            ("reset_at", Value::Null),
+            ("limit_type", Value::lit("unattributed")),
+            (
+                "reason",
+                Value::lit("server_reports_ordinary_usage_blocked"),
+            ),
             ("windows", windows_value),
         ]));
     }
