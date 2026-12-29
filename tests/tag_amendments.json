@@ -588,9 +588,10 @@
       "class": "W-i",
       "decision": "csharp1228",
       "commits": [
-        "0e8c5e5c9"
+        "0e8c5e5c9",
+        "97c4a90e2"
       ],
-      "sha256": "d70bd6b6c8435b0c8aa61fc1e91d9ff4941dac984811c8f4c35185a40e989b24",
+      "sha256": "5c00f60a9bf7cf8358171c385edec2acbebcc6400d40607796f7fe3d456eac2c",
       "keeps": "S6.2a: every assertion is the tag's; only the stand-in moves from runtime\\python.exe to the core's path (corestandin.place, shimmed), which refuses (exit 64) any start but `bridge ...`; ChildTree.Spared is an array that adds CodexAutoResume.exe and the alive map gains the host csharp1228: Check the native bridge deadlines, monitor and language handoff, log overlap and published progress alongside the Rust process tests."
     },
     "tests/test_guiscan.py": {
@@ -665,9 +666,10 @@
         "d0da80e95",
         "fa2358bdb",
         "2de97b537",
-        "8b2d023a8"
+        "8b2d023a8",
+        "97c4a90e2"
       ],
-      "sha256": "4253de826abf328f391f254a7d6208067fbf596f76a04d157a632aa66ed24493",
+      "sha256": "062a4fd05424f8b1ebaf3dfcb61b4c9b2bfb720b33c4f54000754dd79f91ccf2",
       "keeps": "Before v0.6.29 (S6.2a): every start in the window's sources still carries CREATE_NO_WINDOW; the four core starts replace the McpLauncher.cs/Dashboard.cs python starts and the launcher's build line is Rust's SystemStarter.start_listed (seat spawnfix); make_gui places the Rust launcher and builds no C# one (D18; the main session's wording, Integration 16); the setup's Dashboard start goes through HandOver.OpenOnce, whose one start is HostApp.StartInFront with no Process.Start (under decision 'open-once', fa2358bdb; stricter); and, under decision 'nopowershell': the one-file Setup's source check held one start, cmd.exe's, and now holds two, each with no shell and no window set before it starts; and, under decision 'rustwindows', the shipped setup program is still a Windows program, now by its Rust source and by the reader that refuses a console build, and its build's one start still has CREATE_NO_WINDOW, now cargo's in rust_release.standard_build; Setup.cs's and make_gui.ps1's own checks are untouched; rustwindows (v0.6.29): Check all five native crate trees, every starter site, flags, the launcher subsystems, setup and Dashboard handoff. Keep the full Python and PowerShell checks. csharp1228: Check all launch sites including the borrowed Dashboard command and restrict fixture exceptions to the two isolated counters and the test composer. csharp1228: Follow every native module with the same walker in rustscan and keep every launch check.",
       "also": [
         "maintainerword"
@@ -738,9 +740,10 @@
         "b7edb2d51",
         "d0da80e95",
         "300d4ca36",
-        "ba00d3f32"
+        "ba00d3f32",
+        "97c4a90e2"
       ],
-      "sha256": "6bcc1eb6cbd24a306b1116f3235dcbc0c5fbd717ab4f9a203739f4cd0485a532",
+      "sha256": "a25da75d7411166f551603cbc5e92dcfa28144370860cf6421e78db616f053f1",
       "keeps": "the tag's scan; gui/host.manifest's identity codexautoresume.host and 1.0.0.0 are allowlisted; and, under decision 'setup-progress' (300d4ca36): CODE_NAMES carries window.code, the end code gui/SetupHandover.cs reads from the setup program's handover window, as it carries ended.code and error.code - every host rule and every other name unchanged csharp1228: The bare host scan covers native windows and setup with explicit field, version, manifest and fixture exceptions. Scan the CI script too and allow its exact registry host only there.",
       "also": [
         "maintainerword"
@@ -2376,9 +2379,10 @@
       "decision": "csharp1228",
       "commits": [
         "d0da80e95",
-        "10a180f18"
+        "10a180f18",
+        "97c4a90e2"
       ],
-      "sha256": "078a70269d665ec3ea0f6bb3f56f8ebd71978dd8f00b824c0c27f081475aded1",
+      "sha256": "5cc0c15c3f1783ea5ed0af91cd175629fec3ed31f8d3e13bbdc55cc71ad9fbb7",
       "keeps": "csharp1228: Check native first-frame pixels, publication order, retained words and absolute timing budgets while retiring CLR profiling and its warm versus cold comparison.",
       "moved": "Keeps the test cases and their assertions on the same source inputs in the new layout."
     },
@@ -2487,9 +2491,10 @@
       "class": "W-i",
       "decision": "csharp1228",
       "commits": [
-        "d0da80e95"
+        "d0da80e95",
+        "97c4a90e2"
       ],
-      "sha256": "c5d81752aaa5be7fa80a0424d254a0a041fbff867b1e96f3fad3c7bbef8e31d6",
+      "sha256": "2cd1fbb6b66433eb216acb925681bec1804d651c129135eb26b89b9eb23170a7",
       "keeps": "csharp1228: Only a displayed window accepts a bounded row request and Pending checks its identity and eligibility."
     },
     "tests/test_gui_save_rests.py": {
@@ -3686,9 +3691,10 @@
       "decision": "csharp1228",
       "commits": [
         "6587077ac",
-        "dfc93365f"
+        "dfc93365f",
+        "97c4a90e2"
       ],
-      "sha256": "0cea32181b6fec4dfc223ac61d7ed3e5038ef09df3b4ea106f38e941800c03ad",
+      "sha256": "bc9c88fb364bf0da2e12420859059718aa10ff06c303359e4bebb43beb253a9b",
       "keeps": "csharp1228: Keep process tables, PowerShell gates, relay, bootstrap and catalog assertions while native startup, maintenance and foreground tests exercise the windows."
     },
     "tests/test_signed_engine.py": {
@@ -3745,9 +3751,10 @@
       "class": "W-i",
       "decision": "csharp1228",
       "commits": [
-        "2e54ae3cc"
+        "2e54ae3cc",
+        "97c4a90e2"
       ],
-      "sha256": "dda769cabab7f4c606bb044d377c7924026b8ea49d268f9c5868edaa4f3e2230",
+      "sha256": "b53c208978553bdb58c8b1a813500cb6ace10d78f8ee0f70e331eaab2ea22f3c",
       "keeps": "csharp1228: Check pointer-independent scale in both offscreen picture jobs and monitor-specific placement and scale for interactive launches."
     },
     "tests/test_brand.py": {
@@ -4726,7 +4733,7 @@
       },
       "tests/test_gui_reopen_behind_finish.py": {
         "decision": "csharp1228",
-        "sha256": "682f083a6305a34bbf1c818d81d558326b8858e6a6c1dd72f3482654932ab5fd",
+        "sha256": "350cffdd53e07921c545248b9b713ef83329e887e981a98dbf632ea4544adb67",
         "keeps": "csharp1228: A window reopened by setup stays behind the active window without taking its keyboard or becoming topmost."
       },
       "tests/test_gui_reopen_hand_over.py": {
@@ -4751,7 +4758,7 @@
       },
       "tests/test_gui_v0624_cues_at_start.py": {
         "decision": "csharp1228",
-        "sha256": "656a7ca26eca28e31fc45a4b86aa84be5048962c7ef47c4fcc70f43607a8b552",
+        "sha256": "5097cb476f7f648419d7d599f0d5db4cfdc48643847da89fcde446473548aae8",
         "keeps": "csharp1228: Start ordinary windows and dialogs with quiet focus even after keyboard navigation in another window."
       },
       "tests/test_gui_v0624_day_header.py": {
@@ -5154,7 +5161,7 @@
       },
       "tests/test_gui_day_scene_follows.py": {
         "decision": "csharp1228",
-        "sha256": "5fd40d60cd959dd72ca2b69c8414591317f09a2ce418567da5f71043cedec7f2",
+        "sha256": "4ec0bc0fe92f9ce3dc1a2859cebced71cda7095d2244780845ee1588ce3bc2fb",
         "keeps": "csharp1228: Move date transition, frame cadence and lock, battery and motion checks to the native event loop and offscreen clock tests."
       },
       "tests/test_gui_cleared_disposed.py": {
