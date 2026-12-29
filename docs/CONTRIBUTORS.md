@@ -120,6 +120,8 @@ Everyone below is a person outside the project who helped it, in the order they 
 - [@Tadelsucht](https://github.com/Tadelsucht) found that a recovery kept waiting for usage while Codex showed plenty left, traced it to the
   account's spend cap being read as a block on the included usage, and sent the change that mends it
   ([#86](https://github.com/songyb111-gachon/codex-auto-resume-windows/pull/86)).
+- [@whereisnomu](https://github.com/whereisnomu) asked for the desktop conversations that an agent creates to be recovered too, and sent the
+  setting that includes them, off by default, with its words and tests ([#87](https://github.com/songyb111-gachon/codex-auto-resume-windows/pull/87)).
 
 ## A note on the AI contributors
 
