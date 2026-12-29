@@ -272,7 +272,19 @@ pub const SAVE: [Key; 3] = [
 ];
 /// Find's read, by a name of its own: the page may be reading the same for a picker of its own.
 pub const FIND: Key = "compose.conversations";
+// Only user-editable values. Refreshes of the choices and preview are not edits.
+struct Initial {
+    thread: String,
+    words: String,
+    trigger: String,
+    hour: i32,
+    times: i32,
+    depends: bool,
+    queue: bool,
+    pictures: usize,
+}
 pub struct Editor {
+    initial: Initial,
     pub draft: Rc<RefCell<Draft>>,
     pub ui: crate::compose::Form,
     find: Option<Sheet>,
@@ -286,6 +298,19 @@ pub struct Editor {
     closed: bool,
 }
 impl Editor {
+    pub fn dirty(&self) -> bool {
+        let d = self.draft.borrow();
+        let was = &self.initial;
+        d.words != was.words
+            || d.thread != was.thread
+            || d.trigger != was.trigger
+            || d.hour != was.hour
+            || d.times != was.times
+            || d.depends != was.depends
+            || d.queue != was.queue
+            || d.images.len() != was.pictures
+            || d.images.iter().any(|image| !image.said.contains_key("id"))
+    }
     pub fn open(
         c: &Catalog,
         prompts: &Map,
@@ -293,13 +318,25 @@ impl Editor {
         edit: Option<&Map>,
         out: &mut Vec<Effect>,
     ) -> Option<Self> {
-        let draft = Rc::new(RefCell::new(Draft::new(c, prompts, names, edit)?));
+        let d = Draft::new(c, prompts, names, edit)?;
+        let initial = Initial {
+            thread: d.thread.clone(),
+            words: d.words.clone(),
+            trigger: d.trigger.clone(),
+            hour: d.hour,
+            times: d.times,
+            depends: d.depends,
+            queue: d.queue,
+            pictures: d.images.len(),
+        };
+        let draft = Rc::new(RefCell::new(d));
         let mut ui = crate::compose::Form::default();
         if !cfg!(test) {
             ui.shelf.borrow().sweep();
         }
         out.push(ui.ask(c, prompts, draft.clone()));
         Some(Self {
+            initial,
             draft,
             ui,
             find: None,

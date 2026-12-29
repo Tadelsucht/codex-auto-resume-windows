@@ -699,7 +699,7 @@
   "installer.done.plugin_left": "Codex không trả lời trong {minutes} phút, nên plugin có thể vẫn được đăng ký trong Codex và trỏ tới thư mục đã bị gỡ. Khi Codex trả lời lại, hãy gỡ plugin trong Codex, hoặc chạy hai lệnh trong nhật ký bên dưới.",
   "installer.done.blocked": "Một chương trình bảo mật trên PC này có thể đã chặn hoặc xóa {file}. Nhật ký bên dưới cho biết có gì bị thay đổi không và đọc thêm ở đâu.",
   "installer.done.not_started": "Không thể khởi động trình cài đặt.",
-  "installer.done.unsaved": "Có thay đổi chưa lưu trong Cài đặt. Hãy lưu hoặc hủy bỏ chúng rồi thử lại.",
+  "installer.done.unsaved": "Có thay đổi chưa lưu trong {page}. Hãy lưu hoặc hủy bỏ chúng rồi thử lại.",
   "installer.done.open": "Mở Bảng điều khiển",
   "installer.done.previous_running": "Bộ theo dõi trước đó vẫn đang hoàn tất việc nó đang làm. Khi nó dừng, hãy khởi động bộ theo dõi từ Bảng điều khiển.",
   "installer.done.read_log": "Nhật ký bên dưới là những gì trình cài đặt đã báo.",

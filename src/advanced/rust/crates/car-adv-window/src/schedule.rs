@@ -370,6 +370,22 @@ impl Bar {
     }
 }
 impl Page for Bar {
+    fn dirty(&self) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(crate::editor::Editor::dirty)
+    }
+    fn draft_tab(&self) -> Option<(Key, String)> {
+        let (name, tab) = if self.pending {
+            ("pending", "nav.pending")
+        } else {
+            ("history", "nav.history")
+        };
+        Some((
+            name,
+            car_window::hero::word(&self.shared.borrow().c.locale, tab),
+        ))
+    }
     fn build(&mut self, v: &mut View<'_>) {
         if let Some(s) = lists::shared(v) {
             self.shared = s

@@ -446,6 +446,14 @@ impl Features {
     }
 }
 impl Page for Features {
+    fn dirty(&self) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(crate::editor::Editor::dirty)
+    }
+    fn draft_tab(&self) -> Option<(Key, String)> {
+        Some(("advanced", self.c.w("nav")))
+    }
     fn perform(&mut self, m: Message, v: &mut View<'_>, out: &mut Vec<Effect>) {
         use car_ui::{access::Act, list::providers::Part};
         match m {

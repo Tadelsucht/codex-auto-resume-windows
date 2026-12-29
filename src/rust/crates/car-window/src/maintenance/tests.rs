@@ -456,13 +456,16 @@ fn each_ending_of_the_setup_window_has_its_card_and_its_next_step() {
     for (answer, said) in [
         (ResultOf::Setup(Ended::default()), None),
         (ResultOf::Unavailable, Some("installer.done.not_started")),
-        (ResultOf::Unsaved, Some("installer.done.unsaved")),
+        (
+            ResultOf::Unsaved("Tools".into()),
+            Some("installer.done.unsaved"),
+        ),
     ] {
         let mut p = Page::new();
         offered(&mut p);
         let out = p.send(Message::Answered("install", answer));
         let shown: Vec<_> = out.into_iter().map(crate::prompts::body).collect();
-        let said = said.map(|key| crate::hero::word("en", key));
+        let said = said.map(|key| crate::hero::word("en", key).replace("{page}", "Tools"));
         assert_eq!(shown, said.into_iter().collect::<Vec<_>>());
         assert!(!p.work.busy() && !p.work.installing());
     }
@@ -647,4 +650,20 @@ fn only_the_last_well_formed_compatibility_line_is_shown() {
             "{printed}"
         );
     }
+}
+
+#[test]
+fn worker_start_failure_on_update_card() {
+    let mut p = Page::new();
+    drop(offered(&mut p));
+    let ended = Ended {
+        code: Some(car_installer::NOT_STARTED),
+        ..Default::default()
+    };
+    let out = p.send(Message::Answered("install", ResultOf::Setup(ended)));
+    assert_eq!(
+        p.work.fact,
+        Some(crate::hero::word("en", "installer.done.not_started"))
+    );
+    assert!(!p.work.busy() && out.is_empty());
 }

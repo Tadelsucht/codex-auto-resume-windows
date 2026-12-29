@@ -106,7 +106,7 @@ pub(super) fn word(chars: &[char], at: usize, text: &str) -> Option<usize> {
 }
 
 pub(super) fn before(chars: &[char], at: usize) -> Option<char> {
-    at.checked_sub(1).map(|at| chars[at])
+    chars.get(at.checked_sub(1)?).copied()
 }
 
 fn after_ascii_letter_or_digit(chars: &[char], at: usize) -> bool {
@@ -315,7 +315,9 @@ fn said_by_codex(chars: &[char]) -> bool {
 /// Unlike a backslash, a slash also joins words, fractions, media types and
 /// host names. A file operation or a known file suffix disambiguates it.
 fn relative(chars: &[char], at: usize, export: bool) -> Option<usize> {
-    if !name(chars[at]) || before(chars, at).is_some_and(|c| name(c) || matches!(c, '/' | '\\')) {
+    if !name(*chars.get(at)?)
+        || before(chars, at).is_some_and(|c| name(c) || matches!(c, '/' | '\\'))
+    {
         return None;
     }
     let first = run(chars, at, LONGEST, name);
@@ -576,7 +578,7 @@ fn web_end(chars: &[char], from: usize) -> usize {
     })
 }
 
-// A space can split the first folder before the ordinary relative scan
+// Spaces and punctuation can split the first folder before the ordinary relative scan
 // sees a separator. Look ahead at most one component from the opening quote.
 fn quoted_folder(chars: &[char], at: usize) -> Option<usize> {
     let quote = before(chars, at)?;
@@ -601,7 +603,7 @@ fn quoted_folder(chars: &[char], at: usize) -> Option<usize> {
         let c = chars[i];
         c.is_control() || (c == quote && closes(folder, i, Some('/'))) || "/\\\"<>|:".contains(c)
     });
-    (separator(chars, end) && chars[from..end].iter().any(|c| blank(*c))).then_some(end + 1)
+    (separator(chars, end) && chars[from..end].iter().any(|c| !name(*c))).then_some(end + 1)
 }
 
 /// Every path, whole, and whom a web address signs in as. One inside a JSON string ends with it.

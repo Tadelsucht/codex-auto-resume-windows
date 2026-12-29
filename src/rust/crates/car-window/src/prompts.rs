@@ -14,10 +14,13 @@ use car_ui::{
 
 impl ResultOf {
     /// Why an install that has no window of its own did not begin.
-    pub fn not_opened(&self) -> Key {
+    pub fn not_opened(&self, locale: &str) -> String {
         match self {
-            Self::Unsaved => "installer.done.unsaved",
-            _ => "installer.done.not_started",
+            Self::Unsaved(page) => word(locale, "installer.done.unsaved").replace(
+                "{page}",
+                &car_words::l10n::embedded(&car_machine::json::Value::from(page.as_str()), locale),
+            ),
+            _ => word(locale, "installer.done.not_started"),
         }
     }
 }
