@@ -1,5 +1,19 @@
 use super::*;
 
+// SQLite turn times already use whole seconds. Match the fixture file's
+// write time to the simulated turn instead of the speed of the test PC.
+pub(super) fn quiet_rollout(root: &std::path::Path, thread: &str, at: f64) {
+    std::fs::File::options()
+        .write(true)
+        .open(
+            root.join("sessions")
+                .join(format!("rollout-{thread}.jsonl")),
+        )
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs_f64(at))
+        .unwrap();
+}
+
 impl Day {
     fn after_read(&self, at: usize, hook: impl FnOnce() + Send + 'static) {
         *self.reads.after.lock().unwrap() = Some((at, Box::new(hook)));
@@ -293,4 +307,30 @@ fn waiting_cost_is_one_history_walk_per_minute() {
         d.reads.calls(),
         vec![(d.thread.clone(), "history".to_owned()); 4]
     );
+}
+
+#[test]
+fn a_rollout_change_during_the_last_walk_waits_then_recovers() {
+    let mut d = Day::warm();
+    let root = d.reads.root.clone();
+    let thread = d.thread.clone();
+    d.after_read(8, move || {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(
+                root.join("sessions")
+                    .join(format!("rollout-{thread}.jsonl")),
+            )
+            .unwrap();
+        file.set_len(file.metadata().unwrap().len() + 1).unwrap();
+        drop(file);
+        // Same timestamp, different length. Only a witness from before the
+        // history read can distinguish this from an unchanged file.
+        quiet_rollout(&root, &thread, BASE);
+    });
+    d.tick(3700.);
+    assert!(d.reads.after.lock().unwrap().is_none());
+    assert_eq!(d.sends(), 0);
+    d.tick(65.);
+    d.once();
 }

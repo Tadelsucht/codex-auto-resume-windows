@@ -110,6 +110,19 @@ impl World {
         assert!(!self.explode, "{name}");
     }
 
+    pub(super) fn busy_reimbursement(&self, changes: &Row) -> bool {
+        if self.during_preflight != Some("delay") || !changes.contains_key("gate_eval_at") {
+            return false;
+        }
+        self.note("refund_attempt");
+        self.calls
+            .borrow()
+            .iter()
+            .filter(|c| *c == "refund_attempt")
+            .count()
+            == 1
+    }
+
     pub(super) fn release(
         &self,
         _: &str,
@@ -122,6 +135,14 @@ impl World {
             assert_eq!((target, reason), ("waiting_for_app", "engine_incompatible"));
         }
         self.note("release_claim");
+        if self.during_preflight == Some("refund") {
+            self.current
+                .borrow_mut()
+                .as_mut()
+                .unwrap()
+                .insert("state".into(), target.into());
+            return Ok(true);
+        }
         if self.during_preflight == Some("busy_refund") {
             if self
                 .calls

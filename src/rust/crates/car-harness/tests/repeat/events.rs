@@ -395,7 +395,7 @@ const PLANTED: usize = 2;
 const WARMED: usize = ROUNDS as usize - PLANTED;
 
 /// The engine's own memories that have a limit.
-pub const BOUNDED: [(&str, &str); 12] = [
+pub const BOUNDED: [(&str, &str); 13] = [
     (
         "Engine::collect_one",
         "the newest 20000 turns taken up (car-engine detect.rs SKIPS_KEPT, `passed_known`)",
@@ -407,6 +407,10 @@ pub const BOUNDED: [(&str, &str); 12] = [
     (
         "Engine::traceless",
         "REMEMBERED uncertain sends found nowhere, then it starts again (car-engine resend.rs `no_trace`)",
+    ),
+    (
+        "Engine::after_send",
+        "REMEMBERED uncertain sends whose original this engine made, each gone with its record's wait (car-engine resend.rs `own_sends`)",
     ),
     (
         "Engine::unadmit",

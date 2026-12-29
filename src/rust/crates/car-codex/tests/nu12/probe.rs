@@ -62,6 +62,7 @@ pub(super) fn run() {
     for name in ["later_turns_after", "progress_after", "marker_rows"] {
         assert_eq!(later.reads[name].status, "equal", "{name}: {later:?}");
     }
+    std::fs::remove_file(home.join("calls")).unwrap(); // the next look is the one whose calls are counted
     initial
         .execute_batch("ALTER TABLE thread_turns DROP COLUMN final_agent_item_id")
         .unwrap();

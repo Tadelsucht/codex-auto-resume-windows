@@ -29,7 +29,9 @@ impl Homes {
             }
             let old = self.failed.get(&run.key);
             let common = changed || old.is_some_and(|r| r.common);
-            if run.retiring && !common {
+            // Once a local retry is due, let the existing pair observe and
+            // refund. HomeRun::refresh skips local rebuilds during retirement.
+            if run.retiring && !common && old.is_none() {
                 continue;
             }
             let result = guarded(|| run.refresh(app, store, exe, now, common));

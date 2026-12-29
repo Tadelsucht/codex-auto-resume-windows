@@ -82,7 +82,7 @@ pub(super) enum Projection {
 #[path = "../documented/decisions.rs"]
 mod decisions;
 #[path = "../documented/witness.rs"]
-mod witness;
+pub(super) mod witness;
 // A snapshot already in Look may predate the rollout observation.
 // Only a known history break can incur the cost of a fresh walk.
 pub(super) fn begin(source: &LocalSource, id: &str) -> Option<witness::Walk> {
@@ -90,10 +90,6 @@ pub(super) fn begin(source: &LocalSource, id: &str) -> Option<witness::Walk> {
     #[cfg(feature = "soak-probe")]
     let lag = source.lag_ms.or(lag);
     lag?;
-    if !source.history_fallback() {
-        return None;
-    }
-    source.discard_snapshot(id);
     source.observe_rollout(id)
 }
 
@@ -101,7 +97,7 @@ pub(super) fn documented(
     source: &LocalSource,
     db: &Connection,
     id: &str,
-    walk: Option<witness::Walk>,
+    walk: Option<&witness::Walk>,
 ) -> Result<Projection> {
     let lag = crate::documented::LAG_MS;
     #[cfg(feature = "soak-probe")]
@@ -109,12 +105,9 @@ pub(super) fn documented(
     let Some(lag) = lag else {
         return Ok(Projection::Documented(None));
     };
-    Ok(Projection::Documented(source.documented_fresh(
-        db,
-        id,
-        lag,
-        walk.as_ref(),
-    )?))
+    Ok(Projection::Documented(
+        source.documented_fresh(db, id, lag, walk)?,
+    ))
 }
 
 impl LocalSource {

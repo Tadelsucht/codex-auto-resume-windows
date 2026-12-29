@@ -195,7 +195,7 @@ impl<'a> ReadBatch<'a> {
         kind: &str,
         selected: Option<&str>,
         about: About<'_>,
-        body: impl FnOnce(&Connection, bool) -> Result<T>,
+        body: impl FnOnce(&Connection, Option<&look::Observed>) -> Result<T>,
     ) -> Result<T> {
         let index = DB_KINDS
             .iter()
@@ -220,7 +220,7 @@ impl<'a> ReadBatch<'a> {
                                 // Never cache the answer against the broken file's stamp.
                                 let snapshot = db?;
                                 let db = snapshot.try_lock().map_err(|_| Error::unavailable())?;
-                                return Self::answer(body(&db, true));
+                                return Self::answer(body(&db.db, Some(&db)));
                             }
                         } else {
                             self.source.reset_break(index);
@@ -235,7 +235,7 @@ impl<'a> ReadBatch<'a> {
             }
         };
         self.source.reset_break(index);
-        let answer = body(&checked.db, false);
+        let answer = body(&checked.db, None);
         if self.reuse && answer.is_ok() {
             // Whether it still serves is asked without waiting: the read that opens it again does the waiting.
             let _ = checked.db.busy_timeout(Duration::ZERO);

@@ -136,6 +136,9 @@ impl car_scheduler::Store for World {
     }
     fn update(&self, _: &str, changes: &Row, _: Option<f64>, _: Option<&str>, _: i64) -> Py<()> {
         self.note("update");
+        if self.busy_reimbursement(changes) {
+            return Err("StoreError");
+        }
         if let Some(row) = self.current.borrow_mut().as_mut() {
             row.extend(changes.clone());
         }
@@ -609,6 +612,9 @@ impl Backend for World {
             ])));
         }
         launch_guard.enter(&mut |allowed| {
+            if !allowed && self.uncertain {
+                return Value::Object(row(vec![("outcome", "not_started".into())]));
+            }
             assert!(allowed);
             self.note("launch");
             if self.uncertain {

@@ -77,11 +77,27 @@ pub(super) fn run() {
     }
     assert!(source.history_fallback());
     assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(true));
+    assert_eq!(answer.calls.load(Ordering::SeqCst), 1);
+    // One witness per walk. Move to a new timed look for each independent
+    // walk so the fourth still changes the file inside the helper call.
+    let next = |t| {
+        now.store(t, Ordering::SeqCst);
+        assert!(source.begin_documented_look(false));
+    };
     let ids = [ID.to_owned()];
     let batched = || source.projections(&ids).next().unwrap().unwrap();
     assert_eq!(batched()["fresh"], Value::Bool(true));
+    assert_eq!(answer.calls.load(Ordering::SeqCst), 1);
+    next(120);
+    assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(true));
+    next(180);
+    assert_eq!(batched()["fresh"], Value::Bool(true));
+    next(240);
     assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Null);
+    assert_eq!(answer.calls.load(Ordering::SeqCst), 4);
+    next(300);
     assert_eq!(batched()["fresh"], Value::Bool(false));
     set(old);
+    next(360);
     assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(true));
 }

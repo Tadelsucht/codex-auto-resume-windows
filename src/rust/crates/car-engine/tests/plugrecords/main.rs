@@ -40,6 +40,7 @@ struct Transport {
     changed: Rc<Cell<bool>>,
     reads: Rc<Cell<usize>>,
     starts: Rc<Cell<usize>>,
+    age: Rc<Cell<u32>>,
 }
 
 impl Backend for Transport {
@@ -58,6 +59,13 @@ impl Backend for Transport {
     }
     fn usage(&self) -> Py<Value> {
         self.reads.set(self.reads.get() + 1);
+        if self.reads.get() > 1 {
+            match self.replace {
+                "refused" => return Ok(Value::Object(row(vec![("available", false.into())]))),
+                "unreadable" => return Err("AdapterError"),
+                _ => {}
+            }
+        }
         Ok(Value::Object(row(vec![(
             "available",
             Value::Bool(!self.changed.get()),
@@ -70,6 +78,9 @@ impl Backend for Transport {
                 ("error_code", "queue_consent_refused".into()),
             ]))
         };
+        if matches!(self.replace, "refused" | "unreadable") {
+            self.age.set(16);
+        }
         self.changed.set(self.replace == "preflight");
         if !guard.prepared() {
             return Ok(refused());
@@ -142,4 +153,36 @@ fn changed_during_preflight() {
 #[test]
 fn changed_after_preparation() {
     run("guard");
+}
+
+#[test]
+fn final_usage_refusal_ends_the_older_approval_for_the_next_conversation() {
+    for replace in ["refused", "unreadable", "ordinary"] {
+        let world = World {
+            channel: true,
+            during_preflight: Some("refund"),
+            ..World::default()
+        };
+        world.current.replace(Some(r6_world::record()));
+        let transport = Transport {
+            replace,
+            ..Default::default()
+        };
+        let mut engine = world.engine();
+        let age = transport.age.clone();
+        engine.clock = Box::new(move || NOW + f64::from(age.get()));
+        engine.backend = Box::new(transport.clone());
+        engine.plug = Arc::new(Guarded::new(Box::new(Records)));
+        engine.tick().unwrap();
+        let calls = world.calls.borrow();
+        assert!(calls.iter().any(|c| c == "reserve_ledgered"), "{calls:?}");
+        if replace == "ordinary" {
+            assert_eq!(transport.reads.get(), 1);
+            assert_eq!(transport.starts.get(), 2, "{calls:?}");
+        } else {
+            assert!(calls.iter().any(|c| c == "release_claim"), "{calls:?}");
+            assert_eq!(transport.starts.get(), 0, "{replace} {calls:?}");
+            assert!(transport.reads.get() >= 2);
+        }
+    }
 }

@@ -23,6 +23,21 @@ use crate::{Engine, Row};
 
 /// How many records the memory of sightings - and of looks that found no trace - holds before it is emptied.
 pub const REMEMBERED: usize = 4096;
+
+/// Only this engine witnessed the first attempt. While the store holds
+/// a second reservation its proof is suspended, never a licence to send.
+pub(crate) struct Original {
+    pub(crate) thread: String,
+    pub(crate) at: f64,
+    pub(crate) reserved: Option<f64>,
+}
+
+impl Original {
+    pub(crate) fn matches(&self, row: &Row) -> bool {
+        Some(self.thread.as_str()) == text_of(row, "thread_id")
+            && Some(self.at) == py::arithmetic(get(row, "submitted_at"))
+    }
+}
 /// How often a resent record that ran is looked at for a second copy of its proof, at most.
 pub const DUPLICATE_LOOK_SECONDS: f64 = 60.0;
 /// The engine states a send may go on in.
@@ -108,9 +123,10 @@ impl Engine {
         // Only this engine's original send can have continuous observations.
         // A wall clock set back before reconstruction cannot supply that proof.
         if !self.resendable(row, now)
-            || !self.own_sends.get(key).is_some_and(|(thread, at)| {
-                thread == rec.thread() && Some(*at) == py::arithmetic(get(row, "submitted_at"))
-            })
+            || !self
+                .own_sends
+                .get(key)
+                .is_some_and(|sent| sent.reserved.is_none() && sent.matches(row))
         {
             return Ok(());
         }

@@ -187,3 +187,6 @@ fn only_the_live_sender_with_the_same_claim_can_ask() {
     e.resend_uncertain();
     assert_eq!(requests.0.load(Ordering::Relaxed), 1);
 }
+
+#[path = "lasting/refunded.rs"]
+mod refunded;

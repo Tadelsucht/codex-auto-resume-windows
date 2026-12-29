@@ -37,6 +37,11 @@ pub(super) fn run() {
                     .filter(|line| *line == "thread/items/list")
                     .count()
             };
+            // The first look has been taken: on a loaded machine that is later than any fixed wait.
+            let end = Instant::now() + Duration::from_secs(60);
+            while calls() == 0 && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(50));
+            }
             std::thread::sleep(Duration::from_secs(2));
             for n in 2..=3 {
                 let before = calls();

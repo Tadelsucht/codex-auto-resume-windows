@@ -4,7 +4,14 @@
 use super::*;
 use std::collections::VecDeque;
 
-pub(super) type Snapshot = Arc<Mutex<Connection>>;
+// The rollout stamp belongs to this exact history walk. A projection
+// rechecks it without replacing the answers used for the safety checks.
+pub(super) struct Observed {
+    pub(super) db: Connection,
+    pub(super) walk: Option<projections::witness::Walk>,
+}
+
+pub(super) type Snapshot = Arc<Mutex<Observed>>;
 
 #[derive(Default)]
 pub(super) struct Look {
@@ -48,7 +55,7 @@ impl Look {
         slot: usize,
         id: &str,
         now: f64,
-        load: impl FnOnce() -> Result<Connection>,
+        load: impl FnOnce() -> Result<Observed>,
     ) -> Result<Snapshot> {
         if self.refused.len() >= 1024 || self.refused.contains(id) {
             return Err(Error::unavailable());
