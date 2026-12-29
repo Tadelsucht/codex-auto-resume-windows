@@ -145,7 +145,7 @@ impl Engine {
         mut valid: impl FnMut(&Map) -> bool,
         refresh: impl FnOnce() -> bool,
     ) -> bool {
-        use crate::py::{eq, get, s, truthy};
+        use crate::py::{eq, get, s};
         let thread = s(claim, "thread_id");
         // An unloaded route has its own holder predicate. Its conversation
         // still needs the same independent check after opening.
@@ -162,11 +162,19 @@ impl Engine {
             return false;
         }
         if self.documented_reads() {
-            return refresh()
-                && self
-                    .source
-                    .launch_clear(&thread, proof, &s(claim, "marker"), &mut valid)
-                && (self.home_lock)() == Ok(true);
+            let mut queued = false;
+            let clear = refresh()
+                && self.source.launch_clear(
+                    &thread,
+                    proof,
+                    &s(claim, "marker"),
+                    &mut valid,
+                    &mut queued,
+                );
+            if queued {
+                self.glimpsed.set(true);
+            }
+            return clear && (self.home_lock)() == Ok(true);
         }
         if app.is_none() {
             return refresh();
@@ -184,7 +192,7 @@ impl Engine {
         let clear = |token: &str| {
             self.source
                 .marker_presence(&thread, token)
-                .is_ok_and(|seen| !truthy(get(&seen, "history")) && !truthy(get(&seen, "queue")))
+                .is_ok_and(|seen| !self.stands(&seen))
         };
         let marker = s(claim, "marker");
         let absent = || clear(proof) && (marker == proof || clear(&marker));

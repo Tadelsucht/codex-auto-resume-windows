@@ -48,6 +48,7 @@ pub struct World {
     pub parent: Option<Row>,
     pub progress: Option<bool>,
     pub marker_error: bool,
+    pub flash: Rc<std::cell::Cell<Option<usize>>>,
     pub visible: Rc<std::cell::Cell<bool>>,
     pub uncertain: bool,
     pub history_down: Rc<std::cell::Cell<bool>>,
@@ -437,6 +438,18 @@ impl Source for World {
     fn history_fallback(&self) -> bool {
         self.recorded_only
     }
+    fn launch_clear(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &mut dyn FnMut(&Map) -> bool,
+        queued: &mut bool,
+    ) -> bool {
+        self.note("launch_clear");
+        *queued = self.queue_flash();
+        !*queued
+    }
     fn latest_failures(&self, _: f64, _: &[&str], _: bool, _: bool) -> Py<Vec<Map>> {
         self.note("latest_failures");
         if self.recorded_only {
@@ -506,6 +519,9 @@ impl Source for World {
     }
     fn marker_presence(&self, _: &str, _: &str) -> Py<Map> {
         self.note("marker_presence");
+        if self.queue_flash() {
+            return Ok(row(vec![("queue", true.into()), ("history", true.into())]));
+        }
         if self.marker_error || self.changed("error") {
             return Err("SourceError");
         }

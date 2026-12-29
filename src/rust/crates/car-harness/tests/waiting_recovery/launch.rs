@@ -12,10 +12,16 @@ fn age(path: &str) {
         .unwrap();
 }
 
-fn ready() -> Day {
-    let day = Day::warm();
+// The file has to be seen unchanged by two looks, so it is seen once here.
+fn aged(mut day: Day) -> Day {
     age(&day.source.rollout_path(&day.thread).unwrap().unwrap());
+    day.tick(60.);
+    day.reads.clear();
     day
+}
+
+fn ready() -> Day {
+    aged(Day::warm())
 }
 
 fn one_broken(file: &str) -> Day {
@@ -28,9 +34,7 @@ fn one_broken(file: &str) -> Day {
     }
     assert_eq!(day.source.history_fallback(), file == H);
     assert_eq!(day.source.queue_read_only(), file == Q);
-    age(&day.source.rollout_path(&day.thread).unwrap().unwrap());
-    day.reads.clear();
-    day
+    aged(day)
 }
 
 fn enqueue(root: &std::path::Path, id: &str) {
@@ -92,10 +96,8 @@ fn completed_turn_during_last_walk() {
         }),
     );
     held(&mut day);
-    assert_eq!(
-        day.source.projection(&day.thread).unwrap()["fresh"],
-        true.into()
-    );
+    day.tick(65.);
+    assert_eq!(day.sends(), 0);
     day.tick(65.);
     assert_eq!(day.state(), "superseded_by_user");
     assert_eq!(day.sends(), 0);
@@ -134,7 +136,9 @@ fn one_slow_walk_fits_but_cannot_outlive_usage() {
         );
         day.tick(3700.);
         assert_eq!(day.sends(), launches, "{elapsed}");
-        assert_eq!(day.reads.calls(), [(day.thread, "queue".to_owned())]);
+        // Past the look's allowance, or by a clock that went back, nothing more is asked.
+        let last = vec![(day.thread, "queue".to_owned()); launches as usize];
+        assert_eq!(day.reads.calls(), last);
     }
 }
 
@@ -179,7 +183,7 @@ fn either_history_proof_blocks_even_without_a_new_head() {
     let other = car_machine::domain::ids::short_marker(&"b".repeat(64));
     let clear = |proof: &str, marker: &str| {
         day.source
-            .launch_clear(&day.thread, proof, marker, &mut |_| true)
+            .launch_clear(&day.thread, proof, marker, &mut |_| true, &mut false)
             .unwrap()
     };
     assert!(clear(&first, &other));
@@ -204,21 +208,26 @@ fn a_repaired_file_cannot_replace_the_walk_during_compaction() {
     )
     .unwrap();
     day.tick(65.);
+    day.tick(65.);
     day.reads.clear();
     let mut claim = day.world.store.get(&day.key).unwrap().unwrap();
     claim.insert("category".into(), "terminal_invalid".into());
     let marker = car_engine::py::text_of(&claim, "marker").unwrap();
     let engine = &day.world.engine;
     let mut checked = false;
-    let clear = engine
-        .source
-        .launch_clear(&day.thread, marker, marker, &mut |latest| {
+    let clear = engine.source.launch_clear(
+        &day.thread,
+        marker,
+        marker,
+        &mut |latest| {
             day.reads.repair();
             db.execute("UPDATE thread_items SET item_type='userMessage'", [])
                 .unwrap();
             checked = engine.compacted_since(&claim, latest).unwrap();
             checked
-        });
+        },
+        &mut false,
+    );
     assert!(checked);
     assert!(clear);
     assert_eq!(

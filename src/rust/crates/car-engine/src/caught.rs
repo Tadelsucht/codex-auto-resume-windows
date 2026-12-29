@@ -238,8 +238,9 @@ impl Source for Caught<dyn Source> {
         proof: &str,
         marker: &str,
         valid: &mut dyn FnMut(&Map) -> bool,
+        queued: &mut bool,
     ) -> bool {
-        catch(|| self.0.launch_clear(id, proof, marker, valid)).unwrap_or(false)
+        catch(|| self.0.launch_clear(id, proof, marker, valid, queued)).unwrap_or(false)
     }
 
     fn discard_snapshot(&self, thread: &str) {

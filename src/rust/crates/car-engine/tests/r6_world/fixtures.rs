@@ -101,6 +101,13 @@ impl car_scheduler::Source for World {
 }
 
 impl World {
+    /// Whether this look, the `flash`th from now, is the only one that sees the message queued.
+    pub(super) fn queue_flash(&self) -> bool {
+        let left = self.flash.get().map(|n| n - 1);
+        self.flash.set(left.filter(|n| *n > 0));
+        left == Some(0)
+    }
+
     pub(super) fn changed(&self, name: &str) -> bool {
         self.during_preflight == Some(name) && self.calls.borrow().iter().any(|call| call == "send")
     }

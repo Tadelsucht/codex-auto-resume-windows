@@ -7,11 +7,15 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 #[derive(Default, Clone)]
-struct Requests(Arc<AtomicUsize>);
+struct Requests(Arc<AtomicUsize>, Arc<std::sync::Mutex<Vec<String>>>);
 impl Plug for Requests {
     fn schedule(&self, _: &Value, _: &Value) -> Hook<Alternative> {
         self.0.fetch_add(1, Ordering::Relaxed);
         Ok(Answer::Is(Alternative::Resend))
+    }
+    fn moved(&self, _: &Value, state: &str) -> Hook<()> {
+        self.1.lock().unwrap().push(state.into());
+        Ok(Answer::Defer)
     }
 }
 #[test]
@@ -190,3 +194,6 @@ fn only_the_live_sender_with_the_same_claim_can_ask() {
 
 #[path = "lasting/refunded.rs"]
 mod refunded;
+
+#[path = "lasting/sightings.rs"]
+mod sightings;

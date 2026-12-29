@@ -110,11 +110,14 @@ impl LocalSource {
         proof: &str,
         marker: &str,
         valid: &mut dyn FnMut(&Map) -> bool,
+        queued: &mut bool,
     ) -> Result<bool> {
         let Some(walk) = self.observe_rollout(id) else {
             return Ok(false);
         };
-        if !self.empty_queue(id, proof, marker)? {
+        self.begin_last_look();
+        *queued = !self.empty_queue(id, proof, marker)?;
+        if *queued {
             return Ok(false);
         }
         let slot = DB_KINDS
@@ -158,6 +161,7 @@ impl LocalSource {
             return Ok(false);
         }
         drop(held);
-        Ok(self.empty_queue(id, proof, marker)? && walk.unchanged(self, id))
+        *queued = !self.empty_queue(id, proof, marker)?;
+        Ok(!*queued && walk.unchanged(self, id))
     }
 }

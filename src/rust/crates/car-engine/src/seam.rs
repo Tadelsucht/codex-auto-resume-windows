@@ -306,12 +306,14 @@ pub type Projections<'a> = Box<dyn Iterator<Item = Py<Map>> + 'a>;
 pub trait Source: car_scheduler::Source {
     /// Only a reader able to keep the whole decision on one witnessed
     /// history can authorize launch while either file is unavailable.
+    /// `queued` is set where the conversation's queue held anything.
     fn launch_clear(
         &self,
         _id: &str,
         _proof: &str,
         _marker: &str,
         _valid: &mut dyn FnMut(&Map) -> bool,
+        _queued: &mut bool,
     ) -> bool {
         false
     }

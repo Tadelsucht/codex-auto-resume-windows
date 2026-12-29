@@ -56,7 +56,7 @@ fn final_marker_arrives_without_a_head_change() {
     let db = d.reads.root.join(HISTORY);
     let row = d.world.store.all_records().unwrap().pop().unwrap();
     let marker = car_engine::py::text_of(&row, "marker").unwrap().to_owned();
-    d.after_read(6,move || {
+    d.after_read(5, move || {
         Connection::open(db).unwrap().execute(
             "INSERT INTO thread_items(thread_id,turn_id,item_id,rollout_ordinal,item_type,item_json)
              SELECT thread_id,turn_id,'receipt',901,'userMessage',json_object('content',json_array(json_object('type','text','text',?))) FROM thread_turns",
@@ -72,7 +72,7 @@ fn expired_or_backwards_final_observation_holds() {
     for step in [30.01, -1.] {
         let mut d = Day::warm();
         let clock = d.world.clock.clone();
-        d.after_read(8, move || clock.turn(step));
+        d.after_read(7, move || clock.turn(step));
         d.tick(3700.);
         assert_eq!(d.sends(), 0);
         assert!(d.reads.after.lock().unwrap().is_none());
@@ -274,7 +274,7 @@ fn final_transfer_from_file_queue_during_history_read() {
     let reads = Arc::downgrade(&d.reads);
     let arrivals = Arc::new(AtomicUsize::new(0));
     let count = arrivals.clone();
-    d.after_read(3, move || {
+    d.after_read(2, move || {
         clock.turn(16.);
         let reads=reads.upgrade().unwrap();
         let weak=Arc::downgrade(&reads);
@@ -285,7 +285,7 @@ fn final_transfer_from_file_queue_during_history_read() {
                 "INSERT INTO queued_items(id,thread_id,payload_json) VALUES('10000000-0000-4000-8000-000000000123',?,json_object('UserInput',json_object('content',json_array(json_object('type','text','text',?)))))",
                 (&thread,marker)).unwrap();
             count.fetch_add(1,SeqCst);
-            *weak.upgrade().unwrap().after.lock().unwrap()=Some((4,Box::new(move || {
+            *weak.upgrade().unwrap().after.lock().unwrap()=Some((3,Box::new(move || {
                 Connection::open(file).unwrap().execute("DELETE FROM queued_items",[]).unwrap();
                 sim.home().complete(&thread,RESET+100.);
             })));
@@ -314,7 +314,7 @@ fn a_rollout_change_during_the_last_walk_waits_then_recovers() {
     let mut d = Day::warm();
     let root = d.reads.root.clone();
     let thread = d.thread.clone();
-    d.after_read(8, move || {
+    d.after_read(6, move || {
         let file = std::fs::File::options()
             .write(true)
             .open(

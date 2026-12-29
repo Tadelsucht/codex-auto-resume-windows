@@ -72,6 +72,15 @@ impl Engine {
         self.seen_queued.insert(key.to_owned());
     }
 
+    /// Whether a proof stands in Codex's history or queue, by `seen` (`marker_presence`).
+    pub(crate) fn stands(&self, seen: &Row) -> bool {
+        let queued = truthy(get(seen, "queue"));
+        if queued {
+            self.glimpsed.set(true);
+        }
+        queued || truthy(get(seen, "history"))
+    }
+
     /// `_traceless(row, now)`: the watch found an uncertain submission's proof nowhere.
     pub fn traceless(&mut self, row: &Row, now: f64) {
         if self.plug.is_null() || !matches!(get(row, "queue_id"), Value::Null) {
@@ -107,8 +116,14 @@ impl Engine {
             if now - looked > self.options.conservative_poll_seconds {
                 continue;
             }
+            self.glimpsed.set(false);
             if car_scheduler::caught(|| self.resend(&key, now)).is_err() {
                 self.log(None, "eligibility_check_failed_no_submission", Value::Null);
+            }
+            // Any reader on the way may have been the only one to see it queued: by the next watch a person has taken
+            // it back, and it must not come again.
+            if self.glimpsed.take() {
+                self.sighted(&key);
             }
         }
     }
@@ -186,8 +201,7 @@ impl Engine {
             tokens.push(marker);
         }
         for token in tokens {
-            let presence = self.source.marker_presence(thread, &token)?;
-            if truthy(get(&presence, "history")) || truthy(get(&presence, "queue")) {
+            if self.stands(&self.source.marker_presence(thread, &token)?) {
                 return Ok(());
             }
         }

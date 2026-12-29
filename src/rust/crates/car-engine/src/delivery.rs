@@ -166,8 +166,7 @@ impl Engine {
             tokens.push(marker);
         }
         for token in tokens {
-            let presence = self.source.marker_presence(&thread, &token)?;
-            if truthy(get(&presence, "history")) || truthy(get(&presence, "queue")) {
+            if self.stands(&self.source.marker_presence(&thread, &token)?) {
                 return back("superseded", "duplicate_owner", 0.0);
             }
         }

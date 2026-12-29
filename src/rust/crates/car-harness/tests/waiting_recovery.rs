@@ -399,7 +399,7 @@ fn helper_half() {
     fault(Fault::Half)
 }
 fn fault(fault: Fault) {
-    for n in 1..=8 {
+    for n in 1..=7 {
         let mut d = Day::warm();
         d.reads.clear();
         *d.reads.fault.lock().unwrap() = Some((n, fault));
@@ -571,7 +571,7 @@ impl Day {
     }
 }
 #[test]
-fn final_check_reads_queue_then_history_again() {
+fn final_check_reads_history_between_two_queues() {
     let mut d = Day::warm();
     d.tick(3700.);
     assert_eq!(d.sends(), 1);
@@ -582,10 +582,10 @@ fn final_check_reads_queue_then_history_again() {
             .map(|x| x.1.as_str())
             .collect::<Vec<_>>(),
         [
-            "history", "queue", "history", "queue", "history", "queue", "queue", "history"
+            "history", "queue", "history", "queue", "queue", "history", "queue"
         ]
     );
-    assert_eq!(d.reads.claimed.load(SeqCst), 6);
+    assert_eq!(d.reads.claimed.load(SeqCst), 5);
     d.once();
 }
 

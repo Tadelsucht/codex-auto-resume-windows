@@ -61,6 +61,18 @@ fn check(delay: bool, sighted: bool, replace: bool) {
             "{name}"
         );
     }
+    // The edition hears that the second send never left, and no unproven delivery after the first.
+    let told = requests.1.lock().unwrap().clone();
+    assert_eq!(
+        told.iter().filter(|s| *s == "resend_returned").count(),
+        1,
+        "{told:?}"
+    );
+    assert_eq!(
+        told.iter().filter(|s| *s == "submission_unknown").count(),
+        1,
+        "{told:?}"
+    );
     e.stop_pending = Box::new(|_| false);
     e.clock = Box::new(move || now + 130.);
     e.traceless(&after, now + 130.);

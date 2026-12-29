@@ -85,8 +85,9 @@ impl Source for CodexSource {
         proof: &str,
         marker: &str,
         valid: &mut dyn FnMut(&Map) -> bool,
+        queued: &mut bool,
     ) -> bool {
-        self.0.launch_clear(id, proof, marker, valid) == Ok(true)
+        self.0.launch_clear(id, proof, marker, valid, queued) == Ok(true)
     }
 
     fn discard_snapshot(&self, thread: &str) {

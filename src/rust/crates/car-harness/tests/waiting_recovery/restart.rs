@@ -200,6 +200,7 @@ fn no_supersession_from_a_missing_ordinal() {
     d.world.codex(|db| db.complete(&d.thread, BASE + 100.));
     review::quiet_rollout(&d.reads.root, &d.thread, BASE + 100.);
     d.tick(65.);
+    d.tick(65.);
     let app = d.world.sim.app_identity().unwrap();
     let mut record = d.world.store.all_records().unwrap().pop().unwrap();
     assert_eq!(

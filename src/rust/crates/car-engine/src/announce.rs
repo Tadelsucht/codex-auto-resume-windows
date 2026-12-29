@@ -9,6 +9,7 @@ use crate::RecordState;
 use car_machine::json::{Map, Str, Value};
 use car_machine::pyval::{self, Py};
 use car_policy::classify::gates::{HELD, POSTPONED, Vector, WAIT, decode_gates, gate};
+use car_policy::plug::RESEND_RETURNED;
 
 use crate::py::{self, get, opt, s, text, text_of, truthy, with};
 use crate::{Engine, Rec, Row};
@@ -206,7 +207,10 @@ impl Engine {
                         }
                     }
                 }
-                if restored {
+                if restored && target == "submission_unknown" {
+                    // This second send never left: no unproven delivery, and the edition's one time for it is unspent.
+                    self.notify_transition(claim, RESEND_RETURNED);
+                } else if restored {
                     self.moved(claim, target);
                 }
             }

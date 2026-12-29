@@ -386,6 +386,14 @@ impl LocalSource {
         true
     }
 
+    /// The last look before a send has an allowance of its own: the look that found the send due has spent the tick's.
+    pub(super) fn begin_last_look(&self) {
+        if let Some(memory) = &self.fallback {
+            let mut budget = memory.budget.lock().unwrap_or_else(|p| p.into_inner());
+            budget.start = None;
+        }
+    }
+
     /// Cursor and stop signal for this home. A watch has a separate rotation.
     pub fn documented_service(&self) -> (Option<String>, bool) {
         let Some(memory) = self.fallback.as_ref().filter(|_| documented::on()) else {

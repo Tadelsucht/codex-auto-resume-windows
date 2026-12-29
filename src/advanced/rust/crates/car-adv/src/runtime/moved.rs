@@ -2,7 +2,7 @@
 
 use car_machine::json::Value;
 use car_policy::classify::gates::{PASS, decode_gates};
-use car_policy::plug::Point;
+use car_policy::plug::{Point, RESEND_RETURNED};
 
 use super::ask::{StrValue, own_record};
 use super::{
@@ -45,6 +45,16 @@ impl Runtime {
             {
                 self.host_end(record, true);
             }
+            return Ok(());
+        }
+        if state == RESEND_RETURNED {
+            // Nothing left, so no capability owes a proof for it. Where the entry cannot be taken back, the record is
+            // never sent once more: the safe side.
+            let _ = self.state.return_resend(
+                field(record, "interruption_id"),
+                field(record, "submitted_at"),
+            );
+            self.verify_moved(record, "submission_unknown");
             return Ok(());
         }
         if own_record(record) && RECORD_MOVES.contains(&state) {

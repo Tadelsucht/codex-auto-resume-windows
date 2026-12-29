@@ -207,6 +207,7 @@ pub struct Engine {
     pub(crate) watching_since: f64,
     pub(crate) no_trace: indexed::Indexed,
     pub(crate) seen_queued: HashSet<String>,
+    pub(crate) glimpsed: std::cell::Cell<bool>,
     pub(crate) seen_queued_cleared_at: f64,
     pub(crate) resent_looked_at: Option<f64>,
     /// The requests to read usage whose answer this tick could not write: they stand for the next look.
@@ -384,6 +385,7 @@ impl Engine {
             watching_since,
             no_trace: indexed::Indexed::default(),
             seen_queued: HashSet::new(),
+            glimpsed: Default::default(),
             seen_queued_cleared_at: f64::NEG_INFINITY,
             resent_looked_at: None,
             usage_unwritten: HashSet::new(),
