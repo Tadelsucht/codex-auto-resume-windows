@@ -143,6 +143,9 @@ impl Engine {
 
     /// `moved(row, state)`: P14 - tell the plug that `row` has just moved to `state`. NULL is never told.
     pub fn moved(&mut self, row: &Row, state: &str) {
+        if state != "submission_unknown" && !self.own_sends.is_empty() {
+            self.own_sends.remove(&s(row, "interruption_id"));
+        }
         if !self.plug.is_null() && text_of(row, "state") != Some(state) {
             self.plug.moved(&Value::Object(row.clone()), state);
         }

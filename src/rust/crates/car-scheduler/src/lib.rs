@@ -193,6 +193,12 @@ pub trait Host {
     fn dispatch_lock(&self) -> Option<std::sync::Arc<std::sync::Mutex<()>>>;
     /// `_watch_offset`, which each pass moves one record on.
     fn watch_offset(&mut self) -> &mut u64;
+    /// Only the ordinary tick retries a prolonged outage of this record.
+    fn ordinary_only(&self, _row: &Row) -> bool {
+        false
+    }
+    fn evidence(&mut self, _row: &Row, _failed: bool) {}
+    fn retain_outages(&mut self, _rows: &[Record]) {}
     fn watch_failures(&mut self) -> Option<&mut std::collections::HashSet<String>> {
         None
     }

@@ -153,3 +153,45 @@ impl Joined {
         }));
     }
 }
+
+impl Joined {
+    pub(super) fn build_home(
+        &mut self,
+        store: &Rc<Store>,
+        path: &str,
+        exe: &str,
+        key: &str,
+        lock: Rc<RefCell<Box<dyn HeldLock>>>,
+        (values, managed): (&Map, &Managed),
+    ) -> Res<Box<dyn TickEngine>> {
+        let backend = match self.homes.get(path) {
+            Some(found) => Arc::clone(found),
+            None => {
+                self.home_backend(path, exe)?;
+                Arc::clone(&self.homes[path])
+            }
+        };
+        let bound = self.bound()?;
+        let source = self.source(bound, path)?;
+        let mut given = self.given(
+            bound,
+            path,
+            key,
+            Box::new(move || Ok(lock.borrow().held())),
+            Arc::new(Guarded::null()),
+        )?;
+        self.home_compatibility(&mut given, &backend, exe);
+        let mut engine = Engine::new(
+            Box::new(EngineStore(Rc::clone(store), None)),
+            Box::new(CodexSource(source)),
+            Box::new(backend),
+            given,
+        );
+        engine.word_wait = self.word_wait.clone();
+        engine.reconciliation_log = Some(bound.log.reconciliation());
+        engine.awake = Some(car_platform::power::awake_seconds);
+        engine.monotonic = Box::new(crate::clock::monotonic);
+        engine.apply_policy(&Value::Object(values.clone()), Some(managed.clone()));
+        Ok(Box::new(Driven(engine)))
+    }
+}

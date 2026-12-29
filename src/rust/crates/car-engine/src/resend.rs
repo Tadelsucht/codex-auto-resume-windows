@@ -49,9 +49,11 @@ impl Engine {
             return;
         }
         if self.seen_queued.len() >= REMEMBERED {
+            self.own_sends.clear();
             self.seen_queued.clear();
             self.seen_queued_cleared_at = self.now();
         }
+        self.own_sends.remove(key);
         self.seen_queued.insert(key.to_owned());
     }
 
@@ -103,7 +105,13 @@ impl Engine {
         };
         let rec = crate::Rec::from_row(row);
         let row = rec.row();
-        if !self.resendable(row, now) {
+        // Only this engine's original send can have continuous observations.
+        // A wall clock set back before reconstruction cannot supply that proof.
+        if !self.resendable(row, now)
+            || !self.own_sends.get(key).is_some_and(|(thread, at)| {
+                thread == rec.thread() && Some(*at) == py::arithmetic(get(row, "submitted_at"))
+            })
+        {
             return Ok(());
         }
         let thread = rec.thread();

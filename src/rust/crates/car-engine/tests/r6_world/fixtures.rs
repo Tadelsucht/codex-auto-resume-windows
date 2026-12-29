@@ -51,10 +51,19 @@ impl Os for Paths {
 impl car_scheduler::Source for World {
     fn marker_rows(&self, _: &str, _: &str) -> Py<Vec<Map>> {
         self.note("marker_rows");
+        if self.history_down.get() {
+            return Err("OSError");
+        }
         Ok(self.receipt.borrow().iter().cloned().collect())
     }
     fn queued_rows(&self, _: &str, _: &str) -> Py<Vec<Map>> {
         self.note("queued_rows");
+        if self.visible.get() {
+            return Ok(vec![row(vec![("id", "q".into())])]);
+        }
+        if self.queue_down.get() {
+            return Err("OSError");
+        }
         Ok(Default::default())
     }
     fn queue_row(&self, _: &str, queue: &str, _: &str) -> Py<Map> {

@@ -81,7 +81,7 @@ impl TickEngine for Driven {
         py(self.0.watch_needed())
     }
     fn watch(&mut self) -> Res<()> {
-        py(self.0.watch())
+        py(self.0.between_polls().map_err(|error| error.class()))
     }
     fn last_usage(&mut self) -> Res<Option<(Value, Value)>> {
         Ok(self

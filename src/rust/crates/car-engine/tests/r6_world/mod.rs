@@ -44,6 +44,10 @@ pub struct World {
     pub parent: Option<Row>,
     pub progress: Option<bool>,
     pub marker_error: bool,
+    pub visible: Rc<std::cell::Cell<bool>>,
+    pub uncertain: bool,
+    pub history_down: Rc<std::cell::Cell<bool>>,
+    pub queue_down: Rc<std::cell::Cell<bool>>,
     pub fail_claim_read: Rc<std::cell::Cell<bool>>,
     pub during_preflight: Option<&'static str>,
     pub once: Rc<RefCell<Option<Value>>>,
@@ -245,10 +249,13 @@ impl Store for World {
         self.note("reserve_detailed");
         Err("AttributeError")
     }
-    fn reserve_ledgered(&self, _: &str, _: f64, _: &Claim, _: &Guarded) -> Py<Claimed> {
+    fn reserve_ledgered(&self, _: &str, at: f64, _: &Claim, _: &Guarded) -> Py<Claimed> {
         self.note("reserve_ledgered");
         let mut current = self.current.borrow_mut();
         let row = current.as_mut().unwrap();
+        if self.uncertain {
+            row.insert("submitted_at".into(), Value::Float(at));
+        }
         row.insert("state".into(), "submitting".into());
         Ok((true, None, None))
     }
@@ -593,6 +600,9 @@ impl Backend for World {
         launch_guard.enter(&mut |allowed| {
             assert!(allowed);
             self.note("launch");
+            if self.uncertain {
+                return Value::Object(row(vec![("outcome", "unknown".into())]));
+            }
             Value::Object(row(vec![
                 ("outcome", Value::from("accepted")),
                 ("queue_id", Value::from("fixture")),
