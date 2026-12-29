@@ -433,9 +433,10 @@ impl LocalSource {
         } else {
             About::DatabaseOnly
         };
+        let walk = projections::begin(self, thread_id);
         let mut result = self.with_origin("history", scope, |connection,documented| {
             if documented {
-                return projections::documented(self, connection, turns);
+                return projections::documented(self, connection, turns, walk);
             }
             if !batch::projection_table(connection)? {
                 return Ok(Projection::File(None, false,None));

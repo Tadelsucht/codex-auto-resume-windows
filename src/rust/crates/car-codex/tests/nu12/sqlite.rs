@@ -18,14 +18,14 @@ pub(super) fn serve(home: &Path, n: u32, method: &str, p: &Map) -> Value {
     assert_eq!(thread, ID);
     let (name,sql)=match method {
         "thread/turns/list"=>{
-            assert_eq!(pyval::text(&p["sortDirection"]),Some("desc"));
+            assert!(matches!(pyval::text(&p["sortDirection"]),Some("desc"|"asc")));
             assert_eq!(pyval::text(&p["itemsView"]),Some("notLoaded"));
             ("history","SELECT json_object('id',turn_id,'startedAt',started_at,'completedAt',completed_at,
              'status',status,'error',json(error_json)) FROM thread_turns WHERE thread_id=?1
              ORDER BY rollout_ordinal DESC LIMIT ?2 OFFSET ?3")
         }
         "thread/items/list"=>{
-            assert_eq!(pyval::text(&p["sortDirection"]),Some("asc"));
+            assert!(matches!(pyval::text(&p["sortDirection"]),Some("asc"|"desc")));
             ("history","SELECT item_json FROM thread_items WHERE thread_id=?1 AND turn_id=?4 ORDER BY rowid LIMIT ?2 OFFSET ?3")
         }
         "thread/queue/list"=>("queue","SELECT json_object('id',id,'input',json_extract(payload_json,'$.UserInput.content'),
@@ -43,7 +43,18 @@ pub(super) fn serve(home: &Path, n: u32, method: &str, p: &Map) -> Value {
     assert!((1..=16).contains(&limit.as_i64().unwrap()));
     let limit = limit.as_i64().unwrap().min(2);
     let db = open(home, name, n);
-    let mut stmt = db.prepare(sql).unwrap();
+    let sql = match (method, p.get("sortDirection").and_then(pyval::text)) {
+        ("thread/turns/list", Some("asc")) => {
+            assert_eq!(limit, 1);
+            sql.replace("ordinal DESC", "ordinal ASC")
+        }
+        ("thread/items/list", Some("desc")) => {
+            assert_eq!(limit, 1);
+            sql.replace("BY rowid", "BY rowid DESC")
+        }
+        _ => sql.to_owned(),
+    };
+    let mut stmt = db.prepare(&sql).unwrap();
     let mut rows = if let Some(turn) = p.get("turnId") {
         stmt.query(params![
             thread,
