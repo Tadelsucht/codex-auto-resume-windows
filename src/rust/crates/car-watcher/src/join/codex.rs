@@ -266,6 +266,12 @@ impl Backend for Transport {
             .map_err(|error| error.class())
     }
 
+    fn app_with_writer(&self, thread_id: &str) -> Py<(Value, bool)> {
+        self.held()
+            .app_with_writer(Some(thread_id))
+            .map_err(|error| error.class())
+    }
+
     fn loaded(&self, thread_id: &str, app_identity: &Value) -> Py<Value> {
         self.held()
             .loaded(thread_id, app_identity)

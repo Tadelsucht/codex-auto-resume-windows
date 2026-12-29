@@ -408,6 +408,11 @@ pub trait Backend {
     fn app_for_thread(&self, _thread_id: &str) -> Py<Value> {
         self.app_identity()
     }
+    /// Also say whether identifying the app just proved this thread loaded.
+    /// Only for an immediate loaded check. Launch still asks independently.
+    fn app_with_writer(&self, thread_id: &str) -> Py<(Value, bool)> {
+        Ok((self.app_for_thread(thread_id)?, false))
+    }
     /// `loaded(thread_id, app_identity)`: "loaded", "notLoaded", "elsewhere" or "unknown".
     fn loaded(&self, thread_id: &str, app_identity: &Value) -> Py<Value>;
     /// `usage()`: `{"available", "reset_at", "limit_type", "reason"}`.
@@ -464,6 +469,9 @@ impl<T: Backend + ?Sized> Backend for std::sync::Arc<T> {
     }
     fn app_for_thread(&self, thread_id: &str) -> Py<Value> {
         (**self).app_for_thread(thread_id)
+    }
+    fn app_with_writer(&self, thread_id: &str) -> Py<(Value, bool)> {
+        (**self).app_with_writer(thread_id)
     }
     fn loaded(&self, thread_id: &str, app_identity: &Value) -> Py<Value> {
         (**self).loaded(thread_id, app_identity)
