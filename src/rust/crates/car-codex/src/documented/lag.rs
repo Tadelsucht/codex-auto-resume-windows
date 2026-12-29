@@ -193,8 +193,9 @@ fn observe(
                     Ok(db) => db,
                     // A new turn or completion between pages invalidates that
                     // sample. Keep waiting for a whole answer within the same
-                    // deadline. The reader itself enforces the retry hold.
-                    Err("refused" | "incomplete") => {
+                    // deadline. The reader itself enforces the retry hold,
+                    // which ends as well, so it is waited out too.
+                    Err("refused" | "incomplete" | "hold") => {
                         std::thread::sleep(TICK.saturating_sub(tick.elapsed()));
                         continue;
                     }

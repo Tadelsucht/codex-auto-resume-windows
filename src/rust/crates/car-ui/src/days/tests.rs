@@ -421,7 +421,8 @@ fn a_band_frame_costs_less_than_two_scenes() {
     draw(true);
     // Both are drawn in turn, either first, and the quickest batch of each is judged: other work on the machine only ever
     // adds time, so the quickest is the nearest to what the drawing itself costs. A middle of the rounds' ratios stood at
-    // 2.02 on a busy runner where the cost is 1.7.
+    // 2.02 on a busy runner where the cost is 1.7. Other work can outlast forty rounds (2.28 stood once), so a ratio over
+    // the bound is measured on, up to ten times as long; a band that really costs two scenes stays over it.
     let mut batch = |alone| {
         let start = std::time::Instant::now();
         for _ in 0..10 {
@@ -430,7 +431,10 @@ fn a_band_frame_costs_less_than_two_scenes() {
         start.elapsed().as_secs_f64()
     };
     let (mut band, mut alone) = (f64::INFINITY, f64::INFINITY);
-    for round in 0..41 {
+    for round in 0..410 {
+        if round > 40 && band / alone < 2. {
+            break;
+        }
         for one in [round % 2 == 1, round % 2 == 0] {
             let took = batch(one);
             let quickest = if one { &mut alone } else { &mut band };

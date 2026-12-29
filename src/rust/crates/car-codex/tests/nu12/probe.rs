@@ -46,6 +46,25 @@ pub(super) fn run() {
     };
     make_quiet();
     let initial = history(1);
+    // A turn that came later and ended, as a real conversation has it: the file numbers it with a gap and names its last
+    // reply, Codex's answer does neither.
+    initial
+        .execute_batch("ALTER TABLE thread_turns ADD COLUMN final_agent_item_id")
+        .unwrap();
+    initial
+        .execute(
+            "UPDATE thread_turns SET rollout_ordinal=rollout_ordinal+36,final_agent_item_id='last',
+             status='completed',completed_at=started_at+1 WHERE turn_id=?",
+            [turn(2)],
+        )
+        .unwrap();
+    let later = check();
+    for name in ["later_turns_after", "progress_after", "marker_rows"] {
+        assert_eq!(later.reads[name].status, "equal", "{name}: {later:?}");
+    }
+    initial
+        .execute_batch("ALTER TABLE thread_turns DROP COLUMN final_agent_item_id")
+        .unwrap();
     initial
         .execute("DELETE FROM thread_items WHERE turn_id=?", [turn(2)])
         .unwrap();

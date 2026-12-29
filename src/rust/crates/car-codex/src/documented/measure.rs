@@ -185,11 +185,7 @@ fn compare_lag(reader: Reader, id: &str, after: &After, marker: &str, lag_ms: u6
     report.check("later_turns_after", suffix.cost, || {
         let got = reduced(later(anchored()?, id, after.ordinal, marker))?;
         let want = file(source?.later_turns_after(id, &number, Some(turn), marker))?;
-        Ok(got.len() == want.len()
-            && got
-                .into_iter()
-                .zip(want)
-                .all(|(l, r)| pyval::eq(&Value::Object(l), &Value::Object(r))))
+        Ok(alike(&got, &want))
     });
     report.check("progress_after", suffix.cost, || {
         let db = anchored()?;
@@ -202,9 +198,12 @@ fn compare_lag(reader: Reader, id: &str, after: &After, marker: &str, lag_ms: u6
             })
             .map_err(|_| "table")?;
         let want = file(source?.progress_after(id, &number, Some(turn)))?;
+        // Only the file names a turn's last reply, and only of a completed one: what is decided from the three is the same.
+        let ended = ["later_completed", "assistant_reply"]
+            .map(|name| want.get(name) == Some(&Value::Bool(true)));
         Ok(want.get("later_turn") == Some(&Value::Bool(any))
-            && want.get("later_completed") == Some(&Value::Bool(completed))
-            && want.get("assistant_reply") == Some(&Value::Bool(false)))
+            && ended[0] == completed
+            && (ended[0] || !ended[1]))
     });
     report.check("turn_count", full.cost, || {
         let db = full.db()?;
@@ -234,7 +233,7 @@ fn compare_lag(reader: Reader, id: &str, after: &After, marker: &str, lag_ms: u6
     });
     report.check("marker_rows", full.cost, || {
         let got = reduced(marked(full.db()?, id, marker))?;
-        Ok(got == file(source?.marker_rows(id, marker))?)
+        Ok(alike(&got, &file(source?.marker_rows(id, marker))?))
     });
     report.check(
         "marker_presence",
@@ -361,6 +360,25 @@ fn compare_lag(reader: Reader, id: &str, after: &After, marker: &str, lag_ms: u6
     report
 }
 
+/// The same rows in the same order. `ordinal` is left out: in the file it is a turn's place among all that was written, with
+/// gaps, in Codex's answer only which turn came first, and the order of the rows says that.
+fn alike(got: &[Map], want: &[Map]) -> bool {
+    let rest = |rows: &[Map]| -> Vec<Value> {
+        rows.iter()
+            .map(|row| {
+                let mut row = row.clone();
+                row.insert("ordinal".into(), Value::Null);
+                Value::Object(row)
+            })
+            .collect()
+    };
+    got.len() == want.len()
+        && rest(got)
+            .iter()
+            .zip(&rest(want))
+            .all(|(a, b)| pyval::eq(a, b))
+}
+
 fn later(db: &Connection, id: &str, ordinal: i64, marker: &str) -> Result<Vec<Map>> {
     let query="SELECT t.turn_id,t.status,t.rollout_ordinal,
         t.first_user_item_id IS NOT NULL AS has_first,
@@ -431,7 +449,13 @@ fn marked(db: &Connection, id: &str, marker: &str) -> Result<Vec<Map>> {
         query,
         &[Param::Text(id), Param::Text(marker)],
         |row| -> Result<bool> {
-            if let Some((one, repeated)) = payload::marker_evidence(&row.dict(), marker)? {
+            if let Some((mut one, repeated)) = payload::marker_evidence(&row.dict(), marker)? {
+                // As the source itself reads it (queue.rs): the answer's number is a place in a list, and says nothing about
+                // whether the turn's first message is there.
+                if let sql::Cell::Real(_) = row.get("rollout_ordinal") {
+                    let unset = row.get("first_unset").truthy();
+                    one.insert("first_unset".into(), Value::Bool(unset));
+                }
                 if repeated && rows.is_empty() {
                     rows.push(one.clone());
                 }
