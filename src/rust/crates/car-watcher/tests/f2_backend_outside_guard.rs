@@ -25,6 +25,8 @@ mod desktop;
 mod r6_world;
 #[path = "support/recovery_questions.rs"]
 mod recovery_questions;
+#[path = "support/retained_pairing.rs"]
+mod retained_pairing;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -241,7 +243,12 @@ fn main() {
         engine(&args);
         return;
     }
+    if let Some(case) = args.iter().find_map(|arg| arg.strip_prefix("--pairing=")) {
+        retained_pairing::check(Some(case));
+        return;
+    }
     recovery_questions::check();
+    retained_pairing::check(None);
     let scratch: PathBuf =
         std::env::temp_dir().join(format!("car-v0627-f2-guard-{}", std::process::id()));
     let bin = scratch.join("bin");

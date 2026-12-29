@@ -60,15 +60,6 @@ pub enum ResultOf {
     /// Not an answer: the dialog is open still, and calls its page (`Session::call`).
     Called,
 }
-impl ResultOf {
-    /// Why an install that has no window of its own did not begin.
-    pub fn not_opened(&self) -> Key {
-        match self {
-            Self::Unsaved => "installer.done.unsaved",
-            _ => "installer.done.not_started",
-        }
-    }
-}
 pub enum Message {
     Press(Key),
     Input(Event, Option<Key>),

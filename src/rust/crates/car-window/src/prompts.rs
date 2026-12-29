@@ -4,13 +4,23 @@ use crate::{
     data::Data,
     display::{object, text},
     hero::word,
-    page::{Ask, Effect, Key, Message, Work},
+    page::{Ask, Effect, Key, Message, ResultOf, Work},
 };
 use car_surface::wire::Reply;
 use car_ui::{
     controls::button::Weight,
     dialog::{self, Dialog, Prompt},
 };
+
+impl ResultOf {
+    /// Why an install that has no window of its own did not begin.
+    pub fn not_opened(&self) -> Key {
+        match self {
+            Self::Unsaved => "installer.done.unsaved",
+            _ => "installer.done.not_started",
+        }
+    }
+}
 
 #[cfg(test)]
 pub(crate) fn body(effect: Effect) -> String {
