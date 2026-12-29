@@ -85,3 +85,65 @@ fn cancel_ends_a_foreign_hand_over_at_once() {
         ended(runtime);
     });
 }
+
+#[test]
+fn an_unproven_end_in_an_absent_home_is_told_once_like_any_other() {
+    use car_adv::engine::localproof::LocalProof;
+    use car_adv_policy::proof::Route;
+    const ENGINE: &str = "codex-cli 9.9.9";
+    for keep_on in [false, true] {
+        let name = format!("flight-told-{keep_on}");
+        scratch_on(&name, &["prompt_queue"], Some(ENGINE), keep_on, |runtime| {
+            let queue = text("prompt_queue");
+            let told = || {
+                let arming = runtime.state.arming().unwrap()["prompt_queue"].clone();
+                let unknown = runtime
+                    .state
+                    .counted_since(&queue, &text("unknown"), &0.into())
+                    .unwrap();
+                let seen = LocalProof::shared(&runtime.paths)
+                    .record(Route::PromptQueueAfterTurn, ENGINE, runtime.now())
+                    .map_or(0, |record| record.unknown);
+                (
+                    field(&arming, "state"),
+                    field(&arming, "reason"),
+                    unknown,
+                    seen,
+                )
+            };
+            handed_over(runtime, 86000);
+            drive(runtime, "Second");
+            assert!(runtime.records(&Paused).unwrap().is_empty());
+            assert_eq!(told(), (text("armed"), Value::Null, 0, 0));
+            let aged = "UPDATE prompts SET sent_at=unixepoch()-86401";
+            // An end the state refused is no end yet.
+            runtime
+                .state
+                .writing(|db| {
+                    db.execute_batch(aged).unwrap();
+                    db.execute_batch(
+                        "CREATE TRIGGER deny_end BEFORE UPDATE ON records
+                         BEGIN SELECT RAISE(ABORT,'full'); END",
+                    )
+                    .unwrap();
+                    Ok(())
+                })
+                .unwrap();
+            assert!(runtime.records(&Paused).unwrap().is_empty());
+            assert_eq!(told(), (text("armed"), Value::Null, 0, 0));
+            runtime
+                .state
+                .writing(|db| {
+                    db.execute_batch("DROP TRIGGER deny_end").unwrap();
+                    Ok(())
+                })
+                .unwrap();
+            let state = if keep_on { "armed" } else { "off" };
+            for _ in 0..2 {
+                assert!(runtime.records(&Paused).unwrap().is_empty());
+                assert_eq!(told(), (text(state), text("submission_unknown"), 1, 1));
+            }
+            ended(runtime);
+        });
+    }
+}

@@ -48,6 +48,7 @@ impl Runtime {
                 None => own(),
             }
         };
+        let mut unproven = Vec::new();
         let flying = (|| -> Result<Vec<Option<Value>>, crate::state::Error> {
             let mut flying: Vec<Option<Value>> = Vec::new();
             for rule in read("messages_in_flight", &|| self.state.messages_in_flight())? {
@@ -81,8 +82,10 @@ impl Runtime {
                     // No queue or history query in the other home. The next ordinary
                     // look retries a failed write, including when watching only.
                     let at = self.now();
-                    if at - sent >= crate::engine::promptqueue::DUE_FOR {
-                        let _ = self.state.finish_unwatched(row, at);
+                    if at - sent >= crate::engine::promptqueue::DUE_FOR
+                        && matches!(self.state.finish_unwatched(row.clone(), at), Ok(true))
+                    {
+                        unproven.push(row);
                     }
                 }
             }
@@ -102,6 +105,10 @@ impl Runtime {
             }
             Ok(flying)
         })();
+        // Told even where a later read above was refused: these rows are not seen again.
+        for row in unproven {
+            self.unproven_unwatched(row)?;
+        }
         let flying = caught(flying)?.unwrap_or_default();
         // P2's eight: the longest in flight first, from a place that moves on each tick when there are more than core
         // takes; then one due of each capability in the registry's order, then the rest.

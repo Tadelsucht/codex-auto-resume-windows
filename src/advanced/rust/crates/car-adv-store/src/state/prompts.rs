@@ -794,8 +794,8 @@ impl AdvancedState {
         })
     }
 
-    /// The caller has established that the home differs. A concurrent move wins.
-    pub fn finish_unwatched(&self, row: Row, now: f64) -> Result<()> {
+    /// The caller has established that the home differs. A concurrent move wins: whether this call ended it.
+    pub fn finish_unwatched(&self, row: Row, now: f64) -> Result<bool> {
         self.transaction(false, |db| {
             if let Some(db) = db
                 && py::is_word(sql::get(&row, "record_state"), &["in_flight"])
@@ -803,8 +803,9 @@ impl AdvancedState {
                 && super::prompt_save::current(db, &row)?
             {
                 finish(db, row, PromptReason::Unknown, now)?;
+                return Ok(true);
             }
-            Ok(())
+            Ok(false)
         })
     }
 
