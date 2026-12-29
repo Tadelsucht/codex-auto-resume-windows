@@ -58,6 +58,8 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
     let Value::Object(reply) = value else {
         return Ok(unknown());
     };
+    // Codex's own word on the included usage. It answers null, with good windows beside it, whenever the backend's
+    // reply names no account to match with the one signed in: null says no more than a reply without the field.
     let ordinary_usage = reply.get("ordinaryUsageAllowed");
     if !matches!(ordinary_usage, None | Some(Value::Null | Value::Bool(_))) {
         return Ok(unknown());
@@ -198,16 +200,6 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
         return Ok(unknown());
     }
     if any_windows {
-        // Older servers omit permission. An explicit null says the server could not establish it.
-        if matches!(ordinary_usage, Some(Value::Null)) {
-            return Ok(entry(vec![
-                ("available", Value::Null),
-                ("reset_at", Value::Null),
-                ("limit_type", Value::lit("unknown")),
-                ("reason", Value::lit("ordinary_usage_permission_unknown")),
-                ("windows", windows_value),
-            ]));
-        }
         return Ok(entry(vec![
             ("available", Value::Bool(true)),
             ("reset_at", Value::Null),

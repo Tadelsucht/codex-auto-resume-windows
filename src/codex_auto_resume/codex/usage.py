@@ -15,9 +15,6 @@ def parse_usage(value):
     unknown = {"available": None, "reset_at": None, "limit_type": "unknown", "reason": "usage_snapshot_unknown"}
     if not isinstance(value, dict):
         return unknown
-    ordinary_usage = value.get("ordinaryUsageAllowed")
-    if ordinary_usage is not None and type(ordinary_usage) is not bool:
-        return unknown
     buckets = value.get("rateLimitsByLimitId")
     if not isinstance(buckets, dict) or not buckets:
         legacy = value.get("rateLimits")
@@ -28,8 +25,7 @@ def parse_usage(value):
             return unknown
         named &= "primary" in bucket and "secondary" in bucket
         safe_id = bucket_id if bucket_id in ("codex", "premium", "legacy") else "other"
-        # The spend cap can be reached while Codex still permits included usage.
-        spending |= ordinary_usage is not True and bucket.get("spendControlReached") is True
+        spending |= bucket.get("spendControlReached") is True
         explicit_limit |= bucket.get("rateLimitReachedType") == "rate_limit_reached"
         if bucket.get("rateLimitReachedType") in (
                 "workspace_owner_credits_depleted", "workspace_member_credits_depleted",
@@ -68,14 +64,7 @@ def parse_usage(value):
     if explicit_limit:
         return {"available": False, "reset_at": None, "limit_type": "unattributed",
                 "reason": "server_reports_rate_limit_reached", "windows": windows}
-    if ordinary_usage is False:
-        return {"available": False, "reset_at": None, "limit_type": "unattributed",
-                "reason": "server_reports_ordinary_usage_blocked", "windows": windows}
     if windows:
-        # Older servers omit permission. An explicit null says the server could not establish it.
-        if ordinary_usage is None and "ordinaryUsageAllowed" in value:
-            return {"available": None, "reset_at": None, "limit_type": "unknown",
-                    "reason": "ordinary_usage_permission_unknown", "windows": windows}
         return {"available": True, "reset_at": None, "limit_type": "exposed_windows",
                 "reason": "exposed_windows_available_specific_model_bucket_not_guaranteed", "windows": windows}
     if named:
