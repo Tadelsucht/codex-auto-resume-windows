@@ -115,10 +115,6 @@
                 "type": "boolean",
                 "description": "See the settings documentation."
               },
-              "allow_agent_created_threads": {
-                "type": "boolean",
-                "description": "Allow recovery of agent-created desktop conversations regardless of the turn trigger. Other eligibility and recovery checks still apply."
-              },
               "theme": {
                 "type": "string",
                 "enum": [

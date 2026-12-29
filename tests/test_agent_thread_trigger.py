@@ -13,8 +13,6 @@ import unittest
 import unittest.mock
 
 import codexsim
-from codex_auto_resume import settings
-from test_engine import Harness
 from codex_auto_resume.codex import LocalSource, rollout
 from codex_auto_resume.codex.values import AGENT_CREATED_THREAD, taken_thread_source
 from codex_auto_resume.domain.plughands import Widening
@@ -49,61 +47,6 @@ class AgentThreadTriggerTests(unittest.TestCase):
 
     def detected(self):
         return [row["thread_id"] for row in self.source.latest_failures(self.since)]
-
-    def test_explicit_opt_in_discovers_a_queued_desktop_turn(self):
-        harness = Harness(Path(self.temp.name) / "engine", home=self.home)
-        self.addCleanup(harness.close)
-        harness.enable()
-        harness.engine.apply_policy(dict(settings.defaults(), allow_agent_created_threads=True))
-        harness.now += 1
-        composed, _ = self.failing("composer")
-        harness.backend.loaded_map[composed] = "loaded"
-        thread, turn = self.failing("queue")
-        harness.backend.loaded_map[thread] = "loaded"
-        harness.tick()
-        self.assertEqual(len(harness.records(composed)), 1)
-        self.assertEqual(len(harness.records(thread)), 1)
-        self.assertEqual(harness.source.latest(thread)["turn_id"], turn)
-
-    def test_disabling_cancels_only_recoveries_that_need_the_opt_in(self):
-        harness = Harness(Path(self.temp.name) / "engine", home=self.home)
-        self.addCleanup(harness.close)
-        harness.enable()
-        harness.engine.apply_policy(dict(settings.defaults(), allow_agent_created_threads=True))
-        queued, _ = self.failing("queue")
-        composed, _ = self.failing("composer")
-        for thread in (queued, composed):
-            harness.backend.loaded_map[thread] = "loaded"
-        harness.tick(advance=1)
-        self.assertIsNotNone(harness.record(queued))
-        self.assertIsNotNone(harness.record(composed))
-        harness.engine.apply_policy(settings.defaults())
-        harness.tick(advance=1)
-        self.assertEqual((harness.record(queued)["state"], harness.record(queued)["last_error"]),
-                         ("cancelled", "session_kind_off"))
-        self.assertNotEqual(harness.record(composed)["state"], "cancelled")
-
-    def test_opt_in_does_not_bypass_other_eligibility_checks(self):
-        self.source.widened = frozenset({"agent_created_threads"})
-        queued, _ = self.failing("queue")
-        no_trigger, _ = self.failing(None)
-        subagent, _ = self.failing("queue", thread_source="subagent")
-        archived, _ = self.failing("queue")
-        missing, _ = self.failing("queue")
-        with closing_db(self.home.root / "state_5.sqlite") as db:
-            db.execute("UPDATE threads SET archived=1 WHERE id=?", (archived,))
-        self.home.rollout(missing).unlink()
-        found = self.detected()
-        self.assertIn(queued, found)
-        self.assertIn(no_trigger, found)
-        for excluded in (subagent, archived, missing):
-            self.assertNotIn(excluded, found)
-
-    def test_setting_is_boolean_and_off_by_default(self):
-        self.assertIs(settings.defaults()["allow_agent_created_threads"], False)
-        self.assertIs(settings.coerce({"allow_agent_created_threads": "true"})["allow_agent_created_threads"], False)
-        field = next(field for field in settings.describe() if field["name"] == "allow_agent_created_threads")
-        self.assertEqual((field["type"], field["group"]), ("boolean", "limits"))
 
     def test_a_turn_started_from_the_input_box_is_taken_up(self):
         thread, turn = self.failing("composer")

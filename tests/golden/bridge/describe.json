@@ -97,12 +97,6 @@
             "group": "windows"
           },
           {
-            "name": "allow_agent_created_threads",
-            "default": false,
-            "type": "boolean",
-            "group": "limits"
-          },
-          {
             "name": "theme",
             "default": "system",
             "type": "string",
@@ -1122,12 +1116,6 @@
             "default": true,
             "type": "boolean",
             "group": "windows"
-          },
-          {
-            "name": "allow_agent_created_threads",
-            "default": false,
-            "type": "boolean",
-            "group": "limits"
           },
           {
             "name": "theme",

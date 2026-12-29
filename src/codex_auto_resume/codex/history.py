@@ -26,7 +26,8 @@ from .payload import (_choose_reset, _item_is_ours, _needing, _queue_has_marker,
 class HistoryMixin:
     def _eligibility(self, thread_id: str, strict: bool = False, kinds=None, turn_id=None, widened=None):
         """(its file, None) for a conversation taken up - a person's own desktop one (A15), a kind (P18, `kinds`) or label
-        (P19, `widened`) the plug names, else (None, skip reason and kind). Strict reads defer on transient I/O."""
+        (P19, `widened`) the plug names, else this tick's - or (None, why not), a domain/skips.py reason and its kind word.
+        strict=True (latest) re-raises transient I/O as SourceError, so the engine defers; agent-made: `turn_id` (#54)."""
         kinds, widened = (self.session_kinds if kinds is None else kinds), (self.widened if widened is None else widened)
         if not ids.is_uuid(thread_id):
             return None, (skips.UNKNOWN_CONVERSATION, None)
@@ -35,8 +36,7 @@ class HistoryMixin:
                                      "FROM threads WHERE id=?", (thread_id,)).fetchone()
         if row is None:
             return None, (skips.UNKNOWN_CONVERSATION, None)
-        composed = "agent_created_threads" not in widened and self._composed(thread_id, row, turn_id, strict)
-        word = eligibility.row_problem(dict(row), kinds, widened, composed)
+        word = eligibility.row_problem(dict(row), kinds, widened, self._composed(thread_id, row, turn_id, strict))
         if word is not None:
             return None, (skips.OTHER_KIND, word)
         try:

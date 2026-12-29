@@ -27,9 +27,7 @@ def describe(settings) -> list:
             entry.update(settings.RANGES[name])
         if name in settings.OWN:
             entry["custom"] = ownvalues.published(settings.OWN[name])
-        if name == "allow_agent_created_threads":
-            entry["group"] = "limits"
-        elif name.startswith("recover_"):
+        if name.startswith("recover_"):
             entry["group"] = "recovery"
             entry["category"] = name[len("recover_"):]
         elif (name.startswith("notify_") or name == "notifications"

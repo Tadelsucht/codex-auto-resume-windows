@@ -220,7 +220,6 @@ class GateVectorTests(unittest.TestCase):
 # settings, and nothing else moved: notice_click (what a click on a notice opens) and notices_stay (the kinds of
 # notice that stay until clicked, none by default).
 DEFAULT_FILE = """{
-  "allow_agent_created_threads": false,
   "ask_after_sleep_minutes": "off",
   "chain_time_ceiling": "off",
   "codex_exe": null,
