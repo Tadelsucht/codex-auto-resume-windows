@@ -142,15 +142,15 @@ class ManyReleasesTests(unittest.TestCase):
         # are more than the budget, and a run that gets there ends by the budget (test_release_pages_budget).
         self.assertEqual(c["PickPageTimeoutMax"], 60)
         self.assertLessEqual(c["PickPageTimeoutMax"], c["PickBudgetSeconds"])
-        source = (ROOT / "src" / "gui" / "DashboardVersions.cs").read_text(encoding="utf-8")
-        waits = re.findall(r"private const int ListMilliseconds = (\d+);", source)
+        source = (ROOT / "src/rust/crates/car-window/src/bootstrap.rs").read_text(encoding="utf-8")
+        limits = source.split("Duration::from_secs(match self.flags.first()", 1)[1].split("}", 1)[0]
+        waits = re.findall(r'Some\("-Versions"\) => (\d+),', limits)
         self.assertEqual(len(waits), 1)
-        wait = int(waits[0]) / 1000
+        wait = int(waits[0])
         self.assertGreater(wait, c["PickBudgetSeconds"], "the window waits longer than the listing's budget")
         self.assertLessEqual(wait, c["PickBudgetSeconds"] + 60, "and only a little longer")
         # -Pick reads the same pages before it installs, inside the window's wait for an install.
-        maintenance = (ROOT / "src" / "gui" / "DashboardMaintenance.cs").read_text(encoding="utf-8")
-        update = int(re.findall(r"private const int UpdateMilliseconds = (\d+);", maintenance)[0]) / 1000
+        update = int(re.search(r"_ => (\d+),", limits)[1])
         self.assertLessEqual(c["PickBudgetSeconds"] * 2, update)
 
     def test_a_page_of_thirty_is_far_inside_the_size_bound(self):

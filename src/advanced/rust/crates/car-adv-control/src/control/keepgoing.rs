@@ -120,10 +120,10 @@ pub fn stop(runtime: &dyn Context, argument: &Map) -> Result<Value> {
     }
     let stopped = (|| -> Result<bool> {
         let row = call(runtime, "keep_going", std::slice::from_ref(&thread), &[])?;
-        let Value::Object(row) = row else {
+        let Value::Object(row) = &row else {
             return Ok(false);
         };
-        if !is(&get(&row, "state"), KeepState::On.as_str()) {
+        if !is(&get(row, "state"), KeepState::On.as_str()) {
             return Ok(false);
         }
         let at = Value::Float(runtime.now());

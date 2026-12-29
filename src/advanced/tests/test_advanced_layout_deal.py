@@ -136,7 +136,7 @@ class DealOutTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(pagecase.subprocess, "Popen", Exited):
             work = Path(folder)
-            pagecase.probe(work, work / "none.exe", jobs, timeout=1, workers=2)
+            pagecase.probe(work, work / "none.exe", jobs, timeout=1, workers=2, command=["unused"])
             shares = [[job["name"] for job in json.loads((work / ("jobs-%d.json" % index)).read_text(encoding="utf-8"))]
                       for index in range(2)]
         self.assertEqual(shares, [["ja", "zh"], ["en", "de", "ja2"]])

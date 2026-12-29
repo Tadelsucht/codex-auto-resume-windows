@@ -142,6 +142,48 @@ pub fn safe_path(os: &dyn Os, path: &str) -> Result<String> {
     }
 }
 
+/// One generation wins, with the first name retained on a numeric tie.
+/// The watcher also asks about older generations for its diagnostics.
+#[derive(Default)]
+pub struct DatabaseFiles {
+    pub newest: Option<String>,
+    pub older: Vec<String>,
+}
+
+/// Pairing needs both kinds from one complete listing. Count unrelated
+/// entries too. One extra entry establishes overflow, never a partial answer.
+pub fn desktop_databases(os: &dyn Os, home: &str) -> std::io::Result<[DatabaseFiles; 2]> {
+    const MAX_ENTRIES: usize = 1024;
+    let mut files: [DatabaseFiles; 2] = Default::default();
+    let mut best: [Option<String>; 2] = Default::default();
+    let kinds = ["queue", "state"].map(|name| kind(name).expect("a desktop database kind"));
+    for (index, entry) in std::fs::read_dir(home)?.enumerate() {
+        if index == MAX_ENTRIES {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        let name = entry?.file_name();
+        let name = name.to_string_lossy();
+        for (i, spec) in kinds.iter().enumerate() {
+            let Some(number) = generation(&name, spec) else {
+                continue;
+            };
+            let full = child(home, &name);
+            let path = Path::new(&full);
+            if !path.is_file() || os.is_symlink(path) {
+                continue;
+            }
+            let other = if best[i].as_ref().is_none_or(|old| greater(&number, old)) {
+                best[i] = Some(number);
+                files[i].newest.replace(full)
+            } else {
+                Some(full)
+            };
+            files[i].older.extend(other);
+        }
+    }
+    Ok(files)
+}
+
 /// `newest_generation(home, kind)`: the newest generation of one of `DB_KINDS` in the Codex home, or None: a regular
 /// file, never a link. This only finds it; it is not opened here. `resolve` reads this one file or none - an older
 /// generation is never a fallback - and the desktop pairing asks who holds this same file open. An OSError where the

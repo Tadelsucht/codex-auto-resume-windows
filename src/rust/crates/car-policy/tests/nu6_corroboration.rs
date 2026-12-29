@@ -14,10 +14,7 @@ fn json(text: &str) -> Value {
 }
 
 fn map(text: &str) -> Map {
-    match json(text) {
-        Value::Object(found) => found,
-        _ => panic!("an object"),
-    }
+    json(text).into_object().expect("an object")
 }
 
 /// A failure `latest_failures` brought, with its `shape` as `failures::shape` makes it.

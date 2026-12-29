@@ -21,7 +21,7 @@ through the official `codex queue` command. The watcher has no network code of i
 nothing is sent to this project. Before a resume it checks your usage by asking the official
 Codex binary, which gets the answer from OpenAI; the resumed turn then runs in your desktop app
 under your own Codex settings and goes to OpenAI like any turn you start; what this plugin's
-tools and commands return in a Codex conversation goes to OpenAI with that conversation;
+tools and commands return in a Codex conversation may go to OpenAI with that conversation;
 setting it up from Codex downloads the release from GitHub; and installing with v0.5.7 also has
 Codex refresh every Git marketplace you have configured (naming only this one is new in
 v0.6.0).
@@ -342,6 +342,9 @@ If a waiting task changed from the main folder to an additional one or the other
 The switch also waits if the app cannot tell whether it can safely withdraw a queued message. It leaves messages
 you edited alone.
 
+If your first installation was interrupted and v0.6.29-beta, v0.6.29-beta.2 or v0.6.29-beta.3 cannot read the
+installation record, finish the installation with the installer you started with, then use **Install another version...**.
+
 **Pre-releases too.** Pre-releases are offered as releases are, older and newer, in either edition: one
 you pick by name and confirm is installed as a release would be, an older one with your state converted
 first where it needs that. *Check for updates* still offers only the newest pre-release newer than both
@@ -473,7 +476,7 @@ drawn from, and a click that reaches a task which has since finished, disappeare
 out to belong to another conversation is refused and changes nothing; either way the switch sends
 nothing. **Retry now** only asks the watcher to look again now — every check still applies, and
 nothing is sent unless they all pass. On a task waiting for a usage reset it also has the watcher read
-your usage once, at that moment: if Codex says the limit has lifted, the newer reset replaces the one
+your usage once. If Codex says the limit has lifted, the newer reset replaces the one
 recorded and the task goes on through every check as usual; still limited, unknown or a failed read
 changes nothing. **Why it is waiting** then says, under the watcher's last reading, when it checked, what it
 read and whether the task went on, led by the button that asked for it ("Retry now · ..."); the note
@@ -481,9 +484,9 @@ under the buttons says only what the click just did - and if the watcher is not 
 and reads nothing. Retry now is not offered while recovery is paused or switched off for that
 conversation - the pause and the row's switch already say why - nor on a task held for you or postponed
 by you. While Observe only is on, it is quiet hours or Windows reports no internet (with **Wait for an
-internet connection** on), nothing is read and Retry now says why. The watcher reads at its next look or
-not at all: a check it cannot make then is never made later, and Why it is waiting says why it was not
-made. A reading from the last 30 seconds answers the click, and nothing is read on a schedule. Why it is
+internet connection** on), nothing is read and Retry now says why. The watcher normally checks at its next look.
+If the state file is busy, the request can wait up to two minutes. After that it expires.
+**Why it is waiting** explains missed checks. A reading from the last 30 seconds counts. No reads are scheduled. Why it is
 waiting is the one place on Pending that says the usage readings: the watcher's last one, the one a
 Retry now or a Rescan asked for, and, in the advanced edition, an early check's. **Cancel** stops recovering that interruption and
 everything that continues it: a record that was never sent is cancelled outright, one that may
@@ -713,7 +716,7 @@ Pending's list until it acts (a queued message is scheduled from that page's car
 of yours: the reply shows
 once its turn ends ("in progress" until then), approvals are still answered in Codex, and a message written while
 the usage limit is full waits and goes when it resets. Their code is left
-out of the standard edition's archive, and `scripts/build/edition_audit.py` proves from the archive's own
+out of the standard edition's archive, and `scripts/build/rust_edition_audit.py` proves from the archive's own
 bytes, in every release build, that none of it is there. An installation updates within its edition;
 moving to the other is a reinstall. The [roadmap](ROADMAP.md) says what each has, and what is still
 to come. [EDITIONS.md](EDITIONS.md) says what each edition is and what each capability does, and
@@ -874,7 +877,7 @@ Automatically recovered:
 | Usage limit (`usageLimitExceeded`) | Waits for the real reset timestamp, then re-checks live usage |
 | Connection failure (`httpConnectionFailed`) | Bounded backoff |
 | Timeout (HTTP 408/425) | Bounded backoff |
-| Transient rate limit (HTTP 429, `rateLimitExceeded`, and `responseTooManyFailedAttempts` carrying a 429) | Bounded backoff, with a first wait of at least a minute |
+| Transient rate limit (HTTP 429, `rateLimitExceeded`, and `responseTooManyFailedAttempts` carrying a 429) | Bounded backoff, with a first automatic wait of at least a minute |
 | Server error (HTTP 5xx, `serverOverloaded`, `internalServerError`) | Bounded backoff |
 | Stream disconnection (`responseStreamDisconnected`, `responseStreamConnectionFailed`) | Bounded backoff |
 
@@ -1001,8 +1004,8 @@ Measurements MP1 to MP3, that the Codex app shows the panel there as it should, 
 
 For development, or if you would rather build it yourself. The product is built from
 Rust: the core, the watcher's host, the settings window and the setup window in `src/rust/`, and the advanced edition's
-own parts in `src/advanced/rust/`. The C# windows of releases up to v0.6.29-beta.3 are still in `src/gui/` and `src/setup/window/`,
-where tests compile them for comparison. The release ships only Rust windows. The programs are not run from the checkout: the core
+own parts in `src/advanced/rust/`. Older window sources remain available in the release tags.
+The programs are not run from the checkout: the core
 finds its data where an installation puts it, `app\bin\` beside `app\src\codex_auto_resume\`, so what
 you build, you install. A build needs Rust 1.100.0, which `rustup` installs from `src/rust/rust-toolchain.toml`,
 with the Visual Studio C++ build tools for its `x86_64-pc-windows-msvc` target, and Python for the build scripts (CI uses 3.14.10). From Git Bash, as CI
@@ -1391,9 +1394,9 @@ within each list's range - for a task that fails with a temporary error. The fir
 of the same task failed again, and so on, and the fifth is used for every attempt after it. The first
 may be as short as 5 seconds; each later one starts at 15 minutes, which is the watcher's own floor
 and not a setting - whatever is chosen, one conversation gets a continuation at most every 15 minutes
-and at most five times in any 24 hours. A rate limit's first wait is still at least a minute, and where
-Codex's structured error names a wait (a Retry-After) the first wait is never shorter than that; no
-Codex build has been seen to write one. A line under the waits says what the chosen timing comes to if
+and at most five times in any 24 hours. A rate limit's first automatic wait is still at least a minute.
+If Codex specifies a wait of up to seven days in a structured error (Retry-After), the first automatic
+wait lasts at least that long. Longer values are ignored. No Codex build has been seen to write one. A line under the waits shows what happens if
 each continuation fails at once - for Normal, 5 seconds and then about 15 minutes each - and the panel
 in Codex says the same. **Add up to a fifth to each wait** (jitter) lengthens every wait of a temporary
 failure by a random amount of up to a fifth, and never shortens one.
@@ -1728,7 +1731,7 @@ recognise the exact turn it started. **Continuation language** decides the langu
 | Detailed | Also asks Codex to check the work so far and not to repeat what is already done |
 | Custom | Your own words |
 
-A **Custom** message is sent exactly as you typed it and is never translated or reworded. You can
+A **Custom** message is never translated. The editor converts CRLF to LF. Filling a placeholder with no value can remove surrounding whitespace. You can
 write one message for every interruption, or one for each kind; an empty one falls back to the
 message for every interruption, then to Standard. It may use `{reason}`, `{category}`,
 `{attempt}`, `{max_attempts}` and `{reset_time}` and nothing else — a placeholder that would put
@@ -1744,7 +1747,7 @@ From v0.6.11 one conversation can have a message of its own: **Message for this 
 its task's row in the Dashboard's Pending page. It is sent instead of the continuation message every
 time that conversation is continued, whatever the style - for that conversation alone, and only for
 an interruption that is recovered. It is a Custom message in every other way: the same placeholders,
-the same 2000 characters, sent exactly as typed, and the dialog's own Preview uses the same sample values.
+the same 2000 characters, the same handling of line breaks and spaces, and the dialog's own Preview uses the same sample values.
 One that fills in to nothing is not used, and that conversation gets its style's message. At most 50
 conversations can have one; **Remove message**, or Restore defaults, takes it away. The settings file
 keeps it beside the conversation's id, and the diagnostics bundle records only that one is set.
@@ -1760,7 +1763,7 @@ Codex they are deleted, whatever then becomes of it - only when Codex's queue pr
 they kept for the next try - and they are deleted too when the task ends without a send: recovered
 another way, cancelled, expired or superseded. They go to that one task alone, never to another task of
 the same conversation, and never twice. They are a Custom message in every other way: the same
-placeholders, the same 2000 characters, sent exactly as typed, and the dialog's Preview shows a sample
+placeholders, the same 2000 characters, the same handling of line breaks and spaces, and the dialog's Preview shows a sample
 continuation with them. The task's *Why it is waiting* note says it has some; **Change words for this
 time...** and **Remove words for this time** on the same menu change them or take them away. They are
 kept in `config/once-words.json` beside the state, never in the settings, and the diagnostics bundle
@@ -1924,7 +1927,7 @@ Design rules enforced in code:
   its own state directory, a path that, at the default location, contains your Windows user name,
   and the engine's version string - through v0.6.4 only for an engine this tool had not been
   verified against, from v0.6.5 for every engine, beside the Compatibility Registry's codes for it.
-  Tracebacks go to a separate rotating `errors.log`, which also contains local paths. The launcher
+  Rust writes exception classes and messages to a separate rotating `errors.log`, which also contains local paths. The launcher
   writes its own exception messages to `logs\launcher.log`. From v0.6.28 `logs\numbers.log` gets a line of the
   watcher's own numbers every ten minutes - memory, handles, how often each kind of work ran - in fixed words and
   digits, so that a watcher that grows or works too often over days can be seen afterwards.
@@ -1955,8 +1958,8 @@ can also reach the hosts of other marketplaces.
   settings and sends that conversation to OpenAI, as any turn you start does. When the plugin's
   tools or commands run inside a Codex conversation, what they return (status, pending
   recoveries with their conversation ids, and, from commands such as `status`, `doctor` and
-  `logs`, local paths that at the default location contain your Windows user name) becomes part
-  of that conversation, and Codex sends it to OpenAI like any tool output. In v0.5.7 the
+  `logs`, local paths that at the default location contain your Windows user name) may become part
+  of that conversation, and reach OpenAI. The host chooses which results to include. In v0.5.7 the
   `get_status` and `open_settings` tools also return the installation folder's path. Removing
   it from those tools is new in v0.6.0. The commands
   still print local paths.

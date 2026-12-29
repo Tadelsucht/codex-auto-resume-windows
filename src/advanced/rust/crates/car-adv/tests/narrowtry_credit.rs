@@ -178,16 +178,15 @@ impl Home {
     }
 
     fn spends(&self) -> Vec<Value> {
-        match self.call("credit_spends", Vec::new(), Map::new()) {
-            Value::Array(items) => items,
-            other => panic!("credit_spends: {other:?}"),
-        }
+        self.call("credit_spends", Vec::new(), Map::new())
+            .into_array()
+            .expect("credit_spends")
     }
 
     fn reasons(&self) -> Vec<String> {
         let mut kwargs = Map::new();
         kwargs.insert("pending".into(), Value::Null);
-        match self.call("reset_rules", Vec::new(), kwargs) {
+        match &self.call("reset_rules", Vec::new(), kwargs) {
             Value::Array(items) => items
                 .iter()
                 .map(|rule| match rule {
@@ -690,7 +689,7 @@ fn no_credit_is_spent_for_a_recovery_or_a_rule_that_went_during_the_reading() {
             after: &after,
         };
         code.look(&view, &mut shared.guards()).expect("the look");
-        let Value::Array(log) = shared.take_log() else {
+        let Value::Array(log) = &shared.take_log() else {
             panic!("the log");
         };
         log.iter()
@@ -705,7 +704,7 @@ fn no_credit_is_spent_for_a_recovery_or_a_rule_that_went_during_the_reading() {
 }
 
 fn submits(shared: &world::Shared) -> usize {
-    let Value::Array(log) = shared.take_log() else {
+    let Value::Array(log) = &shared.take_log() else {
         panic!("the log");
     };
     log.iter()
@@ -806,7 +805,7 @@ fn a_cancelled_rules_unknown_spend_is_not_asked_again() {
         }
         home.at(LOOKS[2] + 601.0);
         look(&code, &shared);
-        let Some(Value::Object(spend)) = home.spends().pop() else {
+        let Some(Value::Object(spend)) = &home.spends().pop() else {
             panic!("the spend is kept: it may have been made");
         };
         let ended = car_machine::pytext::py_str(&spend["outcome"]);
@@ -838,7 +837,7 @@ fn a_retry_that_could_be_the_first_spend_checks_what_still_waits() {
             }));
         }
         assert_eq!(submits(&first), 0);
-        let Some(Value::Object(spend)) = home.spends().pop() else {
+        let Some(Value::Object(spend)) = &home.spends().pop() else {
             panic!()
         };
         // Exactly the state after mark_asked and before submit.

@@ -251,8 +251,7 @@ fn unit(found: Py<Value>) -> Hook<()> {
 fn list(found: Py<Value>) -> Hook<Vec<Value>> {
     match plain(found)? {
         Answer::Defer => Ok(Answer::Defer),
-        Answer::Is(Value::Array(items)) => Ok(Answer::Is(items)),
-        Answer::Is(_) => Ok(Answer::Defer),
+        Answer::Is(value) => Ok(value.into_array().map_or(Answer::Defer, Answer::Is)),
     }
 }
 
@@ -298,7 +297,7 @@ impl Held {
         )
     }
     fn value(found: Py<Value>) -> Value {
-        match found {
+        match &found {
             Ok(Value::Object(map)) => map.get("value").cloned().unwrap_or(Value::Null),
             _ => Value::Null,
         }
@@ -429,7 +428,7 @@ impl Plug for AskPlug {
     fn text(&self, record: &Value, text: &Str) -> Hook<Str> {
         Ok(
             match plain(hook("text", vec![record.clone(), Value::Str(text.clone())]))? {
-                Answer::Is(Value::Str(words)) => Answer::Is(words),
+                Answer::Is(value) => value.into_text().map_or(Answer::Defer, Answer::Is),
                 _ => Answer::Defer,
             },
         )

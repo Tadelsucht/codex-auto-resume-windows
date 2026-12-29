@@ -220,7 +220,7 @@ pub fn correlate<H: Host>(host: &mut H, row: &Row, found: &Map) -> Py<()> {
 
 /// Private evidence attached to the gate vector of an Agents submission.
 pub fn session_owner(gates: &Value) -> Option<(String, i64)> {
-    let Value::Object(map) = car_machine::json::from_str(text(gates)?).ok()? else {
+    let Value::Object(map) = &car_machine::json::from_str(text(gates)?).ok()? else {
         return None;
     };
     let Value::Array(pair) = map.get("session_owner")? else {

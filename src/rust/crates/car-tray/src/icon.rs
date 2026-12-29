@@ -243,6 +243,10 @@ impl Content {
         } else {
             Default::default()
         };
+        // Nothing has been read yet: whether the watcher is on is not known, which is not "a reading does not say".
+        if map.is_empty() {
+            map.insert(Str::new("unread"), true.into());
+        }
         map.insert(Str::new("failed"), failed.into());
         map.insert(Str::new("unconfirmed"), unconfirmed.into());
         Value::Object(map)

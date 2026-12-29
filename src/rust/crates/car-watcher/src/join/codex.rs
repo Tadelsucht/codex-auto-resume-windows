@@ -104,7 +104,7 @@ impl Source for CodexSource {
         ))
     }
     fn passed_over_remembered(&self, since: f64, before: f64, known: &BTreeSet<String>) -> Py<Map> {
-        codex(LocalSource::passed_over_remembered(
+        codex(LocalSource::watch_skips(
             &self.0,
             &Value::Float(since),
             &Value::Float(before),
@@ -462,7 +462,7 @@ mod tests {
             backend.session_holder(),
             Value::Array(vec![Value::from(7), Value::from(1.5)])
         );
-        let Value::Object(kept) = backend.protocol_results() else {
+        let Value::Object(kept) = &backend.protocol_results() else {
             panic!("a dict of the helper's answers");
         };
         assert_eq!(
@@ -510,7 +510,7 @@ mod tests {
         let answer = backend
             .send("not-a-uuid", &Str::from("go on"), &guard)
             .unwrap();
-        let Value::Object(answer) = answer else {
+        let Value::Object(answer) = &answer else {
             panic!("a dict");
         };
         assert_eq!(answer.get("outcome"), Some(&Value::from("not_started")));
@@ -601,5 +601,17 @@ mod projection_tests {
         let changed = reader.projection(&ids[1]).unwrap();
         assert_eq!(changed.get("fresh"), Some(&Value::Bool(false)));
         assert_eq!(batch.next(), Some(Ok(changed)));
+    }
+}
+
+impl Transport {
+    /// The last inventory only. A stale unpaired look cannot by itself
+    /// keep the empty-queue warning alive after the app is closed.
+    pub(super) fn recent_unmatched(&self) -> Option<&'static str> {
+        let backend = self.held();
+        let age = backend.system.monotonic() - backend.app_looked_at?;
+        (backend.app_look == Some("unmatched")
+            && (0.0..=2. * car_engine::impossible::LOOK_EVERY_SECONDS).contains(&age))
+        .then(|| backend.app_unmatched_reason())
     }
 }

@@ -143,7 +143,7 @@ impl Redactor {
 
     /// Match on the original line: a name, mailbox or id can also be part of a path. A JSON string is read as what it
     /// says too, however deep it stands, because an escape can hide an address.
-    fn spans(&self, chars: &[char]) -> Vec<Span> {
+    fn spans(&self, chars: &[char], export: bool) -> Vec<Span> {
         let known = literals::find(chars);
         let mut spans = Vec::new();
         if let Some(user) = &self.user {
@@ -157,7 +157,7 @@ impl Redactor {
                 |_| "<user>".into(),
             );
         }
-        paths::find(chars, &known, &mut spans);
+        paths::find(chars, &known, &mut spans, export);
         for (start, end, _) in &mut spans {
             (*start, *end) = literals::aligned(&known, *start, *end);
         }
@@ -175,7 +175,7 @@ impl Redactor {
         spans.append(&mut found);
         for literal in &known {
             spans.extend(
-                self.spans(&literal.says)
+                self.spans(&literal.says, export)
                     .into_iter()
                     .map(|(start, end, said)| (literal.places[start], literal.places[end], said)),
             );
@@ -185,8 +185,17 @@ impl Redactor {
 
     /// `text(value)`: a log line or any other text, redacted.
     pub fn text(&self, value: &str) -> String {
+        self.mask(value, false)
+    }
+
+    /// Exported logs and fields also hide ambiguous slash-separated names.
+    pub(super) fn report_text(&self, value: &str) -> String {
+        self.mask(value, true)
+    }
+
+    fn mask(&self, value: &str, export: bool) -> String {
         let chars: Vec<char> = value.chars().collect();
-        let mut spans = self.spans(&chars);
+        let mut spans = self.spans(&chars, export);
 
         // Keep the outer replacement and suppress the union of overlapping matches.
         spans.sort_by_key(|&(start, end, _)| (start, std::cmp::Reverse(end)));
@@ -206,7 +215,7 @@ impl Redactor {
     /// `_redacted(value, redact)`: a plug's fields with every word in them - keys too - redacted.
     pub fn redacted(&self, value: &Value) -> Value {
         match value {
-            Value::Str(text) => Value::from(self.text(&text.as_str().map_or_else(
+            Value::Str(text) => Value::from(self.report_text(&text.as_str().map_or_else(
                 || String::from_utf8_lossy(text.as_bytes()).into_owned(),
                 str::to_owned,
             ))),
@@ -218,7 +227,7 @@ impl Redactor {
                 let mut taken = std::collections::HashMap::new();
                 for (key, item) in map {
                     // Two keys can be the same once hidden, and each has its own value.
-                    let said = self.text(&key.as_str().map_or_else(
+                    let said = self.report_text(&key.as_str().map_or_else(
                         || String::from_utf8_lossy(key.as_bytes()).into_owned(),
                         str::to_owned,
                     ));

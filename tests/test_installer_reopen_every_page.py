@@ -24,16 +24,6 @@ import unittest
 import test_upgrade_handover as handover
 
 ROOT = Path(__file__).resolve().parents[1]
-ADVANCED_GUI = ROOT / "src" / "advanced" / "gui"
-
-
-def constant(path, name):
-    """A C# string constant's value, from its declaration."""
-    found = re.search(r'const string %s = "([^"]+)";' % name, path.read_text(encoding="utf-8"))
-    if not found:
-        raise AssertionError("%s is not declared in %s" % (name, path.name))
-    return found.group(1)
-
 
 class ReopenEveryPageTests(unittest.TestCase):
     def setUp(self):
@@ -44,13 +34,11 @@ class ReopenEveryPageTests(unittest.TestCase):
 
     def test_the_advanced_windows_own_pages_open_again(self):
         """Advanced features and Chat, read from the advanced window's own names, and the keyboard's place it writes."""
-        advanced = constant(ADVANCED_GUI / "AdvancedPage.cs", "AdvancedPageName")
-        chat = constant(ADVANCED_GUI / "AdvancedChat.cs", "ChatPageName")
-        written = (ADVANCED_GUI / "AdvancedPage.cs").read_text(encoding="utf-8")
-        written = written[written.index("static partial void ReopenArgumentsWritten("):][:600]
-        for word in ('arguments.Insert(0, "--page=" + AdvancedPageName)', 'arguments.Insert(0, "--page=" + ChatPageName)',
-                     'arguments.Add("--focus=" + focus)'):
-            self.assertIn(word, written, "the advanced window no longer writes this; read what it writes now")
+        source = (ROOT / "src/advanced/rust/crates/car-adv-window/src/lib.rs").read_text(encoding="utf-8")
+        self.assertIn('if let Some(p @ ("advanced" | "chat")) = r.page.as_deref()', source)
+        self.assertIn('args.push(format!("--page={p}"));', source)
+        self.assertIn('args.push("--focus=page.advanced".into());', source)
+        advanced, chat = "advanced", "chat"
         lines = ["--page=%s --bounds=10,20,800,600 --theme=system --design=soft --reopened=1 --focus=page.%s"
                  % (advanced, advanced),
                  "--page=%s --bounds=-8,0,1200,900 --maximized --frame=8,0,8,8 --theme=dark --design=classic --reopened=2"
@@ -64,10 +52,9 @@ class ReopenEveryPageTests(unittest.TestCase):
 
     def test_a_window_that_stayed_inside_another_apps_view_opens_again(self):
         """Its reopen adds HostApp.Outside, which every parser of the window takes and otherwise ignores."""
-        outside = constant(ROOT / "src" / "gui" / "HostApp.cs", "Outside")
-        reopen = (ROOT / "src" / "gui" / "WindowReopen.cs").read_text(encoding="utf-8")
-        reopen = reopen[reopen.index("internal static string ReopenArguments("):][:2500]
-        self.assertIn("arguments.Add(HostApp.Outside)", reopen)
+        source = (ROOT / "src/rust/crates/car-window/src/reopen.rs").read_text(encoding="utf-8")
+        self.assertIn('out.push("--outside".into())', source)
+        outside = "--outside"
         said, started, left = self.run_reopen([("reopen-after-update-401.txt",
                                                 "--page=pending --reopened=1 " + outside, None)])
         self.assertEqual(said.count("[ok] The Dashboard was opened again on the new version"), 1, said)
@@ -76,7 +63,9 @@ class ReopenEveryPageTests(unittest.TestCase):
 
     def test_a_window_opened_again_after_an_update_says_so_on_its_command_line(self):
         """Fails with the reopen as the window wrote it: it asks nothing, and sits beside a Dashboard a person opened."""
-        word = constant(ROOT / "src" / "gui" / "WindowReopen.cs", "ReopenedAfterUpdate")
+        source = (ROOT / "src/rust/crates/car-window/src/reopen.rs").read_text(encoding="utf-8")
+        self.assertIn('"--after-update" => self.after_update = true,', source)
+        word = "--after-update"
         said, started, left = self.run_reopen([("reopen-after-update-402.txt", "--page=pending --reopened=1", None)])
         self.assertEqual(said.count("[ok] The Dashboard was opened again on the new version"), 1, said)
         self.assertIn(word, started)

@@ -43,7 +43,7 @@ pub fn light(snapshot: &Value, now: f64, attention: bool) -> &'static str {
         "attention"
     } else if paused(snapshot) {
         "paused"
-    } else if has("unmatched") || has("blocked") {
+    } else if has("unmatched") || has("blocked") || has("all_wait") {
         "attention"
     } else if has("running") {
         "recovering"
@@ -77,7 +77,16 @@ pub fn parts(snapshot: &Value, catalog: &Value, now: f64, edition: &str) -> Part
     }
     let has = |k| flag(snapshot, k);
     let attention = || word("activity.attention", "Needs your attention");
-    if has("unavailable") {
+    if !paused(snapshot) && !text(snapshot, "all_wait").is_empty() {
+        let wait = text(snapshot, "all_wait");
+        // Keep both in one run so shortening the tooltip retains the start of the wait.
+        let line = if has("failed") {
+            format!("{} · {wait}", word("tray.failed", "A recovery failed"))
+        } else {
+            wait.to_owned()
+        };
+        p.line.push((line, false));
+    } else if has("unavailable") {
         p.line.push((
             word("pending.unavailable", "This cannot be read right now"),
             false,
@@ -216,6 +225,48 @@ impl Parts {
 mod tests {
     use super::*;
     use crate::wire::decode;
+    #[test]
+    fn failure_precedes_even_a_long_wait_in_the_hover() {
+        for locale in car_words::l10n::LOCALES {
+            let catalog = crate::stage::catalog(locale);
+            let failed = text(&catalog, "tray.failed");
+            let Value::Object(cell) =
+                &decode(r#"{"cause":"history_unreadable","count":3,"since":0}"#)
+            else {
+                unreachable!()
+            };
+            let wait = car_surface::all_wait::line(locale, cell, 120).unwrap();
+            let mut snapshot = car_machine::json::Map::new();
+            snapshot.insert("failed".into(), Value::Bool(true));
+            snapshot.insert("all_wait".into(), wait.joined().into());
+            let s = Value::Object(snapshot);
+            let p = parts(&s, &catalog, 1., "advanced_not_loaded");
+            assert_eq!(light(&s, 1., false), "failed");
+            assert!(
+                p.joined()
+                    .ends_with(&format!("{failed} · {}", wait.joined()))
+            );
+            let tip = p.tooltip();
+            assert!(
+                tip.contains(&format!("{failed} · {}", wait.summary)),
+                "{locale}: {tip}"
+            );
+            assert!(tip.encode_utf16().count() < 128);
+        }
+    }
+
+    #[test]
+    fn all_wait_marks_attention_and_replaces_an_idle_hover() {
+        let s = decode(r#"{"all_wait":"diagnostic"}"#);
+        for edition in ["standard", "other"] {
+            assert_eq!(light(&s, 1., false), "attention");
+            assert_eq!(
+                parts(&s, &Value::Null, 1., edition).line,
+                vec![("diagnostic".to_owned(), false)]
+            );
+        }
+    }
+
     #[test]
     fn title_state_countdown_and_usage_follow_the_catalog() {
         let snapshot = decode(

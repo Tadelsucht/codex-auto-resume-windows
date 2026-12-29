@@ -245,7 +245,15 @@ impl Pane for Draft {
             "conversation.title"
         });
         let title = format!("{name} - {}", self.title);
-        let (mut d, frame) = Frame::new(setter, m, room, skin, &title, &self.locale, (624., 545.))?;
+        let (mut d, frame) = Frame::new(
+            setter,
+            m,
+            room,
+            skin,
+            (&title, None),
+            &self.locale,
+            (624., 545.),
+        )?;
         let tree = &mut d.tree;
         tree.set_style(d.body, Style::of(Kind::Page).grow(1));
         let body = tree.add(d.body, column(), None).unwrap();

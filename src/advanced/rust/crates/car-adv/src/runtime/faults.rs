@@ -93,7 +93,7 @@ where
             }
             keywords.push(("at", Value::Float(at)));
             let answer = StateFault::or_raise(replaced("move", keywords))?;
-            let Value::Array(pair) = answer else {
+            let Value::Array(pair) = &answer else {
                 return Err(StateFault::State);
             };
             let moved = matches!(pair.first(), Some(Value::Bool(true)));

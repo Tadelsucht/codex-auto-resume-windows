@@ -370,7 +370,9 @@ impl Actions {
 
 fn reset_reply(w: &Words<'_>, result: &Map) -> String {
     let mut body = format!("{} {}", w.s("history.reset_done"), w.s("retry.next_poll"));
-    if text(result, "note").is_some_and(|s| !s.is_empty()) {
+    if text(result, "note")
+        .is_some_and(|s| !s.is_empty() && s != "every safety check still applies")
+    {
         body.push_str("\r\n\r\n");
         body.push_str(&w.s("history.reset_thread_off"));
     }

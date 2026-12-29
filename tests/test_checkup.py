@@ -205,7 +205,8 @@ class BoundTests(CheckupCase):
 
     def test_only_the_newest_conversations_and_it_says_how_many_more(self):
         self.many(checkup.NEWEST + 50)
-        result = self.run_check()
+        with patch.object(checkup, "SECONDS", 3600):  # how fast this PC reads is not what is asked here
+            result = self.run_check()
         self.assertEqual(len(self.rows(result)), checkup.NEWEST)
         self.assertEqual(result["left_out"], {"conversations": 50, "unchecked": 0})
         self.assertIn("Older conversations not shown: 50 (only the newest %d are)." % checkup.NEWEST,

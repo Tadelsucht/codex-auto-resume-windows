@@ -4,6 +4,35 @@ use super::*;
 use car_machine::lax::{Decode, Lax};
 
 pub(super) struct Bucket(pub Map);
+
+// Only a direct window can describe an additional limit. Ignore new metadata.
+pub(super) fn extra_windows_clear(bucket: &Map) -> bool {
+    bucket.iter().all(|(key, value)| {
+        if matches!(
+            key.as_str(),
+            Some(
+                "primary"
+                    | "secondary"
+                    | "limitId"
+                    | "limitName"
+                    | "planType"
+                    | "credits"
+                    | "rateLimitReachedType"
+                    | "spendControlReached"
+            )
+        ) {
+            return true;
+        }
+        let Value::Object(window) = value else {
+            return true;
+        };
+        let Some(used) = window.get("usedPercent") else {
+            return true;
+        };
+        valid_window(window) && pyval::less(used, &Value::from(100)) == Ok(true)
+    })
+}
+
 impl Decode for Bucket {
     fn decode(value: &Value) -> Option<Self> {
         match value {

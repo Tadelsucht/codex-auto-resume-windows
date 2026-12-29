@@ -103,6 +103,8 @@ fn a_purge_names_every_file_this_product_writes_in_config() {
             "split-chains.123.tmp",
             "codex-layout.123.tmp",
             "edition-left.123.tmp",
+            "dashboard-place.txt",
+            "dashboard-place.tmp",
             // The previous Dashboard left these two in config on upgrade.
             "strings-cache.json",
             "strings-cache.123.tmp",
@@ -132,6 +134,8 @@ fn a_purge_names_every_file_this_product_writes_in_config() {
         "state.v5-backup-20261222T101500Z.sqlite.bak",
         "update-unsaved-me.txt",
         "strings-cache.mine.tmp",
+        "dashboard-place.mine.tmp",
+        "dashboard-place.txt.bak",
         "settings.mine.tmp",
         "status.private.json.tmp",
         "selfcheck.01.json.tmp",

@@ -311,7 +311,7 @@ fn asked_times(
             vec![text(capability), text(word), Value::Float(since)],
         );
         let items = match found {
-            Ok(Value::Array(items)) => items,
+            Ok(value @ Value::Array(_)) => value.into_array().unwrap(),
             Ok(_) => {
                 *failed.borrow_mut() = Some("TypeError".to_owned());
                 return Vec::new();
@@ -412,11 +412,11 @@ fn card_call(method: &str, line: &Value) -> Result<Value, Fault> {
     let backend = crate::ops_proxy5b::Asked::new(&asker);
     let watcher =
         || card_ask(&asker, "watcher").is_ok_and(|found| matches!(found, Value::Bool(true)));
-    let token = || match card_ask(&asker, "token") {
+    let token = || match &card_ask(&asker, "token") {
         Ok(Value::Str(found)) => found.as_str().unwrap_or_default().to_owned(),
         _ => String::new(),
     };
-    let code = || match card_ask(&asker, "code") {
+    let code = || match &card_ask(&asker, "code") {
         Ok(Value::Str(found)) => found.as_str().unwrap_or_default().to_owned(),
         _ => String::new(),
     };
@@ -509,10 +509,9 @@ impl AskedLayer {
 
 impl car_adv_courier::courier::remote::Layer for AskedLayer {
     fn pending_rows(&self) -> Result<Vec<Value>, car_adv_courier::courier::remote::Failed> {
-        match self.ask("layer.pending_rows", Vec::new())? {
-            Value::Array(rows) => Ok(rows),
-            _ => Err(failed("TypeError".to_owned())),
-        }
+        self.ask("layer.pending_rows", Vec::new())?
+            .into_array()
+            .map_err(|_| failed("TypeError".to_owned()))
     }
 
     fn status_document(&self, now: f64) -> Result<Value, car_adv_courier::courier::remote::Failed> {

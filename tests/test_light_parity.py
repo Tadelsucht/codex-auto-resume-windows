@@ -1,33 +1,7 @@
-r"""One rule for the word and the light a header shows, held against all three headers (v0.6.10).
+"""The popup, panel and native window share light_states.json and light_causes.json.
 
-Until v0.6.10 three hand-written copies decided what the popup, the Codex panel and the settings
-window said the watcher was doing, and they disagreed about one moment: an incompatible engine was
-"attention" in the popup and "waiting" in the other two, a record being withdrawn was "recovering"
-everywhere but the window, an older watcher still owning the state counted only in the window, and
-only the popup drew a stopped watcher's light amber and breathing. `tests/data/light_states.json`
-is the rule as a table - what a surface read, and the word and light it must show - and this file
-runs every vector through each implementation in its own language:
-
-  * the popup: `ui/popup/model.activity` and `light_for`, and the view the window draws from;
-  * the panel: `activity` and `lightFor` in `mcp/assets/panel.js`, run in Node, on the table's `now`
-    and read at it, as every vector is - until v0.6.10 it took no clock, being drawn once, and said
-    waiting where the others said checking (a `panel` field in the vectors); since then the page reads
-    its own clock by the same rule, and its one timer reads it again when a time a row carries comes.
-    Drawn once, it says checking for one watcher pass after the later of that time and its reading, and
-    then waiting (test_mcpui_v064 LightClockTests): the others see the pass that acts on the task and it
-    does not. No vector is read before `now`, so none parts;
-  * the window: `SettingsForm.ActivityWord`, `HeaderLight` and `Activity`, compiled with csc and
-    called through reflection, as tests/test_gui_v065_taskbar.py calls it.
-
-The window's words are its own: its headline (`SettingsForm.Headline`) says "Watching for
-interruptions", "Automatic recovery paused", "Watcher not running" or "Watcher status unknown" as it
-always has, and its facts (`HeroFacts`) keep their two-fact format - except that for a watcher that
-runs and is not well the first fact names the cause the panel's `heroFacts` names, in English and in
-Korean, from the catalogs the two are served, and never says recovery is on.
-
-The taskbar button (`SettingsForm.TrayActivity`) is not held to the table: it keeps the
-notification-area icon's own rule on purpose, with a failure nobody has seen red (standard J14),
-which no header shows. The vectors that carry `taskbar` say so.
+car-window/src/hero.rs exercises every vector and locale, including the two
+facts compared to the panel here in English and Korean.
 """
 from __future__ import annotations
 
@@ -47,7 +21,6 @@ _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import guiscan  # noqa: E402
 from test_mcpui_v063 import NODE, run_javascript  # noqa: E402
 
 from codex_auto_resume import brand, l10n, machine, runtime  # noqa: E402
@@ -59,9 +32,6 @@ TABLE_PATH = ROOT / "tests" / "data" / "light_states.json"
 TABLE = json.loads(TABLE_PATH.read_text(encoding="utf-8"))
 VECTORS = TABLE["vectors"]
 NOW = TABLE["now"]
-CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
-POWERSHELL = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-              / "WindowsPowerShell" / "v1.0" / "powershell.exe")
 FACT_LANGUAGES = ("en", "ko")
 SEPARATOR = "\x1f"
 
@@ -219,154 +189,20 @@ class PanelTests(unittest.TestCase):
 
 
 # ------------------------------------------------------------------------------------------ the window
-PROBE = r"""
-$ErrorActionPreference = 'Stop'
-$assembly = [Reflection.Assembly]::LoadFile($env:CAR_EXE)
-$static = [Reflection.BindingFlags]'Static,NonPublic,Public'
-$form = $assembly.GetType('CodexAutoResume.SettingsForm', $true)
-$parse = $assembly.GetType('CodexAutoResume.Json', $true).GetMethod('Parse', $static)
-$utf8 = New-Object Text.UTF8Encoding $false
-function Read-Json([string]$path) { return $parse.Invoke($null, [object[]]@([IO.File]::ReadAllText($path, $utf8))) }
-$methods = @{}
-foreach ($name in @('ActivityWord', 'HeaderLight', 'Activity', 'Headline', 'HeroFacts', 'TrayActivity')) {
-    $methods[$name] = $form.GetMethod($name, $static)
-    if (-not $methods[$name]) { throw ('missing ' + $name) }
-}
-$table = Read-Json $env:CAR_VECTORS
-$catalogs = Read-Json $env:CAR_CATALOGS
-$now = [double]$table['now']
-$separator = [string][char]31
-$out = @()
-foreach ($vector in $table['vectors']) {
-    $status = $vector['status']
-    $rows = $vector['rows']
-    $word = [string]$methods['ActivityWord'].Invoke($null, [object[]]@($status, $rows, $now))
-    $light = [string]$methods['HeaderLight'].Invoke($null, [object[]]@($status, $rows, $word))
-    $activity = [string]$methods['Activity'].Invoke($null, [object[]]@($status, $rows, $now))
-    $tray = [string]$methods['TrayActivity'].Invoke($null, [object[]]@($status, $rows, $now))
-    $facts = @{}
-    $headlines = @{}
-    if ($null -ne $status) {
-        foreach ($language in $catalogs.Keys) {
-            $said = $methods['HeroFacts'].Invoke($null, [object[]]@($catalogs[$language], $status, $rows))
-            $facts[[string]$language] = [string]::Join($separator, $said.ToArray())
-            $headlines[[string]$language] = [string]$methods['Headline'].Invoke($null, [object[]]@($catalogs[$language], $status, $rows))
-        }
-    }
-    $out += ,@([string]$vector['name'], $word, $light, $activity, $tray, $facts, $headlines)
-}
-[IO.File]::WriteAllText($env:CAR_OUT, (ConvertTo-Json -InputObject $out -Depth 5 -Compress), $utf8)
-"""
-
-
-@unittest.skipUnless(CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
+@unittest.skipUnless(NODE, "needs Node to run the panel's own code")
 class WindowTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.folder = tempfile.TemporaryDirectory()
-        work = Path(cls.folder.name)
-        exe = work / "CodexAutoResumeSettings.exe"
-        subprocess.run([str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/out:" + str(exe),
-                        "/reference:System.dll", "/reference:System.Drawing.dll",
-                        "/reference:System.Windows.Forms.dll",
-                        *[str(path) for path in guiscan.sources()]],
-                       check=True, capture_output=True, timeout=300)
-        catalogs = work / "catalogs.json"
-        catalogs.write_text(json.dumps({language: l10n.catalog(language) for language in FACT_LANGUAGES},
-                                       ensure_ascii=False), encoding="utf-8")
-        probe = work / "probe.ps1"
-        probe.write_text(PROBE, encoding="utf-8")
-        out = work / "result.json"
-        cls.result = subprocess.run(
-            [str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(probe)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
-            env=dict(os.environ, CAR_EXE=str(exe), CAR_VECTORS=str(TABLE_PATH), CAR_CATALOGS=str(catalogs),
-                     CAR_OUT=str(out)))
-        cls.answer = (json.loads(out.read_text(encoding="utf-8-sig"))
-                      if cls.result.returncode == 0 and out.is_file() else [])
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def setUp(self):
-        if not self.answer:
-            self.fail("the probe did not run: " + (self.result.stderr or self.result.stdout)[-3000:])
-
-    def rows(self):
-        self.assertEqual([row[0] for row in self.answer], [vector["name"] for vector in VECTORS])
-        return zip(VECTORS, self.answer)
-
-    def test_the_window_says_each_vector_s_word_and_light(self):
-        for vector, (_, word, light, activity, _, _, _) in self.rows():
-            with self.subTest(vector["name"]):
-                self.assertEqual(word, vector["word"])
-                self.assertEqual(light, vector["light"])
-                # Activity, what the header dot and the taskbar tests read, is that light.
-                self.assertEqual(activity, vector["light"])
-
-    def test_the_taskbar_keeps_the_icon_s_rule_where_the_table_says(self):
-        for vector, (_, _, _, _, tray, _, _) in self.rows():
-            if "taskbar" in vector:
-                with self.subTest(vector["name"]):
-                    self.assertEqual(tray, vector["taskbar"])
-
-    def test_the_window_s_headline_is_its_own_words(self):
-        """The headline says what it always said, from the status and the rows: unknown when nothing says whether the
-        watcher runs, not running when it does not or a row is held for it not running, and otherwise watching or
-        paused. v0.6.10 put the activity word here for a while (Monitoring, Waiting, ...) and gave that back."""
-        for language in FACT_LANGUAGES:
-            catalog = l10n.catalog(language)
-            for vector, (_, _, _, _, _, _, headlines) in self.rows():
-                status = vector["status"]
-                if status is None:
-                    continue
-                running = status.get("watcher_running")
-                known = running is True and not any("engine_unavailable" in (row.get("overlays") or ())
-                                                    for row in vector["rows"] or ())
-                key = ("status.unknown" if running is None else "status.not_running" if not known
-                       else "status.watching" if status.get("enabled") is True else "status.paused")
-                with self.subTest(vector=vector["name"], language=language):
-                    self.assertEqual(headlines[language], catalog[key])
-
-    @unittest.skipUnless(NODE, "needs Node to run the panel's own code")
-    def test_the_window_s_facts_keep_their_format_and_name_the_panel_s_cause(self):
-        """The words under the headline, in each language the window is served: two facts, as they always were -
-        whether anything can be recovered, then what is waiting - with the pending count always said. For a watcher
-        that runs and is not well the first is the cause the panel names first, never "Automatic recovery is on"."""
-        for (vector, (_, _, _, _, _, facts, _)), (_, _, panel) in zip(self.rows(), panel_answers()):
-            status = vector["status"]
-            if status is None:
+    def test_the_window_names_the_same_cause_as_the_panel(self):
+        causes = json.loads(TABLE_PATH.with_name("light_causes.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(causes), {v["name"] for v in VECTORS if v["light"] == "attention"})
+        for vector, (_, _, panel) in zip(VECTORS, panel_answers(), strict=True):
+            if vector["light"] != "attention":
                 continue
-            known = status.get("watcher_running") is True and not any(
-                "engine_unavailable" in (row.get("overlays") or ()) for row in vector["rows"] or ())
-            count = status.get("pending") or 0
             for language in FACT_LANGUAGES:
-                catalog = l10n.catalog(language)
-                pending = (catalog["status.pending_none"] if count == 0 else catalog["status.pending_one"] if count == 1
-                           else catalog["status.pending_many"].replace("{n}", str(count)))
-                first = (catalog["status.recovery_idle"] if not known
-                         else panel[language][0] if vector["word"] == "attention"
-                         else catalog["status.recovery_on"] if status.get("enabled") is True
-                         else catalog["status.recovery_paused"])
                 with self.subTest(vector=vector["name"], language=language):
-                    said = facts[language].split(SEPARATOR)
-                    self.assertEqual(said, [first, pending])
-                    if known and vector["word"] == "attention":
-                        self.assertNotEqual(said[0], catalog["status.recovery_on"])
-
-    def test_every_fact_is_the_catalog_s(self):
-        """Nothing under the headline is an English fallback in another language."""
-        for language in FACT_LANGUAGES:
-            said = set(l10n.catalog(language).values())
-            for vector, (_, _, _, _, _, facts, _) in self.rows():
-                if vector["status"] is None:
-                    continue
-                for fact in facts[language].split(SEPARATOR):
-                    with self.subTest(vector=vector["name"], language=language, fact=fact):
-                        self.assertTrue(fact in said or any(fact == value.replace("{n}", str(n))
-                                                            for value in said if "{n}" in value
-                                                            for n in range(2, 10)))
+                    catalog = l10n.catalog(language)
+                    cause = catalog[causes[vector["name"]]]
+                    self.assertEqual(cause, panel[language][0])
+                    self.assertNotEqual(cause, catalog["status.recovery_on"])
 
 
 if __name__ == "__main__":

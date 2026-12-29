@@ -75,6 +75,15 @@ class FastCheckPartsTests(unittest.TestCase):
                 line = "            cargo clippy --locked -p %s %s -- -D warnings\n" % (crate, " ".join("--test " + name for name in sorted(names)))
                 self.assertIn(line, RUST.read_text(encoding="utf-8"))
 
+    def test_the_lint_builds_every_test_without_the_korean_documents_too(self):
+        """v0.6.29's first release run stopped on main: a test took CHANGELOG.ko.md in at build time, and main has none."""
+        text = RUST.read_text(encoding="utf-8")
+        lint = text.index("      - name: cargo clippy\n")
+        view = text.index("            git rm -q -- ':(top)*.ko.md'\n            cargo clippy --locked --all-targets -- -D warnings\n"
+                          "            git checkout -q HEAD -- ':(top)*.ko.md'\n")
+        self.assertLess(lint, view)
+        self.assertLess(view, text.index("      - name: cargo test\n"))
+
     def test_every_job_of_the_list_has_its_own_line_and_its_own_report(self):
         listed = re.search(r"(?m)^        part: \[([a-z, -]+)\]\s*$", self.job).group(1).split(", ")
         self.assertEqual(listed, list(self.runs))

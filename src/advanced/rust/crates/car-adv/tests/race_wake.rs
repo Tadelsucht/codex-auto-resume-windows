@@ -41,8 +41,8 @@ fn case(home: &std::path::Path, armed: bool) -> Case {
     let text = format!(
         r#"{{"capability": "wake_for_reset", "now": {NOW}.0, "home": {home}, "armed": [{armed}], "setup": []}}"#
     );
-    match car_machine::compat::loads(&text).expect("the case") {
-        Value::Object(map) => Case::new(&map),
+    match &car_machine::compat::loads(&text).expect("the case") {
+        Value::Object(map) => Case::new(map),
         other => panic!("not an object: {other:?}"),
     }
 }

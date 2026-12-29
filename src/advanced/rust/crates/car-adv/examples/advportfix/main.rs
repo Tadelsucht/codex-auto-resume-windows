@@ -44,7 +44,7 @@ fn dispatch(op: &str, args: &[Value]) -> Result<Value, String> {
 fn main() {
     let mut raw = String::new();
     std::io::stdin().read_to_string(&mut raw).expect("stdin");
-    let Ok(Value::Object(request)) = from_str(&raw) else {
+    let Ok(Value::Object(request)) = &from_str(&raw) else {
         eprintln!("the request is not a JSON object");
         std::process::exit(2);
     };

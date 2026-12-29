@@ -89,7 +89,7 @@ pub fn text(kind: &str, raw: &Value) -> Result<Option<String>, &'static str> {
         Err(car_machine::compat::LoadsError::Recursion) => return Err("RecursionError"),
         Err(_) => return Ok(None),
     };
-    let Value::Object(item) = item else {
+    let Value::Object(item) = &item else {
         return Ok(None);
     };
     let words: Vec<u32> = if kind == "userMessage" {

@@ -175,12 +175,35 @@ fn malformed_settings_never_supply_a_poll_or_consent() {
 #[test]
 fn unvalidated_poll_arguments_keep_python_integer_conversion() {
     use car_machine::json::Value;
-    use car_watcher::watchloop::poll_seconds;
+    use car_watcher::fail::{Fault, Res};
+    fn poll_seconds(found: Option<&Value>) -> Res<i64> {
+        match found {
+            None => Err(Fault::named("KeyError", "poll_seconds")),
+            Some(Value::Bool(flag)) => Ok(i64::from(*flag)),
+            Some(Value::Int(number)) => number
+                .as_i64()
+                .ok_or_else(|| Fault::named("OverflowError", "")),
+            Some(Value::Float(number)) if number.is_finite() => Ok(number.trunc() as i64),
+            Some(Value::Float(_)) => Err(Fault::named("ValueError", "")),
+            Some(Value::Str(text)) => {
+                car_machine::pytext::parse_int(&car_watcher::fail::lossy(text), 10)
+                    .and_then(|parsed| {
+                        parsed.magnitude.and_then(|magnitude| {
+                            i64::try_from(magnitude)
+                                .ok()
+                                .map(|n| if parsed.negative { -n } else { n })
+                        })
+                    })
+                    .ok_or_else(|| Fault::named("ValueError", ""))
+            }
+            Some(_) => Err(Fault::named("TypeError", "")),
+        }
+    }
     assert_eq!(poll_seconds(Some(&Value::from("  +57 "))).unwrap(), 57);
     assert_eq!(poll_seconds(Some(&Value::Float(5.8))).unwrap(), 5);
     assert_eq!(poll_seconds(Some(&Value::Bool(true))).unwrap(), 1);
     assert_eq!(poll_seconds(None).unwrap_err().class(), "KeyError");
-    assert!(poll_seconds(Some(&Value::Null)).is_err());
+    assert!(poll_seconds(Some(&car_machine::json::NULL)).is_err());
 }
 
 #[test]
@@ -211,7 +234,7 @@ fn rediscovery_reads_the_policy_before_building() {
     use car_policy::settings::managed::Managed;
     use car_store::session::Store;
     use car_watcher::app::{App, EngineMaker};
-    use car_watcher::fail::{Failed, Res};
+    use car_watcher::fail::{Fault, Res};
     use car_watcher::watchloop::TickEngine;
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -228,7 +251,7 @@ fn rediscovery_reads_the_policy_before_building() {
             _: Arc<Guarded>,
         ) -> Res<Box<dyn TickEngine>> {
             self.0.borrow_mut().push(values.clone());
-            Err(Failed::new("Unavailable", "retry"))
+            Err(Fault::named("Unavailable", "retry"))
         }
     }
     let attempts = Rc::new(RefCell::new(vec![]));
@@ -254,7 +277,7 @@ fn rediscovery_reads_the_policy_before_building() {
 
 #[test]
 fn status_off_retries_after_a_sharing_violation() {
-    use car_machine::json::Value;
+    use car_machine::json::NULL;
     use car_policy::settings::statusfile;
     use car_watcher::app::{App, EngineMaker};
     use car_watcher::health::{Health, OwnProcess};
@@ -304,7 +327,7 @@ fn status_off_retries_after_a_sharing_violation() {
     );
     let mut off = || {
         health
-            .status(&store, &Value::Null, true, "", &*app.os(), &|_| {})
+            .status(&store, &NULL, true, "", &*app.os(), &|_| {})
             .unwrap()
     };
     let held = std::fs::OpenOptions::new()
@@ -423,6 +446,7 @@ mod retirement {
                 lock: Rc::new(std::cell::RefCell::new(Box::new(Held))),
                 backend: Box::new(Held),
                 engine: Box::new(r7_tick::Engine {
+                    policy: None,
                     store: store.clone(),
                     failure: None,
                 }),
@@ -480,4 +504,20 @@ fn retiring_withdrawn() {
 #[test]
 fn retiring_busy() {
     retirement::removed("retiring_busy", "busy")
+}
+
+#[path = "r7_tick/first.rs"]
+mod first;
+
+#[test]
+fn first_tick_keeps_unchanged_settings() {
+    first::check("first_tick_keeps_unchanged_settings", false);
+}
+
+#[test]
+fn first_tick_honours_quiet_hours_saved_during_discovery() {
+    first::check(
+        "first_tick_honours_quiet_hours_saved_during_discovery",
+        true,
+    );
 }

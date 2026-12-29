@@ -329,3 +329,27 @@ impl Tabs {
         Some(self.tabs[to % count])
     }
 }
+
+#[test]
+fn only_a_horizontal_strip_reverses_left_and_right() {
+    use crate::layout::Style;
+    let mut tree = Tree::new(Style::default(), None);
+    let ids: Vec<_> = (0..3)
+        .map(|_| tree.add(tree.root(), Style::default(), None).unwrap())
+        .collect();
+    for (stand, flow, left, right) in [
+        (Stand::Strip, Flow::LeftToRight, 0, 2),
+        (Stand::Strip, Flow::RightToLeft, 2, 0),
+        (Stand::Column, Flow::RightToLeft, 0, 2),
+    ] {
+        let group = Tabs::new(ids.clone(), stand);
+        for (key, index) in [
+            (Key::Left, left),
+            (Key::Right, right),
+            (Key::Up, 0),
+            (Key::Down, 2),
+        ] {
+            assert_eq!(group.arrow(ids[1], key, flow), Some(ids[index]));
+        }
+    }
+}

@@ -168,10 +168,9 @@ impl Home {
     }
 
     fn spends(&self) -> Vec<Value> {
-        match self.call("credit_spends", Vec::new(), Map::new()) {
-            Value::Array(items) => items,
-            other => panic!("credit_spends: {other:?}"),
-        }
+        self.call("credit_spends", Vec::new(), Map::new())
+            .into_array()
+            .expect("credit_spends")
     }
 }
 

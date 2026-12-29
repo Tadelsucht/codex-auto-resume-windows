@@ -185,7 +185,7 @@ fn a_longer_history_takes_no_more_memory_to_open() {
     assert_eq!(every.len(), 320);
     let odd = |row: &Map| {
         let id = row["interruption_id"].clone();
-        matches!(id, Value::Str(id) if id.as_bytes().ends_with(b"3"))
+        matches!(&id, Value::Str(id) if id.as_bytes().ends_with(b"3"))
     };
     every.retain(odd);
     assert_eq!(every.len(), 20);

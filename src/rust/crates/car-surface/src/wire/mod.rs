@@ -4,10 +4,7 @@ use car_machine::json::{Map, NULL, Str, Value};
 use car_machine::lax::{Decode, Lax};
 
 fn object(value: Value) -> Option<Map> {
-    match value {
-        Value::Object(map) => Some(map),
-        _ => None,
-    }
+    value.into_object().ok()
 }
 fn nested<'a>(map: &'a Map, key: &str) -> Option<&'a Map> {
     match map.get(key)? {
@@ -28,10 +25,7 @@ fn text<'a>(map: &'a Map, key: &str) -> Option<&'a Str> {
     }
 }
 fn take_text(map: &mut Map, key: &str) -> Option<Str> {
-    match map.shift_remove(key)? {
-        Value::Str(s) => Some(s),
-        _ => None,
-    }
+    map.shift_remove(key)?.into_text().ok()
 }
 fn field<T: Decode>(map: &Map, key: &str) -> Lax<T> {
     let value = map.get(key).unwrap_or(&NULL);

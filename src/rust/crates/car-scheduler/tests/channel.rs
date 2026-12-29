@@ -1,10 +1,5 @@
-//! P23 at core level (v0.6.27 beta, seat GF1; GOAL-FALLBACK-DESIGN 2.3 E3-E8, 5.1 F2/F6/F7): the watch over a world
-//! of its own - a store with the reference's release checks, Codex's queue and history, a delete that answers as each
-//! case scripts - and car-policy's real `Guarded` holding a stub plug that answers P23. What the watch does with a
-//! NOT_CONFIRMED is core's existing machinery, used exactly as `queue_for_open` uses it: the take-back, the paced
-//! deletes, the settle, the release. These cases hold that the stub drives it, that the stored word is
-//! `not_delivered_on_open`, and that nothing here can send (the watch has no send at all; the ordinary continuation
-//! after a release is the tick's, as for any waiting record).
+//! Queue settlement with synthetic receipts, a real policy adapter and a store
+//! that rechecks the release proofs. The watch itself has no send operation.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -66,6 +61,8 @@ impl Plug for Stub {
     }
 }
 
+#[path = "channel/interleaved.rs"]
+mod interleaved;
 #[path = "channel/receipts.rs"]
 mod receipts;
 
@@ -88,6 +85,8 @@ struct World {
     writes: Cell<usize>,
     lock: Option<Arc<Mutex<()>>>,
     locked_deletes: Cell<usize>,
+    pause_during_delete: Cell<bool>,
+    between: Cell<Option<fn(&World)>>,
     fresh: Cell<bool>,
     undetermined: Cell<bool>,
     released: Cell<usize>,
@@ -256,16 +255,7 @@ impl Host for Core {
         &self.world
     }
     fn delete_queue(&self, _: &str, queue_id: &str) -> Py<Value> {
-        if self
-            .world
-            .lock
-            .as_ref()
-            .is_some_and(|lock| lock.try_lock().is_err())
-        {
-            self.world
-                .locked_deletes
-                .set(self.world.locked_deletes.get() + 1);
-        }
+        self.world.during_delete();
         self.world.deleted.set(self.world.deleted.get() + 1);
         let mut deletes = self.world.deletes.borrow_mut();
         let done = if deletes.is_empty() {
@@ -443,7 +433,7 @@ fn f2_not_taken_is_taken_back_and_released_once_nothing_ran() {
     taken_back(&core);
     // The plug was handed core's row with core's clock beside it.
     let last = asked.lock().unwrap().last().cloned().unwrap();
-    let Value::Object(last) = last else { panic!() };
+    let last = last.into_object().unwrap();
     assert_eq!(get(&last, "now"), &Value::Float(T0 + 150.0));
     assert_eq!(text_of(&last, "interruption_id"), Some(KEY));
     // The settle window: nothing is decided before 300 s with fresh history.
@@ -453,14 +443,12 @@ fn f2_not_taken_is_taken_back_and_released_once_nothing_ran() {
     core.at(450.0);
     assert_eq!(core.state(), "waiting_reset");
     assert_eq!(core.world.released.get(), 1);
-    assert_eq!(
-        text_of(&core.row(), "last_error"),
-        Some("released_after_withdrawal")
+    let released = "released_after_withdrawal";
+    assert_eq!(text_of(&core.row(), "last_error"), Some(released));
+    assert!(
+        core.logs
+            .contains(&(released.to_owned(), Value::from("not_delivered_on_open")))
     );
-    assert!(core.logs.contains(&(
-        "released_after_withdrawal".to_owned(),
-        Value::from("not_delivered_on_open")
-    )));
     assert_eq!(core.world.deleted.get(), 1);
     // A second interruption tries again: P23 holds no memory of its own (Q1), core asks it every pass.
     core.world.rows.borrow_mut().clear();

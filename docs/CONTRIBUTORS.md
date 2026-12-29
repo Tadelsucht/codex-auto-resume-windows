@@ -57,7 +57,8 @@ Everyone below is a person outside the project who helped it, in the order they 
   scheduled feature last ran, and a button that opens the log at that feature's lines
   ([discussion #76](https://github.com/songyb111-gachon/codex-auto-resume-windows/discussions/76)), and reported, with the exact line it stopped at, how their
   antivirus took the new Rust program away during an update ([#80](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues/80)). They also asked for
-  scheduled messages longer than 2,000 characters, which led both message editors to say where longer ones are turned on
+  scheduled messages longer than 2,000 characters, which led both message editors to say where longer ones are turned on, and
+  suggested that a click on a heading should sort the list of advanced features, which it now does
   ([discussion #84](https://github.com/songyb111-gachon/codex-auto-resume-windows/discussions/84)).
 - [@barkshah2002-pixel](https://github.com/barkshah2002-pixel) reported a usage-limit interruption that was not
   detected ([#27](https://github.com/songyb111-gachon/codex-auto-resume-windows/issues/27)) and suggested logging every failed turn the watcher does not take up, with why.

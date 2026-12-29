@@ -204,7 +204,7 @@ fn registry_places(request: &Value) -> Value {
         _ => Vec::new(),
     };
     for seed in list("seed") {
-        let Value::Array(parts) = seed else { continue };
+        let Value::Array(parts) = &seed else { continue };
         let mut values: Vec<(String, Reg, u32)> = Vec::new();
         if let Some(Value::Object(named)) = parts.get(2) {
             for (name, pair) in named {
@@ -230,11 +230,11 @@ fn registry_places(request: &Value) -> Value {
         registry.seed(root(&parts[0]), text(&parts[1]), &borrowed);
     }
     for deny in list("deny_keys") {
-        let Value::Array(parts) = deny else { continue };
+        let Value::Array(parts) = &deny else { continue };
         registry.deny_key(root(&parts[0]), text(&parts[1]));
     }
     for deny in list("deny_values") {
-        let Value::Array(parts) = deny else { continue };
+        let Value::Array(parts) = &deny else { continue };
         registry.deny_value(root(&parts[0]), text(&parts[1]), text(&parts[2]));
     }
     // The product's own conversion (car-platform registry_reads::policy_places), so this diff sees it.
@@ -859,7 +859,7 @@ fn facts(value: &Value) -> poweraction::Facts {
     if let Some(found) = get("paused") {
         facts.paused = found;
     }
-    if let Some(Value::Array(rows)) = get("rows") {
+    if let Some(rows) = get("rows").and_then(|v| v.into_array().ok()) {
         facts.rows = rows;
     }
     if let Some(Value::Bool(saw)) = get("saw_open") {
@@ -1148,9 +1148,7 @@ pub fn batch(cases: &Value) -> Value {
 
 /// The request line as Python's `json.loads` reads it: `(id, the reply)` for a `policy.*` call, or None.
 pub fn answer(line: &str) -> Option<(Value, Value)> {
-    let Ok(Value::Object(request)) = car_machine::compat::loads(line) else {
-        return None;
-    };
+    let request = car_machine::compat::loads(line).ok()?.into_object().ok()?;
     let id = match request.get("id") {
         Some(Value::Int(int)) => int.as_i64().map_or(Value::Null, Value::from),
         _ => Value::Null,

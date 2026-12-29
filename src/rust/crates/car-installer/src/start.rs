@@ -1,6 +1,6 @@
 //! The Dashboard's one-shot agreement to start a downloaded setup.
 use crate::{lines, look::ordinary};
-use car_platform::spawn::{Spawn, SpawnError, SystemStarter};
+use car_platform::spawn::{Child, Spawn, SpawnError};
 use std::{
     ffi::OsString,
     fs::{File, Metadata, OpenOptions},
@@ -172,6 +172,7 @@ impl Start {
         &self,
         line: &str,
         agreed: bool,
+        launch: impl FnOnce(&Spawn) -> Result<Child, SpawnError>,
         answer: impl FnMut(&str) + Send + 'static,
         mut hear: impl FnMut(&str),
     ) {
@@ -181,7 +182,7 @@ impl Start {
             |s| self.program(s, &car_platform::setup::temp(), ordinary),
             |spawn| {
                 let _held = held(Path::new(&spawn.argv()[0]))?;
-                let mut child = SystemStarter.launch(spawn).map_err(|error| match error {
+                let mut child = launch(spawn).map_err(|error| match error {
                     SpawnError::Os(e) => e.raw_os_error().unwrap_or(0),
                     _ => 0,
                 })?;
@@ -427,5 +428,45 @@ mod tests {
         assert_eq!(rx.recv().unwrap(), "refused");
         assert!(refused[0].contains("225"));
         g.stop(|_| panic!());
+    }
+}
+
+#[cfg(test)]
+mod scratch {
+    use super::*;
+    use std::{env, fmt::Write, fs};
+
+    #[test]
+    #[ignore = "test_gui_setup_start supplies files, folders and junctions"]
+    fn proposed_programs() {
+        let mut said = String::new();
+        for line in fs::read_to_string(env::var_os("CAR_LINES").unwrap())
+            .unwrap()
+            .lines()
+        {
+            let fields: Vec<_> = line.split('\t').collect();
+            let [id, proposal, temp, token, flags] = fields[..] else {
+                panic!("bad fixture")
+            };
+            let mut gate = Start::new(
+                Path::new(temp),
+                flags.split_whitespace().map(str::to_owned).collect(),
+                None,
+            )
+            .unwrap();
+            token.clone_into(&mut gate.token);
+            if let Some(plan) = gate.program(proposal, Path::new(temp), ordinary) {
+                writeln!(
+                    said,
+                    "{id}\t{}|{}",
+                    plan.argv()[0],
+                    plan.argv()[1..].join(" ")
+                )
+                .unwrap();
+            } else {
+                writeln!(said, "{id}\t-|-").unwrap();
+            }
+        }
+        fs::write(env::var_os("CAR_SAID").unwrap(), said).unwrap();
     }
 }

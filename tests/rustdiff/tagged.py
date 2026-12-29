@@ -15,7 +15,7 @@ released_calls_3 released_calls_4 rev_install review9_install rust_baseline_tool
 rust_edition_left rust_install rust_install_undo_state rust_instfix rust_oldproof rust_oldup
 rust_release rust_updown rustdiff_refguard schema_golden schema_v4 schema_v5 settings setup
 setup_again setup_answers setup_words state_readable_from store tag_amendments
-version_picker version_rule
+version_picker version_rule window_core
 """.split()
 PROXY = ("schema_v8", "state_options", "usagestop_legacy_hold")
 FILES = (["tests/test_%s.py" % name for name in CORE] +

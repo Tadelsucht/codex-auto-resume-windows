@@ -80,8 +80,7 @@ impl View for StandView {
             .0
             .answer("records_in", Value::Array(Vec::new()), vec![])
         {
-            Ok(Value::Array(items)) => Ok(items),
-            Ok(_) => Ok(Vec::new()),
+            Ok(value) => Ok(value.into_array().unwrap_or_default()),
             Err(raised) => Err(ReadFailed(static_class(&raised.class))),
         }
     }

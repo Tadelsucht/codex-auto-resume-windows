@@ -275,14 +275,15 @@ class OwnValueWordsTests(unittest.TestCase):
 
 
 class OneNameTests(unittest.TestCase):
-    """The window has one name, the Dashboard (v0.6.10).
+    """All surfaces use the same name for the Dashboard."""
 
-    It had four: the Dashboard, the Windows Dashboard, the Codex Auto Resume window and the Codex
-    Auto Resume settings window; the icon's menu said Open Codex Auto Resume beside a popup and a
-    card that said Open Dashboard. And help written from inside the window - "Used by this window"
-    - was shown in the panel in Codex too, where it is not that window. Only the window's title
-    bar and its Start Menu entry keep the product's name.
-    """
+    CRATES = ROOT / "src/rust/crates"
+    WINDOW = CRATES / "car-window/src"
+
+    @staticmethod
+    def native_sources(folder):
+        return "\n".join(path.read_text(encoding="utf-8") for path in sorted(folder.rglob("*.rs"))
+                         if "tests" not in path.parts and not path.stem.endswith("tests"))
 
     # Each language's one word for it. Spanish says Panel, capitalised as a name, beside "el panel de
     # Codex": the notification's Abrir Panel is pinned byte for byte to what v0.6.4 raised.
@@ -339,8 +340,7 @@ class OneNameTests(unittest.TestCase):
             with self.subTest(locale):
                 self.assertEqual(sorted(key for key, value in table.items() if phrase in value),
                                  sorted(self.WINDOW_ONLY))
-        import guiscan
-        window = guiscan.whole()
+        window = self.native_sources(self.WINDOW)
         panel = (ROOT / "src" / "codex_auto_resume" / "mcp" / "assets" / "panel.js").read_text(encoding="utf-8")
         python = "\n".join(srcscan.read(path) for path in srcscan.package_files())
         for key in self.WINDOW_ONLY:
@@ -353,20 +353,11 @@ class OneNameTests(unittest.TestCase):
     LITERAL = r'"(?:[^"\\\r\n]|\\.)*"' + r"|'(?:[^'\\\r\n]|\\.)*'"
 
     def test_every_fallback_written_for_them_is_the_english_sentence(self):
-        """A fallback is what a surface says when its catalog lacks the key, so it says what the
-        English catalog says. The first pass at the one name renamed the window in the catalogs and
-        the panel and left the window's own fallbacks for help.interface_language, help.theme and
-        help.reduce_motion saying "this window"; the panel's for custom.dashboard_only was half the
-        sentence. Every literal written after one of these keys - S("key", "...") in the window,
-        t('key', '...') in the panel, strings.get("key", "...") in Python - is the English
-        sentence, or empty where the surface says nothing; and every mention of the key in the
-        window is such a call, so a fallback written some other way cannot slip past this."""
+        """Native settings form their help keys at the call site. Other surfaces pass literals."""
         import ast
         import re
-        import guiscan
         english = l10n._read(l10n.DEFAULT)
         sources = {
-            "window": guiscan.whole(),
             "panel": (ROOT / "src" / "codex_auto_resume" / "mcp" / "assets" / "panel.js").read_text(encoding="utf-8"),
             "python": "\n".join(srcscan.read(path) for path in srcscan.package_files()),
         }
@@ -381,9 +372,17 @@ class OneNameTests(unittest.TestCase):
                     if said:
                         with self.subTest(surface=surface, key=key):
                             self.assertEqual(said, english[key])
-                if surface == "window":
-                    with self.subTest(surface=surface, key=key, every_mention=True):
-                        self.assertEqual(len(calls), text.count('"%s"' % key))
+        rows = (self.WINDOW / "settings/rows.rs").read_text(encoding="utf-8")
+        self.assertIn("let words = v.word(k);", rows)
+        names = re.search(r'if matches!\(\s*n,\s*("[\w]+"(?:\s*\|\s*"\w+")*)\s*\)\s*\{\s*'
+                          r'help\(v, p, &format!\("help\.\{n\}"\)\)', rows)
+        self.assertIsNotNone(names)
+        found.update(("window", "help." + n) for n in re.findall(r'"(\w+)"', names[1]))
+        if 'w.s("diag.update_reopen")' in self.native_sources(self.WINDOW):
+            found.add(("window", "diag.update_reopen"))
+        for surface, key in found:
+            if surface == "window":
+                self.assertTrue(english[key])
         # The scan found the fallbacks it was written for, so it cannot pass by matching nothing.
         self.assertLessEqual({("window", "help.interface_language"), ("window", "help.theme"),
                               ("window", "help.reduce_motion"), ("window", "diag.update_reopen"),
@@ -391,39 +390,32 @@ class OneNameTests(unittest.TestCase):
                               ("panel", "panel.readonly"), ("panel", "panel.compat_refresh"),
                               ("python", "menu.open")}, found)
 
-    # A call of the window's with a literal key and a literal fallback: S, Say and Named read core's catalog, Word and
-    # ImageWord the advanced edition's (AdvancedPage.cs Word, statement.words) - each also as `f.` or `form.` reaches it.
-    WINDOW_CALL = (r'(?<![\w.@])(?:(?:f|form)\.)?(S|Say|Word|ImageWord|Named)\(\s*"([\w.\-]+)"\s*,\s*'
-                   r'((?:%s)(?:\s*\+\s*(?:%s))*)\s*(?=[,)])')
-    CS_LITERAL = r'"(?:[^"\\\r\n]|\\.)*"'
-
     def test_every_window_fallback_is_the_english_catalogs_sentence(self):
-        """The reachability audit's M1 (v0.6.23): nineteen of the window's English fallbacks had drifted from the
-        catalog - older, shorter wordings, and three that said something else (the steers' limits as 30 and 60 where
-        they are 60 and 120, "Checked" for "Evaluated"). A fallback is what the window says before the bridge's words
-        have come, so every literal-key S/Say/Word/ImageWord/Named call in src/gui/ and src/advanced/gui/ says exactly the
-        English catalog's sentence for its key, or nothing."""
-        import ast
-        core = l10n._read(l10n.DEFAULT)
-        advanced = json.loads((ROOT / "src" / "advanced" / "src" / "codex_auto_resume_advanced" / "locales" / "en.json")
-                              .read_text(encoding="utf-8"))
-        call = re.compile(self.WINDOW_CALL % (self.CS_LITERAL, self.CS_LITERAL))
-        sources = sorted(list((ROOT / "src" / "gui").glob("*.cs")) + list((ROOT / "src" / "advanced" / "gui").glob("*.cs")))
-        seen, drifted = 0, []
-        for path in sources:
-            text = path.read_text(encoding="utf-8")
-            for match in call.finditer(text):
-                function, key, literals = match.groups()
-                said = "".join(ast.literal_eval(literal) for literal in re.findall(self.CS_LITERAL, literals))
-                table = advanced if function in ("Word", "ImageWord") else core
-                seen += 1
-                if said and table.get(key) != said:
-                    drifted.append("%s:%d %s(%r): %r, the catalog %r" % (
-                        path.relative_to(ROOT).as_posix(), text.count("\n", 0, match.start()) + 1, function, key, said,
-                        table.get(key)))
-        self.assertEqual(drifted, [])
-        # The scan reads the calls it was written for, so it cannot pass by matching nothing.
-        self.assertGreater(seen, 1500)
+        """Check the complete fallback catalog and the tray literals used before delivery."""
+        core = l10n._read("en").copy()
+        # The shipped catalog omits the Python clause (nopy-not-installed-hint).
+        core["msg.not_installed_hint"] = "Nothing else is needed first: no administrator rights and no manual download."
+        native = self.CRATES / "car-words"
+        self.assertEqual(json.loads((native / "locales/en.json").read_text(encoding="utf-8")), core)
+        self.assertIn(".or_else(|| english().get(key))", (native / "src/l10n.rs").read_text(encoding="utf-8"))
+        data = (self.WINDOW / "data.rs").read_text(encoding="utf-8")
+        self.assertIn(".or_else(|| car_words::l10n::text(key, locale, &[]))", data)
+        self.assertIn("self.lookup(locale, key).unwrap_or_default()", data)
+        advanced = json.loads((ROOT / "src/advanced/src/codex_auto_resume_advanced/locales/en.json").read_text(encoding="utf-8"))
+        pages = self.native_sources(ROOT / "src/advanced/rust/crates/car-adv-window/src")
+        self.assertIn('text(&self.words, key).unwrap_or("")', pages)
+        self.assertIn('self.word(&format!("page.{key}"))', pages)
+        keys = re.findall(r'\.(?:w|fill)\("([\w.-]+)"', pages)
+        self.assertGreater(len(core) + len(keys), 1500)
+        for key in set(keys):
+            self.assertTrue(advanced["page." + key], key)
+        tray = self.native_sources(self.CRATES / "car-tray/src")
+        pairs = re.findall(r'\b(?:word\(|say\([^,"\n]+,\s*)"([\w.-]+)",\s*"([^"]*)"', tray)
+        pairs += re.findall(r'\("(?:waiting|running)", "(tray\.\w+)", "([^"]+)"\)', tray)
+        self.assertLessEqual({"menu.open", "tray.waiting", "tray.running", "tray.paused"}, dict(pairs).keys())
+        for key, fallback in pairs:
+            if fallback:
+                self.assertEqual(fallback, core[key], key)
 
 
 class EditionWordOnceTests(unittest.TestCase):

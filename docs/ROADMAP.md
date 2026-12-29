@@ -1,4 +1,4 @@
-# Codex Auto Resume roadmap: v0.6.3 → v0.6.30
+# Codex Auto Resume roadmap: v0.6.3 → v0.6.31
 
 This is the current development direction for Codex Auto Resume from v0.6.3.
 
@@ -1374,7 +1374,7 @@ Expected areas include:
 - all twenty-two translations,
 - then cleanup, fixes and refactoring, with a regression test for each confirmed bug,
 - the review of what moves from the advanced edition to the standard one (done on 2026-11-22: of 53 capabilities four could have moved, three of them only with a standard amended; the maintainer kept every one in the advanced edition),
-- the switch of the bundled Python to 3.15, if CPython 3.15.3 is out by then (v0.6.24 did not make it: 3.15.3 was not out).
+- v0.6.26 kept the bundled Python unchanged. The programs later moved to Rust without switching the bundle to CPython 3.15.3.
 
 Right after the final v0.6.26 is published and verified, the last Python version is kept as a repository of its own, as above.
 
@@ -1588,8 +1588,7 @@ and the parts of the coming Rust windows are in the tree, unused.
 ### v0.6.29-beta.4 ✅ — Every window written in Rust, looking and working as before (a pre-release)
 
 The first release whose Dashboard, notification-area icon with its popup, menu and cards, and setup window are Rust programs, in both
-editions. No program of the release is C# any more. The C# sources stay in the repository, where the tests still compile them, until the
-Rust windows no longer need them to be compared with. With it come three repairs: setup keeps the sign-in choice after a removal that
+editions. The release kept C# sources for comparisons. With it come three repairs: setup keeps the sign-in choice after a removal that
 stopped halfway, and in the advanced edition a waiting wrap-up keeps its turn after a restart and one Agents window conversation no
 longer holds up the others.
 
@@ -1602,10 +1601,26 @@ sending and protects work that an older version cannot take over.
 
 ## v0.6.30 — Remaining work
 
-- Remove the old C# sources once the Rust tests cover the comparisons that still use them.
+- The old C# window sources have moved out of the working tree. Comparisons that need them read the release tags.
 - Finish restructuring the Rust core and measure the effect on startup, memory and speed. This includes ownership,
   types, error handling, concurrency, crate boundaries and access to SQLite, processes and communication between them.
 - Measure whether a real VS Code Agents window takes queued messages and how it handles a withdrawal.
+- Be ready for what a coming Codex may change: say when every recovery is stuck, and wait instead of guessing.
+
+### v0.6.30-beta 🚧 — A sorted list of advanced features, and one word when every recovery is stuck (a pre-release)
+
+The first beta of v0.6.30. In both editions one notice names the reason when every recovery waits for the same one, and an answer the app
+does not know is waited out. The advanced edition's list of features sorts by its headings. The C# sources are gone, and most of the
+restructuring is in.
+
+---
+
+## v0.6.31 — What Rust still has to give
+
+- Take out what the port from Python left behind in the Rust code, so that its structure and its types are Rust's own.
+- Use what Rust offers for speed, memory and safety wherever it is still unused, and measure each gain.
+- Move the installer's and the uninstaller's own work from PowerShell into the Rust programs. The script that downloads stays.
+- Review the size of the downloads right before the final.
 
 ## Long-term direction
 
@@ -1622,7 +1637,7 @@ against the Rust builds - and the scripts that build and check a release are sti
 
 There is currently **no planned v0.7.0 feature cycle**.
 
-After v0.6.30, the project is expected to move primarily into maintenance:
+After v0.6.31, the project is expected to move primarily into maintenance:
 
 - Codex compatibility updates,
 - Compatibility Registry updates,
@@ -1831,7 +1846,7 @@ The second pre-release: the fourth round's fixes and the fifth check, so that th
         ↓
 
 v0.6.26  ✅ Released
-The third round: every audit once more over the finished code, the optical audit included, then cleanup, fixes and refactoring; the review of what moves from the advanced edition to the standard one; the switch to Python 3.15 if 3.15.3 is out
+The third round: every audit once more over the finished code, the optical audit included, then cleanup, fixes and refactoring; the review of what moves from the advanced edition to the standard one. The Python bundle stayed unchanged. The programs later moved to Rust.
 → freeze Python reference behavior
 
         ↓
@@ -1931,8 +1946,18 @@ Every window in Rust, recovery and setup fixes, and part of the core restructuri
 
         ↓
 
+v0.6.30-beta  🚧 In development
+The first beta: a sorted list of advanced features, and one word when every recovery is stuck
+
+        ↓
+
 v0.6.30
 Remove the old C# sources, finish restructuring and measure VS Code's Agents window
+
+        ↓
+
+v0.6.31
+Rust code without the traces of Python, and the installer's work in Rust
 
         ↓
 

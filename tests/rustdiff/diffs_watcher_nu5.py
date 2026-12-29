@@ -78,7 +78,8 @@ class WatcherLabelDiff(diffs.Base):
             for number, (scenario, want) in enumerate(zip(scenarios, expected)):
                 home = base / ("rs-%d" % number)
                 home.mkdir()
-                script = dict(scenario, values=want["values"], version=want["version"])
+                # v0.6.30's switch for this notice is off until a person turns it on (notify_needs_you); v0.6.26 has none.
+                script = dict(scenario, values=dict(want["values"], notify_needs_you=True), version=want["version"])
                 _id, line = harness.call("watcher.loop", home=str(home), script=script)
                 reply = json.loads(line.decode("utf-8"))
                 self.assertTrue(reply["reply"].get("ok"), line[:600])
@@ -98,6 +99,9 @@ class WatcherLabelDiff(diffs.Base):
                 py_files, rs_files = loop.files(Path(want["home"])), loop.files(home)
                 py_note, rs_note = note(py_files["selfcheck.json"]), note(rs_files["selfcheck.json"])
                 found = (rs_note or {}).pop("unknown_label", None)
+                # v0.6.30: what was told is remembered over a restart, one receipt for each notice said.
+                receipts = (rs_note or {}).pop("warning_receipts", [])
+                self.assertEqual(len(receipts), len(notices), label)
                 self.assertEqual(py_files["status.json"], rs_files["status.json"], label)
                 self.assertEqual(py_files["heartbeat"], rs_files["heartbeat"], label)
                 self.assertEqual(py_note, rs_note, label)

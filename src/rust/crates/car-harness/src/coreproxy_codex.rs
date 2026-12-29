@@ -322,7 +322,7 @@ mod tests {
             "fn",
             &request(vec![("method", Value::from("codex.nothing"))]),
         );
-        assert!(matches!(unknown, Value::Object(map) if map.contains_key("error_code")));
+        assert!(matches!(&unknown, Value::Object(map) if map.contains_key("error_code")));
     }
 
     #[test]

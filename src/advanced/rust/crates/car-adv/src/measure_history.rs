@@ -65,7 +65,7 @@ fn thread_text(ctx: &Context<'_>) -> Value {
 /// `_latest_kinds(ctx)`: (the latest turn's status or None, only compaction and reasoning, a person's message there).
 pub(super) fn latest_kinds(ctx: &Context<'_>) -> Res<(Option<String>, bool, bool)> {
     if let Some(found) = replaced(ctx, "_latest_kinds", vec![Value::Null]) {
-        return match found? {
+        return match &found? {
             Value::Array(three) if three.len() == 3 => Ok((
                 match &three[0] {
                     Value::Null => None,

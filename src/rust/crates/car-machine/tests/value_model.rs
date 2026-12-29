@@ -3,8 +3,7 @@
 //! * `Clone` and `==`, now walked with a list instead of the stack, answer what the derived ones answered: held to a
 //!   recursive copy of the derived rules over the generated corpus, its objects reversed, and the edges (NaN, -0.0,
 //!   ints of every size, lone surrogates);
-//! * a value 1,000,000 levels deep (lists, objects, and the two alternating) is cloned, compared and dropped by
-//!   `json::dispose` on a thread of 1 MiB;
+//! * `deep_drop.rs` exercises million-level trees on a 1 MiB stack;
 //! * `Str::lit` is `Str::new` in everything the product sees: equal, ordered, hashed and written the same, and found
 //!   in a `Map` either way.
 
@@ -16,7 +15,7 @@ mod value_corpus;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use car_machine::json::{Int, Map, NULL, Options, Str, Value, dispose, to_string};
+use car_machine::json::{Int, Map, NULL, Options, Str, Value, to_string};
 
 /// The derived `PartialEq` the value model had before seat R1, written out: recursive, an object compared by
 /// IndexMap's rule (the same length, each key's value equal under the other's key), a float as an f64.
@@ -106,64 +105,6 @@ fn equality_answers_what_the_derived_one_answered() {
     assert_ne!(ab, other_key);
 }
 
-const LEVELS: usize = 1_000_000;
-
-/// `LEVELS` containers inside each other, built from the inside out (no recursion).
-fn deep(kind: u8) -> Value {
-    let mut value = Value::Int(Int::from(7));
-    for level in 0..LEVELS {
-        let as_list = match kind {
-            0 => true,
-            1 => false,
-            _ => level % 2 == 0,
-        };
-        value = if as_list {
-            Value::Array(vec![Value::Null, value])
-        } else {
-            let mut map = Map::new();
-            map.insert(Str::lit("a"), value);
-            map.insert(Str::lit("z"), Value::Array(Vec::new()));
-            Value::Object(map)
-        };
-    }
-    value
-}
-
-#[test]
-fn a_million_levels_are_cloned_compared_and_dropped_on_a_thread_of_one_mebibyte() {
-    let answer = std::thread::Builder::new()
-        .stack_size(1024 * 1024)
-        .spawn(|| {
-            let mut answers = Vec::new();
-            for kind in 0..3 {
-                let value = deep(kind);
-                let copy = value.clone();
-                let same = value == copy;
-                let mut changed = copy.clone();
-                // The innermost 7 becomes 8: equal no more, found only at the bottom.
-                let mut at = &mut changed;
-                loop {
-                    at = match at {
-                        Value::Array(items) => &mut items[1],
-                        Value::Object(map) => &mut map[0],
-                        _ => break,
-                    };
-                }
-                *at = Value::Int(Int::from(8));
-                let differs = value != changed;
-                dispose(value);
-                dispose(copy);
-                dispose(changed);
-                answers.push((same, differs));
-            }
-            answers
-        })
-        .expect("a thread")
-        .join()
-        .ok();
-    assert_eq!(answer, Some(vec![(true, true); 3]));
-}
-
 /// `levels` objects inside each other (one key, "a"), around `bottom`.
 fn nested(levels: usize, bottom: Value) -> Value {
     let mut value = bottom;
@@ -201,17 +142,17 @@ fn a_difference_below_the_stack_levels_is_found_as_above_them() {
             nested(levels + 1, Value::Null),
             "{levels}"
         );
-        dispose(same);
+        drop(same);
     }
 }
 
 #[test]
-fn dispose_takes_shallow_values_and_leaves_as_they_are() {
-    dispose(Value::Null);
-    dispose(Value::Array(Vec::new()));
-    dispose(Value::from(vec![Value::from(1), Value::from("x")]));
+fn drop_takes_shallow_values_and_leaves_as_they_are() {
+    drop(Value::Null);
+    drop(Value::Array(Vec::new()));
+    drop(Value::from(vec![Value::from(1), Value::from("x")]));
     for value in value_corpus::corpus(500) {
-        dispose(value);
+        drop(value);
     }
     assert_eq!(NULL, Value::Null);
 }
@@ -299,6 +240,12 @@ fn into_takes_the_payload_or_gives_the_value_back() {
     let mut map = Map::new();
     map.insert(Str::lit("k"), Value::Bool(true));
     assert_eq!(Value::Object(map.clone()).into_object().ok(), Some(map));
+    let big = Int::parse("18446744073709551616").unwrap();
+    assert_eq!(
+        Value::Int(big).into_int().unwrap().to_string(),
+        "18446744073709551616"
+    );
+    assert_eq!(Value::Null.into_int(), Err(Value::Null));
     assert_eq!(Value::Null.into_object().err(), Some(Value::Null));
     assert_eq!(Value::lit("t").into_text().ok(), Some(Str::new("t")));
     assert_eq!(Value::Float(1.5).into_text().err(), Some(Value::Float(1.5)));

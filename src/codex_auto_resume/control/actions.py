@@ -149,8 +149,8 @@ class ActionsMixin:
                 message, code = _refusal(_REFUSALS_RESTORE, detail)
                 raise ControlError(message, code=code)
             thread_on = store.thread_enabled(record["thread_id"])
-            note = None if thread_on else ("automatic recovery is off for this conversation; "
-                                           "switch it on for this recovery to run")
+            note = "every safety check still applies" if thread_on else ("automatic recovery is off for this conversation; "
+                                           "switch it on for this recovery to run; every safety check still applies")
             return {"interruption_id": key, "state": store.get(key)["state"], "note": note}
 
     def request_retry_now(self, interruption_id: str, *, actor: str = "gui") -> dict:
@@ -199,12 +199,12 @@ class ActionsMixin:
             usage_check = "asked"
         now = time.time()
         if blocked is not None:
-            note = "usage was not checked: %s; it waits for the reset Codex gave" % _NOT_CHECKED_NOTES[blocked]
+            note = "usage was not checked: %s; it waits for the reset Codex gave; every safety check still applies" % _NOT_CHECKED_NOTES[blocked]
         elif usage_check == "asked":
             note = ("checking usage now: if Codex says the limit has lifted, the recovery goes on through "
                     "every safety check; otherwise it waits for the reset Codex gave")
         elif usage_check == "not_running":
-            note = "the watcher is not running, so usage was not checked; it waits for the reset Codex gave"
+            note = "the watcher is not running, so usage was not checked; it waits for the reset Codex gave; every safety check still applies"
         elif detail > now + 1 and (record["reset_at"] or 0) >= detail:
             note = ("the usage reset is at a later time; the watcher checks then, and every "
                     "safety check still applies")

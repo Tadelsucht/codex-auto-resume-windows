@@ -18,7 +18,7 @@ is made of, and each difference is the same allowance the Python audit already m
     MCP launcher (rust_release.RUST_BUILT) - (d) leaves out the window's literals that are one plain lowercase word,
     which the standard library's own messages carry (`plain_word`), by the rule edition_audit.one_word gives (c).
   * (b), (c), (d) and (h) know the advanced Rust workspace too (`inventory`): the bytes of its every file, the names its
-    crates declare and their strings. The C# windows' trees are read as long as they are in the repository.
+    crates declare and their strings.
   * (d) reads a literal of the advanced window as a sign of the advanced edition only where the core does not declare
     it - edition_audit.Inventory's rule ("a literal the core's own contains" is the core's), with the core read where
     each executable is made from (`Core`):
@@ -380,8 +380,6 @@ def core(root: Path = ROOT) -> Core:
 
 # ---------------------------------------------------------------------------------- what the advanced Rust declares
 ADVANCED_RUST = "src/advanced/rust"
-# The C# windows' trees: read while they are in the repository, and nothing the audit stops without.
-CSHARP_TREES = ("src/advanced/gui", "src/gui", "src/setup/window")
 # A Rust literal shorter than this is the standard library's or SQLite's own as often as it is ours ("cannot convert
 # float", "INSERT OR REPLACE INTO "), and neither one's source is among what `Core` reads.
 RUST_LITERAL = 24
@@ -401,17 +399,16 @@ def rust_declared(text: str) -> tuple[set, set]:
 def inventory(root: Path = ROOT) -> audit.Inventory:
     """edition_audit.inventory, and the advanced workspace beside it: the bytes of its every file, for (b), the joined
     names its crates declare and the standard product's sources never spell, for (c), and its crates' strings, for (d) and
-    (h), which leave out what the standard Rust declares. The C# trees are read as long as there are any."""
+    (h), which leave out what the standard Rust declares."""
     there = audit._git(root, "ls-files", "-z").decode("utf-8").split("\0")
-    gone = tuple(tree for tree in CSHARP_TREES if not any(name.startswith(tree + "/") for name in there))
-    tree = audit.inventory(root, without=gone)
+    tree = audit.inventory(root, without=())
     core_files = [name for name in there if name and not name.startswith("src/advanced/")]
     # A file both workspaces have (the toolchain pin, a licence) is no sign of either.
     shared = {hashlib.sha256((root / name).read_bytes()).hexdigest() for name in core_files
               if name.startswith(STANDARD_WORKSPACE + "/")}
     spelled = set()
     for name in core_files:
-        if name.endswith((".rs", ".py", ".ps1", ".cs", ".js", ".json")) and not name.startswith(("tests/", "scripts/build/")):
+        if name.endswith((".rs", ".py", ".ps1", ".js", ".json")) and not name.startswith(("tests/", "scripts/build/")):
             spelled |= set(_WORD.findall((root / name).read_text(encoding="utf-8-sig")))
     digests, names, literals = set(), set(), set()
     for name in audit.tracked(root, ADVANCED_RUST + "/crates", ADVANCED_RUST):

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use car_machine::json::{Map, Value};
-use car_watcher::api::Watcher;
+use car_watcher::api::{Act, Watcher};
 
 /// The power-action guard, before any App is made (REVIEW-std F3): App always hands the real port (afterwork.rs
 /// `ThisPowerdown` -> `powerdown::act`) and car-platform's `cfg!(test)` holds only its own unit tests. Both ways: the
@@ -157,15 +157,14 @@ fn a_watcher_starts_is_stopped_and_says_ended_last() {
         let name = kind(&event);
         match name.as_str() {
             "surfaces" => {
-                watcher.post_action("tray_started", &Map::new());
+                watcher.act(Act::TrayStarted(&Map::new()));
                 number_line(&watcher, &home);
             }
             "close" => {
-                watcher.post_action("closed", &Map::new());
+                watcher.act(Act::Closed);
             }
             "snapshot" if refusals.is_empty() => {
-                // A page or a row the window does not have: perform's ("failed", "ValueError") - the class, never the
-                // ValueError's message (ui/popup/model.py `perform`).
+                // Invalid pages and rows expose only the error class.
                 for (key, value) in [
                     ("page", Value::from("nope")),
                     (
@@ -180,11 +179,11 @@ fn a_watcher_starts_is_stopped_and_says_ended_last() {
                 ] {
                     let mut fields = Map::new();
                     fields.insert(key.into(), value);
-                    refusals.push(watcher.post_action("open_dashboard", &fields));
+                    refusals.push(watcher.act(Act::OpenDashboard(&fields)));
                 }
                 let mut fields = Map::new();
                 fields.insert("thread".into(), Value::from("not a uuid"));
-                refusals.push(watcher.post_action("open_chat", &fields));
+                refusals.push(watcher.act(Act::OpenChat(&fields)));
             }
             _ => {}
         }
@@ -245,7 +244,7 @@ fn number_line(watcher: &Watcher, home: &std::path::Path) {
     for (name, value) in [("managed", 4_194_304i64), ("collections", 3), ("popups", 2)] {
         fields.insert(name.into(), Value::from(value));
     }
-    let answer = watcher.post_action("numbers", &fields);
+    let answer = watcher.act(Act::Numbers(&fields));
     let Value::Object(answer) = &answer else {
         panic!("{answer:?}")
     };

@@ -258,13 +258,13 @@ pub fn reported_for(registry: &Registry, view: &Value) -> Py<Value> {
     }
 }
 
-fn with(view: Value, live: bool, reported: Value) -> Value {
-    let Value::Object(mut map) = view else {
+fn with(mut view: Value, live: bool, reported: Value) -> Value {
+    let Value::Object(map) = &mut view else {
         return view;
     };
     map.insert(Str::from("live"), Value::Bool(live));
     map.insert(Str::from("reported"), reported);
-    Value::Object(map)
+    view
 }
 
 /// `read_view(paths, now=, explicit=)`: the report as every front end shows it, or UNKNOWN with the reason.

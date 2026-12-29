@@ -1,24 +1,10 @@
-"""The host's surfaces repeated, each alone, and nothing kept (v0.6.28, the fast check; tests/repeatcheck/repeatcheck.py).
-
-The 24-hour measurement finds growth a day later and cannot name it. This repeats each action of the tray host - the icon's
-frames and the icon itself, the tooltip card, the popup, the menu, a notification card, the card stack, the pump's look at
-its program - N, 2N and 4N times, and fails on what is held more at 4N than at 2N, naming the collection that grew by its
-path. The numbers, their quanta and what it cannot see are in repeatcheck.py.
-
-By hand, with larger sizes (the tests' own N are the smallest that fill every cache):
-
-    python tests/repeatcheck/repeatcheck.py --action popup --times 36
-
-PlantTests is the check checked: leaks put into a scratch copy of the sources, one at a time, each caught by the number it
-moves and, where it is a collection, named. The first four are this host's own past causes (tests/test_host_tray_memory.py,
-tests/test_host_memory.py), found here with no test of their own.
-"""
+"""Repeat check verdicts and dispatch. Actual host actions run in car-tray/tests/repeat_tray.rs."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
 import sys
-import tempfile
+from unittest import mock
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,74 +14,6 @@ for _folder in (ROOT / "tests", ROOT / "tests" / "repeatcheck"):
 
 import repeatcheck  # noqa: E402
 import repeatwindow  # noqa: E402
-import test_host_shell  # noqa: E402
-
-BUILDABLE = sys.platform == "win32" and test_host_shell.CSC.is_file()
-NEEDS = "compiles and runs the host's own sources with the in-box csc"
-
-
-class Built(unittest.TestCase):
-    PLANTS = False
-
-    @classmethod
-    def setUpClass(cls):
-        repeatcheck.lowered()
-        scratch = tempfile.TemporaryDirectory(prefix="car-repeat-")
-        cls.addClassCleanup(scratch.cleanup)
-        cls.task = repeatcheck.given(Path(scratch.name))
-        cls.exe = repeatcheck.build(Path(scratch.name), plants=cls.PLANTS)
-
-    def found(self, action: str, plant: str | None = None) -> dict:
-        # One turn of the variants is enough to catch a leak that is there; the look has no variants, and its own N.
-        times = repeatcheck.TURN if plant and action != "look" else None
-        found = repeatcheck.run(self.exe, self.task, action, times, plant, seconds=240)
-        print("\n" + (plant + ": " if plant else "") + repeatcheck.line(found), file=sys.stderr)
-        return found
-
-
-@unittest.skipUnless(BUILDABLE, NEEDS)
-class ActionTests(Built):
-    def test_no_action_keeps_anything(self):
-        for action in repeatcheck.ACTIONS:
-            with self.subTest(action):
-                found = self.found(action)
-                self.assertEqual(repeatcheck.judge(found), [], "%s keeps something:\n%s" % (action, "\n".join(repeatcheck.judge(found))))
-                self.assertGreater(found["paths"], 30, "the walk reached almost nothing")
-
-
-@unittest.skipUnless(BUILDABLE, NEEDS)
-class PlantTests(Built):
-    """Each planted leak, what says it, and the path that names it where it is a collection. The walk is told no name."""
-    PLANTS = True
-    CAUGHT = {
-        "refusal": "action.stack.notices rose: ",
-        "reader": "SurfaceAccess.madeBefore rose: ",
-        "names": "action.tray.iconNames rose: ",
-        "strings": "given grew by ",
-        "list": "action.popup.openings rose: ",
-        "event": "MenuWindow.Opened rose: ",
-        "gdi": "gdi grew by ",
-        "window": "user grew by ",
-        "timer": "user grew by ",
-        "handle": "handles grew by ",
-        "native": "heap grew by ",
-    }
-
-    def test_each_planted_leak_is_caught_and_nothing_else_is_blamed(self):
-        self.assertEqual(sorted(self.CAUGHT), sorted(repeatcheck.PLANTS))
-        for plant, says in self.CAUGHT.items():
-            with self.subTest(plant):
-                wrong = repeatcheck.judge(self.found(repeatcheck.PLANTS[plant][0], plant))
-                self.assertTrue([one for one in wrong if one.startswith(says)], "%s was not caught: %s" % (plant, wrong))
-                named = [one for one in wrong if " rose: " in one]
-                self.assertEqual(len(named), 1 if " rose: " in says else 0, named)
-
-    def test_a_planted_leak_is_caught_in_the_mixture_too(self):
-        for plant in ("names", "gdi", "window"):
-            with self.subTest(plant):
-                wrong = repeatcheck.judge(self.found("mixed", plant))
-                says = self.CAUGHT[plant].replace("action.", "action.every[].")
-                self.assertTrue([one for one in wrong if one.startswith(says)], "%s was not caught: %s" % (plant, wrong))
 
 
 class JudgeTests(unittest.TestCase):
@@ -295,14 +213,11 @@ class JudgeTests(unittest.TestCase):
         told = json.loads(repeatcheck.asked_again("shown", times, sampled=repeatwindow.sampled("shown"))["CAR_REPEAT_AGAIN"])
         self.assertEqual(65536, told["numbers"]["heap"])
 
-    def test_the_actions_read_step_by_step_are_the_same_in_the_program_and_in_the_verdict(self):
-        shown, opened = (((ROOT / "tests" / "repeatcheck" / name).read_text(encoding="utf-8").split(at)[1].split("internal sealed class ")[0])
-                         for name, at in (("RepeatDesktop.cs", "class RepeatShown :"), ("RepeatWindow.cs", "class RepeatOpened :")))
-        for text in (shown, opened):
-            self.assertIn("SampleHeaps { get { return false; } }", text)
-        said = sum((ROOT / "tests" / "repeatcheck" / name).read_text(encoding="utf-8").count("override bool SampleHeaps { get { return false; } }")
-                   for name in repeatwindow.HARNESS)
-        self.assertEqual(len(repeatwindow.WHOLE), said)
+    def test_only_shown_and_opened_are_judged_over_the_whole_stretch(self):
+        for action in {*repeatwindow.ACTIONS, *repeatwindow.EDITION}:
+            expected = () if action in ("shown", "opened") else ("heap", "heaps")
+            self.assertEqual(repeatwindow.sampled(action), expected, action)
+
 
     def test_known_growth_passes_alone_and_only_while_it_grows(self):
         path = "action.stack.notices"
@@ -365,15 +280,24 @@ class JudgeTests(unittest.TestCase):
     def test_a_part_of_a_turn_is_refused(self):
         for times in (0, 5, 7):
             with self.subTest(times), self.assertRaises(repeatcheck.CheckError):
-                repeatcheck.run(Path("none.exe"), Path("none.json"), "look", times)
+                repeatcheck.turns(times)
 
 
 class EditionTests(unittest.TestCase):
     def test_both_editions_hosts_are_the_one_list_of_sources(self):
-        # One host in both editions (src/gui/host.sources); the advanced edition's own list is its window's. If it ever gets a
-        # host list, this check must run over it too.
-        lists = {path.relative_to(ROOT).as_posix() for folder in ("src/gui", "src/advanced/gui") for path in (ROOT / folder).glob("*.sources")}
-        self.assertEqual({name for name in lists if "host" in name}, {"src/gui/host.sources"})
+        release = (ROOT / "scripts/build/rust_release.py").read_text(encoding="utf-8")
+        self.assertIn('host = host or built("standard") / HOST_EXE', release)
+        self.assertEqual(list((ROOT / "src/advanced/rust/crates").glob("car-tray")), [])
+
+    def test_the_action_and_count_reach_the_native_check(self):
+        with mock.patch.object(repeatcheck, "lowered"), mock.patch.object(repeatcheck.subprocess, "run") as run:
+            run.return_value.returncode = 1
+            self.assertEqual(repeatcheck.main(["--action", "popup", "--action", "frames", "--times", "12"]), 1)
+        self.assertEqual(run.call_args.args[0][-4:], ["-p", "car-tray", "--test", "repeat_tray"])
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["CAR_REPEAT_ONLY"], "popup,frames")
+        self.assertEqual(env["CAR_REPEAT_TIMES"], "12")
+        self.assertEqual(env["CAR_REPEAT_JOBS"], "1")
 
 
 if __name__ == "__main__":

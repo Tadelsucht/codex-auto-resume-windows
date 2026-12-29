@@ -64,3 +64,20 @@ fn pairs_keep_their_content_and_stop_at_comfort() {
     }
     assert_eq!(heights(&[100, 60, 60], 241, 24), [100, 71, 70])
 }
+
+#[test]
+fn two_rows_share_only_the_pixels_above_the_bottom_padding() {
+    for (needs, room, expected) in [
+        ([194, 194], 443, [213, 213]),
+        ([194, 148], 443, [213, 213]),
+        ([194, 184], 443, [213, 213]),
+        ([194, 194], 800, [218, 218]),
+        ([194, 148], 800, [218, 218]),
+        ([194, 148], 377, [194, 166]),
+        ([194, 194], 400, [194, 194]),
+    ] {
+        assert_eq!(heights(&needs, room - 17, 24), expected);
+    }
+    assert_eq!(heights(&[100, 50, 20], 290, 30), [100, 95, 95]);
+    assert_eq!(heights(&[0, 0], 86, 24), [24, 24]);
+}

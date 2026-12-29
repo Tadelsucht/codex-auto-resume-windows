@@ -16,7 +16,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use car_machine::json::Value;
+use car_machine::json::{NULL, Value};
 use car_policy::plug::Point;
 
 use crate::assessment::{self, Results, Settled};
@@ -1756,9 +1756,9 @@ impl<'a> Arming<'a> {
             else {
                 return refuse(Refusal::RequirementRefused, &shown);
             };
-            let other_confirmed = confirmed_of(entry.get("warnings").unwrap_or(&Value::Null));
-            let other_revision = entry.get("revision").unwrap_or(&Value::Null);
-            let other_version = entry.get("engine_version").unwrap_or(&Value::Null);
+            let other_confirmed = confirmed_of(entry.get("warnings").unwrap_or(&NULL));
+            let other_revision = entry.get("revision").unwrap_or(&NULL);
+            let other_version = entry.get("engine_version").unwrap_or(&NULL);
             let (Some(other_def), true, Some(other_confirmed), true) = (
                 other_def,
                 is_int(other_revision),
@@ -2365,7 +2365,7 @@ impl<'a> Arming<'a> {
             .collect();
         let tags: BTreeSet<String> = samples
             .iter()
-            .filter_map(|sample| match field(sample, "tag") {
+            .filter_map(|sample| match &field(sample, "tag") {
                 Value::Str(tag) => tag.as_str().map(str::to_owned),
                 _ => None,
             })
@@ -2405,9 +2405,8 @@ impl<'a> Arming<'a> {
     ) -> Result<Value, Undecodable> {
         let view = self.view();
         let warnings = self.warnings(definition, Some(&view));
-        let Value::Object(mut statement) =
-            self.catalogs.statement(definition, locale, &warnings)?
-        else {
+        let statement = self.catalogs.statement(definition, locale, &warnings)?;
+        let Ok(mut statement) = statement.into_object() else {
             return Ok(Value::Null);
         };
         // O1's words (v0.6.27 betas): a fail only expired compatibility data keeps is said to be so.
@@ -2683,7 +2682,7 @@ impl<'a> Arming<'a> {
                 // v0.6.22: the grade the statement's line says (autocheck.grade), a closed word.
                 (
                     "check",
-                    match self.check(definition, Some(&view), Some(&table), Some(&checked)) {
+                    match &self.check(definition, Some(&view), Some(&table), Some(&checked)) {
                         Value::Object(map) => map.get("grade").cloned().unwrap_or(Value::Null),
                         _ => Value::Null,
                     },

@@ -11,8 +11,7 @@
   (config, logs, tests, ...) still ships; caches and virtual environments never do.
 * RuntimeDownloadTests (T3) - a runtime download whose digest is wrong is removed, so the next build
   downloads it again instead of failing on the same cached file every time.
-* WindowBuildInputTests (T4) - make_gui.ps1 stops, before compiling, when the icon or the window's DPI
-  manifest is missing, instead of building executables without them.
+* WindowBuildInputTests (T4) - both native editions require the icon and DPI manifest at compile time.
 * LauncherCacheRaceTests (S1) - watcher_launcher passes over a cached copy removed between its listing
   and the newest-copy pick, instead of ending the launch.
 * DurationsCommentTests (documentation drift) - durations.yml's comment names the part counts its
@@ -266,41 +265,25 @@ class LauncherCacheRaceTests(unittest.TestCase):
             self.assertEqual(self.launcher.resolve_plugin_root(self.config), self.recorded)
 
 
-POWERSHELL = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-
-
-@unittest.skipUnless(POWERSHELL.is_file(), "needs Windows PowerShell")
 class WindowBuildInputTests(unittest.TestCase):
-    """make_gui.ps1 on a scratch copy of what it reads, one input taken away: it stops before compiling."""
-
-    def _build_without(self, missing: str) -> subprocess.CompletedProcess:
-        with tempfile.TemporaryDirectory() as scratch:
-            root = Path(scratch) / "root"
-            shutil.copytree(ROOT / "src" / "gui", root / "src" / "gui")
-            for name in (".codex-plugin/plugin.json", "assets/codex-auto-resume.ico", "scripts/build/make_gui.ps1",
-                         "scripts/build/normalize_pe.py"):
-                (root / name).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(ROOT / name, root / name)
-            (root / missing).unlink()
-            out = Path(scratch) / "out"
-            run = subprocess.run([str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                                  "-File", str(root / "scripts" / "build" / "make_gui.ps1"), "-Root", str(root), "-Out", str(out)],
-                                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
-                                 stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
-            run.built = sorted(p.name for p in out.glob("*.exe")) if out.is_dir() else []
-            return run
+    """Both editions embed their mandatory inputs at compile time."""
 
     def test_no_manifest_no_window(self):
-        run = self._build_without("src/gui/app.manifest")
-        self.assertNotEqual(run.returncode, 0)
-        self.assertIn("app.manifest is missing", run.stderr + run.stdout)
-        self.assertEqual(run.built, [])
+        for crate in ("rust/crates/car-window", "advanced/rust/crates/car-adv-window"):
+            build = ROOT / "src" / crate / "build.rs"
+            source = build.read_text(encoding="utf-8")
+            with self.subTest(crate=crate):
+                self.assertRegex(source, r'(?s)let bytes = window\(.*include_str!\("([^"]+/app.manifest)"\),\s*\);')
+                relative = re.search(r'include_str!\("([^"]+/app.manifest)"\)', source)[1]
+                self.assertTrue((build.parent / relative).samefile(ROOT / "src/rust/crates/car-bin/app.manifest"))
+                self.assertIn("link(stem, bytes);", source)
 
     def test_no_icon_no_executables(self):
-        run = self._build_without("assets/codex-auto-resume.ico")
-        self.assertNotEqual(run.returncode, 0)
-        self.assertIn("codex-auto-resume.ico is missing", run.stderr + run.stdout)
-        self.assertEqual(run.built, [])
+        resource = ROOT / "src/rust/crates/car-bin/window_resource.rs"
+        source = resource.read_text(encoding="utf-8")
+        self.assertRegex(source, r'icons\(\s*&mut out,\s*include_bytes!\("([^"]+/codex-auto-resume.ico)"\),\s*\);')
+        icon = re.search(r'include_bytes!\("([^"]+/codex-auto-resume.ico)"\)', source)[1]
+        self.assertTrue((resource.parent / icon).samefile(ROOT / "assets/codex-auto-resume.ico"))
 
 
 class DurationsCommentTests(unittest.TestCase):

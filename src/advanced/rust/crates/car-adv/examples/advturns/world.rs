@@ -459,7 +459,7 @@ impl World {
         );
         Some(car_adv::engine::narrowlook::Narrowing {
             proof,
-            engine: Arc::new(move || match engine.seam("local") {
+            engine: Arc::new(move || match &engine.seam("local") {
                 Value::Object(map) => match map.get("engine") {
                     None => Some("0.155.0".to_owned()),
                     Some(found) => found.as_text().map(str::to_owned),
@@ -607,7 +607,7 @@ impl World {
                 _ => None,
             },
         });
-        world.engine = Arc::new(move || match engine.seam("try") {
+        world.engine = Arc::new(move || match &engine.seam("try") {
             Value::Object(map) => match map.get("engine") {
                 None => Some("0.155.0".to_owned()),
                 Some(found) => found.as_text().map(str::to_owned),
@@ -718,7 +718,7 @@ impl World {
             }),
             holders: Arc::new(move |thread: &Value| {
                 holders.note(vec![text("steer"), text("holders"), thread.clone()]);
-                match of_thread(get(&holders.seam("steer"), "holders"), thread) {
+                match &of_thread(get(&holders.seam("steer"), "holders"), thread) {
                     Some(Value::Int(count)) => count.as_i64(),
                     _ => None,
                 }

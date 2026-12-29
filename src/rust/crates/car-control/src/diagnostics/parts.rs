@@ -61,7 +61,7 @@ impl Control {
     }
 
     pub(super) fn bundle_status(&self, redact: &Redactor) -> Value {
-        match self.get_status() {
+        match &self.get_status() {
             Ok(Value::Object(status)) => {
                 let mut out = Map::new();
                 for key in [
@@ -99,7 +99,7 @@ impl Control {
                 put(
                     &mut out,
                     "error",
-                    Value::from(first(&redact.text(&said(&failure)), 200)),
+                    Value::from(first(&redact.report_text(&said(failure)), 200)),
                 );
                 Value::Object(out)
             }
@@ -161,7 +161,7 @@ impl Control {
             put(
                 &mut state,
                 "state_error",
-                Value::from(first(&redact.text(&said(&failure)), 200)),
+                Value::from(first(&redact.report_text(&said(&failure)), 200)),
             );
         }
         state
@@ -218,12 +218,55 @@ impl Control {
             if path.is_file() {
                 let lines = car_config::logbook::tail(&path, LOG_LINES)
                     .iter()
-                    .map(|line| Value::from(redact.text(line)))
+                    .map(|line| Value::from(redact.report_text(line)))
                     .collect();
                 put(&mut logs, name, Value::Array(lines));
             }
         }
         Value::Object(logs)
+    }
+}
+
+#[test]
+fn reports_hide_relative_folders_even_without_a_file_suffix() {
+    let folder = std::env::temp_dir().join(format!("car-export-relative-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let log = folder.join("errors.log");
+    std::fs::write(&log, "failed: Clients/Acme/private").unwrap();
+    let redact = Redactor {
+        key: vec![0; 16],
+        user: Some("ExampleUser".into()),
+    };
+    let logs = Control::logs_from(&folder, &redact);
+    std::fs::remove_file(log).unwrap();
+    std::fs::remove_dir(folder).unwrap();
+    let expected = car_machine::json::from_str(r#"{"errors.log":["failed: <path>"]}"#).unwrap();
+    assert_eq!(logs, expected);
+    let fields = car_machine::json::from_str(r#"{"Clients/Acme":["backup/private"]}"#).unwrap();
+    assert_eq!(
+        redact.redacted(&fields),
+        car_machine::json::from_str(r#"{"<path>":["<path>"]}"#).unwrap()
+    );
+    // What Codex refused stays readable, and so does a count. A name among those words is a folder's again.
+    for said in [
+        "thread/queue/add refused (-32600)",
+        "account/rateLimits/read: timed out",
+        "try 3/5",
+    ] {
+        assert_eq!(redact.report_text(said), said);
+    }
+    for hidden in [
+        "thread/Acme/add",
+        "account/private",
+        "turn/",
+        "Thread/queue",
+    ] {
+        let shown = redact.report_text(hidden);
+        assert_eq!(
+            shown,
+            if hidden == "turn/" { hidden } else { "<path>" },
+            "{hidden}"
+        );
     }
 }
 
@@ -253,7 +296,7 @@ fn hunt_project_rules_leave_only_counts_in_each_export() {
         ),
         (Str::from(projects::NEVER), Value::from("")),
     ]);
-    let Value::Object(public) = Control::public_settings(settings) else {
+    let Value::Object(public) = &Control::public_settings(settings) else {
         panic!()
     };
     assert_eq!(public[projects::ALWAYS], Value::from(2i64));

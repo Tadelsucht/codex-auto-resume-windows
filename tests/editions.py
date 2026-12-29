@@ -38,7 +38,7 @@ PACKAGE = "codex_auto_resume_advanced"
 # standard archive has one string to look for. Nothing the standard build copies may spell it.
 SENTINEL = "ADVANCED-EDITION-CODE"
 # The trees under src/advanced/ whose files ship in the advanced edition; its tests do not.
-SHIPPED = ("src", "gui", "skills")
+SHIPPED = ("src", "skills")
 # How a run says which edition it is testing. Unset is the standard edition.
 LEG = "CODEX_AR_EDITION"
 

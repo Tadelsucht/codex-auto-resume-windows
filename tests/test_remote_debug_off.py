@@ -45,8 +45,8 @@ WRONG = "disable_remote_debug"
 # Every Python file the product runs: the engine, the two scripts that start or set it up, the advanced package.
 PRODUCT_PY = ([ROOT / "src" / "auto_resume.py"] + sorted((ROOT / "src" / "codex_auto_resume").rglob("*.py")) + [ROOT / "scripts" / "plugin_setup.py",
               ROOT / "scripts" / "watcher_launcher.py"] + sorted((ROOT / "src" / "advanced" / "src").rglob("*.py")))
-WINDOW_CS = sorted((ROOT / "src" / "gui").glob("*.cs")) + sorted((ROOT / "src" / "advanced" / "gui").glob("*.cs")) + \
-    sorted((ROOT / "src" / "setup" / "window").glob("*.cs"))
+WINDOW_RS = [p for tree in ("src/rust/crates/car-window", "src/rust/crates/car-installer",
+                            "src/advanced/rust/crates/car-adv-window") for p in sorted((ROOT / tree).rglob("*.rs"))]
 PRODUCT_PS = (ROOT / "src" / "setup" / "python" / "install.ps1", ROOT / "scripts" / "bootstrap.ps1")
 # The first element of an argument list that is an interpreter of the product's.
 INTERPRETER = re.compile(r"\binterpreter\b|pythonw|python_launcher\(|python_for_watcher\(|sys\.executable|\blauncher\b")
@@ -125,23 +125,13 @@ class StaticTests(unittest.TestCase):
         self.assertIn("*startup.NO_REMOTE_DEBUG, str(target)", call)
 
     def test_the_window_starts_no_interpreter_since_the_rust_core(self):
-        """v0.6.27 (P6 S6.2a): every start of the window's is the installation's core (src/gui/CoreExe.cs), and the MCP and
-        Stop hook launchers are Rust, so no C# source starts a python.exe to give the option to. Fails with a start of an
-        interpreter, or the option the window put first, back in a window source."""
-        starts = []
-        for path in WINDOW_CS:
+        self.assertTrue(WINDOW_RS)
+        for path in WINDOW_RS:
             text = path.read_text(encoding="utf-8")
-            for found in re.finditer(r"new ProcessStartInfo\(", text):
-                end = text.find("Process.Start(", found.end())
-                segment = text[found.start():end if end > 0 else len(text)]
-                if re.search(r"FileName = python|ProcessStartInfo\(python\b|python\.exe", segment):
-                    starts.append("%s:%d" % (_relative(path), text.count("\n", 0, found.start()) + 1))
             with self.subTest(path.name):
+                self.assertNotRegex(text, r'(?is)(?:Spawn|Command)::new\([^;]*?pythonw?\.exe')
                 self.assertNotIn("NoRemoteDebug", text)
                 self.assertNotIn(OPTION, text)
-        self.assertEqual(starts, [])
-        self.assertFalse((ROOT / "src" / "gui" / "McpLauncher.cs").exists())
-        self.assertFalse((ROOT / "src" / "gui" / "HookLauncher.cs").exists())
 
     def test_every_bundled_python_the_installer_and_the_bootstrap_run_is_given_the_option_first(self):
         seen = 0
@@ -178,7 +168,7 @@ class StaticTests(unittest.TestCase):
                     if token.type == tokenize.STRING and WRONG in token.string and "PEP 768 wrote" not in token.string \
                             and "is an unknown option" not in token.string and "kept without a word" not in token.string:
                         offenders.append("%s:%d" % (_relative(path), token.start[0]))
-        for path in WINDOW_CS + list(PRODUCT_PS):
+        for path in WINDOW_RS + list(PRODUCT_PS):
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 stripped = line.strip()
                 if WRONG in line and not stripped.startswith(("//", "#", "///")):

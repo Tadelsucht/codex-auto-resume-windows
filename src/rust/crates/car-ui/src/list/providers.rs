@@ -235,6 +235,23 @@ impl Providers {
                     let key = self.key(owner, Part::Heading(j));
                     let mut said = Said::new(Role::Text, &col.title);
                     said.press = Some(Press);
+                    if list.sortable {
+                        said.focus = Focus::Can;
+                        if focus == Some(id) && list.heading_focus == Some(j) {
+                            focused = Some(key);
+                        }
+                        let status = match col.descending {
+                            Some(false) => "sort.ascending",
+                            Some(true) => "sort.descending",
+                            None if list.columns.iter().any(|c| c.descending.is_some()) => "",
+                            None => "sort.default",
+                        };
+                        if !status.is_empty() {
+                            said.item_status = car_words::l10n::text(status, &list.locale, &[])
+                                .unwrap_or_default()
+                                .into();
+                        }
+                    }
                     nodes.push(node(key, owner, said, pixels(head, scale), header))
                 }
                 if list.wait.waiting() {
@@ -259,7 +276,8 @@ impl Providers {
                     let row = &list.rows[i];
                     let key = self.key(owner, Part::Row(row.key.clone()));
                     let selected = list.selected == Some(i);
-                    if list.focused == Some(i) && focus == Some(id) {
+                    if list.heading_focus.is_none() && list.focused == Some(i) && focus == Some(id)
+                    {
                         focused = Some(key)
                     }
                     let mut said = choice(row.first(), selected);

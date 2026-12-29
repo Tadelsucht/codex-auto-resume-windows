@@ -49,7 +49,7 @@ fn the_pointer_form_is_said_where_the_note_says_the_edition_has_a_way_to_take_th
     let before = check(
         "{\"unknown_label\": {\"kind\": \"thread_source\", \"word\": \"brand_new\", \"count\": 1, \"engine\": null, \"pointer\": true}}",
     );
-    let Value::Object(map) = worded_in(before, "en") else {
+    let Value::Object(map) = &worded_in(before, "en") else {
         panic!()
     };
     let Some(Value::Object(label)) = map.get("unknown_label") else {

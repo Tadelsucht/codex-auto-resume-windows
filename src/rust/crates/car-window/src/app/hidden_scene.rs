@@ -3,6 +3,33 @@ use crate::app::*;
 use car_platform::ui::frame::Bounds;
 use car_platform::ui::window::modal::Modal;
 
+#[test]
+#[ignore = "gui_lock.sh, unshown owner with generated icons"]
+fn taskbar_frames_keep_the_small_size_and_drop_restores_the_originals() {
+    use car_platform::ui::taskbar::{Button, Icon};
+    let icon = |n: u32| Icon::new(n, &vec![255; (n * n * 4) as usize]).unwrap();
+    let originals = (icon(32), icon(16));
+    let (_mail, w) = owner();
+    // A new reader asks the window itself. The animator caches the original sizes.
+    let sizes = || {
+        let mut reader = Button::new(w.number());
+        (reader.size(), reader.small_size())
+    };
+    {
+        let mut button = Button::new(w.number());
+        button.originals(&originals);
+        assert_eq!(sizes(), (Some(32), Some(16)));
+        for key in 1..=32 {
+            let side = if key % 2 == 0 { 48 } else { 40 };
+            assert!(button.show(key, || Some(icon(side))));
+            assert_eq!(sizes(), (Some(side), Some(16)));
+            assert!(button.show(key, || panic!("same frame allocated twice")));
+        }
+    }
+    assert_eq!(sizes(), (Some(32), Some(16)));
+    assert!(!w.visible());
+}
+
 fn owner() -> (Rc<RefCell<Mail>>, Rc<Window>) {
     let mail = Rc::new(RefCell::new(Mail::default()));
     let theme = measure::preferences().theme;

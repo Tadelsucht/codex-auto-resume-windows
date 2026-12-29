@@ -205,9 +205,9 @@ impl MeasureSession for FakeSession {
         if self.events.is_empty() {
             return vec![];
         }
-        match self.events.remove(0) {
-            Value::Array(batch) => batch,
-            other => vec![other],
+        match self.events.remove(0).into_array() {
+            Ok(batch) => batch,
+            Err(other) => vec![other],
         }
     }
 
@@ -503,10 +503,10 @@ fn seams(case: &Value, log: &Log) -> measure::Seams {
             return Err(Raised::Other("RuntimeError".into()));
         }
         note(&users_log, vec![s("users"), s(&path.to_string_lossy())]);
-        match users_queue.next(Value::Array(vec![]))? {
-            Value::Array(found) => Ok(found),
-            _ => Err(Raised::Other("TypeError".into())),
-        }
+        users_queue
+            .next(Value::Array(vec![]))?
+            .into_array()
+            .map_err(|_| Raised::Other("TypeError".into()))
     }));
     // `pairing.session_kind(pairing.inventory(), user, ctx.backend.codex_exe)`.
     let mut holder_queue = Queue::of(get(case, "holder"));

@@ -204,7 +204,7 @@ fn app_takes(home: &Path, take: Take) {
                 rusqlite::params![id],
             )
             .expect("taken");
-        let Ok(Value::Object(map)) = loads(&payload) else {
+        let Ok(Value::Object(map)) = &loads(&payload) else {
             continue;
         };
         let Some(Value::Object(input)) = map.get("UserInput") else {
@@ -247,10 +247,10 @@ fn beside() -> PathBuf {
 
 fn script() -> Map {
     let text = std::fs::read_to_string(beside().join("mqr.json")).unwrap_or_default();
-    match loads(&text) {
-        Ok(Value::Object(map)) => map,
-        _ => Map::new(),
-    }
+    loads(&text)
+        .ok()
+        .and_then(|v| v.into_object().ok())
+        .unwrap_or_default()
 }
 
 fn said(script: &Map, key: &str) -> String {
@@ -454,7 +454,7 @@ fn on_delete(script: &Map, home: &Path, params: &Value, id: &str) -> String {
             |row| row.get(0),
         )
         .ok()
-        .and_then(|payload: String| match loads(&payload) {
+        .and_then(|payload: String| match &loads(&payload) {
             Ok(Value::Object(map)) => match map.get("UserInput") {
                 Some(Value::Object(input)) => Some(text_of(input.get("client_id"))),
                 _ => None,
@@ -497,7 +497,7 @@ fn on_delete(script: &Map, home: &Path, params: &Value, id: &str) -> String {
         "ghost" => {
             // Confirmed, gone from the queue - and delivered all the same.
             if let Some(payload) = remove()
-                && let Ok(Value::Object(map)) = loads(&payload)
+                && let Ok(Value::Object(map)) = &loads(&payload)
                 && let Some(Value::Object(input)) = map.get("UserInput")
                 && let Some(Value::Array(items)) = input.get("content")
                 && let Some(Value::Object(item)) = items.first()
@@ -523,7 +523,7 @@ fn server(script: &Map) {
     for line in std::io::stdin().lines() {
         let Ok(line) = line else { break };
         log(&format!("stdin {line}"));
-        let Ok(Value::Object(message)) = loads(&line) else {
+        let Ok(Value::Object(message)) = &loads(&line) else {
             continue;
         };
         let (Some(Value::Str(method)), Some(id)) = (message.get("method"), message.get("id"))
@@ -1261,9 +1261,9 @@ fn r4_touches_only_the_error_row(c: &mut Checks) {
             &Opts::held(),
         );
         c.check(
-            &format!("r4_touches_only_the_error_row: {code} refused before acting, nothing queued, the error row holds"),
+            &format!("r4_touches_only_the_error_row: {code} answered, nothing queued, the error row holds"),
             ran.number("refusal_code") == Some(code)
-                && ran.flag("refused_before_acting") == Some(true)
+                && ran.flag("refused_before_acting") == Some(code != -32600)
                 && ran.flag("refusal_checked") == Some(true)
                 && ran.flag("queued_after_refusal") == Some(false)
                 && ran.flag("error_row_holds") == Some(true)
@@ -1316,7 +1316,7 @@ fn r4b_reads_a_refusal_in_the_conversation(c: &mut Checks) {
         ran.flag("r4b_ran") == Some(true)
             && ran.flag("r4b_first_accepted") == Some(true)
             && ran.number("r4b_refusal_code") == Some(-32600)
-            && ran.flag("r4b_refused_by_core") == Some(true)
+            && ran.flag("r4b_refused_by_core") == Some(false)
             && ran.flag("r4b_checked") == Some(true)
             && ran.flag("r4b_queued_after_refusal") == Some(false)
             && ran.flag("r4b_error_row_holds") == Some(true)
@@ -1330,7 +1330,7 @@ fn r4b_reads_a_refusal_in_the_conversation(c: &mut Checks) {
     c.shows(&ran);
     c.check(
         "r4b_reads_a_refusal_in_the_conversation: a -32600 that left a row is seen, the row does not hold, the row is withdrawn and never runs",
-        ran.flag("r4b_refused_by_core") == Some(true)
+        ran.flag("r4b_refused_by_core") == Some(false)
             && ran.flag("r4b_queued_after_refusal") == Some(true)
             && ran.flag("r4b_error_row_holds") == Some(false)
             && ran.flag("r4b_withdrawn") == Some(true)

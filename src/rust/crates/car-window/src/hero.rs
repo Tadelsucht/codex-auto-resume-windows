@@ -32,6 +32,11 @@ fn cause(status: &StatusSnapshot, rows: &[PendingRow]) -> Option<&'static str> {
         if matches!(w.ticking(), Lax::Typed(Some(false))) {
             return Some("status.not_responding");
         }
+        if matches!(status.enabled(), Lax::Typed(true))
+            && matches!(w.self_check(),Some(Value::Object(check)) if matches!(check.get("all_wait"),Some(Value::Object(_))))
+        {
+            return Some("activity.attention");
+        }
         match w.engine_state().and_then(Str::as_str) {
             Some("incompatible") => return Some("overlay.compatibility_blocked"),
             Some("failed_here") => return Some("overlay.compatibility_failed_here"),
@@ -254,6 +259,19 @@ impl Hero {
         } else {
             (activity(status, rows, count, now), "status.recovery_on")
         };
+        let wait = if recovery == "activity.attention" {
+            status.watcher().and_then(|w| {
+                let Value::Object(check) = w.self_check()? else {
+                    return None;
+                };
+                let Value::Object(cell) = check.get("all_wait")? else {
+                    return None;
+                };
+                car_surface::all_wait::line(locale, cell, now as i64)
+            })
+        } else {
+            None
+        };
         let pending = match count {
             0 => text("status.pending_none"),
             1 => text("status.pending_one"),
@@ -267,8 +285,13 @@ impl Hero {
             .filter(|s| !s.is_empty() && *s != "standard")
             .map(|s| text(&format!("edition.{s}")));
         Self {
-            headline: text(head),
-            detail: format!("{}   ·   {pending}", text(recovery)),
+            headline: wait
+                .as_ref()
+                .map_or_else(|| text(head), |w| w.summary.clone()),
+            detail: wait.map_or_else(
+                || format!("{}   ·   {pending}", text(recovery)),
+                |w| w.reason,
+            ),
             light,
             version: release(status.version().and_then(Str::as_str).unwrap_or("")).into(),
             edition,
@@ -295,6 +318,38 @@ mod tests {
         d.busy.change(true, busy);
         Hero::read("en", &d, 100.)
     }
+    #[test]
+    fn all_wait_is_attention_with_a_reason_even_without_pending_rows() {
+        let h = show(
+            r#"{"watcher_running":true,"enabled":true,"watcher":{"self_check":{"all_wait":{"cause":"history_unreadable","count":0,"since":40}}}}"#,
+            "[]",
+            false,
+        );
+        assert_eq!(h.light, State::Attention);
+        assert!(h.headline.contains(&word("en", "activity.attention")));
+        assert!(
+            h.detail
+                .contains(&word("en", "selfcheck.history_unreadable"))
+        );
+    }
+
+    #[test]
+    fn paused_ignores_the_last_wait() {
+        let status = r#"{"watcher_running":true,"enabled":false,"watcher":{"self_check":{"all_wait":{"cause":"history_unreadable","count":1,"since":40}}}}"#;
+        let h = show(status, "[]", false);
+        assert_eq!(h.light, State::Paused);
+        assert_eq!(h.headline, word("en", "status.paused"));
+        assert!(h.detail.contains(&word("en", "status.recovery_paused")));
+        let mut data = Data::new();
+        let reply = format!(r#"{{"ok":true,"status":{status}}}"#);
+        data.complete(
+            Read::Status,
+            Ok(Reply::read(json::from_str(&reply).unwrap()).unwrap()),
+            0,
+        );
+        assert_eq!(taskbar(&data, 1.), State::Paused);
+    }
+
     #[test]
     fn taskbar_uses_the_unseen_flags_and_never_the_busy_override() {
         let mut data = Data::new();
@@ -558,5 +613,68 @@ fn the_first_headline_is_in_the_windows_language() {
     for &locale in l10n::LOCALES {
         let loading = Hero::read(locale, &Data::new(), 0.);
         assert_eq!(loading.headline, word(locale, "status.loading"), "{locale}");
+    }
+}
+
+#[test]
+fn every_watcher_matches_the_tray_with_its_popup_open() {
+    use crate::display::{items, number, text};
+    use car_brand::tray_motion::ICON_FOR_LIGHT;
+    use car_machine::json::{self, Map};
+    use car_surface::wire::Reply;
+
+    // test_gui_v065_taskbar checks these answers against the tray's own observation.
+    let table = json::from_slice(include_bytes!(
+        "../../../../../tests/data/taskbar_vectors.json"
+    ))
+    .unwrap()
+    .into_object()
+    .unwrap();
+    let now = number(&table, "now");
+    let rows = items(&table, "rows");
+    let vectors = items(&table, "vectors");
+    assert_eq!(vectors.len(), 560);
+    for vector in vectors {
+        let Value::Object(v) = vector else { panic!() };
+        let name = text(v, "name").unwrap();
+        let mut map = Map::new();
+        map.insert("ok".into(), true.into());
+        map.insert("status".into(), v["status"].clone());
+        match &v["rows"] {
+            Value::Null => {
+                map.insert("pending_error".into(), "unavailable".into());
+            }
+            Value::Array(ids) => {
+                let pending = ids
+                    .iter()
+                    .map(|id| {
+                        let Value::Int(i) = id else { panic!() };
+                        rows[usize::try_from(i.as_i64().unwrap()).unwrap()].clone()
+                    })
+                    .collect();
+                map.insert("pending".into(), Value::Array(pending));
+            }
+            _ => panic!("{name}"),
+        }
+        map.insert("history".into(), Value::Array(vec![]));
+        map.insert("week".into(), Value::Object(Map::new()));
+        let mut data = Data::new();
+        data.complete(
+            crate::data::Read::Dashboard,
+            Ok(Reply::read(Value::Object(map)).unwrap()),
+            0,
+        );
+        assert!(data.snapshot.is_some(), "{name}");
+        let icon = ICON_FOR_LIGHT.at(taskbar(&data, now).name()).s();
+        assert_eq!(icon, text(v, "icon").unwrap(), "{name}");
+        match name {
+            "an older watcher owns the state, watching, on" => {
+                assert_eq!(Hero::read("en", &data, now).light, State::Attention);
+            }
+            "not running, on, one submitted (queued), listed" => {
+                assert_eq!(Hero::read("en", &data, now).light, State::Idle);
+            }
+            _ => {}
+        }
     }
 }

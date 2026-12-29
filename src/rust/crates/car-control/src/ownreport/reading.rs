@@ -167,14 +167,14 @@ fn paused_in(db: &Connection) -> Option<bool> {
             rusqlite::Error::QueryReturnedNoRows => Ok(None),
             other => Err(other),
         });
-    match found {
+    match &found {
         Ok(Some(Value::Int(int))) => match int.as_i64() {
             Some(0) => Some(true),
             Some(1) => Some(false),
             _ => None,
         },
         // `row[0] not in (0, 1)`: a float 0.0 or 1.0 equals them; the answer is `not row[0]`, a bool.
-        Ok(Some(Value::Float(x))) => match x {
+        Ok(Some(Value::Float(x))) => match *x {
             0.0 => Some(true),
             1.0 => Some(false),
             _ => None,

@@ -82,9 +82,7 @@ pub fn coreproxy(call: &str, request: &Map) -> Value {
 /// One request line of the core proxy, read as Python's `json.loads` reads it (NaN and the infinities a test hands the
 /// store's checks, which serde refuses): `(id, reply)`, or None when the line is not a core proxy call.
 pub fn coreproxy_line(line: &str) -> Option<(Value, Value)> {
-    let Ok(Value::Object(request)) = car_machine::compat::loads(line) else {
-        return None;
-    };
+    let request = car_machine::compat::loads(line).ok()?.into_object().ok()?;
     let id = match request.get("id") {
         Some(Value::Int(int)) => int.as_i64().map_or(Value::Null, Value::from),
         _ => Value::Null,

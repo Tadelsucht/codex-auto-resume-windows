@@ -321,15 +321,15 @@ pub fn view(runtime: &dyn Context, prompt: &Value, reader: Option<Reader<'_>>) -
         Ok(row) => row,
         Err(_) => return Ok(refused_here(Refusal::StateUnavailable, runtime)),
     };
-    let Value::Object(row) = row else {
+    let Value::Object(row) = &row else {
         return Ok(refused_here(Refusal::InvalidRequest, runtime));
     };
-    if !is(&get(&row, "state"), PromptState::Done.as_str())
-        || !is(&get(&row, "reason"), PromptReason::Delivered.as_str())
+    if !is(&get(row, "state"), PromptState::Done.as_str())
+        || !is(&get(row, "reason"), PromptReason::Delivered.as_str())
     {
         return Ok(refused_here(Refusal::InvalidRequest, runtime));
     }
-    let thread = get(&row, "thread_id");
+    let thread = get(row, "thread_id");
     let records = match REPLACED.get().and_then(|seam| seam.records(&thread)) {
         Some(found) => found,
         None => records_of(runtime, &thread).map_err(|_| ()),
@@ -337,7 +337,7 @@ pub fn view(runtime: &dyn Context, prompt: &Value, reader: Option<Reader<'_>>) -
     let Ok(records) = records else {
         return Ok(refused_here(Refusal::StateUnavailable, runtime));
     };
-    let record = get(&row, "record_id");
+    let record = get(row, "record_id");
     // a test's replaced `read_turns` is handed the home it names itself (the seam's side computes it)
     let replaced = match (&reader, &record) {
         (None, record) if !matches!(record, Value::Null) => REPLACED
@@ -365,7 +365,7 @@ pub fn view(runtime: &dyn Context, prompt: &Value, reader: Option<Reader<'_>>) -
             (None, None) => None,
         }
     };
-    let answer = follow(&row, found.as_deref(), &records);
+    let answer = follow(row, found.as_deref(), &records);
     Ok(with(
         Value::Object(answer),
         vec![
@@ -373,12 +373,12 @@ pub fn view(runtime: &dyn Context, prompt: &Value, reader: Option<Reader<'_>>) -
             ("refusal", Value::Null),
             ("prompt", prompt.clone()),
             ("thread_id", thread),
-            ("sent_at", get(&row, "sent_at")),
-            ("delivered_at", get(&row, "finished_at")),
-            ("due_at", get(&row, "due_at")),
-            ("occurrence", get(&row, "sent_count")),
-            ("occurrences", get(&row, "occurrences")),
-            ("trigger", get(&row, "trigger")),
+            ("sent_at", get(row, "sent_at")),
+            ("delivered_at", get(row, "finished_at")),
+            ("due_at", get(row, "due_at")),
+            ("occurrence", get(row, "sent_count")),
+            ("occurrences", get(row, "occurrences")),
+            ("trigger", get(row, "trigger")),
         ],
     ))
 }

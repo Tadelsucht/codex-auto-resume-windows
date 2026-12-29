@@ -1,7 +1,7 @@
-"""S1.1, car-brand: the panel's CSS, src/gui/Brand.cs and every function of `brand/` the surfaces read, held to the tag.
+"""S1.1, car-brand: the panel's CSS, the reference palette and every function of `brand/` the surfaces read, held to the tag.
 
-* BrandCsDiff - src/gui/Brand.cs as car-brand writes it (the port of scripts/build/make_brand.py's `render()`) is the committed file
-  (as git stores it, LF) and what the tag's own make_brand.py renders, byte for byte; and `mark_frames` for every size
+* BrandCsDiff - The reference palette as car-brand writes it (the port of scripts/build/make_brand.py's `render()`) matches the v0.6.26 file
+  (LF, with the approved wording) and what the tag's own make_brand.py renders, byte for byte; and `mark_frames` for every size
   the window asks plus others, the icon's frames as the window reads them. The tag's render is read with
   maintainerword's replacements (rustdiff/maintainerword.py: the one comment that names the maintainer).
 * CssDiff - every function of brand/css.py: `css_scale`, `css_variables` of every theme and design palette and of other
@@ -18,7 +18,7 @@
   `distance`.
 * DaysDiff - `day_look` for every date 2025-2101, `path_points`, `mark_colour`, the scenes, specks and marks as elements
   and as text, `speck_reach`, `scene_frame`, `speck_frame`, `element_at`, `day_band`, `PressRun` and `sweep_at`.
-* TrayDiff - the parts of ui/tray/motion.py src/gui/Brand.cs is made from: the icon's states, head colours, levels, turns,
+* TrayDiff - the parts of ui/tray/motion.py the reference palette is made from: the icon's states, head colours, levels, turns,
   frames and frame times, and `IconFrames` (ground, boxes, samples, composed frames by SHA-256) with and without a look.
 
 Floats are compared by their JSON text, so a float answer is equal only when it is the same double.
@@ -77,10 +77,13 @@ finish(cases, ops)
             maintainerword.WORDING["src/gui/Brand.cs"],), 1)
         done = self.family(script, str(ROOT), reference.TAG, label="brand-cs")
         rendered = done["results"][0]["ok"]
-        committed = subprocess.run(["git", "-C", str(ROOT), "show", "HEAD:src/gui/Brand.cs"], capture_output=True,
-                                   creationflags=NO_WINDOW).stdout.decode("utf-8")
-        self.assertEqual(rendered, committed, "the tag's make_brand.render() is not the committed src/gui/Brand.cs")
-        RECORD.append("src/gui/Brand.cs: car-brand's render() is the committed file and the tag's make_brand.render(), byte for byte "
+        committed = subprocess.run(
+            ["git", "-C", str(ROOT), "show", reference.STAND_IN + ":gui/Brand.cs"],
+            capture_output=True, check=True, timeout=60, creationflags=NO_WINDOW,
+        ).stdout.decode("utf-8")
+        approved = maintainerword.reworded("src/gui/Brand.cs", committed)
+        self.assertEqual(rendered, approved, "the render differs from the approved reference palette")
+        RECORD.append("gui/Brand.cs: car-brand's render() matches the approved reference and the tag's make_brand.render(), byte for byte "
                       "(%d bytes, %d lines), and mark_frames for 9 sizes identical to the tag's" % (
                           len(rendered.encode("utf-8")), rendered.count("\n")))
 
@@ -352,6 +355,25 @@ for _ in range(2500):
     w, h = rng.uniform(1, 80), rng.uniform(1, 80)
     cases.append(["shape.distance", rng.uniform(-w - 20, w + 20), rng.uniform(-h - 20, h + 20), w, h, rng.choice((4, 8, 11, 16, 999, 2.5)),
                   rng.choice((0.0, 0.6, 1.0))])
+# The exact window, pill, fractional and day-scene cases once fed to the managed probe.
+cases.append(["shape.outline", [0, 0, 120, 80], 16, 0.6, None])
+cases.append(["shape.outline", [3, 5, 333, 405], 16, 0.6, None])
+cases.append(["shape.outline", [0, 0, 90, 34], 11, 0.6, None])
+cases.append(["shape.outline", [0, 0, 34, 34], 11, 0.6, None])
+cases.append(["shape.outline", [10, 20, 44, 46], 7, 0.6, None])
+cases.append(["shape.outline", [0, 0, 140, 22], 11, 0.6, None])
+cases.append(["shape.outline", [0.5, 1.5, 300.25, 401.75], 24, 0.6, None])
+cases.append(["shape.outline", [0, 0, 300, 90], 15, 0.6, ['top_right', 'bottom_right']])
+cases.append(["shape.outline", [0, 0, 300, 90], 15, 0.6, ['top_left', 'bottom_left']])
+cases.append(["shape.outline", [0, 0, 120, 80], 16, 0.0, None])
+cases.append(["shape.outline", [0, 0, 46, 40], 11, 0.6, None])
+cases.append(["shape.outline", [0, 0, 18, 18], 5, 0.6, None])
+cases.append(["shape.outline", [0, 0, 0.8, 0.8], 16, 0.6, None])
+cases.append(["shape.outline", [0, 0, 120, 80], 8, 0.0, None])
+cases.append(["shape.profile", 16, 0.6, 40])
+cases.append(["shape.profile", 11, 0.6, 17])
+cases.append(["shape.profile", 32, 0.6, 999])
+cases.append(["shape.profile", 7, 0.6, 13])
 def profile(radius, smoothing, budget):
     made = shape.profile(radius, smoothing, budget)
     return [list(made.corner), made.p, made.middle, made.joint, list(made.bezier_u), list(made.bezier_v), list(made.rho), list(made.lean)]
@@ -394,6 +416,8 @@ for look in looks + ["nothing"]:
         cases.append([name, look])
     for _ in range(120 if look != "nothing" else 1):
         cases.append(["days.mark_colour", look, rng.uniform(-1, 33), rng.uniform(-1, 33)])
+    if look in ("new_year", "chuseok"):
+        cases.append(["days.scene_frame", look, 1234.0])
     for ms in [0, 1, 999, 1000, -1500, 123456, 4.5e6, 1e9 + 0.5] + [rng.uniform(0, 60000) for _ in range(40)]:
         cases.append(["days.scene_frame", look, ms])
         cases.append(["days.speck_frame", look, ms, None])

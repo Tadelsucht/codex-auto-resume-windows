@@ -6,7 +6,7 @@ use car_ui::{
     access::Act,
     controls::{By, Control, Focus, Input, Key as ButtonKey, Where, button::Weight, chip::Chip},
     layout::{Edges, Kind, Place, Style},
-    list::{Column, List, Row, providers::Part},
+    list::{Column, Event as Hit, List, providers::Part},
     scroll::Wheel,
     theme::{Role, Token},
     tree::{Change, NodeId as Id, Widget},
@@ -64,6 +64,7 @@ impl Widget for Rail {
     }
 }
 pub const LIST: Key = "advanced.list";
+pub(crate) mod order;
 const COMMANDS: [Key; 4] = ["turn_on", "watch", "turn_off", "all_off"];
 pub fn column(gap: f32) -> Style {
     Style::of(Kind::Column {
@@ -182,19 +183,7 @@ impl Features {
     fn list(&self, v: &mut View<'_>, p: Id) {
         let c = &self.c;
         let m = v.measure;
-        let rows: Vec<_> = c
-            .rows()
-            .map(|r| {
-                let id = get(r, "id");
-                let mut row = Row::new(id, vec![c.name(id), c.state(r)]);
-                row.chip = Some(match get(r, "state") {
-                    "armed" => Token::Success,
-                    "shadow" => Token::Waiting,
-                    _ => Token::Paused,
-                });
-                row
-            })
-            .collect();
+        let rows = self.feature_rows();
         let width = |s: &str| {
             Label::new(s, Role::Body, Token::Ink)
                 .one_line()
@@ -232,7 +221,9 @@ impl Features {
             List::header_height(&m),
             m.measure.font_height(Role::Body.style(m.text)),
         );
+        self.headings(&mut list);
         list.locale = v.locale.into();
+        list.sortable = true;
         list.left_chips = true;
         list.reveal_on_click = false;
         let rail_box = group(
@@ -374,11 +365,7 @@ impl Features {
         if place.rect.h > 0. && self.reveal {
             self.reveal = false;
             v.tree.change::<List>(id, |l| {
-                // Choosing before layout used a one-row viewport. Restore the list independently of the cards.
-                l.set_first_row(place, self.list_top.unwrap_or(0));
-                if self.list_top.is_none() {
-                    l.reveal_selection(place);
-                }
+                self.restore_top(l, place);
                 Some(Change::Look)
             });
             if let Some(scroll) = v.nodes.scroll {
@@ -567,11 +554,23 @@ impl Features {
     ) {
         let Some(id) = v.nodes.id(LIST) else { return };
         let pos = at(v, id);
+        let scrolling = matches!(act, Act::ScrollBy(_) | Act::ScrollTo(_));
         let mut selected = None;
         v.tree.change::<List>(id, |l| {
-            let choose = matches!(act, Act::Choose | Act::Press);
-            l.perform(pos, part.as_ref(), if choose { Act::Choose } else { act });
-            if choose {
+            if act == Act::Focus {
+                if let Some(Part::Heading(i)) = &part {
+                    l.focus_heading(pos, *i);
+                } else {
+                    l.heading_focus = None;
+                }
+            }
+            let choose =
+                matches!(act, Act::Choose | Act::Press) && !matches!(part, Some(Part::Heading(_)));
+            if let Some(Hit::Heading(i)) =
+                l.perform(pos, part.as_ref(), if choose { Act::Choose } else { act })
+            {
+                self.sort(l, pos, i);
+            } else if choose {
                 selected = l.selected().map(|r| r.key.clone())
             }
             Some(Change::Look)
@@ -581,7 +580,9 @@ impl Features {
         {
             self.open(id, out)
         }
-        self.list_top = v.tree.get::<List>(id).map(List::first_row);
+        if let Some(l) = v.tree.get::<List>(id) {
+            self.remember_top(l, scrolling);
+        }
     }
     pub fn list_input(
         &mut self,
@@ -604,6 +605,7 @@ impl Features {
                     press: Press::Left,
                     ..
                 }) if pos.rect.contains(at) => {
+                    l.heading_focus = None;
                     self.held = true;
                     out.push(Effect::Focus(LIST));
                     out.push(Effect::Capture(true));
@@ -618,7 +620,9 @@ impl Features {
                 }) if self.held => {
                     self.held = false;
                     out.push(Effect::Capture(false));
-                    l.handle(pos, Input::Up(at));
+                    if let Some(Hit::Heading(i)) = l.handle(pos, Input::Up(at)).event {
+                        self.sort(l, pos, i);
+                    }
                 }
                 Event::Pointer(Pointer::Wheel {
                     at,
@@ -638,6 +642,16 @@ impl Features {
                     l.handle(pos, Input::Lost);
                     used = false;
                 }
+                Event::Key(k)
+                    if focus
+                        && k.down
+                        && !k.held.control
+                        && (l.heading_focus.is_some() || k.code == 9 && k.held.shift) =>
+                {
+                    used = self.heading_key(l, pos, k);
+                    return used.then_some(Change::Look);
+                }
+                Event::Text(_) if focus && l.heading_focus.is_some() => return None,
                 Event::Text(ch) if focus && !ch.is_whitespace() => {
                     l.letter(pos, ch);
                 }
@@ -669,8 +683,13 @@ impl Features {
         if let Some(s) = chosen {
             self.open(s, out)
         }
-        if used {
-            self.list_top = v.tree.get::<List>(id).map(List::first_row);
+        if used
+            && let Some(l) = v.tree.get::<List>(id)
+            && (self.list_top != Some(l.first_row())
+                || !matches!(e, Event::Pointer(Pointer::Moved(_))))
+        {
+            let scrolling = matches!(e, Event::Pointer(Pointer::Wheel { .. } | Pointer::Moved(_)));
+            self.remember_top(l, scrolling);
         }
         used
     }

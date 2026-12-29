@@ -199,7 +199,12 @@ fn sized_pages_keep_their_title_and_owner_shape() {
         },
     );
     assert_eq!((d.room.width, d.room.height), (640, 420 + 8 + 26 + 8));
+    let disabled = d.caption().minimise.expect("disabled partner");
+    assert!(!disabled.on);
     let pos = d.caption().maximise.unwrap().at;
+    assert_eq!(disabled.at.w, pos.w);
+    assert_eq!(disabled.at.h, 26);
+    assert!(disabled.at.x + disabled.at.w <= pos.x);
     assert_eq!(
         hit((pos.x, pos.y), (640, 462), Grip::Fixed, &d.caption()),
         Hit::Button(Button::Maximise)
@@ -586,4 +591,76 @@ fn hidden_sessions() {
     lost.with_window(|w| w.set_title("Closed"));
     assert_eq!(lost.take(lost.ticket), Some(Outcome::Cancel));
     assert!(owner.enabled());
+}
+
+#[test]
+fn every_dialog_child_changes_sides_with_its_title() {
+    use car_platform::ui::frame::Bounds;
+    let drawing = Drawing::new().unwrap();
+    let skin = crate::paint::Skin::new(&drawing, Theme::new(Appearance::Light, Design::Soft, None));
+    for locale in ["ar", "fa", "he"] {
+        for scale in [1., 1.25, 1.5, 1.75, 2.] {
+            for page in 0..4 {
+                let positions = |flow| {
+                    let setter = Typesetter::new(
+                        &drawing,
+                        locale,
+                        if flow == Flow::RightToLeft {
+                            Reading::RightToLeft
+                        } else {
+                            Reading::LeftToRight
+                        },
+                    );
+                    let m = Measuring {
+                        measure: &setter,
+                        text: TextSize::default(),
+                        scale,
+                    };
+                    let answer = match page {
+                        0 => Answer::Notice,
+                        1 => question(Weight::Plain),
+                        _ => Answer::Page {
+                            width: 640.,
+                            height: 400.,
+                            sizing: Sizing::Fixed,
+                            maximise: (page == 3).then_some("Maximize"),
+                        },
+                    };
+                    let d = Dialog::build(
+                        Prompt {
+                            // Isolate geometry from the glyph-dependent optical inset.
+                            title: "",
+                            body: "Body",
+                            close: "Close",
+                            answer,
+                        },
+                        &setter,
+                        m,
+                        flow,
+                        &skin,
+                    )
+                    .unwrap();
+                    let mut rects = vec![];
+                    d.tree.walk(|node| rects.push(d.tree.pixels(node.id)));
+                    (d.room.width, rects)
+                };
+                let (width, left) = positions(Flow::LeftToRight);
+                let (other, right) = positions(Flow::RightToLeft);
+                assert_eq!(width, other);
+                assert_eq!(left.len(), right.len());
+                for (a, b) in left.into_iter().zip(right) {
+                    assert!(
+                        (a.w - b.w).abs() <= 1 && a.y == b.y && a.h == b.h,
+                        "{locale} {scale} {page} {a:?} {b:?}"
+                    );
+                    if a.w > 0 {
+                        assert!(
+                            (a.x + b.right() - width).abs() <= 1,
+                            "{locale} {scale} {a:?} {b:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

@@ -4,6 +4,7 @@ This project was built in five phases (0 to 4) by one human maintainer working w
 This page covers the work up to the v0.5 releases; [CHANGELOG.md](CHANGELOG.md) and
 [ROADMAP.md](ROADMAP.md) tell what came after - among it the port to Rust in v0.6.27, after which the
 Python package this history built stays in `src/` as the reference the Rust core is held to.
+For the windows, see `src/rust/crates/` today and the release tags for the earlier C# implementation.
 It is recorded here because the *investigation* is a large part of the value: most of the effort went
 into finding out what the Windows ChatGPT/Codex desktop app actually supports, and into proving what
 it does **not** support.
@@ -123,6 +124,8 @@ Beyond code review, three empirical techniques were used:
   winner every time.
 
 ## Release checks
+
+Every day, Codex early check tries the latest npm release and newest alpha twice on Windows. To check one build, run the workflow on main with its exact version. Each attempt uses an empty home without signing in or sending a message. The check compares the command line, server and local storage with the app's requirements. A database or lock folder that never appears remains untested. Only a person should change the last passing version in `tests/data/codex_early.json` by committing reviewed evidence. It lives with test data so a warning cannot change the compatibility registry. The job can open one public issue per UTC day and skips changes already reported, even in closed issues. A clean result cannot prove that recovery works in the desktop app.
 
 A public release reuses a successful `test.yml` run only for a push to this repository's `main` at the exact
 tagged commit. The release still runs the tag readers with all tags and history, builds and verifies the

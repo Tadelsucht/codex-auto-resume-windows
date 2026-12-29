@@ -37,6 +37,22 @@ fn usage_epoch(value: &Value) -> Py<bool> {
     states::epoch(value, low, high, true, false)
 }
 
+// All directly exposed windows must use the same units and numeric domains.
+// Percentages at or above 100 still prove exhaustion for known windows.
+// A number past every comparison is not a valid one.
+fn valid_window(window: &Map) -> bool {
+    let zero = Value::from(0);
+    let used = field(window, "usedPercent");
+    let duration = field(window, "windowDurationMins");
+    let reset = field(window, "resetsAt");
+    pyval::is_number(used)
+        && pyval::is_finite(used) == Ok(true)
+        && pyval::less(used, &zero) == Ok(false)
+        && (matches!(duration, Value::Null)
+            || pyval::is_int(duration) && pyval::greater(duration, &zero) == Ok(true))
+        && (matches!(reset, Value::Null) || usage_epoch(reset) == Ok(true))
+}
+
 /// `parse_usage(value)`: allowlist numeric usage fields. Never retain account IDs, banners or credits.
 pub fn parse_usage(value: &Value) -> Py<Map> {
     let Value::Object(reply) = value else {
@@ -46,6 +62,7 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
     let mut windows: Vec<Value> = Vec::new();
     let mut blocked: Vec<Map> = Vec::new();
     let (mut spending, mut explicit_limit, mut named) = (false, false, !buckets.is_empty());
+    let mut understood = true;
     for (word, bucket) in &buckets {
         let word = *word;
         let Some(wire::Bucket(bucket)) = bucket.typed() else {
@@ -60,24 +77,24 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
         if !matches!(
             field(bucket, "spendControlReached"),
             Value::Null | Value::Bool(_)
-        ) || !matches!(
-            field(bucket, "rateLimitReachedType"),
-            Value::Null | Value::Str(_)
         ) {
             return Ok(unknown());
         }
         spending |= matches!(bucket.get("spendControlReached"), Some(Value::Bool(true)));
-        explicit_limit |= pyval::is(field(bucket, "rateLimitReachedType"), "rate_limit_reached");
-        if [
-            "workspace_owner_credits_depleted",
-            "workspace_member_credits_depleted",
-            "workspace_owner_usage_limit_reached",
-            "workspace_member_usage_limit_reached",
-        ]
-        .iter()
-        .any(|word| pyval::is(field(bucket, "rateLimitReachedType"), word))
-        {
-            spending = true;
+        understood &= wire::extra_windows_clear(bucket);
+        match field(bucket, "rateLimitReachedType") {
+            Value::Null => {}
+            Value::Str(kind) => match kind.as_str() {
+                Some("rate_limit_reached") => explicit_limit = true,
+                Some(
+                    "workspace_owner_credits_depleted"
+                    | "workspace_member_credits_depleted"
+                    | "workspace_owner_usage_limit_reached"
+                    | "workspace_member_usage_limit_reached",
+                ) => spending = true,
+                _ => understood = false,
+            },
+            _ => return Ok(unknown()),
         }
         for slot in ["primary", "secondary"] {
             let window = field(bucket, slot);
@@ -88,23 +105,11 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
                 return Ok(unknown());
             };
             let used = field(window, "usedPercent");
-            // `type(used) not in (int, float) or not math.isfinite(used) or used < 0`
-            if !matches!(used, Value::Int(_) | Value::Float(_))
-                || !pyval::is_finite(used)?
-                || pyval::less(used, &Value::from(0))?
-            {
+            if !pyval::is_number(used) || !pyval::is_finite(used)? || !valid_window(window) {
                 return Ok(unknown());
             }
             let duration = field(window, "windowDurationMins");
-            if !matches!(duration, Value::Null)
-                && (!pyval::is_int(duration) || !pyval::greater(duration, &Value::from(0))?)
-            {
-                return Ok(unknown());
-            }
             let resets_at = field(window, "resetsAt");
-            if !matches!(resets_at, Value::Null) && !usage_epoch(resets_at)? {
-                return Ok(unknown());
-            }
             let found = entry(vec![
                 ("bucket", Value::from(safe_id)),
                 ("window", Value::from(slot)),
@@ -169,6 +174,10 @@ pub fn parse_usage(value: &Value) -> Py<Map> {
             ("reason", Value::lit("server_reports_rate_limit_reached")),
             ("windows", windows_value),
         ]));
+    }
+    // Preserve a proven block. No partially understood reply can grant availability.
+    if !understood && any_windows {
+        return Ok(unknown());
     }
     if any_windows {
         return Ok(entry(vec![

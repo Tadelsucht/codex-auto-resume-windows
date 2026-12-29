@@ -18,7 +18,7 @@ use std::collections::VecDeque;
 
 pub fn result(reply: Answer) -> Map {
     if let Ok(Reply::Ok(mut m)) = reply
-        && let Some(Value::Object(r)) = m.shift_remove("result")
+        && let Some(r) = m.shift_remove("result").and_then(|v| v.into_object().ok())
     {
         r
     } else {
@@ -138,6 +138,9 @@ impl Bar {
             } else if s.standing("prompt_queue") && s.prompts.is_empty() {
                 self.queue("advanced-prompts")
             }
+            if shown && self.pending && s.standing("prompt_queue") {
+                self.queue("advanced-conversations")
+            }
         }
         if !self.pending && std::mem::take(&mut s.clear) && !d.busy.waiting() {
             self.ask_clear(&s, d, out)
@@ -237,7 +240,8 @@ impl Bar {
             } else {
                 None
             };
-            self.editor = crate::editor::Editor::open(&s.c, &s.prompts, s.names.clone(), edit, out);
+            self.editor =
+                crate::editor::Editor::open(&s.c, &s.prompts, s.schedule_choices(), edit, out);
             s.track(&self.editor);
             return;
         }
@@ -301,7 +305,11 @@ impl Bar {
                     s.c.words = words.clone()
                 }
             } else {
-                s.adopt(k, &r, d)
+                let active = s.standing("prompt_queue");
+                s.adopt(k, &r, d);
+                if self.pending && k == "advanced-list" && !active && s.standing("prompt_queue") {
+                    self.queue("advanced-conversations")
+                }
             }
             if k == "advanced-resets"
                 || (k == "advanced-list"

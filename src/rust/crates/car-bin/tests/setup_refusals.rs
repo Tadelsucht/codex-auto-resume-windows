@@ -7,6 +7,8 @@
 mod installation;
 #[path = "setup_refusals/retries.rs"]
 mod retries;
+#[path = "setup_refusals/sign_in.rs"]
+mod sign_in;
 mod twin_machine;
 
 use std::path::{Path, PathBuf};
@@ -548,4 +550,50 @@ fn reinstalling_over_kept_state_does_not_enable_it() {
         db.settings().unwrap().get("enabled"),
         Some(&car_machine::json::Value::Bool(false))
     );
+}
+
+#[test]
+fn another_registered_installation_without_sign_in_is_not_overwritten() {
+    use car_platform::{addremove, startup};
+    let _one = held();
+    let place = guards("seconds");
+    let other = laid_out(&place, "first-home");
+    let script = addremove::kept_script(&other);
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(script, "# kept").unwrap();
+    addremove::register(
+        &registry(),
+        &other,
+        "standard",
+        &["standard", "advanced"],
+        "1.0.0",
+        None,
+    )
+    .unwrap();
+    assert_eq!(startup::current_value(&registry()).unwrap(), None);
+    let home = fresh(&place, "second-home");
+    let here = on(&Knobs::new(), &home, car_watcher::api::null);
+    let result = asked(&here, &["claim-home"]);
+    assert_eq!(result.0, 1, "{result:?}");
+    assert!(result.1.contains("first-home"));
+    assert!(!home.join(".owned-by-codex-auto-resume").exists());
+    std::fs::rename(&other, fresh(&place, "retired").join("old")).unwrap();
+    assert_eq!(asked(&here, &["claim-home"]).0, 0);
+}
+
+#[test]
+fn a_gone_startup_target_is_not_a_second_installation() {
+    let _one = held();
+    let place = guards("stale-start");
+    let other = fresh(&place, "empty");
+    let cmd = car_bin::cli::watcher_command(other.to_str().unwrap());
+    car_platform::startup::install(&registry(), &cmd).unwrap();
+    let home = laid_out(&place, "real");
+    let here = on(&Knobs::new(), &home, car_watcher::api::null);
+    let answer = asked(&here, &["setup", "--no-startup"]);
+    assert!(
+        !answer.1.contains("Remove the other installation first"),
+        "{answer:?}"
+    );
+    assert!(home.join("runtime.json").is_file(), "{answer:?}");
 }

@@ -338,7 +338,7 @@ fn the_captures_pin_answers_host_app_outside_without_looking_at_a_process() {
     let world = world("pinned", Some(true), None);
     beat(&world, 4242, 1_789_999_990.5);
     let states = || {
-        let Value::Object(answer) = world.control.host_app().unwrap() else {
+        let Value::Object(answer) = &world.control.host_app().unwrap() else {
             panic!("not an object")
         };
         ["watcher", "bridge"].map(|part| {

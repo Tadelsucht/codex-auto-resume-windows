@@ -457,10 +457,7 @@ impl Control {
         let Some(outcome) = self.start_enabled(|| route.start(&[command]))? else {
             return Ok("not started: recovery is paused".to_owned());
         };
-        let outcome = match outcome {
-            Value::Object(map) => map,
-            _ => Map::new(),
-        };
+        let outcome = outcome.into_object().unwrap_or_default();
         if let Some(pid) = outcome.get("pid") {
             let positive = match pid {
                 Value::Bool(true) => Some(1),

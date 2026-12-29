@@ -1181,10 +1181,7 @@ fn object_call(session: &Session, number: i64, method: &str, line: &Value) -> Re
                 .map_err(|_| Fault::class("Exception"))
         }),
         (Held::Channel(channel), "send") => {
-            let prompt = match arg(1) {
-                Value::Str(prompt) => prompt,
-                _ => Str::new(""),
-            };
+            let prompt = arg(1).into_text().unwrap_or_else(|_| Str::new(""));
             let client = arg(2);
             Ok(channel.send(
                 word(&arg(0)).unwrap_or_default(),
@@ -1199,10 +1196,7 @@ fn object_call(session: &Session, number: i64, method: &str, line: &Value) -> Re
             None => Err(Fault::class("AttributeError")),
         },
         (Held::Route(route), "resume") => {
-            let words_ = match arg(1) {
-                Value::Str(words_) => Some(words_),
-                _ => None,
-            };
+            let words_ = arg(1).into_text().ok();
             let client = arg(2);
             // core's `still_unloaded` look (seat proxy3): asked back of the test while the route runs, its answer a
             // yes only where it is `True` and a raise a no (the reference's `_yes`)

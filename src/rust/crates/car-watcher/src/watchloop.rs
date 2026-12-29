@@ -1,12 +1,4 @@
-//! `runtime/loop.py`: what the watcher does every few seconds, and how long it waits before doing it again.
-//!
-//! One tick reads what Codex recorded, registers what is new, sends what is due and reconciles what was sent. The
-//! interval moves between `MIN_POLL` and `MAX_POLL` with how much there is to do, and the wake event cuts the wait
-//! short when somebody presses Retry now.
-//!
-//! The reference is a mixin of `App`; here the loop is written once over [`World`], which is everything `App` hands
-//! it (its named objects, its store, its engine, its icon, its log, its clocks). `app.rs` is the real world; a test's
-//! world answers each call from a script, so no named object, timer or window of the product's is touched.
+//! What the watcher does every few seconds, and how long it waits before doing it again.
 //!
 //! D15: the span each `try:` of the reference covers is also where a panic is caught (`fail::guarded`), so a panic
 //! in one tick costs that tick and nothing more; the newer-version errors stay typed (`Fault::is_newer`).
@@ -25,6 +17,7 @@ use crate::health::Health;
 use crate::homes::{EveryHome, Homes, HomesApp};
 use crate::waking::Waking;
 
+pub(crate) mod all_wait;
 mod selfcheck;
 use selfcheck::*;
 
@@ -76,13 +69,17 @@ pub trait TickEngine: crate::waking::Sleeper + crate::afterwork::Activity {
     fn last_usage(&mut self) -> Res<Option<(Value, Value)>>;
     fn detection_failed(&self) -> Option<bool>;
     fn handed_waits(&self) -> Map;
+    fn version_seen(&self) -> Value {
+        Value::Null
+    }
+    fn reset_grace(&self) -> f64 {
+        0.
+    }
+
     fn apply_policy(&mut self, values: &Value, managed: &car_policy::settings::managed::Managed);
     fn set_retiring(&mut self, retiring: bool);
     fn set_removal_pending(&mut self, _pending: bool) {}
-    /// `engine.source.latest_failures(since, admissible=True, shapes=True)`.
     fn latest_failures(&mut self, since: f64) -> Res<Vec<Value>>;
-    /// NU5: failed turns missing from history since `since`, with reason and kind.
-    /// A stand-in that cannot say counts no label.
     fn passed_over(&mut self, _since: f64) -> Res<Vec<Value>> {
         Ok(Vec::new())
     }
@@ -103,7 +100,6 @@ pub struct Reload<'a> {
 
 /// What `App` hands the loop: every call it makes of `self`.
 pub trait World: crate::homes::HomesApp {
-    // ---------------------------------------------------------------- the named objects (win/sync.py, HomeLock)
     /// `self.mutex(timeout=0.0).__enter__()`: whether the mutex was abandoned by the watcher before, or why not.
     fn enter_mutex(&mut self) -> Result<bool, Adapter>;
     fn exit_mutex(&mut self);
@@ -115,19 +111,13 @@ pub trait World: crate::homes::HomesApp {
     fn exit_home_lock(&mut self);
     /// `_wait_for(stop, wake, seconds)`, with or without the wake event.
     fn wait_for(&mut self, wake: bool, seconds: f64) -> Fired;
-    /// `time.sleep(seconds)`.
     fn sleep(&mut self, seconds: f64);
 
-    // ---------------------------------------------------------------- the clocks and the process
     fn pid(&self) -> u32;
-    /// `uuid.uuid4().hex[:12]`.
     fn session_id(&mut self) -> String;
-    /// `time.strftime("%H:%M:%S", time.localtime(seconds))`.
     fn clock_text(&self, seconds: f64) -> String;
-    /// `config.version()`.
     fn version(&self) -> String;
 
-    // ---------------------------------------------------------------- the log
     fn state_dir(&self) -> String;
     /// The edition's badge, for a plug that is not NULL (None for the standard edition, which writes no line).
     fn edition_badge(&self) -> Option<String>;
@@ -136,7 +126,6 @@ pub trait World: crate::homes::HomesApp {
         false
     }
 
-    // ---------------------------------------------------------------- what App builds
     /// `Store(state_dir, migrate=True, check=True)`, and the schema it was upgraded from.
     fn open_store(&mut self) -> Res<(Rc<Store>, Option<i64>)>;
     fn engine_moved(&mut self) -> bool;
@@ -144,10 +133,12 @@ pub trait World: crate::homes::HomesApp {
     fn compatibility_tick(&mut self);
     /// Adopt edits, update engines and persist Observe only and the administrator's pause.
     fn refresh_settings(&mut self, engine: Option<Reload<'_>>);
-    fn refresh_homes(&self, _homes: &mut Homes) {}
+    fn refresh_built(&mut self, _reload: Reload<'_>) {}
     fn engine_state(&self) -> String;
     fn managed(&self) -> car_policy::settings::managed::Managed;
-    /// `getattr(self, "_settings_good", True) is not False`.
+    fn personal_settings(&self) -> Value {
+        self.values()
+    }
     fn settings_good(&self) -> bool;
     fn failure_baseline(&mut self);
     /// `sweep_set_aside(self.paths, self.logger.info)`: `Err` is an exception the reference's sweep does not catch
@@ -155,38 +146,43 @@ pub trait World: crate::homes::HomesApp {
     fn sweep_set_aside(&mut self) -> Res<()>;
     /// What the process says of an exception that left `_loop` (the traceback, on stderr).
     fn uncaught(&mut self, _failed: &Fault) {}
-    /// `_new_health()`, `Waking(...)`, `_new_afterwork()`.
     fn new_health(&mut self) -> Res<Health>;
     fn new_waking(&mut self) -> Option<Waking>;
     fn new_afterwork(&mut self) -> Res<AfterWork>;
-    /// The raise of a watcher notice (`_watcher_notice`).
     fn watcher_notice(&self, event: &str, detail: Map, last: bool) -> Res<()>;
+    fn queue_warning(&self, event: &str, detail: Map) -> Res<bool> {
+        self.watcher_notice(event, detail, false).map(|_| true)
+    }
     /// The watcher's number line (`numbers`), written when it is due, between two ticks: the seconds until the next one,
     /// or None in a world that keeps none (every stand-in).
     fn numbers(&mut self) -> Option<f64> {
         None
     }
-    /// `_start_tray(stop)`: whether an icon was started.
     fn start_tray(&mut self) -> bool;
     fn update_tray(&mut self, store: &Store, blocked: bool);
     fn edition_surface(&mut self, store: &Store);
     fn stop_tray(&mut self);
-    /// The Os the status file is written through.
     fn os(&self) -> std::sync::Arc<dyn car_policy::settings::os::Os + Send + Sync>;
-    /// The logbook's clock (the power action's lines).
     fn log_clock(&self) -> &dyn car_config::logbook::Clock;
 
-    // ---------------------------------------------------------------- the self-check's looks
     /// `_app_runs()`: whether a process of the Codex app's package runs, or None.
     fn app_runs(&mut self) -> Option<bool>;
     /// `_recovery_facts(store, engine)`: (app runs, {rule: held}), from the backend and the Restart Manager.
     fn recovery_facts(&mut self, store: &Store, engine: &mut dyn TickEngine) -> Res<RecoveryFacts>;
-    /// `codex_layout.read(paths.codex_layout_file)`.
     fn layout(&mut self) -> Res<Value>;
-    /// `compatio.write_json_atomic(paths.self_check_file, written, "selfcheck.")`: an OSError is said, anything
-    /// else raises.
+    fn unmatched(&self) -> Option<&'static str> {
+        None
+    }
+    fn warning_memory(&mut self) -> Option<&mut crate::plugnotices::PlugNotices> {
+        None
+    }
+    fn previous_check(&self) -> Option<Value> {
+        None
+    }
+    fn update_attention(&mut self, store: &Store, blocked: bool, _wait: Value) {
+        self.update_tray(store, blocked);
+    }
     fn write_self_check(&mut self, written: &Value) -> Res<()>;
-    /// `control.watcher.how_it_ended(status, False, sign_in, booted_at)`.
     fn how_it_ended(
         &self,
         status: Option<&Map>,
@@ -197,17 +193,14 @@ pub trait World: crate::homes::HomesApp {
     }
 }
 
-/// What the loop keeps between ticks (`_reading_kept`, `_judge`, `_judged_at`, `_unknown_error`,
-/// `_self_check_written`, `_homes`; v0.6.27 beta.2: the unknown label and the ones told).
 pub struct Loop {
     reading_kept: Option<Value>,
     judge: Option<impossible::Judge>,
     judged_at: f64,
     unknown_error: Value,
-    /// NU5: the newest label of Codex's this version does not know in the last day, `{kind, word, count}`, or null.
-    unknown_label: Value,
-    /// NU5: the labels this watcher has said one notice for, by Codex version and label (`told_label`).
+    labels: Labels,
     told_labels: Vec<String>,
+    retry: selfcheck::Retry,
     pub self_check_written: Option<Value>,
     pub homes: Homes,
 }
@@ -217,7 +210,6 @@ impl Default for Loop {
         Loop::new()
     }
 }
-
 impl Loop {
     pub fn new() -> Loop {
         Loop {
@@ -225,22 +217,12 @@ impl Loop {
             judge: None,
             judged_at: 0.0,
             unknown_error: Value::Null,
-            unknown_label: Value::Null,
+            labels: Labels::default(),
             told_labels: Vec::new(),
+            retry: Default::default(),
             self_check_written: None,
             homes: Homes::new(),
         }
-    }
-
-    /// Whether the watcher's own judge found that recovery cannot work here (the snapshot's `blocked`).
-    pub fn blocked(&self) -> bool {
-        self.self_check_written
-            .as_ref()
-            .and_then(|note| match note {
-                Value::Object(map) => map.get("blocked"),
-                _ => None,
-            })
-            .is_some_and(|word| !matches!(word, Value::Null))
     }
 }
 
@@ -345,29 +327,6 @@ pub fn poll_interval(world: &mut dyn World, store: &Store, poll: Option<i64>) ->
             DEFAULT_POLL
         });
     interval.clamp(MIN_POLL, MAX_POLL)
-}
-
-/// Python integer conversion for unvalidated seam inputs. Persisted settings are already checked.
-pub fn poll_seconds(found: Option<&Value>) -> Res<i64> {
-    match found {
-        None => Err(Fault::named("KeyError", "poll_seconds")),
-        Some(Value::Bool(flag)) => Ok(i64::from(*flag)),
-        Some(Value::Int(number)) => number
-            .as_i64()
-            .ok_or_else(|| Fault::named("OverflowError", "")),
-        Some(Value::Float(number)) if number.is_finite() => Ok(number.trunc() as i64),
-        Some(Value::Float(_)) => Err(Fault::named("ValueError", "")),
-        Some(Value::Str(text)) => car_machine::pytext::parse_int(&crate::fail::lossy(text), 10)
-            .and_then(|parsed| {
-                parsed.magnitude.and_then(|magnitude| {
-                    i64::try_from(magnitude)
-                        .ok()
-                        .map(|n| if parsed.negative { -n } else { n })
-                })
-            })
-            .ok_or_else(|| Fault::named("ValueError", "")),
-        Some(_) => Err(Fault::named("TypeError", "")),
-    }
 }
 
 /// `_open_for_watcher(stop)`: the watcher's store, upgraded under the mutex it holds, retried with backoff. A Store,
@@ -688,44 +647,42 @@ fn tick_body(
     store: &Rc<Store>,
     engine: &mut Option<Box<dyn TickEngine>>,
     last_enabled: &mut Option<bool>,
-    waking: Option<&mut Waking>,
+    mut waking: Option<&mut Waking>,
 ) -> Res<()> {
     if store.schema_version()? > car_store::SCHEMA_VERSION
         && store.readable_from()? > car_store::SCHEMA_VERSION
     {
         return Err(Fault::named("StateFromNewerVersion", "newer schema"));
     }
-    if engine.is_some() && world.engine_moved() {
+    let building = engine.is_none() || world.engine_moved();
+    if building {
         *engine = None;
-    }
-    if engine.is_none() {
         let built = guarded(|| world.engine(store));
         world.compatibility_tick();
         *engine = Some(built?);
-        world.refresh_homes(&mut state.homes);
-    } else if let Some(held) = engine.as_mut() {
-        world.refresh_settings(Some(Reload {
-            engine: &mut **held,
-            store: Some(store.as_ref()),
-            homes: Some(&mut state.homes),
-        }));
+    }
+    let engine = engine.as_mut().expect("built above");
+    let reload = Reload {
+        engine: &mut **engine,
+        store: Some(store),
+        homes: Some(&mut state.homes),
+    };
+    if building {
+        world.refresh_built(reload);
+    } else {
+        world.refresh_settings(Some(reload));
         world.compatibility_tick();
     }
     let enabled = store.settings_facts()?.enabled;
     if Some(enabled) != *last_enabled {
-        world.info(&format!(
-            "auto-resume is {}",
-            if enabled {
-                "enabled"
-            } else {
-                "disabled (kill switch active; no submissions)"
-            }
-        ));
+        world.info(if enabled {
+            "auto-resume is enabled"
+        } else {
+            "auto-resume is disabled (kill switch active; no submissions)"
+        });
         *last_enabled = Some(enabled);
     }
-    let engine = engine.as_mut().expect("built above");
     // Before any gate runs: what fell due during a long sleep waits for a person first.
-    let mut waking = waking;
     let mut slept_first = |world: &dyn HomesApp, engine: &mut dyn TickEngine, homes: &mut Homes| {
         let Some(waking) = waking.as_deref_mut() else {
             return Ok(());
@@ -871,7 +828,8 @@ fn run_loop(
             health.as_ref(),
         );
         if !once {
-            self_check(world, state, &store, engine.as_mut(), started);
+            let power = afterwork.as_ref().is_some_and(AfterWork::counting);
+            self_check(world, state, &store, engine.as_mut(), started, power);
         }
         status(world, health.as_mut(), &store, true);
         if !once {
@@ -879,7 +837,7 @@ fn run_loop(
         }
         if icon {
             let blocked = state.blocked();
-            world.update_tray(&store, blocked);
+            world.update_attention(&store, blocked, all_wait::shown(state));
         } else {
             world.edition_surface(&store);
         }
@@ -928,6 +886,9 @@ fn run_loop(
                 seen.record_failure("letting this PC sleep", &failed);
             }
         }
+    }
+    if !once && end == Some("clean") {
+        flush_receipts(world, state);
     }
     if icon {
         world.stop_tray();

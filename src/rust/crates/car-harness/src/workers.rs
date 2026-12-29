@@ -88,11 +88,10 @@ fn worker_answer(line: &str) -> Option<(i64, Map)> {
     if !line.contains("\"worker_answer\"") {
         return None;
     }
-    let Ok(Value::Object(answer)) =
-        car_machine::compat::loads(line.trim_start_matches('\u{feff}').trim())
-    else {
-        return None;
-    };
+    let answer = car_machine::compat::loads(line.trim_start_matches('\u{feff}').trim())
+        .ok()?
+        .into_object()
+        .ok()?;
     let worker = match answer.get("worker_answer") {
         Some(Value::Int(worker)) => worker.as_i64()?,
         _ => return None,

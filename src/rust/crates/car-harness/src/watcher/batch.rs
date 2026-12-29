@@ -132,7 +132,7 @@ struct StepControl(Step, Calls);
 impl PowerControl for StepControl {
     fn read_power_action(&self, now: f64) -> Res<(String, Value)> {
         call(&self.1, vec!["read".into(), Value::Float(now)]);
-        match get(&self.0, "read") {
+        match &get(&self.0, "read") {
             Value::Array(pair) if pair.len() == 2 => Ok((
                 pair[0].as_str_value().unwrap_or("missing").to_owned(),
                 pair[1].clone(),
@@ -284,7 +284,7 @@ fn afterwork(args: &[Value]) -> Result<Value, String> {
     let clock = car_watcher::clock::LogClock::here();
     let mut answers = Vec::new();
     for each in steps {
-        let Value::Object(map) = each else {
+        let Ok(map) = each.into_object() else {
             continue;
         };
         *now.borrow_mut() = number(field(&map, "now"));

@@ -100,14 +100,14 @@ pub(crate) fn faulted(name: &str) -> bool {
 
 /// The language this process speaks, asked of the test's own `l10n.current()`.
 fn language() -> String {
-    match crate::engine::ask("coreproxy.language", Vec::new()) {
+    match &crate::engine::ask("coreproxy.language", Vec::new()) {
         Ok(Value::Str(found)) => found.as_str().unwrap_or("en").to_owned(),
         _ => "en".to_owned(),
     }
 }
 
 fn settings_call(name: &str, args: &[Value]) -> Option<Value> {
-    let arg = |index: usize| args.get(index).unwrap_or(&Value::Null);
+    let arg = |index: usize| args.get(index).unwrap_or(&car_machine::json::NULL);
     let path = |index: usize| std::path::PathBuf::from(text(args.get(index)));
     Some(match name {
         "settings.defaults" => Value::Object(settings::defaults()),
@@ -165,7 +165,7 @@ fn choices_of(value: &Value) -> Vec<String> {
 /// `managed.*` and `own.*`: the policy keys and a field's own values.
 fn managed_call(name: &str, args: &[Value]) -> Option<Value> {
     use car_policy::settings::{managed, ownvalues};
-    let arg = |index: usize| args.get(index).unwrap_or(&Value::Null);
+    let arg = |index: usize| args.get(index).unwrap_or(&car_machine::json::NULL);
     let held = |index: usize| crate::bridge::managed_of(args.get(index));
     // A spec is named by its field; none (the reference's `spec=None`) is no spec.
     let spec = |index: usize| match args.get(index) {

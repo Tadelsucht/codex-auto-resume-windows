@@ -502,7 +502,7 @@ impl EventKernel for AskedEvents {
             vec![Value::from(handle as i64), Value::from(i64::from(millis))],
         )?;
         // `== WAIT_OBJECT_0`: an answer that is no whole number is never 0
-        Ok(match found {
+        Ok(match &found {
             Value::Int(whole) => whole.as_i64().map_or(u32::MAX, |each| each as u32),
             _ => u32::MAX,
         })
@@ -994,7 +994,7 @@ fn analytics_code(hand: Hand) -> UsageAnalytics {
     )
     // the module's PASS_BYTES as the test has it at each pass (`p5g_pass_bytes`)
     .with_pass_bytes(Box::new(move || {
-        match bytes.ask("p5g_pass_bytes", Vec::new()) {
+        match &bytes.ask("p5g_pass_bytes", Vec::new()) {
             Ok(Value::Int(found)) => found
                 .as_i64()
                 .unwrap_or(car_adv_codex::codex::tokens::PASS_BYTES),

@@ -300,6 +300,20 @@ impl Router {
                 .find(|&id| enabled(s, id))
             {
                 self.focus(s, clock, next, By::Keyboard);
+                if !k.held.shift {
+                    let at = Where {
+                        clock,
+                        scale: s.room.scale,
+                        rect: s.tree.rect(next),
+                        flow: s.room.flow,
+                    };
+                    s.tree.change::<car_ui::list::List>(next, |list| {
+                        list.sortable.then(|| {
+                            list.focus_heading(at, 0);
+                            car_ui::tree::Change::Look
+                        })
+                    });
+                }
             }
             return None;
         }

@@ -168,6 +168,7 @@ fn editing_dialogs_and_a_broken_close() {
             edit.current = Some(current.into());
             let m = measure(setter, room);
             let mut d = edit.build(setter, m, room, skin).unwrap();
+            assert!(d.caption().maximise.is_none() && d.caption().minimise.is_none());
             issues.extend(checks(&d, setter, skin));
             assert!(
                 d.tree

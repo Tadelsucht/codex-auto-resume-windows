@@ -511,19 +511,18 @@ def _run_toasts(pwsh, answer):
 
 
 def _host_wires():
-    """Which of the card stack's three wires the C# host's sources make (seat ui6): the icon posting cards_attached once
-    it hosts the stack (TrayIcon.cs), a card's button posting notice_action and its end notice_complete (CardStack.cs).
-    CAR_APP_GUI_ROOT (mutation checks only) names a copy of src/gui/ to read instead."""
-    gui = Path(os.environ.get("CAR_APP_GUI_ROOT") or ROOT / "src" / "gui")
+    """Read the native tray's posts, including the path that actually owns the card stack."""
+    source = Path(os.environ.get("CAR_APP_GUI_ROOT") or ROOT / "src/rust/crates/car-tray/src")
 
-    def posts(name, action):
+    def posts(name, call):
         try:
-            text = (gui / name).read_text(encoding="utf-8-sig")
+            return call in (source / name).read_text(encoding="utf-8")
         except OSError:
             return False
-        return ("Post(HostActions.%s," % action) in text
-    return {"inbox": posts("TrayIcon.cs", "CardsAttached"), "action": posts("CardStack.cs", "NoticeAction"),
-            "complete": posts("CardStack.cs", "NoticeComplete")}
+
+    return {"inbox": posts("surfaces.rs", "self.cards.is_some().then_some(Action::CardsAttached)"),
+            "action": posts("card.rs", "actions.ask(Action::NoticeAction(uri.clone())"),
+            "complete": posts("cards.rs", "self.actions.post(Action::NoticeComplete {")}
 
 
 def _frozen(value):

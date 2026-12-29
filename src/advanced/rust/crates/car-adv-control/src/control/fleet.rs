@@ -142,7 +142,7 @@ pub fn view_at(runtime: &dyn Context, now: Option<f64>) -> Result<Value> {
         wording(&words, WordingKey::FleetAlias),
         wording(&words, WordingKey::FleetFolder),
     );
-    let mut found = match object(vec![
+    let mut found = object(vec![
         ("done", Value::Bool(true)),
         ("refusal", Value::Null),
         ("state", text(state.as_str())),
@@ -152,10 +152,9 @@ pub fn view_at(runtime: &dyn Context, now: Option<f64>) -> Result<Value> {
         ("peers", Value::Array(Vec::new())),
         ("ignored", int(0)),
         ("generation", generation),
-    ]) {
-        Value::Object(map) => map,
-        _ => unreachable!("an object"),
-    };
+    ])
+    .into_object()
+    .unwrap_or_else(|_| unreachable!("an object"));
     if state != ArmingState::Armed || !alias_valid(&alias) || !car_machine::pyval::truthy(&folder) {
         return Ok(Value::Object(found));
     }
@@ -183,7 +182,7 @@ pub fn view_at(runtime: &dyn Context, now: Option<f64>) -> Result<Value> {
         OK
     });
     let mine = casefold(&crate::state::py::py_str(&alias));
-    let peers: Vec<Value> = match field(&seen, "peers") {
+    let peers: Vec<Value> = match &field(&seen, "peers") {
         Value::Array(items) => items
             .iter()
             .filter(|each| casefold(&crate::state::py::py_str(&field(each, "alias"))) != mine)
@@ -213,10 +212,9 @@ pub fn save(runtime: &dyn Context, alias: &Value, folder: &Value, asked: &Value)
         bounded(move || files.folder_problem(&chosen, &guarded), None).unwrap_or(Some(LATE))
     };
     if let Some(problem) = problem {
-        let mut found = match refused_here(Refusal::WordingInvalid, runtime) {
-            Value::Object(map) => map,
-            _ => unreachable!("an object"),
-        };
+        let mut found = refused_here(Refusal::WordingInvalid, runtime)
+            .into_object()
+            .unwrap_or_else(|_| unreachable!("an object"));
         found.insert(Str::new("problem"), text(problem));
         return Ok(Value::Object(found));
     }

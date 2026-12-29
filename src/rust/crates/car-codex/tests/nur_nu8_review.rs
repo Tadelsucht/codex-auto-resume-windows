@@ -179,6 +179,27 @@ fn official(stand: &Stand, engine: &str) -> (bool, String) {
     pairing::official_engine(stand, engine)
 }
 
+#[test]
+fn the_package_signer_follows_the_declared_application() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let (_scratch, stand, package, old, engine) = world("moved");
+    let root = Path::new(&package);
+    let main = file(&root.join(r"desktop\New.exe"), b"main");
+    file(
+        &root.join("AppxManifest.xml"),
+        br#"<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10">
+      <Applications><Application Id="App" Executable="desktop\New.exe"/></Applications></Package>"#,
+    );
+    sign(&stand, &old, Ok("Other"));
+    sign(&stand, &main, Ok("Current"));
+    sign(&stand, &engine, Ok("Current"));
+    assert_eq!(
+        official(&stand, &engine),
+        (true, pairing::PACKAGE_SIGNER.into())
+    );
+    assert!(!pairing::app_signed_by(&stand, "subject:Other"));
+}
+
 /// Holds (no finding): the exact OpenAI name is the first answer and asks nothing of any package; a resembling name on
 /// the engine alone is the wrong signer.
 #[test]

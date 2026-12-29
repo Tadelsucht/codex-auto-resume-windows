@@ -669,8 +669,10 @@ mod controls;
 mod opening;
 mod slot;
 mod snapshot;
+mod sorting;
 mod waits;
 mod writing;
 pub(crate) use behavior::{draw, view};
 
 mod checked_rows;
+mod recent;

@@ -1,36 +1,35 @@
-"""A window opened for a picture opens on the primary screen, whatever monitor the pointer is on (2026-10-28).
-
-A second monitor at 100% beside the 150% primary, with the pointer on it, made the capture windows open there and draw at
-96 DPI: pictures 1006 px wide where the manifest records 1500, and the pass failed. The window opens where the pointer is
-(SettingsForm.OpeningPlace) - right for a person - so while scripts/build/capture_window.ps1 takes a picture (Soft.StillReady set)
-the point it opens at is the middle of the primary screen instead, both for the screen it opens on and for the scale it
-adopts before it is built.
-"""
-from __future__ import annotations
-
+"""Offscreen pictures use the job dimensions regardless of the monitor under the pointer."""
+from pathlib import Path
 import unittest
 
-import guiscan
+CRATES = Path(__file__).resolve().parents[1] / "src/rust/crates"
 
 
 class CaptureOpensOnThePrimaryScreenTests(unittest.TestCase):
-    def test_a_picture_opens_at_the_middle_of_the_primary_screen_and_a_person_at_the_pointer(self):
-        pointer = guiscan.member_body("SettingsForm", "OpeningPointer")
-        self.assertIn("if (Soft.StillReady == null) return Cursor.Position;", pointer)
-        self.assertIn("Screen.PrimaryScreen.WorkingArea", pointer)
+    def test_a_person_opens_on_the_pointer_monitor_unless_restoring_bounds(self):
+        app = (CRATES / "car-window/src/app.rs").read_text(encoding="utf-8")
+        self.assertIn("placement::restore(root, &screens, &mut request, sample.is_some())", app)
+        self.assertIn("screens.of(anchor.unwrap_or_else(desktop::pointer))", app)
+        placement = (CRATES / "car-window/src/app/placement.rs").read_text(encoding="utf-8")
+        restore = placement.split("pub(super) fn restore(", 1)[1].split("\n}", 1)[0]
+        # Bounds asked for are the ones used; an ordinary start opens where the last ordinary close left it.
+        self.assertRegex(restore, r"if !ordinary\(request, probe\) \{\s*return \(false, request\.bounds\);")
+        self.assertIn("(true, saved.map(|place| place.bounds))", restore)
+        self.assertIn("let dpi = drawn_at(monitor.dpi, factor);", app)
+        self.assertIn("opening(monitor.work, dpi, &request, 0)", app)
 
-    def test_the_screen_and_the_scale_both_ask_it(self):
-        self.assertIn("OpeningPlace(request, OpeningPointer())", guiscan.member_body("SettingsForm", "OpeningScreen"))
-        main = guiscan.member_body("Program", "Main")
-        self.assertIn("SettingsForm.OpeningPlace(request, SettingsForm.OpeningPointer())", main)
-        self.assertNotIn("Cursor.Position", main)
-
-
-    def test_the_setup_window_opens_on_the_primary_screen_for_a_picture(self):
-        """CenterScreen is the monitor under the pointer: the setup window's Welcome still was captured there (fidelity 84.9%)."""
-        window = guiscan.type_body("InstallerWindow")
-        self.assertIn("StartPosition = Soft.StillReady == null ? FormStartPosition.CenterScreen : FormStartPosition.Manual;", window)
-        self.assertIn("Rectangle primary = Screen.PrimaryScreen.WorkingArea;", window)
+    def test_both_picture_jobs_require_their_own_scale(self):
+        for path, refusal, layout in [
+            ("car-ui/src/render_job/window.rs", "the job pins no scale", "scale: grown(scale, job)"),
+            ("car-installer/src/render_job.rs", "missing scale", "Bitmap::new(d, width, height, room.scale"),
+        ]:
+            with self.subTest(path=path):
+                source = (CRATES / path).read_text(encoding="utf-8")
+                self.assertIn('scale = job["scale"]', source)
+                self.assertIn(f'.ok_or("{refusal}")?', source)
+                self.assertIn(layout, source)
+                self.assertNotIn("desktop::pointer", source)
+                self.assertNotIn("GetCursorPos", source)
 
 
 if __name__ == "__main__":

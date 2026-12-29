@@ -19,6 +19,7 @@
 //! thread, the presence probes, the toast's PowerShell and explorer.exe are each a trait of [`seam`], implemented by
 //! the C# host or by car-platform. Held to the reference tag by `tests/rustdiff/diffs_surface_*.py`.
 
+pub mod all_wait;
 pub mod codex_link;
 pub mod notice_card;
 pub mod notice_inbox;

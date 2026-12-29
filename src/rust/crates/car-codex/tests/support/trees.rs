@@ -13,7 +13,7 @@ impl Seed {
     }
 }
 
-pub fn trees() {
+pub fn trees(signed: &str) {
     let path = r"C:\fixture\codex.exe";
     let app = main_path("26.1218.6710.0");
     let helper = app.replace("ChatGPT.exe", r"resources\helper.exe");
@@ -89,8 +89,8 @@ pub fn trees() {
             2 => engines.iter().take(2).map(|&i| pid(i)).collect(),
             _ => engines.iter().map(|&i| pid(i)).collect(),
         };
-        let stand = Stand::new(rows, &holders);
-        *stand.locks.lock().unwrap() = locks;
+        let mut stand = Stand::new(rows, &holders);
+        stand.set_lock("thread.lock", locks);
         let id = pairing::bind_inventory(&stand, &stand.rows, path, false, &mut Map::new(), || {
             stand.resource_users(&["state_5.sqlite".into()])
         });
@@ -105,6 +105,34 @@ pub fn trees() {
             "seed 0x851218 case {case}, {nodes:?}, target {target}, broken {broken}, issue {issue}, databases {holders:?}"
         );
         positive += usize::from(expected);
+        // Keep the original 2,000 cases intact. On generated trees with a
+        // separate CLI, also try the same outsider as a verified local peer.
+        if issue == 4 {
+            stand.rows.pop();
+            stand.rows.push(row(90, 1, signed, 900, false));
+            stand.signed_engines.push(signed.into());
+            stand.client_listener = Some((10, 90));
+            let app = stand.process_identity(&10.into()).unwrap();
+            for fault in 0..5 {
+                stand.refused = (fault == 1).then_some(90);
+                stand.client_listener = Some(if fault == 4 {
+                    (90, 10)
+                } else {
+                    (if fault == 2 { 11 } else { 10 }, 90)
+                });
+                stand.set_lock(
+                    "thread.lock",
+                    vec![(90, if fault == 3 { 901 } else { 900 })],
+                );
+                let (writer, _) =
+                    pairing::conversation_writer(&stand, &stand.rows, &app, "thread.lock").unwrap();
+                assert_eq!(
+                    writer.is_some(),
+                    fault == 0,
+                    "local peer case {case}, fault {fault}"
+                );
+            }
+        }
     }
     assert!((500..1500).contains(&positive));
     println!("2,000 trees, {positive} loaded in {:?}", start.elapsed());

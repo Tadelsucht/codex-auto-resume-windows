@@ -31,7 +31,6 @@ from codex_auto_resume.domain import plug as core  # noqa: E402
 from codex_auto_resume_advanced import plug as advanced  # noqa: E402
 
 PACKAGE_DIR = editions.ADVANCED_SRC / editions.PACKAGE
-OVERLAY = editions.ADVANCED / "gui" / "window.sources"
 SKILL = editions.ADVANCED / "skills" / "codex-auto-resume-advanced" / "SKILL.md"
 STANDARD_SKILL = ROOT / "skills" / "codex-auto-resume" / "SKILL.md"
 
@@ -165,50 +164,16 @@ class ShippedFileTests(unittest.TestCase):
 
 
 class WindowOverlayTests(unittest.TestCase):
-    """The advanced window's sources: listed on its own overlay, and named by no standard one."""
-
-    def groups(self) -> dict:
-        found, group = {}, None
-        for line in OVERLAY.read_text(encoding="utf-8").splitlines():
-            line = line.split("#", 1)[0].strip()
-            if not line:
-                continue
-            if line.startswith("[") and line.endswith("]"):
-                group = line[1:-1]
-                found.setdefault(group, [])
-            else:
-                self.assertIsNotNone(group, "%s is listed before any [group]" % line)
-                found[group].append(line)
-        return found
-
-    def test_the_overlay_is_one_group_listing_every_advanced_source(self):
-        groups = self.groups()
-        self.assertEqual(list(groups), ["advanced"])
-        sources = {name for name in editions.tracked("gui") if name.endswith(".cs")}
-        self.assertEqual(set(groups["advanced"]), sources)
-        self.assertEqual(len(groups["advanced"]), len(set(groups["advanced"])))
-
-    def test_no_standard_source_names_an_advanced_type(self):
-        """A type the overlay declares is named by no standard source. The window the overlay adds a page to is the
-        standard one's (`partial class SettingsForm`): the standard's own type, and nothing the overlay brings - its
-        part holds the bodies of the standard window's `partial void` points and what they use."""
-        standard = "\n".join(path.read_text(encoding="utf-8") for path in sorted((ROOT / "src" / "gui").glob("*.cs")))
-        standard_types = set(re.findall(r"\b(?:class|struct|enum|interface)\s+(\w+)", standard))
-        declared, extended = set(), set()
-        for name in self.groups()["advanced"]:
-            text = (ROOT / name).read_text(encoding="utf-8")
-            declared |= set(re.findall(r"\b(?:class|struct|enum|interface)\s+(\w+)", text))
-            extended |= set(re.findall(r"\bpartial\s+class\s+(\w+)", text))
-        # A partial class of the overlay's is one of the standard window's, never a type of its own.
-        self.assertLessEqual(extended, standard_types)
-        self.assertIn("SettingsForm", extended, "the overlay's page is a part of the standard window")
-        declared -= extended
-        for path in sorted((ROOT / "src" / "gui").glob("*.cs")):
-            text = path.read_text(encoding="utf-8")
-            for name in sorted(declared):
-                with self.subTest(source=path.name, type=name):
-                    self.assertIsNone(re.search(r"\b%s\b" % re.escape(name), text))
-
+    def test_only_the_advanced_workspace_depends_on_the_edition_window(self):
+        folder = ROOT / "src/advanced/rust/crates/car-adv-window"
+        self.assertIn("car-window = {", (folder / "Cargo.toml").read_text(encoding="utf-8"))
+        sources = {p.relative_to(ROOT).as_posix() for p in (folder / "src").rglob("*.rs")}
+        self.assertGreater(len(sources), 10)
+        self.assertEqual(sources, {p for p in editions.tracked("rust") if
+                                   p.startswith("src/advanced/rust/crates/car-adv-window/src/") and p.endswith(".rs")})
+        for path in (ROOT / "src/rust/crates/car-window").rglob("*"):
+            if path.suffix in (".rs", ".toml"):
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"\bcar[-_]adv[-_]window\b", path)
 
 class SkillTests(unittest.TestCase):
     def frontmatter(self, path) -> dict:

@@ -230,12 +230,12 @@ class ContractTests(unittest.TestCase):
         workflows never set it up, so no installation can end up with its registrations
         going somewhere private."""
         found = []
-        for tree in ("src", "scripts", "install", "src/gui", ".github"):
+        for tree in ("src", "scripts", "install", "src/rust/crates/car-window", ".github"):
             # Some older checkouts carry a separate top-level install directory.
             if tree == "install" and not (ROOT / tree).is_dir():
                 continue
             for path in sorted(source_tree.sources(ROOT, tree)):
-                if not path.is_file() or path.suffix.lower() not in (".py", ".ps1", ".cmd", ".cs", ".yml", ".json"):
+                if not path.is_file() or path.suffix.lower() not in (".py", ".ps1", ".cmd", ".cs", ".rs", ".yml", ".json"):
                     continue
                 text = path.read_text(encoding="utf-8", errors="replace")
                 for word in ("RegOverridePredefKey", "RegLoadAppKey", smoke.ISOLATED):

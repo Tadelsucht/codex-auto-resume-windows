@@ -9,8 +9,7 @@ language. Persian and Arabic are held here, and English to show nothing changes 
 
 The window's own (the design audit's F5): a list cell holding a date with its time - History's Detected and Finished,
 the timeline dialog, the advanced Follow, Other PCs and Scheduled rows - and a sentence filled with one are kept one
-run too (Mirror.Embed, or S/Word with the value as a token, which embed it). SourceTests scans src/gui/ and src/advanced/gui/:
-a date written by When or ClockTime anywhere else fails it.
+run too. display/scan_gaps.rs checks both native windows and display/gaps.rs plants a broken cell.
 
 Pure: the popup's view and the notices' content as values, and the window's sources as text; no window.
 """
@@ -118,71 +117,5 @@ class NoticeTests(unittest.TestCase):
 
 
 ROOT = Path(__file__).resolve().parents[1]
-# A date or a time as the window writes one (src/gui/DashboardData.cs): "yyyy-MM-dd HH:mm", or "HH:mm" today.
-DATED = re.compile(r"\b(When|ClockTime)\(")
-# The value of a token, S(key, fallback, "time", value) or Word(...): both embed it (SettingsApp.cs, AdvancedPage.cs).
-TOKEN = re.compile(r'"\w+",\s*$')
-KEPT = "Mirror.Embed("
-ASSIGNED = re.compile(r"^\s*string\s+(\w+)\s*=\s")
-# Callers whose parameter goes into a sentence as a token (SettingsPower.cs PowerGraceLine: S(..., "time", time)).
-PASSED_ON = ("PowerGraceLine(action, ",)
-# ClockTime's own body, a date for any other day.
-OWN = (("src/gui/DashboardData.cs", ": When(stamp);"),)
-
-
-def bare_dates(root: Path) -> list:
-    """Every date or time of When/ClockTime the window's sources put into a cell or a sentence bare: neither in
-    Mirror.Embed nor a token's value, nor a variable later passed only as one."""
-    found = []
-    for path in sorted(list((root / "src" / "gui").glob("*.cs")) + list((root / "src" / "advanced" / "gui").glob("*.cs"))):
-        name = path.relative_to(root).as_posix()
-        lines = [line.split("//", 1)[0] for line in path.read_text(encoding="utf-8").splitlines()]
-        held = set()
-        for number, line in enumerate(lines, 1):
-            if re.search(r"static string (When|ClockTime)\(double", line) or (name, line.strip()) in OWN:
-                continue
-            for call in DATED.finditer(line):
-                before = line[:call.start()]
-                if before.rstrip().endswith(KEPT) or TOKEN.search(before) or before.endswith(PASSED_ON):
-                    continue
-                if not before.strip() and TOKEN.search(next((l for l in reversed(lines[:number - 1]) if l.strip()), "")):
-                    continue
-                assigned = ASSIGNED.match(before)
-                if assigned:
-                    held.add(assigned.group(1))
-                    continue
-                found.append("%s:%d: %s" % (name, number, line.strip()))
-        for number, line in enumerate(lines, 1):
-            for variable in held:
-                if (re.search(r'\.Replace\("\{\w+\}",\s*%s\)' % variable, line)
-                        or re.search(r"\+\s*%s\b(?!\s*[(.])" % variable, line) or re.search(r"\b%s\s*\+" % variable, line)):
-                    found.append("%s:%d: %s (%s)" % (name, number, line.strip(), variable))
-    return found
-
-
-class SourceTests(unittest.TestCase):
-    def test_no_date_goes_bare_into_a_window_cell_or_sentence(self):
-        """Fails with any of the design audit's F5 sites reverted: History's Detected and Finished, the timeline
-        dialog, Follow, Other PCs, Scheduled, a queued message's series, the reset credits' reading, the early check's
-        second reading, the watch log's Last."""
-        self.assertEqual(bare_dates(ROOT), [])
-
-    def test_the_scan_sees_a_bare_date(self):
-        """The scan itself: a cell and a .Replace of a held value, each written bare, are found."""
-        import tempfile
-        with tempfile.TemporaryDirectory() as folder:
-            gui = Path(folder) / "src" / "gui"
-            gui.mkdir(parents=True)
-            (gui / "Sample.cs").write_text("\n".join([
-                'var line = new ListViewItem(When(at));',
-                'string time = ClockTime(at);',
-                'return Word("k", "{every} at {time}", "every", every).Replace("{time}", time);',
-                'string ok = S("k", "at {time}", "time", ClockTime(at)) + Mirror.Embed(When(at));']),
-                encoding="utf-8")
-            (Path(folder) / "src" / "advanced" / "gui").mkdir(parents=True)
-            found = bare_dates(Path(folder))
-        self.assertEqual([entry.split(":")[1] for entry in found], ["1", "3"], found)
-
-
-if __name__ == "__main__":
-    unittest.main()
+# Both windows are scanned by car-window/src/display/scan_gaps.rs. Its planted
+# faults and the catalog matrix live beside it in display/gaps.rs.

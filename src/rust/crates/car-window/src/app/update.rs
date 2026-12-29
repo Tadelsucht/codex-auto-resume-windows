@@ -26,6 +26,7 @@ enum Decision {
 
 #[derive(Default)]
 struct Signal {
+    ordinary_close: bool,
     heard: bool,
     after_own: bool,
     refused: bool,
@@ -99,6 +100,9 @@ pub(super) struct Watch {
 }
 
 impl Watch {
+    pub fn ordinary_close(&self) -> bool {
+        self.signal.ordinary_close
+    }
     pub fn new(root: &Path) -> Self {
         let event = std::path::absolute(root)
             .ok()
@@ -181,7 +185,10 @@ impl Watch {
                 }
                 true
             }
-            Decision::Close => true,
+            Decision::Close => {
+                self.signal.ordinary_close = !raised;
+                true
+            }
         }
     }
     fn leave(
@@ -481,10 +488,16 @@ mod tests {
     /// The window was away for longer than setup waits, and finds its question and its close in one turn.
     #[test]
     fn a_window_that_is_asked_and_closed_in_one_turn_is_not_opened_by_a_record() {
+        let mut normal = Bench::new("ordinary-close");
+        normal.done(true);
+        normal.book.close = true;
+        assert!(normal.turn(false, "overview"));
+        assert!(normal.watch.ordinary_close());
         let mut b = Bench::new("late");
         b.done(true);
         b.book.close = true;
         assert!(b.turn(true, "overview"));
+        assert!(!b.watch.ordinary_close());
         assert_eq!(b.there(false), None);
     }
     #[test]

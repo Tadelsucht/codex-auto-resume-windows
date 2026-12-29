@@ -301,18 +301,15 @@ impl Profiles {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(_) => return Err(ProfileError::new("a profile cannot be read")),
         };
-        let opened = self
-            .host
-            .open(&blob)
-            .map_err(|_| ProfileError::new("a profile cannot be opened"))?;
-        let text = std::str::from_utf8(&opened)
-            .map_err(|_| ProfileError::new("a profile cannot be opened"))?;
+        let unopened = || ProfileError::new("a profile cannot be opened");
+        let opened = self.host.open(&blob).map_err(|_| unopened())?;
+        let text = std::str::from_utf8(&opened).map_err(|_| unopened())?;
         // `json.loads` as Python reads it: NaN, Infinity, half a surrogate pair and an int of any size are values; a
         // document nested past the interpreter's limit is the RecursionError the reference does not catch.
         match car_machine::compat::loads(text) {
-            Ok(Value::Object(map)) => Ok(Some(map)),
+            Ok(value) => value.into_object().map(Some).map_err(|_| unopened()),
             Err(car_machine::compat::LoadsError::Recursion) => Err(recursion()),
-            _ => Err(ProfileError::new("a profile cannot be opened")),
+            Err(_) => Err(unopened()),
         }
     }
 
@@ -549,12 +546,11 @@ impl Profiles {
                     let field = |name: &str| found.get(name).cloned().unwrap_or(Value::Null);
                     let usage = reading(&field("usage"));
                     let unread = match field("unread_at") {
-                        Value::Int(at) => match &usage {
-                            Value::Object(usage) => car_machine::pyval::less_or_equal(
-                                &usage["read_at"],
-                                &Value::Int(at),
-                            )
-                            .unwrap_or(false),
+                        at @ Value::Int(_) => match &usage {
+                            Value::Object(usage) => {
+                                car_machine::pyval::less_or_equal(&usage["read_at"], &at)
+                                    .unwrap_or(false)
+                            }
                             _ => true,
                         },
                         _ => false,

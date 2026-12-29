@@ -82,6 +82,8 @@ pub struct List {
     search: String,
     last: std::time::Duration,
     heading: Option<usize>,
+    pub sortable: bool,
+    pub heading_focus: Option<usize>,
     dragging: bool,
     fitted: RefCell<Vec<i32>>,
     client: std::cell::Cell<Option<(i32, i32, Flow)>>,
@@ -129,6 +131,8 @@ impl List {
             search: String::new(),
             last: Default::default(),
             heading: None,
+            sortable: false,
+            heading_focus: None,
             dragging: false,
             fitted: Default::default(),
             client: Default::default(),
@@ -497,6 +501,9 @@ impl Control for List {
                 }
             }
             Input::Blur | Input::Lost | Input::Leave => {
+                if matches!(input, Input::Blur) {
+                    self.heading_focus = None;
+                }
                 self.pointer = None;
                 self.cancel(at);
                 self.hover(at, None, None)

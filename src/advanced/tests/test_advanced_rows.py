@@ -1,24 +1,13 @@
-"""What Pending and History say beside a row the advanced edition had a hand in (v0.6.16-beta.4, design-4 G4).
-
-The status's P10 part carries it, keyed by interruption id (surfaces.rows): the kind of a terminal's or VS Code's
-conversation (other_sessions). The window joins each word to a cell's own line (CellsWritten, src/advanced/gui/
-AdvancedRuns.cs, at the standard window's point in Cells) - no cell, column or element of its own, as a second Codex
-home's alias joins the label line. Held against core's own engine, store and simulated Codex home, and against the
-window's sources as text (the window itself is driven by the GUI set).
-
-    PYTHONPATH=src python -m unittest discover -s src/advanced/tests
-"""
 from __future__ import annotations
 
 from pathlib import Path
-import re
 import sys
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from advancedcase import ROOT  # noqa: E402
+import advancedcase  # noqa: E402, F401
 from test_advanced_other_sessions import SessionsCase  # noqa: E402
 from test_advanced_compact_continue import CONTEXT_FULL, CompactCase  # noqa: E402
 from codex_auto_resume import l10n  # noqa: E402
@@ -28,19 +17,20 @@ from codex_auto_resume_advanced.vocabulary import Actor, RunEnd  # noqa: E402
 from test_engine import T1, T2  # noqa: E402
 from test_session_kinds import CLI, IDE  # noqa: E402
 
-import guiscan  # noqa: E402
-
 T3 = "0a1b2c3d-0001-7000-8000-000000000003"
-RUNS = ROOT / "src" / "advanced" / "gui" / "AdvancedRuns.cs"
+
+ROOT = Path(__file__).resolve().parents[3]
+WINDOW = ROOT / "src/advanced/rust/crates/car-adv-window/src"
 
 
-def written(source: Path) -> str:
-    """CellsWritten's body in `source`, by its braces."""
-    text = source.read_text(encoding="utf-8")
-    found = re.search(r"(?m)^[ \t]*partial void CellsWritten\(", text)
-    if found is None:
-        raise AssertionError("no CellsWritten in %s" % source.name)
-    return guiscan._block(text, found.start())
+class NativeWindowTests(unittest.TestCase):
+    def test_the_kind_and_hints_join_existing_cells(self):
+        source = (WINDOW / "runs.rs").read_text(encoding="utf-8")
+        self.assertIn('object(status, "kinds").and_then(|m| text(m, id))', source)
+        self.assertIn('cells[0] += " · ";', source)
+        self.assertIn('("compacting", "compact", pending)', source)
+        self.assertIn('("silent", "silent", !pending)', source)
+        self.assertIn('("model_not_restored", "model_not_restored", true)', source)
 
 
 class RowsCase(SessionsCase):
@@ -206,7 +196,7 @@ class CompactingTests(CompactCase):
 
 
 class OneStopTests(unittest.TestCase):
-    """A turn run here is stopped in one place: Stop... on the Advanced features page's runs card (AdvancedRuns.cs),
+    """A turn run here is stopped in one place: Stop... on the Advanced features page's runs card,
     never a second button on Pending (no two ways to one result; DECISIONS 2026-10-17, I1.m) - and the statement
     says where it is, in every language."""
 
@@ -219,46 +209,6 @@ class OneStopTests(unittest.TestCase):
                 self.assertIn(words["page.runs.title"], said)
                 self.assertIn(words["page.runs.stop"], said)
                 self.assertNotIn("Pending", statement.CATALOGS.catalog("en")["statement.headless_run.stop"])
-
-    def test_only_the_runs_card_sends_a_stop(self):
-        sending = sorted(path.name for path in (ROOT / "src" / "advanced" / "gui").glob("*.cs")
-                         if '"advanced-headless-stop"' in path.read_text(encoding="utf-8"))
-        self.assertEqual(sending, [RUNS.name])
-
-
-class WindowTests(unittest.TestCase):
-    """The window's half, read as text: the standard window's point, and the overlay's body of it."""
-
-    def test_the_standard_window_hands_every_row_to_the_point_before_it_is_shown(self):
-        cells = guiscan.member_body("SettingsForm", "Cells")
-        self.assertRegex(cells, r"CellsWritten\(row, pending, cells\);\s*return cells;")
-
-    def test_the_kind_joins_the_label_line_and_nothing_else(self):
-        """Fails with the kind's words taken out of CellsWritten."""
-        body = written(RUNS)
-        self.assertIn('Map(said, "kinds")', body)
-        self.assertIn('cells[0] += " · " + Word("page.row.kind.cli", "CLI")', body)
-        self.assertIn('cells[0] += " · " + Word("page.row.kind.ide", "VS Code")', body)
-        self.assertNotRegex(body, r"\bnew\s+(Label|Panel|ColumnHeader|ListViewItem)\b", "no element of its own")
-
-    def test_a_model_not_put_back_joins_the_status_line_of_pending_and_history(self):
-        """Fails with the words taken out of CellsWritten."""
-        body = written(RUNS)
-        self.assertIn('if (Listed(said, "model_not_restored", key))', body)
-        self.assertIn('cells[1] += " · " + Word("page.row.model_not_restored", "This conversation now uses another '
-                      'model; switch it back in Codex")', body)
-
-    def test_a_continuation_with_no_words_joins_historys_outcome_line_only(self):
-        """Fails with the words taken out of CellsWritten."""
-        body = written(RUNS)
-        self.assertIn('if (!pending && Listed(said, "silent", key))', body)
-        self.assertIn('cells[1] += " · " + Word("page.row.silent", "continued with no words, proven by its id")', body)
-
-    def test_the_compact_hint_joins_pendings_status_line_only(self):
-        """Fails with the hint taken out of CellsWritten."""
-        body = written(RUNS)
-        self.assertIn('if (pending && Listed(said, "compacting", key))', body)
-        self.assertIn('cells[1] += " · " + Word("page.row.compact", "Run /compact in Codex; it continues after")', body)
 
 
 if __name__ == "__main__":

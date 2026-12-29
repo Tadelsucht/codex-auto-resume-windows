@@ -9,6 +9,7 @@ use car_config::winpath;
 use car_machine::compat::model::{REPORT_MAX_AGE, safe_version};
 use car_machine::json::{Map, Str, Value};
 use car_machine::pyval;
+use car_platform::paths::normcase;
 
 use super::cache::coerce;
 use super::files::path_digest;
@@ -300,7 +301,7 @@ pub fn engine_from_discovery(
         put(&mut checks, "single_candidate", PASS);
         let raw = raw_of(result);
         let signature = match field(&raw, "signature") {
-            Value::Array(parts) => Value::Array(parts),
+            array @ Value::Array(_) => array,
             _ => Value::Null,
         };
         let digest = path_digest(system, path);
@@ -404,8 +405,42 @@ pub fn official<'a>(
         .filter(move |path| pairing::official_engine(system, path).0)
 }
 
-/// Only the watcher needs a compatible starting point to reach a conversation's lock.
-/// A previous writer's file must still be in this app's tree and pass discovery again.
+type Choice = (
+    std::result::Result<String, car_config::codex::DiscoverError>,
+    bool,
+);
+
+/// The watcher supplies each engine check and reports the candidates seen.
+pub fn recorded_recovery(
+    desktop: (&dyn System, &str),
+    explicit: Option<&str>,
+    probe: impl Fn(&str) -> (std::result::Result<(), String>, Value),
+    previous: Option<&str>,
+    env: car_config::winpath::Env,
+    config: &car_config::Os,
+) -> (Choice, Discovery) {
+    let record = RefCell::new(Discovery::new());
+    let compatible = |path: &str, outside: bool| {
+        let (answer, checks) = probe(path);
+        // Only the selected writer is an additional candidate. Ordinary
+        // failures still explain why a configured or installed engine failed.
+        if outside && answer.is_err() {
+            return answer;
+        }
+        let mut kept = record.borrow_mut();
+        match kept.iter_mut().find(|(each, _)| each == path) {
+            Some(slot) => slot.1 = checks,
+            None => kept.push((path.to_owned(), checks)),
+        }
+        answer
+    };
+    let choice = recover(desktop, explicit, compatible, previous, env, config);
+    (choice, record.into_inner())
+}
+
+/// Keep ordinary discovery's exact result unless a proven writer passes.
+/// An explicit path is final. A previous outside writer can supersede a
+/// working build only when its lock and relationship are proved again.
 pub fn discover_for_recovery(
     desktop: (&dyn System, &str),
     explicit: Option<&str>,
@@ -413,10 +448,76 @@ pub fn discover_for_recovery(
     previous: Option<&str>,
     env: car_config::winpath::Env,
     config: &car_config::Os,
-) -> (
-    std::result::Result<String, car_config::codex::DiscoverError>,
-    bool,
-) {
+) -> Choice {
+    recover(
+        desktop,
+        explicit,
+        |path, _| compatible(path),
+        previous,
+        env,
+        config,
+    )
+}
+
+fn recover(
+    desktop: (&dyn System, &str),
+    explicit: Option<&str>,
+    probe: impl Fn(&str, bool) -> std::result::Result<(), String>,
+    previous: Option<&str>,
+    env: car_config::winpath::Env,
+    config: &car_config::Os,
+) -> Choice {
+    let ordinary = ordinary_recovery(
+        desktop,
+        explicit,
+        &|path| probe(path, false),
+        previous,
+        env,
+        config,
+    );
+    if explicit.is_some_and(|s| !s.is_empty())
+        || env(car_config::paths::ENV_CODEX_EXE).is_some_and(|s| !s.is_empty())
+        || ordinary
+            .0
+            .as_ref()
+            .is_ok_and(|path| previous.is_none_or(|hint| normcase(path) == normcase(hint)))
+    {
+        return ordinary;
+    }
+    let (system, home) = desktop;
+    if let Ok(rows) = pairing::inventory(system)
+        && let Some(image) = pairing::outside::discover(system, &rows, home)
+        && (ordinary.0.is_err() || previous.is_some_and(|hint| normcase(hint) == normcase(&image)))
+    {
+        let check = |path: &str| {
+            if normcase(path) != normcase(&image) || !system.private_image(path) {
+                return Err("unsupported_codex_location".to_owned());
+            }
+            probe(path, true)
+        };
+        if let Ok(found) = car_config::codex::discover_codex_exe(
+            Some(&image),
+            &check,
+            None,
+            false,
+            false,
+            env,
+            config,
+        ) {
+            return (Ok(found), true);
+        }
+    }
+    ordinary
+}
+
+fn ordinary_recovery(
+    desktop: (&dyn System, &str),
+    explicit: Option<&str>,
+    compatible: car_config::codex::Compatible,
+    previous: Option<&str>,
+    env: car_config::winpath::Env,
+    config: &car_config::Os,
+) -> Choice {
     let named = explicit.is_some_and(|s| !s.is_empty())
         || env(car_config::paths::ENV_CODEX_EXE).is_some_and(|s| !s.is_empty());
     let (system, home) = desktop;
@@ -426,7 +527,7 @@ pub fn discover_for_recovery(
         && paths.len() > 1
     {
         let wanted =
-            previous.and_then(|hint| paths.iter().find(|path| path.to_lowercase() == hint));
+            previous.and_then(|hint| paths.iter().find(|path| normcase(path) == normcase(hint)));
         let running = if let Some(path) = wanted {
             vec![path.clone()]
         } else {
@@ -436,7 +537,7 @@ pub fn discover_for_recovery(
         let first = RefCell::new(None);
         let check = |path: &str| {
             compatible(path)?;
-            if running.iter().any(|p| p.eq_ignore_ascii_case(path)) {
+            if running.iter().any(|p| normcase(p) == normcase(path)) {
                 first.borrow_mut().get_or_insert_with(|| path.to_owned());
             }
             Ok(())

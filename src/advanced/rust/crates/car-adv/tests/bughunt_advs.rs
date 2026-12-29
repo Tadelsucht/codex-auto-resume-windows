@@ -201,7 +201,7 @@ fn save(home: &Home, secrets: &Secrets<'_>, args: Value) -> bool {
         start: &|_| unreachable!(),
         run: &|_, _| unreachable!(),
     };
-    let Value::Object(result) = card::save(home, &args, secrets, &seams) else {
+    let Value::Object(result) = &card::save(home, &args, secrets, &seams) else {
         unreachable!()
     };
     result.get("done") == Some(&Value::Bool(true))
@@ -517,7 +517,7 @@ fn replacing_a_code_invalidates_an_outstanding_pair_request() {
     let now = AtomicU64::new(NOW);
     let service = Service(|_: &http::Request| {
         let result = card::begin_pair(&home, &secrets, &|| "654321".into(), &|_| true);
-        assert!(matches!(result, Value::Object(m) if m.get("code")==Some(&"654321".into())));
+        assert!(matches!(&result, Value::Object(m) if m.get("code")==Some(&"654321".into())));
         now.store(NOW + 1, Ordering::Relaxed);
         update(10, 42, NOW + 1, "123456")
     });
@@ -539,7 +539,7 @@ fn forget_during_poll_stops_the_former_chat_from_pausing() {
         if r.url.contains("/getUpdates") {
             let secrets = Secrets::new(held.registry(), backend.clone());
             let result = card::forget(&*held, &"telegram".into(), &secrets);
-            assert!(matches!(result, Value::Object(m) if m.get("done")==Some(&Value::Bool(true))));
+            assert!(matches!(&result, Value::Object(m) if m.get("done")==Some(&Value::Bool(true))));
             assert!(!keep::saved(&secrets, "telegram"));
             return update(10, 42, NOW, "/pause");
         }
@@ -787,7 +787,7 @@ fn failed_pair_launch_keeps_existing_remote_commands_working() {
     let mut poller = resident(home.clone(), vault.clone(), tasks.clone(), service);
     let secrets = Secrets::new(home.registry(), vault);
     let result = card::begin_pair(&*home, &secrets, &|| "123456".into(), &|_| false);
-    assert!(matches!(result, Value::Object(m) if m.get("done")==Some(&Value::Bool(false))));
+    assert!(matches!(&result, Value::Object(m) if m.get("done")==Some(&Value::Bool(false))));
     let wait = poller.once(None).unwrap();
     assert!(
         tasks.paused.load(Ordering::Relaxed),
@@ -1503,11 +1503,9 @@ fn any_time_is_rounded_down_to_its_minute() {
     assert_eq!(said(Value::from(119)), "60");
     assert_eq!(said(Value::Float(f64::INFINITY)), "None");
     let line = |at: f64| {
-        let Value::Object(line) = object([("answer", "tick".into()), ("at", Value::Float(at))])
-        else {
-            unreachable!()
-        };
-        line
+        object([("answer", "tick".into()), ("at", Value::Float(at))])
+            .into_object()
+            .unwrap_or_else(|_| unreachable!())
     };
     let text = |value: Option<&Value>| car_machine::pytext::py_str(value.unwrap());
     let shown = car_adv_store::watchlog::entries(&[line(1e20), line(120.0)]);
@@ -1957,10 +1955,9 @@ fn a_channel_that_cannot_be_turned_off_is_left_for_the_pass() {
 #[test]
 fn a_day_after_today_is_not_shown() {
     let row = |day: &str| {
-        let Value::Object(row) = object([("day", day.into())]) else {
-            unreachable!()
-        };
-        row
+        object([("day", day.into())])
+            .into_object()
+            .unwrap_or_else(|_| unreachable!())
     };
     let rows = vec![row("2026-03-08"), row("2026-03-09"), row("2026-03-10")];
     let shown = car_adv_control::control::analytics::up_to(rows, "2026-03-09");

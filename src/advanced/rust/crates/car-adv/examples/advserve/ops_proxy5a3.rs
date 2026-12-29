@@ -270,14 +270,12 @@ pub fn replace(runtime: &car_adv::runtime::Runtime, session: i64, method: &str, 
                     ("method", crate::wire::text(&name)),
                 ],
             ) {
-                Ok(Value::Array(items)) => Ok(items
+                Ok(value) => Ok(value
+                    .into_array()
+                    .map_err(|_| Error::type_error("advproxy: a replaced read gave no list"))?
                     .into_iter()
-                    .filter_map(|item| match item {
-                        Value::Object(row) => Some(row),
-                        _ => None,
-                    })
+                    .filter_map(|item| item.into_object().ok())
                     .collect()),
-                Ok(_) => Err(Error::type_error("advproxy: a replaced read gave no list")),
                 Err(raised) if raised.class == "StateError" => Err(Error::state(raised.class)),
                 Err(_) => Err(Error::python(
                     "Exception",

@@ -33,8 +33,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 # Every workflow, named: a new one is looked at here before anything else.
-KNOWN = ["community-file.yml", "community-report.yml", "durations.yml", "ko-watch.yml", "python-lanes.yml",
-         "release.yml", "rerun-once.yml", "rust-durations.yml", "rust.yml", "rustdiff.yml", "sync-ko.yml", "test.yml"]
+KNOWN = ["codex-early.yml", "community-file.yml", "community-report.yml", "durations.yml", "ko-watch.yml",
+         "python-lanes.yml", "release.yml", "rerun-once.yml", "rust-durations.yml", "rust.yml", "rustdiff.yml",
+         "sync-ko.yml", "test.yml"]
 
 
 def text(name):

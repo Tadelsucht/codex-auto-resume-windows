@@ -278,3 +278,46 @@ fn chart_and_overview_values_keep_their_columns() {
         });
     }
 }
+
+#[test]
+fn every_outcome_uses_the_group_from_the_answer_in_count_order() {
+    let d = opening();
+    let w = Words {
+        data: &d,
+        locale: "en",
+    };
+    let cases = [
+        ("cancelled", "other", Token::Paused),
+        ("delivered_legacy", "success", Token::Accent),
+        ("exhausted", "failure", Token::Warning),
+        ("failed_terminal", "failure", Token::Warning),
+        ("handed_over", "other", Token::Paused),
+        ("no_progress", "failure", Token::Warning),
+        ("outcome_unverified", "failure", Token::Warning),
+        ("recovered", "success", Token::Accent),
+        ("recovery_failed", "failure", Token::Warning),
+        ("stopped_by_user", "other", Token::Paused),
+        ("submission_unknown", "failure", Token::Warning),
+        ("superseded", "success", Token::Accent),
+    ];
+    let counts = cases
+        .iter()
+        .enumerate()
+        .map(|(i, (code, _, _))| ((*code).into(), Value::from(i as i64 + 1)))
+        .collect();
+    let groups = cases
+        .iter()
+        .map(|(code, g, _)| ((*code).into(), Value::from(*g)))
+        .collect();
+    let stats = Map::from([
+        ("outcomes".into(), Value::Object(counts)),
+        ("outcome_groups".into(), Value::Object(groups)),
+    ]);
+    let (_, bars) = read(&w, &stats);
+    assert_eq!(bars.len(), 12);
+    for (index, (bar, (code, _, token))) in bars.iter().zip(cases.iter().rev()).enumerate() {
+        assert_eq!(bar.label, word("en", &format!("code.{code}")));
+        assert_eq!(bar.value, 12 - index as i32);
+        assert_eq!(bar.colour, *token);
+    }
+}

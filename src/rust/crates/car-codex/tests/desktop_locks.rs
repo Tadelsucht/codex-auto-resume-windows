@@ -3,8 +3,18 @@
 
 #[path = "support/desktop.rs"]
 mod desktop;
+#[path = "support/lock_age.rs"]
+mod lock_age;
+#[path = "support/outside.rs"]
+mod outside;
+#[path = "support/parent.rs"]
+mod parent;
+#[path = "support/terminal.rs"]
+mod terminal;
 #[path = "support/trees.rs"]
 mod trees;
+#[path = "support/two_mains.rs"]
+mod two_mains;
 
 use std::sync::Arc;
 
@@ -31,7 +41,7 @@ fn main() {
     let file = scratch.join("codex.exe");
     std::fs::copy(std::env::current_exe().unwrap(), &file).unwrap();
     let path = file.to_string_lossy();
-    let second = scratch.join("updated").join("codex.exe");
+    let second = scratch.join("UpDaTeD").join("codex.exe");
     std::fs::create_dir(second.parent().unwrap()).unwrap();
     std::fs::copy(&file, &second).unwrap();
     let updated = second.to_string_lossy();
@@ -45,12 +55,10 @@ fn main() {
         row(23, 11, &updated, 150, false), // a different build during an update
     ];
     let mut stand = Stand::new(rows, &[20]);
-    stand.only_lock = Some(
-        folder
-            .join(format!("{THREAD}.lock"))
-            .to_string_lossy()
-            .into_owned(),
-    );
+    let lock = folder
+        .join(format!("{THREAD}.lock"))
+        .to_string_lossy()
+        .into_owned();
     stand.signed_engines = vec![path.to_string(), updated.to_string()];
     let stand = Arc::new(stand);
     let mut backend = Backend::new(
@@ -70,14 +78,14 @@ fn main() {
         (vec![(20, 130), (21, 120)], "unknown"),
         (vec![(22, 140)], "elsewhere"),
     ] {
-        *stand.locks.lock().unwrap() = locks.clone();
+        stand.set_lock(&lock, locks.clone());
         assert_eq!(
             backend.loaded(THREAD, &identity).unwrap(),
             expected,
             "{locks:?}"
         );
     }
-    *stand.locks.lock().unwrap() = vec![(20, 130)];
+    stand.set_lock(&lock, vec![(20, 130)]);
     for (pid, born, image) in [
         (20, 131, path.as_ref()),
         (20, 130, updated.as_ref()),
@@ -91,7 +99,11 @@ fn main() {
                 ("path", image.to_lowercase().as_str().into()),
             ]),
         ));
-        assert_eq!(backend.loaded(THREAD, &identity).unwrap(), "unknown");
+        assert_eq!(
+            backend.loaded(THREAD, &identity).unwrap(),
+            "unknown",
+            "changed PID {pid}, {born}, {image}"
+        );
     }
     assert_eq!(backend.loaded("invalid", &identity).unwrap(), "unknown");
     for holders in [vec![], vec![20, 21], vec![21]] {
@@ -128,7 +140,7 @@ fn main() {
     backend.named_engine = false;
     *stand.holders.lock().unwrap() = vec![20, 23];
     let mixed = backend.app_identity().unwrap().unwrap();
-    *stand.locks.lock().unwrap() = vec![(23, 150)];
+    stand.set_lock(&lock, vec![(23, 150)]);
     assert_eq!(backend.loaded(THREAD, &mixed).unwrap(), "unknown");
     assert_eq!(backend.served_elsewhere, vec![updated.to_string()]);
     let Some(car_machine::json::Value::Object(layout)) = backend.layout.as_deref() else {
@@ -165,14 +177,26 @@ fn main() {
         (vec![(20, 130)], "unknown"), // the app-server, started since
         (vec![(22, 140)], "unknown"), // a terminal's session: not told apart without proof
     ] {
-        *left.locks.lock().unwrap() = locks.clone();
+        left.set_lock(&lock, locks.clone());
         assert_eq!(
             backend.loaded(THREAD, &identity).unwrap(),
             expected,
             "{locks:?}"
         );
     }
-    trees::trees();
+    let result = std::panic::catch_unwind(|| {
+        two_mains::check(&scratch, &path, &updated);
+        parent::without_outside_proof(&scratch, &path, &updated);
+        outside::refreshed_descendants(&scratch, &path, &updated);
+        outside::check(&scratch, &path);
+        outside::discovery(&scratch, &path);
+        terminal::check(&scratch, &path);
+        trees::trees(&path);
+        lock_age::check(&scratch, &path);
+    });
     std::fs::remove_dir_all(scratch).unwrap();
+    if let Err(error) = result {
+        std::panic::resume_unwind(error);
+    }
     println!("ok   exactly one writer with the paired server identity is loaded");
 }

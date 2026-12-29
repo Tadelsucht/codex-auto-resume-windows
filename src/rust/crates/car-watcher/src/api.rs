@@ -1,4 +1,4 @@
-//! The `Watcher` API car-host's exports drive (S6.2b; P6-DESIGN 1.2, 1.5): start, stop, next_event, post_action,
+//! The `Watcher` API car-host's exports drive (S6.2b; P6-DESIGN 1.2, 1.5): start, stop, next_event, act,
 //! bridge. Nothing here is an export: car-host's `abi.rs` holds the six and their wire (the contracts), and maps each
 //! of these calls onto them.
 //!
@@ -7,7 +7,7 @@
 //!   [`App`](crate::app::App), in this process; `ended {exit_code}` is queued last, always.
 //! * `stop()`: the in-process stop - `StopEvent(state_dir).signal()`, what the icon's Stop item does.
 //! * `next_event(timeout)`: the next of the event table's events (`events::Events`).
-//! * `post_action(action)`: the closed action table; the actors are the reference's (`toast`, `tray`).
+//! * `act(action)`: the closed action table with actors (`toast`, `tray`).
 //! * `bridge(line)`: one `bridge serve` request answered in process by car-control, the same bytes.
 
 use std::path::{Path, PathBuf};
@@ -168,8 +168,7 @@ impl Watcher {
             Some(Value::Str(text)) => text.as_str().map(str::to_owned),
             _ => None,
         };
-        // `--home <home> run` (car-legacy's form) names the home; the launcher's folder is that home, as the Python
-        // launcher's folder is the installation root it was copied to.
+        // An explicit --home takes precedence over the launcher folder.
         let (argv, home) = match argv.as_slice() {
             [flag, named, rest @ ..] if flag == "--home" => (rest.to_vec(), Some(named.clone())),
             _ => (argv, home),
@@ -517,11 +516,7 @@ mod tests {
     }
 
     mod tray;
-    /// portfixc: with no profile (USERPROFILE and HOMEPATH unset) the launcher's `codex_home()` (watcher_launcher.py:
-    /// `Path(value).expanduser()` / `os.environ.get("USERPROFILE") or str(Path.home())`) and the App's lock folder
-    /// (`Path(os.environ.get("LOCALAPPDATA") or Path.home())`, read in `App.__init__`) raise RuntimeError as the reference
-    /// does - not the empty profile's `.codex` and a lock folder named from nothing. Run in a child of this test binary whose
-    /// environment is made here (no other test of the process sees a variable missing).
+    /// Check missing profile errors in an isolated child process.
     #[test]
     fn without_a_profile_the_launchers_codex_home_and_the_apps_lock_folder_raise_runtime_error() {
         const CHILD: &str = "CAR_WATCHER_NO_HOME_CHILD";

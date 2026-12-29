@@ -59,7 +59,7 @@ pub fn gh(case: &Value) -> Value {
         argv: texts(&get(0)),
         env: std::env::vars().collect(),
         cwd: root,
-        stdin: match get(1) {
+        stdin: match &get(1) {
             Value::Str(text) => Some(text.as_bytes().to_vec()),
             _ => None,
         },

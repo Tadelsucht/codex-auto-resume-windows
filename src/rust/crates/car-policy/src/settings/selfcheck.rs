@@ -87,7 +87,8 @@ pub fn self_check(value: &Value, started_at: &Value) -> Py<Value> {
     let (layout, updated) = (version("layout_untested"), version("updated_from"));
     // v0.6.27 beta.2 (NU5): the label of Codex's this version does not know, where the note has one.
     let label = crate::classify::selfcheck::unknown_label_view(note);
-    if [&word, &unknown, &layout, &updated, &label]
+    let wait = crate::classify::selfcheck::all_wait_view(note);
+    if [&word, &unknown, &layout, &updated, &label, &wait]
         .iter()
         .all(|each| matches!(each, Value::Null))
     {
@@ -100,6 +101,9 @@ pub fn self_check(value: &Value, started_at: &Value) -> Py<Value> {
     out.insert(Str::lit("updated_from"), updated);
     if !matches!(label, Value::Null) {
         out.insert(Str::lit("unknown_label"), label);
+    }
+    if wait != Value::Null {
+        out.insert(Str::lit("all_wait"), wait);
     }
     Ok(Value::Object(out))
 }

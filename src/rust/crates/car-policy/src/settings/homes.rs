@@ -361,8 +361,8 @@ pub fn view(
         lookup(&Value::from("")).unwrap_or_else(|| Value::from("watched")),
     );
     listed.push(Value::Object(first));
-    if let Value::Array(entries) = coerce(os, configured, &Value::Array(Vec::new())) {
-        for entry in &entries {
+    if let Value::Array(entries) = &coerce(os, configured, &Value::Array(Vec::new())) {
+        for entry in entries {
             let Some((path, alias)) = entry_parts(entry) else {
                 continue;
             };

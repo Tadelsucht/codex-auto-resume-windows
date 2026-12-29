@@ -30,6 +30,7 @@ use crate::object;
 mod batch;
 mod check;
 mod launch;
+mod warnings;
 pub use batch::batch;
 pub use launch::run as launcher;
 
@@ -173,7 +174,7 @@ impl TickEngine for ScriptEngine {
         }
     }
     fn last_usage(&mut self) -> Res<Option<(Value, Value)>> {
-        match self.script.next("usage", Value::Null) {
+        match &self.script.next("usage", Value::Null) {
             Value::Array(pair) if pair.len() == 2 => Ok(Some((pair[0].clone(), pair[1].clone()))),
             _ => Ok(None),
         }
@@ -208,7 +209,7 @@ struct Memory {
 
 impl OwnProcess for Memory {
     fn memory(&self) -> Option<(u64, u64)> {
-        match self.script.next("memory", Value::Null) {
+        match &self.script.next("memory", Value::Null) {
             Value::Array(pair) if pair.len() == 2 => {
                 Some((number(&pair[0]) as u64, number(&pair[1]) as u64))
             }
@@ -252,6 +253,7 @@ impl PowerPort for NoPower {
 }
 
 struct ScriptWorld {
+    warnings: car_watcher::plugnotices::PlugNotices,
     home: String,
     state_dir: String,
     status_file: String,
@@ -268,7 +270,13 @@ struct ScriptWorld {
 
 impl HomesApp for ScriptWorld {
     fn values(&self) -> Value {
-        field(&self.whole, "values").clone()
+        let values = self.scripted_settings();
+        if let Value::Object(own) = &values
+            && self.whole.contains_key("admin")
+        {
+            return Value::Object(car_policy::settings::managed::clamp(own, &self.managed()));
+        }
+        values
     }
     fn info(&self, line: &str) {
         self.lines
@@ -486,11 +494,23 @@ impl World for ScriptWorld {
     fn refresh_settings(&mut self, _engine: Option<Reload<'_>>) {
         call(&self.calls, vec!["refresh".into()]);
     }
+    fn refresh_built(&mut self, reload: Reload<'_>) {
+        if let Some(homes) = reload.homes {
+            self.add_scripted_homes(homes);
+        }
+    }
     fn engine_state(&self) -> String {
         "unknown".into()
     }
     fn managed(&self) -> Managed {
-        Managed::default()
+        let mut managed = Managed::default();
+        if let Value::Object(window) = field(&self.whole, "admin") {
+            managed.quiet_hours.push(window.clone());
+        }
+        managed
+    }
+    fn personal_settings(&self) -> Value {
+        field(&self.whole, "values").clone()
     }
     fn settings_good(&self) -> bool {
         true
@@ -528,26 +548,24 @@ impl World for ScriptWorld {
         Err(Fault::named("OSError", ""))
     }
     fn watcher_notice(&self, event: &str, detail: Map, last: bool) -> Res<()> {
-        call(
-            &self.calls,
-            vec![
-                "notice".into(),
-                event.into(),
-                Value::Object(detail),
-                Value::Bool(last),
-            ],
-        );
-        // F15: a scripted notice that raises (the reference's notifier failing once), after the call is recorded.
-        match raised(&self.script.next("notices", Value::Null)) {
-            Some(failed) => Err(failed),
-            None => Ok(()),
-        }
+        self.queue(event, detail, last).map(|_| ())
+    }
+    fn queue_warning(&self, event: &str, detail: Map) -> Res<bool> {
+        self.queue(event, detail, false)
     }
     fn start_tray(&mut self) -> bool {
         false
     }
     fn update_tray(&mut self, _store: &Store, _blocked: bool) {}
-    fn edition_surface(&mut self, _store: &Store) {}
+    fn edition_surface(&mut self, _store: &Store) {
+        self.offer_warnings();
+    }
+    fn warning_memory(&mut self) -> Option<&mut car_watcher::plugnotices::PlugNotices> {
+        Some(&mut self.warnings)
+    }
+    fn previous_check(&self) -> Option<Value> {
+        self.previous_warning_note()
+    }
     fn stop_tray(&mut self) {}
     fn os(&self) -> Arc<dyn Os + Send + Sync> {
         Arc::clone(&self.os)
@@ -569,7 +587,10 @@ impl World for ScriptWorld {
     ) -> Res<car_watcher::watchloop::RecoveryFacts> {
         call(&self.calls, vec!["facts".into()]);
         let mut facts = BTreeMap::new();
-        if let Value::Object(given) = field(&self.whole, "facts") {
+        let sample = self
+            .script
+            .next("samples", field(&self.whole, "facts").clone());
+        if let Value::Object(given) = &sample {
             for rule in car_engine::impossible::RECOVERY_RULES {
                 if let Some(found) = given.get(*rule) {
                     facts.insert(
@@ -592,6 +613,15 @@ impl World for ScriptWorld {
         Ok(Value::Null)
     }
     fn write_self_check(&mut self, written: &Value) -> Res<()> {
+        if self.whole.contains_key("writes") {
+            call(
+                &self.calls,
+                vec!["write".into(), Value::Float(self.clock.now())],
+            );
+            if let Some(error) = raised(&self.script.next("writes", Value::Null)) {
+                return Err(error);
+            }
+        }
         car_codex::compat::files::write_json_atomic(&self.self_check_file, written, "selfcheck.")
             .map_err(|_| Fault::named("OSError", ""))
     }
@@ -625,11 +655,14 @@ pub fn run_loop(request: &Map) -> Value {
         "memory",
         "sweeps",
         "notices",
+        "writes",
+        "samples",
     ];
     let calls: Calls = Rc::default();
     let lines: Rc<RefCell<Vec<Value>>> = Rc::default();
     let clock = Clock(Rc::new(RefCell::new(number(field(&script, "clock")))));
     let mut world = ScriptWorld {
+        warnings: Default::default(),
         home: home.clone(),
         status_file: format!("{state_dir}\\status.json"),
         self_check_file: format!("{state_dir}\\selfcheck.json"),

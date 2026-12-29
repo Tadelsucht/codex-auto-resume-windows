@@ -104,8 +104,8 @@ impl Engine {
                 Value::Object(record) => text_of(record, "thread_id").map(str::to_owned),
                 _ => None,
             };
-            let carried = match record {
-                Value::Object(record) => self.plug_record(record),
+            let carried = match record.into_object() {
+                Ok(record) => self.plug_record(record),
                 _ => Err(Fault::from_class("TypeError")),
             };
             if carried.is_err() {
@@ -422,8 +422,8 @@ impl Engine {
                     guarded_send(channel.as_ref(), &thread, &words, client.as_deref(), &guard)
                 }
             });
-            match sent {
-                Ok(Value::Object(response)) => response,
+            match sent.ok().and_then(|v| v.into_object().ok()) {
+                Some(response) => response,
                 _ => crate::py::row(vec![("outcome", Value::from("unknown"))]),
             }
         };

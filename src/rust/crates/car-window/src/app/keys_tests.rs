@@ -34,6 +34,33 @@ fn focused(s: &super::super::Scene) -> Option<crate::page::Key> {
 }
 
 #[test]
+fn only_sortable_lists_take_forward_tab_on_the_heading() {
+    use car_ui::list::List;
+    with_settings_scene(|surface, s, d| {
+        ready(surface, s, d);
+        d.complete(Read::Dashboard, golden("dashboard"), 0);
+        d.page = "pending".into();
+        surface.rebuild(s, d, s.hero.clone());
+        surface.contents(s, d);
+        let id = s.shell.nodes.id("records").unwrap();
+        s.shell.nodes.stops = vec![id];
+        for sortable in [false, true] {
+            s.shell.tree.change::<List>(id, |l| {
+                l.sortable = sortable;
+                None
+            });
+            s.router.focus = s.shell.tabs.last().copied();
+            s.input(key(9, false), "pending");
+            assert_eq!(s.router.focus, Some(id));
+            assert_eq!(
+                s.shell.tree.get::<List>(id).unwrap().heading_focus,
+                sortable.then_some(0)
+            );
+        }
+    });
+}
+
+#[test]
 fn tab_goes_on_from_a_button_that_went_off_under_the_keyboard() {
     with_settings_scene(|surface, s, d| {
         ready(surface, s, d);

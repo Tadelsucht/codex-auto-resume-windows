@@ -500,3 +500,144 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
         (values[n / 2 - 1] + values[n / 2]) / 2.0
     })
 }
+
+/// Read all homes without retaining a list. A due attempt parked by a gate has
+/// already moved next_retry_at forward by the time the self-check runs. A
+/// scheduled retry without that gate has not yet been looked at.
+fn visit_waiting(
+    db: &rusqlite::Connection,
+    now: f64,
+    grace: f64,
+    default_only: bool,
+    mut visit: impl FnMut(&str, &str, &str),
+) -> Result<bool> {
+    use crate::machine::vocab::WAITING;
+    use crate::value::{each_row, get, marks, text_of, truthy, words};
+    let mut args = vec![
+        Value::Float(now),
+        Value::Float(now - grace),
+        Value::Float(now),
+    ];
+    args.extend(words(WAITING));
+    // The default home's history probe also needs to distinguish no records
+    // from intentional waits. Keep its oldest-first lock sampling order.
+    let scope = if default_only {
+        "i.home_key='' ORDER BY i.detected_at, i.interruption_id"
+    } else {
+        "is_due"
+    };
+    let mut any = false;
+    let sql=format!("SELECT i.home_key,i.thread_id,i.last_error,
+        (i.cancel_requested=0 AND i.hold IS NULL
+        AND coalesce(t.enabled,1)=1 AND coalesce(i.not_before,0)<=?
+        AND (i.reset_at IS NULL OR i.reset_at<=?)
+        AND (i.next_retry_at<=? OR (i.gate_eval_at IS NOT NULL
+          AND i.state IN ('waiting_for_app','waiting_for_loaded_thread','waiting_for_usage','waiting_retry')))) AS is_due
+        FROM interruptions i LEFT JOIN threads t ON t.thread_id=i.thread_id
+        WHERE i.state IN ({}) AND {scope}", marks(WAITING.len()));
+    each_row(db, &sql, &args, |row| {
+        any = true;
+        if truthy(get(&row, "is_due")) {
+            visit(
+                text_of(&row, "home_key").unwrap_or(""),
+                text_of(&row, "thread_id").unwrap_or(""),
+                text_of(&row, "last_error").unwrap_or(""),
+            );
+        }
+    })?;
+    Ok(any)
+}
+
+fn wait_sample(
+    db: &rusqlite::Connection,
+    now: f64,
+    grace: f64,
+    visit: impl FnMut(&str, &str, &str),
+) -> Result<f64> {
+    use crate::value::scalar;
+    visit_waiting(db, now, grace, false, visit)?;
+    // A submission alone is not confirmation. Preserve the high water mark
+    // across history pruning, in the same bounded note as the notice keys.
+    let at = scalar(db, "SELECT max(turn_started_at) FROM interruptions", &[])?;
+    Ok(finite_value(&at, None).unwrap_or_default())
+}
+
+impl Store {
+    /// Only for skipped failures with a new label. Match this home's
+    /// existing records and manual exclusions in batches, never one read per id.
+    pub fn check_changed_threads(
+        &self,
+        home: &str,
+        ids: &mut std::collections::BTreeMap<&str, bool>,
+    ) -> Result<()> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        self.read(|db| {
+            // Each id is bound once. A manual exclusion wins even for a known id.
+            let mut entries = ids.iter_mut().peekable();
+            while entries.peek().is_some() {
+                let mut batch = entries.by_ref().take(512).collect::<Vec<_>>();
+                let args = batch.iter().map(|(id, _)| **id).collect::<Vec<_>>();
+                let values = (0..args.len())
+                    .map(|i| format!("({i},?)"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let sql = format!(
+                    "WITH wanted(pos,id) AS (VALUES {values})
+                    SELECT w.pos, t.enabled, i.thread_id IS NOT NULL FROM wanted w
+                    LEFT JOIN threads t ON t.thread_id=w.id
+                    LEFT JOIN interruptions i ON i.thread_id=w.id AND i.home_key=?
+                    GROUP BY w.pos"
+                );
+                let mut stmt = db.prepare(&sql)?;
+                let mut rows =
+                    stmt.query(rusqlite::params_from_iter(args.into_iter().chain([home])))?;
+                while let Some(row) = rows.next()? {
+                    let pos = row.get::<_, u32>(0)? as usize;
+                    let enabled = row.get::<_, Option<i64>>(1)? != Some(0);
+                    let known: bool = row.get(2)?;
+                    let value = &mut batch[pos].1;
+                    **value = enabled && (**value || known);
+                }
+            }
+            Ok(())
+        })
+    }
+
+    pub fn visit_due_waits(
+        &self,
+        now: f64,
+        grace: f64,
+        mut visit: impl FnMut(&str),
+    ) -> Result<f64> {
+        self.visit_due_by_home(now, grace, |_, reason| visit(reason))
+    }
+
+    pub fn visit_due_by_home(
+        &self,
+        now: f64,
+        grace: f64,
+        mut visit: impl FnMut(&str, &str),
+    ) -> Result<f64> {
+        self.read(|db| wait_sample(db, now, grace, |home, _, reason| visit(home, reason)))
+    }
+
+    /// Visit only due default-home records, returning whether any wait exists there.
+    pub fn visit_default_waits(
+        &self,
+        now: f64,
+        grace: f64,
+        mut visit: impl FnMut(&str, &str),
+    ) -> Result<bool> {
+        self.read(|db| {
+            visit_waiting(db, now, grace, true, |_, thread, reason| {
+                visit(thread, reason)
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "wait_sample_tests.rs"]
+mod wait_sample_tests;

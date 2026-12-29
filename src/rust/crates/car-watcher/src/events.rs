@@ -384,6 +384,7 @@ impl Events {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use car_machine::json::NULL;
 
     #[test]
     fn tray_reload_off_routes_new_cards_to_toast_until_on() {
@@ -428,8 +429,7 @@ mod tests {
     #[test]
     fn closed_before_start_is_a_bounded_refusal() {
         let events = Events::new();
-        let request =
-            || events.start_surfaces("", &crate::surface::catalog(), &Value::Null, "", "");
+        let request = || events.start_surfaces("", &crate::surface::catalog(), &NULL, "", "");
         for _ in 0..3 {
             assert!(request());
             assert!(events.next(Duration::ZERO).is_some());
@@ -443,7 +443,7 @@ mod tests {
     #[test]
     fn a_late_refusal_ends_the_tray_request() {
         let events = Events::new();
-        assert!(events.start_surfaces("", &crate::surface::catalog(), &Value::Null, "", ""));
+        assert!(events.start_surfaces("", &crate::surface::catalog(), &NULL, "", ""));
         events.tray_started(false);
         assert!(!events.tray_requested());
         events.close_surfaces();
@@ -454,14 +454,14 @@ mod tests {
     #[test]
     fn a_late_start_still_gets_a_snapshot_and_close() {
         let events = Events::new();
-        let requested = events.start_surfaces("", &crate::surface::catalog(), &Value::Null, "", "");
+        let requested = events.start_surfaces("", &crate::surface::catalog(), &NULL, "", "");
         events.tray_started(true);
         assert!(requested);
         events.queue_snapshot(Value::Null, Value::Null);
         events.closed();
         events.close_surfaces();
         for kind in ["surfaces", "snapshot", "close"] {
-            let Some(Value::Object(event)) = events.next(Duration::ZERO) else {
+            let Some(Value::Object(event)) = &events.next(Duration::ZERO) else {
                 panic!()
             };
             assert_eq!(event.get("kind"), Some(&kind.into()));
@@ -474,7 +474,7 @@ mod tests {
             let mut next = notice(n);
             next.kind = crate::afterwork::GRACE.into();
             next.key = Value::Null;
-            let Value::Object(card) = crate::notices::card_event(n, &next) else {
+            let Value::Object(card) = &crate::notices::card_event(n, &next) else {
                 panic!()
             };
             assert_eq!(card.get("key"), Some(&"power_grace".into()));
@@ -520,7 +520,7 @@ mod tests {
             events.end(0);
             let taken = poster.join().expect("the poster");
             let mut kinds = Vec::new();
-            while let Some(Value::Object(found)) = events.next(Duration::ZERO) {
+            while let Some(Value::Object(found)) = &events.next(Duration::ZERO) {
                 if let Some(Value::Str(kind)) = found.get("kind") {
                     kinds.push(kind.as_str().unwrap_or_default().to_owned());
                 }
@@ -553,7 +553,7 @@ mod tests {
             events.end(0);
             let shown = poster.join().expect("the poster");
             let mut demo = false;
-            while let Some(Value::Object(found)) = events.next(Duration::ZERO) {
+            while let Some(Value::Object(found)) = &events.next(Duration::ZERO) {
                 demo |= matches!(found.get("kind"), Some(Value::Str(kind)) if kind.as_str() == Some("demo"));
             }
             if shown && !demo {

@@ -113,14 +113,12 @@ struct ProbeView(RefCell<Script>);
 impl View for ProbeView {
     fn records_in(&self, _states: &[&str]) -> Result<Vec<Value>, ReadFailed> {
         log(vec![text("records_in")]);
-        match self
-            .0
+        self.0
             .borrow_mut()
             .take("records", Value::Array(Vec::new()))
-        {
-            Ok(Value::Array(rows)) => Ok(rows),
-            _ => Err(ReadFailed("RuntimeError")),
-        }
+            .ok()
+            .and_then(|v| v.into_array().ok())
+            .ok_or(ReadFailed("RuntimeError"))
     }
     fn settings(&self) -> Result<Value, ReadFailed> {
         log(vec![text("settings")]);
@@ -141,7 +139,7 @@ impl watch::SaltStore for Secrets {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take("read", Value::Null)?;
-        Ok(match found {
+        Ok(match &found {
             Value::Str(salt) => salt.as_str().map(str::to_owned),
             _ => None,
         })
@@ -288,20 +286,19 @@ fn private(directory: &Path) -> bool {
 impl ProbeWorld {
     fn new(spec: &Value) -> ProbeWorld {
         let script = shared(spec);
-        let own = match take(&script, "own", Value::Array(Vec::new())) {
-            Ok(Value::Array(items)) => items,
-            _ => Vec::new(),
-        };
+        let own = take(&script, "own", Value::Array(Vec::new()))
+            .ok()
+            .and_then(|v| v.into_array().ok())
+            .unwrap_or_default();
         let clock = Arc::new(Mutex::new(0.0f64));
         let (listing, asking) = (Arc::clone(&script), Arc::clone(&script));
         let (reading, sleeping) = (Arc::clone(&clock), Arc::clone(&clock));
         ProbeWorld {
             inventory: Box::new(move || {
                 log(vec![text("inventory")]);
-                match take(&listing, "inventory", Value::Array(Vec::new())) {
-                    Ok(Value::Array(rows)) => Some(rows),
-                    _ => None,
-                }
+                take(&listing, "inventory", Value::Array(Vec::new()))
+                    .ok()
+                    .and_then(|v| v.into_array().ok())
             }),
             running: Box::new(move || {
                 log(vec![text("app_running")]);
@@ -406,7 +403,7 @@ fn restart_seam(spec: &Value) -> autoswitch::RestartSeam {
             Value::Object(map) => map.get(key).cloned().unwrap_or(Value::Null),
             _ => Value::Null,
         };
-        if let Value::Array(both) = get("write")
+        if let Value::Array(both) = &get("write")
             && both.len() == 2
         {
             let data = crate::script::bytes(&both[1]).unwrap_or_default();
@@ -418,7 +415,7 @@ fn restart_seam(spec: &Value) -> autoswitch::RestartSeam {
         {
             log(vec![text("between raised"), crate::class_of(&fault)]);
         }
-        Ok(match get("answer") {
+        Ok(match &get("answer") {
             Value::Array(both) if both.len() == 2 => Some((both[0].clone(), both[1].clone())),
             _ => None,
         })
@@ -437,8 +434,8 @@ fn auto_code(
         _ => Value::Null,
     };
     let codex = folder(match spec {
-        Value::Object(map) => map.get("codex").unwrap_or(&Value::Null),
-        _ => &Value::Null,
+        Value::Object(map) => map.get("codex").unwrap_or(&car_machine::json::NULL),
+        _ => &car_machine::json::NULL,
     });
     let reader = shared(&field("reader"));
     let idle = shared(&field("idle"));

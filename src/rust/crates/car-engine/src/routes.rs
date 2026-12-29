@@ -261,8 +261,12 @@ impl Engine {
                     client.as_deref(),
                 ))
             }));
-            match found {
-                Ok(Ok(Value::Object(response))) => guard.receipt(response),
+            match found
+                .ok()
+                .and_then(Result::ok)
+                .and_then(|v| v.into_object().ok())
+            {
+                Some(response) => guard.receipt(response),
                 _ => row(vec![("outcome", Value::from("unknown"))]),
             }
         };

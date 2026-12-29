@@ -5,8 +5,6 @@
 //! [`SystemHost`] is the real one, over car-platform and car-config. The differential harness wraps it and
 //! stands in for what the reference's golden installation stands in for (the watcher's mutex, the Run key, the
 //! policy keys, the clock): see `car-harness/src/bridge.rs`.
-//!
-//! Every method says which Python call it answers.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -74,7 +72,7 @@ const CONTROL_ERROR: &str = "ControlError";
 /// Between a carried ControlError's code (a closed word) and its message.
 const CODE_END: char = '\u{1f}';
 
-/// The three named events the control layer signals (`win/sync.py`): Retry now's look-now, Stop watcher's stop,
+/// The three named events the control layer signals: Retry now's look-now, Stop watcher's stop,
 /// and the demo card of Show me what happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -671,7 +669,7 @@ impl Host for SystemHost {
     fn host_app(&self, pid: Option<u32>, started_by: Option<f64>) -> Value {
         let verdict = car_platform::kernel::host_app(pid, started_by);
         let mut map = Map::new();
-        map.insert(Str::from("state"), Value::from(verdict.state));
+        map.insert(Str::from("state"), Value::from(verdict.state.as_str()));
         map.insert(Str::from("family"), Value::from(verdict.family));
         map.insert(Str::from("app"), Value::from(verdict.app));
         Value::Object(map)

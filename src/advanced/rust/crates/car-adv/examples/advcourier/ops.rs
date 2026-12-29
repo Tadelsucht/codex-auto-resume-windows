@@ -209,8 +209,8 @@ fn byte_list(data: &[u8]) -> Value {
 
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
     match value {
-        Value::Object(found) => found.get(key).unwrap_or(&Value::Null),
-        _ => &Value::Null,
+        Value::Object(found) => found.get(key).unwrap_or(&car_machine::json::NULL),
+        _ => &car_machine::json::NULL,
     }
 }
 
@@ -683,10 +683,10 @@ fn channels_send(args: &[Value]) -> Out {
             local: &local,
         },
     };
-    let Value::Object(row) = untagged(arg(args, 3)?) else {
+    let Value::Object(row) = &untagged(arg(args, 3)?) else {
         return Err(bad());
     };
-    let answer = match channels::send(text(arg(args, 2)?)?, &row, &secrets, &seams) {
+    let answer = match channels::send(text(arg(args, 2)?)?, row, &secrets, &seams) {
         Ok(word) => object([("ok", Value::from(word))]),
         Err(failure) => failure_value(&failure),
     };

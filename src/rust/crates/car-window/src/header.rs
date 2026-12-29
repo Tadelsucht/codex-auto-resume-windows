@@ -61,6 +61,14 @@ impl Widget for Card {
         )
     }
 }
+/// The page says its own name to a screen reader from the first walk on, before any focus moves.
+struct NamedPage(String);
+impl Widget for NamedPage {
+    fn said(&self) -> Said<'_> {
+        Said::new(access::Role::Page, &self.0)
+    }
+}
+
 struct Strip(String);
 impl Widget for Strip {
     fn said(&self) -> Said<'_> {
@@ -83,6 +91,7 @@ pub struct Shell {
     pub footer: Option<[NodeId; 2]>,
     pub light: NodeId,
     pub labels: [NodeId; 2],
+    pub(crate) labels_changed: bool,
     pub room: Room,
     pub(crate) heading: NodeId,
     pub(crate) pill_in_header: bool,
@@ -237,7 +246,12 @@ impl Layout<'_> {
                 Spoken(pill),
             )
         });
-        let page = builder.tree.add(root, Style::default(), None).unwrap();
+        let heading = pages
+            .iter()
+            .position(|p| p.name == data.page)
+            .and_then(|i| builder.tree.widget(tabs[i]))
+            .map(|tab| Box::new(NamedPage(tab.name().to_owned())) as Box<dyn Widget>);
+        let page = builder.tree.add(root, Style::default(), heading).unwrap();
         let mut bottom = room.height;
         let footer = (data.page == "settings").then(|| {
             let restore = Button::new(data.word(self.locale, "action.restore"), Weight::Plain);
@@ -371,6 +385,7 @@ impl Layout<'_> {
             footer,
             light,
             labels,
+            labels_changed: false,
             room,
             pill_in_header,
             heading: top,
@@ -394,15 +409,7 @@ impl Layout<'_> {
             }
         }
         shell.place_day(self.theme, *m);
-        for id in labels {
-            let label = shell.tree.get::<Label>(id).unwrap();
-            if m.up(label.widths(m).ideal) > shell.tree.pixels(id).w {
-                shell.nodes.tips.insert(
-                    id,
-                    car_ui::tip::Tip::new(label.name(), std::time::Duration::from_secs(5)),
-                );
-            }
-        }
+        shell.header_tips(m, self.clock);
         shell
     }
 }
@@ -528,12 +535,37 @@ fn mounted_caption_reserves_the_tabs_pill_page_and_footer_in_both_directions() {
         overview.page = "overview".into();
         let main = layout.build(&overview, &hero, &NoPlug);
         assert!(main.footer.is_none());
+        let (nodes, _) = access::read(&main.tree, layout.clock, "", None);
+        let page = nodes
+            .iter()
+            .find(|node| node.key == main.page.key())
+            .unwrap();
+        assert_eq!(page.said.name, overview.word(locale, "nav.overview"));
+        assert_eq!(page.said.role, access::Role::Page);
+        assert!(page.scroll.is_some());
         assert_eq!(hit((750, 918), size, grip, &main.header.caption).code(), 1);
         assert_eq!(hit((750, 926), size, grip, &main.header.caption).code(), 15);
     }
 }
 
 impl Shell {
+    pub(crate) fn header_tips(&mut self, m: &Measuring<'_>, clock: &Clock) {
+        for id in self.labels {
+            let label = self.tree.get::<Label>(id).unwrap();
+            if m.up(label.widths(m).ideal) > self.tree.pixels(id).w {
+                self.nodes.tip(
+                    id,
+                    label.name().to_owned(),
+                    std::time::Duration::from_secs(5),
+                    clock,
+                );
+            } else {
+                self.nodes.tips.remove(&id);
+            }
+        }
+        self.labels_changed = false;
+    }
+
     pub fn audit(&self, skin: &Skin, m: Measuring<'_>) -> Vec<String> {
         let mut lines = audit::audit("window", &self.tree, skin, m, self.room.flow);
         let mut checks = Checks::new(self.room.scale, self.room.flow);

@@ -1,4 +1,4 @@
-//! `controlcli.py`: the JSON bridge over the shared control layer - its commands, its framing and its refusals.
+//! The JSON bridge over the shared control layer - its commands, its framing and its refusals.
 //!
 //! The standalone window drives the product through this, so it re-implements no validation, defaults or
 //! persistence. Two ways to call it, one set of commands:
@@ -25,7 +25,7 @@ use crate::layer::Control;
 
 pub mod command;
 pub mod reply;
-pub use command::{Asked, Command, Given, PLAIN, WITH_ARGUMENT, given};
+pub use command::{Asked, Command, Given, given};
 pub use reply::Reply;
 
 /// Big enough for the largest Save the settings layer accepts (`MAX_LINE`), counted in characters.
@@ -86,11 +86,10 @@ pub fn payload(raw: &Value) -> Result<Map, ControlError> {
         unreachable!()
     };
     // `json.loads(text)`: a text holding half of a pair is read like any other text.
-    match loads_text(text) {
-        Ok(Value::Object(map)) => Ok(map),
-        Ok(_) => Err(ControlError::plain("argument must be a JSON object")),
-        Err(_) => Err(ControlError::plain("argument must be JSON")),
-    }
+    loads_text(text)
+        .map_err(|_| ControlError::plain("argument must be JSON"))?
+        .into_object()
+        .map_err(|_| ControlError::plain("argument must be a JSON object"))
 }
 
 /// `json.loads(text)` over a Python `str`, lone surrogates and all. car-machine's reader takes a `&str`, which
@@ -187,7 +186,7 @@ pub fn argument(raw: &str, stdin: Option<&mut dyn Read>) -> Result<Value, Contro
 
 /// `statistics_days(payload)`: absent, or a number from 1 to 3650.
 pub fn statistics_days(payload: &Map) -> Res<Option<Value>> {
-    let days = payload.get("days").unwrap_or(&Value::Null);
+    let days = payload.get("days").unwrap_or(&car_machine::json::NULL);
     let valid = match days {
         Value::Null => true,
         Value::Int(_) | Value::Float(_) => {
@@ -275,7 +274,7 @@ fn answer(control: &Control, line: &str) -> (Value, Value) {
         Ok(request) => request,
         Err(_) => return (Value::Null, rejected("request must be JSON", FALLBACK_CODE)),
     };
-    let Value::Object(request) = request else {
+    let Value::Object(request) = &request else {
         return (
             Value::Null,
             refused(&ControlError::plain("request must be a JSON object")),
@@ -287,8 +286,8 @@ fn answer(control: &Control, line: &str) -> (Value, Value) {
         return (id, refused(&ControlError::plain("id must be an integer")));
     }
     let reply = unwound(|| {
-        let argument = request.get("argument").unwrap_or(&Value::Null);
-        match Asked::read(request.get("command").unwrap_or(&Value::Null)) {
+        let argument = request.get("argument").unwrap_or(&car_machine::json::NULL);
+        match Asked::read(request.get("command").unwrap_or(&car_machine::json::NULL)) {
             Asked::Known(command) => match payload(argument) {
                 Ok(body) => dispatch(control, command, &body),
                 Err(error) => error.into(),
@@ -389,8 +388,8 @@ fn line_done(control: &Control, raw: &str, output: &mut dyn Write) -> bool {
     let line = match encode(&[
         envelope(&id, &reply),
         envelope(&id, &generic()),
-        envelope(&Value::Null, &reply),
-        envelope(&Value::Null, &generic()),
+        envelope(&car_machine::json::NULL, &reply),
+        envelope(&car_machine::json::NULL, &generic()),
     ]) {
         Ok(line) => line,
         Err(_) => return false,

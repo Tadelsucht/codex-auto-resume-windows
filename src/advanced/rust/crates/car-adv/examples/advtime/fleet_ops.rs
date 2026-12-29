@@ -31,7 +31,7 @@ fn pure(case: &Map) -> Value {
     match text(get(case, "name")).as_str() {
         "alias_valid" => Value::Bool(car_adv_control::control::fleet::peers::alias_valid(&at(0))),
         "clean" => {
-            let stem = match at(1) {
+            let stem = match &at(1) {
                 Value::Str(text) => Some(text.as_str().unwrap_or_default().to_owned()),
                 _ => None,
             };

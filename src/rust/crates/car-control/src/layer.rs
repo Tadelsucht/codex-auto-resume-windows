@@ -341,7 +341,7 @@ impl Control {
             kept_file.get(notice_kinds::FIELD).unwrap_or(&Value::Null),
             &Value::Array(Vec::new()),
         );
-        let Value::Array(stored) = stored else {
+        let Ok(stored) = stored.into_array() else {
             return Ok(changes);
         };
         let kept: Vec<Value> = stored
@@ -403,8 +403,8 @@ impl Control {
         }
         described
             .into_iter()
-            .map(|entry| {
-                let Value::Object(mut map) = entry else {
+            .map(|mut entry| {
+                let Value::Object(map) = &mut entry else {
                     return entry;
                 };
                 let name = map
@@ -420,7 +420,7 @@ impl Control {
                         map.insert(Str::from("ceiling"), ceiling.clone());
                     }
                 }
-                Value::Object(map)
+                entry
             })
             .collect()
     }

@@ -16,6 +16,7 @@ pub fn shared(v: &View<'_>) -> Option<Shared> {
 }
 #[derive(Default)]
 pub struct State {
+    pub view: crate::frame::order::Bookmark,
     pub c: Catalog,
     pub status: Map,
     pub prompts: Map,
@@ -23,6 +24,7 @@ pub struct State {
     pub history: Vec<Map>,
     pub pending: Vec<Map>,
     pub names: Vec<(String, String)>,
+    pub recent: Vec<(String, String)>,
     pub picked: Vec<(String, String)>,
     pub counts: Vec<Value>,
     pub opening: Option<String>,
@@ -33,18 +35,28 @@ pub struct State {
     pub saved: Option<String>,
     pub composing: RefCell<std::rc::Weak<RefCell<crate::editor::Draft>>>,
 }
+/// The start of an id that no other id of the list has: eight characters, and more only where conversations made within
+/// the same minute begin alike.
+pub fn apart(id: &str, names: &[(String, String)]) -> String {
+    let alike = |other: &str| {
+        let both = id.chars().zip(other.chars());
+        both.take_while(|(a, b)| a == b).count()
+    };
+    let others = names.iter().map(|p| p.0.as_str());
+    let most = others.filter(|other| *other != id).map(alike).max();
+    let most = most.unwrap_or(0);
+    id.chars().take((most + 1).max(8)).collect()
+}
 pub fn add_conversation(names: &mut Vec<(String, String)>, (id, mut name): (String, String)) {
     if names.iter().any(|p| p.0 == id) {
         return;
     }
-    if names.iter().any(|(other, label)| {
-        *label == name
-            || other
-                .get(..8)
-                .is_some_and(|prefix| *label == format!("{name} ({prefix})"))
-    }) && let Some(prefix) = id.get(..8)
+    let taken = format!("{name} (");
+    if names
+        .iter()
+        .any(|(_, label)| *label == name || label.starts_with(&taken))
     {
-        name += &format!(" ({prefix})");
+        name += &format!(" ({})", apart(&id, names));
     }
     names.push((id, name))
 }
@@ -61,6 +73,7 @@ impl State {
         self.names
             .iter()
             .chain(&self.picked)
+            .chain(&self.recent)
             .find(|p| p.0 == id)
             .map_or_else(|| id.chars().take(8).collect(), |p| p.1.clone())
     }
@@ -100,18 +113,36 @@ impl State {
                 names.push(p.clone())
             }
         }
+        self.names = Self::labelled(names);
+    }
+    pub fn schedule_choices(&self) -> crate::work::Choices {
+        if self.recent.is_empty() {
+            return self.names.clone();
+        }
+        let mut names = self.recent.clone();
+        for pair in &self.names {
+            if names.len() >= 200 {
+                break;
+            }
+            if !names.iter().any(|p| p.0 == pair.0) {
+                names.push(pair.clone());
+            }
+        }
+        Self::labelled(names)
+    }
+    fn labelled(mut names: crate::work::Choices) -> crate::work::Choices {
         let mut counts = std::collections::HashMap::new();
         for (_, s) in &names {
             *counts.entry(s.clone()).or_insert(0) += 1;
         }
-        for (id, s) in &mut names {
-            if counts[s] > 1
-                && let Some(prefix) = id.get(..8)
-            {
-                *s += &format!(" ({prefix})")
-            }
+        let told: Vec<_> = names
+            .iter()
+            .map(|(id, s)| (counts[s] > 1).then(|| format!(" ({})", apart(id, &names))))
+            .collect();
+        for ((_, s), told) in names.iter_mut().zip(told) {
+            *s += &told.unwrap_or_default();
         }
-        self.names = names;
+        names
     }
     pub fn counts_changed(&mut self) -> bool {
         let keys = [
@@ -148,6 +179,14 @@ impl State {
             }
         };
         match cmd {
+            "advanced-conversations" => {
+                // Threads.own has already excluded archived and disabled conversations.
+                self.recent = maps(r, "conversations")
+                    .take(200)
+                    .filter(|_| yes(r, "done"))
+                    .filter_map(|m| Some((text(m, "thread_id")?.into(), text(m, "name")?.into())))
+                    .collect();
+            }
             "advanced-list" => {
                 self.c.adopt(r.clone());
                 self.known |= !self.c.list.is_empty();

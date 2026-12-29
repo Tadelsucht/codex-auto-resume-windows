@@ -49,8 +49,8 @@ fn case(home: &std::path::Path, capability: &str, armed: &[&str], setup: &str) -
         home = quoted(&home.to_string_lossy()),
         armed = armed.join(", "),
     );
-    match car_machine::compat::loads(&text).expect("the case") {
-        Value::Object(map) => Case::new(&map),
+    match &car_machine::compat::loads(&text).expect("the case") {
+        Value::Object(map) => Case::new(map),
         other => panic!("not an object: {other:?}"),
     }
 }

@@ -34,7 +34,10 @@ use crate::values::{
 use crate::workspace;
 
 mod batch;
+pub use batch::HistorySample;
 mod chain;
+mod changes;
+use changes::{HistoryChange, Scan};
 mod failed;
 mod projections;
 mod queue;
@@ -138,6 +141,7 @@ pub const OWNER_HELD_FOR: f64 = 600.0;
 
 /// What `owner` answered: the conversation, why not, the index in its chain.
 type Owned = (Option<String>, Option<Why>, usize);
+type Observed = (Owned, HistoryChange);
 
 /// b2fix (beta.2 review): the owners [`LocalSource::passed_over_remembered`] already looked up - one threads scan
 /// (`instr(rollout_path, ?)`) and a chain each - keyed by the turn's conversation id and turn id, for this reader's life
@@ -146,7 +150,8 @@ type Owned = (Option<String>, Option<Why>, usize);
 #[derive(Default)]
 pub struct Owners {
     scope: (BTreeSet<String>, BTreeSet<String>),
-    held: std::collections::HashMap<(String, String), (f64, Owned)>,
+    held: std::collections::HashMap<(String, String), (f64, Observed)>,
+    accepted: indexmap::IndexMap<String, String>,
     looked_up: usize,
 }
 
@@ -158,14 +163,14 @@ impl Owners {
         }
     }
 
-    fn get(&self, key: &(String, String), now: f64) -> Option<Owned> {
+    fn get(&self, key: &(String, String), now: f64) -> Option<Observed> {
         self.held
             .get(key)
             .filter(|(at, _)| (0.0..OWNER_HELD_FOR).contains(&(now - at)))
             .map(|(_, owned)| owned.clone())
     }
 
-    fn put(&mut self, key: (String, String), now: f64, owned: Owned) {
+    fn put(&mut self, key: (String, String), now: f64, owned: Observed) {
         self.looked_up += 1;
         // One that no longer stands answers nothing: it goes with the next look-up, not only once OWNERS_HELD of them
         // have gathered, each two or three small texts of their own.
@@ -422,16 +427,17 @@ mod tests {
     #[test]
     fn an_owner_that_no_longer_stands_is_not_kept() {
         let mut owners = Owners::default();
+        let observed = |number| ((None, None, number), HistoryChange::None);
         let key = |number: usize| (format!("thread-{number}"), format!("turn-{number}"));
         // One failed turn every five minutes: two stand at a time, and a day leaves no more behind.
         for number in 0..288 {
             let now = number as f64 * 300.0;
-            owners.put(key(number), now, (None, None, number));
+            owners.put(key(number), now, observed(number));
             assert!(owners.held.len() <= 2, "{} are kept", owners.held.len());
-            assert_eq!(owners.get(&key(number), now), Some((None, None, number)));
+            assert_eq!(owners.get(&key(number), now), Some(observed(number)));
             if number > 1 {
                 assert_eq!(
-                    owners.get(&key(number - 1), now).map(|one| one.2),
+                    owners.get(&key(number - 1), now).map(|(one, _)| one.2),
                     Some(number - 1)
                 );
                 assert_eq!(owners.get(&key(number - 2), now), None);
@@ -439,14 +445,32 @@ mod tests {
         }
         // Within their time OWNERS_HELD of them stand, the oldest let go first.
         for number in 0..OWNERS_HELD + 5 {
-            owners.put(
-                key(number),
-                1e6 + number as f64 * 0.001,
-                (None, None, number),
-            );
+            owners.put(key(number), 1e6 + number as f64 * 0.001, observed(number));
         }
         assert_eq!(owners.held.len(), OWNERS_HELD);
         assert_eq!(owners.get(&key(4), 1e6 + 2.0), None);
         assert!(owners.get(&key(5), 1e6 + 2.0).is_some());
+    }
+
+    #[test]
+    fn the_last_turns_taken_are_kept_for_so_many_conversations() {
+        let home = std::env::temp_dir();
+        let source = LocalSource::new(
+            Arc::new(crate::system::PolicyOs),
+            home.to_str().unwrap(),
+            None,
+        )
+        .unwrap();
+        let name = |number: usize| format!("thread-{number}");
+        for number in 0..OWNERS_HELD + 5 {
+            source.accepted(&name(number), "turn");
+            // A conversation that takes another turn is kept once, as the newest.
+            source.accepted(&name(0), &format!("turn-{number}"));
+        }
+        let owners = source.owners.lock().unwrap();
+        assert_eq!(owners.accepted.len(), OWNERS_HELD);
+        assert!(owners.accepted.contains_key(&name(0)));
+        assert!(!owners.accepted.contains_key(&name(5)));
+        assert!(owners.accepted.contains_key(&name(6)));
     }
 }

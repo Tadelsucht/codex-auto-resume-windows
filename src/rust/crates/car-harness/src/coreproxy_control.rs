@@ -141,10 +141,7 @@ fn method(control: &Control, name: &str, args: &[Value]) -> Option<Value> {
             found.map_or(Value::Null, Value::Float)
         }),
         "failure_unseen" | "unconfirmed_unseen" => {
-            let marks = match arg(0) {
-                Value::Object(map) => Some(map),
-                _ => None,
-            };
+            let marks = arg(0).into_object().ok();
             let found = if name == "failure_unseen" {
                 control.failure_unseen(marks.as_ref())
             } else {
@@ -245,7 +242,7 @@ mod tests {
     #[test]
     fn a_flag_that_is_not_a_bool_is_refused_as_the_reference_refuses_it() {
         let found = flag(&Value::from(1_i64), "enabled").unwrap_err();
-        let Value::Object(map) = found else {
+        let Value::Object(map) = &found else {
             panic!("a raise");
         };
         assert_eq!(text(map.get("raised")), "ControlError");

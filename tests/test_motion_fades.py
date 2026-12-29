@@ -22,11 +22,13 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+CRATES = ROOT / "src/rust/crates"
+WINDOW = CRATES / "car-window/src"
+UI = CRATES / "car-ui/src"
 for _path in (str(ROOT / "src"), str(ROOT / "scripts" / "build"), str(ROOT / "tests")):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-import guiscan  # noqa: E402
 import make_motion  # noqa: E402
 import motion_plan  # noqa: E402
 from motion_plan import PlanError  # noqa: E402
@@ -106,58 +108,42 @@ class DropDownTests(unittest.TestCase):
                                              "frames": 11, "step": 15})
 
     def test_the_render_gives_the_drop_down_its_open_look_and_its_hover(self):
-        opened = guiscan.member_body("SettingsForm", "ComboLooksOpen")
-        self.assertIn('GetField("drop", own)', opened)
-        self.assertIn('GetField("chevron", own)', opened)
-        # v0.6.26 (review P1): by the drop-down's own change, as OpenList and CloseList make it - its face's glide told and
-        # its chevron sent round - so a clocked motion draws both gliding (test_motion_render_clock), not a cut.
-        self.assertIn("face.Changed();", opened)
-        self.assertIn("chevron.To(open ? 1.0 : 0.0, Motion.Allowed(combo));", opened)
-        self.assertNotIn("chevron.Jump(", opened)
-        product = guiscan.read("src/gui/SoftCombo.cs")
-        self.assertIn("chevron.To(1.0, Motion.Allowed(this));", product)
-        self.assertIn("chevron.To(0.0, fade);", product)
-        self.assertIn('RenderMs(listed, "close_ms") < 0', guiscan.member_body("SettingsForm", "RenderComboOpen"),
-                      "a closing list starts the drop-down back to its closed look at once, as CloseList does")
-        # v0.6.26 (audit-apng M6): the render face's hover is the control's own change, found in RenderHover.
-        self.assertIn('type.GetField("faceHover", RenderOwn)', guiscan.member_body("SettingsForm", "RenderHover"))
-        self.assertIn("RenderComboOpen(Map(frame, \"droplist\"));", guiscan.member_body("SettingsForm", "RenderState"))
-        self.assertIn("private SoftDropList drop;", guiscan.read("src/gui/SoftCombo.cs"))
-        self.assertIn("private readonly Transition chevron;", guiscan.read("src/gui/SoftCombo.cs"))
-        self.assertIn("private bool faceHover;", guiscan.read("src/gui/SoftCombo.cs"))
-
+        render = (WINDOW / "settings/render.rs").read_text(encoding="utf-8")
+        combo = (UI / "combo.rs").read_text(encoding="utf-8")
+        self.assertIn('self.render_face(v, f.text("pressed"), f.text("hover"))', render)
+        self.assertIn('list["close_ms"].as_f64().is_none_or(|t| t < 0.)', render)
+        self.assertIn('combo.borrow_mut().expand(v.clock, false)', render)
+        self.assertIn('field.combo.borrow_mut().close(v.clock, false)', render)
+        self.assertIn('list["hover"].as_str()', render)
+        for method, target in (("expand", "1."), ("close", "0.")):
+            body = combo.split("pub fn " + method + "(", 1)[1].split("\n    }", 1)[0]
+            self.assertIn("self.changed(clock)", body)
+            self.assertIn(f"self.turn.go(clock, {target}, TRANSITION)", body)
+            self.assertNotIn("self.turn.jump(", body)
 
 class RenderFadeTests(unittest.TestCase):
     def test_the_menu_and_the_list_fade_as_their_own_painters_fade(self):
-        opening = guiscan.member_body("SettingsForm", "RenderOpening")
-        self.assertIn("appear / Math.Max(1, Motion.Duration)", opening)
-        self.assertIn("(int)Math.Round(255 * eased)", opening)
-        self.assertIn("(int)Math.Round(Soft.Px(Brand.SpaceXs) * (1.0 - eased))", opening)
-        closing = guiscan.member_body("SettingsForm", "RenderClosing")
-        self.assertIn("ms / Math.Max(1, Motion.Press)", closing)
-        self.assertIn("from * (1.0 - Motion.Ease(", closing)
-        menu = guiscan.member_body("SettingsForm", "RenderMenu")
-        self.assertIn('RenderMs(menu, "close_ms")', menu)
-        self.assertIn('RenderOpening(RenderMs(menu, "appear_ms"), out alpha, out rise);', menu)
-        self.assertIn("LayFaded(picture, renderMenuLast, renderMenuLastAt, RenderClosing(closing, renderMenuLastAlpha));", menu)
-        listed = guiscan.member_body("SettingsForm", "RenderDropList")
-        self.assertIn("LayFaded(picture, renderListLast, renderListLastAt, RenderClosing(closing, renderListLastAlpha));",
-                      listed)
-        for product, words in (("SoftMenuLayer", "alpha = t >= 1.0 ? 255 : (int)Math.Round(255 * eased);"),
-                               ("SoftMenuLayer", "rise = t >= 1.0 ? 0 : (int)Math.Round(Soft.Px(Brand.SpaceXs) * (1.0 - eased));"),
-                               ("SoftLayerFade", "Lay((int)Math.Round(from * (1.0 - Motion.Ease(t))));"),
-                               ("SoftDropList", "alpha = (int)Math.Round(closingFrom * (1.0 - Motion.Ease(part)));")):
-            self.assertIn(words, guiscan.type_body(product), "the product still fades as the picture does: %s" % product)
+        menu = (WINDOW / "pending/menu.rs").read_text(encoding="utf-8")
+        rows = (WINDOW / "settings/render.rs").read_text(encoding="utf-8")
+        self.assertIn("self.still = Some(menu.frame(&clock, s))", menu)
+        self.assertIn("self.closed.unwrap_or(alpha)", menu)
+        self.assertIn("f64::from(alpha) * (1. - car_brand::motion::ease(part))", menu)
+        self.assertIn("car_ui::combo::Combo::opening(v.room.scale, ms)", rows)
+        self.assertIn("let (from, rise) = opening(self.appearing)", rows)
+        self.assertIn("1. - car_brand::motion::ease(part.min(1.))", rows)
+        self.assertIn("self.rows.layer.pin((alpha, rise))", rows)
+        for source in (menu, rows):
+            self.assertIn("car_ui::clock::PRESS", source)
 
     def test_the_dialog_and_its_veil_fade_in_together(self):
-        alpha = guiscan.member_body("SettingsForm", "RenderDialogAlpha")
-        self.assertIn("appear / Math.Max(1, Motion.Duration)", alpha)
-        self.assertIn("(int)Math.Round(255 * Motion.Ease(t))", alpha)
-        self.assertIn("SetFade((int)Math.Round(255 * Motion.Ease(t)));", guiscan.type_body("SoftDialog"))
-        dialog = guiscan.member_body("SettingsForm", "RenderDialog")
-        self.assertIn('int fade = RenderDialogAlpha(RenderMs(dialog, "appear_ms"));', dialog)
-        self.assertIn("PaintVeil(picture, (int)Math.Round(DialogVeil.FullNow * fade / 255.0));", dialog)
-        self.assertIn("Blend(picture, under, fade);", dialog)
+        timeline = (WINDOW / "timeline.rs").read_text(encoding="utf-8")
+        dialog = (UI / "dialog.rs").read_text(encoding="utf-8")
+        self.assertIn('s.alpha = frame.map("dialog")["appear_ms"]', timeline)
+        self.assertIn("car_ui::dialog::Fade::alpha(", timeline)
+        self.assertIn("p.painter.faded(self.alpha as f32 / 255.", timeline)
+        self.assertIn("car_ui::dialog::veil(theme, alpha)", timeline)
+        self.assertIn("255. * car_brand::motion::ease(elapsed.as_secs_f64() / TRANSITION.as_secs_f64())", dialog)
+        self.assertIn("full * f64::from(alpha) / 255.", dialog)
 
     def test_the_dialog_opens_with_a_step_of_its_own_and_closes_with_a_cut(self):
         frames = motion_plan.expand(plan_of({"set": {"page": "pending", "selected": {"pending": 0}}, "hold": 50},
@@ -196,12 +182,12 @@ class AnsweredTests(unittest.TestCase):
             plan_of({"set": {"answered": "pause"}, "hold": 10})
 
     def test_the_render_takes_the_answer_through_the_window_s_own_retry_now(self):
-        body = guiscan.member_body("SettingsForm", "RenderAnswered")
-        self.assertIn('if (command != "retry-now")', body)
-        self.assertIn("RetryNow();", body)
-        self.assertIn('Ok(RenderAnswer("retry-now", IdArgument(row)))', body)
-        self.assertIn('RenderAnswered(Str(frame, "answered"), writer);', guiscan.member_body("SettingsForm", "RenderState"))
-        self.assertIn('pendingNoteText = check == "asked"', guiscan.member_body("SettingsForm", "RetryNow"))
+        render = (WINDOW / "pending/render.rs").read_text(encoding="utf-8")
+        self.assertIn('let retry = f.text("answered") == Some("retry-now")', render)
+        self.assertIn("if retry && !self.still.answered", render)
+        self.assertIn('crate::timeline::result(a, "retry-now", row)', render)
+        self.assertRegex(render, r"self.actions.note_reply\(\s+Action::Retry,\s+row,\s+&result,")
+        self.assertIn("self.still.answered = retry", render)
 
     def test_the_pinned_installation_is_asked_retry_now_after_every_read(self):
         import motion_window

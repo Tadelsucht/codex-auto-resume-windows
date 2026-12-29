@@ -792,15 +792,14 @@ fn step(call: &str, held: &mut Held, request: &Map) -> Value {
     }
     let mut map = state(held);
     // Events a step's own thread took off the queue (app.start_tray's `surfaces`, and any before it) come first.
-    if let Some(Value::Array(mut seen)) = answer.shift_remove("seen") {
-        if let Some(Value::Array(later)) = map.shift_remove("events") {
+    let array = |value: Value| value.into_array().ok();
+    if let Some(mut seen) = answer.shift_remove("seen").and_then(array) {
+        if let Some(later) = map.shift_remove("events").and_then(array) {
             seen.extend(later);
         }
         map.insert("events".into(), Value::Array(seen));
     }
-    for (key, value) in answer {
-        map.insert(key, value);
-    }
+    map.extend(answer);
     Value::Object(map)
 }
 

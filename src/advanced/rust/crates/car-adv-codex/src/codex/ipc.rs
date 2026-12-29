@@ -264,8 +264,7 @@ impl Channel {
         let body = self.exactly(size, deadline)?;
         let text = std::str::from_utf8(&body).map_err(|_| Fail::Word(Stop::Broken))?;
         match car_machine::compat::loads(text) {
-            Ok(Value::Object(found)) => Ok(found),
-            Ok(_) => Err(Fail::Word(Stop::Broken)),
+            Ok(value) => value.into_object().map_err(|_| Fail::Word(Stop::Broken)),
             Err(car_machine::compat::LoadsError::Recursion) => Err(Fail::Raised),
             Err(_) => Err(Fail::Word(Stop::Broken)),
         }

@@ -66,7 +66,7 @@ fn tray_early_failure_replaces_even_the_first_popup_read() {
             }
         }
         publish(&popup, &events, 0, || Err(Fault::named("StoreError", "")));
-        let Some(Value::Object(event)) = events.next(std::time::Duration::ZERO) else {
+        let Some(Value::Object(event)) = &events.next(std::time::Duration::ZERO) else {
             panic!("unavailable event missing")
         };
         let Some(Value::Object(s)) = event.get("snapshot") else {
@@ -83,7 +83,7 @@ fn tray_early_failure_replaces_even_the_first_popup_read() {
 }
 
 impl App {
-    pub(super) fn update_surfaces(&mut self, store: &Store, blocked: bool) {
+    pub(super) fn update_surfaces(&mut self, store: &Store, blocked: bool, wait: Value) {
         // Nothing waits for the host's word: one that says later that no icon came up is asked again at the next look.
         if self.tray && !self.events.tray_requested() {
             self.stop_tray();
@@ -99,9 +99,9 @@ impl App {
             }
         }
         crate::surface::refresh_words(&self.popup, &mut self.pending_words, &self.events);
-        self.tick_snapshot(store, blocked);
+        self.tick_snapshot(store, blocked, wait);
     }
-    pub(super) fn tick_snapshot(&mut self, store: &Store, blocked: bool) {
+    pub(super) fn tick_snapshot(&mut self, store: &Store, blocked: bool, wait: Value) {
         let before = self.acted.count();
         publish(&self.popup.clone(), &self.events.clone(), before, || {
             let look = self.tray_control.look(store)?;
@@ -113,10 +113,7 @@ impl App {
             )
             .map_err(|class| Fault::named(class, ""))?
             .to_value();
-            let mut snapshot = match snapshot {
-                Value::Object(map) => map,
-                _ => Map::new(),
-            };
+            let mut snapshot = snapshot.into_object().unwrap_or_default();
             // P10: what the edition's plug adds to what the icon draws from, under its one key.
             let added = self.plug.surface(
                 car_policy::plug::Surface::Tray,
@@ -131,6 +128,15 @@ impl App {
             let control = &self.tray_control;
             crate::surface::icon_answers(control, &mut snapshot);
             let now = crate::clock::wall();
+            if let Value::Object(cell) = &wait
+                && let Some(line) = car_surface::all_wait::line(
+                    crate::surface::language(&self.settings),
+                    cell,
+                    now as i64,
+                )
+            {
+                snapshot.insert("all_wait".into(), Value::from(line.joined()));
+            }
             let source = crate::surface::names(&*self.host, &self.paths.split_chains_file);
             // REVRACE F3: not behind a click's store writes - that click sends the snapshot this tick skips.
             crate::surface::tick_view(

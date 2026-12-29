@@ -17,7 +17,6 @@ from pathlib import Path
 import re
 import unittest
 
-import guiscan
 from codex_auto_resume import l10n
 from codex_auto_resume.control import wire
 
@@ -76,30 +75,26 @@ class WordsTests(unittest.TestCase):
 
 
 class WindowTests(unittest.TestCase):
+    def setUp(self):
+        self.body = (RUST / "car-window/src/diagnostics/health.rs").read_text(encoding="utf-8")
+
     def test_the_row_is_built_hidden_right_after_the_peaks(self):
-        body = guiscan.member_body("SettingsForm", "DiagnosticsSteps")
-        peak = body.index('diagMemory = Fact(facts, S("diag.memory_peak", "Peak memory"));')
-        now = body.index('diagMemoryNow = Fact(facts, S("diag.memory_now", "Current memory"));')
-        self.assertEqual(body[peak:now].count("Fact("), 1, "no row between the peak's and the new one")
-        self.assertLess(now, body.index('S("diag.state_access"'))
-        self.assertIn("diagMemoryNowName = (Label)facts.Controls[facts.Controls.Count - 2];", body)
-        # name and value both out of the grid until the bridge says a value (a hidden row of an auto-sized grid takes no height)
-        self.assertIn("diagMemoryNow.Visible = diagMemoryNowName.Visible = false;", body)
-        # stretched across its column like the other values, so a longer one wraps rather than being cut off
-        self.assertRegex(body, r"diagMemory, diagMemoryNow, diagStateAccess")
+        self.assertRegex(self.body, r'"diag.memory_peak",\s*"diag.memory_now",\s*"diag.state_access"')
+        self.assertIn("Row::add(v, card, KEYS[i], wait, 112.)", self.body)
+        self.assertIn("for (&fact, line) in self.facts.iter().zip(&model.values)", self.body)
+        self.assertIn("let visible = !line.is_empty();", self.body)
+        self.assertIn("v.tree.show(fact.row, visible)", self.body)
+        self.assertIn("Row::align(v, &shown)", self.body)
 
     def test_the_snapshot_shows_it_only_for_a_value_and_says_it_in_the_peaks_unit(self):
-        body = guiscan.member_body("SettingsForm", "ApplySnapshot")
-        self.assertIn('double now = Number(watcher, "memory_now");', body)
-        self.assertIn("diagMemoryNow.Visible = diagMemoryNowName.Visible = now > 0;", body)
-        self.assertRegex(body, r'if \(now > 0\) diagMemoryNow\.Text = S\("diag\.memory_mb", "\{n\} MB", "n",\s+Math\.Ceiling\(now /')
-        # the peak is a heartbeat old: it is never shown below what the watcher holds now
-        self.assertIn("peak = Math.Max(peak, now);", body)
-        self.assertLess(body.index("peak = Math.Max(peak, now);"), body.index("diagMemory.Text = peak > 0"))
+        self.assertIn('let current = number(details, "memory_now")', self.body)
+        self.assertIn('let high = number(details, "memory_peak").max(current)', self.body)
+        self.assertIn('w.field("diag.memory_mb", "n", (bytes / 1048576.).ceil() as u64)', self.body)
+        self.assertRegex(self.body, r'\*now = if current > 0\. \{\s*mib\(current\)\s*\} else \{\s*String::new\(\)')
+        self.assertIn("*peak = if high > 0. { mib(high) }", self.body)
 
     def test_the_fields_are_declared_once(self):
-        whole = guiscan.whole()
-        self.assertEqual(len(re.findall(r"private Label diagMemoryNow, diagMemoryNowName;", whole)), 1)
+        self.assertEqual(self.body.count('"diag.memory_now"'), 1)
 
 
 class WireTests(unittest.TestCase):

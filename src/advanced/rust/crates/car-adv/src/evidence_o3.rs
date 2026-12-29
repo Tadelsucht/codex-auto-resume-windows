@@ -24,7 +24,7 @@ fn folder(name: &str) -> PathBuf {
 
 fn parse(text: &str) -> Map {
     match car_machine::compat::loads(text) {
-        Ok(Value::Object(found)) => found,
+        Ok(value @ Value::Object(_)) => value.into_object().unwrap(),
         other => panic!("not an object: {text} ({other:?})"),
     }
 }
@@ -726,13 +726,13 @@ fn the_shipped_records_settle_as_before() {
     let mut completed = 0;
     for path in found {
         let text = std::fs::read_to_string(&path).unwrap();
-        let Ok(Value::Object(record)) = car_machine::compat::loads(&text) else {
+        let Ok(Value::Object(record)) = &car_machine::compat::loads(&text) else {
             panic!("{}", path.display());
         };
         let Some(Value::Object(completion)) = record.get(&Str::new("completion")) else {
             continue;
         };
-        let Some(step) = measured_step(&record) else {
+        let Some(step) = measured_step(record) else {
             continue;
         };
         completed += 1;
@@ -743,7 +743,7 @@ fn the_shipped_records_settle_as_before() {
             path.display()
         );
         assert!(
-            !contradicts_pass(step, &record)
+            !contradicts_pass(step, record)
                 || !matches!(said, Some(Value::Str(word)) if word.as_bytes() == b"pass"),
             "{}: a shipped pass is contradicted",
             path.display()

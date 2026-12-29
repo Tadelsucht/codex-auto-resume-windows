@@ -1,14 +1,14 @@
 r"""The Dashboard starts the setup program of the release its update goes to, and only that (v0.6.28-beta.2, seat nostart;
-plans/v0628-nops, stage 1b; src/gui/SetupStart.cs).
+plans/v0628-nops, stage 1b; car-installer/src/start.rs).
 
 * ProgramTests - which line starts a program: one in the folder this window named for this run, with no link on the way and
   no switch it did not ask for; everything else starts nothing.
-* RunTests - the window's own StartBootstrap (src/gui/DashboardMaintenance.cs) around the whole scripts/bootstrap.ps1, with
+* RunTests - the window's own StartBootstrap (car-window/src/bootstrap.rs) around the whole scripts/bootstrap.ps1, with
   tests/test_setup_handover.py's scratch plugin, stubbed network and stand-in setup program: who starts it, what it is
   handed, what is said where Windows will not start it, that a run whose lines nobody reads asks for nothing, and that a
   window that stops waiting (its clock) leaves the start to the bootstrap at once.
 
-The window is compiled and never shown: a console host of this test calls its static members through reflection.
+The lib test hosts drive Start and the bootstrap reader without creating a window.
 """
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import guiscan  # noqa: E402
 import test_setup_handover as handover  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,84 +31,6 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TABLE = json.loads((ROOT / "tests" / "data" / "start_refusals.json").read_text(encoding="utf-8"))
 VARIABLE = "CODEX_AUTO_RESUME_DASHBOARD_STARTS_SETUP"
 FOLDER_DIGITS = "0123456789abcdef0123456789abcdef"
-
-HOST = r"""
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Reflection;
-using System.Text;
-
-static class Host
-{
-    const BindingFlags Any = BindingFlags.Static | BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
-
-    static int Main(string[] arguments)
-    {
-        var said = new StringBuilder();
-        Action<string, string> say = (key, value) => { lock (said) said.Append(key).Append('\t').Append(value).Append('\n'); };
-        Assembly window = Assembly.LoadFile(Environment.GetEnvironmentVariable("CAR_EXE"));
-        Type start = window.GetType("CodexAutoResume.SetupStart", true), form = window.GetType("CodexAutoResume.SettingsForm", true);
-        if (arguments[0] == "program")
-        {
-            foreach (string line in File.ReadAllLines(Environment.GetEnvironmentVariable("CAR_LINES")))
-            {
-                string[] each = line.Split('\t');
-                var given = new object[] { each[1], each[2], each[3], each[4], null };
-                object found = start.GetMethod("Program", Any).Invoke(null, given);
-                say(each[0], (found ?? "-") + "|" + (given[4] ?? "-"));
-            }
-        }
-        else if (arguments[0] == "twice")
-        {
-            object one = Activator.CreateInstance(start, Any, null, new object[] { "C:\\home", "-Update -AskFirst", null }, null);
-            string program = Path.Combine(Path.GetTempPath(), "codex-auto-resume-" + start.GetProperty("Token", Any).GetValue(one, null),
-                                          "unpacked", "setup.exe");
-            Directory.CreateDirectory(Path.GetDirectoryName(program));
-            File.Copy(Environment.GetEnvironmentVariable("CAR_PROGRAM"), program);
-            Action<string> answer = delegate(string line) { say("answer", line); }, heard = delegate(string line) { say("heard", line); };
-            foreach (string each in arguments[1].Split(','))
-                start.GetMethod("Do", Any).Invoke(one, new object[] { program + " -Handover update -Edition standard", each == "yes", answer, heard });
-            System.Threading.Thread.Sleep(int.Parse(arguments[2]));
-        }
-        else
-        {
-            say("host", Process.GetCurrentProcess().Id.ToString());
-            string agreed = arguments[1];
-            // "hurried": the lines are heard, no question is asked, and the window's clock runs out at once.
-            bool hurried = agreed == "hurried";
-            if (hurried)
-                form.GetField("Heard", Any).SetValue(null, new Action<string>(delegate(string line) { say("heard", line); }));
-            else if (agreed != "silent")
-            {
-                form.GetField("Heard", Any).SetValue(null, new Action<string>(delegate(string line) { say("heard", line); }));
-                form.GetField("Asked", Any).SetValue(null, new Func<string, bool>(delegate(string notes) { return agreed == "yes"; }));
-            }
-            form.GetField("UpdatingPage", Any).SetValue(null, "--page=pending");
-            var given = new object[] { Environment.GetEnvironmentVariable("CAR_HOME"), Environment.GetEnvironmentVariable("CAR_WRAPPER"),
-                                       hurried ? "-Update" : "-Update -AskFirst", hurried ? 1 : 240000, null, null, 0 };
-            say("ran", (string)form.GetMethod("StartBootstrap", Any).Invoke(null, given));
-            say("code", given[6].ToString());
-            foreach (string line in ((string)(given[4] ?? "")).Split('\n')) say("printed", line);
-            say("errors", ((string)(given[5] ?? "")).Replace('\n', ' ').Replace('\r', ' '));
-            if (hurried)
-            {
-                // This window still stands (nothing collected, nothing exited): what the bootstrap did meanwhile.
-                string handed = Environment.GetEnvironmentVariable("CAR_HANDED");
-                var waited = Stopwatch.StartNew();
-                while (waited.ElapsedMilliseconds < 120000
-                       && !(File.Exists(handed) && Directory.GetDirectories(Path.GetTempPath(), "codex-auto-resume-*").Length == 0))
-                    System.Threading.Thread.Sleep(100);
-                say("meanwhile", File.Exists(handed) ? "handed over" : "nothing");
-                GC.KeepAlive(form);
-            }
-        }
-        File.WriteAllText(Environment.GetEnvironmentVariable("CAR_SAID"), said.ToString(), new UTF8Encoding(false));
-        return 0;
-    }
-}
-"""
 
 # The stand-in of test_setup_handover, with the words the window hands it or must not, and who started it.
 TELLS = handover.STAND_IN.replace("static class Program\n{\n", r"""static class Program
@@ -129,36 +50,65 @@ TELLS = handover.STAND_IN.replace("static class Program\n{\n", r"""static class 
                 text.Append(name).Append('=').Append(Environment.GetEnvironmentVariable(name) ?? "-").Append('\n');
             text.Append("lock=")""")
 
+# Shell activation may never return in a restricted desktop. The guarded run starts only
+# the byte-for-byte recorder and still observes its actual parent, environment and exit.
+DIRECT = r"""
+function global:Start-Process {
+    param([string]$FilePath, [string[]]$ArgumentList, [string]$WorkingDirectory, [switch]$PassThru)
+    # .NET, as the bootstrap's own Get-Sha256: Get-FileHash is not there in every PowerShell environment.
+    $same = [Linq.Enumerable]::SequenceEqual([byte[]][IO.File]::ReadAllBytes($FilePath), [byte[]][IO.File]::ReadAllBytes($env:CAR_PROGRAM))
+    if (-not $PassThru -or -not $same) {
+        throw 'unexpected setup'
+    }
+    $info = New-Object Diagnostics.ProcessStartInfo($FilePath, ($ArgumentList -join ' '))
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.WorkingDirectory = $WorkingDirectory
+    [Diagnostics.Process]::Start($info)
+}
+"""
 BUILT = {}
 
 
 def built() -> dict:
-    """The window, this test's host and the stand-in, compiled once for the module."""
+    """Build just the two native lib test hosts and the scratch recorder."""
     if not BUILT:
         folder = tempfile.TemporaryDirectory(prefix="car-setup-start-")
         unittest.addModuleCleanup(folder.cleanup)
         work = Path(folder.name)
-        window = work / "CodexAutoResumeSettings.exe"
-        subprocess.run([str(handover.CSC), "/nologo", "/target:winexe", "/platform:x64", "/out:" + str(window),
-                        "/reference:System.dll", "/reference:System.Drawing.dll", "/reference:System.Windows.Forms.dll",
-                        *[str(path) for path in guiscan.sources()]], check=True, capture_output=True, timeout=300,
-                       creationflags=NO_WINDOW)
-        BUILT.update(window=window, host=handover.compiled(HOST, work / "host.exe", "exe"),
-                     tells=handover.compiled(TELLS, work / "tells.exe", "winexe"))
+        build = subprocess.run(
+            ["cargo", "test", "-j", "3", "--locked", "--lib", "--no-run",
+             "-p", "car-window", "-p", "car-installer", "--message-format=json"],
+            cwd=ROOT / "src/rust", check=True, stdout=subprocess.PIPE, timeout=900, creationflags=NO_WINDOW)
+        hosts = {}
+        for line in build.stdout.splitlines():
+            record = json.loads(line)
+            if record.get("executable") and record["profile"]["test"]:
+                hosts[record["target"]["name"]] = record["executable"]
+        BUILT.update(hosts, tells=handover.compiled(TELLS, work / "tells.exe", "winexe"))
     return BUILT
 
 
 class Hosted(unittest.TestCase):
-    def ask(self, *words: str, **environment) -> list:
-        """The host run with `words`: what it said, as (key, value) in order."""
+    def ask(self, mode: str, *words: str, **environment) -> list:
         with tempfile.TemporaryDirectory() as folder:
             said = Path(folder) / "said.txt"
-            kept = {name: value for name, value in os.environ.items() if not name.upper().startswith("CODEX_AUTO_RESUME_")}
-            done = subprocess.run([str(built()["host"]), *words], capture_output=True, text=True, encoding="locale",
-                                  errors="replace", timeout=300,
-                                  creationflags=NO_WINDOW, stdin=subprocess.DEVNULL,
-                                  env=dict(kept, CAR_EXE=str(built()["window"]), CAR_SAID=str(said), **environment))
+            kept = {name: value for name, value in os.environ.items()
+                    if not name.upper().startswith("CODEX_AUTO_RESUME_") or name.upper() == "CODEX_AUTO_RESUME_CODEX_EXE"}
+            if mode == "program":
+                host, test = "car_installer", "start::scratch::proposed_programs"
+            else:
+                host, test = "car_window", "bootstrap::scratch::scratch_handover"
+                if mode == "run":
+                    mode = words[0]
+                else:
+                    environment["CAR_ANSWERS"] = words[0]
+            done = subprocess.run([built()[host], "--ignored", "--exact", test], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=300, creationflags=NO_WINDOW,
+                                  stdin=subprocess.DEVNULL,
+                                  env=dict(kept, CAR_SCENARIO=mode, CAR_SAID=str(said), **environment))
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertTrue(said.is_file(), done.stdout)
             return [tuple(line.split("\t", 1)) for line in said.read_text(encoding="utf-8").splitlines()]
 
 
@@ -255,10 +205,12 @@ class RunTests(handover.HandoverRunTests, Hosted):
         served = self.archive(program=program)
         total = self.root / "served.sha256"
         total.write_text(handover.hashlib.sha256(served.read_bytes()).hexdigest() + "  served.zip\n", encoding="utf-8")
-        wrapper = self.root / "wrapper.ps1"
-        wrapper.write_text(handover.RUN, encoding="utf-8-sig")
+        wrapper = self.home / "app/scripts/bootstrap.ps1"
+        direct = DIRECT if os.environ.get("CAR_NO_REAL_LAUNCH") == "1" else ""
+        wrapper.write_text(direct + handover.RUN, encoding="utf-8-sig")
+        (self.root / "recorder.exe").write_bytes(self.gui if program is None else program)
         said = self.ask("run", agreed, CODEX_AUTO_RESUME_OUTSIDE="1", TEMP=str(self.temp), TMP=str(self.temp),
-                        CAR_HOME=str(self.home), CAR_WRAPPER=str(wrapper), CAR_SCRIPT=str(self.plugin / "scripts" / "bootstrap.ps1"),
+                        CAR_HOME=str(self.home), CAR_PROGRAM=str(self.root / "recorder.exe"), CAR_SCRIPT=str(self.plugin / "scripts" / "bootstrap.ps1"),
                         CAR_ARGUMENTS=json.dumps({"Update": True} if agreed in ("silent", "hurried") else {"Update": True, "AskFirst": True}),
                         CAR_REQUESTS=str(self.requests), CAR_INSTALLED=str(self.installed), CAR_HANDED=str(self.handed),
                         CAR_LATEST=handover.TAG + "v9.9.9", CAR_ZIP=str(served), CAR_SUM=str(total), CAR_SETUP_CODE=str(code), **more)
@@ -324,7 +276,7 @@ class RunTests(handover.HandoverRunTests, Hosted):
                 for old in self.temp.glob("codex-auto-resume-*"):
                     handover.shutil.rmtree(old)
                 self.handed.unlink(missing_ok=True)
-                said = self.ask("twice", answers, "4000" if "started" in wanted else "500", TEMP=str(self.temp), TMP=str(self.temp),
+                said = self.ask("twice", answers, TEMP=str(self.temp), TMP=str(self.temp),
                                 CAR_PROGRAM=str(built()["tells"]), CAR_HANDED=str(self.handed), CAR_SETUP_CODE="0")
                 got = [value.split(" ")[0] if value.startswith("started ") else value for _, value in said]
                 self.assertEqual(sorted(got), sorted(wanted))

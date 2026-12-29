@@ -3,7 +3,7 @@ use crate::{
     arm::{Arm, Confirmation},
     model::*,
 };
-use car_machine::json::{Map, Value};
+use car_machine::json::Map;
 use car_platform::ui::window::Event;
 use car_surface::wire::Reply;
 use car_ui::dialog::Outcome;
@@ -49,6 +49,9 @@ pub(crate) struct Features {
     pub held: bool,
     pub reveal: bool,
     pub list_top: Option<i32>,
+    pub list_anchor: Option<String>,
+    pub list_row: Option<usize>,
+    pub order: Option<(usize, bool)>,
     pub scroll_top: bool,
     /// Open the notices card was pressed (AdvancedRemote.cs OpenNoticesCard): the column goes to the courier's card once it
     /// has been read.
@@ -58,6 +61,7 @@ pub(crate) struct Features {
     reading: Option<Key>,
     owner: String,
     again: bool,
+    read_recent: bool,
     queue: VecDeque<(Key, Map)>,
     retry: Option<Arm>,
     need: Option<String>,
@@ -163,7 +167,10 @@ impl Features {
         self.draft.reset_power();
         self.fields.close_list();
         self.c.select(id);
+        self.read_recent = true;
+        self.remember_view();
         self.list_top = None;
+        self.list_anchor = None;
         self.prune_secrets();
         self.scroll_top = true;
         self.landing = Landing::No;
@@ -205,6 +212,9 @@ impl Features {
             self.queue.push_back(("advanced-watch-log", c.capability()));
         }
         c.tail(m, &mut self.queue);
+        if c.open == "prompt_queue" && standing(m) && std::mem::take(&mut self.read_recent) {
+            self.queue.push_back(("advanced-conversations", Map::new()));
+        }
     }
     // An entire card may vanish between a read and rebuilding the tree.
     // A bound press which then has no handler still needs a refusal.
@@ -307,10 +317,10 @@ impl Features {
         }
         self.reconnecting = reconnected;
         let mut r = match a {
-            Ok(Reply::Ok(mut m)) => match m.shift_remove("result") {
-                Some(Value::Object(r)) => r,
-                _ => Map::new(),
-            },
+            Ok(Reply::Ok(mut m)) => m
+                .shift_remove("result")
+                .and_then(|v| v.into_object().ok())
+                .unwrap_or_default(),
             _ => Map::new(),
         };
         if cmd == "advanced-report-job" {
@@ -342,6 +352,10 @@ impl Features {
         if let Some(s) = &self.shared {
             s.borrow_mut().adopt(cmd, &r, d)
         }
+        if cmd == "advanced-conversations" {
+            self.next(d, out);
+            return;
+        }
         if cmd == "advanced-power-tasks" && car_window::display::object(&r, "armed").is_some() {
             self.draft.reset_power();
             self.draft.ticks.clear()
@@ -351,7 +365,7 @@ impl Features {
         match cmd {
             "advanced-words" => {
                 if done
-                    && let Some(Value::Object(words)) = r.shift_remove("words")
+                    && let Some(words) = r.shift_remove("words").and_then(|v| v.into_object().ok())
                     && !words.is_empty()
                 {
                     self.c.words = words;
@@ -468,7 +482,7 @@ impl Page for Features {
     fn build(&mut self, v: &mut View<'_>) {
         self.hidden = false;
         self.prune_secrets();
-        self.shared = crate::lists::shared(v);
+        self.attach_view(v);
         self.c.locale = v.locale.into();
         self.c.preference = preference(v.data, v.locale);
         if let Some(feed) = v.plug.shared_flag("feed") {
@@ -480,6 +494,7 @@ impl Page for Features {
         if let Some(id) = v.plug.take_target("advanced") {
             self.c.requested = Some(id)
         }
+        self.remember_view();
         if self.c.words.is_empty() {
             self.c.words = v.plug.catalog().unwrap_or_default();
         }
@@ -576,6 +591,7 @@ impl Page for Features {
                 if matches!(m, Message::Shown) || self.revision != d.snapshot_revision =>
             {
                 self.revision = d.snapshot_revision;
+                self.read_recent |= matches!(m, Message::Shown);
                 self.counts(out);
                 self.refresh(out);
                 if self.seen != self.seen(d) {

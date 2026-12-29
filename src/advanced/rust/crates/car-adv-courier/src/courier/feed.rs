@@ -72,7 +72,7 @@ pub fn parse(raw: &[u8]) -> std::result::Result<Found, ()> {
     if raw.len() >= MAX_REPLY {
         return Ok(UNKNOWN);
     }
-    let Some(Value::Object(found)) = loads_bytes(raw)? else {
+    let Some(Value::Object(found)) = &loads_bytes(raw)? else {
         return Ok(UNKNOWN);
     };
     let word = match found.get("status") {

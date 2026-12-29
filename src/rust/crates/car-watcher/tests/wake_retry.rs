@@ -1,6 +1,6 @@
 //! A wake seen in the uptime counts before Windows posts its notification.
 use car_machine::json::from_str;
-use car_watcher::fail::{Failed, Res};
+use car_watcher::fail::{Fault, Res};
 use car_watcher::waking::{Counts, Listener, PowerPort, Sleeper, Waking};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -37,7 +37,7 @@ impl Sleeper for Busy {
         assert_eq!(slept, 3600.);
         assert_eq!(woke, 4601.);
         if std::mem::take(&mut self.0) {
-            return Err(Failed::new("StoreError", "busy"));
+            return Err(Fault::named("StoreError", "busy"));
         }
         Ok(())
     }

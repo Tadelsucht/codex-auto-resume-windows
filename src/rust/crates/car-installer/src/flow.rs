@@ -50,7 +50,7 @@ impl Edition {
 }
 
 pub fn version(manifest: &str) -> String {
-    if let Ok(Value::Object(m)) = json::from_str(manifest.trim_start_matches('\u{feff}'))
+    if let Ok(Value::Object(m)) = &json::from_str(manifest.trim_start_matches('\u{feff}'))
         && let Some(Value::Str(s)) = m.get("version")
     {
         return s.as_str().unwrap_or_default().to_owned();

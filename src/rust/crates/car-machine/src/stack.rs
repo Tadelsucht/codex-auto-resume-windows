@@ -1,16 +1,12 @@
-//! A stack for the threads that hold a parsed document.
+//! Reserved stack for workers with potentially recursive callers.
 //!
-//! Python's `json.loads` takes a document nested nearly 17,000 levels deep (`json::depth`), and the decoder here reads
-//! it with a list of its own, so reading costs no stack. Dropping, comparing or copying the value it returns does:
-//! the compiler's drop glue spends about 150 bytes per level, and a value of 17,000 levels needs about 3 MB where a
-//! thread has 2 MB (Windows gives a program's first thread 1 MB). A thread that reads files, Codex's lines or a
-//! caller's text therefore runs on [`DEEP_STACK_BYTES`]: Windows reserves the address space and commits a page only
-//! when it is touched, so the size costs nothing a shallow document would use.
+//! JSON decoding, cloning, equality and destruction handle deep trees without stack growth per level.
+//! Other operations on the same documents can still recurse. Windows commits reserved pages on demand.
 
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-/// The stack of a thread that holds parsed documents: 64 MiB, twenty times the deepest value's drop.
+/// The stack of a thread that holds parsed documents: 64 MiB.
 pub const DEEP_STACK_BYTES: usize = 64 * 1024 * 1024;
 
 /// `body` on a thread of [`DEEP_STACK_BYTES`], waited for; its result, or its panic raised again here. Where that thread

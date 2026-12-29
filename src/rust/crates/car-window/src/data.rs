@@ -469,10 +469,11 @@ impl Data {
             self.settings_error = None;
         }
         let mut reply = reply;
-        self.recent = match reply.as_mut().and_then(|m| m.shift_remove("recent")) {
-            Some(Value::Array(rows)) => rows.into_iter().map(PendingRow::read).collect(),
-            _ => None,
-        };
+        self.recent = reply
+            .as_mut()
+            .and_then(|m| m.shift_remove("recent"))
+            .and_then(|v| v.into_array().ok())
+            .and_then(|rows| rows.into_iter().map(PendingRow::read).collect());
         let next = reply.and_then(|m| Dashboard::read(Value::Object(m)));
         if matches!(next.as_ref().map(|d| &d.status), Some(Part::Failed(_))) {
             if let Some(Part::Got(status)) = self.snapshot.take().map(|d| d.status) {
@@ -577,7 +578,7 @@ impl Data {
                 }
             }
             Read::Observe => {
-                if let Some(Value::Object(settings)) = take("settings") {
+                if let Some(settings) = take("settings").and_then(|v| v.into_object().ok()) {
                     self.stamp = self.observing;
                     self.observed = Some(settings)
                 }
@@ -648,7 +649,7 @@ impl Data {
                 } else {
                     r
                 };
-                if let Some(Value::Object(result)) = take(key) {
+                if let Some(result) = take(key).and_then(|v| v.into_object().ok()) {
                     if r == Read::Power {
                         self.power_generation = self.power_generation.wrapping_add(1);
                     }

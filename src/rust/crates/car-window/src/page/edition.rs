@@ -387,11 +387,11 @@ impl Book {
         if let Some(argument) = p.message
             && let Ok(Reply::Ok(m)) = &a
             && let Some(result) = crate::display::object(m, "result")
-            && let Ok(Value::Object(args)) = json::from_str(&argument)
-            && let Some(thread) = crate::display::text(&args, "thread_id")
+            && let Ok(Value::Object(args)) = &json::from_str(&argument)
+            && let Some(thread) = crate::display::text(args, "thread_id")
             && crate::display::text(result, "thread_id") == Some(thread)
         {
-            let text = crate::display::text(&args, "text").map(str::to_owned);
+            let text = crate::display::text(args, "text").map(str::to_owned);
             d.message_saved(thread, text);
         }
         if p.update

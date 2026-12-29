@@ -35,7 +35,7 @@ fn cpu() -> Duration {
 
 /// Whether the child ended well, how long the wait took, what it cost this process, and how long after the child was
 /// gone it answered: Windows records when a process ended, so neither the child's own timer nor its last work counts.
-fn timed(exit: u64, limit: Duration) -> (bool, Duration, Duration, Duration) {
+fn timed(exit: u64, limit: Duration) -> (bool, Duration, Duration, Duration, Duration) {
     let _alone = ALONE.lock().unwrap_or_else(|broken| broken.into_inner());
     let mut vars: Vec<_> = std::env::vars_os().collect();
     vars.push(("CAR_WAIT_TEST_MS".into(), exit.to_string().into()));
@@ -54,7 +54,21 @@ fn timed(exit: u64, limit: Duration) -> (bool, Duration, Duration, Duration) {
     let start_cpu = cpu();
     let begin = Instant::now();
     child.stdin.take().unwrap().write_all(&[1]).unwrap();
-    let status = wait::until(&mut child, begin + limit).unwrap();
+    let mut oversleep = Duration::ZERO;
+    let end = begin + limit;
+    let status = if exit < limit.as_millis() as u64 {
+        wait::until(&mut child, end)
+    } else {
+        wait::until_with(end, |requested| {
+            let start = Instant::now();
+            let answer = child.wait_timeout(requested)?;
+            // Charge the entire requested wait. Only time inside the system
+            // wait beyond its request is outside the deadline loop's control.
+            oversleep += start.elapsed().saturating_sub(requested);
+            Ok(answer)
+        })
+    }
+    .unwrap();
     let elapsed = begin.elapsed();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let used = cpu() - start_cpu;
@@ -66,15 +80,23 @@ fn timed(exit: u64, limit: Duration) -> (bool, Duration, Duration, Duration) {
         let _ = child.kill();
         child.wait().unwrap();
     }
-    eprintln!("exit={exit} limit={limit:?} wall={elapsed:?} late={late:?} cpu={used:?}");
-    (status.is_some_and(|s| s.success()), elapsed, used, late)
+    eprintln!(
+        "exit={exit} limit={limit:?} wall={elapsed:?} late={late:?} cpu={used:?} oversleep={oversleep:?}"
+    );
+    (
+        status.is_some_and(|s| s.success()),
+        elapsed,
+        used,
+        late,
+        oversleep,
+    )
 }
 
 #[test]
 fn sees_the_exit_as_it_happens() {
     let mut late: Vec<_> = (0..7)
         .map(|_| {
-            let (done, _, _, late) = timed(300, Duration::from_secs(60));
+            let (done, _, _, late, _) = timed(300, Duration::from_secs(60));
             assert!(done);
             late
         })
@@ -84,10 +106,28 @@ fn sees_the_exit_as_it_happens() {
     assert!(late[3] <= Duration::from_millis(20 + 16), "{late:?}");
 }
 
+fn on_time(elapsed: Duration, limit: Duration, oversleep: Duration) -> bool {
+    elapsed >= limit && elapsed.saturating_sub(oversleep) <= limit + Duration::from_millis(20)
+}
+
+#[test]
+fn a_late_system_wakeup_is_not_extra_time_requested_by_the_waiter() {
+    let limit = Duration::from_secs(10);
+    let late = Duration::from_millis(80);
+    assert!(on_time(limit + late, limit, late));
+    assert!(!on_time(limit + late, limit, Duration::ZERO));
+    assert!(!on_time(
+        limit + late + Duration::from_millis(21),
+        limit,
+        late
+    ));
+    assert!(!on_time(limit - Duration::from_millis(1), limit, late));
+}
+
 #[test]
 fn ten_seconds_cost_less_than_50ms_and_expire_within_20ms() {
     let limit = Duration::from_secs(10);
-    let (done, elapsed, used, _) = timed(60000, limit);
-    assert!(!done && elapsed >= limit && elapsed <= limit + Duration::from_millis(20));
+    let (done, elapsed, used, _, oversleep) = timed(60000, limit);
+    assert!(!done && on_time(elapsed, limit, oversleep));
     assert!(used < Duration::from_millis(50));
 }

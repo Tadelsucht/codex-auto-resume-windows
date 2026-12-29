@@ -48,6 +48,9 @@ impl LocalSource {
             {
                 let placed = rollout::placed(&dict, &Value::from(owner.as_str()), index);
                 if let Some(found) = judge(&placed, needs_you, admissible, shapes)? {
+                    if let Some(turn) = row.get("turn_id").text() {
+                        self.accepted(&owner, turn);
+                    }
                     result.push(found);
                 }
             }
@@ -73,7 +76,15 @@ impl LocalSource {
         newest: Option<usize>,
         deadline: Option<f64>,
     ) -> Result<Map> {
-        self.passed_over_with(since, before, every_status, known, newest, deadline, false)
+        self.passed_over_with(
+            since,
+            before,
+            every_status,
+            known,
+            newest,
+            deadline,
+            Scan::Plain,
+        )
     }
 
     /// b2fix (beta.2 review): `passed_over(since, before, known=known)` for a look that comes back every minute (NU5's
@@ -85,7 +96,7 @@ impl LocalSource {
         before: &Value,
         known: &BTreeSet<String>,
     ) -> Result<Map> {
-        self.passed_over_with(since, before, false, known, None, None, true)
+        self.passed_over_with(since, before, false, known, None, None, Scan::Remember)
     }
 
     /// How many owners `passed_over_remembered` has looked up (not found remembered) in this reader's life.
@@ -96,38 +107,8 @@ impl LocalSource {
             .looked_up
     }
 
-    /// What `look` finds (`owner(turns_id, turn_id)`), remembered where `remember` is set and both ids are text.
-    fn owner_for(
-        &self,
-        turns_id: Option<&str>,
-        turn_id: Option<&str>,
-        remember: bool,
-        look: impl FnOnce() -> Result<Owned>,
-    ) -> Result<Owned> {
-        let (true, Some(thread), Some(turn)) = (remember, turns_id, turn_id) else {
-            return look();
-        };
-        let owners = || {
-            self.owners
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-        };
-        let key = (thread.to_owned(), turn.to_owned());
-        let now = rollout::monotonic();
-        {
-            let mut held = owners();
-            held.scoped(&self.widened, &self.session_kinds);
-            if let Some(found) = held.get(&key, now) {
-                return Ok(found);
-            }
-        }
-        let found = look()?;
-        owners().put(key, now, found.clone());
-        Ok(found)
-    }
-
     #[allow(clippy::too_many_arguments)]
-    fn passed_over_with(
+    pub(super) fn passed_over_with(
         &self,
         since: &Value,
         before: &Value,
@@ -135,7 +116,7 @@ impl LocalSource {
         known: &BTreeSet<String>,
         newest: Option<usize>,
         deadline: Option<f64>,
-        remember: bool,
+        scan: Scan,
     ) -> Result<Map> {
         if !epoch(since)? || !epoch(before)? {
             return Err(Error::source("Invalid detection start timestamp"));
@@ -187,7 +168,7 @@ impl LocalSource {
             let category: Option<&'static str> = if failed {
                 normalize(&Value::Object(dict.clone()))?
                     .and_then(|found| found.get("category").cloned())
-                    .and_then(|held| match held {
+                    .and_then(|held| match &held {
                         Value::Str(text) => text.as_str().and_then(|word| {
                             failures::CATEGORIES
                                 .iter()
@@ -199,6 +180,7 @@ impl LocalSource {
             } else {
                 None
             };
+            let mut change = HistoryChange::None;
             let thread_value = row.value("thread_id");
             let (owner, why, index): (Value, Option<Why>, usize) = if later {
                 (thread_value.clone(), Some(Why::new(skips_newer(), None)), 0)
@@ -210,10 +192,12 @@ impl LocalSource {
                 )
             } else {
                 let turn = turn.text();
-                let (owner, why, index) =
-                    self.owner_for(row.get("thread_id").text(), turn, remember, || {
-                        candidates.owner(self, position, turn)
+                let (owned, observed) =
+                    self.owner_for(row.get("thread_id").text(), turn, scan, |check| {
+                        candidates.inspect(self, position, turn, check)
                     })?;
+                let (owner, why, index) = owned;
+                change = observed;
                 (
                     owner.map_or(Value::Null, |each| Value::from(each.as_str())),
                     why,
@@ -243,7 +227,7 @@ impl LocalSource {
                 Value::Null
             };
             let status = row_status(&row.value("status"))?;
-            found.push(Value::Object(obj(vec![
+            let mut entry = obj(vec![
                 ("thread_id", owner_or),
                 ("turn_id", row.value("turn_id")),
                 ("turns_id", turns_id),
@@ -268,7 +252,11 @@ impl LocalSource {
                         .and_then(|each| each.kind.as_deref())
                         .map_or(Value::Null, Value::from),
                 ),
-            ])));
+            ]);
+            if scan == Scan::Check && category.is_some_and(failures::is_recoverable) {
+                self.mark_change(&mut entry, change);
+            }
+            found.push(Value::Object(entry));
         }
         Ok(obj(vec![
             ("seen", Value::from(seen)),

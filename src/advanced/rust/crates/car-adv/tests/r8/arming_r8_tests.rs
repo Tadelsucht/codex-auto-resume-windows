@@ -255,7 +255,7 @@ fn result<T, E>(reply: Result<T, E>) -> char {
     if reply.is_ok() { 'V' } else { 'E' }
 }
 fn card(reply: Value) -> char {
-    if let Value::Object(fields) = reply
+    if let Value::Object(fields) = &reply
         && fields.get("done") == Some(&Value::Bool(false))
     {
         return 'N';

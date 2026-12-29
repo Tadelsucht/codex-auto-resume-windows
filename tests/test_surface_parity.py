@@ -1,21 +1,4 @@
-"""Comparison A (P6-DESIGN 3.3): the C# host's surfaces laid out exactly as the Python reference lays them out.
-
-The host (CodexAutoResume.exe, v0.6.27) draws the popup, the icon's menu, the tip card, the notification cards and the
-icon itself in C# (src/gui/host.sources, [surface]), ported call for call from src/codex_auto_resume/ui. Each plan the C#
-makes - every rectangle, text run, colour word, target and frame - must be the reference's, exactly, over a fixed matrix:
-four scales (1, 1.25, 1.5, 2) by five languages (en, ko, ja, de, and ar for right to left) by the states the surfaces
-and their motion plans name.
-
-Fonts drop out. Every measure the layouts make comes down to one DrawTextW(DT_CALCRECT) question (and the tip's two
-font questions); here the reference asks a stand-in for GDI that answers by arithmetic, every question and answer is
-recorded into the job's table, and the C# answers from that table (TableTextCalc) and from nothing else. So the plans
-agree exactly when the layout arithmetic does, on any machine, CI included. Comparison B (the pixels, byte for byte with
-the committed pictures) and C (the motion pictures) are the main session's, on the picture machine.
-
-The C# is compiled with the in-box csc into a temporary folder with a small driver, and run once as a console program
-with CREATE_NO_WINDOW: it reads the job and writes the plans. Nothing here makes a window, draws on the screen or
-captures anything.
-"""
+"""Check the reference plans and measurements consumed by the native tray tests."""
 from __future__ import annotations
 
 import contextlib
@@ -24,34 +7,14 @@ import json
 import math
 import os
 from pathlib import Path
-import subprocess
-import sys
+import runpy
+from unittest.mock import patch
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tests"))
-sys.path.insert(0, str(ROOT / "scripts" / "build"))
-CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
-CREATE_NO_WINDOW = 0x08000000
 SCALES = (1.0, 1.25, 1.5, 2.0)
 LOCALES = ("en", "ko", "ja", "de", "ar")
-JOB_FORMAT = "car-surface-job/1"
-
-DRIVER = """
-namespace CodexAutoResume
-{
-    internal static class SurfaceParityDriver
-    {
-        private static int Main(string[] args)
-        {
-            return SurfaceRender.RunJob(args[0], args[1]);
-        }
-    }
-}
-"""
-
-
 # ------------------------------------------------------------------------------------------- a stand-in for GDI
 def _advance(char: str, size: float) -> float:
     code = ord(char)
@@ -491,55 +454,6 @@ class SurfaceJob:
             answers.append([answer] + state)
         return answers
 
-    def icon(self):
-        import hashlib
-        from codex_auto_resume.ui.tray import motion
-        states = ["watching", "recovering", "idle", "attention", "failed", "unknown"]
-        fines = [1, 4]
-        moments = [0.0, 1.0, 999.0, 4400.0, 13199.0, 13200.0, 13300.5, 14960.0, 16000.0, 17000.0, 17600.0, 20000.0,
-                   21999.0, 22000.0, 1000.0 * 3.3, 123456.7, 7777777.7]
-        frames = [[list(motion.icon_frame(state, moment, None, reduced=reduced, fine=fine)),
-                   motion.icon_frame_ms(state, moment, None, reduced=reduced, fine=fine), motion.icon_turn(state, moment)]
-                  for state in states for fine in fines for reduced in (False, True) for moment in moments]
-        colours = []
-        for state in states:
-            head = motion.icon_head_colour(state)
-            colours.append([list(head), [list(motion.icon_level_colour(head, level))
-                                         for level in range(-1, motion.ICON_MOTION["levels"] + 1)],
-                            motion.icon_brand_state(state)])
-        sizes, stride = [16, 20, 24, 32], 5
-        pictures = []
-        for size in sizes:
-            for fine in fines:
-                made = motion.IconFrames(size, fine)
-                composed = [hashlib.sha256(made.compose(position, motion.icon_level_colour(motion.icon_head_colour(state),
-                                                                                           position % 24))).hexdigest()
-                            for state in states for position in range(0, len(made.heads), stride)]
-                pictures.append([hashlib.sha256(made.ground).hexdigest(), composed])
-        allowed = [motion.icon_motion_allowed(reduced=bool(bits & 1), contrast=bool(bits & 2), battery_saver=bool(bits & 4),
-                                              locked=bool(bits & 8), hidden=bool(bits & 16), frames=not bits & 32)
-                   for bits in range(64)]
-        words = ["monitoring", "waiting", "checking", "recovering", "paused", "idle", "attention", "failed", "", None, "x"]
-        result = {"frames": frames, "colours": colours, "pictures": pictures, "allowed": allowed,
-                  "lights": [motion.ICON_FOR_LIGHT.get(word, "idle") for word in words]}
-        self.add("icon/all", {"surface": "icon", "states": states, "fines": fines, "moments": moments, "sizes": sizes,
-                              "stride": stride, "words": words}, result)
-        for look in ("birthday", "new_year", "christmas", "seollal", "chuseok"):
-            pictures = []
-            for size in (16, 24, 32, 48):
-                made = motion.IconFrames(size, 1, look)
-                composed = [hashlib.sha256(made.compose(position, motion.icon_level_colour(motion.icon_head_colour(state),
-                                                                                           position % 24))).hexdigest()
-                            for state in states for position in range(0, len(made.heads), stride)]
-                pictures.append([hashlib.sha256(made.ground).hexdigest(), composed])
-            shown = {"surface": "icon", "states": states, "fines": [1], "moments": [0.0], "sizes": [16, 24, 32, 48],
-                     "stride": stride, "words": words, "look": look}
-            frames_here = [[list(motion.icon_frame(state, 0.0, None, reduced=reduced, fine=1)),
-                            motion.icon_frame_ms(state, 0.0, None, reduced=reduced, fine=1), motion.icon_turn(state, 0.0)]
-                           for state in states for reduced in (False, True)]
-            self.add("icon/" + look, shown, dict(result, frames=frames_here, pictures=pictures))
-
-    # High Contrast's system colours, fixed so the paint is the same on every machine (a black scheme's).
     SYSTEM = {"Window": [0, 0, 0], "WindowFrame": [255, 255, 255], "WindowText": [255, 255, 255],
               "Highlight": [26, 235, 255], "HighlightText": [0, 0, 0], "Control": [0, 0, 0], "GrayText": [63, 242, 63]}
     LOOKS = [[theme, design, contrast] for contrast in (False, True) for theme in ("light", "dark")
@@ -601,83 +515,6 @@ class SurfaceJob:
                                       for x, y in points])
         self.add("shape/all", {"surface": "shape", "boxes": boxes, "points": points}, result)
 
-    GDIP_CALLS = [
-        ["fill_round", [0, 0, 160, 120], 0, 4293519867], ["fill_round", [8.5, 6.25, 120.75, 70.5], 16, 4282079160],
-        ["stroke_round", [10, 80, 90, 112], 11, 4291024079, 1.5], ["fill_round", [100, 80, 140, 102], 999, 2852126720],
-        ["fill_circle", [130.3, 30.7, 9.2, 4278242004]], ["fill_polygon", [[20, 20], [60, 10], [44, 50.5], [12.25, 40]], 3439329279],
-        ["fill_ellipse", 70, 95, 22.5, 7.25, 1612513279], ["stroke_lines", [[5, 115], [60, 100], [150, 118]], 4294901760, 2.0],
-        ["clip_round", [30, 30, 110, 75], 12], ["fill_round", [0, 0, 160, 120], 0, 1342177535], ["clip_none"],
-        ["clip_rect", [0, 0, 80, 60]], ["fade", [0, 0, 160, 60], 20.5, 70.25, [242, 163, 58]], ["clip_none"],
-        ["arc", 120, 60, 18.5, 33.0, 100.0, 4285636863, 1.6],
-        ["glow", 40.5, 60.25, 14.4, [[0.0, 0.67], [0.625, 0.67], [0.6625, 0.58], [0.9, 0.5], [1.0, 0.0]], [6, 182, 212], 0.5],
-    ]
-
-    def gdip(self):
-        """The painter's calls into an offscreen canvas: the reference's own _Painter on its own _Canvas, in memory,
-        and the same calls in C# - pixels byte for byte, and no GDI+ object left behind."""
-        import hashlib
-        from codex_auto_resume.ui.popup import gdiplus, win32
-        win32._declare()
-        gdiplus._gdiplus_acquire()
-        try:
-            for smoothing in (0.6, 0.0):
-                for name, fmt in (("rgb", gdiplus.PIXEL_FORMAT_32BPP_RGB), ("pargb", gdiplus.PIXEL_FORMAT_32BPP_PARGB)):
-                    for keep in (False, True):
-                        canvas = gdiplus._Canvas()
-                        try:
-                            canvas.ensure(160, 120)
-                            canvas.smoothing = smoothing
-                            before = gdiplus.gdiplus_objects()
-                            with gdiplus._Painter(canvas, fmt) as paint:
-                                if keep:
-                                    paint.keep_solids()
-                                for call in self.GDIP_CALLS:
-                                    verb, arguments = call[0], call[1:]
-                                    if verb in ("fill_circle",):
-                                        arguments = arguments[0]
-                                    getattr(paint, verb)(*arguments)
-                            result = {"pixels": hashlib.sha256(canvas.pixels()).hexdigest(),
-                                      "left": gdiplus.gdiplus_objects() - before}
-                        finally:
-                            canvas.close()
-                        calls = [call if call[0] != "fill_circle" else [call[0]] + call[1] for call in self.GDIP_CALLS]
-                        self.add("gdip/%s/%s/%s" % (smoothing, name, keep),
-                                 {"surface": "gdip", "size": [160, 120], "smoothing": smoothing, "format": fmt,
-                                  "keep_solids": keep, "calls": calls}, result)
-        finally:
-            gdiplus._gdiplus_release()
-
-    def elevation(self):
-        import hashlib
-        from codex_auto_resume import brand
-        from codex_auto_resume.ui.popup import elevation
-        elevation._MASKS.clear()
-        masks = [["lift", 640, 900, 32.0, 28.0, None], ["lift", 300, 60, 22.0, 12.0, None], ["lift", 300, 60, 22.0, 12.0, 0.0],
-                 ["lift", 80, 44, 22.0, 4.0, None], ["lift", 30, 30, 999.0, 6.0, None], ["lift", 40, 22, 11.0, 0.0, None],
-                 ["well", 300, 70, 22.0, 12.0, 4.0, 4.0, None], ["well", 300, 70, 22.0, 12.0, -4.0, -4.0, None],
-                 ["well", 300, 70, 22.0, 12.0, 3.0, -2.0, 0.0], ["well", 300, 70, 22.0, 12.0, -3.0, 2.0, 0.0],
-                 ["well", 120, 36, 11.0, 6.0, 0.0, 1.0, None], ["well", 60, 20, 7.0, 0.0, 2.0, 2.0, None],
-                 ["lift", 688, 700, 32.0, 36.0, None], ["well", 41, 23, 11.5, 3.0, 1.5, 1.5, 0.6]]
-        found = []
-        for ask in masks:
-            if ask[0] == "lift":
-                mask = elevation.lift_coverage(ask[1], ask[2], ask[3], ask[4], smoothing=ask[5])
-            else:
-                mask = elevation.well_coverage(ask[1], ask[2], ask[3], ask[4], ask[5], ask[6], smoothing=ask[7])
-            found.append([mask["width"], mask["height"], list(mask["centre"]), mask["extent"],
-                          hashlib.sha256(mask["coverage"]).hexdigest()])
-        recipes = []
-        for recipe in ("card", "control", "inset", "tile"):
-            for theme in ("light", "dark"):
-                for design in ("soft", "classic", "plain"):
-                    recipes.append([[s.dx, s.dy, s.blur, s.token, s.alpha, s.inset]
-                                    for s in elevation.recipe_shadows(recipe, theme, design)])
-        steps = [0.0, 0.4, 0.5, 1.5, 2.5, -0.5, -1.5, -2.49, 3.7, -0.0]
-        result = {"masks": found, "recipes": recipes, "steps": [elevation.shadow_step(value) for value in steps],
-                  "grounds": [elevation.tile_ground(theme, design) for theme in ("light", "dark")
-                              for design in ("soft", "classic", "plain")]}
-        self.add("elevation/all", {"surface": "elevation", "masks": masks, "steps": steps}, result)
-
     DAY_MOMENTS = [0.0, 16.0, 333.3, 1000.0, 2750.5, 4400.0, 7777.0, 12345.6, 61000.0]
     DAY_WITHIN = [[0.0, 300.0], [40.0, 120.5], [-50.0, 10.0], [250.0, 400.0], [301.0, 500.0]]
     DAY_PATHS = [["M25.5 2l1 3.5 3.5 1-3.5 1-1 3.5-1-3.5-3.5-1 3.5-1z", 1], ["M142 48q4.7 7 9.5 0t9.5 0 9.5 0 9.5 0v-3q0-3-3-3h-32q-3 0-3 3z", 8],
@@ -702,270 +539,19 @@ class SurfaceJob:
             self.add("days/" + look, {"surface": "days", "look": look, "moments": self.DAY_MOMENTS, "within": self.DAY_WITHIN,
                                       "points": points, "paths": self.DAY_PATHS}, result)
 
-    PIXEL_LOOKS = [["light", "soft", False], ["dark", "classic", False], ["dark", "plain", False], ["light", "soft", True]]
-
-    def pixels(self):
-        """The popup drawn into memory by the reference's own Renderer and fonts (offscreen, as make_screenshots draws
-        it, the UI face pinned): whole frames with a hover, a press, a focus, a glide and a face part way, the light
-        alone, the day alone and the seventh press's sweep, each step's pixels by digest, and no GDI+ object left."""
-        import hashlib
-        import make_screenshots
-        from codex_auto_resume.ui import popup as tray_popup
-        from codex_auto_resume.ui.popup import fonts, gdiplus, light as light_module, renderer as renderer_module, win32
-        saved = renderer_module.system_rgb, light_module.system_rgb
-        renderer_module.system_rgb = light_module.system_rgb = lambda name: tuple(self.SYSTEM[name])
-        try:
-            with make_screenshots.pinned_face():
-                pinned = fonts._ui_face()
-                for locale in ("en", "ko", "ar"):
-                    views = popup_views(locale)
-                    views += [("day-" + look, dict(views[0][1], scene=look)) for look in ("new_year", "christmas", "seollal", "chuseok")]
-                    for name, vm in views:
-                        scales = (1.25, 2.0) if name in ("picture", "scene") else (1.5,)
-                        looks = self.LOOKS if name == "picture" else self.PIXEL_LOOKS
-                        for scale in scales:
-                            for index, (theme, design, contrast) in enumerate(looks):
-                                lone = index % 2 == 0
-                                self._pixels(tray_popup, gdiplus, fonts, win32, hashlib, name, vm, locale, scale, theme, design,
-                                             contrast, lone, pinned)
-        finally:
-            renderer_module.system_rgb, light_module.system_rgb = saved
-
-    def _pixels(self, tray_popup, gdiplus, fonts, win32, hashlib, name, vm, locale, scale, theme, design, contrast, lone, pinned):
-        before = gdiplus.gdiplus_objects()
-        renderer = tray_popup.Renderer()
-        steps, digests = [], []
-        try:
-            renderer.theme, renderer.design, renderer.contrast, renderer.lone = theme, design, contrast, lone
-            plan = renderer.layout(vm, scale, locale)
-            items = plan["items"]
-            buttons = [item["target"] for item in items if item["kind"] == "button"]
-            focusable = [item["target"] for item in items if item["kind"] == "focusable"]
-            switches = [item["target"] for item in items if item["kind"] == "switch"]
-            state = vm["light"]
-
-            def frame(moment):
-                return tray_popup.halo(state, moment, moment, design=design)
-
-            def record(step):
-                win32._dll("gdi32").GdiFlush()
-                digests.append([hashlib.sha256(renderer.canvas.pixels()).hexdigest(),
-                                list(renderer.halo_rows) if renderer.halo_rows is not None else None])
-                steps.append(step)
-
-            renderer.draw(vm, plan, frame=frame(0))
-            record({"do": "draw", "frame": frame(0), "hover": None, "pressed": None, "focus": None, "glides": [], "faces": [],
-                    "scene_ms": 0.0})
-            renderer.draw_halo(plan, frame(1700))
-            record({"do": "halo", "frame": frame(1700)})
-            if lone:
-                still_width, still_height, still = tray_popup.card_still(renderer, plan)
-                layers = tray_popup.layers.CardLayers(None)
-                try:
-                    layers.shade(renderer, plan)
-                    shade = hashlib.sha256(layers.picture.pixels()).hexdigest() if layers.shadows else None
-                    digests.append([still_width, still_height, hashlib.sha256(still).hexdigest(), layers.margin, shade])
-                finally:
-                    layers.close()
-                steps.append({"do": "still"})
-            if any(item["kind"] == "scene" for item in items):
-                renderer.draw_scene(plan, 1234.5)
-                record({"do": "scene", "ms": 1234.5})
-            hover = buttons[0] if buttons else None
-            focus = focusable[-1] if focusable else None
-            glides = {switches[0]: 0.4} if switches else {}
-            faces = {buttons[-1]: ((renderer._rgb("accent"), renderer._rgb("line")), 0.3)} if len(buttons) > 1 else {}
-            renderer.draw(vm, plan, frame=frame(2600), hover=hover, focus=focus, glides=glides, scene_ms=500.0, faces=faces)
-            record({"do": "draw", "frame": frame(2600), "hover": hover, "pressed": None, "focus": focus,
-                    "glides": [[target, amount] for target, amount in glides.items()],
-                    "faces": [[target, fill, edge, amount] for target, ((fill, edge), amount) in faces.items()], "scene_ms": 500.0})
-            pressed = buttons[0] if buttons else None
-            renderer.draw(vm, plan, frame=None, pressed=pressed)
-            record({"do": "draw", "frame": None, "hover": None, "pressed": pressed, "focus": None, "glides": [], "faces": [],
-                    "scene_ms": 0.0})
-            renderer.sweep_ms = 900.0
-            renderer.draw_halo(plan, frame(300))
-            renderer.sweep_ms = None
-            record({"do": "sweep", "ms": 900.0, "frame": frame(300)})
-        finally:
-            renderer.close()
-        self.add("pixels/%s/%s/%r/%s-%s-%s-%s" % (name, locale, scale, theme, design, contrast, lone),
-                 {"surface": "pixels", "vm": plain(vm), "scale": scale, "locale": locale, "letters": fonts._letters(locale),
-                  "look": [theme, design, contrast], "lone": lone, "pinned": pinned, "system": self.SYSTEM, "steps": plain(steps)},
-                 {"plan": plan, "pixels": digests, "left": gdiplus.gdiplus_objects() - before})
-
-    def drawn(self):
-        """The icon's menu and its card drawn into memory by the reference's MenuRenderer and TipRenderer (its own fonts,
-        the face pinned) and by the C#: each step's pixels by digest, the plan, no GDI+ object left."""
-        import hashlib
-        import make_screenshots
-        from codex_auto_resume.ui import popup as tray_popup
-        from codex_auto_resume.ui.popup import fonts, gdiplus, light as light_module, menuwindow, renderer as renderer_module
-        from codex_auto_resume.ui.tray import tipcard
-        saved = renderer_module.system_rgb, light_module.system_rgb
-        renderer_module.system_rgb = light_module.system_rgb = lambda name: tuple(self.SYSTEM[name])
-        menus = [case for case in self.cases if case["id"].startswith("menu/") and case["scale"] in (1.25, 2.0)
-                 and case["locale"] in ("en", "ko", "ar")]
-        tips = [case for case in self.cases if case["id"].startswith("tip/") and case["scale"] in (1.25, 2.0)
-                and case["locale"] in ("en", "ko", "ar")]
-        try:
-            with make_screenshots.pinned_face():
-                pinned = fonts._ui_face()
-                for case in menus:
-                    expected = self.expected[case["id"]]
-                    entries = expected.get("numbered", case["entries"])
-                    usable = [index for index, entry in enumerate(entries) if entry and entry.get("enabled")]
-                    for theme, design, contrast in self.PIXEL_LOOKS:
-                        before = gdiplus.gdiplus_objects()
-                        renderer = menuwindow.MenuRenderer()
-                        digests = []
-                        chosen = [None, usable[0], usable[-1], len(entries) + 3]
-                        try:
-                            renderer.theme, renderer.design, renderer.contrast = theme, design, contrast
-                            plan = renderer.menu_layout(entries, case["scale"], case["locale"], case["max_width"])
-                            for selected in chosen:
-                                digests.append(hashlib.sha256(renderer.draw_menu(plan, selected).pixels()).hexdigest())
-                        finally:
-                            renderer.close()
-                        self.add("drawn/%s/%s-%s-%s" % (case["id"], theme, design, contrast),
-                                 {"surface": "drawn", "what": "menu", "entries": plain(entries), "scale": case["scale"],
-                                  "locale": case["locale"], "max_width": case["max_width"], "selected": chosen,
-                                  "letters": fonts._letters(case["locale"]), "look": [theme, design, contrast],
-                                  "pinned": pinned, "system": self.SYSTEM},
-                                 {"plan": plan, "pixels": digests, "left": gdiplus.gdiplus_objects() - before})
-
-                def draw_tip(case_id, case, light):
-                    for theme, design, contrast in self.PIXEL_LOOKS:
-                        before = gdiplus.gdiplus_objects()
-                        renderer = tipcard.TipRenderer()
-                        digests = []
-                        day = tipcard.tip_day(case["day"], contrast, design)
-                        frames = [tray_popup.halo(light, moment, moment, design=design) for moment in (0, 1700, 2900)]
-                        try:
-                            renderer.theme, renderer.design, renderer.contrast = theme, design, contrast
-                            plan = renderer.tip_layout(case["parts"], light, case["scale"], case["locale"], day)
-                            digests.append(hashlib.sha256(renderer.draw_tip(plan, frames[0]).pixels()).hexdigest())
-                            for frame in frames[1:]:
-                                digests.append(hashlib.sha256(renderer.draw_tip_light(plan, frame).pixels()).hexdigest())
-                        finally:
-                            renderer.close()
-                        self.add("drawn/%s/%s-%s-%s" % (case_id, theme, design, contrast),
-                                 {"surface": "drawn", "what": "tip", "parts": case["parts"], "light": light,
-                                  "scale": case["scale"], "locale": case["locale"], "day": case["day"], "frames": plain(frames),
-                                  "letters": fonts._letters(case["locale"]), "look": [theme, design, contrast],
-                                  "pinned": pinned, "system": self.SYSTEM},
-                                 {"plan": plan, "pixels": digests, "left": gdiplus.gdiplus_objects() - before})
-                for case in tips:
-                    draw_tip(case["id"], case, case["light"])
-                # S6.3e: a light no tooltip state gives - idle, and words brand does not know - drawn by both, so the
-                # dot's fill for an unknown state (brand.status_fill's idle grey, status_system's GrayText in High
-                # Contrast) is compared too; no other case paints one.
-                for light in ("idle", "unknown", ""):
-                    draw_tip("%s/light-%s" % (tips[0]["id"], light or "empty"), tips[0], light)
-        finally:
-            renderer_module.system_rgb, light_module.system_rgb = saved
-
-    def cards(self):
-        """The notification card offscreen (no windows), as make_screenshots' settled card is made: the reference's Card
-        and the C#'s NoticeCard, its entrance part way (the body scaled, a shallower shadow), settled, a breath of its
-        light, a hover drawn again and a breath by the stack's rule - each layer's pixels by digest - and the corner's
-        coverage at a few radii; no GDI+ object left."""
-        import hashlib
-        import make_screenshots
-        from codex_auto_resume import notice_card
-        from codex_auto_resume.ui.card import card as card_module
-        from codex_auto_resume.ui.popup import fonts, gdiplus, light as light_module, renderer as renderer_module
-
-        def digest(data):
-            return hashlib.sha256(bytes(data)).hexdigest()
-
-        saved = renderer_module.system_rgb, light_module.system_rgb
-        renderer_module.system_rgb = light_module.system_rgb = lambda name: tuple(self.SYSTEM[name])
-        corners = []
-        for radius in (8.0, 12.0, 16.5, 24.0, 32.0):
-            for smoothing in (0.6, 0.0, 0.3):
-                corners.append([radius, smoothing, digest(b"".join(notice_card.corner_coverage(radius, smoothing)))])
-        self.add("cards/corners", {"surface": "cards", "corners": [[r, s] for r, s, _ in corners]}, [c[2] for c in corners])
-        # Integration 13 (S6.3e's AUDIT line): radii no card has - at and below -1 the reference gives no rows (range of a
-        # negative size), NaN its ValueError and an infinity its OverflowError, at every smoothing; the C# had thrown
-        # OverflowException for the first two. JSON carries no NaN or infinity: they go as repr's words.
-        edges = []
-        for radius in (-0.5, -0.999, -1.0, -1.5, -3.0, -1e9, 0.0, 0.4, 1.0, float("nan"), float("inf"), float("-inf")):
-            for smoothing in (0.6, 0.0, 0.3):
-                notice_card._CORNERS.clear()
-                try:
-                    said = digest(b"".join(notice_card.corner_coverage(radius, smoothing)))
-                except (ValueError, OverflowError) as error:
-                    said = "raises " + type(error).__name__
-                edges.append([radius if math.isfinite(radius) else repr(radius), smoothing, said])
-        notice_card._CORNERS.clear()
-        self.add("cards/corner_edges", {"surface": "cards", "corners": [[r, s] for r, s, _ in edges]},
-                 [said for _, _, said in edges])
-        try:
-            with make_screenshots.pinned_face():
-                pinned = fonts._ui_face()
-                for locale in ("en", "ko", "ar"):
-                    notice = make_screenshots.card_notice(locale)
-                    vm = notice_card.view(notice)
-                    for dpi, work, text, day in ((144, (0, 0, 0, 0), None, None), (192, (0, 0, 2560, 1400), 1.5, None),
-                                                 (144, (0, 0, 1920, 1040), None, "christmas")):
-                        for theme, design, contrast in self.PIXEL_LOOKS:
-                            drawn = {"theme": theme, "design": design, "contrast": contrast, "reduced": False, "text": text, "day": day}
-                            where = {"dpi": dpi, "work": work, "monitor": (0, 0, 0, 0), "anchor": None}
-                            before = gdiplus.gdiplus_objects()
-                            card = card_module.Card(make_screenshots._NoStack(), notice, now_ms=0, where=where, drawn=drawn,
-                                                    windows=False)
-                            found = []
-                            try:
-                                for moment in (100, notice_card.ENTRANCE_MS):
-                                    painted = card.paint(moment)
-                                    found.append([digest(card.body.pixels()), digest(card.shadow.pixels()), list(painted["key"]),
-                                                  painted["margin"]])
-                                card._draw_light(card.born + 1700)
-                                found.append([digest(card.image._pixels), digest(card.body.pixels())])
-                                hover = card.plan["targets"][0][0] if card.plan["targets"] else None
-                                card.hover = hover
-                                card.redraw()
-                                card.paint(notice_card.ENTRANCE_MS + 50)
-                                found.append([digest(card.body.pixels()), card.breathe(2900), digest(card.body.pixels())])
-                            finally:
-                                card.close()
-                            self.add("cards/%s/%d-%r-%s/%s-%s-%s" % (locale, dpi, text, day, theme, design, contrast),
-                                     {"surface": "cards", "vm": plain(vm), "title": notice.title,
-                                      "stays": getattr(notice, "stays", False) is True, "hold": float(notice_card.HOLD_MS),
-                                      "dpi": float(dpi), "work": list(work), "drawn": plain(drawn), "hover": plain(hover),
-                                      "letters": fonts._letters(vm["locale"]), "pinned": pinned, "system": self.SYSTEM,
-                                      "entrance": float(notice_card.ENTRANCE_MS)},
-                                     {"steps": found, "left": gdiplus.gdiplus_objects() - before})
-        finally:
-            renderer_module.system_rgb, light_module.system_rgb = saved
-
-    def bidi(self):
-        """l10n.first_strong over a code point of every 173 (no surrogate: the job is UTF-8), each after digits and
-        spaces, and a few texts of the plans' own - as the product's bundled Python (Unicode 16.0.0) answers it, not
-        this interpreter: the host's table is that Python's."""
-        import surfacebidi
-        texts = ["", "123 - 4", "abc", "مرحبا", "12 א", " (𝐀)", "𐠀x", "‏‎a"]
-        texts += ["1 " + chr(point) for point in range(0, 0x110000, 173) if not 0xD800 <= point <= 0xDFFF]
-        self.add("bidi/all", {"surface": "bidi", "texts": texts}, surfacebidi.first_strong(texts))
-
-    def job(self) -> dict:
-        return {"format": JOB_FORMAT, "tables": self.stand_in.job_tables(), "cases": self.cases}
-
-
 def first_difference(expected, found, path="plan"):
     """Where two plans first differ, as a path and the two values; None when they are equal."""
     if isinstance(expected, dict) and isinstance(found, dict):
         for key in list(expected) + [key for key in found if key not in expected]:
             if key not in found or key not in expected:
-                return "%s: key %r only in %s" % (path, key, "the reference" if key in expected else "the C#")
+                return "%s: key %r only in %s" % (path, key, "the reference" if key in expected else "the native fixture")
             difference = first_difference(expected[key], found[key], "%s.%s" % (path, key))
             if difference:
                 return difference
         return None
     if isinstance(expected, list) and isinstance(found, list):
         if len(expected) != len(found):
-            return "%s: %d items in the reference, %d in the C#" % (path, len(expected), len(found))
+            return "%s: %d items in the reference, %d in the native fixture" % (path, len(expected), len(found))
         for index, (one, other) in enumerate(zip(expected, found)):
             difference = first_difference(one, other, "%s[%d]" % (path, index))
             if difference:
@@ -975,161 +561,23 @@ def first_difference(expected, found, path="plan"):
         same = type(expected) is type(found) and expected == found
     else:
         same = expected == found
-    return None if same else "%s: reference %r, C# %r" % (path, expected, found)
+    return None if same else "%s: reference %r, native fixture %r" % (path, expected, found)
 
 
-@unittest.skipUnless(CSC.is_file(), "needs the in-box C# compiler")
 class SurfaceParityTests(unittest.TestCase):
-    """Every case of the matrix: the C#'s plan is the reference's, exactly."""
+    def compare(self, name):
+        directory = ROOT / "src/rust/crates/car-tray/tests"
+        with tempfile.TemporaryDirectory() as home, patch.dict(
+            os.environ, CODEX_HOME=home, USERPROFILE=home, LOCALAPPDATA=home
+        ):
+            records = runpy.run_path(str(directory / f"record_{name}.py"))["records"]
+            kept = (directory / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()
+            for i, (line, record) in enumerate(zip(kept, records(), strict=True)):
+                expected = json.loads(json.dumps(record, allow_nan=False))
+                self.assertIsNone(first_difference(expected, json.loads(line), f"{name}[{i}]"))
 
-    @classmethod
-    def setUpClass(cls):
-        cls.folder = tempfile.TemporaryDirectory(prefix="car-surface-parity-")
-        folder = Path(cls.folder.name)
-        driver = folder / "SurfaceParityDriver.cs"
-        driver.write_text(DRIVER, encoding="utf-8")
-        import guiscan
-        sources = [ROOT / name for name in guiscan.host_group("contract") + guiscan.host_group("surface")
-                                                 + guiscan.host_group("generated")]
-        exe = folder / "surface-parity.exe"
-        built = subprocess.run([str(CSC), "-nologo", "-target:exe", "-platform:x64", "-warnaserror", "-optimize+",
-                                "-out:%s" % exe, "-r:System.dll", "-r:System.Drawing.dll"]
-                               + [str(path) for path in sources] + [str(driver)],
-                               capture_output=True, timeout=600, creationflags=CREATE_NO_WINDOW)
-        if built.returncode != 0:
-            raise AssertionError("the surfaces do not compile:\n%s" % built.stdout.decode("utf-8", "replace"))
-        job = SurfaceJob()
-        job.popup()
-        job.menu()
-        job.tip()
-        job.place()
-        job.popup_motion()
-        job.card()
-        job.icon()
-        job.paint()
-        job.shape()
-        job.gdip()
-        job.elevation()
-        job.days()
-        job.bidi()
-        job.pixels()
-        job.drawn()
-        job.cards()
-        cls.expected = job.expected
-        job_path, out_path = folder / "job.json", folder / "job.out.json"
-        job_path.write_text(json.dumps(job.job(), ensure_ascii=False), encoding="utf-8")
-        ran = subprocess.run([str(exe), str(job_path), str(out_path)], capture_output=True, timeout=600,
-                             creationflags=CREATE_NO_WINDOW)
-        if not out_path.is_file():
-            raise AssertionError("the render mode wrote nothing (exit %d):\n%s"
-                                 % (ran.returncode, ran.stdout.decode("utf-8", "replace")))
-        answer = json.loads(out_path.read_text(encoding="utf-8"))
-        cls.exit_code = ran.returncode
-        cls.found = {case["id"]: case for case in answer["cases"]}
+    def test_popup_card_motion_paint_and_geometry(self):
+        self.compare("popup")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.folder.cleanup()
-
-    def compare(self, prefix):
-        ids = [case_id for case_id in self.expected if case_id.startswith(prefix)]
-        self.assertTrue(ids, "no case for %s" % prefix)
-        wrong = []
-        for case_id in ids:
-            found = self.found.get(case_id, {})
-            if "error" in found:
-                wrong.append("%s: %s" % (case_id, found["error"]))
-                continue
-            difference = first_difference(self.expected[case_id], found.get("plan"))
-            if difference:
-                wrong.append("%s: %s" % (case_id, difference))
-        self.assertEqual(wrong[:10], [], "%d of %d cases differ" % (len(wrong), len(ids)))
-
-    def test_the_popup_is_laid_out_as_the_reference_lays_it_out(self):
-        self.compare("popup/")
-
-    def test_the_menu_is_laid_out_placed_and_keyed_as_the_reference_does_it(self):
-        self.compare("menu/")
-
-    def test_the_tip_card_is_laid_out_as_the_reference_lays_it_out(self):
-        self.compare("tip/")
-
-    def test_the_popup_is_placed_hit_and_focused_as_the_reference_does_it(self):
-        self.compare("place/")
-
-    def test_the_popups_motion_is_the_references_frame_for_frame(self):
-        self.compare("motion/popup")
-
-    def test_the_card_is_laid_out_as_the_reference_lays_it_out(self):
-        self.compare("card/")
-
-    def test_the_cards_stack_shadow_and_text_size_are_the_references(self):
-        self.compare("cardroom/")
-
-    def test_a_cards_life_is_the_references_step_for_step(self):
-        self.compare("cardlife/")
-
-    def test_the_icons_frames_are_the_references_position_level_and_pixel(self):
-        self.compare("icon/")
-
-    def test_every_plan_is_painted_with_the_references_colours_and_corners_in_every_look(self):
-        self.compare("paint/")
-
-    def test_the_corner_outline_and_its_tables_are_the_references(self):
-        self.compare("shape/")
-
-    def test_the_shadows_masks_and_recipes_are_the_references(self):
-        self.compare("elevation/")
-
-    def test_a_special_days_pieces_and_the_icons_mark_are_the_references_frame_for_frame(self):
-        self.compare("days/")
-
-    def test_the_popup_is_drawn_into_memory_as_the_reference_draws_it_byte_for_byte(self):
-        self.compare("pixels/")
-        for case_id, found in self.found.items():
-            if case_id.startswith("pixels/") and "plan" in found:
-                self.assertEqual(found["plan"]["left"], 0, case_id)
-
-    def test_the_menu_and_the_icons_card_are_drawn_as_the_reference_draws_them_byte_for_byte(self):
-        self.compare("drawn/")
-        for case_id, found in self.found.items():
-            if case_id.startswith("drawn/") and "plan" in found:
-                self.assertEqual(found["plan"]["left"], 0, case_id)
-
-    def test_the_notification_card_is_cut_shadowed_and_breathes_as_the_reference_does_it_byte_for_byte(self):
-        self.compare("cards/")
-        for case_id, found in self.found.items():
-            if case_id.startswith("cards/") and isinstance(found.get("plan"), dict):
-                self.assertEqual(found["plan"]["left"], 0, case_id)
-
-    def test_the_first_strong_direction_is_the_references_over_the_whole_code_space(self):
-        self.compare("bidi/")
-
-    def test_the_painters_gdiplus_calls_make_the_references_pixels_and_leak_nothing(self):
-        self.compare("gdip/")
-        for case_id, case in self.found.items():
-            if case_id.startswith("gdip/"):
-                self.assertEqual(case["plan"]["left"], 0, case_id)
-
-
-class SurfaceSourceTests(unittest.TestCase):
-    def test_the_hosts_direction_table_is_the_one_the_bundled_python_writes(self):
-        import surfacebidi
-        written = (ROOT / "src" / "gui" / "SurfaceBidi.cs").read_text(encoding="utf-8")
-        self.assertEqual(surfacebidi.stamp(written), surfacebidi.UNICODE)
-        done = surfacebidi.run(["--check"])
-        self.assertEqual(done.returncode, 0, done.stderr.decode("utf-8", "replace"))
-
-    def test_the_hosts_json_is_the_windows_json_byte_for_byte(self):
-        def body(path):
-            text = (ROOT / path).read_text(encoding="utf-8").replace("\r\n", "\n")
-            start = text.index("    internal static class Json\n")
-            end = text.index("\n    }\n", start) + len("\n    }\n")
-            return text[start:end]
-        self.assertEqual(body("src/gui/SurfaceJson.cs"), body("src/gui/WindowJson.cs"))
-
-    def test_the_surfaces_are_on_the_hosts_list_and_not_the_windows(self):
-        import guiscan
-        surface = set(guiscan.host_group("surface"))
-        self.assertIn("src/gui/SurfaceRender.cs", surface)
-        self.assertEqual(surface & set(guiscan.manifest()), set())
+    def test_menu_and_tip_plans_and_measurements(self):
+        self.compare("plans")

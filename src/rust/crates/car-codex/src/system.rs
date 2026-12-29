@@ -28,6 +28,19 @@ pub trait System: Send + Sync {
     fn resource_users(&self, paths: &[String]) -> Result<Vec<Value>>;
     /// `process_identity(pid)`: `{"pid", "path" (lower case), "created"}` of a live process.
     fn process_identity(&self, pid: &Value) -> Result<Value>;
+    /// Extra evidence for writers outside the known desktop tree. No proof by default.
+    fn trusted_process(&self, _pid: u32) -> bool {
+        false
+    }
+    fn private_image(&self, _path: &str) -> bool {
+        false
+    }
+    /// Both established endpoints, with the writer listening and the main connecting. The product does not ask it:
+    /// Windows' table of connections comes from a networking library, which no standard program imports (standard
+    /// C1), and standard B16 does not list the question.
+    fn connected(&self, _main: u32, _writer: u32) -> bool {
+        false
+    }
     /// `authenticode.signer(path)`: the subject common name, `Err(Some(code))` an AdapterError, `Err(None)` any other
     /// exception.
     fn signer(&self, path: &str) -> std::result::Result<String, Option<&'static str>>;
@@ -45,9 +58,14 @@ pub trait System: Send + Sync {
     fn package_roots(&self, family: &str) -> Result<Vec<String>>;
     /// v0.6.27 beta.2 (seat nufix, REVIEW-nu NUR-N1): [`System::package_roots`] with each package's identity name and
     /// whether the Store installed it (not a developer-mode registration, not sideloaded) - what NU8's trust in the
-    /// app's signer rests on. The default knows none, so a stand-in that does not answer trusts nothing (fail closed).
+    /// app's signer rests on. Distinguish an older inventory without package data
+    /// from an explicit empty list. Neither can establish a new path or signer.
     fn package_records(&self, _family: &str) -> Result<Vec<PackageRecord>> {
-        Ok(Vec::new())
+        Err(Error::Os)
+    }
+    /// Open the package's local manifest. The reader limits the bytes consumed.
+    fn open_manifest(&self, file: &str) -> std::io::Result<std::fs::File> {
+        std::fs::File::open(file)
     }
     /// v0.6.27 beta.2 (seat nufix, REVIEW-nu NUR-N2): who signed the file at `path` as a whole - the signing
     /// certificate's entire subject and the subjects of its chain to a root this PC trusts (car-platform
@@ -188,6 +206,16 @@ impl System for Platform {
         ]))
     }
 
+    fn trusted_process(&self, pid: u32) -> bool {
+        !cfg!(test)
+            && !car_platform::realengine::switched()
+            && car_platform::realworld::stand_in_processes().is_none()
+            && car_platform::ipc_pipe::server_trusted(Some(pid))
+    }
+    fn private_image(&self, path: &str) -> bool {
+        car_platform::engine::private_image(std::path::Path::new(path))
+    }
+
     fn signer(&self, path: &str) -> std::result::Result<String, Option<&'static str>> {
         car_platform::authenticode::signer(std::path::Path::new(path))
             .map_err(|refused| Some(refused.0))
@@ -227,8 +255,13 @@ impl System for Platform {
         Ok(car_platform::kernel::package_roots(family))
     }
 
+    /// While the real-engine guard is on this PC's package manager is not asked, as a Windows that could not say.
     fn package_records(&self, family: &str) -> Result<Vec<PackageRecord>> {
+        if cfg!(test) || car_platform::realengine::switched() {
+            return Err(Error::Os);
+        }
         Ok(car_platform::kernel::package_records(family)
+            .ok_or(Error::Os)?
             .into_iter()
             .map(|each| PackageRecord {
                 name: each.name().to_owned(),

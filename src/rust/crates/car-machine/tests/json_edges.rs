@@ -245,18 +245,15 @@ fn integers_of_any_size() {
 
 #[test]
 fn nesting_past_the_depth_is_refused() {
-    // A value this deep is dropped by a thread that has the stack for it (car_machine::stack).
-    car_machine::stack::run_deep(|| {
-        let levels = DUMPS_LIST_LEVELS as usize;
-        let mut value = Value::Array(vec![1.into()]);
-        for _ in 1..levels {
-            value = Value::Array(vec![value]);
-        }
-        let written = wire(&value);
-        assert_eq!(written.len(), 2 * levels + 1);
-        let deeper = Value::Array(vec![value]);
-        assert_eq!(to_string(&deeper, &Options::wire()), Err(Error::TooDeep));
-    });
+    let levels = DUMPS_LIST_LEVELS as usize;
+    let mut value = Value::Array(vec![1.into()]);
+    for _ in 1..levels {
+        value = Value::Array(vec![value]);
+    }
+    let written = wire(&value);
+    assert_eq!(written.len(), 2 * levels + 1);
+    let deeper = Value::Array(vec![value]);
+    assert_eq!(to_string(&deeper, &Options::wire()), Err(Error::TooDeep));
 }
 
 #[test]
@@ -284,7 +281,7 @@ fn texts_from_windows_and_from_python() {
 
 #[test]
 fn a_map_is_looked_up_by_str() {
-    let Value::Object(map) = from_str(r#"{"ok": true, "가": 1}"#).unwrap() else {
+    let Value::Object(map) = &from_str(r#"{"ok": true, "가": 1}"#).unwrap() else {
         panic!("an object")
     };
     assert_eq!(map.get("ok"), Some(&Value::Bool(true)));

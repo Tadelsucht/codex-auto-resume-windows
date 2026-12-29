@@ -31,12 +31,16 @@ fn menu_and_popup_refresh_the_stored_switch_before_the_next_tick() {
             ("call".into(), "set_enabled".into()),
             ("args".into(), Value::Array(vec![enabled.into()])),
         ]);
-        let Value::Object(reply) = watcher.post_action(kind, &args) else {
+        let Value::Object(reply) = &watcher.act(match kind {
+            "toggle" => Act::Toggle(&args),
+            "popup" => Act::Popup(&args),
+            _ => unreachable!(),
+        }) else {
             panic!()
         };
         assert_eq!(reply.get("ok"), Some(&true.into()), "{reply:?}");
         let event = watcher.events.next(std::time::Duration::ZERO);
-        let Some(Value::Object(event)) = event else {
+        let Some(Value::Object(event)) = &event else {
             panic!("no snapshot for {kind}")
         };
         let Some(Value::Object(s)) = event.get("snapshot") else {
@@ -75,7 +79,10 @@ fn seen_is_bounded_by_the_presented_failure() {
         thread: Mutex::new(None),
     };
     let control = watcher.control().unwrap();
-    watcher.post_action("failure_seen", &Map::from([("through".into(), 10.into())]));
+    watcher.act(Act::FailureSeen(&Map::from([(
+        "through".into(),
+        10.into(),
+    )])));
     assert_eq!(control.failure_seen_at().unwrap(), Some(10.));
     assert!(
         control
@@ -129,16 +136,19 @@ fn a_tick_that_began_before_a_click_does_not_take_the_icons_answer_back() {
     crate::surface::held(&watcher.popup).snapshot = Some(asked.clone());
     let before = watcher.acted.count();
     let next = || {
-        let Some(Value::Object(event)) = watcher.events.next(std::time::Duration::ZERO) else {
+        let Some(Value::Object(event)) = &watcher.events.next(std::time::Duration::ZERO) else {
             panic!("a snapshot")
         };
-        let Some(Value::Object(snapshot)) = event.get("snapshot").cloned() else {
+        let Some(Value::Object(snapshot)) = event.get("snapshot") else {
             panic!()
         };
         ["failure_unseen", "power_armed"].map(|key| snapshot.get(key).cloned())
     };
     let settled = [Some(false.into()), Some(Value::Null)];
-    watcher.post_action("failure_seen", &Map::from([("through".into(), 10.into())]));
+    watcher.act(Act::FailureSeen(&Map::from([(
+        "through".into(),
+        10.into(),
+    )])));
     assert_eq!(next(), settled);
     let live = crate::surface::ControlPopup {
         control: &control,

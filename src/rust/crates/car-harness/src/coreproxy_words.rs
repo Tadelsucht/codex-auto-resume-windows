@@ -56,7 +56,7 @@ mod tests {
 
     #[test]
     fn the_languages_are_a_list_of_text() {
-        let Value::Array(found) = batch(&case("l10n.windows_preferred")) else {
+        let Value::Array(found) = &batch(&case("l10n.windows_preferred")) else {
             panic!("not a list")
         };
         let Some(Value::Object(answer)) = found.first() else {
@@ -70,7 +70,7 @@ mod tests {
 
     #[test]
     fn another_case_is_not_ported() {
-        let Value::Array(found) = batch(&case("l10n.nothing")) else {
+        let Value::Array(found) = &batch(&case("l10n.nothing")) else {
             panic!("not a list")
         };
         let Some(Value::Object(answer)) = found.first() else {

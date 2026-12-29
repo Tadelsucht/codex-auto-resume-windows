@@ -493,7 +493,8 @@ impl Paths {
             return Ok(false);
         };
         // json.loads, which takes NaN, Infinity, a lone surrogate escape and deep nesting (review 4, S1).
-        let document = match loads(&text.replace("\r\n", "\n")) {
+        let parsed = loads(&text.replace("\r\n", "\n"));
+        let document = match &parsed {
             Ok(Value::Object(document)) => document,
             Err(LoadsError::Recursion) => return Err("RecursionError"),
             _ => return Ok(false),
@@ -505,12 +506,10 @@ impl Paths {
             return Ok(false);
         };
         let env = |_: &str| -> Option<String> { None };
-        Ok(match winpath::expanduser(declared, &env) {
-            Ok(expanded) => self
-                .resolved(&expanded)
-                .is_ok_and(|found| winpath::same_path(&found, &self.home)),
-            Err(_) => false,
-        })
+        Ok(winpath::expanduser(declared, &env).is_ok_and(|expanded| {
+            self.resolved(&expanded)
+                .is_ok_and(|found| winpath::same_path(&found, &self.home))
+        }))
     }
 
     /// `owned_state_files()`: owned files that uninstall may remove.
@@ -535,10 +534,7 @@ impl Paths {
             "codex-layout.json",
             "selfcheck.json",
         ];
-        let mut files: Vec<String> = names
-            .iter()
-            .map(|name| child(&self.state_dir, name))
-            .collect();
+        let mut files = Vec::from(names.map(|name| child(&self.state_dir, name)));
         let listing = entries(&self.state_dir).unwrap_or_default();
         for (prefix, suffix) in [
             ("settings.", ".tmp"),
@@ -584,6 +580,8 @@ impl Paths {
                     "compat-advanced.json"
                         | "compat-advanced.download.json"
                         | "sign-in-left.txt"
+                        | "dashboard-place.txt"
+                        | "dashboard-place.tmp"
                         | "strings-cache.json"
                         | "advanced-words-cache.json"
                 ) || (name == "compatibility.json.unavailable"

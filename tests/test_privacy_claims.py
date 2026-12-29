@@ -62,14 +62,21 @@ COURIER_HOSTS = re.compile(r"^https://(?:api\.telegram\.org/bot|status\.openai\.
                            # v0.6.22: the loopback web view's own address, formed where it is served from.
                            r"|^http://%s:%d/$")
 # Read by the URL test since it reads every shipped tree (audit4 D4, E7), and found there on 2026-11-23:
-# - the window's and the setup program's manifests (src/gui/app.manifest, src/setup/window/setup.manifest) name the XML namespaces
+# - the native manifests name the XML namespaces
 #   of Windows' settings by their http:// names. A namespace is a name Windows compares; nothing fetches it.
-#   The watcher host's manifest (src/gui/host.manifest, seat memfix2 for v0.6.27-beta.8) names the 2020 one for its heapType,
+#   The watcher manifest also names the 2020 namespace for its heapType,
 #   the segment heap that hands back the memory a tick's reads used; it too is a name, compared and never fetched.
 MANIFEST_NAMESPACE = re.compile(r"^http://schemas\.microsoft\.com/SMI/20(?:05|16|20)/WindowsSettings$")
-# - the advanced page's example of the loopback web view (src/advanced/gui/AdvancedExamples.cs) shows the address the view is
+# - the advanced page's example of the loopback web view (src/advanced/rust/crates/car-adv-window/src/scenes.rs) shows the address the view is
 #   served at, as text in a drawn example: this PC's loopback and a private LAN address. Nothing connects to them.
-EXAMPLE_ADDRESSES_IN = "src/advanced/gui/AdvancedExamples.cs"
+# Literal documentation addresses used as input to Rust test cases.
+TEST_URLS = {
+    "audit/states.rs": {"http://127.0.0.1:8080", "http://192.0.2.1:8080"},
+    "ledger_tests/answers.rs": {"http://127.0.0.1:8000/"},
+    "remote.rs": {"http://192.0.2.1:1"},
+    "work_tests/controls.rs": {"http://192.0.2.1:1", "http://192.0.2.2:1"},
+}
+EXAMPLE_ADDRESSES_IN = "src/advanced/rust/crates/car-adv-window/src/scenes.rs"
 EXAMPLE_ADDRESSES = re.compile(r"^http://(?:127\.0\.0\.1|192\.168\.0\.2):47615/$")
 # What listens, in any shipped language: a socket's own calls, the standard library's servers, .NET's listeners. Python's
 # `bind` and `listen` are looked for as calls on something, so a word in a sentence is not one.
@@ -157,7 +164,7 @@ HISTORICAL = ("docs/CHANGELOG.md", "docs/DEVELOPMENT.md")
 
 def tracked(pattern: str):
     if pattern == "src/*":
-        # Core includes the entry script. The C# and advanced trees have their own patterns.
+        # Core includes the entry script. Native and advanced trees have their own patterns.
         return [ROOT / name for name in srcscan.tracked() if (ROOT / name).is_file()]
     listing = subprocess.run(["git", "-C", str(ROOT), "ls-files", pattern],
                              capture_output=True, text=True, encoding="utf-8").stdout
@@ -176,6 +183,9 @@ class CodePropertyTests(unittest.TestCase):
         CLI the person installed, which is not this product's code (test_only_the_report_starts_gh_and_only_for_github_com)."""
         offenders = []
         for path in tracked("src/*") + tracked("scripts/*.py") + tracked("src/advanced/src/*"):
+            if path == ROOT / "scripts/codex_early.py":
+                self.assertEqual(NETWORKING.findall(path.read_text(encoding="utf-8")), ["urllib.request"])
+                continue
             if path.suffix != ".py" or network_allowed(str(path.relative_to(ROOT)).replace("\\", "/")):
                 continue
             for match in NETWORKING.finditer(path.read_text(encoding="utf-8")):
@@ -190,8 +200,9 @@ class CodePropertyTests(unittest.TestCase):
         # bootstrap - which is the whole point of the bootstrap - and, in the advanced
         # edition, the courier's files that send (COURIER_REACHING, v0.6.20).
         reaching = set()
-        for path in (tracked("scripts/*") + tracked("src/setup/python/*") + tracked("src/*") + tracked("src/gui/*")
-                     + tracked("src/advanced/src/*") + tracked("src/advanced/gui/*")):
+        for path in (tracked("scripts/*") + tracked("src/setup/python/*") + tracked("src/*") + tracked("src/rust/crates/car-window/src/*")
+                     + tracked("src/rust/crates/car-installer/src/*") + tracked("src/rust/crates/car-tray/src/*")
+                     + tracked("src/advanced/src/*") + tracked("src/advanced/rust/crates/car-adv-window/src/*")):
             try:
                 text = path.read_text(encoding="utf-8")
             except (UnicodeDecodeError, OSError):
@@ -209,9 +220,10 @@ class CodePropertyTests(unittest.TestCase):
         """B14 for the standard edition - nothing listens - and, in the advanced edition, one file (v0.6.22): the
         loopback API. SECURITY.md says so, and fails here the day a second file opens a listening socket."""
         listening = set()
-        for path in (tracked("scripts/*") + tracked("src/setup/python/*") + tracked("src/*") + tracked("src/gui/*")
-                     + tracked("src/advanced/src/*") + tracked("src/advanced/gui/*")):
-            if path.suffix.lower() not in (".py", ".ps1", ".psm1", ".cs", ".cmd", ".bat"):
+        for path in (tracked("scripts/*") + tracked("src/setup/python/*") + tracked("src/*") + tracked("src/rust/crates/car-window/src/*")
+                     + tracked("src/rust/crates/car-installer/src/*") + tracked("src/rust/crates/car-tray/src/*")
+                     + tracked("src/advanced/src/*") + tracked("src/advanced/rust/crates/car-adv-window/src/*")):
+            if path.suffix.lower() not in (".py", ".ps1", ".psm1", ".cs", ".rs", ".cmd", ".bat"):
                 continue
             try:
                 text = path.read_text(encoding="utf-8")
@@ -228,9 +240,10 @@ class CodePropertyTests(unittest.TestCase):
         each --hostname, written out or as its HOST - is github.com. (A statement a person reads may
         name gh.exe; only code can start it.)"""
         naming, hosts = set(), set()
-        for path in (tracked("scripts/*") + tracked("src/setup/python/*") + tracked("src/*") + tracked("src/gui/*")
-                     + tracked("src/advanced/src/*") + tracked("src/advanced/gui/*")):
-            if path.suffix.lower() not in (".py", ".ps1", ".psm1", ".cs", ".cmd", ".bat"):
+        for path in (tracked("scripts/*") + tracked("src/setup/python/*") + tracked("src/*") + tracked("src/rust/crates/car-window/src/*")
+                     + tracked("src/rust/crates/car-installer/src/*") + tracked("src/rust/crates/car-tray/src/*")
+                     + tracked("src/advanced/src/*") + tracked("src/advanced/rust/crates/car-adv-window/src/*")):
+            if path.suffix.lower() not in (".py", ".ps1", ".psm1", ".cs", ".rs", ".cmd", ".bat"):
                 continue
             try:
                 text = path.read_text(encoding="utf-8")
@@ -275,9 +288,14 @@ class CodePropertyTests(unittest.TestCase):
                 continue
             name = str(path.relative_to(ROOT)).replace("\\", "/")
             courier = name.startswith(COURIER)
-            for url in re.findall(r"https?://[^\s\"'`)\]]+", text):
+            urls = re.findall(r"https?://[^\s\"'`)\]]+", text)
+            if name == "scripts/codex_early.py":
+                self.assertCountEqual(urls, ["https://registry.npmjs.org/", "https://api.github.com/repos/"])
+                continue
+            for url in urls:
                 if (not allowed.match(url) and not (courier and COURIER_HOSTS.match(url))
                         and not MANIFEST_NAMESPACE.match(url)
+                        and url not in TEST_URLS.get(name.removeprefix("src/advanced/rust/crates/car-adv-window/src/"), ())
                         and not (name == EXAMPLE_ADDRESSES_IN and EXAMPLE_ADDRESSES.match(url))):
                     offenders.append("%s: %s" % (path.relative_to(ROOT), url))
                 if url.startswith("https://api.github.com"):
@@ -427,7 +445,7 @@ class WordingTests(unittest.TestCase):
                    "v0.6.16-beta", "v0.6.16-beta.2", "v0.6.16-beta.3", "v0.6.16-beta.4", "v0.6.16", "v0.6.17", "v0.6.18", "v0.6.19-beta", "v0.6.19-beta.2", "v0.6.19-beta.3", "v0.6.19-beta.4", "v0.6.19", "v0.6.20-beta", "v0.6.20-beta.2", "v0.6.20-beta.3", "v0.6.20-beta.4", "v0.6.20", "v0.6.21", "v0.6.22-beta", "v0.6.22-beta.2", "v0.6.22", "v0.6.23-beta", "v0.6.23-beta.2", "v0.6.23", "v0.6.24-beta", "v0.6.24-beta.2", "v0.6.24", "v0.6.25", "v0.6.26-beta", "v0.6.26-beta.2", "v0.6.26", "v0.6.27-alpha", "v0.6.27-beta", "v0.6.27-beta.2", "v0.6.27-beta.3", "v0.6.27-beta.4", "v0.6.27-beta.5", "v0.6.27-beta.6",
                    "v0.6.27-beta.7", "v0.6.27-beta.8",
                    "v0.6.27-beta.9", "v0.6.27", "v0.6.28-beta", "v0.6.28-beta.2", "v0.6.28",
-                   "v0.6.29-beta", "v0.6.29-beta.2", "v0.6.29-beta.3", "v0.6.29-beta.4")
+                   "v0.6.29-beta", "v0.6.29-beta.2", "v0.6.29-beta.3", "v0.6.29-beta.4", "v0.6.29")
         text = (ROOT / "docs" / "CHANGELOG.md").read_text(encoding="utf-8")
         missing = [tag for tag in shipped
                    if not re.search(r"^##\s+%s\b" % re.escape(tag), text, re.M)]

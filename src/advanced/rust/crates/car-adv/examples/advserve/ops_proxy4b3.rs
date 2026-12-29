@@ -147,12 +147,12 @@ impl Live for AskedLive {
         if !self.has("live_hands") {
             return hands;
         }
-        let Ok(Value::Array(names)) = asked(&self.asker, "live", vec![("kind", text("hands"))])
+        let Ok(Value::Array(names)) = &asked(&self.asker, "live", vec![("kind", text("hands"))])
         else {
             return hands;
         };
         for name in names {
-            let Some(name) = wire::word(&name).map(str::to_owned) else {
+            let Some(name) = wire::word(name).map(str::to_owned) else {
                 continue;
             };
             let asker = self.asker.clone();
@@ -204,6 +204,7 @@ impl Stand for AskedStand {
             return None;
         }
         let thread = request.thread.cloned().unwrap_or(Value::Null);
+        let bad_shape = |_| measure::Raised::Other("TypeError".into());
         Some(
             asked(
                 &self.asker,
@@ -215,10 +216,7 @@ impl Stand for AskedStand {
                     ("may_spend", Value::Bool(request.may_spend)),
                 ],
             )
-            .and_then(|found| match found {
-                Value::Object(found) => Ok(found),
-                _ => Err(measure::Raised::Other("TypeError".into())),
-            }),
+            .and_then(|found| found.into_object().map_err(bad_shape)),
         )
     }
 }
@@ -358,7 +356,7 @@ struct AskedServed {
 
 impl Served for AskedServed {
     fn addresses(&self) -> Vec<String> {
-        match asked(
+        match &asked(
             &self.asker,
             "addresses",
             vec![("object", self.number.clone())],

@@ -1,30 +1,13 @@
-"""The window's text-size audit in share 2 of tests/test_gui_v0611_access.py's TEXT_AUDIT_MODULES shares of the languages.
-
-Every page, Settings section and dialog of the real window at Windows' text size (150% and 225%), at the smallest and the
-largest display scaling and one between, in this module's languages (test_gui_v0611_access.text_audit_share(2)): nothing
-cut off, and every control a person can act on asked its name - the two tests of test_gui_v0611_access.TextSizeAuditTests
-over the same probe. That file audits the first share and holds the rest; one file held all 22 languages and was the
-slowest of every lane (CI-SPEED-PLAN step 6).
-
-GUI test module (it compiles the window and builds windows that are never shown): run on its own, through gui_lock.sh.
-"""
-from __future__ import annotations
-
+"""car-window/src/overview/tests.rs exercises the native layout matrix."""
 from pathlib import Path
-import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import test_gui_v0611_access as access  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
 
 
-@unittest.skipUnless(access.CSC.is_file() and access.POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
-class TextSizeAuditShareTests(access.TextSizeAuditShare, unittest.TestCase):
-    """The text-size audit in share 2 of the languages (text_audit_share(2))."""
-
-    AUDITED = access.text_audit_share(2)
-
-
-if __name__ == "__main__":
-    unittest.main()
+class NativeTests(unittest.TestCase):
+    def test_native_matrix_keeps_its_coverage(self):
+        source = (ROOT / "src/rust/crates/car-window/src/overview/tests.rs").read_text(encoding="utf-8")
+        self.assertIn('fn overview_audit_every_catalog_design_light_dpi_and_text_size()', source)
+        self.assertIn('for text in [1., 1.5] {', source)
+        self.assertIn('assert_eq!(total, l10n::LOCALES.len() * 90)', source)

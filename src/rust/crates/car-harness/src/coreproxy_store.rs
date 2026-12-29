@@ -77,8 +77,8 @@ fn flag(request: &Map, name: &str, default: bool) -> bool {
 
 /// The test's clock, asked back; what cannot be read is NaN, which the store's own check refuses as Python's would.
 fn asked_clock(session: i64) -> f64 {
-    match crate::engine::ask("coreproxy.clock", vec![Value::from(session)]) {
-        Ok(Value::Float(found)) => found,
+    match &crate::engine::ask("coreproxy.clock", vec![Value::from(session)]) {
+        Ok(Value::Float(found)) => *found,
         Ok(Value::Int(found)) => found.as_i64().map_or(f64::NAN, |whole| whole as f64),
         _ => f64::NAN,
     }
@@ -193,8 +193,8 @@ fn type_error(name: &str) -> car_store::Error {
 }
 
 fn record_of(value: Value) -> Result<Map, car_store::Error> {
-    match value {
-        Value::Object(record) => Ok(record),
+    match value.into_object() {
+        Ok(record) => Ok(record),
         _ => Err(car_store::Error::Python(
             "TypeError",
             "record must be a dict".into(),
@@ -371,7 +371,10 @@ fn serve_until<R>(mut seen: impl FnMut(&Map) -> Seen<R>) -> Option<R> {
     loop {
         let line = crate::engine::read_line()?;
         let line = line.trim_start_matches('\u{feff}').trim();
-        let Ok(Value::Object(message)) = car_machine::compat::loads(line) else {
+        let Some(message) = car_machine::compat::loads(line)
+            .ok()
+            .and_then(|v| v.into_object().ok())
+        else {
             continue;
         };
         match seen(&message) {
@@ -604,28 +607,27 @@ const WRITES_ONLY: &[&str] = &[
 
 /// The answer changed, as the mutation switch asks: a raise becomes no raise, and any value another of its kind (a row
 /// or a mapping emptied).
-pub fn fault(value: Value) -> Value {
+pub fn fault(mut value: Value) -> Value {
     if is_raise(&value) {
         return Value::Null;
     }
-    match value {
-        Value::Bool(on) => Value::Bool(!on),
+    match &mut value {
+        Value::Bool(on) => Value::Bool(!*on),
         Value::Int(found) => Value::from(found.as_i64().map_or(1, |whole| whole.wrapping_add(1))),
-        Value::Float(found) => Value::Float(found + 1.0),
+        Value::Float(found) => Value::Float(*found + 1.0),
         Value::Str(found) => {
             Value::from(format!("{}!", found.as_str().unwrap_or_default()).as_str())
         }
         Value::Null => Value::from("fault"),
-        Value::Array(mut items) => {
+        Value::Array(items) => {
             if items.pop().is_none() {
                 items.push(Value::Null);
             }
-            Value::Array(items)
+            value
         }
         Value::Object(map) if map.is_empty() => {
-            let mut map = map;
             map.insert(Str::new("coreproxy_fault"), Value::Bool(true));
-            Value::Object(map)
+            value
         }
         Value::Object(_) => Value::Object(Map::new()),
     }

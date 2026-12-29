@@ -36,7 +36,7 @@ from test_courier_start_build import stand_in_runtime  # noqa: E402
 MANIFEST = ROOT / ".codex-plugin" / "plugin.json"
 # Each script the release ships, and the file that runs or reads it on a person's PC. A new script fails (b) until
 # someone writes down who reads it; the reader has to name it.
-READERS = {"bootstrap.ps1": "src/gui/DashboardMaintenance.cs",
+READERS = {"bootstrap.ps1": "src/rust/crates/car-window/src/bootstrap.rs",
            "plugin_setup.py": "src/setup/python/install.ps1",
            "release.json": "scripts/bootstrap.ps1",
            "watcher_launcher.py": "src/codex_auto_resume/startup.py"}
@@ -158,10 +158,12 @@ class StagedChangelogTests(unittest.TestCase):
 
     def test_the_two_readers_ask_for_the_version_the_archive_holds(self):
         """Why one entry is enough: each reader of an archive's changelog asks for that archive's own version."""
-        window = (ROOT / "src" / "setup" / "window" / "SetupWindow.cs").read_text(encoding="utf-8")
-        self.assertIn('InstallerNotes.Section(own ?? Text(Docs + "CHANGELOG.md"), Version)', window)
-        dashboard = (ROOT / "src" / "gui" / "DashboardMaintenance.cs").read_text(encoding="utf-8")
-        self.assertIn("InstallerNotes.Section(ReadText(file), version)", dashboard)
+        source = (ROOT / "src/rust/crates/car-installer/src/archive.rs").read_text(encoding="utf-8")
+        self.assertIn('crate::notes::section(', source)
+        self.assertIn('&own.or_else(|| self.text("payload/app/docs/CHANGELOG.md"))?,', source)
+        self.assertIn('&self.version(),', source)
+        source = (ROOT / "src/rust/crates/car-installer/src/look.rs").read_text(encoding="utf-8")
+        self.assertIn("crate::notes::section(text.trim_start_matches('\\u{feff}'), version)", source)
 
 
 class TrimTests(unittest.TestCase):

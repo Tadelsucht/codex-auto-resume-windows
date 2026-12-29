@@ -166,6 +166,93 @@ fn occupied(home: &Path) -> Option<Vec<String>> {
     Some(found)
 }
 
+/// `conflicting_autostart(home)`.
+pub(super) fn conflicting_autostart(machine: &Machine, home: &str) -> Option<String> {
+    let current = machine.host.startup_read().ok()??;
+    if current.is_empty() || car_platform::startup::run_belongs_to(&current, home) {
+        return None;
+    }
+    Some(current)
+}
+
+pub(super) fn active_run(command: &str) -> bool {
+    let argv = car_platform::cmdline::parse_command(command);
+    let Some(program) = argv.first() else {
+        return true;
+    };
+    // Ownership has already been ruled out. Only a definitely missing file
+    // is harmless. A relative name or an unquoted path with spaces can be
+    // resolved differently at sign-in.
+    let path = Path::new(program);
+    !path.is_absolute()
+        || path.extension().is_none()
+        || program.contains('%')
+        || (argv.len() > 1 && !command.starts_with('"'))
+        || path.try_exists().unwrap_or(true)
+}
+
+/// Look only at known roots. A kept data directory alone is not an installation.
+pub(super) fn second(machine: &Machine, home: &str) -> Option<String> {
+    use car_platform::{
+        addremove,
+        registry::{Value, WinRegistry},
+        startup,
+    };
+    let different = |root: &str| {
+        Path::new(root).is_absolute()
+            && !startup::same_path(root, home)
+            && (super::installed(root) || startup::host_program(Path::new(root)).is_file())
+    };
+    if let Some(profile) = machine.env("USERPROFILE") {
+        let root = Path::new(&profile).join(super::RUNTIME_DIR_NAME);
+        let root = root.to_string_lossy();
+        if different(&root)
+            && machine
+                .paths(Some(&root))
+                .is_ok_and(|paths| paths.owns(&paths.home))
+        {
+            return Some(root.into_owned());
+        }
+    }
+    let registry = WinRegistry::current_user();
+    for edition in ["standard", "advanced"] {
+        if let Ok(Some(values)) = addremove::read(&registry, edition)
+            && let Some((_, Value::Str(root))) = values
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("InstallLocation"))
+            && different(root)
+            && addremove::owned(Some(&values), Path::new(root))
+        {
+            return Some(root.clone());
+        }
+    }
+    for process in car_platform::kernel::processes_named(&["CodexAutoResume.exe"], &[]).ok()? {
+        if let Some(image) = process.path
+            && let Some(root) = Path::new(&image).ancestors().nth(3).and_then(Path::to_str)
+            && different(root)
+            && startup::same_path(
+                &image,
+                &startup::host_program(Path::new(root)).to_string_lossy(),
+            )
+            && super::watcher_seen(machine, root).ok().flatten() == Some(true)
+        {
+            return Some(root.to_owned());
+        }
+    }
+    None
+}
+
+pub(super) fn refuse(machine: &Machine, io: &mut Io, other: &str) {
+    // The first sentence is specific to a Run value. Keep the reason and remedy.
+    let message = super::words(machine, "conflict");
+    io.say(
+        message
+            .split_once(['.', '\u{3002}'])
+            .map_or(&message, |(_, tail)| tail.trim()),
+    );
+    io.say(&format!("  {other}"));
+}
+
 pub fn cmd_claim_home(machine: &Machine, io: &mut Io) -> Result<i32, CliError> {
     let home = runtime_home(machine)?;
     let paths = machine.paths(Some(&home)).map_err(CliError)?;
@@ -173,6 +260,11 @@ pub fn cmd_claim_home(machine: &Machine, io: &mut Io) -> Result<i32, CliError> {
         io.say("owned");
         io.say(&paths.home);
         return Ok(EXIT_OK);
+    }
+    if let Some(other) = second(machine, &home) {
+        io.say("second-installation");
+        refuse(machine, io, &other);
+        return Ok(EXIT_ERROR);
     }
     let mut there = occupied(Path::new(&home));
     // A log marker proves only this one folder, never a neighbouring app.

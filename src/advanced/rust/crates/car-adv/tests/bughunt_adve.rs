@@ -18,14 +18,14 @@ use common::{Case, get, list};
 fn scratch(name: &str, json: &str, run: impl FnOnce(&Map) -> Value) -> Map {
     let home =
         std::env::temp_dir().join(format!("car-v0629-hunt-adve-{name}-{}", std::process::id()));
-    let Value::Object(mut case) = car_machine::compat::loads(json).unwrap() else {
+    let Ok(mut case) = car_machine::compat::loads(json).unwrap().into_object() else {
         panic!("expected scripted case");
     };
     std::fs::create_dir(&home).unwrap();
     case.insert("home".into(), Value::from(home.to_str().unwrap()));
     let result = run(&case);
     std::fs::remove_dir_all(home).unwrap();
-    let Value::Object(result) = result else {
+    let Ok(result) = result.into_object() else {
         panic!("expected scripted result");
     };
     result
@@ -429,7 +429,7 @@ fn stop(made: &Case, shared: &Arc<Shared>) -> UsageStop {
 }
 
 fn turns(status: &str) -> Map {
-    let Value::Object(script) = car_machine::compat::loads(&format!(
+    car_machine::compat::loads(&format!(
         r#"{{
         "source":{{"latest":{{"{THREAD}":{{}}}}}},
         "turns":{{"running":["{THREAD}"],"latest":{{"{THREAD}":{{
@@ -437,10 +437,9 @@ fn turns(status: &str) -> Map {
         }}}}}}
     }}"#
     ))
-    .unwrap() else {
-        unreachable!()
-    };
-    script
+    .unwrap()
+    .into_object()
+    .unwrap_or_else(|_| unreachable!())
 }
 
 fn usage_case(name: &str, run: impl FnOnce(&Case, &Arc<Shared>)) -> Vec<Value> {
@@ -569,7 +568,7 @@ const OTHER: &str = "44444444-4444-4444-8444-444444444444";
 
 /// Both conversations, each with its latest turn as `status`.
 fn both(status: &str) -> Map {
-    let Value::Object(script) = car_machine::compat::loads(&format!(
+    car_machine::compat::loads(&format!(
         r#"{{
         "source":{{"latest":{{"{THREAD}":{{}},"{OTHER}":{{}}}}}},
         "turns":{{"running":["{THREAD}","{OTHER}"],"latest":{{
@@ -577,10 +576,9 @@ fn both(status: &str) -> Map {
             "{OTHER}":{{"status":"{status}","ordinal":42,"turn_id":"55555555-5555-4555-8555-555555555555"}}}}}}
     }}"#
     ))
-    .unwrap() else {
-        unreachable!()
-    };
-    script
+    .unwrap()
+    .into_object()
+    .unwrap_or_else(|_| unreachable!())
 }
 
 fn merged(shared: &Shared, name: &str, value: &str) {

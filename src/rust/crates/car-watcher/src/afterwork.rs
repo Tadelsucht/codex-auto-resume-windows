@@ -336,19 +336,19 @@ impl AfterWork {
         look: &mut Look,
     ) -> Res<()> {
         let threads: Vec<String> = if decision::for_tasks(armed) {
-            let mut threads: Vec<String> = match tasks.as_ref().map(|found| field(found, "threads"))
-            {
-                Some(Value::Array(items)) => items.iter().map(py_str).collect(),
-                _ => Vec::new(),
-            };
+            let mut threads: Vec<String> =
+                match &tasks.as_ref().map(|found| field(found, "threads")) {
+                    Some(Value::Array(items)) => items.iter().map(py_str).collect(),
+                    _ => Vec::new(),
+                };
             threads.sort();
             threads
         } else {
             let batch = decision::members(rows, armed).map_err(py)?;
             let mut threads: Vec<String> = batch
                 .iter()
-                .filter_map(|row| match field(row, "thread_id") {
-                    Value::Str(text) => Some(crate::fail::lossy(&text)),
+                .filter_map(|row| match &field(row, "thread_id") {
+                    Value::Str(text) => Some(crate::fail::lossy(text)),
                     _ => None,
                 })
                 .collect();
@@ -446,7 +446,7 @@ impl AfterWork {
             && !pyval::eq(&nonce, &self.known)
             && pyval::eq(&field(armed, "since"), &field(armed, "armed_at"))
         {
-            let carried = match field(armed, "carried") {
+            let carried = match &field(armed, "carried") {
                 Value::Array(items) => items.len().to_string(),
                 Value::Object(items) => items.len().to_string(),
                 Value::Str(text) => text.len().to_string(),
@@ -619,7 +619,7 @@ fn line_to(
     detail: Option<String>,
 ) {
     let made = render(
-        &Value::Null,
+        &car_machine::json::NULL,
         &Value::from(code),
         &reason.map_or(Value::Null, Value::from),
         &detail.map_or(Value::Null, Value::from),

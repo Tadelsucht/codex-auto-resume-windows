@@ -77,16 +77,26 @@ pub fn held(program: &str, test: bool, still: &dyn Fn(&str) -> bool) -> Result<H
 /// Whether another account or a program of lower rights can write the file at `path` or its folder, or put another in the
 /// place of a folder above; a list that cannot be read says nothing.
 fn others_can_change(path: &Path) -> bool {
+    changeable(path, false)
+}
+
+/// A previously unknown image must positively pass every access check.
+pub fn private_image(path: &Path) -> bool {
+    path.is_absolute() && path.is_file() && !changeable(path, true)
+}
+
+fn changeable(path: &Path, unknown: bool) -> bool {
     let Some(own) = user_sid() else {
-        return false;
+        return unknown;
     };
     let can = |place: &Path, rights| {
-        acl::security(place).is_some_and(|security| others_have(&security, &own, rights))
+        acl::security(place).map_or(unknown, |security| others_have(&security, &own, rights))
     };
     let mut above = path.ancestors().skip(1);
-    can(path, FILE)
-        || above.next().is_some_and(|folder| can(folder, FOLDER))
-        || others_can_put_another(&above.map(acl::security).collect::<Vec<_>>(), &own)
+    can(path, FILE) || above.next().is_some_and(|folder| can(folder, FOLDER)) || {
+        let folders = above.map(acl::security).collect::<Vec<_>>();
+        (unknown && folders.iter().any(Option::is_none)) || others_can_put_another(&folders, &own)
+    }
 }
 
 /// Whether anyone but `own` could put another folder in the place of one the engine's lies in. `above`: what is said of

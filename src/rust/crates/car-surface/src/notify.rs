@@ -361,7 +361,7 @@ pub fn content(
     made
 }
 
-fn open_button(speech: &Speech, page: &str) -> Py<Vec<(String, String)>> {
+pub(crate) fn open_button(speech: &Speech, page: &str) -> Py<Vec<(String, String)>> {
     Ok(vec![(
         speech.message("toast_button_open")?,
         open_page(page),
@@ -954,9 +954,7 @@ pub fn update_offered_content(
 
 /// v0.6.27 beta.2 (NU5): the watcher's notice that Codex marks some conversations in a way this version does not know -
 /// `detail` is `{kind, word, count, pointer}` as the watcher's self-check found them. The title is the Diagnostics page's
-/// own name, the body the self-check's line in this language, and the one button opens the Dashboard at that page, where
-/// the same line stands. A detail that is no kind and plain word is a `ValueError`, as a notice never carries a
-/// conversation's text.
+/// own name. Only a kind and plain word can be shown here.
 pub fn unknown_label_content(speech: &Speech, detail: &Value) -> Py<Map> {
     let text_of = |name: &str| match pyval::get(detail, name) {
         Ok(Value::Str(found)) => found.as_str().map(str::to_owned),

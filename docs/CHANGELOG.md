@@ -1,5 +1,74 @@
 # Changelog
 
+## v0.6.30-beta — A sorted list of advanced features, and one word when every recovery is stuck
+
+> **Know at once when nothing can continue.** If every recovery waits for the same reason, the app says so once and names the reason. In the advanced edition a click on a heading sorts the list of features.
+
+**Kind:** New features · Bug fixes · Under the hood
+
+[The commits in this pre-release](https://github.com/songyb111-gachon/codex-auto-resume-windows/compare/v0.6.29...v0.6.30-beta)
+
+**A pre-release: the first of v0.6.30.** It is a GitHub pre-release, so `releases/latest` stays v0.6.29. *Check for updates*
+offers it where pre-releases are offered - the check asks first and says it is tested less - and *Install another version...* lists it,
+in the edition you pick. Like v0.6.29, it is not signed. Both editions change in the first group; the second is the advanced
+edition's alone.
+
+**From v0.6.29, its pre-releases, v0.6.28, v0.6.27 and v0.6.26, an ordinary update**, keeping your settings, history, armed choices and
+waiting recoveries. Much of the code under the windows and the watcher was rearranged for it, so if a long task depends on a recovery,
+v0.6.29 is the safer choice.
+
+**Going back.** Nothing that v0.6.29 reads changes shape; *Install another version...* on Diagnostics takes you back with everything kept.
+
+### Both editions
+
+- **You are told once when every recovery is stuck for the same reason.** When everything that is due waits for one cause, the
+  Dashboard, Diagnostics and the icon name it, and one notification says so: after three checks when it looks like a change in Codex,
+  otherwise after 30 minutes. Waiting for a limit to reset, a pause, a hold, quiet hours and a closed app do not count. It follows the
+  notifications switch.
+- **When Codex answers in a way the app does not know, it waits instead of guessing.** A limit it has no name for no longer reads as
+  usage being free. An unclear refusal of a queued message counts as uncertain, so the message is never sent twice. When Codex's history
+  stands still while a conversation goes on, or Codex starts to write conversations in a form the app cannot read, it says so. Right
+  before a message goes out, the conversation is read again; if that fails, the app waits.
+- **Codex is found under another name or in another place too.** If a Codex update renames or moves the app or the program that has
+  your conversation open, the watcher still finds it, as long as it is OpenAI's own. Two versions running side by side during an update
+  no longer stop a recovery, and each of several Codex homes finds its own server.
+- **The Dashboard opens where you closed it.** Its place, its size and whether it filled the screen come back. If that monitor is gone,
+  it opens in the middle as before.
+- **The icon and the Dashboard say the important thing first.** A failure you have not seen comes before the reason for waiting, and a
+  pause shows as paused at once.
+- **Setup notices another installation in more cases.** It used to look only at what starts with Windows. It now also looks at the
+  usual folder, the installed apps list and what is running, and it no longer stops at the remains of an installation that is gone.
+  A sign-in command that belongs to another program is never replaced unless you ask for it.
+- **Removing the app no longer waits long for Codex.** It asks Codex about this plugin alone, not about every plugin there is.
+- **A diagnostics report hides folder names written with slashes.** Full paths were hidden already; now a relative one such as
+  `client/project` is too, and so is a file name with spaces in it. The names of Codex's own requests stay readable.
+- **The new windows lose five small faults.** The frame around the chosen button shows only while you use the keyboard. A hidden window no
+  longer plays its movements. Korean text does not break inside a command. One card that cannot be drawn no longer holds up the
+  pages after it. A screen reader says which page is open.
+- **Quiet hours saved while the app starts count at once.** For a moment after a start, a recovery that was due could still go out by
+  the hours from before.
+- **What Codex is told about a retry and about restoring settings is more exact.** A retry says that every safety check still applies,
+  and restoring defaults says that your saved messages and waiting recoveries stay.
+
+### Advanced edition
+
+- **Click a heading to sort the list of advanced features.** *Feature* sorts by name and *State* puts what is on first. A second
+  click turns the order round and a third brings back the usual one, which is also what you see until you click. It works with the
+  keyboard too - Tab reaches the headings, Enter or Space sorts - and a screen reader says the order.
+  (suggested by [@cervinho](https://github.com/cervinho), [Discussion #84](https://github.com/songyb111-gachon/codex-auto-resume-windows/discussions/84))
+- **A usage warning is shown once, also when the watcher restarts.** The usage meter's warning could come a second time when the
+  watcher was started again within 15 minutes, for example by an update.
+- **A message can be scheduled for a new conversation.** The list to choose from shows your recent conversations, not only those with a
+  recovery behind them, and tells two conversations of the same name apart. *Pause* no longer waits while a message is being taken back from Codex's queue.
+
+### For developers
+
+- **Each new Codex engine is checked every day.** A job on GitHub reads the newest engine without signing in and opens one public issue
+  when something the app relies on has changed. It runs for this repository, not on your PC.
+- **The old C# windows are gone from the sources.** No program has carried them since v0.6.29-beta.4.
+- **The Rust core passes values on instead of copying them.** This is part of the restructuring that v0.6.30 finishes. What it gains in
+  time and memory has not been measured yet.
+
 ## v0.6.29 — Recovery after a Codex update, Rust windows and a lighter watcher
 
 > **Recoveries keep working when Codex changes.** The Dashboard opens sooner, the watcher uses less memory while it waits, and you can pick up an interrupted installation where it left off.

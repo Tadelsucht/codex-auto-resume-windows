@@ -82,7 +82,7 @@ fn config_of(read: &Value) -> Option<&Map> {
 /// "apikey"), else None - S7.2b's `codex::account::parse` itself, as the tag imports it (`parse as parse_account`;
 /// Integration 10 pointed this here from the one field S7.2e1 read on its own).
 pub fn account_kind(reply: &Value) -> Option<String> {
-    match crate::codex::account::parse(reply) {
+    match &crate::codex::account::parse(reply) {
         Value::Object(found) => match found.get("kind") {
             Some(Value::Str(kind)) => kind.as_str().map(str::to_owned),
             _ => None,

@@ -20,7 +20,6 @@ _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-import guiscan  # noqa: E402
 from codex_auto_resume import brand  # noqa: E402
 from codex_auto_resume.mcp import panel as mcpui  # noqa: E402
 
@@ -73,19 +72,17 @@ class FocusContrastTests(unittest.TestCase):
                                 self.assertGreaterEqual(brand.contrast(focus, ground(token, theme, design)), 3.0)
 
     def test_the_window_draws_every_ring_in_the_one_focus_colour_two_pixels_wide(self):
-        controls = guiscan.controls()
-        self.assertIn("using (var pen = new Pen(Palette.Focus, width))", controls, "Soft.Ring")
-        self.assertIn("if (focused) Edge(g, face, radius, Palette.Focus, PxF(Brand.FocusWidth));", controls,
-                      "Soft.InsetWell")
-        self.assertIn("using (var pen = new Pen(Palette.Focus, PxF(2)))", controls, "Soft.FocusRing")
-        self.assertIn("using (var pen = new Pen(Palette.Contrast ? ink : Palette.Focus, Soft.PxF(2)))", guiscan.dashboard(),
-                      "a list's chosen row, in High Contrast in the row's own text colour")
+        ui = Path(__file__).resolve().parents[1] / "src/rust/crates/car-ui/src"
+        paint = (ui / "paint/mod.rs").read_text(encoding="utf-8")
         self.assertEqual(brand.LAYOUT["focus_width"], 2)
-        every = guiscan.settings() + guiscan.dashboard() + controls
-        pens = re.findall(r"new Pen\(([^,]+),", every)
-        for colour in pens:
-            if "Focus" in colour:
-                self.assertIn(colour.strip(), ("Palette.Focus", "Palette.Contrast ? ink : Palette.Focus"))
+        self.assertIn("pub const RING_WIDTH: f32 = 2.0;", paint)
+        self.assertIn("self.edge(painter, rect, corner, self.colour(Token::Focus), RING_WIDTH)", paint)
+        ring = paint.split("pub fn ring(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("let colour = self.colour(Token::Focus);", ring)
+        self.assertIn("painter.stroke_shape(outline, colour, Stroke::plain(RING_WIDTH))", ring)
+        view = (ui / "list/view.rs").read_text(encoding="utf-8")
+        self.assertRegex(view, r"Rect::new\(x - 1\., cell.y [^,]+, 2\., [^\n]+\),\s*"
+                               r"if hc \{ ink \} else \{ colour\(Token::Focus\) \}")
 
     def test_the_panel_draws_every_ring_as_one_outline_in_the_focus_colour(self):
         style = mcpui._STYLE

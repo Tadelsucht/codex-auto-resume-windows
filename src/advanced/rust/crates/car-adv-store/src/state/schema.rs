@@ -81,7 +81,7 @@ fn stored(connection: &Connection, table: &str) -> Result<Option<String>> {
     )?;
     match row {
         None => Ok(None),
-        Some(values) => match values.into_iter().next() {
+        Some(values) => match values.first() {
             Some(Value::Str(text)) => Ok(Some(text.as_str().unwrap_or_default().to_string())),
             _ => Err(Error::type_error("expected string or bytes-like object")),
         },
@@ -113,7 +113,7 @@ pub fn widen_words(connection: &Connection) -> Result<()> {
             &[py::word(table)],
         )?;
         let Some(values) = found else { continue };
-        let text = match values.into_iter().next() {
+        let text = match values.first() {
             Some(Value::Str(text)) => text.as_str().unwrap_or_default().to_string(),
             _ => return Err(Error::type_error("expected string or bytes-like object")),
         };
@@ -153,7 +153,7 @@ pub fn widen_words(connection: &Connection) -> Result<()> {
             &[],
         )?;
         for index in indexes {
-            match index {
+            match &index {
                 Value::Str(text) => {
                     sql::exec(connection, text.as_str().unwrap_or_default(), &[])?;
                 }

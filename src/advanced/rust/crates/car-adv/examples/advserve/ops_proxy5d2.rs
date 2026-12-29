@@ -377,7 +377,7 @@ impl car_adv_codex::autocheck::Hands for AskedHands {
             ],
         )
         .map_err(|_| RAISED)?;
-        Ok(match found {
+        Ok(match &found {
             Value::Array(pair) => match (pair.first(), pair.get(1)) {
                 (Some(Value::Bool(passed)), Some(Value::Str(printed))) => {
                     Some((*passed, printed.as_str().unwrap_or_default().to_owned()))

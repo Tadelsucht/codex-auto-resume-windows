@@ -1,5 +1,5 @@
 //! Where a line names a place on this PC: a drive, a share, a folder of WSL, a variable that stands for one, or
-//! folders joined by a backslash. `diagnostics.py`'s `PATH_RE` and `_paths`, read by hand: every search is bounded or
+//! relative paths. `diagnostics.py`'s `PATH_RE` and `_paths`, read by hand: every search is bounded or
 //! never reads a character twice.
 
 use super::literals::{Literal, holding};
@@ -9,6 +9,51 @@ use super::redact::Span;
 const ROOTS: [&str; 13] = [
     "home", "mnt", "users", "root", "tmp", "var", "etc", "opt", "usr", "srv", "media", "private",
     "run",
+];
+/// The words Codex's App Server spells its methods with (`thread/queue/add`). A report without them says of a refusal
+/// only that there was one, and nobody's folder can be told from them.
+const METHOD: [&str; 41] = [
+    "account",
+    "add",
+    "call",
+    "compact",
+    "completed",
+    "config",
+    "consume",
+    "delete",
+    "get",
+    "goal",
+    "hook",
+    "hooks",
+    "interrupt",
+    "item",
+    "list",
+    "loaded",
+    "login",
+    "logout",
+    "mcpServerStatus",
+    "model",
+    "plugin",
+    "queue",
+    "rateLimitResetCredit",
+    "rateLimits",
+    "read",
+    "refresh",
+    "requestApproval",
+    "resources",
+    "resume",
+    "set",
+    "settings",
+    "start",
+    "started",
+    "steer",
+    "templates",
+    "thread",
+    "tools",
+    "turn",
+    "unsubscribe",
+    "update",
+    "write",
 ];
 /// The longest name of one folder.
 const LONGEST: usize = 255;
@@ -253,6 +298,142 @@ fn leads(chars: &[char], at: usize) -> bool {
     at < chars.len() && (lead(chars, at).is_some() || web(chars, at).is_some())
 }
 
+/// `thread/queue/add`, or `3/5`: words of [`METHOD`] alone, or numbers alone; or `codex queue`'s two options, as the
+/// watcher's own log names them together.
+fn said_by_codex(chars: &[char]) -> bool {
+    if chars.iter().copied().eq("--thread/--message".chars()) {
+        return true;
+    }
+    let mut each = chars.split(|c| *c == '/');
+    each.clone().all(|word| {
+        METHOD
+            .iter()
+            .any(|known| word.iter().copied().eq(known.chars()))
+    }) || each.all(|word| !word.is_empty() && word.iter().all(char::is_ascii_digit))
+}
+
+/// Unlike a backslash, a slash also joins words, fractions, media types and
+/// host names. A file operation or a known file suffix disambiguates it.
+fn relative(chars: &[char], at: usize, export: bool) -> Option<usize> {
+    if !name(chars[at]) || before(chars, at).is_some_and(|c| name(c) || matches!(c, '/' | '\\')) {
+        return None;
+    }
+    let first = run(chars, at, LONGEST, name);
+    if !is(chars, first, '/') {
+        return None;
+    }
+    let mut end = first;
+    while separator(chars, end) {
+        let next = run(chars, end + 1, LONGEST, name);
+        if next == end + 1 {
+            break;
+        }
+        end = next;
+    }
+    if end == first {
+        return None;
+    }
+    // A report may leave this PC. Hide even a pair of ambiguous words there, but not Codex's own methods or a count.
+    if export {
+        return (!said_by_codex(&chars[at..end])).then_some(end);
+    }
+    let follows = |prefix: &str| {
+        at.checked_sub(prefix.len())
+            .is_some_and(|start| word(chars, start, prefix).is_some())
+    };
+    let suffix = |ext: &str| {
+        end.checked_sub(ext.len())
+            .is_some_and(|start| start > first && word(chars, start, ext).is_some())
+    };
+    (["open ", "file ", "path=", "folder "]
+        .into_iter()
+        .any(follows)
+        || [
+            ".txt", ".log", ".json", ".jsonl", ".toml", ".sqlite", ".db", ".csv", ".md", ".rs",
+            ".py", ".ps1", ".exe", ".zip",
+        ]
+        .into_iter()
+        .any(suffix))
+    .then_some(end)
+}
+
+// A word of the log following an unquoted name. Keep counts and method
+// names even when an extensionless path immediately precedes them.
+fn prose(chars: &[char], at: usize) -> bool {
+    let end = run(chars, at, LONGEST, |c| name(c) || c == '/');
+    let token = &chars[at..end];
+    if token.contains(&'/') && said_by_codex(token) {
+        return true;
+    }
+    [
+        "failed",
+        "denied",
+        "refused",
+        "missing",
+        "returned",
+        "is",
+        "was",
+        "cannot",
+        "could",
+        "not found",
+        "timed out",
+        "retry",
+        "error",
+        "HTTP",
+    ]
+    .iter()
+    .any(|text| {
+        word(chars, at, text).is_some_and(|end| {
+            chars
+                .get(end)
+                .is_none_or(|c| blank(*c) || ":,;!".contains(*c))
+        })
+    })
+}
+
+// Extend only exported relative names. Each new word either ends the span
+// or is consumed. Never search the rest of the line for every space.
+fn report_end(chars: &[char], start: usize, mut end: usize) -> usize {
+    if matches!(before(chars, start), Some('\'' | '"')) {
+        // A slash in a following count or method does not extend the name.
+        return path_end(chars, start, end, None);
+    }
+    let mut from = start;
+    let space = |c: char| blank(c) && !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}');
+    loop {
+        while let Some(&c) = chars.get(end) {
+            if blank(c) || "\"<>|:*?".contains(c) {
+                break;
+            }
+            end += 1;
+        }
+        // Leave sentence punctuation outside a file extension.
+        let mut file = end;
+        while file > from && ".,;)]}!".contains(chars[file - 1]) {
+            file -= 1;
+        }
+        let token = &chars[from..file];
+        if let Some(dot) = token.iter().rposition(|c| *c == '.') {
+            let ext = &token[dot + 1..];
+            if ext.first().is_some_and(|c| c.is_alphabetic())
+                && ext.iter().all(|c| c.is_alphanumeric())
+            {
+                return file;
+            }
+        }
+        from = run(chars, end, usize::MAX, space);
+        if from == end
+            || from == chars.len()
+            || "\"<>|:*?".contains(chars[from])
+            || prose(chars, from)
+            || leads(chars, from)
+        {
+            return end;
+        }
+        end = from;
+    }
+}
+
 /// Folders joined by a backslash with nothing before them: `Clients\Acme`, `\Users\someone`, `PC\Ana`.
 fn bare(chars: &[char], at: usize) -> Option<usize> {
     if before(chars, at).is_some_and(|c| c == '\\' || name(c)) {
@@ -312,7 +493,7 @@ fn ends_quote(chars: &[char], at: usize) -> bool {
 
 /// Whether the apostrophe at `at` closes a path. One within a component is legal: O'Neil, but also Users' Files, which
 /// only what comes after it tells from a closing quote. No name holds a colon.
-fn closes(chars: &[char], at: usize, separator: char) -> bool {
+fn closes(chars: &[char], at: usize, separator: Option<char>) -> bool {
     if !ends_quote(chars, at) {
         return false;
     }
@@ -326,7 +507,8 @@ fn closes(chars: &[char], at: usize, separator: char) -> bool {
         if matches!(c, '\r' | '\n' | '"') || (opens && (c == '\'' || leads(chars, later))) {
             return true;
         }
-        if c == '\\' || c == separator || (c == '\'' && ends_quote(chars, later)) {
+        if separator.is_some_and(|s| c == '\\' || c == s) || (c == '\'' && ends_quote(chars, later))
+        {
             return false;
         }
     }
@@ -344,8 +526,7 @@ pub(super) fn slashes(chars: &[char], end: usize, floor: usize) -> usize {
 
 /// Keep spaces through the closing quote or the next unambiguous boundary. In an unquoted path prefer losing extra
 /// prose to exposing a suffix; a colon and a space introduce an error message.
-fn path_end(chars: &[char], start: usize, mut end: usize) -> usize {
-    let separator = chars[end - 1];
+fn path_end(chars: &[char], start: usize, mut end: usize, separator: Option<char>) -> usize {
     let quote = before(chars, start).filter(|c| matches!(c, '"' | '\''));
     while let Some(&c) = chars.get(end) {
         if matches!(c, '\r' | '\n') {
@@ -396,7 +577,7 @@ fn web_end(chars: &[char], from: usize) -> usize {
 }
 
 /// Every path, whole, and whom a web address signs in as. One inside a JSON string ends with it.
-pub(super) fn find(chars: &[char], known: &[Literal], spans: &mut Vec<Span>) {
+pub(super) fn find(chars: &[char], known: &[Literal], spans: &mut Vec<Span>, export: bool) {
     let (mut at, mut floor) = (0, 0);
     while at < chars.len() {
         if let Some(from) = web(chars, at) {
@@ -419,13 +600,22 @@ pub(super) fn find(chars: &[char], known: &[Literal], spans: &mut Vec<Span>) {
                 }
             }
             let most = holding(known, at).map_or(chars.len(), |literal| literal.end);
-            let end = path_end(&chars[..most], start, end);
+            let end = path_end(&chars[..most], start, end, Some(chars[end - 1]));
             if end <= at {
                 // Only the backslashes of an escaped quote.
                 at = stop(chars, at, |at| chars[at] != '\\');
                 continue;
             }
             (start, end)
+        } else if let Some(end) = relative(chars, at, export) {
+            (
+                at,
+                if export {
+                    report_end(chars, at, end)
+                } else {
+                    end
+                },
+            )
         } else if let Some(end) = bare(chars, at) {
             if registry(chars, at) {
                 at = end;
@@ -440,7 +630,15 @@ pub(super) fn find(chars: &[char], known: &[Literal], spans: &mut Vec<Span>) {
                     || "\"'<>|,;)]}".contains(chars[at])
                     || (chars[at] == ':' && (at + 1 == chars.len() || blank(chars[at + 1])))
             };
-            (at, stop(chars, end, ends))
+            let end = stop(chars, end, ends);
+            (
+                at,
+                if export {
+                    report_end(chars, at, end)
+                } else {
+                    end
+                },
+            )
         } else {
             at += 1;
             continue;

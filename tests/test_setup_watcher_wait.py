@@ -25,7 +25,6 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-import guiscan                               # noqa: E402
 import plugin_setup                          # noqa: E402
 from codex_auto_resume import control        # noqa: E402
 from codex_auto_resume.control import watcher  # noqa: E402
@@ -113,28 +112,33 @@ class WindowWaitTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.page = (ROOT / "src" / "gui" / "SettingsPage.cs").read_text(encoding="utf-8")
-        cls.dashboard = (ROOT / "src" / "gui" / "Dashboard.cs").read_text(encoding="utf-8")
-        cls.settings = (ROOT / "src" / "gui" / "SettingsApp.cs").read_text(encoding="utf-8")
-        cls.start = guiscan.member_body("SettingsForm", "StartWatcher")
-
-    def milliseconds(self, source, name):
-        return int(re.search(r"\b%s = (\d+);" % name, source).group(1))
+        cls.window = ROOT / "src/rust/crates/car-window/src"
+        cls.bridge = (cls.window / "bridge.rs").read_text(encoding="utf-8")
+        prompt = (cls.window / "prompts.rs").read_text(encoding="utf-8")
+        cls.start = prompt.split("pub fn watcher(", 1)[1].split('Message::Reply("start"', 1)[0]
 
     def test_the_window_asks_past_the_long_lived_pipe(self):
-        """Fails with bridge.Call: at the pipe's 30 s the call is made again by the one-shot bridge, a second start."""
-        self.assertIn('bridge.CallOnce("start-watcher", null)', self.start)
-        self.assertNotIn('bridge.Call("start-watcher"', self.start)
+        self.assertEqual(self.start.count('Call::read("start-watcher")'), 1)
+        self.assertRegex(self.start, r'mode: Mode::Once,\s+\.\.Call::read\("start-watcher"\)')
+        self.assertRegex(self.bridge, r'if w.call.mode == Mode::Once \{\s+self.once\(w, \d+\);\s+continue;')
 
     def test_the_pipe_would_be_too_short_and_the_one_shot_call_is_long_enough(self):
-        wait = control.WATCHER_START_TIMEOUT * 1000
-        self.assertLess(self.milliseconds(self.dashboard, "ReplyMilliseconds"), wait)
-        self.assertGreater(self.milliseconds(self.settings, "LongCallMilliseconds"), wait + 30000,
-                           "the wait, with an interpreter's start on top of it")
+        wait = control.WATCHER_START_TIMEOUT
+        reply = re.search(r"const REPLY: u64 = ([0-9_]+);", self.bridge)
+        once = re.search(r"if w.call.mode == Mode::Once \{\s+self.once\(w, (\d+)\)", self.bridge)
+        self.assertLess(int(reply[1]), wait * 1000)
+        self.assertGreater(int(once[1]), wait + 30)
+        self.assertIn("Duration::from_secs(seconds)", self.bridge)
 
     def test_a_person_sees_it_working_while_it_waits(self):
-        for said in ('stateDot.State = "checking"', 'S("start.working"', 'S("start.waiting"', "startButton.Enabled = false"):
-            self.assertLess(self.start.index(said), self.start.index("QueueUserWorkItem"), said)
+        self.assertIn('Message::Press("start") if data.busy.start()', self.start)
+        self.assertLess(self.start.index("Effect::Starting"), self.start.index("Effect::Call("))
+        page = (self.window / "page.rs").read_text(encoding="utf-8")
+        self.assertRegex(page, r"Effect::Starting => \{\s+d.start_hold = true;")
+        hero = (self.window / "hero.rs").read_text(encoding="utf-8")
+        hold = hero.split("if data.start_hold {", 1)[1].split("}", 1)[0]
+        for rule in ('hero.light = State::Checking', '"start.working"', '"start.waiting"'):
+            self.assertIn(rule, hold)
 
 
 if __name__ == "__main__":

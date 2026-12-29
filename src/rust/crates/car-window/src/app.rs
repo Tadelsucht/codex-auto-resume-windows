@@ -2,6 +2,7 @@
 mod editing;
 mod floating;
 mod input;
+mod placement;
 mod preferences;
 mod replacement;
 mod setup;
@@ -15,6 +16,7 @@ use crate::{
     faults,
     header::{COMMANDS, Layout, Shell},
     hero::Hero,
+    page::{Book, Message},
     plug::WindowPlug,
     reopen::{self, Request},
     start::{self, View},
@@ -57,7 +59,6 @@ use std::{
 const TITLE: &str = "Codex Auto Resume";
 
 pub use opening::run;
-
 #[doc(hidden)]
 pub mod measure;
 mod opening;
@@ -66,19 +67,19 @@ pub mod arrival;
 mod dialogs;
 mod scene;
 mod tabs;
-use crate::page::{Book, Message};
 use scene::{Scene, Surface};
 
 fn open(
     root: &Path,
-    request: Request,
+    mut request: Request,
     plug: &dyn WindowPlug,
     view: View,
     mut opening_lock: Option<car_platform::sync::Mutex>,
     sample: Option<(Client, measure::Probe)>,
 ) -> Drawn<i32> {
     let screens = Screens::now();
-    let Some(monitor) = screens.of(request.bounds.unwrap_or_else(desktop::pointer)) else {
+    let (ordinary, anchor) = placement::restore(root, &screens, &mut request, sample.is_some());
+    let Some(monitor) = screens.of(anchor.unwrap_or_else(desktop::pointer)) else {
         return Ok(1);
     };
     let prefs = if sample.is_some() {
@@ -105,6 +106,7 @@ fn open(
     };
     let (mut data, drawing, locale, rx) = initial_data(&client, Duration::from_secs(5))?;
     let flow = Flow::of(&locale);
+    let fonts = probe.as_ref().map(|_| Instant::now());
     let setter = setter(&drawing, &locale, flow);
     let mut book = Book::default();
     let page = request.page.as_deref().unwrap_or("overview");
@@ -117,24 +119,18 @@ fn open(
     };
     let m = crate::page::measure(&setter, room);
     let row = crate::pages::needed(&data, &locale, plug, book.tabs_ready(), &m);
+    measure::font_elapsed(&mut probe, fonts);
     if row > 0 {
         at = opening(monitor.work, dpi, &request, row);
         room.width = at.w;
     }
-    let mut quiet = Quiet {
-        reduced: prefs.reduced,
-        battery_saver: car_platform::presence::battery_saver(),
-        animations_off: !desktop::animations(),
-        contrast: prefs.theme.is_contrast(),
-        ..Quiet::default()
-    };
+    let mut quiet = motion(&prefs);
     let clock = Rc::new(Clock::new(Motion::of(quiet)));
     let mail = Rc::new(RefCell::new(Mail::default()));
-    let icons = if probe.is_none() {
-        ui::taskbar::Icon::installed(&root.join("codex-auto-resume.ico"))
-    } else {
-        None
-    };
+    let icons = probe
+        .is_none()
+        .then(|| ui::taskbar::Icon::installed(&root.join("codex-auto-resume.ico")))
+        .flatten();
     let plan = Plan {
         kind: Kind::Main,
         title: TITLE,
@@ -226,16 +222,7 @@ fn open(
         taskbar.originals(icons)
     }
     let mut mark = chrome::TaskbarMark::default();
-    // Keep the window disabled through the maximise and placement behind
-    // the foreground application. If the hold fails, show without activation.
-    let inactive = (behind && request.maximized).then(|| window.hold_input());
-    window.show(presentation(behind, request.maximized, window.enabled()));
-    if behind {
-        window.stand_behind_front();
-    } else if request.front(false) {
-        window.come_forward();
-    }
-    drop(inactive);
+    show(&window, &request, behind);
     let mut display = *monitor;
     let start = Instant::now();
     let canvas = mail
@@ -250,6 +237,7 @@ fn open(
     let mut note = surface.book.note();
     let mut updates = update::Watch::new(root);
     let mut follow = replacement::Follow::new(&request, surface.skin.theme(), at, &data);
+    follow.place = ordinary.then(|| placement::Place::new(at, monitor.dpi, request.maximized));
     let mut opens = Opens::default();
     let mut handoff = None::<replacement::Replacement>;
     let mut hold = None;
@@ -311,6 +299,7 @@ fn open(
                 follow.record(&window, &state.borrow(), &data, plug)
             })
         {
+            placement::save(updates.ordinary_close(), follow.place, root, &window);
             return Ok(Some(0));
         }
         dialogs.step(
@@ -349,7 +338,13 @@ fn open(
                         repaint = true
                     }
                 }
-                Event::Resized { size: (w, h), .. } if w > 0 && h > 0 => {
+                Event::Resized {
+                    size: (w, h),
+                    stance,
+                } if w > 0 && h > 0 => {
+                    if let Some(place) = &mut follow.place {
+                        place.resized(stance);
+                    }
                     surface.room.width = w;
                     surface.room.height = h;
                     rebuild = true;
@@ -513,6 +508,7 @@ fn open(
         if updates.poll(root, &mut surface.book, false, || {
             follow.record(&window, &state.borrow(), &data, plug)
         }) {
+            placement::save(updates.ordinary_close(), follow.place, root, &window);
             return Ok(Some(0));
         }
         follow.edits(pending);

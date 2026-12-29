@@ -10,7 +10,7 @@ use car_policy::plug::{Answer, Guarded, Hook, Plug, Surface};
 use car_policy::settings::managed::Managed;
 use car_store::session::Store;
 use car_watcher::app::{App, EngineMaker};
-use car_watcher::fail::{Failed, Res};
+use car_watcher::fail::{Fault, Res};
 use car_watcher::watchloop::{self, Loop, TickEngine};
 
 struct Questions(Arc<Mutex<Vec<Surface>>>);
@@ -39,17 +39,19 @@ impl EngineMaker for Make {
         (self.prepare)(store);
         *self.store.borrow_mut() = Rc::downgrade(store);
         if let Some(word) = self.build {
-            return Err(Failed::new(word, "detail"));
+            return Err(Fault::named(word, "detail"));
         }
         Ok(Box::new(Engine {
             store: store.clone(),
             failure: self.tick,
+            policy: None,
         }))
     }
 }
 
 pub(super) struct Engine {
     pub(super) store: Rc<Store>,
+    pub(super) policy: Option<Rc<RefCell<Vec<Value>>>>,
     pub(super) failure: Option<&'static str>,
 }
 impl Drop for Engine {
@@ -73,8 +75,11 @@ impl car_watcher::afterwork::Activity for Engine {
 }
 impl TickEngine for Engine {
     fn tick(&mut self) -> Res<()> {
+        if let Some(policy) = &self.policy {
+            policy.borrow_mut().push("tick".into());
+        }
         match self.failure {
-            Some(word) => Err(Failed::new(word, "detail")),
+            Some(word) => Err(Fault::named(word, "detail")),
             None => Ok(()),
         }
     }
@@ -93,7 +98,16 @@ impl TickEngine for Engine {
     fn handed_waits(&self) -> Map {
         Map::new()
     }
-    fn apply_policy(&mut self, _: &Value, _: &Managed) {}
+    fn apply_policy(&mut self, values: &Value, _: &Managed) {
+        if let Some(policy) = &self.policy {
+            let Value::Object(map) = values else {
+                panic!("settings")
+            };
+            policy
+                .borrow_mut()
+                .push(map.get("quiet_hours_start").cloned().unwrap_or(Value::Null));
+        }
+    }
     fn set_retiring(&mut self, _: bool) {}
     fn latest_failures(&mut self, _: f64) -> Res<Vec<Value>> {
         Ok(Vec::new())
@@ -142,7 +156,7 @@ pub fn check_with(
     if code == 0 {
         let mut snapshots = 0;
         let mut unavailable = 0;
-        while let Some(Value::Object(event)) = events.next(std::time::Duration::ZERO) {
+        while let Some(Value::Object(event)) = &events.next(std::time::Duration::ZERO) {
             if event.get("kind") == Some(&Value::from("snapshot")) {
                 if event.get("snapshot")
                     == Some(&Value::Object(Map::from([(

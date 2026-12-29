@@ -134,8 +134,8 @@ pub(super) enum Started {
     AddUnconfirmed,
 }
 
-/// The JSON-RPC errors that refuse a request before it is acted on (NU11-13-DESIGN 1.3; M3's -32600 measured).
-pub const ADD_REFUSALS: [i64; 3] = [-32600, -32601, -32602];
+/// Invalid request (-32600) can also be returned during handling, after a possible write.
+pub const ADD_REFUSALS: [i64; 2] = [-32601, -32602];
 
 /// `markerfree._queue_id(result)`: the queued item's id in what thread/queue/add answered, in a shape this knows.
 pub fn added_queue_id(result: &Value) -> Option<String> {
@@ -153,7 +153,7 @@ pub fn added_queue_id(result: &Value) -> Option<String> {
             found.push(nested.get("id").cloned().unwrap_or(Value::Null));
         }
     }
-    found.into_iter().find(is_uuid).and_then(|id| match id {
+    found.into_iter().find(is_uuid).and_then(|id| match &id {
         Value::Str(text) => text.as_str().map(str::to_owned),
         _ => None,
     })

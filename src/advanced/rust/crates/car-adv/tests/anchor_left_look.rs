@@ -81,9 +81,12 @@ fn case(home: &std::path::Path, left: Option<i64>, reads: &[String], steps: &str
         seen = NOW - 4 * DAY,
         reads = reads.join(", "),
     );
-    match car_machine::compat::loads(&text).expect("the case") {
-        Value::Object(map) => map,
-        other => panic!("not an object: {other:?}"),
+    match car_machine::compat::loads(&text)
+        .expect("the case")
+        .into_object()
+    {
+        Ok(map) => map,
+        Err(other) => panic!("not an object: {other:?}"),
     }
 }
 

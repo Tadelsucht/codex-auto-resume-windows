@@ -83,7 +83,7 @@ fn a_remote_list_and_its_count_offer_no_recovery_of_an_extra_home() {
     }
     let rows = layer.pending_rows().unwrap();
     assert_eq!(rows.len(), 1, "{rows:?}");
-    let Value::Object(status) = layer.status_document(300.0).unwrap() else {
+    let Value::Object(status) = &layer.status_document(300.0).unwrap() else {
         panic!("an object")
     };
     assert_eq!(status.get("pending"), Some(&Value::from(1)), "{status:?}");

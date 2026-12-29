@@ -65,10 +65,7 @@ pub fn object(pairs: Vec<(&str, Value)>) -> Value {
 
 /// `dict(base, key=value, ...)`: a key already there keeps its place, a new one goes last.
 pub fn with(base: Value, pairs: Vec<(&str, Value)>) -> Value {
-    let mut map = match base {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    };
+    let mut map = base.into_object().unwrap_or_default();
     for (key, value) in pairs {
         map.insert(Str::new(key), value);
     }

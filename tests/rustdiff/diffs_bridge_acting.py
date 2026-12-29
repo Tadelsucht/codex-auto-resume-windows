@@ -164,7 +164,9 @@ class ActingBase(BridgeBase):
         profile = Path(tempfile.mkdtemp(prefix="car-v0627-bridge6-profile-"))
         cls.addClassCleanup(shutil.rmtree, profile, True)
         # S5.1b: the power guard is set for the harness as every test runner sets it (fix4 S3).
-        cls.harness = core.Harness(reference.scratch_environment(profile, CAR_NO_POWER_ACTION="1")).__enter__()
+        # A registry of its own: setup looks for another installation there, and a developer's PC has one.
+        cls.harness = core.Harness(reference.scratch_environment(
+            profile, CAR_NO_POWER_ACTION="1", CAR_NO_REAL_REGISTRY=str(profile / "registry"))).__enter__()
         cls.addClassCleanup(cls.harness.__exit__, None, None, None)
 
     def template(self, kind: str) -> Path:

@@ -144,3 +144,47 @@ fn the_first_frame_after_each_tab_press_has_a_whole_list() {
         });
     }
 }
+
+#[test]
+fn first_paint_includes_the_light_headline_and_detail() {
+    with_settings_scene(|surface, s, d| {
+        d.show("overview", 0);
+        let mut hero = Hero::read("en", d, d.now);
+        hero.detail = crate::hero::word("en", "status.pending_none");
+        surface.rebuild(s, d, hero);
+        surface.contents(s, d);
+        let shell = &mut s.shell;
+        let first = Drawn::of(
+            &mut shell.tree,
+            &surface.skin,
+            &surface.setter,
+            &s.clock,
+            surface.room,
+        );
+        for id in [shell.light, shell.labels[0], shell.labels[1]] {
+            let rect = shell.tree.pixels(id);
+            let mut visible = false;
+            for y in rect.y..rect.bottom() {
+                for x in rect.x..rect.right() {
+                    if first
+                        .at(x, y)
+                        .iter()
+                        .zip(first.at(rect.x, rect.y))
+                        .any(|(a, b)| a.abs_diff(b) > 30)
+                    {
+                        visible = true;
+                    }
+                }
+            }
+            assert!(visible, "empty header element at {rect:?}");
+        }
+        let settled = Drawn::of(
+            &mut shell.tree,
+            &surface.skin,
+            &surface.setter,
+            &s.clock,
+            surface.room,
+        );
+        assert!(first.changed(&settled).is_empty());
+    });
+}

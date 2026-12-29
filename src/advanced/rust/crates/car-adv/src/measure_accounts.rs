@@ -61,7 +61,9 @@ fn account(reply: &Value) -> (Option<bool>, Value) {
     };
     let plan = match fields.get(&key("planType")) {
         Some(plan) => plan,
-        None => fields.get(&key("plan_type")).unwrap_or(&Value::Null),
+        None => fields
+            .get(&key("plan_type"))
+            .unwrap_or(&car_machine::json::NULL),
     };
     let Value::Str(plan) = plan else {
         return (Some(true), Value::Null);

@@ -198,7 +198,7 @@ fn pure(
             ])
         }
         "resetwatch.family_window" => {
-            let family = match arg(1) {
+            let family = match &arg(1) {
                 Value::Array(pair) if pair.len() == 2 => (pair[0].clone(), pair[1].clone()),
                 _ => (Value::Null, Value::Null),
             };
@@ -238,7 +238,7 @@ fn pure(
                 .collect(),
         ),
         "usage.order_problem" => {
-            let windows: Vec<i64> = match arg(1) {
+            let windows: Vec<i64> = match &arg(1) {
                 Value::Array(items) => items.iter().map(|item| num(item) as i64).collect(),
                 _ => car_adv_control::control::meter::WINDOWS.to_vec(),
             };
@@ -249,7 +249,7 @@ fn pure(
             ])
         }
         "usage.stale" => {
-            let resets: Vec<(resetwatch::Family, Value)> = match arg(1) {
+            let resets: Vec<(resetwatch::Family, Value)> = match &arg(1) {
                 Value::Array(items) => items
                     .iter()
                     .filter_map(|item| match item {
@@ -281,7 +281,7 @@ fn pure(
             Value::Object(map)
         }
         "resetmessage.carried_by_stop" => {
-            let stops: Vec<resetwatch::Row> = match arg(1) {
+            let stops: Vec<resetwatch::Row> = match &arg(1) {
                 Value::Array(items) => items.iter().map(row_of).collect(),
                 _ => Vec::new(),
             };
@@ -345,15 +345,15 @@ fn write_accounts(home: &Path, accounts: &Value) {
 fn main() {
     let path = std::env::args().nth(1).expect("the request file");
     let raw = std::fs::read_to_string(&path).expect("the request");
-    let Ok(Value::Object(request)) = car_machine::compat::loads(&raw) else {
+    let Ok(Value::Object(request)) = &car_machine::compat::loads(&raw) else {
         eprintln!("the request is not a JSON object");
         std::process::exit(2);
     };
-    let home = std::path::PathBuf::from(car_machine::pytext::py_str(get(&request, "home")));
+    let home = std::path::PathBuf::from(car_machine::pytext::py_str(get(request, "home")));
     let clock = Arc::new(Mutex::new(
-        usage::number(get(&request, "clock")).unwrap_or(0.0),
+        usage::number(get(request, "clock")).unwrap_or(0.0),
     ));
-    let seed = match get(&request, "tokens") {
+    let seed = match get(request, "tokens") {
         Value::Int(int) => int.as_i64().unwrap_or(0) as u64,
         _ => 0,
     };
@@ -375,10 +375,10 @@ fn main() {
         counter.clone() as Arc<dyn Tokens>,
     ));
     let catalogs = Arc::new(Catalogs::new(
-        car_machine::pytext::py_str(get(&request, "catalogs")),
+        car_machine::pytext::py_str(get(request, "catalogs")),
         Box::new(|| "en".to_owned()),
     ));
-    let shared = Shared::new(get(&request, "world").clone(), catalogs);
+    let shared = Shared::new(get(request, "world").clone(), catalogs);
     // seat proxy5c2: the saved accounts' files, sealed with the stand-in on both sides (never DPAPI)
     car_adv_codex::codex::live_profiles::install_seal(Box::new(|data: &[u8], sealing: bool| {
         if sealing {
@@ -390,7 +390,7 @@ fn main() {
             .map(<[u8]>::to_vec)
             .ok_or_else(|| car_adv_store::state::seam::accounts::Failure("not sealed".into()))
     }));
-    if let Value::Object(world) = get(&request, "world")
+    if let Value::Object(world) = get(request, "world")
         && let Some(accounts) = world.get("accounts")
     {
         write_accounts(&home, accounts);
@@ -400,48 +400,48 @@ fn main() {
     let mut pending: HashMap<String, Box<dyn Errand>> = HashMap::new();
     let empty = Map::new();
     let mut out = String::new();
-    let ops = match get(&request, "ops") {
+    let ops = match get(request, "ops") {
         Value::Array(ops) => ops.clone(),
         _ => Vec::new(),
     };
     for op in ops {
-        let Value::Object(op) = op else { continue };
-        let args = match get(&op, "args") {
+        let Value::Object(op) = &op else { continue };
+        let args = match get(op, "args") {
             Value::Array(args) => args.clone(),
             _ => Vec::new(),
         };
-        let kwargs = match get(&op, "kwargs") {
+        let kwargs = match get(op, "kwargs") {
             Value::Object(kwargs) => kwargs.clone(),
             _ => empty.clone(),
         };
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Value {
-            if let Some(at) = usage::number(get(&op, "clock")) {
+            if let Some(at) = usage::number(get(op, "clock")) {
                 *clock.lock().unwrap_or_else(PoisonError::into_inner) = at;
                 return ok(Value::Null);
             }
-            if let Value::Object(changes) = get(&op, "world") {
+            if let Value::Object(changes) = get(op, "world") {
                 shared.merge(changes);
                 if let Some(accounts) = changes.get("accounts") {
                     write_accounts(&home, accounts);
                 }
                 return ok(Value::Null);
             }
-            if let Value::Object(changes) = get(&op, "switches") {
+            if let Value::Object(changes) = get(op, "switches") {
                 let mut held = switches.lock().unwrap_or_else(PoisonError::into_inner);
                 for (key, value) in changes {
                     held.insert(key.clone(), value.clone());
                 }
                 return ok(Value::Null);
             }
-            if matches!(get(&op, "log"), Value::Bool(true)) {
+            if matches!(get(op, "log"), Value::Bool(true)) {
                 return ok(shared.take_log());
             }
             // seat proxy5c2: `usage._switched_at(paths)` as the codes read it (a whole second, or None)
-            if matches!(get(&op, "switched_at"), Value::Bool(true)) {
+            if matches!(get(op, "switched_at"), Value::Bool(true)) {
                 let found = (shared.world_of().switched)(&paths);
                 return ok(found.map_or(Value::Null, |at| Value::from(at as i64)));
             }
-            if let Value::Str(method) = get(&op, "method") {
+            if let Value::Str(method) = get(op, "method") {
                 let call = Call {
                     args: &args,
                     kwargs: &kwargs,
@@ -451,7 +451,7 @@ fn main() {
                     Err(error) => object([("raised", Value::from(Error::class(&error)))]),
                 };
             }
-            if let Value::Str(name) = get(&op, "fn") {
+            if let Value::Str(name) = get(op, "fn") {
                 return match pure(
                     &shared,
                     &state,
@@ -463,19 +463,19 @@ fn main() {
                     Err(raised) => raised_of(&raised),
                 };
             }
-            if let Value::Str(what) = get(&op, "inuse") {
+            if let Value::Str(what) = get(op, "inuse") {
                 return ok(world::inuse_op(
                     &paths,
                     what.as_str().unwrap_or_default(),
                     &args,
                 ));
             }
-            if let Value::Str(capability) = get(&op, "make") {
+            if let Value::Str(capability) = get(op, "make") {
                 let capability = capability.as_str().unwrap_or_default().to_owned();
-                let name = car_machine::pytext::py_str(get(&op, "as"));
+                let name = car_machine::pytext::py_str(get(op, "as"));
                 let bound = bind(&state, &switches, &capability);
                 let world = shared.world_of();
-                let home = match get(&op, "home") {
+                let home = match get(op, "home") {
                     Value::Str(home) => Some(home.as_str().unwrap_or_default().to_owned()),
                     _ => None,
                 };
@@ -491,7 +491,7 @@ fn main() {
                         code.bind_to(bound);
                         Made::Wrap(code)
                     }
-                    "usage_pause" if matches!(get(&op, "plain"), Value::Bool(true)) => {
+                    "usage_pause" if matches!(get(op, "plain"), Value::Bool(true)) => {
                         let mut code = usage::UsagePause::new(paths.clone(), world);
                         code.core.bound = Some(bound);
                         Made::Pause(code)
@@ -510,7 +510,7 @@ fn main() {
                         );
                         code.bind_to(bound);
                         // v0.6.27 beta.2 (seat nt-b): the narrowing where the op names one (the reference has none).
-                        if let Value::Object(local) = get(&op, "local") {
+                        if let Value::Object(local) = get(op, "local") {
                             code.narrow_with(local_narrowing(&paths, local));
                         }
                         Made::Credit(code)
@@ -528,7 +528,7 @@ fn main() {
                     }
                     "capacity_retry" => {
                         let mut code = capacity::CapacityRetry::new(paths.clone());
-                        if !matches!(get(&op, "unbound"), Value::Bool(true)) {
+                        if !matches!(get(op, "unbound"), Value::Bool(true)) {
                             code.bind_to(bound);
                         }
                         Made::Capacity(code)
@@ -538,8 +538,8 @@ fn main() {
                 made.insert(name, code);
                 return ok(Value::Null);
             }
-            if let Value::Str(hook) = get(&op, "hook") {
-                let name = car_machine::pytext::py_str(get(&op, "code"));
+            if let Value::Str(hook) = get(op, "hook") {
+                let name = car_machine::pytext::py_str(get(op, "code"));
                 let Some(code) = made.get_mut(&name) else {
                     return object([("raised", Value::from("NoCode"))]);
                 };
@@ -573,7 +573,7 @@ fn main() {
                 }
                 return answer;
             }
-            if let Value::Str(name) = get(&op, "run") {
+            if let Value::Str(name) = get(op, "run") {
                 let name = name.as_str().unwrap_or_default().to_owned();
                 let Some(errand) = pending.remove(&name) else {
                     return object([("raised", Value::from("NoErrand"))]);
@@ -585,7 +585,7 @@ fn main() {
                     Err(_) => object([("raised", Value::from("Exception"))]),
                 };
             }
-            if let Value::Str(name) = get(&op, "kept") {
+            if let Value::Str(name) = get(op, "kept") {
                 let now = *clock.lock().unwrap_or_else(PoisonError::into_inner);
                 let Some(code) = made.get_mut(name.as_str().unwrap_or_default()) else {
                     return object([("raised", Value::from("NoCode"))]);

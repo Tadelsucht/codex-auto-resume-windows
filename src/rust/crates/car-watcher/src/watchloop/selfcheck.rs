@@ -1,6 +1,53 @@
 //! The loop's self-check between ticks and the layout it says (`_self_check`, `_layout_said`).
 
 use super::*;
+use car_machine::json::NULL;
+use std::collections::BTreeSet;
+
+// The tray and headless surfaces offer notices after the minute note.
+// A clean stop may be the last chance to persist an accepted receipt.
+pub(super) fn flush_receipts(world: &mut dyn World, state: &mut Loop) {
+    let Some(Value::Object(note)) = &mut state.self_check_written else {
+        return;
+    };
+    if let Some(memory) = world.warning_memory() {
+        let before = note.get("warning_receipts").cloned();
+        memory.save_receipts(note);
+        if state.retry.write.is_none() && before.as_ref() == note.get("warning_receipts") {
+            return;
+        }
+    } else {
+        return;
+    }
+    if let Err(failed) = guarded(|| world.write_self_check(&Value::Object(note.clone()))) {
+        world.record_failure("writing the self-check", &failed);
+    }
+}
+
+impl Loop {
+    /// Whether the watcher's own judge found that recovery cannot work here (the snapshot's `blocked`).
+    pub fn blocked(&self) -> bool {
+        self.self_check_written
+            .as_ref()
+            .and_then(|note| match note {
+                Value::Object(map) => map.get("blocked"),
+                _ => None,
+            })
+            .is_some_and(|word| !matches!(word, Value::Null))
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Retry {
+    pub(super) notice: Option<f64>,
+    write: Option<f64>,
+}
+
+impl Retry {
+    pub(super) fn due(last: Option<f64>, now: f64) -> bool {
+        last.is_none_or(|at| now < at || now - at >= impossible::LOOK_EVERY_SECONDS)
+    }
+}
 
 /// `_self_check(store, engine, started)`: one tick of the watcher's judge of its own looks, and what it says written
 /// beside the heartbeat, only when that changed.
@@ -10,9 +57,15 @@ pub(super) fn self_check(
     store: &Store,
     mut engine: Option<&mut Box<dyn TickEngine>>,
     started: f64,
+    power: bool,
 ) {
+    let mut samples = Vec::new();
     let mut judge = state.judge.take().unwrap_or_default();
     let now = world.now();
+    let mut look = all_wait::Look {
+        power,
+        ..Default::default()
+    };
     let looked = guarded(|| {
         let missing = engine.is_none() && world.settings_good();
         let unreadable = engine
@@ -26,6 +79,13 @@ pub(super) fn self_check(
         let mut facts = BTreeMap::new();
         facts.insert("engine_missing", missing);
         facts.insert("history_unreadable", unreadable);
+        if runs {
+            look.detection = Some(if missing {
+                "engine_missing"
+            } else {
+                "history_unreadable"
+            });
+        }
         judge.tick(runs, &facts);
         match &mut engine {
             None => judge.look(now, false, &BTreeMap::new()),
@@ -34,9 +94,30 @@ pub(super) fn self_check(
                 {
                     state.judged_at = now;
                     let (runs, facts) = world.recovery_facts(store, &mut ***engine)?;
+                    look.sampled = true;
+                    if runs == Some(true) {
+                        look.rule = ["stale_database", "locks_unread", "held_elsewhere"]
+                            .into_iter()
+                            .find(|key| facts.get(key) == Some(&Some(true)));
+                    }
                     judge.look(now, runs == Some(true), &facts);
                     state.unknown_error = unknown_errors(&mut ***engine, now, &state.unknown_error);
-                    state.unknown_label = unknown_labels(&mut ***engine, now, &state.unknown_label);
+                    if let Ok(main) = guarded(|| unknown_labels(&mut ***engine, store, now, "")) {
+                        samples.push(main);
+                    }
+                    for run in state
+                        .homes
+                        .runs
+                        .iter_mut()
+                        .filter(|r| !r.retiring)
+                        .take(car_policy::settings::homes::MAX_EXTRA)
+                    {
+                        if let Ok(other) =
+                            guarded(|| unknown_labels(&mut *run.engine, store, now, &run.key))
+                        {
+                            samples.push(other);
+                        }
+                    }
                 }
             }
         }
@@ -55,13 +136,43 @@ pub(super) fn self_check(
     };
     let word = judge.word(now).map_or(Value::Null, Value::from);
     state.judge = Some(judge);
+    let first = state.self_check_written.is_none();
+    if first {
+        state.self_check_written = world.previous_check();
+        if let Some(memory) = world.warning_memory() {
+            memory.restore_receipts(state.self_check_written.as_ref());
+        }
+    }
+    let pointer = world.edition_badge().is_some();
+    if !samples.is_empty() {
+        // One diagnostic slot, but each active home can have a different
+        // unfamiliar label. They share the same bounded notice memory.
+        let changed = samples.iter().map(|s| s.changed).sum();
+        let mut latest = Labels::default();
+        let mut offered = BTreeSet::new();
+        for sample in samples {
+            if !sample.covered && sample.newest != Value::Null {
+                let label = labelled(
+                    &sample.newest,
+                    sample.version.as_ref().unwrap_or(&engine_word),
+                    pointer,
+                );
+                told_label(world, state, &label, &mut offered);
+            }
+            if sample.at > latest.at {
+                latest = sample;
+            }
+        }
+        latest.changed = changed;
+        state.labels = latest;
+        look.checked_labels = true;
+    }
     let label = labelled(
-        &state.unknown_label,
-        &engine_word,
-        world.edition_badge().is_some(),
+        &state.labels.newest,
+        state.labels.version.as_ref().unwrap_or(&engine_word),
+        pointer,
     );
-    told_label(world, state, &label);
-    let Ok(written) = car_machine::domain::public::self_check_note_with_label(
+    let Ok(mut written) = car_machine::domain::public::self_check_note_with_label(
         &Value::Float(started),
         &word,
         &state.unknown_error,
@@ -71,16 +182,59 @@ pub(super) fn self_check(
     ) else {
         return;
     };
-    if state
-        .self_check_written
-        .as_ref()
-        .is_some_and(|before| car_machine::pyval::eq(before, &written))
+    if let Value::Object(note) = &mut written {
+        if let Some(memory) = world.warning_memory() {
+            memory.save_receipts(note);
+        }
+        if let Some(Value::Object(before)) = &state.self_check_written
+            && let Some(cell) = before.get("all_wait")
+        {
+            note.insert("all_wait".into(), cell.clone());
+        }
+        match guarded(|| {
+            look.apply(
+                world,
+                store,
+                state,
+                engine.as_ref().map(|e| &***e),
+                note,
+                (now, &engine_word),
+            )
+        }) {
+            Ok(Some((detail, key))) => {
+                // Only queue admission is a receipt. A crash before saving it can
+                // repeat a notice, never silence one the queue refused.
+                let result = guarded(|| world.queue_warning("all_wait", detail));
+                if matches!(result, Ok(true)) {
+                    all_wait::accepted(note, key);
+                    state.retry.notice = None;
+                } else {
+                    state.retry.notice = Some(now);
+                    if let Err(error) = result {
+                        world.record_failure("the recovery wait notice", &error);
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(failed) => world.record_failure("checking due recoveries", &failed),
+        }
+    }
+    if !Retry::due(state.retry.write, now) {
+        state.self_check_written = Some(written);
+        return;
+    }
+    if !first
+        && state.retry.write.is_none()
+        && state
+            .self_check_written
+            .as_ref()
+            .is_some_and(|before| car_machine::pyval::eq(before, &written))
     {
         return;
     }
-    match world.write_self_check(&written) {
+    match guarded(|| world.write_self_check(&written)) {
         Ok(()) => {
-            state.self_check_written = Some(written.clone());
+            state.retry.write = None;
             if let Value::Object(map) = &written
                 && let Some(blocked) = map.get("blocked")
                 && !matches!(blocked, Value::Null)
@@ -91,8 +245,12 @@ pub(super) fn self_check(
                 ));
             }
         }
-        Err(failed) => world.record_failure("writing the self-check", &failed),
+        Err(failed) => {
+            state.retry.write = Some(now);
+            world.record_failure("writing the self-check", &failed);
+        }
     }
+    state.self_check_written = Some(written);
 }
 
 /// `_layout_said()`: (Codex's version where the app runs in a layout this version has not been tested on, the
@@ -100,13 +258,12 @@ pub(super) fn self_check(
 /// beta.2, the Codex engine's version as the same look says it (the engine a label was seen on), or null.
 fn layout_said(world: &mut dyn World) -> Res<(Value, Value, Value)> {
     let kept = world.layout()?;
-    let Value::Object(kept) = kept else {
+    let Value::Object(kept) = &kept else {
         return Ok((Value::Null, Value::Null, Value::Null));
     };
-    let engine = car_machine::domain::public::version_word(
-        kept.get("engine_version").unwrap_or(&Value::Null),
-    )
-    .map_or(Value::Null, Value::from);
+    let engine =
+        car_machine::domain::public::version_word(kept.get("engine_version").unwrap_or(&NULL))
+            .map_or(Value::Null, Value::from);
     let found = match kept.get("layout") {
         Some(Value::Object(found)) => found.clone(),
         _ => Map::new(),
@@ -121,10 +278,10 @@ fn layout_said(world: &mut dyn World) -> Res<(Value, Value, Value)> {
             _ => false,
         });
     let untested = if app_open && matches!(kept.get("catalogued"), Some(Value::Bool(false))) {
-        car_machine::domain::public::version_word(kept.get("app_version").unwrap_or(&Value::Null))
+        car_machine::domain::public::version_word(kept.get("app_version").unwrap_or(&NULL))
             .or_else(|| {
                 car_machine::domain::public::version_word(
-                    kept.get("engine_version").unwrap_or(&Value::Null),
+                    kept.get("engine_version").unwrap_or(&NULL),
                 )
             })
             .map_or(Value::Null, Value::from)
@@ -146,12 +303,85 @@ fn layout_said(world: &mut dyn World) -> Res<(Value, Value, Value)> {
 /// NU5 (v0.6.27 beta.2): `_unknown_labels(engine, now)`: the newest label of Codex's (a `thread_source` or an
 /// originator) that no list of this version knows, among the conversations passed over for their kind in the last day,
 /// with how many conversations carry it - `{kind, word, count}` - or null. A look that fails keeps what was kept.
-fn unknown_labels(engine: &mut dyn TickEngine, now: f64, kept: &Value) -> Value {
-    let Ok(rows) = guarded(|| engine.passed_over((now - 86_400.0).max(0.0))) else {
-        return kept.clone();
-    };
-    car_codex::unknown::newest(&rows)
-        .map_or(Value::Null, |counted| car_codex::unknown::cell(&counted))
+pub(super) struct Labels {
+    newest: Value,
+    at: f64,
+    version: Option<Value>,
+    pub(super) changed: i64,
+    covered: bool,
+}
+
+impl Default for Labels {
+    fn default() -> Self {
+        Self {
+            newest: Value::Null,
+            at: f64::NEG_INFINITY,
+            version: None,
+            changed: 0,
+            covered: false,
+        }
+    }
+}
+
+fn unknown_labels(engine: &mut dyn TickEngine, store: &Store, now: f64, home: &str) -> Res<Labels> {
+    use car_codex::unknown;
+    use car_machine::pyval::text;
+    let rows = engine.passed_over((now - 86_400.0).max(0.0))?;
+    let newest = unknown::newest(&rows);
+    let mut candidates = BTreeMap::new();
+    for row in &rows {
+        if let Value::Object(row) = row
+            && !row.contains_key("history_outdated")
+            && let Some(Value::Bool(proved)) = row.get("changed_history")
+            && let Some(id) = row.get("thread_id").and_then(text)
+            && candidates.len() < 999_999
+        {
+            *candidates.entry(id).or_insert(false) |= *proved;
+        }
+    }
+    store.check_changed_threads(home, &mut candidates)?;
+    // Keep the label in Diagnostics, but do not toast the same failure twice.
+    let mut covered = false;
+    let mut at = f64::NEG_INFINITY;
+    if let Some(top) = &newest {
+        let mut latest = None;
+        for row in &rows {
+            if let Value::Object(m) = row
+                && m.get("kind")
+                    .and_then(text)
+                    .and_then(unknown::unknown_label)
+                    .as_ref()
+                    == Some(&top.label)
+            {
+                let time = m
+                    .get("completed_at")
+                    .and_then(|v| car_machine::pytext::to_float(v).ok())
+                    .unwrap_or(0.);
+                if time > at {
+                    at = time;
+                    latest = Some(m);
+                }
+            }
+        }
+        if let Some(m) = latest {
+            covered = m.contains_key("history_outdated");
+            if let Some(id) = m.get("thread_id").and_then(text)
+                && let Some(proved) = candidates.get(id)
+            {
+                covered = *proved || !store.thread_enabled(id)?;
+            }
+        }
+    }
+    Ok(Labels {
+        at,
+        version: (!home.is_empty() && newest.is_some()).then(|| {
+            car_machine::domain::public::version_word(&engine.version_seen())
+                .map_or(Value::Null, Value::from)
+        }),
+        newest: newest.as_ref().map_or(Value::Null, unknown::cell),
+        changed: candidates.values().filter(|v| **v).count() as i64,
+        covered,
+    })
 }
 
 /// NU5: the note's `unknown_label` - the count's `{kind, word, count}` with the Codex version it was seen on and whether
@@ -171,7 +401,12 @@ const TOLD_LABELS: usize = 64;
 
 /// NU5: one notice per Codex version and label, in this watcher's life: told the first time the label is seen on that
 /// engine, never again while it lasts however its count moves.
-fn told_label(world: &mut dyn World, state: &mut Loop, label: &Value) {
+fn told_label(
+    world: &mut dyn World,
+    state: &mut Loop,
+    label: &Value,
+    offered: &mut BTreeSet<String>,
+) {
     let Value::Object(cell) = label else {
         return;
     };
@@ -179,16 +414,30 @@ fn told_label(world: &mut dyn World, state: &mut Loop, label: &Value) {
         Some(Value::Str(text)) => text.as_str().unwrap_or_default().to_owned(),
         _ => String::new(),
     };
-    let key = format!("{}|{}|{}", word("engine"), word("kind"), word("word"));
-    if state.told_labels.contains(&key) {
+    let key = format!("label|{}|{}|{}", word("engine"), word("kind"), word("word"));
+    if !offered.insert(key.clone())
+        || state.told_labels.contains(&key)
+        || world.warning_memory().is_some_and(|m| m.label_seen(&key))
+        || !car_policy::settings::notification_enabled(
+            &world.values(),
+            crate::notices::governing("unknown_label"),
+        )
+        .unwrap_or(false)
+    {
         return;
     }
-    state.told_labels.push(key);
-    while state.told_labels.len() > TOLD_LABELS {
-        state.told_labels.remove(0);
-    }
-    if let Err(failed) = world.watcher_notice("unknown_label", cell.clone(), false) {
-        world.record_failure("the unknown-label notice", &failed);
+    match guarded(|| world.queue_warning("unknown_label", cell.clone())) {
+        Ok(true) => {
+            if let Some(memory) = world.warning_memory() {
+                memory.accepted_label(&key);
+            }
+            state.told_labels.push(key);
+            if state.told_labels.len() > TOLD_LABELS {
+                state.told_labels.remove(0);
+            }
+        }
+        Ok(false) => {}
+        Err(failed) => world.record_failure("the unknown-label notice", &failed),
     }
 }
 
@@ -257,7 +506,7 @@ mod nu5_tests {
     #[test]
     fn nu5_a_counted_label_carries_its_engine_and_the_editions_pointer() {
         let said = labelled(&counted(), &Value::from("26.1.2"), true);
-        let Value::Object(cell) = said else {
+        let Value::Object(cell) = &said else {
             panic!("a counted label is an object");
         };
         assert_eq!(cell.get("kind"), Some(&Value::from("thread_source")));
@@ -265,19 +514,16 @@ mod nu5_tests {
         assert_eq!(cell.get("count"), Some(&Value::from(3_i64)));
         assert_eq!(cell.get("engine"), Some(&Value::from("26.1.2")));
         assert_eq!(cell.get("pointer"), Some(&Value::Bool(true)));
-        let plain = labelled(&counted(), &Value::Null, false);
-        let Value::Object(cell) = plain else {
+        let plain = labelled(&counted(), &NULL, false);
+        let Value::Object(cell) = &plain else {
             panic!("a counted label is an object");
         };
-        assert_eq!(cell.get("engine"), Some(&Value::Null));
+        assert_eq!(cell.get("engine"), Some(&NULL));
         assert_eq!(cell.get("pointer"), Some(&Value::Bool(false)));
     }
 
     #[test]
     fn nu5_nothing_counted_is_no_label() {
-        assert_eq!(
-            labelled(&Value::Null, &Value::from("26.1.2"), true),
-            Value::Null
-        );
+        assert_eq!(labelled(&NULL, &Value::from("26.1.2"), true), Value::Null);
     }
 }

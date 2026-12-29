@@ -98,7 +98,7 @@ pub fn mcp(runtime: &dyn Live, facts: &Value) -> Result<Option<Value>> {
     }) else {
         return Ok(None);
     };
-    let Value::Object(arguments) = arguments else {
+    let Value::Object(arguments) = &arguments else {
         return Ok(None);
     };
     if !is(&request, "call") {
@@ -123,11 +123,11 @@ pub fn mcp(runtime: &dyn Live, facts: &Value) -> Result<Option<Value>> {
         McpTool::ListAdvancedCapabilities => {
             let listing = arming.listing();
             let mut shown = Vec::new();
-            for item in match field(&listing, "capabilities") {
-                Value::Array(items) => items,
-                _ => Vec::new(),
-            } {
-                let Value::Object(item) = item else {
+            for item in field(&listing, "capabilities")
+                .into_array()
+                .unwrap_or_default()
+            {
+                let Value::Object(item) = &item else {
                     return Err(Error::type_error(
                         "list indices must be integers or slices, not str",
                     ));
@@ -175,7 +175,7 @@ pub fn mcp(runtime: &dyn Live, facts: &Value) -> Result<Option<Value>> {
             ])
         }
         McpTool::DisarmAdvancedCapability => {
-            let capability = arg(&arguments, "capability");
+            let capability = arg(arguments, "capability");
             let result = arming.disarm(&capability, &actor);
             if !pyval::truthy(&field(&result, "done")) {
                 let refused = if is(

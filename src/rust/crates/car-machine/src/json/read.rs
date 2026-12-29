@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn keys_keep_their_order_and_a_repeated_key_its_first_place() {
         let value = from_str(r#"{"b": 1, "a": 2, "b": 3}"#).unwrap();
-        let Value::Object(map) = value else {
+        let Value::Object(map) = &value else {
             panic!("an object")
         };
         let keys: Vec<_> = map.keys().map(|key| key.as_str().unwrap()).collect();

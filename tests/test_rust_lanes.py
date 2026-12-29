@@ -78,6 +78,8 @@ class TheLanesInRustYmlTests(unittest.TestCase):
         step = _step(self.jobs["rust-build"], "Build both workspaces (release, the checked flags) and the advanced proxy's server")
         for line in ("(cd src/rust && . tools/rustflags.sh release && cargo build --release --locked)",
                      "(cd src/advanced/rust && . tools/rustflags.sh release && cargo build --release --locked)",
+                     "(cd src/rust && . tools/rustflags.sh release && cargo build --release --locked -p car-tray "
+                     "--example surface_probe)",
                      "(cd src/advanced/rust && . tools/rustflags.sh release && cargo build --release --locked -p car-adv "
                      "--example advserve)",
                      # seat coreharness: the advanced lane's stub, with the advanced edition's plug
@@ -92,6 +94,7 @@ class TheLanesInRustYmlTests(unittest.TestCase):
         self.assertIn("if-no-files-found: error", upload)
         # The shim's binary, the engine's and the surface's harness, the hook launcher, the MCP launcher, advserve.
         read = ["src/rust/target/release/car-core-stub.exe", "src/rust/target/release/car-harness.exe",
+                "src/rust/target/release/examples/surface_probe.exe",
                 "src/advanced/rust/target/release/examples/advserve.exe",
                 "src/advanced/rust/target/release/examples/car-core-stub.exe", *lanes.MUST_RUN.values()]
         for path in read:
@@ -102,6 +105,26 @@ class TheLanesInRustYmlTests(unittest.TestCase):
                 taken = _step(self.jobs[name], "Take the Rust build")
                 self.assertIn("name: rust-release-build", taken)
                 self.assertIn("path: src\n", taken + "\n")
+
+    def test_the_tray_s_painter_is_there_before_the_tests_start(self):
+        """An icon waits five seconds for its first words: a build on its first question made three tests red on GitHub."""
+        with tempfile.TemporaryDirectory() as folder:
+            probe = Path(folder) / "release" / "examples" / "surface_probe.exe"
+            probe.parent.mkdir(parents=True)
+            probe.touch()
+            with unittest.mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "CARGO_TARGET_DIR": folder}):
+                os.environ.pop("CODEX_AR_TRAY_PROBE_EXE", None)
+                self.assertEqual(lanes.surface_probe(), probe.resolve())
+        asked = []
+        with unittest.mock.patch.object(lanes, "surface_probe", lambda: "painter"), unittest.mock.patch.dict(os.environ), \
+                unittest.mock.patch.object(lanes, "run_lane", lambda *given: asked.append(os.environ["CODEX_AR_TRAY_PROBE_EXE"]) or 0), \
+                unittest.mock.patch.object(lanes, "run_files", lambda *given: asked.append(os.environ["CODEX_AR_TRAY_PROBE_EXE"]) or 0):
+            self.assertEqual(lanes.main(["--lane", "standard", "--part", "1/7"]), 0)
+            self.assertEqual(lanes.main(["--lane", "standard", "--files", "tests/test_tray_cards.py"]), 0)
+        self.assertEqual(asked, ["painter", "painter"])
+        # Another program answers the pictures' questions: one name for the two gave the motion tests this one (12-29).
+        spoken = [path.read_text(encoding="utf-8") for path in (lanes.HERE / "rust_lanes.py", lanes.HERE / "surfacehost.py")]
+        self.assertFalse([text for text in spoken if "CODEX_AR_SURFACE_EXE" in text])
 
     def test_every_part_of_each_lane_runs(self):
         core = self.jobs["rust-core"]

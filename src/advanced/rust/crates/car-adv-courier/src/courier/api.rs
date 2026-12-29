@@ -421,7 +421,7 @@ fn cancel(service: &Service, path: &str, body: &[u8]) -> Result<Answer, Failed> 
     let listed = if body.is_empty() {
         Value::Null
     } else {
-        match crate::courier::feed::loads_bytes(body) {
+        match &crate::courier::feed::loads_bytes(body) {
             Ok(Some(Value::Object(found))) => found.get("snapshot").cloned().unwrap_or(Value::Null),
             Ok(_) => return Ok(refuse(400, "body", Vec::new())),
             Err(()) => return Err(Failed::Raised("RecursionError".into())),

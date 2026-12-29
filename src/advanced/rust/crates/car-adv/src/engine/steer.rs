@@ -204,7 +204,7 @@ impl Look {
         if (self.world.status)(&thread).as_deref() != Some(RUNNING) {
             return Ok(Some(SteerReason::NoTurn));
         }
-        let later = match (self.world.started)(&thread) {
+        let later = match &(self.world.started)(&thread) {
             Value::Int(started) => match started.as_i64() {
                 Some(started) => started as f64 > created,
                 None => true,

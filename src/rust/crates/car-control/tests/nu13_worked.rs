@@ -151,7 +151,7 @@ fn counts(worked: &worked::Worked) -> (i64, i64, i64) {
 /// What the own report counts for one version, record by record: its body's records through the reporter's rule.
 fn own_report_counts(control: &Control, view: &Value, version: &str) -> Option<(i64, i64, i64)> {
     let found = reading::read_all(control, Some(Some(view.clone()))).expect("the own report reads");
-    let Value::Object(found) = found else {
+    let Value::Object(found) = &found else {
         panic!()
     };
     let Some(Value::Array(versions)) = found.get("versions") else {
@@ -172,7 +172,7 @@ fn own_report_counts(control: &Control, view: &Value, version: &str) -> Option<(
         };
         let (mut worked, mut failed, mut neither) = (0, 0, 0);
         for record in records {
-            let Value::Object(graded) = evidence::graded(std::slice::from_ref(record)) else {
+            let Value::Object(graded) = &evidence::graded(std::slice::from_ref(record)) else {
                 panic!()
             };
             if graded.get("worked") == Some(&Value::Bool(true)) {
@@ -421,7 +421,7 @@ fn the_view_is_the_same_view_with_one_more_key_and_the_count_changes_nothing_in_
     ] {
         let view = from_str(text).unwrap();
         for control in [home.control(), &empty.control] {
-            let Value::Object(shown) = control.with_local(view.clone()) else {
+            let Value::Object(shown) = &control.with_local(view.clone()) else {
                 panic!()
             };
             let Value::Object(original) = &view else {
@@ -448,7 +448,7 @@ fn the_bridge_and_diagnostics_carry_it_and_no_deciding_crate_reads_it() {
     let mut home = Home::new("nu13-wire", &[(NOW - 1000.0, THIS)]);
     standard_mix(&mut home, NOW);
     *home.made.host.view.lock().unwrap() = view_of(THIS);
-    let Value::Object(reply) = commands::run(home.control(), Command::Compatibility, &Map::new())
+    let Value::Object(reply) = &commands::run(home.control(), Command::Compatibility, &Map::new())
         .expect("the compatibility command")
         .into_value()
     else {
@@ -549,11 +549,9 @@ fn the_mcp_status_says_it_under_the_registrys_summary_and_nowhere_else_in_it() {
             "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/call\", \"params\": {\"name\": \"get_status\", \"arguments\": {}}}",
         )
         .unwrap();
-        let Value::Object(message) = message else {
-            panic!()
-        };
+        let message = message.into_object().unwrap();
         let mut server = car_control::mcp::server::Server::new(home.control());
-        let Some(Value::Object(reply)) = server.handle(&message) else {
+        let Some(Value::Object(reply)) = &server.handle(&message) else {
             panic!("a reply")
         };
         let Some(Value::Object(result)) = reply.get("result") else {

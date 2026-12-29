@@ -192,9 +192,10 @@ impl Chat {
             if reply["ok"] != true {
                 return None;
             }
-            let Value::Object(r) = json::from_str(&reply["result"].to_string()).ok()? else {
-                return None;
-            };
+            let r = json::from_str(&reply["result"].to_string())
+                .ok()?
+                .into_object()
+                .ok()?;
             yes(&r, "done").then_some(r)
         };
         let mut chat = Self::default();

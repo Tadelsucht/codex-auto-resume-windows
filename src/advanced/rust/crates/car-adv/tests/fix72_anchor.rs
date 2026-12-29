@@ -67,9 +67,12 @@ fn case(home: &std::path::Path, before: &str) -> Map {
         b = limits(0.0, NOW + 18025),
         c = limits(1.0, NOW + 18025),
     );
-    match car_machine::compat::loads(&text).expect("the case") {
-        Value::Object(map) => map,
-        other => panic!("not an object: {other:?}"),
+    match car_machine::compat::loads(&text)
+        .expect("the case")
+        .into_object()
+    {
+        Ok(map) => map,
+        Err(other) => panic!("not an object: {other:?}"),
     }
 }
 

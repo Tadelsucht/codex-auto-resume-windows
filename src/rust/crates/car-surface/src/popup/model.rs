@@ -857,10 +857,9 @@ pub fn perform(
         };
         let is = |name: &str| pyval::is(&kind, name);
         if is("read") {
-            let rows = control.list_pending(source)?;
-            let rows = match rows {
-                Value::Array(rows) => rows,
-                other => py::items(&other).map_err(raised)?,
+            let rows = match control.list_pending(source)?.into_array() {
+                Ok(rows) => rows,
+                Err(other) => py::items(&other).map_err(raised)?,
             };
             let listed = rows.into_iter().map(dict).collect::<Result<Vec<_>, _>>()?;
             let status = dict(control.get_status()?)?;

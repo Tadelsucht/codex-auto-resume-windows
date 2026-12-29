@@ -127,7 +127,8 @@ impl Runtime {
                 }
             };
             match answer {
-                Said::Value(Value::Array(found)) | Said::Tuple(found) => due.push(found),
+                Said::Value(value) => due.extend(value.into_array().ok()),
+                Said::Tuple(found) => due.push(found),
                 _ => {}
             }
         }
@@ -211,19 +212,27 @@ impl Runtime {
         let keys: Vec<Value> = if !keys.truthy() {
             Vec::new()
         } else {
-            match keys {
-                Said::Value(Value::Array(items)) | Said::Tuple(items) | Said::Set(items) => items,
-                Said::Value(Value::Object(map)) => {
-                    map.keys().map(|key| Value::Str(key.clone())).collect()
-                }
-                Said::Value(Value::Str(text)) => text
-                    .as_str()
-                    .unwrap_or_default()
-                    .chars()
-                    .map(|each| Value::Str(each.to_string().into()))
-                    .collect(),
-                _ => return Err(super::Raise("TypeError")),
-            }
+            let items = match keys {
+                Said::Tuple(items) | Said::Set(items) => Some(items),
+                Said::Value(value) => match value.into_array() {
+                    Ok(items) => Some(items),
+                    Err(value) => match &value {
+                        Value::Object(map) => {
+                            Some(map.keys().map(|key| Value::Str(key.clone())).collect())
+                        }
+                        Value::Str(text) => Some(
+                            text.as_str()
+                                .unwrap_or_default()
+                                .chars()
+                                .map(|each| Value::Str(each.to_string().into()))
+                                .collect(),
+                        ),
+                        _ => None,
+                    },
+                },
+                _ => None,
+            };
+            items.ok_or(super::Raise("TypeError"))?
         };
         for key in keys {
             if let Value::Str(_) = key {
@@ -272,7 +281,7 @@ impl Runtime {
     /// `_own_record_answer(point, arguments)`: P5 and P15 for a record of this edition's own - the prompt queue's
     /// pictures, the chat's own channel while chat is on, and NULL's answer for everything else.
     pub(crate) fn own_record_answer(&self, point: Point, args: &[&Value]) -> Py<Said> {
-        let record = args.first().copied().unwrap_or(&Value::Null);
+        let record = args.first().copied().unwrap_or(&car_machine::json::NULL);
         if let Some(pictured) = self.pictured_answer(point, args) {
             return Ok(pictured);
         }
@@ -305,7 +314,7 @@ impl Runtime {
         {
             return None;
         }
-        let record = args.first().copied().unwrap_or(&Value::Null);
+        let record = args.first().copied().unwrap_or(&car_machine::json::NULL);
         // `if not code.images_of(record)`: inside the reference's try, so a raise - or no code - is None.
         match self.call_own(definition, |code| code.images_of(record)) {
             Ok(Some(Ok(images))) if images.truthy() => {}

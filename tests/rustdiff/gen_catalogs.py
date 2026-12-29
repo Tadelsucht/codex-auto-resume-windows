@@ -67,6 +67,9 @@ AMENDED += LOGS76_WORDS
 # Dashboard's Diagnostics row for what the watcher holds now, right after its peak (diag.memory_peak). The Dashboard alone says it.
 MEMNOW_WORDS = ("diag.memory_now",)
 AMENDED += MEMNOW_WORDS
+# UI Automation ItemStatus for sortable column headings.
+SORT_WORDS = ("sort.ascending", "sort.descending", "sort.default")
+AMENDED += SORT_WORDS
 
 
 def apart_from_amended(name: str, wanted: bytes, tagged: bytes) -> list[str]:

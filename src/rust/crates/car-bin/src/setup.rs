@@ -255,15 +255,6 @@ fn looked_again(machine: &Machine, home: &str, started: String) -> String {
     started
 }
 
-/// `conflicting_autostart(home)`.
-fn conflicting_autostart(machine: &Machine, home: &str) -> Option<String> {
-    let current = machine.host.startup_read().ok()??;
-    if current.is_empty() || car_platform::startup::run_belongs_to(&current, home) {
-        return None;
-    }
-    Some(current)
-}
-
 /// `_cli(home, argv)`: the command line on the runtime home, its prints shown or dropped.
 fn run_cli(machine: &Machine, home: &str, argv: &[&str], io: &mut Io, silent: bool) -> i32 {
     let mut words: Vec<String> = vec!["--home".to_owned(), home.to_owned()];
@@ -291,11 +282,17 @@ fn cmd_setup(machine: &Machine, args: &Namespace, io: &mut Io) -> Result<i32, Cl
         say(machine, io, "not_installed_hint");
         return Ok(EXIT_ERROR);
     }
-    if let Some(conflict) = conflicting_autostart(machine, &home)
+    if let Some(conflict) = claim::conflicting_autostart(machine, &home)
         && !args.get("replace_existing").on()
+        && claim::active_run(&conflict)
     {
         say(machine, io, "conflict");
         io.say(&format!("  {conflict}"));
+        io.say("  setup --replace-existing");
+        return Ok(EXIT_ERROR);
+    }
+    if let Some(other) = claim::second(machine, &home) {
+        claim::refuse(machine, io, &other);
         return Ok(EXIT_ERROR);
     }
     let mode = if installed_as_plugin(machine) {
@@ -474,7 +471,7 @@ fn cmd_status(machine: &Machine, io: &mut Io) -> Result<i32, CliError> {
     let home = runtime_home(machine)?;
     let running = watcher_seen(machine, &home)?;
     say(machine, io, running_word(running));
-    if let Some(conflict) = conflicting_autostart(machine, &home) {
+    if let Some(conflict) = claim::conflicting_autostart(machine, &home) {
         say(machine, io, "conflict_other");
         io.say(&format!("  {conflict}"));
     }

@@ -77,9 +77,9 @@ jobs:
         # tests/test_workflow_privilege.py YamlShapeTests parses every workflow with it; nothing shipped imports it.
         run: python -m pip install PyYAML==6.0.3
 
-      # scripts/build/make_gui.ps1's standard run places car-bin's MCP launcher from the standard Rust workspace's release build,
+      # Cargo builds car-bin's MCP launcher from the standard Rust workspace's release build,
       # as test.yml's lanes made it until beta.3: kept by the cache under the digest of what it is built from.
-      - name: Restore the MCP launcher make_gui places
+      - name: Restore the native MCP launcher
         id: launcher
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -88,7 +88,7 @@ jobs:
             src/rust/target/release/codex-auto-resume-mcp.d
           key: mcp-launcher-${{ hashFiles('src/rust/Cargo.toml', 'src/rust/Cargo.lock', 'src/rust/rust-toolchain.toml', 'src/rust/.cargo/config.toml', 'src/rust/tools/rustflags.sh', 'src/rust/crates/**', '.codex-plugin/plugin.json') }}
 
-      - name: Build the MCP launcher make_gui places where the cache has none
+      - name: Build the native MCP launcher where the cache has none
         shell: bash
         run: |
           if [ ! -f src/rust/Cargo.toml ] || [ -f src/rust/target/release/codex-auto-resume-mcp.exe ]; then exit 0; fi

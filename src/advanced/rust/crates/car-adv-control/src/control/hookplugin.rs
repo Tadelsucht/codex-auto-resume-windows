@@ -228,7 +228,7 @@ fn manifest(
     let path = MANIFEST
         .iter()
         .fold(root.to_path_buf(), |path, part| path.join(part));
-    let Some(Value::Object(mut document)) = read(&path) else {
+    let Some(mut document) = read(&path).and_then(|v| v.into_object().ok()) else {
         return Ok(());
     };
     let wanted = Value::from(format!("./{}", found.file.join("/")));

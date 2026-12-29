@@ -26,7 +26,7 @@ impl HomesApp for SimApp<'_> {
         self.settings.values()
     }
     fn info(&self, _: &str) {}
-    fn record_failure(&self, label: &str, failed: &Failed) {
+    fn record_failure(&self, label: &str, failed: &Fault) {
         panic!("{label}: {failed:?}")
     }
     fn now(&mut self) -> f64 {
@@ -238,7 +238,7 @@ fn a_closed_run_is_watched_again_within_seconds() {
         homes.sync(&mut app, &w.store).unwrap();
         assert_eq!(homes.runs.len(), 1);
         assert!(!homes.runs[0].retiring);
-        let Value::Array(entries) = homes.heartbeat(&app) else {
+        let Value::Array(entries) = &homes.heartbeat(&app) else {
             panic!("missing extra")
         };
         let Value::Object(entry) = &entries[1] else {

@@ -108,8 +108,6 @@ static IDENTITIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 
 /// The engine this product drives, and everything it asks of it.
 pub struct Backend {
-    /// `id(self)`: this Backend's own number, the same wherever the value is moved and never another Backend's
-    /// (Python's `id` is the object's while it lives; a Rust value's address changes when it moves).
     identity: u64,
     pub system: Arc<dyn System>,
     /// `Path(codex_home).resolve()`, as text.
@@ -128,6 +126,9 @@ pub struct Backend {
     pub engine_verified: bool,
     pub queue_remote_supported: bool,
     pub served_elsewhere: Vec<String>,
+    writer_hint: Option<(String, f64)>,
+    writer_thread: Option<String>,
+    lock_check: Option<recovery::LockCheck>,
     pub app_look: Option<&'static str>,
     pub app_looked_at: Option<f64>,
     rows: Option<Vec<Value>>,
@@ -139,14 +140,10 @@ pub struct Backend {
     pub protocol_results: Results,
     /// NU11: whether this backend may take the second send route ([`SECOND_ROUTE`], or what a test set).
     pub second_route: bool,
-    /// NU11's MQR probe only (seat nu11p; the product has no such setting and nothing but the measurement sets it): with
-    /// the second route on, the engine is taken to the App Server route whatever `codex queue --help` says - where its
-    /// own schema offers the add (and the delete) - and is refused where it does not: such a backend never sends
-    /// through `codex queue` (the help is still asked, as on the route). False in every Backend [`Backend::new`] makes.
+    /// Measurement only, off by default. Require the schema route even when CLI flags pass.
     pub force_app_server: bool,
-    /// The route decided with `version_signature` (the file stamp it holds for).
+    /// The route kept for version_signature, and the last accepted route.
     route: Option<Route>,
-    /// The route the last `engine_checks()` accepted, or None where it accepted none.
     last_route: Option<Route>,
     /// The `protocol_queue_add_method` check the last `engine_checks()` made: only where `codex queue --help` ran and
     /// no longer offers the flags and the second route is on.
@@ -182,6 +179,9 @@ impl Backend {
             engine_verified: false,
             queue_remote_supported: false,
             served_elsewhere: Vec::new(),
+            writer_hint: None,
+            writer_thread: None,
+            lock_check: None,
             app_look: None,
             app_looked_at: None,
             rows: None,
@@ -358,15 +358,6 @@ impl Backend {
         Ok(())
     }
 
-    /// `app_unmatched_reason`.
-    pub fn app_unmatched_reason(&self) -> &'static str {
-        if self.app_look_why == Some("named_engine") {
-            UNMATCHED_NAMED_ENGINE
-        } else {
-            UNMATCHED
-        }
-    }
-
     /// `app_identity()`: the paired app and server, or None.
     pub fn app_identity(&mut self) -> Result<Option<Value>> {
         self.app_look = None;
@@ -374,13 +365,12 @@ impl Backend {
         self.server_holds = None;
         self.layout = None;
         let previous = std::mem::take(&mut self.served_elsewhere);
-        match self.identity() {
-            Ok(found) => {
-                if !previous.is_empty() {
-                    self.retain_writer(previous);
-                }
-                Ok(Some(found))
-            }
+        let result = self.identity();
+        if !previous.is_empty() && self.app_look != Some("closed") {
+            self.retain_writer(previous);
+        }
+        match result {
+            Ok(found) => Ok(Some(found)),
             Err(Error::Adapter(_) | Error::Os | Error::Python("KeyError" | "TypeError")) => {
                 Ok(None)
             }
@@ -705,10 +695,7 @@ fn not_started(code: &str) -> Map {
 }
 
 fn answer(pairs: Vec<(&str, Value)>) -> Map {
-    match object(pairs) {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    }
+    object(pairs).into_object().unwrap_or_default()
 }
 
 /// What a send answers once the guard was left: the receipt of a process that exists (or the add's answer), else

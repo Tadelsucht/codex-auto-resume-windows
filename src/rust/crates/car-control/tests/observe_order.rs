@@ -99,9 +99,9 @@ fn restoring_through_mcp_keeps_dashboard_messages_private_and_intact() {
     let control = &made.control;
     let changes = car_machine::json::from_str(r#"{"custom_message":"Keep this text","custom_message_by_thread":{"11111111-1111-4111-8111-111111111111":"Keep these words"},"observe_only":true}"#).unwrap();
     let saved = control.update_settings(&changes).unwrap();
-    let Value::Object(call) = car_machine::json::from_str(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"restore_default_settings","arguments":{}}}"#).unwrap() else { unreachable!() };
+    let Value::Object(call) = &car_machine::json::from_str(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"restore_default_settings","arguments":{}}}"#).unwrap() else { unreachable!() };
     let reply = car_control::mcp::server::Server::new(control)
-        .handle(&call)
+        .handle(call)
         .unwrap();
     let after = control.stored_settings().unwrap();
     assert_eq!(

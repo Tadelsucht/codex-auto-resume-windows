@@ -34,11 +34,12 @@ const OWN_THREAD_SOURCES: [&str; 2] = ["user", "chatgpt_handoff"];
 /// A word a list of this version knows.
 fn known_thread_source(word: &str) -> bool {
     NOT_LABELS.contains(&word)
+        || word == "exec"
         || OWN_THREAD_SOURCES.contains(&word)
         || INTERNAL_THREAD_SOURCES.contains(&word)
 }
 
-fn known_originator(word: &str) -> bool {
+pub(crate) fn known_originator(word: &str) -> bool {
     NOT_LABELS.contains(&word)
         || DESKTOP_ORIGINATORS.contains(&word)
         || ADOPTED_ORIGINATORS.contains(&word)
@@ -315,7 +316,7 @@ mod tests {
             },
             count: 3,
         };
-        let Value::Object(map) = cell(&counted) else {
+        let Value::Object(map) = &cell(&counted) else {
             panic!()
         };
         let names: Vec<&str> = map.keys().filter_map(|key| key.as_str()).collect();

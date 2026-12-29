@@ -208,7 +208,7 @@ impl Look {
         let Ok(text) = fs::read_to_string(path) else {
             return Self::default();
         };
-        let Ok(Value::Object(m)) = json::from_str(text.trim_start_matches('\u{feff}')) else {
+        let Ok(Value::Object(m)) = &json::from_str(text.trim_start_matches('\u{feff}')) else {
             return Self::default();
         };
         let word = |k: &str| match m.get(k) {

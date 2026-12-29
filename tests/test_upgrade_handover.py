@@ -143,8 +143,9 @@ class DashboardAfterUpdateTests(unittest.TestCase):
 
     def setUp(self):
         self.text = INSTALL.read_text(encoding="utf-8")
-        self.window = (ROOT / "src" / "gui" / "WindowReopen.cs").read_text(encoding="utf-8")
-        self.update = (ROOT / "src" / "gui" / "DashboardMaintenance.cs").read_text(encoding="utf-8")
+        self.native = ROOT / "src/rust/crates"
+        self.window = (self.native / "car-window/src/app/update.rs").read_text(encoding="utf-8")
+        self.update = (self.native / "car-installer/src/start.rs").read_text(encoding="utf-8")
 
     def block(self, start, end):
         return self.text[self.text.index(start):self.text.index(end, self.text.index(start))]
@@ -155,7 +156,8 @@ class DashboardAfterUpdateTests(unittest.TestCase):
         self.assertIn("if (Test-PathInside $exe $OwnedHome) { $found += $process }", found)
         self.assertIn("$process.ProcessId -eq $starter", found)
         self.assertIn('[void][int]::TryParse([string]$env:CODEX_AUTO_RESUME_UPDATING_DASHBOARD, [ref]$starter)', found)
-        self.assertIn('info.EnvironmentVariables["CODEX_AUTO_RESUME_UPDATING_DASHBOARD"] =', self.update)
+        self.assertIn('OWNER: &str = "CODEX_AUTO_RESUME_UPDATING_DASHBOARD"', self.update)
+        self.assertIn("env.push((OWNER.into(), std::process::id().to_string().into()))", self.update)
 
     def test_the_dashboard_is_asked_before_the_files_move_and_never_ended(self):
         """Asked through its own close - the event, and for a window that does not answer it, WM_CLOSE - and never
@@ -183,15 +185,16 @@ class DashboardAfterUpdateTests(unittest.TestCase):
         """The record's rule took any --word=value of letters, digits and a few marks, so it let through words
         ParseArguments does not take - the window's own --uninstall among them. It now takes exactly the words
         ParseArguments does, read here from the window's own lists so the two cannot part."""
-        def names(source, field):
-            text = (ROOT / "src" / "gui" / source).read_text(encoding="utf-8")
-            found = re.search(r"%s = \{([^}]*)\}" % field, text)
-            return re.findall(r'"([a-z]+)"', found.group(1))
-        pages, sections = names("Dashboard.cs", "PageOrder"), names("SettingsApp.cs", "SectionOrder")
+        parser = (self.native / "car-window/src/reopen.rs").read_text(encoding="utf-8")
+        def names(field):
+            table = parser.split("pub const " + field + ":", 1)[1].split("= [", 1)[1].split("];", 1)[0]
+            return re.findall(r'"([a-z]+)"', table)
+        pages, sections = names("PAGES"), names("SECTIONS")
         self.assertIn("history", pages)
         self.assertIn("appearance", sections)
-        brand = (ROOT / "src" / "gui" / "Brand.cs").read_text(encoding="utf-8")
-        designs = re.findall(r'text == "([a-z]+)"', brand[brand.index("internal static string DesignOf("):][:400])
+        brand = (self.native / "car-brand/src/tables_gen.rs").read_text(encoding="utf-8")
+        self.assertIn("car_brand::design_name(Some(v))", parser)
+        designs = re.findall(r'D::S\("([a-z]+)"\)', brand.split("static DESIGNS:", 1)[1].split(";", 1)[0])
         self.assertEqual(sorted(designs), ["classic", "plain", "soft"])
         accepted = (["--page=" + page for page in pages] + ["--section=" + section for section in sections] +
                     ["--theme=" + theme for theme in ("system", "light", "dark")] +
@@ -219,23 +222,12 @@ class DashboardAfterUpdateTests(unittest.TestCase):
         updatingHere, so with a second window open the window picking a version closed mid-pick and never said how it
         went. Each window now writes reopen-after-update-<its process id>.txt, and the installer opens each record
         named so - two windows open again as two - and only those."""
-        import guiscan
-        name = guiscan.member_body("SettingsForm", "UpdateReopenFile")
-        self.assertIn('"reopen-after-update-" + process.ToString(CultureInfo.InvariantCulture) + ".txt"', name)
-        close = guiscan.member_body("SettingsForm", "CloseForUpdate")
-        self.assertIn("UpdateReopenFile(OwnProcess.Id)", close)
-        self.assertIn("if (updatingHere ||", close)
-        for member in ("InstallUpdate", "InstallPick"):
-            body = guiscan.member_body("SettingsForm", member)
-            with self.subTest(member):
-                on = body.index("updatingHere = true;")
-                self.assertLess(on, body.index("StartBootstrap(" if member == "InstallPick" else "RunBootstrap("),
-                                "set before the bootstrap starts")
-                self.assertGreater(body.index("updatingHere = false;"), on, "and cleared once it has ended")
-        pick = guiscan.member_body("SettingsForm", "InstallPick")
-        # v0.6.18: the pick runs in the installer window, as an update does; it is cleared once that window has closed.
-        finish = pick[pick.index("window.ShowDialog(this);"):]
-        self.assertIn("updatingHere = false;", finish, "cleared on the window's thread, once the pick has ended")
+        self.assertIn('"reopen-after-update"', self.window)
+        self.assertIn("file(false, std::process::id())", self.window)
+        self.assertIn("if own != Installation::Idle || reopening", self.window)
+        setup = (self.native / "car-window/src/app/setup.rs").read_text(encoding="utf-8")
+        self.assertIn("Installation::Running", setup)
+        self.assertIn("book.shown = Installation::Idle;", setup)
         said, started, left = self.run_reopen([("reopen-after-update-101.txt", "--page=history --reopened=1", None),
                                                ("reopen-after-update-202.txt", "--page=settings --reopened=1", None),
                                                ("reopen-after-update.txt", "--page=pending --reopened=1", None),
@@ -572,45 +564,23 @@ class DashboardAfterUpdateTests(unittest.TestCase):
     def test_the_window_answers_when_it_keeps_unsaved_changes(self):
         """The installer says "unsaved changes" only of a window that said so: CloseForUpdate writes its answer
         (update-unsaved-<its process id>.txt) when it stays for unsaved changes, and only then."""
-        import guiscan
-        close = guiscan.member_body("SettingsForm", "CloseForUpdate")
-        early = close[close.index("if (updatingHere || reopening || auditing || Dirty())"):close.index("bool normal")]
-        self.assertIn("if (!updatingHere && !reopening && !auditing) AnswerUnsaved();", early)
-        self.assertIn('"update-unsaved-" + process.ToString(CultureInfo.InvariantCulture) + ".txt"',
-                      guiscan.member_body("SettingsForm", "UpdateUnsavedFile"))
-        self.assertIn("UpdateUnsavedFile(OwnProcess.Id)", guiscan.member_body("SettingsForm", "AnswerUnsaved"))
+        self.assertIn('if unsaved {\n        "update-unsaved"', self.window)
+        self.assertIn("file(unsaved, std::process::id())", self.window)
+        self.assertIn('self.signal.retry = !write(root, true, "unsaved")', self.window)
         self.assertIn("'update-unsaved-'", self.block("function Test-DashboardUnsaved {", "function Close-DashboardWindow {"))
 
     def test_the_window_closes_through_its_own_close_and_keeps_unsaved_changes(self):
-        import guiscan
-        body = guiscan.member_body("SettingsForm", "CloseForUpdate")
-        self.assertIn("if (updatingHere || reopening || auditing || Dirty())", body)
-        self.assertLess(body.index("Dirty()"), body.index("File.WriteAllText("))
-        self.assertTrue(body.rstrip().rstrip("}").rstrip().endswith("Close();"), "its own close, last")
-        self.assertIn("updatingHere = true;", self.update)
-        self.assertIn("WatchForUpdate();", (ROOT / "src" / "gui" / "SettingsApp.cs").read_text(encoding="utf-8"))
+        self.assertIn("if own != Installation::Idle || reopening", self.window)
+        self.assertIn("book.composing || (book.dirty() && !book.saving())", self.window)
+        pump = (self.native / "car-window/src/app.rs").read_text(encoding="utf-8")
+        close = pump.split("&& updates.poll(root", 1)[1]
+        self.assertIn("return Ok(Some(0));", close.split("dialogs.step(", 1)[0])
 
     def test_a_request_the_window_does_not_answer_leaves_it_listening_for_the_next(self):
-        """The wait is registered to run once (executeOnlyOnce), so a CloseForUpdate that returned early - unsaved
-        Settings changes, or the window's own update - stopped listening for good: a later setup program waited a
-        minute and said unsaved changes kept the window open that were long gone. An early return marks the window
-        to listen again, and the clock registers the wait again once the installer has reset the event - never while
-        it is still set, which would hear the same request again at once."""
-        import guiscan
-        close = guiscan.member_body("SettingsForm", "CloseForUpdate")
-        early = close[close.index("if (updatingHere || reopening || auditing || Dirty())"):close.index("bool normal")]
-        self.assertIn("updateRearm = true;", early)
-        self.assertLess(early.index("updateRearm = true;"), early.index("return;"))
-        self.assertIn("if (updateRearm) ListenForUpdateAgain();", guiscan.member_body("SettingsForm", "TickReopen"))
-        again = guiscan.member_body("SettingsForm", "ListenForUpdateAgain")
-        self.assertIn("updateClose.WaitOne(0)) return;", again, "not while the request is still set")
-        self.assertLess(again.index("updateClose.WaitOne(0)) return;"), again.index("updateRearm = false;"))
-        self.assertIn("updateWait.Unregister(null);", again)
-        self.assertIn("RegisterWaitForSingleObject(updateClose, UpdateHeard, null, -1, true)", again)
-        watch = guiscan.member_body("SettingsForm", "WatchForUpdate")
-        self.assertIn("RegisterWaitForSingleObject(updateClose, UpdateHeard, null, -1, true)", watch,
-                      "the first wait and the ones after it hear alike")
-        self.assertIn("BeginInvoke(new MethodInvoker(CloseForUpdate))", guiscan.member_body("SettingsForm", "UpdateHeard"))
+        # app/update.rs::unsaved_and_unanswered_wait_for_reset drives the successive signals.
+        self.assertIn("let first = raised && !self.heard;", self.window)
+        self.assertIn("self.heard = raised;", self.window)
+        self.assertIn("self.event.as_ref().is_some_and(UpdateNotice::raised)", self.window)
 
     def test_both_sides_name_the_event_alike(self):
         """The window's name (UpdateEventName) and the installer's (Get-UpdateEventName), against Python's."""
@@ -634,11 +604,9 @@ class DashboardAfterUpdateTests(unittest.TestCase):
                                    "-File", str(probe), *homes], capture_output=True, encoding="locale", errors="replace", timeout=120,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.assertEqual(done.stdout.split(), expected, done.stderr)
-        name = self.window[self.window.index("internal static string UpdateEventName(string root)"):]
-        name = name[:name.index("\n        }\n")]
-        for piece in ("Path.GetFullPath(root).TrimEnd('\\\\').ToLowerInvariant()", "new UTF8Encoding(false).GetBytes(full)",
-                      'new StringBuilder("Local\\\\CodexAutoResume.CloseForUpdate.")', "for (int i = 0; i < 8; i++)",
-                      'hash[i].ToString("x2", CultureInfo.InvariantCulture)'):
+        name = self.window.split("fn name(absolute: &str)", 1)[1].split("\n}", 1)[0]
+        for piece in (r".trim_end_matches('\\')", ".to_lowercase()", r"Local\CodexAutoResume.CloseForUpdate.",
+                      "&sha256_hex(spelling.as_bytes())[..16]"):
             self.assertIn(piece, name)
 
 

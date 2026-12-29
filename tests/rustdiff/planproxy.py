@@ -1,24 +1,11 @@
-"""CODEX_AR_CORE=rust: the drawing half's plans and motion, as the C# host's (S6.4f, P6-DESIGN 3.4 "drawn").
+"""Compare tray plans and motion against the pinned v0.6.29 C# host.
 
-`shim.install()` calls `install(module)` as the modules of MODULES load, and each named function there is replaced by one
-that asks the host's own C# (src/gui/host.sources' [surface] files, compiled with PlanProbe.cs beside this file into one
-process the run shares): the icon's frames and colours (TrayMotion), the popup's light and glides (PopupMotion), where the
-popup goes, what a point hits and where focus goes (PopupPlace), the lifts and wells (SurfaceElevation), and the popup's
-layout, which goes through the render mode itself (SurfaceRender.RunJob, the same job tests/test_surface_parity.py builds).
-
-How a layout is asked (the plan proxy of S6.4's notes): the test's call is made once on the reference with its `measure`
-wrapped, so every measure question the layout asks and the test's answer are recorded as the job's table, keyed as the C#
-asks it (SurfaceText.Measure: the role, the text or " ", the width at least 1, DrawTextW's flags); the render mode lays the
-case out from that table and nothing else; the C# plan's dump is rebuilt as the reference's plan object (tuples where the
-reference has tuples, a float where it has a float) and handed to the test, so the test's own assertions run on the C#.
-Only the containers' kinds come from the reference's plan; every value, every item and their order are the C#'s.
-
-Only a test's own call is routed (the caller's module is a `test_*` one): the Python product's own callers (its window,
-its renderer) keep Python's, since the window is what the host replaces and is held by the window rows. A routed call is
-counted per test (CAR_PLAN_PROXY_REPORT=<file> appends the counts at exit), so a test is "on the host" only when its count
-is not zero. Nothing falls back to Python: a question the C# refuses raises.
-
-Self-contained: stdlib only at import (it loads by path before anything is on sys.path).
+For test callers, shim.install routes motion, placement, elevation and layout
+to a shared process. Layout records Python measure answers by role, text,
+width and flags. SurfaceRender consumes that table. Python supplies container
+types only. Values and order come from the host, and refusals raise.
+CAR_PLAN_PROXY_REPORT counts routed calls per test. Product callers keep
+their own implementation. Only the standard library is available at import.
 """
 from __future__ import annotations
 
@@ -46,7 +33,10 @@ def _lane_popen():
 
 
 ROOT = Path(__file__).resolve().parents[2]
-DRIVER = Path(__file__).resolve().with_name("PlanProbe.cs")
+# This comparison was added after v0.6.26, whose tray is Python. Freeze the
+# later C# side at its last release, including the driver that uses its types.
+PLAN_REFERENCE = "v0.6.29"
+DRIVER = "tests/rustdiff/PlanProbe.cs"
 CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
 GROUPS = ("contract", "surface", "generated")
 DT_CALCRECT, DT_NOPREFIX, DT_WORDBREAK, DT_EDITCONTROL, DT_SINGLELINE = 0x400, 0x800, 0x10, 0x2000, 0x20
@@ -55,27 +45,35 @@ BY_TEST: dict = {}
 
 
 # ------------------------------------------------------------------------------------------- the probe process
-def sources() -> list:
-    """src/gui/host.sources' [contract], [surface] and [generated] files in order (each once), then PlanProbe.cs."""
-    groups, group = {}, None
-    for line in (ROOT / "src" / "gui" / "host.sources").read_text(encoding="utf-8").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        if line.startswith("[") and line.endswith("]"):
-            group = line[1:-1]
-        else:
-            groups.setdefault(group, []).append(ROOT / line)
-    found = []
-    for name in GROUPS:
-        for path in groups.get(name, []):
-            if path not in found:
-                found.append(path)
-    return found + [DRIVER]
+def sources(folder: Path) -> list:
+    """Read only the pinned host sources. Neither checkout nor working files are inputs."""
+    import io
+    import zipfile
+
+    command = ["git", "archive", "--format=zip", PLAN_REFERENCE, "src/gui", DRIVER]
+    data = subprocess.run(command, cwd=ROOT, capture_output=True, check=True, timeout=120,
+                          creationflags=NO_WINDOW).stdout
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        group, groups = None, {}
+        for line in archive.read("src/gui/host.sources").decode("utf-8-sig").splitlines():
+            line = line.split("#", 1)[0].strip()
+            if line.startswith("["):
+                group = line[1:-1]
+            elif line:
+                groups.setdefault(group, []).append(line)
+        files = dict.fromkeys(path for name in GROUPS for path in groups[name])
+        files[DRIVER] = None
+        for name in files:
+            (folder / Path(name).name).write_bytes(archive.read(name))
+    return [folder / Path(name).name for name in files]
 
 
 def executable() -> Path:
-    files = sources()
+    with tempfile.TemporaryDirectory(prefix="car-plan-") as folder:
+        return _compile(sources(Path(folder)))
+
+
+def _compile(files: list) -> Path:
     digest = hashlib.sha256()
     for path in files:
         digest.update(path.name.encode("utf-8") + b"\0" + path.read_bytes())

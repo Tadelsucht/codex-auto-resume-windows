@@ -11,15 +11,17 @@ use std::io::Write;
 use std::path::Path;
 
 use car_harness::{NOT_PORTED, leaves, object, rejected, store};
-use car_machine::json::{Map, Options, Value, from_str, to_string};
+use car_machine::json::{Options, Value, from_str, to_string};
 
 fn answer(request: &serde_json::Value, line: &str) -> Value {
     let text = |name: &str| request.get(name).and_then(|value| value.as_str());
     let ok = |name: &str, value: Value| object([("ok", Value::Bool(true)), (name, value)]);
     // The store's calls read the whole line, each `{"$float": ...}` tag as its float (leaves::untag).
-    let whole = || match from_str(line).map(leaves::untag) {
-        Ok(Value::Object(map)) => map,
-        _ => Map::new(),
+    let whole = || {
+        from_str(line)
+            .ok()
+            .and_then(|value| leaves::untag(value).into_object().ok())
+            .unwrap_or_default()
     };
     let home = text("home").map(Path::new);
     match (text("call"), home) {
@@ -58,15 +60,16 @@ fn answer(request: &serde_json::Value, line: &str) -> Value {
         (Some("cli.run"), _) => ok("value", car_harness::cli::run(&whole())),
         (Some("mcp.panel"), _) => ok("value", car_harness::mcp::panel(&whole())),
         (Some("sqlite.version"), _) => ok("value", Value::from(car_store::sqlite_version())),
-        (Some("leaves.batch"), _) => match request.get("cases").and_then(|_| leaves::read(request))
-        {
-            Some(Value::Object(parsed)) => {
-                ok("value", leaves::tag(leaves::batch(&parsed["cases"])))
+        (Some("leaves.batch"), _) => {
+            match &request.get("cases").and_then(|_| leaves::read(request)) {
+                Some(Value::Object(parsed)) => {
+                    ok("value", leaves::tag(leaves::batch(&parsed["cases"])))
+                }
+                _ => rejected("cases are required", "request_failed"),
             }
-            _ => rejected("cases are required", "request_failed"),
-        },
+        }
         (Some("codexapp.script"), _) => {
-            match request.get("cases").and_then(|_| leaves::read(request)) {
+            match &request.get("cases").and_then(|_| leaves::read(request)) {
                 Some(Value::Object(parsed)) => {
                     ok("value", car_harness::appserver::script(&parsed["cases"]))
                 }
@@ -78,7 +81,7 @@ fn answer(request: &serde_json::Value, line: &str) -> Value {
             ok("value", car_harness::engine::answer(call, &whole()))
         }
         (Some("surface.batch"), _) => {
-            match request.get("cases").and_then(|_| leaves::read(request)) {
+            match &request.get("cases").and_then(|_| leaves::read(request)) {
                 Some(Value::Object(parsed)) => ok(
                     "value",
                     leaves::tag(car_harness::surface::batch(&parsed["cases"])),
@@ -90,7 +93,7 @@ fn answer(request: &serde_json::Value, line: &str) -> Value {
         (Some("watcher.loop"), _) => ok("value", car_harness::watcher::run_loop(&whole())),
         (Some("watcher.launcher"), _) => ok("value", car_harness::watcher::launcher(&whole())),
         (Some("watcher.batch"), _) => {
-            match request.get("cases").and_then(|_| leaves::read(request)) {
+            match &request.get("cases").and_then(|_| leaves::read(request)) {
                 Some(Value::Object(parsed)) => ok(
                     "value",
                     leaves::tag(car_harness::watcher::batch(&parsed["cases"])),
@@ -106,14 +109,15 @@ fn answer(request: &serde_json::Value, line: &str) -> Value {
         (Some(call), _) if call.starts_with("covhost.") => {
             car_harness::covhost::answer(call, &whole())
         }
-        (Some("codex.script"), _) => match request.get("cases").and_then(|_| leaves::read(request))
-        {
-            Some(Value::Object(parsed)) => ok(
-                "value",
-                leaves::tag(car_harness::codex::script(&parsed["cases"])),
-            ),
-            _ => rejected("cases are required", "request_failed"),
-        },
+        (Some("codex.script"), _) => {
+            match &request.get("cases").and_then(|_| leaves::read(request)) {
+                Some(Value::Object(parsed)) => ok(
+                    "value",
+                    leaves::tag(car_harness::codex::script(&parsed["cases"])),
+                ),
+                _ => rejected("cases are required", "request_failed"),
+            }
+        }
         _ => rejected("this call is not ported", NOT_PORTED),
     }
 }
@@ -193,6 +197,12 @@ fn main() {
 }
 
 fn run() {
+    // Where a diff names a folder for it, a registry of this process's own: setup looks there for another installation,
+    // and a developer's PC has one.
+    if let Err(reason) = car_platform::registry::private_for_this_process() {
+        eprintln!("car-harness: {reason}");
+        std::process::exit(2);
+    }
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.first().map(String::as_str) {
         Some("serve") => std::process::exit(serve()),

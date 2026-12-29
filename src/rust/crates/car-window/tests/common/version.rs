@@ -31,7 +31,7 @@ fn value(image: &[u8], key: &str) -> String {
 
 pub fn check(image: &[u8], description: &str) {
     let Value::Object(manifest) =
-        from_str(include_str!("../../../../../../.codex-plugin/plugin.json")).unwrap()
+        &from_str(include_str!("../../../../../../.codex-plugin/plugin.json")).unwrap()
     else {
         panic!()
     };

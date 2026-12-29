@@ -17,7 +17,7 @@ footnote. There are four kinds, and they are genuinely different:
   `codex_auto_resume` and a version number), so OpenAI can see that you use it and when it
   checks. The resumed turn itself runs in your Codex desktop app and goes to OpenAI like any
   turn you start. And when you use the plugin's tools inside a Codex conversation, what they
-  return becomes part of that conversation.
+  return can become part of that conversation.
 - **GitHub and, through Codex's marketplace refresh, other marketplace hosts, at install.**
   Installing or updating from the Codex plugin downloads the release from GitHub, as does
   downloading the ZIP yourself. The installer then asks Codex to refresh marketplaces: the
@@ -63,14 +63,14 @@ footnote. There are four kinds, and they are genuinely different:
 - **GitHub, for the Codex compatibility data, when you ask for it.** From v0.6.5 the
   Diagnostics page has a *Refresh compatibility data* button, and `scripts/bootstrap.ps1
   -Compatibility` does the same from a command line. *Check for updates* refreshes the data too,
-  once github.com has answered it, whether or not an update exists; it skips the refresh when
-  github.com could not be reached, or when too little of the check's time is left. Each refresh is
+  after a successful version comparison, whether or not an update exists. It skips the refresh if
+  the comparison fails or too little time remains. For each document the bootstrap sends
   one HTTPS `GET` to one constant address, with no query string: this repository's own data file on
   its main branch,
   `raw.githubusercontent.com/songyb111-gachon/codex-auto-resume-windows/main/src/codex_auto_resume/data/codex_compat.json`.
-  If a redirect ends anywhere but raw.githubusercontent.com, the download is refused; as for the
-  release download, that check comes after the download, so a redirect would still send the
-  request to the host it pointed at before the file is refused.
+  Compatibility downloads refuse redirects. Each document is limited to 256 KiB.
+  The reader can check one more byte to detect an oversized response.
+  No request is sent to a redirect target.
 
   Nothing about you or this machine is in the request: no installation id, no version of yours,
   no machine name, no account - and not the Codex version you have, which is why the whole file is
@@ -264,7 +264,7 @@ resuming is safe. Codex's databases are opened read-only (SQLite `mode=ro` with
 - the exact conversation UUID, turn id and turn ordinal;
 - the conversation's row in Codex's thread list and the first line of its rollout file (the
   session header). The header is parsed whole, up to 256 KiB, and only its id and origin
-  fields are used, to confirm the conversation is a desktop-app conversation it may act on.
+  fields are used to confirm the conversation is in the desktop app. For a conversation split across files, candidate headers are checked for the id within the same limit.
   The header can hold other session details as well, such as the working directory's full
   path; those are parsed and discarded;
 - rate-limit and usage snapshots, for the reset timestamp;
@@ -391,8 +391,8 @@ Five reads pass over your conversation itself, and it is better to say so plainl
   whether such a message is there - is kept.
 - For a conversation an agent created, it reads the rollout, a line at a time from its last 32 MiB, for the one word that says whether the person started the turn; only that answer is kept.
 
-No conversation content from any of them is stored, logged or sent. What is kept is the reset
-time (which is also logged) and the limit's bucket name, and the id of the tool's own queued
+No conversation content from any of them is stored, logged or sent. The watcher can keep numeric usage windows,
+availability, a fixed reason code, the reset time (also logged), the bucket name and the id of its own queued
 message.
 
 It does not itself open a Codex database, rollout or configuration file for writing. SQLite's
@@ -445,8 +445,8 @@ a conversation, project or folder name containing a curly quote could run as a c
 (before v0.4.0, notifications held only fixed text, a time and a short id). In v0.5.0
 through v0.5.6 the Start Menu shortcut's paths were written into its script the same way;
 those come from where the tool is installed rather than from a conversation. v0.5.7 fixed
-both. The Rust core starts every process with an argument list and never through a shell,
-and evaluates no code it reads. Installing, uninstalling and the plugin's setup are PowerShell
+both. The Rust core starts processes with argument lists. Only the install batch file uses a command line
+through the system cmd.exe. Installing, uninstalling and the plugin's setup use PowerShell
 scripts as well (`install\install.ps1`, `scripts\bootstrap.ps1`), and the installer runs
 the `codex plugin` commands listed above. The update check and, from v0.6.5, the compatibility
 refresh are `scripts\bootstrap.ps1` too, started from the window by Windows PowerShell's full
@@ -458,7 +458,7 @@ Codex's queue and exits; your Codex desktop app picks it up and runs the turn, s
 and under your own settings, exactly as if you had typed the message yourself, and sends it to
 OpenAI as it does every turn. From v0.6.3 that message is written in the continuation language
 you chose - by default the interface language - from translations that ship with the product,
-or, if you chose the Custom style, it is your own Custom message exactly as you typed it. Like
+or, if you chose the Custom style, your message with placeholders filled. An empty value can remove surrounding whitespace. Like
 every continuation, it becomes part of the resumed conversation that Codex sends to OpenAI, so
 write nothing in it you would not type into that conversation yourself.
 The one thing this tool asks the Codex processes it starts to
@@ -491,9 +491,9 @@ The plugin gives Codex tools — `get_status`, `list_pending`, `get_recovery_tim
 `start_watcher`, `update_settings`, `restore_default_settings`, from v0.6.11 `postpone_recovery` and `release_hold`, and from v0.6.12 `turn_off_power_action`), and, from v0.6.3, `preview_recovery_message` — in the advanced edition also
 `list_advanced_capabilities`, `disarm_advanced_capability` and `disarm_all_advanced` — and a skill that runs the
 tool's commands (for example `status`, `pending`, `doctor` and `logs`). When they run inside a
-Codex conversation, what they return becomes part of that conversation. The
-one-line summary always does, and the structured data may as well; Codex sends the
-conversation to OpenAI like any tool output. That is:
+Codex conversation, the host decides which summaries and structured results to include.
+Those results may go to OpenAI with the conversation. A standalone command does not send its
+output to OpenAI. The results can include the following information.
 
 - from `get_status`: the version and, from v0.6.11, the edition installed (a code: standard,
   advanced, or advanced_not_loaded), whether recovery is on, whether the watcher is running and
@@ -584,7 +584,7 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   `uninstall` deletes `state.sqlite` only if you pass `--purge`, and leaves this copy either way;
 - `config/settings.json` — your settings, including the interface and continuation languages
   and, from v0.6.3, any Custom message you write in the Dashboard: the message for every
-  interruption and any per-kind ones, each at most 2,000 characters, stored exactly as typed. From
+  interruption and any per-kind ones, each at most 2,000 characters. The editor converts CRLF to LF. From
   v0.6.11 it may also hold two lists of projects you set, on a task's row, to resume or to wait for
   you: at most 50 each, and each project only as the 64-digit digest described above - never its
   name or its path; and a message you wrote for one conversation, from its task's row in the
@@ -648,8 +648,8 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   `uninstall` deletes it only if you pass `--purge`;
 - `config/once-words.json`, from v0.6.16-beta.3, only while a waiting task has words for this time
   you added in the Dashboard: for each such task, this product's own interruption id (never a
-  conversation's), the words exactly as you wrote them, and when you wrote them. The words are sent
-  once, after that task's next continuation, into that conversation, as a Custom message is. Each
+  conversation's), the saved words and when you wrote them. The words normally go
+  once, after that task's next continuation. After five minutes of file trouble the watcher can continue without them. Each
   task's entry is deleted as the continuation carrying the words is handed to Codex, when you remove
   the words, and - at the watcher's next look - when the task ends without a send; the file itself is
   deleted when it holds nothing. The settings file never holds them, and the diagnostics bundle records
@@ -660,6 +660,10 @@ default (or wherever `CODEX_AUTO_RESUME_PLUGIN_HOME`, or failing that
   the request that was answered, so that one request is read for once. No title, path, text or usage. It goes with
   the rest of `config/` under `Uninstall.cmd -Purge`, and the command line's `uninstall` deletes it only if
   you pass `--purge`;
+- `config/dashboard-place.txt` — when you close the Dashboard, it saves six numbers so it can reopen in the same place.
+  They give the restored window's position and size in physical pixels, its DPI and whether it was maximised.
+  While saving, it uses `config/dashboard-place.tmp`. Both files go with the rest of `config/` under
+  `Uninstall.cmd -Purge` or the command line's `uninstall --purge`.
 - `config/default-home.txt`, from v0.6.29: which folder your default Codex home has been, as a digest of its path
   (never the path itself), and since when - one line for each change. By it a failure in a folder that becomes
   one of the other Codex homes in Settings, or the default one, is known again and not continued twice. It goes with
@@ -854,8 +858,8 @@ notification on screen, and it notices when the session is locked or disconnecte
 settings window's taskbar button asks Windows outright for this session, so that it stops behind the
 lock screen as the icon does - and whether the icon is in the overflow area, which it reads from the
 settings Windows itself keeps for the notification-area icons (`NotifyIconSettings`). To find its own
-icon there it looks through every program's entry: it reads each entry's icon number and whether it
-has a GUID, and the program path only of an entry that could be its own, and keeps none of it. The icon
+icon there it checks each entry for a GUID and reads the icon number only if the GUID is absent.
+It caches candidate key paths and checks the program path again before reusing them. The icon
 also reads whether the overflow flyout's own window is shown - a window's class and whether it is shown,
 nothing of what is in it, and nothing kept - because the icon moves while the flyout is open and stands
 still only while it is closed. It reads these and changes none of them; any answer it cannot get means Windows' own toast.

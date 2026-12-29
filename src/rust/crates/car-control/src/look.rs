@@ -26,7 +26,7 @@ pub(crate) fn disabled(store: &Store) -> Res<BTreeSet<String>> {
         .disabled_threads()
         .map_err(from_store)?
         .into_iter()
-        .filter_map(|each| match each {
+        .filter_map(|each| match &each {
             Value::Str(text) => text.as_str().map(str::to_owned),
             _ => None,
         })

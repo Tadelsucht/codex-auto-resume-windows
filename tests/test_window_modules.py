@@ -97,13 +97,14 @@ class ListTests(unittest.TestCase):
 
     def test_a_split_candidate_is_no_window_module(self):
         mixed = windowscan.mixed_modules(self.answers)
-        self.assertTrue(mixed, "no module mixes window tests with others: the scan reads nothing")
+        self.assertEqual(mixed, [], "a test compiles a retired window")
         self.assertFalse(set(mixed) & set(listed()))
 
     def test_the_list_names_test_files_there_are_once_each_in_order(self):
         names = listed()
         self.assertEqual(names, sorted(set(names)))
-        self.assertGreater(len(names), 20, "the list lost most of the window modules")
+        self.assertEqual(set(names), set())
+        self.assertEqual(set(windowscan.mixed_modules(self.answers)), set())
         for name in names:
             with self.subTest(name):
                 self.assertTrue((ROOT / name).is_file())

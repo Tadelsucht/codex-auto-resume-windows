@@ -10,6 +10,7 @@ use car_codex::system::System;
 use car_codex::transport::Backend as Codex;
 use car_engine::{Engine, Given};
 use car_machine::json::{Map, Value};
+use car_platform::paths::normcase;
 use car_policy::plug::Guarded;
 use car_policy::settings::managed::Managed;
 use car_store::Store;
@@ -22,6 +23,8 @@ use crate::app::EngineMaker;
 use crate::fail::{Fault, Res, guarded};
 use crate::homes::{HeldLock, HomeBackend};
 use crate::watchloop::{RecoveryFacts, TickEngine};
+
+mod history;
 
 /// v0.6.13: a minute, then twice as long each time, up to every 15 minutes.
 pub const ELSEWHERE_FIRST_WAIT: f64 = 60.0;
@@ -60,12 +63,6 @@ fn held(transport: &Transport) -> MutexGuard<'_, Codex> {
     transport.0.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// `os.path.normcase`.
-fn normcase(path: &str) -> String {
-    path.replace('/', "\\").to_lowercase()
-}
-
-/// `random.Random().random()`.
 fn draw() -> f64 {
     let bytes = car_control::host::std_random(8);
     let mut word = [0u8; 8];
@@ -75,17 +72,8 @@ fn draw() -> f64 {
     (u64::from_le_bytes(word) >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
 }
 
-/// A home's backend as the homes ask it.
-struct HomeTransport(Arc<Transport>);
-
-impl HomeBackend for HomeTransport {
-    fn app_identity(&mut self) -> Res<Value> {
-        held(&self.0)
-            .app_identity()
-            .map(|found| found.unwrap_or(Value::Null))
-            .map_err(|error| codex_failed(&error))
-    }
-}
+mod extra;
+pub use extra::HomeTransport;
 
 pub(crate) fn served_or_plugs(served: Vec<String>, plug: &Guarded) -> Vec<String> {
     if served.is_empty() {
@@ -99,18 +87,17 @@ pub(crate) fn served_or_plugs(served: Vec<String>, plug: &Guarded) -> Vec<String
 pub struct Joined {
     bound: Option<Bound>,
     system: Option<Arc<dyn System>>,
-    /// `self._backend`, shared with the engine built on it and its `engine_state`.
     backend: Rc<RefCell<Option<Arc<Transport>>>>,
     backend_stamp: Stamp,
+    history: history::Watch,
     discovery: Vec<(String, Value)>,
     elsewhere_seen: BTreeSet<(String, (u64, u128))>,
     elsewhere_due: f64,
     elsewhere_wait: f64,
-    compat: Option<car_codex::compat::evaluator::Evaluator>,
+    compat: Rc<RefCell<Option<car_codex::compat::evaluator::Evaluator>>>,
     layout: Option<car_codex::layout::Watch>,
     word_wait: car_engine::delivery::WordWait,
     state: Rc<RefCell<Option<String>>>,
-    /// `self._dispatch_lock`: one for every engine of this process.
     dispatch_lock: Arc<Mutex<()>>,
     /// The backends `home_backend` made, by home path, for the engine `home_engine` makes next.
     homes: HashMap<String, Arc<Transport>>,
@@ -163,18 +150,12 @@ impl Joined {
 
     fn discover(&mut self, system: &Arc<dyn System>, bound: &Bound) -> Res<Arc<Transport>> {
         let version = Self::version(bound);
-        let record: RefCell<Vec<(String, Value)>> = RefCell::new(Vec::new());
-        let compatible = |path: &str| -> Result<(), String> {
+        let compatible = |path: &str| {
             let mut probe =
                 Codex::new(Arc::clone(system), &bound.codex_home, path, false, &version);
             let answer = probe.compatible();
             let checks = probe.last_checks().map_or(Value::Null, Value::Object);
-            let mut kept = record.borrow_mut();
-            match kept.iter_mut().find(|(each, _)| each == path) {
-                Some(slot) => slot.1 = checks,
-                None => kept.push((path.to_owned(), checks)),
-            }
-            answer.map_err(|error| error.message())
+            (answer.map_err(|error| error.message()), checks)
         };
         let env = |name: &str| std::env::var(name).ok();
         let config = car_config::Os::here(false, Arc::new(crate::app::Probe));
@@ -183,15 +164,15 @@ impl Joined {
             .first()
             .filter(|_| self.elsewhere_seen.len() == 1)
             .map(|p| p.0.as_str());
-        let (chosen, asked) = car_codex::compat::probes::discover_for_recovery(
+        let ((chosen, asked), record) = car_codex::compat::probes::recorded_recovery(
             (system.as_ref(), &bound.codex_home),
             bound.codex_exe.as_deref(),
-            &compatible,
+            compatible,
             preferred,
             &env,
             &config,
         );
-        self.discovery = record.into_inner();
+        self.discovery = record;
         if asked {
             bound.log.info("the ChatGPT app was asked which Codex server it runs; where more than one official Codex engine passes the engine checks, the one it runs is the one driven");
         }
@@ -267,8 +248,6 @@ impl Joined {
         .map_err(|error| codex_failed(&error))
     }
 
-    /// The keywords every engine of this watcher is given (`log`, `notify`, `language`, `engine_state`, `connectivity`,
-    /// `dispatch_lock`, `open_store`, `once_words`, `options`).
     fn given(
         &self,
         bound: &Bound,
@@ -343,7 +322,6 @@ impl Joined {
         })
     }
 
-    /// `_layout_look()`: never the watcher's failure.
     fn layout_look(&mut self) {
         let _ = guarded(|| {
             let bound = self.bound()?;
@@ -410,6 +388,9 @@ fn engine_state(state: Option<&str>, backend: Option<&Arc<Transport>>) -> String
 }
 
 impl EngineMaker for Joined {
+    fn unmatched(&self) -> Option<&'static str> {
+        self.backend.borrow().as_ref()?.recent_unmatched()
+    }
     fn bind(&mut self, bound: Bound) {
         self.bound = Some(bound);
     }
@@ -487,7 +468,7 @@ impl EngineMaker for Joined {
     fn compatibility_tick(&mut self) {
         let result = guarded(|| {
             let bound = self.bound()?;
-            if self.compat.is_none() {
+            if self.compat.borrow().is_none() {
                 let explicit = bound.codex_exe.clone().or_else(|| {
                     std::env::var(car_config::paths::ENV_CODEX_EXE)
                         .ok()
@@ -500,7 +481,7 @@ impl EngineMaker for Joined {
                         .get_or_insert_with(|| Arc::new(car_codex::system::Platform::new())),
                 );
                 let registry = registry_of(self.bound()?, system);
-                self.compat = Some(car_codex::compat::evaluator::Evaluator::new(
+                *self.compat.borrow_mut() = Some(car_codex::compat::evaluator::Evaluator::new(
                     registry,
                     &codex_home,
                     explicit.as_deref(),
@@ -512,7 +493,8 @@ impl EngineMaker for Joined {
             }
             let transport = self.backend.borrow().clone();
             let mut guard = transport.as_ref().map(|found| held(found));
-            let compat = self.compat.as_mut().expect("made above");
+            let mut evaluator = self.compat.borrow_mut();
+            let compat = evaluator.as_mut().expect("made above");
             let word = compat
                 .tick(guard.as_deref_mut(), &self.discovery)
                 .map_err(|error| codex_failed(&error))?;
@@ -555,16 +537,27 @@ impl EngineMaker for Joined {
     fn recovery_facts(&mut self, store: &Store, engine: &mut dyn TickEngine) -> Res<RecoveryFacts> {
         let transport = self.backend()?;
         let system = self.system();
-        recovery_facts(store, engine, &transport, system.as_ref())
+        recovery_facts(
+            store,
+            engine,
+            &transport,
+            system.as_ref(),
+            &mut self.history,
+        )
     }
     fn home_backend(&mut self, path: &str, exe: &str) -> Res<Box<dyn HomeBackend>> {
         let version = Self::version(self.bound()?);
         let system = self.system();
-        let transport = Arc::new(Transport::new(Codex::new(
-            system, path, exe, true, &version,
-        )));
+        let mut backend = Codex::new(system, path, exe, true, &version);
+        backend.named_engine = self
+            .backend
+            .borrow()
+            .as_ref()
+            .is_some_and(|default| held(default).named_engine);
+        let transport = Arc::new(Transport::new(backend));
+        self.homes.retain(|_, t| Arc::strong_count(t) > 1);
         self.homes.insert(path.to_owned(), Arc::clone(&transport));
-        Ok(Box::new(HomeTransport(transport)))
+        Ok(Box::new(self.home_transport(transport)))
     }
     fn home_engine(
         &mut self,
@@ -585,13 +578,14 @@ impl EngineMaker for Joined {
         };
         let bound = self.bound()?;
         let source = self.source(bound, path)?;
-        let given = self.given(
+        let mut given = self.given(
             bound,
             path,
             key,
             Box::new(move || Ok(lock.borrow().held())),
             Arc::new(Guarded::null()),
         )?;
+        self.home_compatibility(&mut given, &backend, exe);
         let mut engine = Engine::new(
             Box::new(EngineStore(Rc::clone(store), None)),
             Box::new(CodexSource(source)),
@@ -606,44 +600,24 @@ impl EngineMaker for Joined {
     }
 }
 
-fn pids(users: &[Value]) -> Vec<i64> {
-    let mut found: Vec<i64> = users
-        .iter()
-        .filter_map(|user| match user {
-            Value::Object(map) => map.get("pid").and_then(super::int),
-            _ => None,
-        })
-        .collect();
-    found.sort_unstable();
-    found.dedup();
-    found
-}
-
 /// `_recovery_facts(store, engine)`: (app runs, {rule: held}) for one look of the recovery rules.
 fn recovery_facts(
     store: &Store,
     engine: &mut dyn TickEngine,
     transport: &Transport,
     system: &dyn System,
+    watch: &mut history::Watch,
 ) -> Res<RecoveryFacts> {
-    use car_engine::impossible::{
-        ELSEWHERE_REASONS, LOCKS_UNREAD_REASONS, Look, USAGE_BROKEN_REASONS,
-    };
-    let states: Vec<String> = car_machine::vocab_gen::domain_states::WAITING
-        .iter()
-        .map(|each| (*each).to_owned())
-        .collect();
-    let mut waiting: Vec<(Option<String>, Option<String>)> = store
-        .records_in(&states, Some(""))?
-        .into_iter()
-        .map(|row| {
-            let text = |key: &str| row.get(key).and_then(super::text).map(str::to_owned);
-            (text("thread_id"), text("last_error"))
-        })
-        .collect();
+    use car_engine::impossible::{ELSEWHERE_REASONS, Look, USAGE_BROKEN_REASONS, history_wait};
+    let mut waiting = Vec::new();
+    let pending = store.visit_default_waits(
+        crate::clock::wall(),
+        engine.reset_grace(),
+        |thread, reason| waiting.push((Some(thread.to_owned()), Some(reason.to_owned()))),
+    )?;
     // Review V6: and every record the running edition's plug handed over that waits now (sorted by conversation).
     for (thread, reason) in engine.handed_waits() {
-        if let (Some(thread), Value::Str(reason)) = (thread.as_str(), reason)
+        if let (Some(thread), Value::Str(reason)) = (thread.as_str(), &reason)
             && let Some(reason) = reason.as_str()
         {
             waiting.push((Some(thread.to_owned()), Some(reason.to_owned())));
@@ -653,16 +627,23 @@ fn recovery_facts(
         .iter()
         .filter_map(|(_, reason)| reason.clone())
         .collect();
-    let any = |group: &[&str]| group.iter().any(|each| reasons.contains(*each));
     let mut facts = BTreeMap::new();
-    let usage = any(USAGE_BROKEN_REASONS);
+    let usage = USAGE_BROKEN_REASONS
+        .iter()
+        .any(|each| reasons.contains(*each));
     facts.insert("usage_protocol", Some(usage));
-    if !any(ELSEWHERE_REASONS) && !any(LOCKS_UNREAD_REASONS) {
-        let runs = if usage {
-            car_codex::pairing::app_running_now(system)
+    if !reasons.iter().any(|reason| history_wait(reason)) {
+        if !pending && waiting.is_empty() && engine.detection_failed() == Some(false) {
+            if let Some(stale) = watch.silent(transport, system) {
+                facts.insert("stale_database", Some(stale));
+                return Ok((Some(true), facts));
+            }
         } else {
-            None
-        };
+            *watch = history::Watch::default();
+        }
+        let runs = usage
+            .then(|| car_codex::pairing::app_running_now(system))
+            .flatten();
         return Ok((runs, facts));
     }
     let mut backend = held(transport);
@@ -674,14 +655,16 @@ fn recovery_facts(
     let home = backend.codex_home.clone();
     drop(backend);
     let os = car_control::host::PlatformOs;
-    let mut newest: Vec<(&str, Option<String>)> = Vec::new();
-    for kind in ["queue", "state"] {
-        let found = car_codex::paths::newest_generation(&os, &home, kind)
-            .map_err(|error| codex_failed(&error))?;
-        newest.push((kind, found));
-    }
-    let paths: Vec<String> = newest.iter().filter_map(|(_, path)| path.clone()).collect();
-    let database_holders = system.resource_users(&paths).ok().map(|users| pids(&users));
+    let files = car_codex::paths::desktop_databases(&os, &home)
+        .map_err(|_| codex_failed(&car_codex::errors::Error::Os))?;
+    let paths: Vec<String> = files
+        .iter()
+        .filter_map(|file| file.newest.clone())
+        .collect();
+    let database_holders = system
+        .resource_users(&paths)
+        .ok()
+        .map(|users| history::pids(&users));
     let locks = car_codex::paths::child(&home, "thread-writer-locks");
     let mut lock_holders: Vec<i64> = Vec::new();
     let elsewhere = waiting.iter().filter(|(_, reason)| {
@@ -693,64 +676,20 @@ fn recovery_facts(
         let Some(thread) = thread else { continue };
         let lock = car_codex::paths::child(&locks, &format!("{thread}.lock"));
         if let Ok(users) = system.resource_users(&[lock]) {
-            lock_holders.extend(pids(&users));
+            lock_holders.extend(history::pids(&users));
         }
     }
     lock_holders.sort_unstable();
     lock_holders.dedup();
-    let mut older: Vec<Vec<i64>> = Vec::new();
-    for (kind, path) in &newest {
-        let Some(path) = path else { continue };
-        if database_holders.is_none() {
-            continue;
-        }
-        let Ok(users) = system.resource_users(std::slice::from_ref(path)) else {
-            continue;
-        };
-        if !users.is_empty() {
-            continue;
-        }
-        let Some(found) = car_codex::paths::kind(kind) else {
-            continue;
-        };
-        let Ok(entries) = std::fs::read_dir(&home) else {
-            continue;
-        };
-        let mut others = Vec::new();
-        let mut failed = false;
-        for entry in entries {
-            let Ok(entry) = entry else {
-                failed = true;
-                break;
-            };
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let full = car_codex::paths::child(&home, &name);
-            if car_codex::paths::generation(&name, found).is_some()
-                && full != *path
-                && Path::new(&full).is_file()
-                && !car_platform::links::is_symlink(Path::new(&full))
-            {
-                others.push(full);
-            }
-        }
-        if failed {
-            continue;
-        }
-        if others.is_empty() {
-            older.push(Vec::new());
-        } else if let Ok(users) = system.resource_users(&others) {
-            older.push(pids(&users));
-        }
-    }
-    let server = match &identity {
-        Some(Value::Object(map)) => match map.get("server") {
-            Some(Value::Object(server)) => server.get("pid").and_then(super::int),
-            _ => None,
-        },
-        _ => None,
-    };
+    let older = database_holders
+        .as_ref()
+        .map_or_else(Vec::new, |_| history::older(system, &files));
+    let server = identity
+        .as_ref()
+        .and_then(history::server)
+        .map(|(pid, _)| pid);
     let locks_folder = Path::new(&locks).is_dir();
-    facts.extend(car_engine::impossible::recovery_facts(&Look {
+    let observation = Look {
         matched: look == Some("matched") && identity.is_some(),
         server,
         reasons: &reasons,
@@ -758,7 +697,12 @@ fn recovery_facts(
         database_holders: database_holders.as_deref(),
         locks_folder: Some(locks_folder),
         older_holders: &older,
-    }));
+    };
+    facts.extend(
+        watch.facts(&observation, &home, identity.as_ref(), &waiting, |path| {
+            system.resource_users(&[path]).ok()
+        }),
+    );
     Ok((Some(runs), facts))
 }
 

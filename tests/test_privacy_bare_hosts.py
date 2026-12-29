@@ -10,7 +10,7 @@ manifest schemas and documentation, and, in the advanced edition's package, the 
 What is read (`shipped_files`, the fourth audit's D4 and E7): the trees scripts/build/make_release.py puts in an archive, by its
 own lists (APP_TREES, of assets only SHIPPED_ASSETS, ADVANCED_TREES, APP_SOURCES - `.mcp.json`'s source,
 scripts/build/plugin-mcp.json - and the launcher's src/setup/python/), every file of scripts/ as before, and the sources compiled
-into what ships: the window's (src/gui/, src/advanced/gui/) and the setup program's (src/setup/window/). The URL test and the
+into the native windows and installer. The URL test and the
 api.github.com pin of test_privacy_claims read the same set. The human-facing documents an archive carries (README.md
 and the docs APP_FILES names) are not read here: what they name - this repository, python.org, and the badges' pictures
 on img.shields.io in the README - is what PRIVACY discloses or a picture a viewer of the README fetches, and whether C3
@@ -78,7 +78,7 @@ TLDS = COUNTRY | GENERIC
 # The endings C3's first scan knew (v0.6.26 T4): a name under one of them is never let off as a receiver's member.
 FIRST_NINE = frozenset(("com", "org", "net", "kr", "gov", "hk", "edu", "io", "ai"))
 # A file's extension the shipped trees name files by, where it is a country code or an ending as well.
-EXTENSIONS = frozenset(("py", "cs", "md", "sh", "js", "ps", "zip", "exe", "json", "txt", "in", "so", "cc", "pl",
+EXTENSIONS = frozenset(("py", "rs", "cs", "md", "sh", "js", "ps", "zip", "exe", "json", "txt", "in", "so", "cc", "pl",
                         "ts", "cat"))
 BARE_HOST = re.compile(r"(?<![\w.@-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,63}))(?![\w(-])", re.I)
 CHAIN = re.compile(r"(?<![\w.])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
@@ -87,37 +87,56 @@ CHAIN = re.compile(r"(?<![\w.])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
 # also the chains of three labels whose start leads no other chain in their file (`self.logger.info`, `card.Margin.Top`,
 # the property key `System.AppUserModel.ID`).
 CODE_NAMES = frozenset("""
-args.home arguments.home authfile.name autoresult.fail brand.design build.page chevron.to chooser.id copied.id
-credit.family dayart.fit definition.id dockstyle.top e.data each.id ended.code entry.name error.code exc.code gone.code
-helpnode.id keys.space made.host made.name marketplace.name mcpserverstatus.tools measurement.mk measurement.mq
-measurement.mr measurement.ms measurement.mu os.name outcomechart.bar ownprocess.id p.parts path.name paths.home
-pwsh.run refused.code reporter.windows righttoleft.no search.click self.code self.home self.id semibold.name
-softmenurenderer.fit started.id style.name system.io threads.name window.code
-app.logger.info self.logger.info card.margin.top whole.fontfamily.name face.fontfamily.name
-control.accessibilityobject.name entry.psobject.properties system.appusermodel.id
+args.home arguments.home authfile.name autoresult.fail brand.design chooser.id dayart.fit definition.id
+each.id entry.name error.code exc.code gone.code helpnode.id made.name marketplace.name mcpserverstatus.tools
+measurement.mk measurement.mq measurement.mr measurement.ms measurement.mu os.name p.parts path.name
+paths.home pwsh.run refused.code reporter.windows self.code self.home softmenurenderer.fit style.name
+system.io threads.name app.logger.info self.logger.info entry.psobject.properties system.appusermodel.id
 codexautoresume.host""".split())
 # A bare IPv4 address (review R6), and the ones that are no host to reach: this PC's loopback and the address a server
 # binds to listen on every interface (the advanced loopback web view), and dotted numbers of the same shape that are not
 # addresses at all - an assembly's version in the manifests and SoftCombo.cs, X.509's commonName OID in authenticode.py.
 IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])")
 NO_HOST_ADDRESSES = frozenset(("127.0.0.1", "0.0.0.0"))
-NOT_ADDRESSES = {"1.0.0.0": ("src/setup/window/setup.manifest", "src/gui/app.manifest", "src/gui/host.manifest"), "4.0.0.0": ("src/gui/SoftCombo.cs",),
+# Native field accesses and UI keys. Limit these to Rust, including the two I/O fields.
+RUST_NAMES = frozenset("""
+a.help a.name api.host b.show back.page cards.name clear.global confirm.chat d.page data.page dayart.at display.work
+doc.parts e.name end.code end.page f.facts.home full.email k.code looks.live m.work monitor.work n.id n.said.name
+new.parts node.id node.said.name old.parts p.io p.name placed.page q.style r.name s.name s.routing.live
+s.window.page s.work said.name screen.work seen.id self.courier.code self.io self.remote.code setting.fit setting.style
+small.page softdays.fit spec.name tab.name table.id v.data version.page window.flow.facts.home x.at
+""".split())
+NOT_ADDRESSES = {
+    "0.6.29.0": ("src/advanced/rust/crates/car-adv-window/src/kept.rs",),
+    "1.2.3.4": ("src/rust/crates/car-window/src/versions/tests.rs",),
+    "192.0.2.1": tuple("src/advanced/rust/crates/car-adv-window/src/" + f
+                       for f in ("audit/states.rs", "remote.rs", "work_tests/controls.rs")),
+    "192.0.2.2": ("src/advanced/rust/crates/car-adv-window/src/work_tests/controls.rs",),
+    "1.0.0.0": ("src/rust/crates/car-installer/setup.manifest", "src/rust/crates/car-bin/app.manifest",
+                              "src/rust/crates/car-bin/host.manifest"),
                  "2.5.4.3": ("src/codex_auto_resume/win/authenticode.py",),
                  # the advanced page's example of the web view's address from another device (as in test_privacy_claims)
-                 "192.168.0.2": ("src/advanced/gui/AdvancedExamples.cs",)}
+                 "192.168.0.2": ("src/advanced/rust/crates/car-adv-window/src/scenes.rs",)}
 ALLOWED = re.compile(r"^(?:(?:api|raw|objects|release-assets)\.)?github(?:usercontent)?\.com$|^(?:www\.)?python\.org$"
                      r"|^chatgpt\.com$|^chcp\.com$|^agent-plugins\.org$|^(?:schemas|docs|learn)\.microsoft\.com$")
 COURIER_ONLY = re.compile(r"^(?:api\.telegram\.org|status\.openai\.com)$")
 ADVANCED = "src/advanced/src/"
 # Of the shipped trees, besides make_release's: every file of scripts/ (read whole, as before), the launcher's, the
 # window's sources and the setup program's, which are compiled into what ships.
-COMPILED_OR_READ = ("scripts", "src/setup/python", "src/gui", "src/advanced/gui", "src/setup/window", "src/advanced/src", "src/advanced/skills")
+COMPILED_OR_READ = ("scripts", "src/setup/python", "src/advanced/src", "src/advanced/skills",
+                    "src/rust/crates/car-window/src", "src/advanced/rust/crates/car-adv-window/src",
+                    "src/rust/crates/car-installer/src", "src/rust/crates/car-tray/src", "src/rust/crates/car-ui/src")
+MANIFESTS = ("src/rust/crates/car-bin/app.manifest", "src/rust/crates/car-bin/host.manifest",
+             "src/rust/crates/car-installer/setup.manifest")
 
 
 def shipped_files() -> list:
     """Every tracked file of a tree that ships or is compiled into what ships (the module's docstring), once each."""
     import make_release
-    patterns = []
+    # The CI probe is never a payload script. Fail if that changes.
+    if "codex_early.py" in make_release.SHIPPED_SCRIPTS:
+        raise AssertionError("CI probe in the release")
+    patterns = list(MANIFESTS)
     for tree in make_release.APP_TREES:
         listed = make_release.LISTED_TREES.get(tree)
         if listed is None or tree == "scripts":
@@ -192,6 +211,10 @@ def bare_hosts():
             continue
         name = str(path.relative_to(ROOT)).replace("\\", "/")
         for host in hosts_in(text, keys):
+            if name == "scripts/codex_early.py" and host == "registry.npmjs.org":
+                continue
+            if path.suffix == ".rs" and host in RUST_NAMES:
+                continue
             if host in CODE_NAMES or ALLOWED.match(host) or (name.startswith(ADVANCED) and COURIER_ONLY.match(host)):
                 continue
             if host in NO_HOST_ADDRESSES or name in NOT_ADDRESSES.get(host, ()):
@@ -234,8 +257,10 @@ class BareHostTests(unittest.TestCase):
 
     def test_every_tree_that_ships_is_read(self):
         read = {str(path.relative_to(ROOT)).replace("\\", "/") for path in shipped_files()}
-        for wanted in ("src/gui/SoftTheme.cs", "src/advanced/gui/AdvancedPage.cs", ".codex-plugin/plugin.json",
-                       ".agents/plugins/marketplace.json", "scripts/build/plugin-mcp.json", "src/setup/window/Setup.cs",
+        self.assertIn("scripts/codex_early.py", read)
+        for wanted in ("src/rust/crates/car-window/src/app.rs", "src/advanced/rust/crates/car-adv-window/src/lib.rs",
+                       ".codex-plugin/plugin.json", ".agents/plugins/marketplace.json", "scripts/build/plugin-mcp.json",
+                       "src/rust/crates/car-installer/src/pages.rs",
                        "src/setup/python/install.ps1", "scripts/bootstrap.ps1", "src/codex_auto_resume/brand/days.py"):
             self.assertIn(wanted, read)
         self.assertTrue(any(name.startswith("skills/") for name in read))
@@ -250,7 +275,7 @@ class BareHostTests(unittest.TestCase):
                 named.update(hosts_in(path.read_text(encoding="utf-8"), keys))
             except (UnicodeDecodeError, OSError):
                 continue
-        self.assertEqual(sorted(CODE_NAMES - named), [])
+        self.assertEqual(sorted((CODE_NAMES | RUST_NAMES) - named), [])
 
 
 if __name__ == "__main__":

@@ -143,10 +143,7 @@ impl Channel for Fake {
             push(&self.log, vec!["stopped".into(), Value::Bool(stopped)]);
             return Vec::new();
         }
-        match entry {
-            Value::Array(list) => list,
-            _ => Vec::new(),
-        }
+        entry.into_array().unwrap_or_default()
     }
     fn exit(&mut self) {
         push(&self.log, vec!["exit".into()]);

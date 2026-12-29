@@ -3,6 +3,9 @@ use super::*;
 use car_platform::files::file_identity;
 use std::time::Duration;
 
+mod history;
+pub use history::HistorySample;
+
 pub(super) struct Checked {
     name: String,
     path: String,
@@ -339,10 +342,22 @@ pub(super) struct Rows {
 /// The same generation and first-on-tie rules as newest_generation, for
 /// the two adjacent checks after eligibility. Never retain a listing.
 fn newest_pair(source: &LocalSource) -> Option<[String; 2]> {
+    newest_pair_within(source, usize::MAX)
+}
+
+fn newest_pair_within(source: &LocalSource, limit: usize) -> Option<[String; 2]> {
+    let [history, state] = newest_files(source, limit)?;
+    Some([history?, state?])
+}
+
+fn newest_files(source: &LocalSource, limit: usize) -> Option<[Option<String>; 2]> {
     use crate::paths::{generation, kind};
     let kinds = [kind("history")?, kind("state")?];
     let mut best: [Option<(String, String)>; 2] = [None, None];
-    for entry in std::fs::read_dir(&source.home).ok()? {
+    for (i, entry) in std::fs::read_dir(&source.home).ok()?.enumerate() {
+        if i == limit {
+            return None;
+        }
         let name = entry.ok()?.file_name();
         let name = name.to_string_lossy();
         for (slot, spec) in best.iter_mut().zip(kinds) {
@@ -360,8 +375,7 @@ fn newest_pair(source: &LocalSource) -> Option<[String; 2]> {
             }
         }
     }
-    let [history, state] = best;
-    Some([history?.1, state?.1])
+    Some(best.map(|entry| entry.map(|(_, path)| path)))
 }
 
 impl Rows {
@@ -478,6 +492,16 @@ impl Candidates {
         at: usize,
         turn: Option<&str>,
     ) -> Result<Owned> {
+        self.inspect(source, at, turn, None)
+    }
+
+    pub(super) fn inspect(
+        &mut self,
+        source: &LocalSource,
+        at: usize,
+        turn: Option<&str>,
+        change: Option<&mut HistoryChange>,
+    ) -> Result<Owned> {
         let id = &self.ids[at];
         if !is_uuid(id) {
             return source.owner(None, turn);
@@ -490,7 +514,7 @@ impl Candidates {
             && !stamp.readable()
         {
             self.matches.clear();
-            return source.owner(Some(id), turn);
+            return source.inspect_owner(Some(id), turn, change);
         }
         let Some((_, rows)) = self.matches.get(
             &mut ReadBatch::once(source),
@@ -499,19 +523,12 @@ impl Candidates {
             "SELECT t.id,t.rollout_path,t.source,t.thread_source,t.archived,t.history_mode,w.pos
              FROM wanted w JOIN threads t ON t.id=w.key OR instr(t.rollout_path,w.key)>0",
         ) else {
-            return source.owner(Some(id), turn);
+            return source.inspect_owner(Some(id), turn, change);
         };
         if let [row] = rows.as_slice()
             && row.at(0).text() == Some(id)
         {
-            let verdict = source.eligible_row(
-                id,
-                false,
-                &source.session_kinds,
-                turn,
-                &source.widened,
-                row,
-            )?;
+            let verdict = source.inspect_row(id, turn, row, change)?;
             if projections::split(id, verdict.0.as_deref()) {
                 self.matches.clear();
             }
@@ -520,7 +537,7 @@ impl Candidates {
         // Distinct owners, collisions, named_after, extension and latest turn:
         // execute the scalar algorithm once, in history order.
         self.matches.clear();
-        source.owner_from(id, turn, &rows)
+        source.owner_from(id, turn, &rows, change)
     }
 }
 

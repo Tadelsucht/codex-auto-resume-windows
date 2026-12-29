@@ -154,7 +154,7 @@ impl System for Stand {
             return Err(Error::Os);
         };
         for row in rows {
-            if let Value::Object(mut map) = row
+            if let Ok(mut map) = row.into_object()
                 && map.get("pid") == Some(pid)
                 && let Some(Value::Str(path)) = map.get("path")
             {

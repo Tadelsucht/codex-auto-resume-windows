@@ -277,7 +277,7 @@ fn an_unknown_tag_reads_the_snapshot_codex_wrote_before_its_failure() {
     assert!(failures::snapshot_spent(&hint));
     // the usage limit's own hint is not read for it: the unknown hint, as v0.6.26 answers
     let usage = source.reset_hint(A, T).expect("a hint");
-    assert_eq!(usage.get("reset_at"), Some(&Value::Null));
+    assert_eq!(usage.get("reset_at"), Some(&car_machine::json::NULL));
     assert_eq!(limit(&usage), "unknown");
     // only what comes before the turn's end is read: the 100 % after it is a later turn's
     let _ = std::fs::remove_dir_all(&folder);

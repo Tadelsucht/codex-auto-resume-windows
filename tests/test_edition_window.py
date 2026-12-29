@@ -1,351 +1,83 @@
-"""The advanced window is the standard one with the overlay compiled after it, and the standard
-window holds nothing of the points the overlay plugs into.
+"""The native edition boundary.
 
-Core C# declares `partial void` methods on SettingsForm (src/gui/Dashboard.cs) where the advanced
-window joins, and calls them. C# removes a partial method that has no body, calls included, so
-the standard executable is meant to be the very file it would be without the declarations and the
-calls. That is measured here with the in-box compiler rather than taken from the language's
-specification: once on a program small enough to read, and once on the window itself, built by
-scripts/build/make_gui.ps1 from a copy of its sources and from the same copy with every point cut out.
-
-The advanced window is built from that copy too, with a probe listed on its overlay in place of
-the real one's sources (the Advanced features page, which the src/advanced/tests/test_advanced_page_*.py
-modules build and hold): the probe's names and strings are in the advanced executable, none of them are
-in the standard one, and scripts/build/edition_audit.py's check (d) reads the two the same way.
-
-GUI test module: compiles real executables, so it runs on its own.
+Partial-method declaration, erasure and call syntax belonged to csc. Cargo
+links the edition through WindowPlug. Both crates' tests/program.rs read the
+actual PE resources, subsystem and the edition-only command strings. The
+release rebuild compares the complete standard file with and without the
+edition tree, and the advanced one across two independent builds.
 """
-from __future__ import annotations
-
-import json
-import os
+import dataclasses
 from pathlib import Path
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-_HERE = str(Path(__file__).resolve().parent)
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)        # guiscan lives next to this file
-_BUILD = str(ROOT / "scripts" / "build")
-if _BUILD not in sys.path:
-    sys.path.insert(0, _BUILD)
-
-import edition_audit  # noqa: E402
-import guiscan  # noqa: E402
-import normalize_pe  # noqa: E402
-
-CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
-POWERSHELL = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-              / "WindowsPowerShell" / "v1.0" / "powershell.exe")
-WINDOW = "CodexAutoResumeSettings.exe"
-# v0.6.27: the MCP launcher is car-bin's Rust one (D18), which make_gui.ps1 no longer builds; the audit reads a
-# stand-in for it here, as tests/test_edition_audit.py does.
-LAUNCHER_BYTES = b"MZ car-bin's MCP launcher"
-# The points core declares, one per line and with no body, and each call a statement of its own. A point
-# a static method reaches - the command line's reading and writing - is a static one.
-DECLARATION = re.compile(r"^\s*(?:static\s+)?partial void (\w+)\(([^)]*)\)\s*;\s*$")
-
-PROGRAM = """
-using System;
-partial class Form {
-    %s
-    public int Run() { %s return 1; }
-    static int Main() { return new Form().Run(); }
-}
-"""
-BODY = """
-using System;
-partial class Form {
-    partial void Hook(string text) { Console.WriteLine("given a body " + text); }
-}
-"""
-PROBE = """// ADVANCED-EDITION-CODE: a probe this test compiles into an advanced window, never a real source.
-namespace CodexAutoResume
-{
-    internal sealed partial class SettingsForm
-    {
-        partial void DashboardBuilt() { EditionProbe.Seen = "the advanced window was built"; }
-        partial void SnapshotApplied(System.Collections.Generic.Dictionary<string, object> reply)
-        {
-            EditionProbe.Seen = "a snapshot reached the advanced window";
-        }
-    }
-
-    internal static class EditionProbe { internal static string Seen; }
-}
-"""
-
-
-def points() -> dict:
-    """Every `partial void` the standard window declares, by name, with where it is declared."""
-    found = {}
-    for name in guiscan.manifest():
-        for line in guiscan.read(name).splitlines():
-            match = DECLARATION.match(line)
-            if match:
-                found[match.group(1)] = name
-    return found
-
-
-def compile_program(folder: Path, *sources: str) -> bytes:
-    folder.mkdir(parents=True)
-    paths = []
-    for index, text in enumerate(sources):
-        path = folder / ("part%d.cs" % index)
-        path.write_text(text, encoding="utf-8")
-        paths.append(str(path))
-    exe = folder / "program.exe"
-    subprocess.run([str(CSC), "/nologo", "/target:exe", "/platform:x64", "/optimize+", "/out:" + str(exe),
-                    *paths], check=True, capture_output=True, timeout=120)
-    return normalize_pe.normalise(exe.read_bytes())
-
-
-@unittest.skipUnless(CSC.is_file(), "the in-box C# compiler is not available")
-class PartialMethodTests(unittest.TestCase):
-    """What the compiler does with a partial method, on a program small enough to read."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.folder = Path(tempfile.mkdtemp(prefix="edition-partial-"))
-        declared = PROGRAM % ('partial void Hook(string text);', 'Hook("from the call");')
-        cls.declared = compile_program(cls.folder / "declared", declared)
-        cls.neither = compile_program(cls.folder / "neither", PROGRAM % ("", ""))
-        cls.bodied = compile_program(cls.folder / "bodied", declared, BODY)
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.folder, ignore_errors=True)
-
-    def test_a_partial_method_with_no_body_leaves_no_trace(self):
-        """Not a no-op left in: the same bytes as a program that never had it."""
-        self.assertEqual(self.declared, self.neither)
-        self.assertNotIn(b"Hook", self.declared)
-        self.assertNotIn("from the call".encode("utf-16-le"), self.declared)
-
-    def test_a_body_compiled_beside_it_brings_the_method_and_the_call_in(self):
-        self.assertNotEqual(self.bodied, self.declared)
-        self.assertIn(b"Hook", self.bodied)
-        self.assertIn("given a body ".encode("utf-16-le"), self.bodied)
-        self.assertIn("from the call".encode("utf-16-le"), self.bodied)
+sys.path.insert(0, str(ROOT / "scripts/build"))
+import edition_audit as audit  # noqa: E402
+import rust_edition_audit as native  # noqa: E402
+import rust_release  # noqa: E402
 
 
 class PointTests(unittest.TestCase):
-    """The points as the standard sources declare them: bodiless, where the window is one class."""
-
     def test_the_standard_window_declares_the_points_and_gives_none_a_body(self):
-        found = points()
-        self.assertEqual(found, {"DashboardBuilt": "src/gui/Dashboard.cs", "SnapshotApplied": "src/gui/Dashboard.cs",
-                                 "PendingBuilt": "src/gui/Dashboard.cs", "ArgumentParsed": "src/gui/Dashboard.cs",
-                                 "ReopenArgumentsWritten": "src/gui/Dashboard.cs", "CellsWritten": "src/gui/Dashboard.cs",
-                                 "RenderStateNamed": "src/gui/Dashboard.cs",
-                                 # v0.6.19 (the maintainer's decision of 2026-10-24).
-                                 "UsageAsked": "src/gui/Dashboard.cs", "UsageNoted": "src/gui/Dashboard.cs",
-                                 # and Pending as one list.
-                                 "ListRowsJoined": "src/gui/Dashboard.cs", "PendingButtonsBuilt": "src/gui/Dashboard.cs",
-                                 "HistoryButtonsBuilt": "src/gui/Dashboard.cs", "PendingButtonsUpdated": "src/gui/Dashboard.cs",
-                                 "HistoryButtonsUpdated": "src/gui/Dashboard.cs", "EditionRowOpened": "src/gui/Dashboard.cs",
-                                 # and History's one Clear history.
-                                 "ClearHistoryPressed": "src/gui/Dashboard.cs",
-                                 # v0.6.20: the header's light while a chat message is on its way.
-                                 "HeroTold": "src/gui/Dashboard.cs",
-                                 # v0.6.22: what the Overview keeps under its rows of cards.
-                                 "OverviewRoomAsked": "src/gui/Dashboard.cs",
-                                 # v0.6.23: the edition's page made ready ahead of its first visit, as the standard ones.
-                                 "EditionPageNamed": "src/gui/Dashboard.cs", "EditionPageFor": "src/gui/Dashboard.cs",
-                                 # v0.6.23 (perffix): the steps that page is built ahead in.
-                                 "EditionPageSteps": "src/gui/Dashboard.cs",
-                                 # v0.6.24 final (J9): the tabs whose room the row keeps until it is known whether they show.
-                                 "TabsHeld": "src/gui/Dashboard.cs",
-                                 # v0.6.27-beta.2 (seat tl): the Timeline's line written from one event of the journal.
-                                 "TimelineLineWritten": "src/gui/Dashboard.cs"})
-        # No other shape of partial method: one with a body in a standard source would be
-        # compiled into the standard window, which is the whole thing this rules out.
-        whole = guiscan.whole()
-        self.assertEqual(len(re.findall(r"^[ \t]*(?:static[ \t]+)?partial[ \t]+void\b", whole, re.M)), len(found))
+        common = ROOT / "src/rust/crates/car-window"
+        plug = (common / "src/plug.rs").read_text(encoding="utf-8")
+        self.assertIn("impl WindowPlug for NoPlug {}", plug)
+        self.assertNotIn("car-adv", (common / "Cargo.toml").read_text(encoding="utf-8"))
+        interface = plug.split("pub trait WindowPlug", 1)[1].split("pub struct NoPlug", 1)[0]
+        methods = re.findall(r"\bfn (\w+)\(", interface)
+        self.assertCountEqual(methods, """
+            page_state held_tabs adopt_listing pages take_target adopt_catalog catalog opens
+            kept_catalog keep_catalog forget_catalog diagnostics_cards take_read split_page tab_text
+            shared_flag hold_reopen built snapshot usage_asked overview_cards hero usage_note
+            list_ext timeline_line argument reopen_arguments replacement_state restore_view render_state
+        """.split())
+        overlay = (ROOT / "src/advanced/rust/crates/car-adv-window/src/lib.rs").read_text(encoding="utf-8")
+        body = overlay.split("impl WindowPlug for Advanced {", 1)[1].split("\n}", 1)[0]
+        self.assertCountEqual(re.findall(r"\bfn (\w+)\(", body), [m for m in methods if m != "built"])
 
-    def test_each_call_is_a_statement_of_its_own(self):
-        """So cutting a point out, below, is cutting whole lines, and nothing else changes."""
-        calls, declared = {}, points()
-        for name in guiscan.manifest():
-            for line in guiscan.read(name).splitlines():
-                for point in declared:
-                    if re.search(r"\b%s\(" % point, line) and not DECLARATION.match(line):
-                        self.assertRegex(line, r"^\s*%s\([^;]*\);\s*$" % point)
-                        calls[point] = calls.get(point, 0) + 1
-        self.assertEqual(calls, {"DashboardBuilt": 1, "SnapshotApplied": 2, "PendingBuilt": 1, "ArgumentParsed": 1,
-                                 "ReopenArgumentsWritten": 1, "CellsWritten": 1, "RenderStateNamed": 1,
-                                 # v0.6.19 (the maintainer's decision of 2026-10-24): a click's usage reading, and Why it is
-                                 # waiting's usage lines.
-                                 "UsageAsked": 2, "UsageNoted": 1,
-                                 # and Pending as one list.
-                                 "ListRowsJoined": 1, "PendingButtonsBuilt": 1, "HistoryButtonsBuilt": 1,
-                                 "PendingButtonsUpdated": 1, "HistoryButtonsUpdated": 1, "EditionRowOpened": 1,
-                                 "ClearHistoryPressed": 1, "HeroTold": 1, "OverviewRoomAsked": 1,
-                                 # v0.6.23: the edition's page made ready ahead (NextToPrepare, PreparedPage).
-                                 "EditionPageNamed": 1, "EditionPageFor": 1, "EditionPageSteps": 1,
-                                 # v0.6.24 final (J9): the Chat tab's room, held in the tab row's width (TabRowAt).
-                                 "TabsHeld": 1,
-                                 # v0.6.27-beta.2 (seat tl): the Timeline's line written from one event (BuildTimeline).
-                                 "TimelineLineWritten": 1})
+    def test_each_entry_selects_one_edition(self):
+        for path, plug in [("src/rust/crates/car-window", "car_window::plug::NoPlug"),
+                           ("src/advanced/rust/crates/car-adv-window", "car_adv_window::Advanced::default()")]:
+            main = (ROOT / path / "src/main.rs").read_text(encoding="utf-8")
+            self.assertEqual(main.count("car_window::app::run("), 1)
+            self.assertIn("car_window::app::run(&args, &" + plug + ")", main)
+            self.assertIn('#![windows_subsystem = "windows"]', main)
 
 
-def copy_window(target: Path) -> Path:
-    """What scripts/build/make_gui.ps1 reads to build the window, copied as it is."""
-    shutil.copytree(ROOT / "src" / "gui", target / "src" / "gui")
-    for name in (".codex-plugin/plugin.json", "assets/codex-auto-resume.ico", "scripts/build/make_gui.ps1",
-                 "scripts/build/normalize_pe.py", "scripts/build/gui_stamp.py", "src/advanced/gui/window.sources"):
-        (target / name).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / name, target / name)
-    return target
-
-
-def cut_points(root: Path) -> int:
-    """Every point's declaration and call taken out of the copy; how many lines went."""
-    names = set(points())
-    cut = 0
-    for source in sorted((root / "src" / "gui").glob("*.cs")):
-        data = source.read_bytes().decode("utf-8")
-        kept = []
-        for line in data.splitlines(keepends=True):
-            if DECLARATION.match(line.rstrip("\r\n")) or any(
-                    re.fullmatch(r"\s*%s\([^;]*\);\s*" % name, line) for name in names):
-                cut += 1
-                continue
-            kept.append(line)
-        source.write_bytes("".join(kept).encode("utf-8"))
-    return cut
-
-
-def make_gui(root: Path, *arguments: str) -> subprocess.CompletedProcess:
-    return subprocess.run([str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                           "-File", str(root / "scripts" / "build" / "make_gui.ps1"), "-Root", str(root), *arguments],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
-
-
-READ_VERSION = r"""
-$ErrorActionPreference = 'Stop'
-foreach ($path in @($env:CAR_STANDARD, $env:CAR_ADVANCED)) {
-    $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($path)
-    Write-Output ($info.FileDescription + '|' + $info.ProductVersion + '|' + $info.ProductName)
-}
-"""
-
-
-@unittest.skipUnless(CSC.is_file() and POWERSHELL.is_file(), "needs the in-box compiler and PowerShell")
 class WindowTests(unittest.TestCase):
-    """The window itself, built three ways by scripts/build/make_gui.ps1: standard, standard with every
-    point cut out, and advanced with a probe on the overlay."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.work = Path(tempfile.mkdtemp(prefix="edition-window-"))
-        root = copy_window(cls.work / "root")
-        (root / "src" / "advanced" / "gui" / "Probe.cs").write_text(PROBE, encoding="utf-8")
-        # The probe in place of the overlay's own sources, which give the same points bodies of their own; the
-        # overlay's words and its one group stay as they are.
-        overlay = root / "src" / "advanced" / "gui" / "window.sources"
-        kept = [line for line in overlay.read_text(encoding="utf-8").splitlines()
-                if not line.strip() or line.lstrip().startswith(("#", "["))]
-        overlay.write_text("\n".join(kept + ["src/advanced/gui/Probe.cs"]) + "\n", encoding="utf-8")
-        cut = copy_window(cls.work / "cut")
-        cls.cut_lines = cut_points(cut)
-        cls.runs = [make_gui(root, "-Out", str(cls.work / "standard")),
-                    make_gui(root, "-Edition", "advanced"),
-                    make_gui(cut, "-Out", str(cls.work / "without"))]
-        cls.advanced_folder = root / "build" / "advanced"
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.work, ignore_errors=True)
-
-    def setUp(self):
-        for run in self.runs:
-            if run.returncode != 0:
-                self.fail("scripts/build/make_gui.ps1 failed:\n" + (run.stderr or run.stdout)[-2000:])
-        self.standard = (self.work / "standard" / WINDOW).read_bytes()
-        self.advanced = (self.advanced_folder / WINDOW).read_bytes()
-
     def test_the_standard_window_is_the_file_it_would_be_without_the_points(self):
-        """The measurement the plan asked for: declaring the points and calling them changes
-        not one byte of the standard executable."""
-        # v0.6.16-beta.4: CellsWritten - what the advanced edition says beside a Pending or History row - is the sixth
-        # point, declared once and called once (Cells). v0.6.16: RenderStateNamed - the page the render mode draws - is
-        # the seventh, declared once and called once.
-        # v0.6.20: HeroTold - the header's light while a chat message is on its way - the seventeenth, called once.
-        # v0.6.23: EditionPageNamed and EditionPageFor - the edition's page made ready ahead - declared and called once each;
-        # and (perffix) EditionPageSteps, the steps it is built ahead in.
-        # v0.6.24 final (J9): TabsHeld - the tabs whose room the row keeps until it is known whether they show - declared and
-        # called once.
-        # v0.6.27-beta.2 (seat tl): TimelineLineWritten - the Timeline's line written from one event of the journal - the
-        # twenty-third, declared once and called once.
-        self.assertEqual(self.cut_lines, 23 + 25, "twenty-three declarations and twenty-five calls")
-        self.assertEqual(self.standard, (self.work / "without" / WINDOW).read_bytes())
-
-    def test_the_advanced_window_carries_the_overlay_and_the_standard_one_does_not(self):
-        for name in ("EditionProbe", "DashboardBuilt", "SnapshotApplied"):
-            with self.subTest(name):
-                self.assertIn(name.encode("utf-8"), self.advanced)
-                self.assertNotIn(name.encode("utf-8"), self.standard)
-        literal = "the advanced window was built".encode("utf-16-le")
-        self.assertIn(literal, self.advanced)
-        self.assertNotIn(literal, self.standard)
+        script = (ROOT / "src/advanced/rust/tools/check_rebuild.sh").read_text(encoding="utf-8")
+        standard = next(line for line in script.splitlines() if line.startswith('compare "$work/with/${prefix}rust"'))
+        self.assertIn('"$work/without/${prefix}rust"', standard)
+        self.assertIn("CodexAutoResumeSettings.exe", standard.split())
+        self.assertNotIn("CodexAutoResumeSettingsAdvanced.exe", standard.split())
+        self.assertIn('compare "$work/with/${prefix}advanced/rust" "$second" codex-auto-resume-hook.exe '
+                      'CodexAutoResumeSettingsAdvanced.exe', script)
+        for workspace in ["src/rust", "src/advanced/rust"]:
+            flags = (ROOT / workspace / ".cargo/config.toml").read_text(encoding="utf-8")
+            self.assertIn('"link-arg=/Brepro"', flags)
+            self.assertIn('"link-arg=/PDBALTPATH:%_PDB%"', flags)
 
     def test_the_audit_reads_the_two_windows_the_same_way(self):
-        tree = edition_audit.Inventory.build(
-            {"src/advanced/gui/Probe.cs": PROBE.encode("utf-8")}, (),
-            [(ROOT / name).read_text(encoding="utf-8") for name in guiscan.tracked() if name.endswith(".cs")])
-        self.assertIn("EditionProbe", tree.window)
-        self.assertIn("the advanced window was built", tree.literals)
-        executables = dict(zip(edition_audit.EXECUTABLES, (self.standard, LAUNCHER_BYTES)))
-        self.assertEqual(edition_audit.check_executables(executables, tree), [])
-        found = edition_audit.check_executables(dict(executables, **{edition_audit.WINDOW: self.advanced}), tree)
-        self.assertIn("(d) %s holds EditionProbe" % edition_audit.WINDOW, found)
-        self.assertIn("(d) %s holds the literal 'the advanced window was built'" % edition_audit.WINDOW, found)
+        names, literals = native.rust_declared('pub struct EditionProbe; const LINE: &str = "the advanced window was built";')
+        self.assertIn("EditionProbe", names)
+        self.assertIn("the advanced window was built", literals)
+        tree = dataclasses.replace(audit.Inventory.build({}, ()), window={"EditionProbe"}, literals=literals)
+        files = dict.fromkeys(native.RUST_EXECUTABLES, b"MZ standard")
+        # No standard crate in this fixture has declared the planted literal.
+        class Core:
+            @staticmethod
+            def rust_all(_literals):
+                return set()
 
-    def test_the_advanced_run_builds_its_window_alone_in_its_own_folder(self):
-        """And the standard run its own, since v0.6.27: the launcher is car-bin's, built by cargo and placed by the standard
-        run alone (one file for both editions, unstamped: cargo's build is reproducible); the standard run also builds the
-        watcher host (src/gui/host.sources) beside its window, and the advanced run does not."""
-        self.assertEqual(sorted(path.name for path in self.advanced_folder.iterdir()),
-                         [WINDOW, WINDOW + ".VersionInfo.cs", WINDOW + ".stamp"])
-        host = "CodexAutoResume.exe"
-        self.assertEqual(sorted(path.name for path in (self.work / "standard").iterdir()),
-                         sorted([host, host + ".VersionInfo.cs", host + ".stamp", "codex-auto-resume-mcp.exe",
-                                 WINDOW, WINDOW + ".VersionInfo.cs", WINDOW + ".stamp"]))
-
-    def test_both_windows_come_out_normalised(self):
-        for data in (self.standard, self.advanced):
-            self.assertEqual(normalize_pe.normalise(data), data)
-
-    def test_both_windows_are_windows_programs(self):
-        """The subsystem in each PE's optional header. The icon and WindowReopen start the
-        settings window by name, so a window built /target:exe in either edition would open a
-        console beside it. (The MCP launcher, a console program over stdio, is car-bin's since
-        v0.6.27, held by rust_release's subsystem check.) Nothing read this before, so an
-        -Edition advanced build that slipped would have gone unseen."""
-        def subsystem(data):
-            header = int.from_bytes(data[0x3C:0x40], "little")
-            self.assertEqual(data[header:header + 4], b"PE\x00\x00")
-            return int.from_bytes(data[header + 24 + 68:header + 24 + 70], "little")
-        self.assertEqual([subsystem(data) for data in (self.standard, self.advanced)],
-                         [2, 2], "IMAGE_SUBSYSTEM_WINDOWS_GUI is 2")
-
-    def test_each_window_names_its_edition_in_its_version_resource(self):
-        read = subprocess.run([str(POWERSHELL), "-NoProfile", "-NonInteractive", "-Command", READ_VERSION],
-                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
-                              env=dict(os.environ, CAR_STANDARD=str(self.work / "standard" / WINDOW),
-                                       CAR_ADVANCED=str(self.advanced_folder / WINDOW)))
-        self.assertEqual(read.returncode, 0, read.stderr[-2000:])
-        manifest = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        tail = "|%s|%s" % (manifest["version"], manifest["interface"]["displayName"])
-        self.assertEqual([line.strip() for line in read.stdout.splitlines() if line.strip()],
-                         ["Codex Auto Resume settings (Standard edition)" + tail,
-                          "Codex Auto Resume settings (Advanced edition)" + tail])
+        self.assertEqual(native.check_executables(files, tree, Core())[0], [])
+        for encoding in ("utf-8", "utf-16le"):
+            files[rust_release.WINDOW] = "EditionProbe\0the advanced window was built\0".encode(encoding)
+            found, _ = native.check_executables(files, tree, Core())
+            self.assertTrue(any("EditionProbe" in f for f in found), found)
+            self.assertTrue(any("the advanced window was built" in f for f in found), found)
 
 
 if __name__ == "__main__":

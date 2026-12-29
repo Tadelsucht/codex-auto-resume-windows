@@ -10,7 +10,7 @@ use car_window::{
 };
 
 pub fn map(raw: &str) -> Map {
-    let Value::Object(m) = json::from_str(raw).unwrap() else {
+    let Ok(m) = json::from_str(raw).unwrap().into_object() else {
         panic!()
     };
     m

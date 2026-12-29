@@ -256,7 +256,8 @@ class Nu13Parts(unittest.TestCase):
         kinds = nu13.added_per_catalog()
         self.assertEqual(kinds, {"catalog_entries": len(nu13.ADDED), "moved_words": len(nu13.MOVED),
                                  "setup_words": len(nu13.SETUP), "history_words": len(nu13.HISTORY),
-                                 "logs76_words": len(nu13.LOGS76), "memnow_words": len(nu13.MEMNOW)})
+                                 "logs76_words": len(nu13.LOGS76), "memnow_words": len(nu13.MEMNOW),
+                                 "sort_words": len(nu13.SORT)})
         per = sum(kinds.values())
         judged = []
 

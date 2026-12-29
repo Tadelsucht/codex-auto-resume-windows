@@ -10,7 +10,6 @@ and hold the normaliser to that.
 """
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import shutil
@@ -25,34 +24,12 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 _HERE = str(Path(__file__).resolve().parent)
 if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)        # guiscan lives next to this file
+    sys.path.insert(0, _HERE)
 sys.path.insert(0, str(ROOT / "scripts" / "build"))
 
-import guiscan  # noqa: E402
-import gui_stamp  # noqa: E402
 import normalize_pe  # noqa: E402
 
 CSC = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
-POWERSHELL = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-              / "WindowsPowerShell" / "v1.0" / "powershell.exe")
-READ_VERSION = r"""
-$ErrorActionPreference = 'Stop'
-$out = @{}
-foreach ($name in @('CodexAutoResumeSettings.exe')) {
-    $path = Join-Path $env:CAR_BUILD $name
-    $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($path)
-    $out[$name] = @{
-        FileVersion      = $info.FileVersion
-        ProductVersion   = $info.ProductVersion
-        ProductName      = $info.ProductName
-        CompanyName      = $info.CompanyName
-        LegalCopyright   = $info.LegalCopyright
-        FileDescription  = $info.FileDescription
-    }
-}
-$out | ConvertTo-Json -Depth 4 -Compress
-"""
-
 SOURCE = """
 using System;
 static class Program {
@@ -156,7 +133,7 @@ class RandomlyNamedClassTests(unittest.TestCase):
 
     A long string switch makes the in-box compiler emit a class named with a fresh random
     GUID. The normaliser cannot make that name a function of the source, so it refuses the
-    image, and `make_gui.ps1` fails on the machine that built it."""
+    image, as required by the archived release workflow."""
 
     def test_an_image_with_a_randomly_named_class_is_refused(self):
         folder = Path(tempfile.mkdtemp())
@@ -175,29 +152,9 @@ class RandomlyNamedClassTests(unittest.TestCase):
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
-    def test_the_shipped_window_source_has_no_long_string_switch(self):
-        # The same rule, read from the source, so it fails without a compiler too.
-        for name in guiscan.manifest():
-            text = guiscan.read(name)
-            for match in re.finditer(r"\bswitch\s*\(", text):
-                start = text.find("{", match.end())
-                depth, end = 0, start
-                while end < len(text):
-                    depth += {"{": 1, "}": -1}.get(text[end], 0)
-                    if depth == 0:
-                        break
-                    end += 1
-                cases = len(re.findall(r'\bcase\s+"', text[start:end]))
-                with self.subTest(file=name, line=text.count("\n", 0, match.start()) + 1):
-                    # Measured on this compiler: six string cases produced the class, four did not.
-                    self.assertLess(cases, 5, "a string switch this long makes the build unreproducible")
-
-
 # What makes the in-box compiler write a class named <PrivateImplementationDetails>{GUID}, measured on this compiler
 # (v0.6.27, S6.3d): a string switch of six or more labels (five and fewer do not: it builds a Dictionary for six) and a
-# constant array initializer of three or more primitive elements (one and two do not). The host's sources (src/gui/host.sources)
-# are held to both here, from the text, so a failure shows without a compiler; HostBuildTests proves it with one.
-STRING_SWITCH_LABELS = 6
+# constant array initializer of three or more primitive elements (one and two do not).
 CONSTANT_ARRAY_ELEMENTS = 3
 PRIMITIVES = r"(?:int|uint|long|ulong|short|ushort|byte|sbyte|char|bool|float|double)"
 ARRAY_START = re.compile(r"new\s+" + PRIMITIVES + r"\s*\[[^\]]*\]\s*\{|new\s*\[\s*\]\s*\{|\b" + PRIMITIVES + r"\s*\[,*\]\s+\w+\s*=\s*\{")
@@ -342,46 +299,7 @@ def constant_arrays(text: str, constants: set) -> list:
 
 
 class HostSourceRuleTests(unittest.TestCase):
-    """The host (src/gui/host.sources) compiles to an image scripts/build/normalize_pe.py accepts: no string switch of six or more
-    labels, no constant primitive array of three or more elements. What replaces them is written in the repository's
-    way - an if chain, an array filled one element at a time (SurfaceMath.Three, Four, or `new int[4]` where the
-    elements are zero), a large table built at its first use from a compact string (src/gui/SurfaceBidi.cs)."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.names = guiscan.SEPARATE + guiscan.host_group("generated")
-        cls.texts = {name: (ROOT / name).read_text(encoding="utf-8") for name in cls.names}
-        cls.constants = set()
-        for text in cls.texts.values():
-            cls.constants |= constants_of(code_of(text))
-
-    def test_the_host_list_is_there(self):
-        self.assertTrue(self.names, "src/gui/host.sources lists nothing")
-        self.assertIn("src/gui/SurfaceBidi.cs", self.names)
-
-    def test_no_string_switch_of_six_or_more_labels_is_in_the_host(self):
-        for name, text in self.texts.items():
-            for line, labels in string_switch_labels(text):
-                with self.subTest(file=name, line=line):
-                    self.assertLess(labels, STRING_SWITCH_LABELS,
-                                    "a string switch of %d labels makes the compiler name a class at random: write an if chain" % labels)
-
-    def test_no_constant_array_of_three_or_more_elements_is_in_the_host(self):
-        for name, text in self.texts.items():
-            for line, count in constant_arrays(text, self.constants):
-                with self.subTest(file=name, line=line):
-                    self.fail("a constant array of %d elements makes the compiler name a class at random: fill it one element "
-                              "at a time (SurfaceMath.Three, Four) or build it at its first use" % count)
-
-    def test_the_window_has_no_constant_array_either(self):
-        constants = set(self.constants)
-        window = {name: guiscan.read(name) for name in guiscan.manifest()}
-        for text in window.values():
-            constants |= constants_of(code_of(text))
-        for name, text in window.items():
-            for line, count in constant_arrays(text, constants):
-                with self.subTest(file=name, line=line):
-                    self.fail("a constant array of %d elements" % count)
+    """Keep the compiler scanner fixtures independent of the retired managed host."""
 
     def test_the_scanner_finds_what_it_is_written_to_find(self):
         """The rules above are only as good as these two readers: each is shown a switch and an array it must refuse and
@@ -409,46 +327,21 @@ class HostSourceRuleTests(unittest.TestCase):
         self.assertEqual(constant_arrays("var a = new[] { Other, 0, 1 };", const), [], "an unknown name is not a constant")
 
 
-HOST_COMPILE = ("/nologo", "/target:winexe", "/platform:x64", "/optimize+", "/reference:System.dll", "/reference:System.Drawing.dll")
-
-
-def compile_host(folder: Path) -> Path:
-    """The host's sources, in src/gui/host.sources' order, with the in-box compiler - scripts/build/make_gui.ps1's arguments less the
-    icon, manifest and version resource, which change no IL."""
-    folder.mkdir(parents=True, exist_ok=True)
-    exe = folder / "CodexAutoResume.exe"
-    sources = [str(ROOT / name) for name in guiscan.SEPARATE + guiscan.host_group("generated")]
-    done = subprocess.run([str(CSC), *HOST_COMPILE, "/out:" + str(exe), *sources],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
-    if done.returncode != 0:
-        raise AssertionError("the host did not compile:\n" + (done.stdout + done.stderr)[-2000:])
-    return exe
-
-
-@unittest.skipUnless(CSC.is_file(), "the in-box C# compiler is not available")
 class HostBuildTests(unittest.TestCase):
-    """The host, built with the real compiler twice, is one program: the normaliser accepts it and the two are equal."""
+    """The release compares the host built by the standard workspace in both builds."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.folder = Path(tempfile.mkdtemp())
-        cls.first = compile_host(cls.folder / "a").read_bytes()
-        time.sleep(1.2)                     # the PE timestamp has one-second resolution
-        cls.second = compile_host(cls.folder / "b").read_bytes()
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.folder, ignore_errors=True)
-
-    def test_the_host_has_no_randomly_named_class(self):
-        self.assertNotIn(b"<PrivateImplementationDetails>{", self.first)
-
-    def test_the_normaliser_accepts_the_host(self):
-        self.assertEqual(normalize_pe.normalise(normalize_pe.normalise(self.first)), normalize_pe.normalise(self.first))
-
-    def test_two_builds_of_the_host_are_the_same_bytes_once_normalised(self):
-        self.assertNotEqual(self.first, self.second, "the raw builds differ in the timestamp and the MVID")
-        self.assertEqual(normalize_pe.normalise(self.first), normalize_pe.normalise(self.second))
+    def test_the_shipped_host_is_in_the_workspace_built_twice(self):
+        workspace = ROOT / "src/rust"
+        cargo = (workspace / "Cargo.toml").read_text(encoding="utf-8")
+        self.assertIn('members = ["crates/*"]', cargo)
+        self.assertNotRegex(cargo, r"(?m)^(?:default-members|exclude)\s*=")
+        tray = (workspace / "crates/car-tray/Cargo.toml").read_text(encoding="utf-8")
+        self.assertIn('[[bin]]\nname = "CodexAutoResume"\npath = "src/main.rs"', tray)
+        release = (ROOT / "scripts/build/rust_release.py").read_text(encoding="utf-8")
+        self.assertIn('HOST_EXE = "CodexAutoResume.exe"', release)
+        self.assertIn('HOST = "payload/app/bin/" + HOST_EXE', release)
+        gui = release.split("GUI_EXECUTABLES = {", 1)[1].split("}", 1)[0]
+        self.assertIn('"src/rust/target/release/" + HOST_EXE: HOST', gui)
 
 
 class RefusalTests(unittest.TestCase):
@@ -461,25 +354,34 @@ class RefusalTests(unittest.TestCase):
 
 
 class BuildScriptTests(unittest.TestCase):
-    def test_make_gui_normalises_every_executable(self):
-        script = (ROOT / "scripts" / "build" / "make_gui.ps1").read_text(encoding="utf-8")
-        body = script[script.index("function Build"):]
-        self.assertIn("$normalizer $exe", body[:body.index("\n}")])
+    def test_the_size_baseline_builds_only_native_releases_from_this_tree(self):
+        import runpy
+        from unittest.mock import patch
 
-    def test_the_executables_carry_a_version_resource_from_the_manifest(self):
-        """Without one they said 0.0.0.0 with no product or publisher - in Explorer, and
-        in the SmartScreen and Smart App Control prompts where people decide to trust a file."""
-        script = (ROOT / "scripts" / "build" / "make_gui.ps1").read_text(encoding="utf-8")
-        for attribute in ("AssemblyProduct", "AssemblyCompany", "AssemblyFileVersion",
-                          "AssemblyInformationalVersion", "AssemblyCopyright"):
-            self.assertIn(attribute, script)
-        self.assertIn(r".codex-plugin\plugin.json", script)
-        # The window is described, by edition, since each edition has its own; the host (one file for both editions,
-        # built by the standard run: src/gui/host.sources) says what it is (v0.6.27: the MCP launcher that was the other is
-        # car-bin's, built by cargo).
-        self.assertEqual(script.count("-Description "), 2, "the window and the host are described")
-        self.assertIn("-Description ('Codex Auto Resume settings (' + $EditionWord + ' edition)')", script)
-        self.assertIn("-Description 'Codex Auto Resume watcher host'", script)
+        with patch.object(sys, "path", sys.path.copy()), patch.dict(sys.modules):
+            build = runpy.run_path(str(ROOT / "tests/rustdiff/baseline_sizes.py"))["build_alpha"]
+        for rebuild in (False, True):
+            calls = []
+            with patch.dict(build.__globals__, run=lambda command, cwd, env: calls.append((command, cwd))):
+                build(Path("output"), build=rebuild)
+            expected = [([sys.executable, str(ROOT / "scripts/build/rust_release.py"), "--edition", edition,
+                          "--output", "output", "--setup"] + (["--build"] if rebuild else []), ROOT)
+                        for edition in ("standard", "advanced")]
+            self.assertEqual(calls, expected)
+
+    def test_both_windows_link_the_manifest_version_and_description(self):
+        # test_rust_version_resources reads the fields back from the actual release programs.
+        crates = ROOT / "src/rust/crates"
+        resource = (crates / "car-bin/version_resource.rs").read_text(encoding="utf-8")
+        for field in ("ProductName", "CompanyName", "FileVersion", "ProductVersion", "LegalCopyright"):
+            self.assertIn('"' + field + '"', resource)
+        for edition, folder in (("Standard", crates / "car-window"),
+                                ("Advanced", ROOT / "src/advanced/rust/crates/car-adv-window")):
+            build = (folder / "build.rs").read_text(encoding="utf-8")
+            self.assertIn("manifest_fields(", build)
+            self.assertIn(".codex-plugin/plugin.json", build)
+            self.assertIn("Codex Auto Resume settings (%s edition)" % edition, build)
+            self.assertIn("link(stem, bytes);", build)
 
     def test_the_release_build_proves_it_twice(self):
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
@@ -524,115 +426,3 @@ class BuildScriptTests(unittest.TestCase):
         self.assertIn("$first = (Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash", check)
         self.assertIn("$second = (Get-FileHash -LiteralPath (Join-Path $root $name) -Algorithm SHA256).Hash", check)
         self.assertIn("if ($first -ne $second) { throw", check)
-
-
-@unittest.skipUnless(CSC.is_file() and POWERSHELL.is_file(),
-                     "needs the in-box compiler and PowerShell")
-class VersionResourceTests(unittest.TestCase):
-    """Build both executables the way the release does, then read the resource back.
-
-    Asserting that `scripts/build/make_gui.ps1` contains the word `AssemblyFileVersion` proves the
-    script mentions it, not that a built file carries it: the attribute could be written
-    into a source the compiler never sees, or the resource could be dropped by a later
-    argument, and the source assertion would still pass. So this runs the real script and
-    then asks Windows - the same `GetFileVersionInfo` that fills in Explorer's Properties,
-    Details tab, which is where a person actually looks before trusting an unsigned file.
-    """
-
-    @classmethod
-    def setUpClass(cls):
-        manifest = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        cls.version = manifest["version"]
-        cls.publisher = manifest["author"]["name"]
-        cls.product = manifest["interface"]["displayName"]
-        cls.folder = Path(tempfile.mkdtemp())
-        build = subprocess.run(
-            [str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-             "-File", str(ROOT / "scripts" / "build" / "make_gui.ps1"),
-             "-Root", str(ROOT), "-Out", str(cls.folder)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
-        cls.build = build
-        if build.returncode != 0:
-            cls.fields = {}
-            return
-        # One PowerShell call reads both files: starting the host twice costs more than the
-        # compile did. FileVersionInfo is the managed face of the Win32 version resource.
-        read = subprocess.run(
-            [str(POWERSHELL), "-NoProfile", "-NonInteractive", "-Command", READ_VERSION],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
-            env=dict(os.environ, CAR_BUILD=str(cls.folder)))
-        cls.read = read
-        cls.fields = json.loads(read.stdout) if read.returncode == 0 and read.stdout.strip() else {}
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.folder, ignore_errors=True)
-
-    def setUp(self):
-        if self.build.returncode != 0:
-            self.fail("scripts/build/make_gui.ps1 failed:\n" + (self.build.stderr or self.build.stdout)[-2000:])
-        if not self.fields:
-            self.fail("the version resource could not be read: " + getattr(self, "read", self.build).stderr[-2000:])
-
-    def test_the_window_was_built_and_nothing_else(self):
-        """v0.6.27: the MCP launcher is car-bin's (D18); make_gui.ps1 builds the window, and the standard run the host beside it
-        and places cargo's launcher there, the standard workspace's release build byte for byte."""
-        self.assertEqual(sorted(self.fields), ["CodexAutoResumeSettings.exe"])
-        self.assertEqual(sorted(path.name for path in self.folder.glob("*.exe")),
-                         ["CodexAutoResume.exe", "CodexAutoResumeSettings.exe", "codex-auto-resume-mcp.exe"])
-        self.assertEqual((self.folder / "codex-auto-resume-mcp.exe").read_bytes(),
-                         (ROOT / "src" / "rust" / "target" / "release" / "codex-auto-resume-mcp.exe").read_bytes())
-
-    def test_every_field_a_person_reads_comes_from_the_manifest(self):
-        for name, found in sorted(self.fields.items()):
-            with self.subTest(name):
-                # Explorer shows the file version; the informational version is what the
-                # product calls itself, and it is the manifest's version with nothing added. A
-                # version resource holds numbers only, so a pre-release's file version is its
-                # release's (0.6.9-alpha -> 0.6.9.0, 0.6.11-beta.2 -> 0.6.11.0).
-                self.assertEqual(found["FileVersion"], self.version.split("-")[0] + ".0")
-                self.assertEqual(found["ProductVersion"], self.version)
-                self.assertEqual(found["ProductName"], self.product)
-                self.assertEqual(found["CompanyName"], self.publisher)
-                self.assertIn(self.publisher, found["LegalCopyright"])
-                self.assertIn("MIT", found["LegalCopyright"])
-
-    def test_each_executable_describes_itself(self):
-        """The window names its edition, as the Dashboard does beside the version (v0.6.11).
-        tests/test_edition_window.py reads the advanced window's."""
-        descriptions = {name: found["FileDescription"] for name, found in self.fields.items()}
-        self.assertEqual(descriptions, {
-            "CodexAutoResumeSettings.exe": "Codex Auto Resume settings (Standard edition)",
-        })
-
-    def test_each_executable_is_stamped_for_this_tree(self):
-        """What make_release.collect_gui asks of every executable it packs: a stamp beside it that
-        scripts/build/gui_stamp.py gives this tree. Read from the real script's own output."""
-        for name, kind in (("CodexAutoResumeSettings.exe", "window"),):
-            with self.subTest(name):
-                self.assertTrue(gui_stamp.stamp_path(self.folder / name).is_file(), name + " has no stamp")
-                gui_stamp.check(self.folder / name, ROOT, "standard", kind)
-                self.assertEqual(json.loads(gui_stamp.stamp_path(self.folder / name).read_text(encoding="utf-8")),
-                                 gui_stamp.describe(ROOT, "standard", kind))
-
-    def test_the_standard_run_builds_the_host_beside_the_window_normalised_and_stamped(self):
-        """v0.6.27 (S6.3d): CodexAutoResume.exe, the C# host, is built by the same script and held to the same rules: its
-        image is what scripts/build/normalize_pe.py leaves (it refused the host while its sources made random class names), and
-        its stamp is this tree's."""
-        host = self.folder / "CodexAutoResume.exe"
-        self.assertTrue(host.is_file(), "the standard run builds the host")
-        image = host.read_bytes()
-        self.assertEqual(normalize_pe.normalise(image), image, "the build left it normalised")
-        self.assertNotIn(b"<PrivateImplementationDetails>{", image)
-        self.assertTrue(gui_stamp.stamp_path(host).is_file(), "the host has no stamp")
-        gui_stamp.check(host, ROOT, "standard", "host")
-
-    def test_nothing_reports_the_zero_version_that_made_this_worth_doing(self):
-        for name, found in sorted(self.fields.items()):
-            with self.subTest(name):
-                self.assertNotEqual(found["FileVersion"], "0.0.0.0")
-                self.assertTrue(found["CompanyName"].strip(), "no publisher is what SmartScreen shows")
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -536,20 +536,19 @@ class PeerTests(FleetCase):
         """F1 (security review 2026-11-06): with one line for each file, 1,000 junk files added and removed every ten
         minutes wrote 1,000 lines a cycle, held the tick 6-9 s, and erased the 5,000-row journal within an hour. Fails with
         the line for each file put back."""
-        import time
         self.on()
         self.save()
         self.look()
         self.look(after=1)
         before = len(self.rt.state.journal(limit=5000))
-        slowest = 0.0
+        scoped = self.code._scoped
         for _cycle in range(6):
             for index in range(1000):
                 self.put("junk%04d.json" % index, b"{}")
             self.look(after=fleet.EVERY + 1)
-            started = time.perf_counter()
-            self.look(after=1)
-            slowest = max(slowest, time.perf_counter() - started)
+            with patch.object(self.code, "_scoped", wraps=scoped) as observed:
+                self.look(after=1)
+            self.assertLessEqual(observed.count.call_count, 2, "one change of state and one ignored count at most")
             for path in self.folder.glob("junk*.json"):
                 path.unlink()
             self.look(after=fleet.EVERY + 1)
@@ -558,7 +557,7 @@ class PeerTests(FleetCase):
         self.assertLessEqual(told, 2, "one line an hour at most, whatever the count")
         self.assertGreaterEqual(told, 1)
         self.assertLess(len(self.rt.state.journal(limit=5000)) - before, 20)
-        self.assertLess(slowest, 1.0, "the tick that takes a pass up writes a few rows, never one for each file")
+
 
     def test_the_bridge_answers_only_checked_words_and_bounded_numbers(self):
         self.on()
@@ -909,6 +908,7 @@ class Blocking:
     def __call__(self, path=".", *rest, **named):
         if os.path.normcase(str(path)) == self.folder:
             self.calls += 1
+            self.reader = threading.current_thread()
             self.entered.set()
             self.release.wait(60)
         return self.real(path, *rest, **named)
@@ -930,10 +930,11 @@ class LateTests(FleetCase):
         if worker is not None and hasattr(worker, "join"):
             worker.join(10)
 
-    def timed(self, after=0):
-        began = time.monotonic()
-        answer = self.look(after)
-        return answer, time.monotonic() - began
+    def without_join(self, after=0):
+        with patch.object(threading.Thread, "join", autospec=True) as joined:
+            answer = self.look(after)
+        joined.assert_not_called()
+        return answer
 
     def test_a_share_that_does_not_answer_holds_no_tick_says_late_and_starts_no_second_access(self):
         """Fails with the tick waiting on the pass, with no word for a share that did not answer in time, or with a second
@@ -943,21 +944,19 @@ class LateTests(FleetCase):
         self.put("desk.json", peer("desk"))
         share = Blocking(self, self.folder)
         threads = sum(1 for each in threading.enumerate() if each.name == "car-fleet")
-        _answer, took = self.timed()
-        self.assertLess(took, 1, "the tick waited on the folder")
+        self.without_join()
         self.assertTrue(share.entered.wait(10), "the pass never reached the folder")
+        self.assertIsNot(share.reader, threading.current_thread())
         self.assertIsNone(self.stamp(OptionKey.FLEET_WAITING), "given up before its bound")
         self.clock[0] += fleet.BOUND + 1
-        answer, took = self.timed(after=1)
+        answer = self.without_join(after=1)
         self.assertIs(answer, DEFER)
-        self.assertLess(took, 1)
         self.assertEqual(self.stamp(OptionKey.FLEET_WAITING), fleet.WAITING_WORDS.index(fleet.LATE) + 1)
         self.assertEqual(card.view(self.rt)["stand"], fleet.LATE)
         for _ in range(3):
             self.clock[0] += fleet.EVERY
-            answer, took = self.timed(after=fleet.EVERY + 1)
+            answer = self.without_join(after=fleet.EVERY + 1)
             self.assertIs(answer, DEFER, "a second pass beside the one still held")
-            self.assertLess(took, 1)
         self.assertEqual(share.calls, 1, "a second access to the folder while the first still hangs")
         self.assertEqual(sum(1 for each in threading.enumerate() if each.name == "car-fleet"), threads + 1)
         self.assertEqual([code for code in self.journal() if code.startswith("fleet.")], ["fleet.waiting"])

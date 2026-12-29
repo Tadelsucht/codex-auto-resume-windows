@@ -1273,9 +1273,12 @@ function Get-InstalledPluginSource {
     param([string]$Exe, [string]$Plugin, [string]$Marketplace)
     $script:CodexTimedOut = $false
     $script:CodexWaitSeconds = $CodexListSeconds
-    try { $result = Invoke-Codex $Exe @('plugin', 'list', '--json') } finally { $script:CodexWaitSeconds = 0 }
-    # Read by the key: under the bootstrap's Set-StrictMode 2.0 a missing property throws, and an answer made
-    # without the key (an earlier Invoke-Codex's shape, the installer doubles') is one that did not time out.
+    try {
+        $result = Invoke-Codex $Exe @('plugin', 'list', '--json', '--marketplace', $Marketplace)
+        # An older Codex does not know --marketplace and says so at once (exit code 2): it is asked for the whole list.
+        if (-not $result['TimedOut'] -and $result.Code -eq 2) { $result = Invoke-Codex $Exe @('plugin', 'list', '--json') }
+    } finally { $script:CodexWaitSeconds = 0 }
+    # A missing key means no timeout. Indexing also works under the bootstrap's Set-StrictMode 2.0.
     if ($result['TimedOut']) { $script:CodexTimedOut = $true; return $null }
     if ($result.Code -ne 0 -or [string]::IsNullOrWhiteSpace($result.Out)) { return $null }
     try { $parsed = $result.Out | ConvertFrom-Json } catch { return $null }
@@ -1702,7 +1705,7 @@ function Remove-PurgeRemainder {
                 continue
             }
             $known = $name -cmatch '^(state|usage-answers)\.sqlite(-journal|-wal|-shm)?\z' -or
-                $name -cmatch '^(default-home|homes-lost|edition-left|sign-in-left)\.txt\z' -or
+                $name -cmatch '^((default-home|homes-lost|edition-left|sign-in-left)\.txt|dashboard-place\.(txt|tmp))\z' -or
                 ($name -cmatch '^\.state-(.+\.tmp)(-journal)?\z' -and (& $temporary $Matches[1])) -or
                 $name -cmatch '^(\.state-new\.lock|state\.sqlite-mj[0-9a-fA-F]+|state\.sqlite\.restoring|once-words-[0-9a-f]{64}\.spent)\z' -or
                 $name -cmatch '^(settings|compatibility|compat-cache|failure-seen|status|power-action|split-chains|once-words|codex-layout|selfcheck|compat-advanced(\.download)?|strings-cache|advanced-words-cache)\.json\z' -or
@@ -3120,6 +3123,10 @@ if ($why) {
     exit 1
 }
 if ($LASTEXITCODE -ne 0) {
+    if (@($claim)[0] -eq 'second-installation') {
+        $claim | Select-Object -Skip 1 | ForEach-Object { Write-Host $_ }
+        exit 1
+    }
     Write-NotOurs -Names @($claim | Select-Object -Skip 2)
     exit 1
 }
