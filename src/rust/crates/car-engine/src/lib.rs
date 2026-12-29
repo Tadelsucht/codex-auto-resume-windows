@@ -48,6 +48,7 @@ pub mod options;
 pub mod outcome;
 pub mod plugrecords;
 pub mod py;
+mod read_limit;
 mod rec;
 pub mod recordchannel;
 pub mod relaxed;
@@ -455,12 +456,23 @@ impl Engine {
     fn tick_once(&mut self) -> Py<()> {
         self.detection_failed = None;
         self.handed_waits = Map::new();
+        // A deliberately skipped projection says nothing about continuity.
+        // A due queue watch still takes its own real observations.
+        if let Some(due) = self.source.deferred_watch() {
+            return if due { self.watch() } else { Ok(()) };
+        }
         // The watch and outcome observation continue when recovery is paused: taking back a queued continuation is
         // exactly what a Pause asks for.
         if self.observe_projections().is_err() {
             self.log(None, "projection_check_unavailable", Value::Null);
         }
+        if self.source.documented_service().1 {
+            return Ok(());
+        }
         self.watch()?;
+        if self.source.documented_service().1 {
+            return Ok(());
+        }
         self.observe_all()?;
         self.watch_resent()?; // v0.6.14: a resend found twice; nothing for the standard edition
         self.prune_once_words(); // v0.6.16-beta.3
@@ -515,7 +527,12 @@ impl Engine {
             }
             self.log(None, "detection_unavailable_recorded_only", Value::Null);
         }
-        let due = self.records_of(UNSENT)?;
+        let mut due = self.records_of(UNSENT)?;
+        if let (Some(last), _) = self.source.documented_service() {
+            due.sort_by(|a, b| a.thread().cmp(b.thread()));
+            let first = due.partition_point(|r| r.thread() <= last.as_str());
+            due.rotate_left(first);
+        }
         // P12: how many sends may wait for their receipts at once - 1, one after another in this thread, unless the
         // plug answers 2 to 8. Every claim and look stays here; a worker only waits for a receipt, and every one is
         // joined and settled before the tick goes on (engine/launches.rs).
@@ -532,7 +549,7 @@ impl Engine {
             ));
         }
         for rec in &due {
-            if self.interrupted(false) {
+            if self.source.documented_service().1 || self.interrupted(false) {
                 break;
             }
             if car_scheduler::caught(|| self.look(rec)).is_err() {
@@ -542,13 +559,16 @@ impl Engine {
                     Value::Null,
                 );
             }
+            if let Some(reason) = self.source.page_limit(rec.thread()) {
+                let _ = self.note_limit(rec, reason);
+            }
         }
         if let Some(pool) = self.pool.take() {
             pool.close(&mut |(current, claim), response| {
                 self.settle_launch(current.row(), &claim, &response, false)
             });
         }
-        if self.interrupted(false) {
+        if self.source.documented_service().1 || self.interrupted(false) {
             return Ok(());
         }
         // v0.6.14: what the watch found no trace of, put to the plug for one more send (P7).

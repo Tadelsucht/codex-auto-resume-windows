@@ -43,6 +43,7 @@ impl About<'_> {
 #[derive(Default, Clone, Copy)]
 struct Break {
     since: f64,
+    missing: bool,
     looks: u8,
     last_look: u64,
     active: bool,
@@ -54,9 +55,67 @@ struct Break {
 #[derive(Default)]
 pub(super) struct Memory {
     pub(super) look: Mutex<look::Look>,
+    budget: Mutex<Budget>,
     pub(super) records: Mutex<survey::Records>,
     cycle: std::sync::atomic::AtomicU64,
-    breaks: Mutex<[Break; DB_KINDS.len()]>,
+    breaks: Evidence,
+}
+
+type Evidence = Arc<Mutex<[Break; DB_KINDS.len()]>>;
+
+/// Kept by the watcher factory, never by a global. No reader, answer,
+/// activation or backend crosses the engine boundary.
+#[derive(Default)]
+pub struct BreakHistory(indexmap::IndexMap<String, Evidence>);
+
+impl LocalSource {
+    pub fn with_break_history(mut self, history: &mut BreakHistory) -> Self {
+        let Some(memory) = self.fallback.as_mut().and_then(Arc::get_mut) else {
+            return self;
+        };
+        if let Some(prior) = history.0.shift_remove(&self.home) {
+            let old = prior.lock().unwrap_or_else(|p| p.into_inner());
+            let mut held = memory.breaks();
+            for (dest, b) in held.iter_mut().zip(old.iter()) {
+                *dest = Break {
+                    since: b.since,
+                    looks: b.looks,
+                    missing: b.missing,
+                    ..Break::default()
+                };
+            }
+        }
+        if history.0.len() >= 64 {
+            history.0.shift_remove_index(0);
+        }
+        history.0.insert(self.home.clone(), memory.breaks.clone());
+        self
+    }
+}
+
+#[derive(Default)]
+struct Budget {
+    start: Option<(f64, std::time::Instant)>,
+    watch: bool,
+    last: Option<String>,
+    resume: Option<String>,
+}
+
+impl Budget {
+    fn spent(&mut self, source: &LocalSource) -> bool {
+        let Some((began, until)) = self.start else {
+            return false;
+        };
+        if std::time::Instant::now() < until
+            && (0.0..documented::BUDGET.as_secs_f64()).contains(&(source.read_clock() - began))
+        {
+            return false;
+        }
+        if !self.watch {
+            self.resume = self.last.clone();
+        }
+        true
+    }
 }
 
 impl Memory {
@@ -101,6 +160,13 @@ impl LocalSource {
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
                     .repaired(slot);
+                // A repaired home resumes the store's ordinary ordering.
+                // Keep any deadline already started for this tick.
+                if !held.iter().enumerate().any(|(i, b)| i != slot && b.active) {
+                    let mut budget = memory.budget.lock().unwrap_or_else(|p| p.into_inner());
+                    budget.resume = None;
+                    budget.last = None;
+                }
             }
             held[slot] = Break::default();
         }
@@ -149,9 +215,10 @@ impl LocalSource {
         {
             let mut held = memory.breaks();
             let broken = &mut held[slot];
-            if broken.looks == 0 || now < broken.since {
+            if broken.looks == 0 || now < broken.since || broken.missing != missing {
                 *broken = Break {
                     since: now,
+                    missing,
                     ..Break::default()
                 };
             }
@@ -173,8 +240,32 @@ impl LocalSource {
             }
         }
         let tables = |scope: &Scope| {
-            let db = by.tables(spec, scope).map_err(|error| match error {
-                Error::Adapter("page_budget") if spec.name == "history" => error,
+            let now = std::time::Instant::now();
+            let mut until = now + documented::BUDGET;
+            let timed = memory.cycle.load(std::sync::atomic::Ordering::Relaxed) > 0;
+            if timed {
+                let mut budget = memory.budget.lock().map_err(|_| Error::unavailable())?;
+                if budget.spent(self) {
+                    return Err(Error::Adapter("deferred"));
+                }
+                until = budget
+                    .start
+                    .get_or_insert_with(|| (self.read_clock(), until))
+                    .1;
+                budget.last = Some(scope.threads[0].clone());
+            }
+            let result = by.tables_until(spec, scope, until);
+            if timed
+                && memory
+                    .budget
+                    .lock()
+                    .map_err(|_| Error::unavailable())?
+                    .spent(self)
+            {
+                return Err(Error::unavailable());
+            }
+            let db = result.map_err(|error| match error {
+                Error::Adapter("page_budget") => error,
                 _ => Error::unavailable(),
             })?;
             // Even a count over the remaining columns can succeed on a partial table.
@@ -254,6 +345,12 @@ impl LocalSource {
         let Some(memory) = self.fallback.as_ref().filter(|_| documented::on()) else {
             return true;
         };
+        {
+            let mut b = memory.budget.lock().unwrap_or_else(|p| p.into_inner());
+            b.start = None;
+            b.last = None;
+            b.watch = watch;
+        }
         memory
             .look
             .lock()
@@ -287,6 +384,35 @@ impl LocalSource {
             }
         }
         true
+    }
+
+    /// Cursor and stop signal for this home. A watch has a separate rotation.
+    pub fn documented_service(&self) -> (Option<String>, bool) {
+        let Some(memory) = self.fallback.as_ref().filter(|_| documented::on()) else {
+            return (None, false);
+        };
+        let mut budget = memory.budget.lock().unwrap_or_else(|p| p.into_inner());
+        let spent = budget.spent(self);
+        (
+            if budget.watch {
+                None
+            } else {
+                budget.resume.clone()
+            },
+            spent,
+        )
+    }
+
+    /// Only the watch may turn a deferred full look into a five-second
+    /// check. A healthy history still gets its ordinary detection pass.
+    pub fn deferred_watch(&self) -> Option<bool> {
+        let memory = self.fallback.as_ref().filter(|_| documented::on())?;
+        if !memory.breaks().iter().any(|b| b.active && b.deferred) {
+            return None;
+        }
+        let history = self.history_fallback();
+        let due = self.begin_documented_look(true);
+        history.then_some(due)
     }
 
     /// Seconds to a full look (if any) and to a watch pass (only when needed).

@@ -288,7 +288,8 @@ class CodexSql(unittest.TestCase):
                 for column in re.findall(r"\b(?:item_json|payload_json)\b", projection):
                     bodies.append(column)
                     self.assertRegex(query, rf"(?is)\bWHERE\b.*\binstr\((?:\w+\.)?{column},\?\)>0")
-        self.assertCountEqual(bodies, ["item_json", "item_json", "payload_json"])
+        # The source's two and one, and the same three of the measurement that compares them (documented/measure.rs).
+        self.assertCountEqual(bodies, ["item_json"] * 4 + ["payload_json"] * 2)
 
 
 class WatcherStartup(unittest.TestCase):

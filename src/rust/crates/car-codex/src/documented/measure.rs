@@ -324,7 +324,8 @@ fn compare_lag(reader: Reader, id: &str, after: &After, marker: &str, lag_ms: u6
         // fallback. Never turn a missing bound into a negative decision.
         let row = sql::first(
             anchored()?,
-            "SELECT * FROM thread_turns WHERE thread_id=? AND turn_id=?",
+            "SELECT thread_id,turn_id,status,error_json,started_at,completed_at,rollout_ordinal,first_user_item_id
+             FROM thread_turns WHERE thread_id=? AND turn_id=?",
             &[Param::Text(id), Param::Text(turn)],
         )
         .map_err(|_| "table")?

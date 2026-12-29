@@ -41,8 +41,13 @@ impl List {
         at: Where<'_>,
         k: car_platform::ui::window::Key,
     ) -> Option<(bool, Option<Event>)> {
-        if !self.sortable || k.held.alt || k.held.control {
+        if !self.sortable {
             return None;
+        }
+        if k.held.alt || k.held.control {
+            // A key held with another is the window's. While a heading has the focus no row may take it: Ctrl+Space
+            // there turned the selected recovery off.
+            return self.heading_focus.map(|_| (false, None));
         }
         let Some(i) = self.heading_focus else {
             if k.down && k.code == 9 && k.held.shift {

@@ -93,6 +93,7 @@ pub struct Joined {
     dispatch_lock: Arc<Mutex<()>>,
     /// The backends `home_backend` made, by home path, for the engine `home_engine` makes next.
     homes: HashMap<String, Arc<Transport>>,
+    breaks: RefCell<car_codex::source::BreakHistory>,
 }
 
 impl Joined {
@@ -421,7 +422,7 @@ impl EngineMaker for Joined {
             Box::new(move || Ok(home_lock())),
             plug,
         )?;
-        let (source, timer) = timed::attach(source, &backend);
+        let (source, timer) = timed::attach(source, &backend, &mut self.breaks.borrow_mut());
         let mut engine = Engine::new(
             Box::new(EngineStore(Rc::clone(store), None)),
             Box::new(CodexSource(source)),

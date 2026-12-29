@@ -563,9 +563,16 @@ impl Engine {
         } else {
             // Only this first look can share rows. Fold before asking for
             // the next item and drop the iterator before watch begins.
-            let ids: Vec<_> = threads.into_iter().collect();
+            let mut ids: Vec<_> = threads.into_iter().collect();
+            if let (Some(last), _) = self.source.documented_service() {
+                let first = ids.partition_point(|id| id <= &last);
+                ids.rotate_left(first);
+            }
             for (id, reading) in ids.iter().zip(self.source.projections(&ids)) {
                 remember(id, self.lags.fold(id, &reading, self.clock.as_ref()))?;
+                if self.source.documented_service().1 {
+                    break;
+                }
             }
         }
         Ok(())

@@ -87,6 +87,17 @@ impl Source for CodexSource {
         self.0.queue_read_only()
     }
 
+    fn deferred_watch(&self) -> Option<bool> {
+        self.0.deferred_watch()
+    }
+
+    fn documented_service(&self) -> (Option<String>, bool) {
+        self.0.documented_service()
+    }
+    fn page_limit(&self, thread: &str) -> Option<&'static str> {
+        self.0.page_limit(thread)
+    }
+
     fn history_fallback(&self) -> bool {
         self.0.history_fallback()
     }

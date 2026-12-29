@@ -8,10 +8,26 @@ use car_machine::{
 };
 use std::collections::HashSet;
 
-// Enough for 300 turns and their items even at two turns per page (450 calls).
+// Charge the direction checks too. A multi-item turn can need two calls or more.
 // Charge empty pages too. A cursor is opaque and short-lived, local to its list.
 const PAGES: usize = 512;
 const LIMIT: usize = 16;
+// Exercise the production page walk with a scripted peer in the harness.
+#[cfg(feature = "soak-probe")]
+impl super::LiveProbe {
+    pub fn scripted_tables(
+        self,
+        kind: &'static Kind,
+        scope: &Scope,
+        call: impl FnMut(&str, Value) -> Result<Value>,
+    ) -> Result<Connection> {
+        if !super::on() {
+            return Err(Error::unavailable());
+        }
+        read(kind, scope, call)
+    }
+}
+
 type Call<'a> = dyn FnMut(&str, Value) -> Result<Value> + 'a;
 
 pub(super) fn thread(scope: &Scope) -> Result<&str> {
@@ -103,9 +119,7 @@ pub(super) fn read(
                 pages.list(READ_METHODS[1], Some(&turn.id), 8, false, |row| {
                     let item = item_row(row, id, &turn.id)?;
                     let key = reduce::item_id(item)?;
-                    if !checked_items {
-                        last = Some((key.to_owned(), reduce::text(item, "type")?.to_owned()));
-                    }
+                    last = Some((key.to_owned(), reduce::text(item, "type")?.to_owned()));
                     if !items.insert(key.to_owned()) {
                         return Err(Error::unavailable());
                     }
@@ -114,9 +128,14 @@ pub(super) fn read(
                     }
                     Ok(false)
                 })?;
-                // A single item has no ordering ambiguity. Check the first
-                // multi-item turn once for this engine walk, not every turn.
-                if !checked_items && items.len() - initial > 1 {
+                // Keep the original contract check. In addition, every possible
+                // initiating user item, attributed progress relative to a user,
+                // and failed or anchored turn needs its own proof. With no
+                // user item progress cannot move across a foreign message.
+                let matters = first.is_some()
+                    || turn.status != "completed"
+                    || after.is_some_and(|a| a.turn_id == turn.id);
+                if (!checked_items || matters) && items.len() - initial > 1 {
                     let mut same = false;
                     let more = pages.list(READ_METHODS[1], Some(&turn.id), 1, true, |row| {
                         let item = item_row(row, id, &turn.id)?;

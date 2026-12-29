@@ -49,6 +49,24 @@ pub trait Tables: Send + Sync {
     /// A caller needing a stored position, comparison anchor, delivery proof, queue id or
     /// fingerprint must also check [`require`] before passing this connection to the SQL.
     fn tables(&self, kind: &'static Kind, scope: &Scope) -> Result<Connection>;
+
+    /// The home can have less than a full walk left. Blocking readers pass
+    /// this same absolute deadline all the way to the helper.
+    fn tables_until(
+        &self,
+        kind: &'static Kind,
+        scope: &Scope,
+        until: Instant,
+    ) -> Result<Connection> {
+        if Instant::now() >= until {
+            return Err(Error::unavailable());
+        }
+        let db = self.tables(kind, scope)?;
+        if Instant::now() >= until {
+            return Err(Error::unavailable());
+        }
+        Ok(db)
+    }
 }
 
 /// No documented turn list proves freshness until the projection lag has been measured.
@@ -70,7 +88,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 const IDLE: f64 = 60.0;
-const BUDGET: Duration = Duration::from_secs(20);
+pub(crate) const BUDGET: Duration = Duration::from_secs(20);
 type Signature = (u64, u64);
 
 /// Explicit opt-in for the live comparison alone. Never changes the watcher switch.
@@ -85,7 +103,9 @@ pub struct Reader {
     worker: Mutex<Option<Worker>>,
 }
 
+type CheckEngine = dyn Fn(&'static Kind) -> Result<()> + Send + Sync;
 struct Config {
+    check: Option<Box<CheckEngine>>,
     system: Arc<dyn System>,
     home: String,
     engine: String,
@@ -163,8 +183,20 @@ impl Reader {
         version: &str,
         probe: Option<LiveProbe>,
     ) -> Self {
+        Self::configured(system, home, engine, version, probe, None)
+    }
+
+    pub(crate) fn configured(
+        system: Arc<dyn System>,
+        home: &str,
+        engine: &str,
+        version: &str,
+        probe: Option<LiveProbe>,
+        check: Option<Box<CheckEngine>>,
+    ) -> Self {
         Self {
             config: Arc::new(Config {
+                check,
                 system,
                 home: home.into(),
                 engine: engine.into(),
@@ -222,6 +254,12 @@ impl Config {
         }
         if held.idle(now) {
             held.helper = None;
+        }
+        if let Some(check) = &self.check {
+            check(job.kind).map_err(|_| "hold")?;
+            if Instant::now() >= job.until {
+                return Err("timeout");
+            }
         }
         let stamp = self.open(held, job.until).ok();
         let mut result = Err(Error::unavailable());
@@ -289,16 +327,38 @@ impl Config {
 
 impl Tables for Reader {
     fn tables(&self, kind: &'static Kind, scope: &Scope) -> Result<Connection> {
-        self.fetch(kind, scope).map_err(|reason| match reason {
-            "page_budget" => Error::Adapter("page_budget"),
-            _ => Error::unavailable(),
-        })
+        self.tables_until(kind, scope, Instant::now() + BUDGET)
+    }
+
+    fn tables_until(
+        &self,
+        kind: &'static Kind,
+        scope: &Scope,
+        until: Instant,
+    ) -> Result<Connection> {
+        self.fetch_until(kind, scope, until)
+            .map_err(|reason| match reason {
+                "page_budget" => Error::Adapter("page_budget"),
+                _ => Error::unavailable(),
+            })
     }
 }
 
 impl Reader {
     fn fetch(&self, kind: &'static Kind, scope: &Scope) -> Answer<Connection> {
-        let until = Instant::now() + BUDGET;
+        self.fetch_until(kind, scope, Instant::now() + BUDGET)
+    }
+    fn fetch_until(
+        &self,
+        kind: &'static Kind,
+        scope: &Scope,
+        until: Instant,
+    ) -> Answer<Connection> {
+        let now = Instant::now();
+        if until <= now {
+            return Err("timeout");
+        }
+        let until = until.min(now + BUDGET);
         if (self.config.probe.is_none() && !on()) || !matches!(kind.name, "history" | "queue") {
             return Err("scope");
         }
@@ -313,8 +373,11 @@ impl Reader {
         if worker.is_none() {
             let (jobs, rx) = sync_channel(1);
             let config = self.config.clone();
-            let thread = car_machine::stack::try_spawn_deep("read-idle", move || config.serve(rx))
-                .map_err(|_| "busy")?;
+            let thread = car_machine::stack::try_spawn_deep("read-idle", move || {
+                // Whoever waits is told by the closed channel, and the next question makes a new thread.
+                let _ = car_machine::caught::catch(|| config.serve(rx));
+            })
+            .map_err(|_| "busy")?;
             *worker = Some(Worker { jobs, thread });
         }
         worker

@@ -181,7 +181,7 @@ impl Joined {
             Arc::new(Guarded::null()),
         )?;
         self.home_compatibility(&mut given, &backend, exe);
-        let (source, timer) = timed::attach(source, &backend);
+        let (source, timer) = timed::attach(source, &backend, &mut self.breaks.borrow_mut());
         let mut engine = Engine::new(
             Box::new(EngineStore(Rc::clone(store), None)),
             Box::new(CodexSource(source)),

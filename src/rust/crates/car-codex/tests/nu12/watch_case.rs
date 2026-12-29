@@ -14,7 +14,7 @@ impl Tables for Answer {
     fn tables(&self, spec: &'static Kind, scope: &Scope) -> Result<Connection> {
         assert_eq!(spec.name, "history");
         assert_eq!(scope.threads, [ID]);
-        if self.calls.fetch_add(1, Ordering::SeqCst) == 3 {
+        if self.calls.fetch_add(1, Ordering::SeqCst) == 4 {
             std::fs::OpenOptions::new()
                 .append(true)
                 .open(
@@ -76,8 +76,10 @@ pub(super) fn run() {
         assert_eq!(got.is_ok(), t == 60);
     }
     assert!(source.history_fallback());
-    assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(true));
-    assert_eq!(answer.calls.load(Ordering::SeqCst), 1);
+    // The first look only begins to watch the file: it has to stand still from one timed look to the next.
+    assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(false));
+    let walks = |n| assert_eq!(answer.calls.load(Ordering::SeqCst), n);
+    walks(1);
     // One witness per walk. Move to a new timed look for each independent
     // walk so the fourth still changes the file inside the helper call.
     let next = |t| {
@@ -86,18 +88,20 @@ pub(super) fn run() {
     };
     let ids = [ID.to_owned()];
     let batched = || source.projections(&ids).next().unwrap().unwrap();
-    assert_eq!(batched()["fresh"], Value::Bool(true));
-    assert_eq!(answer.calls.load(Ordering::SeqCst), 1);
-    next(120);
+    next(121);
     assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(true));
-    next(180);
     assert_eq!(batched()["fresh"], Value::Bool(true));
-    next(240);
+    walks(2);
+    next(181);
+    assert_eq!(batched()["fresh"], Value::Bool(true));
+    next(241);
     assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Null);
-    assert_eq!(answer.calls.load(Ordering::SeqCst), 4);
-    next(300);
+    walks(4);
+    next(301);
     assert_eq!(batched()["fresh"], Value::Bool(false));
     set(old);
-    next(360);
+    next(361);
+    assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(false));
+    next(421);
     assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(true));
 }

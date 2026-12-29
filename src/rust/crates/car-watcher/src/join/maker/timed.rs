@@ -14,9 +14,12 @@ fn reader(backend: &Arc<Transport>) -> Arc<dyn Tables> {
 pub(super) fn attach(
     source: LocalSource,
     backend: &Arc<Transport>,
+    breaks: &mut car_codex::source::BreakHistory,
 ) -> (LocalSource, Option<LocalSource>) {
     if documented::on() {
-        let source = source.with_documented(Some(reader(backend)));
+        let source = source
+            .with_documented(Some(reader(backend)))
+            .with_break_history(breaks);
         return (source.clone(), Some(source));
     }
     (source, None)
@@ -162,10 +165,11 @@ mod tests {
         let source = || LocalSource::new(Arc::new(PolicyOs), home, None).unwrap();
         let backend = make("absent-a");
         documented::set_on(false);
-        assert!(attach(source(), &backend).1.is_none());
+        let mut breaks = Default::default();
+        assert!(attach(source(), &backend, &mut breaks).1.is_none());
         assert_eq!(Arc::weak_count(&backend.0), 0);
         documented::set_on(true);
-        let (source_a, timer) = attach(source(), &backend);
+        let (source_a, timer) = attach(source(), &backend, &mut breaks);
         let timer = timer.expect("watcher gave its engine a reader");
         for _ in 0..12 {
             timer.begin_documented_look(false);
@@ -185,7 +189,7 @@ mod tests {
             );
         }
         let next = make("absent-b");
-        let second = attach(source(), &next);
+        let second = attach(source(), &next, &mut breaks);
         assert!(second.1.is_some());
         assert_eq!(Arc::weak_count(&next.0), 1);
         drop((source_a, timer));
