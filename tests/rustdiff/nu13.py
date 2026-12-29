@@ -80,7 +80,7 @@ from pathlib import Path
 import re
 import sys
 
-from rustdiff.gen_catalogs import SORT_WORDS as SORT
+from rustdiff.gen_catalogs import AGENT_WORDS, SORT_WORDS as SORT
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCALES = ROOT / "src" / "codex_auto_resume" / "locales"
@@ -238,10 +238,10 @@ def take_out(got: str, want=None) -> tuple[str, dict]:
         if found:
             states += [each[0] for each in found]
             got = pattern.sub("", got)
-    sorting = dict.fromkeys(SORT, 0)
+    sorting = dict.fromkeys(SORT + AGENT_WORDS, 0)
     entries = compatible = moved = setup = maker = history = logs76 = memnow = weekly = 0
     for ours, old in pairs():
-        for key in ADDED + MOVED + SETUP + HISTORY + LOGS76 + MEMNOW + SORT:
+        for key in ADDED + MOVED + SETUP + HISTORY + LOGS76 + MEMNOW + SORT + AGENT_WORDS:
             value = ours.get(key)
             if value is None:
                 continue
@@ -268,7 +268,7 @@ def take_out(got: str, want=None) -> tuple[str, dict]:
                                         history += count
                                     elif key in LOGS76:
                                         logs76 += count
-                                    elif key in SORT:
+                                    elif key in SORT + AGENT_WORDS:
                                         sorting[key] += count
                                     elif key in MEMNOW:
                                         memnow += count
@@ -290,7 +290,7 @@ def take_out(got: str, want=None) -> tuple[str, dict]:
                                             history += count
                                         elif key in LOGS76:
                                             logs76 += count
-                                        elif key in SORT:
+                                        elif key in SORT + AGENT_WORDS:
                                             sorting[key] += count
                                         elif key in MEMNOW:
                                             memnow += count
@@ -422,6 +422,7 @@ def added_per_catalog() -> dict | None:
                  "setup_words": sum(key in SETUP for key in added), "history_words": sum(key in HISTORY for key in added),
                  "logs76_words": sum(key in LOGS76 for key in added),
                  "memnow_words": sum(key in MEMNOW for key in added),
+                 "agent_words": sum(key in AGENT_WORDS for key in added),
                  "sort_words": sum(key in SORT for key in added)}
         if sum(kinds.values()) != len(added) or any(key not in ours for key in old) or found not in (None, kinds):
             return None

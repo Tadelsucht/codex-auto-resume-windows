@@ -38,7 +38,7 @@ impl Engine {
     pub fn session_kinds(&mut self) -> Py<()> {
         let kinds: BTreeSet<String> = self.plug.sessions().into_iter().collect();
         let mut widened: BTreeSet<String> = self.plug.eligibility().into_iter().collect();
-        if self.policy_values.get("allow_agent_created_threads") == Some(&Value::Bool(true)) {
+        if self.policy_map().get("allow_agent_created_threads") == Some(&Value::Bool(true)) {
             widened.insert("agent_created_threads".to_owned());
         }
         let before = self.session_kinds.clone().unwrap_or_else(|| {

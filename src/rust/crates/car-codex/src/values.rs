@@ -269,8 +269,12 @@ mod tests {
         assert!(!taken_thread_source(&agent, &wide, false).unwrap());
         assert!(taken_thread_source(&agent, &default, true).unwrap());
         assert!(taken_thread_source(&agent, &enabled, false).unwrap());
-        for label in ["subagent", "guardian_review", "memory_consolidation"] {
-            assert!(!taken_thread_source(&Value::from(label), &enabled, true).unwrap());
+        let both = wide.union(&enabled).cloned().collect();
+        assert!(taken_thread_source(&agent, &both, false).unwrap());
+        for policy in [&enabled, &both] {
+            for label in ["subagent", "guardian_review", "memory_consolidation"] {
+                assert!(!taken_thread_source(&Value::from(label), policy, true).unwrap());
+            }
         }
     }
 }

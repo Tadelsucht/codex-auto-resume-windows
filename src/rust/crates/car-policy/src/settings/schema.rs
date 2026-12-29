@@ -35,6 +35,7 @@ const LIMITS: &[&str] = &[
     "objection_minutes",
     "new_conversation_policy",
     "project_policy",
+    "allow_agent_created_threads",
     "retry_wait_1",
     "retry_wait_2",
     "retry_wait_3",
@@ -83,9 +84,7 @@ pub fn describe(current: &dyn Fn() -> String) -> Vec<Value> {
         if let Some(spec) = own(name) {
             put("custom", ownvalues::published(spec));
         }
-        if name == "allow_agent_created_threads" {
-            put("group", Value::from("limits"));
-        } else if let Some(category) = name.strip_prefix("recover_") {
+        if let Some(category) = name.strip_prefix("recover_") {
             put("group", Value::from("recovery"));
             put("category", Value::from(category));
         } else if name.starts_with("notify_")

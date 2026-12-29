@@ -409,6 +409,7 @@ impl Rows {
                 | "default_tier"
                 | "new_conversation_policy"
                 | "project_policy"
+                | "allow_agent_created_threads"
                 | "retry_wait_5"
                 | "chain_time_ceiling"
                 | "task_changed_guard"
