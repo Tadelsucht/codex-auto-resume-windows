@@ -38,7 +38,7 @@ impl LocalSource {
     pub fn marker_rows(&self, thread_id: &str, marker: &str) -> Result<Vec<Map>> {
         let chain = self.following(thread_id, marker)?;
         let mut found = Vec::new();
-        self.with_db("history", |connection| {
+        self.with_db("history", About::Chain(&chain), |connection| {
             let mut parameters = texts(&chain);
             parameters.push(Param::Text(marker));
             sql::visit(
@@ -86,7 +86,7 @@ impl LocalSource {
 
     fn queued_items(&self, thread_id: &str, marker: &str, fingerprint: bool) -> Result<Vec<Map>> {
         Self::identity_of(thread_id, marker)?;
-        self.with_db("queue", |connection| {
+        self.with_db("queue", About::Thread(thread_id), |connection| {
             let rows = sql::query(
                 connection,
                 "SELECT id,payload_json FROM queued_items WHERE thread_id=? AND instr(payload_json,?)>0",
@@ -125,7 +125,7 @@ impl LocalSource {
         if !is_uuid(queue_id) {
             return Err(Error::source("Invalid queue identity"));
         }
-        let row = self.with_db("queue", |connection| {
+        let row = self.with_db("queue", About::Thread(thread_id), |connection| {
             Ok(sql::first(
                 connection,
                 "SELECT instr(payload_json,?)>0 AS has_marker FROM queued_items WHERE thread_id=? AND id=?",
@@ -147,7 +147,7 @@ impl LocalSource {
     /// `foreign_queued(thread_id, marker)`: how many items on this thread's queue are not ours. A number only.
     pub fn foreign_queued(&self, thread_id: &str, marker: &str) -> Result<i64> {
         Self::identity_of(thread_id, marker)?;
-        self.with_db("queue", |connection| {
+        self.with_db("queue", About::Thread(thread_id), |connection| {
             let row = sql::first(
                 connection,
                 "SELECT count(*) FROM queued_items WHERE thread_id=? AND instr(payload_json,?)=0",
@@ -178,7 +178,7 @@ impl LocalSource {
         &self,
         thread_id: &str,
         after_ordinal: &Value,
-        _after_turn: Option<&str>,
+        after_turn: Option<&str>,
         marker: &str,
     ) -> Result<Vec<Map>> {
         let chain = self.following(thread_id, marker)?;
@@ -186,22 +186,26 @@ impl LocalSource {
             return Err(Error::source("Invalid ordinal"));
         }
         let (condition, values) = Self::after(&chain, after_ordinal, "t.")?;
-        let rows = self.with_db("history", |connection| {
-            let mut parameters = vec![Param::Text(marker)];
-            parameters.extend(values.iter().copied());
-            Ok(sql::query(
-                connection,
-                &format!(
-                    "SELECT t.thread_id, t.turn_id, t.status, t.rollout_ordinal, \
+        let rows = self.with_db(
+            "history",
+            About::After(&chain, after_turn, after_ordinal),
+            |connection| {
+                let mut parameters = vec![Param::Text(marker)];
+                parameters.extend(values.iter().copied());
+                Ok(sql::query(
+                    connection,
+                    &format!(
+                        "SELECT t.thread_id, t.turn_id, t.status, t.rollout_ordinal, \
                      t.first_user_item_id IS NOT NULL AS has_first, \
                      EXISTS(SELECT 1 FROM thread_items i WHERE i.thread_id=t.thread_id \
                      AND i.item_id=t.first_user_item_id AND i.item_type='userMessage' \
                      AND instr(i.item_json,?)>0) AS first_is_ours \
                      FROM thread_turns t WHERE {condition}"
-                ),
-                &parameters,
-            )?)
-        })?;
+                    ),
+                    &parameters,
+                )?)
+            },
+        )?;
         let mut placed: Vec<Map> = Vec::new();
         for row in &rows {
             let index = row

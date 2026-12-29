@@ -13,6 +13,22 @@ pub(super) struct Checked {
     version: Option<((u32, u64), i64, i64)>,
 }
 
+enum Refusal {
+    Missing,
+    Schema,
+    Unreadable(Error),
+    NotYet,
+}
+impl Refusal {
+    fn error(self, kind: &str) -> Error {
+        match self {
+            Self::Unreadable(error) => error,
+            Self::NotYet => Error::history_not_yet(),
+            Self::Missing | Self::Schema => LocalSource::unsupported(kind),
+        }
+    }
+}
+
 impl LocalSource {
     pub(super) fn discover(&self, kind: &str) -> Result<Option<String>> {
         newest_generation(self.os(), &self.home, kind).map_err(|_| Error::unavailable())
@@ -24,25 +40,52 @@ impl LocalSource {
         ))
     }
 
-    fn open_checked(&self, kind: &str, wait: Duration, selected: Option<&str>) -> Result<Checked> {
-        let spec = crate::paths::kind(kind).ok_or(Error::Python("KeyError"))?;
+    fn open_checked(
+        &self,
+        kind: &str,
+        wait: Duration,
+        selected: Option<&str>,
+    ) -> std::result::Result<Checked, Refusal> {
+        let spec =
+            crate::paths::kind(kind).ok_or(Refusal::Unreadable(Error::Python("KeyError")))?;
         // A prefetch already chose its generation. Check that very file's
         // schema here and still rediscover it after fetching the rows.
         let discovered;
         let file = match selected {
             Some(path) => path,
             None => {
-                discovered = self.discover(kind)?.ok_or_else(|| self.missing(kind))?;
+                discovered = self
+                    .discover(kind)
+                    .map_err(Refusal::Unreadable)?
+                    .ok_or_else(|| {
+                        if kind == "history" {
+                            match self.no_conversation() {
+                                Ok(true) => Refusal::NotYet,
+                                Err(_)
+                                    if self.documented.is_some()
+                                        && crate::documented::on()
+                                        && self.has_sessions() =>
+                                {
+                                    Refusal::Missing
+                                }
+                                Err(_) => Refusal::Unreadable(Self::unsupported(kind)),
+                                Ok(false) => Refusal::Missing,
+                            }
+                        } else {
+                            Refusal::Missing
+                        }
+                    })?;
                 &discovered
             }
         };
         let checked = self
-            .check_file(file, spec, wait)?
-            .ok_or_else(|| Self::unsupported(kind))?;
+            .check_file(file, spec, wait)
+            .map_err(Refusal::Unreadable)?
+            .ok_or(Refusal::Schema)?;
         if !winpath::same_path(&parent_of(&checked.path), &self.home) {
-            return Err(Error::source(
+            return Err(Refusal::Unreadable(Error::source(
                 "Codex database path is outside configured home",
-            ));
+            )));
         }
         Ok(checked)
     }
@@ -64,9 +107,11 @@ impl LocalSource {
     ) -> Result<Option<Checked>> {
         let unsupported = || Self::unsupported(spec.name);
         let path = safe_path(self.os(), file).map_err(|_| unsupported())?;
+        #[cfg(test)]
+        switch_tests::OPENS.with(|n| n.set(n.get() + 1));
         let db = sql::connect(Path::new(&path)).map_err(|_| unsupported())?;
         db.busy_timeout(wait).map_err(|_| unsupported())?;
-        if !Self::schema_ok(&db, spec).unwrap_or(false) {
+        if !Self::schema_ok(&db, spec).map_err(|_| unsupported())? {
             return Ok(None);
         }
         Ok(Some(Checked {
@@ -144,42 +189,67 @@ impl<'a> ReadBatch<'a> {
     pub(super) fn read<T>(
         &mut self,
         kind: &str,
+        about: About<'_>,
         body: impl FnOnce(&Connection) -> Result<T>,
     ) -> Result<T> {
-        self.read_within(sql::BUSY_TIMEOUT, kind, None, body)
+        self.read_within(sql::BUSY_TIMEOUT, kind, None, about, |db, _| body(db))
     }
 
     /// `read`, waiting no longer than `wait` for a lock of Codex's.
-    fn read_within<T>(
+    pub(super) fn read_within<T>(
         &mut self,
         wait: Duration,
         kind: &str,
         selected: Option<&str>,
-        body: impl FnOnce(&Connection) -> Result<T>,
+        about: About<'_>,
+        body: impl FnOnce(&Connection, bool) -> Result<T>,
     ) -> Result<T> {
-        let slot = &mut self.slots[DB_KINDS
+        let index = DB_KINDS
             .iter()
             .position(|spec| spec.name == kind)
-            .ok_or(Error::Python("KeyError"))?];
+            .ok_or(Error::Python("KeyError"))?;
+        let slot = &mut self.slots[index];
         let checked = match slot.take().filter(|old| old.current(self.source, kind)) {
             Some(held) => {
                 let _ = held.db.busy_timeout(wait);
                 held
             }
             None => {
-                let mut fresh = self.source.open_checked(kind, wait, selected)?;
+                let mut fresh = match self.source.open_checked(kind, wait, selected) {
+                    Ok(file) => file,
+                    Err(why) => {
+                        if matches!(why, Refusal::Missing | Refusal::Schema) {
+                            if let Some(db) = self.source.alternative(
+                                index,
+                                about,
+                                matches!(why, Refusal::Missing),
+                            ) {
+                                // Never cache the answer against the broken file's stamp.
+                                return Self::answer(body(&db?, true));
+                            }
+                        } else {
+                            self.source.reset_break(index);
+                        }
+                        return Err(why.error(kind));
+                    }
+                };
                 if self.reuse {
                     fresh.version = fresh.version();
                 }
                 fresh
             }
         };
-        let answer = body(&checked.db);
+        self.source.reset_break(index);
+        let answer = body(&checked.db, false);
         if self.reuse && answer.is_ok() {
             // Whether it still serves is asked without waiting: the read that opens it again does the waiting.
             let _ = checked.db.busy_timeout(Duration::ZERO);
             *slot = Some(checked);
         }
+        Self::answer(answer)
+    }
+
+    fn answer<T>(answer: Result<T>) -> Result<T> {
         match answer {
             Err(Error::Sqlite | Error::Os | Error::Python("ValueError")) => {
                 Err(Error::unavailable())
@@ -441,7 +511,9 @@ impl Rows {
                 Duration::ZERO,
                 kind,
                 before.as_ref().map(|s| s.path.as_str()),
-                |db| {
+                // Speculative reads only fill the file cache. A miss retries one scoped read.
+                About::DatabaseOnly,
+                |db, _| {
                     if kind == "history" && !projection_table(db)? {
                         return Ok((false, Vec::new()));
                     }
@@ -543,6 +615,9 @@ impl Candidates {
 
 #[cfg(test)]
 mod wal_tests;
+
+#[cfg(test)]
+mod switch_tests;
 
 #[cfg(test)]
 mod tests {

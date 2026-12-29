@@ -53,7 +53,7 @@ impl LocalSource {
                     };
                     batch.release(&["history"]);
                     if !table {
-                        return Ok((None, false, None));
+                        return Ok(Projection::File(None, false, None));
                     }
                     if offsets.len() > 1 {
                         batch.release(&["state"]);
@@ -66,10 +66,46 @@ impl LocalSource {
                 } else {
                     self.path_in(id, &mut batch)?
                 };
-                Ok((offsets.into_iter().next(), true, path))
+                Ok(Projection::File(offsets.into_iter().next(), true, path))
             })();
             drop(batch);
             Self::projection_result(outcome)
         })
     }
+}
+
+pub(super) enum Projection {
+    File(Option<Row>, bool, Option<String>),
+    Documented(Option<bool>),
+}
+
+pub(super) fn documented(db: &Connection, id: &str) -> Result<Projection> {
+    let Some(lag) = crate::documented::LAG_MS else {
+        return Ok(Projection::Documented(None));
+    };
+    let rows = sql::query(
+        db,
+        "SELECT started_at,completed_at FROM thread_turns WHERE thread_id=?",
+        &[Param::Text(id)],
+    )?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| Error::unavailable())?
+        .as_secs_f64();
+    Ok(Projection::Documented(older_than(&rows, now, lag)?))
+}
+
+pub(super) fn older_than(rows: &[Row], now: f64, lag: u64) -> Result<Option<bool>> {
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let mut fresh = true;
+    for row in rows {
+        let (start, end) = (row.at(0).value(), row.at(1).value());
+        if !epoch(&start)? || !epoch(&end)? || !pyval::less_or_equal(&start, &end)? {
+            return Ok(None);
+        }
+        fresh &= pyval::minus(&Value::Float(now), &end)? * 1000.0 > lag as f64;
+    }
+    Ok(Some(fresh))
 }
