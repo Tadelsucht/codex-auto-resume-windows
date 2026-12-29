@@ -18,6 +18,17 @@ pub(super) struct RecordGuard<'a> {
     pub(super) opening: std::cell::Cell<bool>,
 }
 
+impl RecordGuard<'_> {
+    // Tell the ledger why the claim is going back, outside its write lock.
+    // The usual not_started receipt still releases it.
+    fn changed_image(&self) {
+        let mut record = self.record.clone();
+        record.insert("gate".into(), "usage".into());
+        record.insert("reason".into(), "usage_recheck_failed".into());
+        self.engine.plug.moved(&Value::Object(record), "waiting");
+    }
+}
+
 impl LaunchGuard for RecordGuard<'_> {
     fn prepared(&self) -> bool {
         let Ok(proof) = Engine::record_proof(self.record) else {
@@ -38,7 +49,13 @@ impl LaunchGuard for RecordGuard<'_> {
                             key == &Str::from("status") || self.latest.get(key) == Some(value)
                         }))
             },
-            || true,
+            || {
+                let current = self.engine.same_image();
+                if !current {
+                    self.changed_image();
+                }
+                current
+            },
         )
     }
 
@@ -63,11 +80,20 @@ impl LaunchGuard for RecordGuard<'_> {
             let idle = text_of(&row, "status").is_some_and(|s| FINAL.contains(&s));
             record.insert("turn_idle".into(), Value::Bool(idle));
         }
-        self.engine
-            .store
-            .record_guard(&record, &self.engine.plug, self.now, &mut |permitted| {
-                body(self.engine.launch_now(permitted))
-            })
+        let mut changed = false;
+        let result = self.engine.store.record_guard(
+            &record,
+            &self.engine.plug,
+            self.now,
+            &mut |permitted| {
+                changed = permitted && !self.engine.same_image();
+                body(!changed && self.engine.launch_now(permitted))
+            },
+        );
+        if changed {
+            self.changed_image();
+        }
+        result
     }
 }
 

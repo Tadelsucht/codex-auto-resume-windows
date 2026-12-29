@@ -2231,25 +2231,22 @@ impl WindowAnchor {
             if (self.inner.told)().is_none() {
                 return Err(Raised::new("LookupError"));
             }
-            let opener = self
-                .inner
-                .session
-                .as_ref()
-                .ok_or_else(|| Raised::new("LookupError"))?;
-            let mut session = opener()?;
+            let Some(open) = &self.inner.session else {
+                return Err(Raised::new("LookupError"));
+            };
+            let mut session = open()?;
+            let params = Value::Object(car_machine::json::Map::new());
             let signed = if account {
-                signed_in(&session.call(
-                    "account/read",
-                    &Value::Object(car_machine::json::Map::new()),
-                )?)
+                signed_in(&session.call("account/read", &params)?)
             } else {
                 None
             };
-            let reply = session.call(
-                crate::codex::credits::READ,
-                &Value::Object(car_machine::json::Map::new()),
-            )?;
+            let reply = session.call(crate::codex::credits::READ, &params)?;
             let parsed = crate::codex::credits::parse(&reply).map_err(Raised::new)?;
+            // Malformed permission already suppresses the windows in the shared parser.
+            if field(&parsed, "ordinary_usage_allowed") == &Value::Bool(false) {
+                return Ok((Value::Null, signed));
+            }
             Ok((field(&parsed, "windows").clone(), signed))
         });
         let Ok(Ok((windows, signed))) = found else {
