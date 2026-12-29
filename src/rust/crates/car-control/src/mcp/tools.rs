@@ -56,6 +56,9 @@ fn yes(on: bool) -> Value {
 /// `QUIET_AND_TIERS[name]`: what the quiet hours, the tiers and the guards do, for a model choosing a value.
 fn quiet_and_tiers(name: &str) -> Option<String> {
     let fixed = match name {
+        "allow_agent_created_threads" => {
+            "Allow recovery of agent-created desktop conversations regardless of the turn trigger. Other eligibility and recovery checks still apply."
+        }
         "quiet_hours_start" => {
             "When quiet hours start, local time, or off (the default: none). A recovery that falls due in them waits until they end; nothing else changes."
         }
@@ -305,8 +308,7 @@ pub fn settings_schema() -> Value {
         } else if let Some(choices) = &choices {
             described.insert(Str::from("enum"), choices.clone());
         }
-        let mut description = if let Some(category) = name.strip_prefix("recover_") {
-            let _ = category;
+        let mut description = if name.starts_with("recover_") {
             Some(format!(
                 "Recover interruptions classified as {}. Turning this on can never widen what counts as recoverable; the classifier decides that.",
                 name_of(&entry, "category").replace('_', " ")

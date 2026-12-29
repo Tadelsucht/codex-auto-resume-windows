@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "靜默時段適用於",
   "field.quiet_hours_end": "靜默時段結束",
   "field.quiet_hours_start": "靜默時段開始",
+  "field.allow_agent_created_threads": "繼續由代理程式建立的對話",
   "field.recover_auth_service_transient": "登入服務失敗",
   "field.recover_network_transient": "網路失敗",
   "field.recover_rate_limit_transient": "暫時性速率限制",

@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "静默时段适用于",
   "field.quiet_hours_end": "静默时段结束",
   "field.quiet_hours_start": "静默时段开始",
+  "field.allow_agent_created_threads": "继续由代理创建的对话",
   "field.recover_auth_service_transient": "登录服务故障",
   "field.recover_network_transient": "网络故障",
   "field.recover_rate_limit_transient": "临时速率限制",

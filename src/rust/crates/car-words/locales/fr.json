@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "Jours des heures calmes",
   "field.quiet_hours_end": "Heures calmes jusqu'à",
   "field.quiet_hours_start": "Heures calmes à partir de",
+  "field.allow_agent_created_threads": "Reprendre les conversations créées par un agent",
   "field.recover_auth_service_transient": "Pannes du service de connexion",
   "field.recover_network_transient": "Pannes réseau",
   "field.recover_rate_limit_transient": "Limites de débit temporaires",

@@ -83,6 +83,7 @@ pub static FIELDS: &[Field] = &[
     field("show_tray", D::Bool(true), C::Boolean),
     field("notification_card", D::Bool(true), C::Boolean),
     field("start_with_codex", D::Bool(false), C::Boolean),
+    field("allow_agent_created_threads", D::Bool(false), C::Boolean),
     field(
         "theme",
         D::Str(words::DEFAULT_THEME),

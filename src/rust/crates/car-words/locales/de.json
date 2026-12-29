@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "Ruhezeit-Tage",
   "field.quiet_hours_end": "Ruhezeit bis",
   "field.quiet_hours_start": "Ruhezeit ab",
+  "field.allow_agent_created_threads": "Vom Agenten erstellte Gespräche fortsetzen",
   "field.recover_auth_service_transient": "Ausfälle des Anmeldediensts",
   "field.recover_network_transient": "Netzwerkausfälle",
   "field.recover_rate_limit_transient": "Vorübergehende Ratenbegrenzungen",

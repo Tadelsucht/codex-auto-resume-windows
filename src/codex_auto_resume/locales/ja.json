@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "休止時間帯の曜日",
   "field.quiet_hours_end": "休止時間帯の終了",
   "field.quiet_hours_start": "休止時間帯の開始",
+  "field.allow_agent_created_threads": "エージェントが作成した会話を再開",
   "field.recover_auth_service_transient": "サインインサービスの障害",
   "field.recover_network_transient": "ネットワークの障害",
   "field.recover_rate_limit_transient": "一時的なレート制限",

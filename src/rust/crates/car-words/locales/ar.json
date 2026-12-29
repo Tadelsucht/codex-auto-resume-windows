@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "ساعات الهدوء في",
   "field.quiet_hours_end": "ساعات الهدوء حتى",
   "field.quiet_hours_start": "ساعات الهدوء من",
+  "field.allow_agent_created_threads": "استئناف المحادثات التي أنشأها الوكيل",
   "field.recover_auth_service_transient": "أعطال خدمة تسجيل الدخول",
   "field.recover_network_transient": "أعطال الشبكة",
   "field.recover_rate_limit_transient": "تقييدات مؤقتة لمعدل الطلبات",

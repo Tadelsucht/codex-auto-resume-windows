@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "Дни тихих часов",
   "field.quiet_hours_end": "Тихие часы до",
   "field.quiet_hours_start": "Тихие часы с",
+  "field.allow_agent_created_threads": "Возобновлять беседы, созданные агентом",
   "field.recover_auth_service_transient": "Сбои службы входа",
   "field.recover_network_transient": "Сбои сети",
   "field.recover_rate_limit_transient": "Временные лимиты частоты",

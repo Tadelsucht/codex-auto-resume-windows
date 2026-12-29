@@ -43,6 +43,12 @@ class AgentThreadTriggerTests(TakingCase):
         thread, records = self.fail(self.h, "composer")
         self.assertEqual(len(records), 1)
 
+    def test_explicit_opt_in_takes_up_a_queued_agent_created_turn(self):
+        self.armed()
+        self.h.engine.apply_policy({"allow_agent_created_threads": True})
+        thread, records = self.fail(self.h, "queue")
+        self.assertEqual(len(records), 1, thread)
+
     def test_on_any_other_trigger_none_or_no_rollout_event_is_left_out(self):
         self.armed()
         for trigger in ("queue", "goal", "guardian_review", "app_tool_send_message", None, False):

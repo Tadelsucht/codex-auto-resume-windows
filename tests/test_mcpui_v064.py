@@ -264,6 +264,11 @@ class ControlKindTests(unittest.TestCase):
         self.assertEqual(len(network), 1)
         self.assertEqual((network[0]["cls"], network[0]["role"], network[0]["first"]), ("switch", "switch", False))
         observed["recovery"] = [i for i in observed["recovery"] if i is not network[0]]
+        # Agent-created conversations are an opt-in switch in the same limits section.
+        agent = [i for i in observed["recovery"] if i["text"] == ENGLISH["field.allow_agent_created_threads"]]
+        self.assertEqual(len(agent), 1)
+        self.assertEqual((agent[0]["cls"], agent[0]["role"], agent[0]["first"]), ("switch", "switch", False))
+        observed["recovery"] = [i for i in observed["recovery"] if i is not agent[0]]
         self.assertEqual(len(observed["recovery"]), len(recover))
         self.assertEqual(sorted(i["text"] for i in observed["recovery"]),
                          sorted(ENGLISH["field." + e["name"]] for e in recover))

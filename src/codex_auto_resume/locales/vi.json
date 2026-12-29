@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "Giờ yên lặng vào",
   "field.quiet_hours_end": "Giờ yên lặng đến",
   "field.quiet_hours_start": "Giờ yên lặng từ",
+  "field.allow_agent_created_threads": "Tiếp tục cuộc trò chuyện do tác nhân tạo",
   "field.recover_auth_service_transient": "Lỗi dịch vụ đăng nhập",
   "field.recover_network_transient": "Lỗi mạng",
   "field.recover_rate_limit_transient": "Giới hạn tốc độ tạm thời",

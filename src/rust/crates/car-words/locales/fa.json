@@ -539,6 +539,7 @@
   "field.quiet_hours_days": "روزهای سکوت",
   "field.quiet_hours_end": "پایان ساعت‌های سکوت",
   "field.quiet_hours_start": "شروع ساعت‌های سکوت",
+  "field.allow_agent_created_threads": "ادامهٔ گفتگوهای ایجادشده توسط عامل",
   "field.recover_auth_service_transient": "خطاهای سرویس ورود",
   "field.recover_network_transient": "خطاهای شبکه",
   "field.recover_rate_limit_transient": "محدودیت موقت تعداد درخواست",

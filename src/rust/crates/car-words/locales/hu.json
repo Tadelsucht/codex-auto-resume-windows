@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "Csendes órák napjai",
   "field.quiet_hours_end": "Csendes órák vége",
   "field.quiet_hours_start": "Csendes órák kezdete",
+  "field.allow_agent_created_threads": "Az ügynök által létrehozott beszélgetések folytatása",
   "field.recover_auth_service_transient": "Bejelentkezési szolgáltatás hibái",
   "field.recover_network_transient": "Hálózati hibák",
   "field.recover_rate_limit_transient": "Átmeneti sebességkorlátok",

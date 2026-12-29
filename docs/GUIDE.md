@@ -735,6 +735,7 @@ it, and `Uninstall.cmd -Purge` removes it with the rest of `config\`.
 - Recovers usage limits and clearly classified temporary failures, on separate policies. Never
   retries a failure it cannot classify.
 - Tracks the exact thread UUID. Never `--last`, never a guessed thread.
+- **Recover agent-created conversations** in Limits is off by default. Turn it on to recover a failed desktop turn in a conversation created by an agent, including queued or goal-triggered turns. The conversation must still pass the usual eligibility and recovery checks. Turning it off cancels waiting recoveries that depended on this setting. It does not start work in idle conversations or create a goal.
 - Waits for the real reset timestamp when one is available, instead of sleeping a fixed number of hours.
 - Verifies the desktop app is running and the thread is genuinely loaded before sending anything.
 - Never resumes the same interruption twice, including across a crash or a watcher restart.
