@@ -82,7 +82,8 @@ jobs:
     # of it).
     if: github.repository == 'songyb111-gachon/codex-auto-resume-windows'
     runs-on: windows-latest
-    timeout-minutes: 60
+    # The whole suite takes 42 to 53 minutes with a warm cache; from an empty one it met 60 in its last part (run 52510941961).
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
