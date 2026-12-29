@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "Tiché hodiny ve dnech",
   "field.quiet_hours_end": "Tiché hodiny do",
   "field.quiet_hours_start": "Tiché hodiny od",
+  "field.allow_agent_created_threads": "Obnovovat konverzace vytvořené agentem",
   "field.recover_auth_service_transient": "Selhání služby přihlášení",
   "field.recover_network_transient": "Selhání sítě",
   "field.recover_rate_limit_transient": "Dočasné limity četnosti",

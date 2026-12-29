@@ -317,6 +317,7 @@
   "field.notify_result": "Recovery result",
   "field.notify_starting": "Recovery starting",
   "field.notify_stopped": "Stopped or out of attempts",
+  "field.allow_agent_created_threads": "Recover agent-created conversations",
   "field.recover_auth_service_transient": "Sign-in service failures",
   "field.recover_network_transient": "Network failures",
   "field.recover_rate_limit_transient": "Temporary rate limits",

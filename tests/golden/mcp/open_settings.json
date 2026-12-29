@@ -157,6 +157,7 @@
                 "show_tray": true,
                 "notification_card": true,
                 "start_with_codex": false,
+                "allow_agent_created_threads": false,
                 "theme": "light",
                 "panel_theme": "same",
                 "design": "soft",
@@ -309,6 +310,12 @@
                 "default": true,
                 "type": "boolean",
                 "group": "windows"
+              },
+              {
+                "name": "allow_agent_created_threads",
+                "default": false,
+                "type": "boolean",
+                "group": "limits"
               },
               {
                 "name": "theme",
@@ -1242,6 +1249,7 @@
               "show_tray": true,
               "notification_card": true,
               "start_with_codex": false,
+              "allow_agent_created_threads": false,
               "theme": "light",
               "panel_theme": "same",
               "design": "soft",

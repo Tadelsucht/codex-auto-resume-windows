@@ -162,9 +162,9 @@ class OptionsMixin:
 
         Policy only. Nothing here can widen what the classifier treats as recoverable,
         shorten a revalidation, resend an uncertain submission or lift any other safety
-        gate - those are properties of the engine, not preferences. The worst a bad
-        settings file can do through this method is make recovery more conservative,
-        because every value it reads has already been coerced to a sane default.
+        gate - those are properties of the engine, not preferences. The explicit
+        agent-created conversation opt-in affects eligibility only. Values are coerced
+        to their defaults when invalid.
 
         v0.6.11: `managed` is what an administrator's policy keys hold (managed.py), applied after
         the coercion, so it can only hold back; with none, the values are the ones adopted.

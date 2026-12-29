@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "Ore di quiete: giorni",
   "field.quiet_hours_end": "Ore di quiete fino alle",
   "field.quiet_hours_start": "Ore di quiete dalle",
+  "field.allow_agent_created_threads": "Riprendi conversazioni create da agenti",
   "field.recover_auth_service_transient": "Errori del servizio di accesso",
   "field.recover_network_transient": "Errori di rete",
   "field.recover_rate_limit_transient": "Limiti di frequenza temporanei",

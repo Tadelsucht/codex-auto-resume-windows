@@ -41,6 +41,7 @@ ADDED: dict = {
     "default_tier": ("automatic", "every conversation is resumed automatically, as v0.6.10 resumed it"),
     "objection_minutes": (5, "read only by the objection-window tier, which nothing has at the defaults"),
     "observe_only": (False, "off: recovery sends as v0.6.10 sent"),
+    "allow_agent_created_threads": (False, "off: only the existing composer-triggered agent conversations are eligible"),
     "new_conversation_policy": ("resume", "a conversation first seen is resumed like every other, as in v0.6.10"),
     "project_policy": ("every", "every project resumes, and no project of Codex's is read for it"),
     "project_keys_always": ("", "empty, and read only by the only-listed project policy"),

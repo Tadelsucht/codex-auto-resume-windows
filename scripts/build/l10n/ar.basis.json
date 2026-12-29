@@ -536,6 +536,7 @@
   "field.quiet_hours_days": "f99bb7d201bc43cf",
   "field.quiet_hours_end": "eca9bac5cadd6d22",
   "field.quiet_hours_start": "c9f483c84ba74675",
+  "field.allow_agent_created_threads": "5f71253c3d8d8787",
   "field.recover_auth_service_transient": "71b5c7a2e61c3761",
   "field.recover_network_transient": "b7b0ab8575ac8df7",
   "field.recover_rate_limit_transient": "0003ecff0f7bcd7c",

@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "שעות שקטות בימים",
   "field.quiet_hours_end": "שעות שקטות עד השעה",
   "field.quiet_hours_start": "שעות שקטות מהשעה",
+  "field.allow_agent_created_threads": "המשך שיחות שנוצרו על ידי סוכן",
   "field.recover_auth_service_transient": "תקלות בשירות ההתחברות",
   "field.recover_network_transient": "תקלות רשת",
   "field.recover_rate_limit_transient": "מגבלות קצב זמניות",

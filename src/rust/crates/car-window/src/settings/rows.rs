@@ -39,6 +39,7 @@ fn key(name: &str) -> Option<Key> {
         "panel_theme",
         "design",
         "reduce_motion",
+        "allow_agent_created_threads",
         "recover_usage_limit",
         "recover_network_transient",
         "recover_timeout",

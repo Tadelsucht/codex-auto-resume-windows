@@ -43,10 +43,12 @@ class KindsMixin:
 
     def session_kinds(self):
         kinds, widened = self.plug.sessions(), self.plug.eligibility()
+        if self.policy_values.get("allow_agent_created_threads") is True:
+            widened = widened | {"agent_created_threads"}
         # The first ask of this watcher: what the one before it watched is unknown, so every kind - and every widening
         # (P19, v0.6.20) - may have been.
         before = self.__dict__.get("_session_kinds", frozenset(SESSION_KINDS))
-        wider = self.__dict__.get("_widened", frozenset(WIDENINGS))
+        wider = self.__dict__.get("_widened", frozenset(WIDENINGS) | {"agent_created_threads"})
         self.source.session_kinds = self._session_kinds = kinds
         self.source.widened = self._widened = widened
         if kinds == before and widened == wider:

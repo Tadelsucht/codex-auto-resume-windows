@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "Dni godzin ciszy",
   "field.quiet_hours_end": "Godziny ciszy do",
   "field.quiet_hours_start": "Godziny ciszy od",
+  "field.allow_agent_created_threads": "Wznawiaj rozmowy utworzone przez agenta",
   "field.recover_auth_service_transient": "Awarie usługi logowania",
   "field.recover_network_transient": "Awarie sieci",
   "field.recover_rate_limit_transient": "Tymczasowe limity żądań",

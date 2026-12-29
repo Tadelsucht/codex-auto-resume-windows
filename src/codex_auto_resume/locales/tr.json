@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "Sessiz saat günleri",
   "field.quiet_hours_end": "Sessiz saat bitişi",
   "field.quiet_hours_start": "Sessiz saat başlangıcı",
+  "field.allow_agent_created_threads": "Ajanın oluşturduğu konuşmaları sürdür",
   "field.recover_auth_service_transient": "Oturum açma hizmeti hataları",
   "field.recover_network_transient": "Ağ hataları",
   "field.recover_rate_limit_transient": "Geçici hız sınırları",

@@ -184,7 +184,10 @@ def settings_schema() -> dict:
             described["anyOf"] = [{"enum": list(entry["choices"])}, {"pattern": entry["custom"]["pattern"]}]
         elif "choices" in entry:
             described["enum"] = list(entry["choices"])
-        if name.startswith("recover_"):
+        if name == "allow_agent_created_threads":
+            described["description"] = ("Allow recovery of agent-created desktop conversations regardless of "
+                                        "the turn trigger. Other eligibility and recovery checks still apply.")
+        elif name.startswith("recover_"):
             described["description"] = ("Recover interruptions classified as %s. "
                                         "Turning this on can never widen what counts as "
                                         "recoverable; the classifier decides that."

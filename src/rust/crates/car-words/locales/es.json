@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "Horas de silencio los días",
   "field.quiet_hours_end": "Horas de silencio hasta",
   "field.quiet_hours_start": "Horas de silencio desde",
+  "field.allow_agent_created_threads": "Reanudar conversaciones creadas por agentes",
   "field.recover_auth_service_transient": "Errores del servicio de inicio de sesión",
   "field.recover_network_transient": "Errores de red",
   "field.recover_rate_limit_transient": "Límites de frecuencia temporales",

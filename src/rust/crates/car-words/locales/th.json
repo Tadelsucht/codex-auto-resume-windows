@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "ช่วงเวลาเงียบในวัน",
   "field.quiet_hours_end": "ช่วงเวลาเงียบจนถึง",
   "field.quiet_hours_start": "ช่วงเวลาเงียบตั้งแต่",
+  "field.allow_agent_created_threads": "ดำเนินการสนทนาที่เอเจนต์สร้างต่อ",
   "field.recover_auth_service_transient": "บริการลงชื่อเข้าใช้ล้มเหลว",
   "field.recover_network_transient": "เครือข่ายล้มเหลว",
   "field.recover_rate_limit_transient": "ขีดจำกัดอัตราชั่วคราว",

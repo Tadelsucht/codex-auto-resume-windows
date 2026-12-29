@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "Jam tenang pada",
   "field.quiet_hours_end": "Jam tenang sampai",
   "field.quiet_hours_start": "Jam tenang mulai",
+  "field.allow_agent_created_threads": "Lanjutkan percakapan yang dibuat agen",
   "field.recover_auth_service_transient": "Kegagalan layanan masuk",
   "field.recover_network_transient": "Kegagalan jaringan",
   "field.recover_rate_limit_transient": "Batas laju sementara",

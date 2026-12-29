@@ -557,6 +557,7 @@
   "field.quiet_hours_days": "조용한 시간 요일",
   "field.quiet_hours_end": "조용한 시간 끝",
   "field.quiet_hours_start": "조용한 시간 시작",
+  "field.allow_agent_created_threads": "에이전트가 만든 대화 재개",
   "field.recover_auth_service_transient": "로그인 서비스 오류",
   "field.recover_network_transient": "네트워크 오류",
   "field.recover_rate_limit_transient": "일시적 요청 제한",
