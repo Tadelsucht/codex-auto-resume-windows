@@ -1,19 +1,5 @@
 use super::*;
 
-// SQLite turn times already use whole seconds. Match the fixture file's
-// write time to the simulated turn instead of the speed of the test PC.
-pub(super) fn quiet_rollout(root: &std::path::Path, thread: &str, at: f64) {
-    std::fs::File::options()
-        .write(true)
-        .open(
-            root.join("sessions")
-                .join(format!("rollout-{thread}.jsonl")),
-        )
-        .unwrap()
-        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs_f64(at))
-        .unwrap();
-}
-
 impl Day {
     fn after_read(&self, at: usize, hook: impl FnOnce() + Send + 'static) {
         *self.reads.after.lock().unwrap() = Some((at, Box::new(hook)));

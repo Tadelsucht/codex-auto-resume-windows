@@ -1,206 +1,25 @@
 //! These checks run in fixr5_helper, whose executable can also serve as a scratch stdio engine.
 use car_codex::documented::{self, Reader, Scope, Tables};
-use car_codex::system::{System, object};
 use car_codex::{Error, Result, pairing, paths::kind};
-use car_machine::{
-    compat::loads,
-    json::{Map, Value, to_string},
-    pyval,
-};
+use car_machine::{json::Value, pyval};
+#[cfg(feature = "soak-probe")]
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(feature = "soak-probe")]
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 
 const ID: &str = super::THREAD;
-const PRIVATE: &str = "private-iris-3793";
+mod script;
+pub(super) use script::server;
+use script::{Clock, PRIVATE, file};
 mod compare;
 mod lag_case;
 mod probe;
 mod sqlite;
 #[cfg(feature = "soak-probe")]
 mod watch_case;
-
-#[derive(Default)]
-struct Clock(AtomicU64, std::sync::atomic::AtomicBool);
-impl System for Clock {
-    fn env(&self, _: &str) -> Option<String> {
-        None
-    }
-    fn processes_named(&self, _: &[&str], _: &[&str]) -> Result<Vec<Value>> {
-        panic!()
-    }
-    fn resource_users(&self, _: &[String]) -> Result<Vec<Value>> {
-        panic!()
-    }
-    fn process_identity(&self, pid: &Value) -> Result<Value> {
-        Ok(object(vec![
-            ("pid", pid.clone()),
-            ("created", Value::from(42)),
-        ]))
-    }
-    fn signer(&self, _: &str) -> std::result::Result<String, Option<&'static str>> {
-        Ok("OpenAI OpCo, LLC".to_owned())
-    }
-    fn own_pid(&self) -> i64 {
-        i64::from(std::process::id())
-    }
-    fn monotonic(&self) -> f64 {
-        let now = self.0.load(Ordering::SeqCst) as f64;
-        if self.1.load(Ordering::SeqCst) && std::thread::current().name() == Some("read-idle") {
-            self.0.fetch_add(60, Ordering::SeqCst) as f64 + 60.
-        } else {
-            now
-        }
-    }
-    fn resolve(&self, text: &str) -> Option<String> {
-        Some(text.to_owned())
-    }
-    fn restart_manager_available(&self) -> bool {
-        false
-    }
-    fn package_roots(&self, _: &str) -> Result<Vec<String>> {
-        Ok(vec![])
-    }
-}
-
-fn record(home: &Path, line: &str) {
-    let mut log = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(home.join("calls"))
-        .unwrap();
-    writeln!(log, "{line}").unwrap();
-}
-
-pub(super) fn server(home: &Path) {
-    record(home, "start");
-    let mut lines = std::io::stdin().lines();
-    while let Some(Ok(line)) = lines.next() {
-        let request = loads(&line).unwrap().into_object().unwrap();
-        let method = pyval::text(&request["method"]).unwrap();
-        record(home, method);
-        let mode = std::fs::read_to_string(home.join("mode")).unwrap_or_default();
-        if method == "initialized" {
-            continue;
-        }
-        let Value::Object(params) = &request["params"] else {
-            panic!()
-        };
-        let id = &request["id"];
-        let result = if method == "initialize" {
-            object(vec![
-                (
-                    "codexHome",
-                    Value::from(if mode == "home" {
-                        "."
-                    } else {
-                        home.to_str().unwrap()
-                    }),
-                ),
-                (
-                    "platformOs",
-                    Value::from(if mode == "os" { "other" } else { "windows" }),
-                ),
-            ])
-        } else {
-            if mode != "ok" {
-                assert_eq!(pyval::text(&params["threadId"]), Some(ID));
-            }
-            match mode.as_str() {
-                "late" => {
-                    // Both calls are individually faster than the budget.
-                    let first = !params.contains_key("cursor");
-                    std::thread::sleep(std::time::Duration::from_secs(if first { 5 } else { 17 }));
-                    if first {
-                        println!(
-                            r#"{{"id":{},"result":{{"data":[],"nextCursor":"again"}}}}"#,
-                            encode(id.clone())
-                        );
-                        continue;
-                    }
-                }
-                "dies" if params.contains_key("cursor") => return,
-                "dies" => {
-                    println!(
-                        "{}",
-                        encode(object(vec![
-                            ("id", id.clone()),
-                            (
-                                "result",
-                                object(vec![
-                                    ("data", Value::Array(vec![])),
-                                    ("nextCursor", Value::lit("again"))
-                                ])
-                            )
-                        ]))
-                    );
-                    continue;
-                }
-                "cut" => {
-                    print!(r#"{{"id":2,"result":{{"data":[]"#);
-                    return;
-                }
-                "large" => {
-                    println!(
-                        r#"{{"id":{},"result":{{"data":[],"nextCursor":null,"private":"{}"}}}}"#,
-                        encode(id.clone()),
-                        PRIVATE.repeat(70_000)
-                    );
-                    continue;
-                }
-                "oversize" => {
-                    println!(
-                        r#"{{"id":2,"result":{{"data":[],"nextCursor":null,"private":"{}"}}}}"#,
-                        PRIVATE.repeat(550_000)
-                    );
-                    return;
-                }
-                "malformed" => {
-                    println!(r#"{{"id":2,"result":{{"data":[]}}}}"#);
-                    continue;
-                }
-                "refuse" => {
-                    println!(
-                        "{}",
-                        encode(object(vec![
-                            ("id", id.clone()),
-                            ("error", Value::from(PRIVATE))
-                        ]))
-                    );
-                    continue;
-                }
-                "ask" => {
-                    println!(r#"{{"method":"unwanted","id":95}}"#);
-                    let refusal = loads(&lines.next().unwrap().unwrap())
-                        .unwrap()
-                        .into_object()
-                        .unwrap();
-                    assert_eq!(refusal["id"], Value::from(95));
-                    assert!(refusal.contains_key("error"));
-                    record(home, "refused");
-                }
-                _ => {}
-            }
-            match mode.parse() {
-                Ok(n) => sqlite::serve(home, n, method, params),
-                Err(_) => object(vec![
-                    ("data", Value::Array(vec![])),
-                    ("nextCursor", Value::Null),
-                ]),
-            }
-        };
-        println!(
-            "{}",
-            encode(object(vec![("id", id.clone()), ("result", result)]))
-        );
-    }
-    record(home, "end");
-}
-
-fn encode(value: Value) -> String {
-    to_string(&value, &Default::default()).unwrap()
-}
 
 pub(super) fn run() {
     lag_case::run();

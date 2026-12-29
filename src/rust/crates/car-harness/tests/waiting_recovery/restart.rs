@@ -9,11 +9,7 @@ impl Day {
             sim: self.world.sim.clone(),
             own: vec![self.thread.clone()],
         };
-        let clock = self.world.clock.clone();
-        self.source = LocalSource::new(Arc::new(PolicyOs), self.reads.root.to_str().unwrap(), None)
-            .unwrap()
-            .with_documented(Some(self.reads.clone()))
-            .with_read_clock(Arc::new(move || clock.now()), 1000);
+        self.source = fixture::source(&self.world, &self.reads.root, self.reads.clone());
         self.world.engine = side.engine(
             &self.world.store,
             Arc::new(Guarded::null()),
@@ -198,7 +194,7 @@ fn no_supersession_from_a_missing_ordinal() {
     use car_policy::plug::RecordPurpose;
     let mut d = Day::warm();
     d.world.codex(|db| db.complete(&d.thread, BASE + 100.));
-    review::quiet_rollout(&d.reads.root, &d.thread, BASE + 100.);
+    quiet_rollout(&d.reads.root, &d.thread, BASE + 100.);
     d.tick(65.);
     let app = d.world.sim.app_identity().unwrap();
     let mut record = d.world.store.all_records().unwrap().pop().unwrap();
