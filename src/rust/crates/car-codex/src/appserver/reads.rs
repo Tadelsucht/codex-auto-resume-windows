@@ -33,7 +33,11 @@ fn frame(input: &mut impl BufRead) -> std::io::Result<Map> {
         .ok_or_else(invalid)
 }
 
-pub(super) fn spawn(stdout: Closable, input: Arc<Input>, answers: SyncSender<Map>) -> Result<Pump> {
+pub(super) fn spawn(
+    stdout: Closable,
+    input: Arc<Input>,
+    answers: SyncSender<Map>,
+) -> Result<Reader> {
     let (finished, done) = sync_channel(1);
     let thread = car_machine::stack::try_spawn_deep("read-pages", move || {
         let _ = car_machine::caught::catch(|| {
@@ -63,7 +67,7 @@ pub(super) fn spawn(stdout: Closable, input: Arc<Input>, answers: SyncSender<Map
         let _ = finished.send(());
     })
     .map_err(|_| Error::unavailable())?;
-    Ok(Pump::Pages { done, thread })
+    Ok(Reader { done, thread })
 }
 
 pub(super) struct Own {

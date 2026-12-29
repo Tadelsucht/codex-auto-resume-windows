@@ -11,6 +11,7 @@ fn tick(name: &str, expected: &str) {
     let world = World {
         paused: name == "paused",
         failed: name == "failed",
+        recorded_only: name == "recorded",
         ..World::default()
     };
     if name != "empty" {
@@ -76,6 +77,16 @@ fn retiring() {
         "clock usage_checks_asked records.first projection clock clock records.watch records.observe \
         prune clock usage_checks_asked get.other usage_check_taken",
     )
+}
+#[test]
+fn recorded_after_detection_failure() {
+    tick(
+        "recorded",
+        &SENDING.replace(
+            "passed_over log.failed_turns_seen",
+            "log.detection_unavailable_recorded_only",
+        ),
+    );
 }
 #[test]
 fn failed() {

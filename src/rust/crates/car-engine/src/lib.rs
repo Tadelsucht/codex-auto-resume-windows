@@ -500,10 +500,11 @@ impl Engine {
         let failed = self.collect_for_tick(&mut recorded_only).is_err();
         self.detection_failed = Some(failed);
         if failed {
-            self.log(None, "detection_unavailable_no_submission", Value::Null);
             if !recorded_only {
+                self.log(None, "detection_unavailable_no_submission", Value::Null);
                 return Ok(());
             }
+            self.log(None, "detection_unavailable_recorded_only", Value::Null);
         }
         let due = self.records_of(UNSENT)?;
         // P12: how many sends may wait for their receipts at once - 1, one after another in this thread, unless the

@@ -41,6 +41,7 @@ pub struct World {
     pub channel: bool,
     pub odd_settings: bool,
     pub failed: bool,
+    pub recorded_only: bool,
     pub markers_error: bool,
     pub observation_missing: bool,
     pub duplicate_proof: bool,
@@ -423,9 +424,14 @@ impl Source for World {
         self.note("progress");
         Ok(Default::default())
     }
+    fn history_fallback(&self) -> bool {
+        self.recorded_only
+    }
     fn latest_failures(&self, _: f64, _: &[&str], _: bool, _: bool) -> Py<Vec<Map>> {
         self.note("latest_failures");
-        if self.failed {
+        if self.recorded_only {
+            Err("SourceError")
+        } else if self.failed {
             Err("OSError")
         } else if let Some(age) = self.unknown_age {
             let mut failure = record();

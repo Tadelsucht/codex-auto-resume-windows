@@ -30,14 +30,6 @@ mod reader;
 mod reads;
 mod wire;
 
-enum Pump {
-    Finite(Reader),
-    Pages {
-        done: Receiver<()>,
-        thread: std::thread::JoinHandle<()>,
-    },
-}
-
 pub use helper::*;
 use input::Input;
 pub use oversize::*;
@@ -254,7 +246,7 @@ pub struct Protocol<'a> {
     process: Option<Child>,
     input: Arc<Input>,
     answers: Option<Receiver<Map>>,
-    reader: Option<Pump>,
+    reader: Option<Reader>,
     /// `process.stdout.close()`, as the reader sees it.
     closed: Arc<AtomicBool>,
     sequence: i64,
@@ -323,15 +315,12 @@ impl<'a> Protocol<'a> {
         self.answers = Some(receive);
         if let Some(stdout) = stdout {
             let input = Arc::clone(&self.input);
-            let stdout = Closable {
-                inner: stdout,
-                closed: Arc::clone(&self.closed),
-            };
+            let stdout = Closable::new(stdout, Arc::clone(&self.closed))?;
             self.reader = Some(if let Some(mark) = own {
                 mark.mark(system, pid)?;
                 reads::spawn(stdout, input, send)?
             } else {
-                Pump::Finite(spawn_reader(stdout, input, send))
+                spawn_reader(stdout, input, send)
             });
         }
         let version = self.backend.product_version.clone();
@@ -489,8 +478,7 @@ impl<'a> Protocol<'a> {
     }
 
     /// `__exit__`: close the helper's input, give it EXIT_SECONDS to end, end it, give the reader JOIN_SECONDS, then
-    /// close its stdout: the close waits for the read in progress (a process the helper started can hold the pipe
-    /// open after the helper ended), the next read fails, and the reader thread is joined - none is left running.
+    /// cancel a pending read if a descendant still holds the output pipe.
     /// v0.6.29: a line the helper does not read holds none of these steps up (`input.rs`).
     pub fn close(&mut self) {
         shut(
@@ -507,7 +495,7 @@ impl<'a> Protocol<'a> {
 fn shut(
     process: &mut Option<Child>,
     input: &Input,
-    reader: &mut Option<Pump>,
+    reader: &mut Option<Reader>,
     closed: &AtomicBool,
     answers: &mut Option<Receiver<Map>>,
 ) {
@@ -521,20 +509,7 @@ fn shut(
     }
     input.finish(JOIN_SECONDS);
     if let Some(reader) = reader.take() {
-        let done = match &reader {
-            Pump::Finite(reader) => &reader.done,
-            Pump::Pages { done, .. } => done,
-        };
-        let _ = done.recv_timeout(Duration::from_secs_f64(JOIN_SECONDS));
-        closed.store(true, Ordering::SeqCst);
-        match reader {
-            Pump::Finite(reader) => {
-                let _ = reader.join();
-            }
-            Pump::Pages { thread, .. } => {
-                let _ = thread.join();
-            }
-        }
+        reader.finish(closed);
     }
     *answers = None;
 }

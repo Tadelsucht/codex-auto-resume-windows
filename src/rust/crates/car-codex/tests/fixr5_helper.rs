@@ -73,6 +73,11 @@ fn engine(args: &[String]) {
     }
     let exe = std::env::current_exe().unwrap();
     let mode = std::fs::read_to_string(exe.with_file_name("mode")).unwrap();
+    if mode == "retained" {
+        let home = PathBuf::from(std::env::var_os("CODEX_HOME").unwrap());
+        nu12::server(&home);
+        return retained::leave_child(&home);
+    }
     if mode == "nu12" {
         return nu12::server(Path::new(&std::env::var_os("CODEX_HOME").unwrap()));
     }
@@ -197,15 +202,24 @@ fn a_server_without_a_home_is_refused(world: World) -> bool {
 }
 
 mod nu12;
+#[path = "fixr5_helper/retained.rs"]
+mod retained;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|s| s == "hold-output") {
+        return retained::hold(Path::new(&args[1]));
+    }
+    if args == ["retained"] {
+        return retained::run();
+    }
     if args
         .iter()
         .any(|each| ["--version", "--help", "queue", "app-server"].contains(&each.as_str()))
     {
         return engine(&args);
     }
+    retained::run();
     nu12::run();
     type Check = fn(World) -> bool;
     let checks: [(&str, Check); 3] = [
