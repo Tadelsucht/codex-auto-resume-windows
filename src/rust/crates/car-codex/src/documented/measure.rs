@@ -1,6 +1,8 @@
 //! Live comparison. The file side uses LocalSource. On the other side only
 //! query the real Reader's private in-memory connections. No copy on disk,
 //! global switch, conversation identifier or free-form diagnostic in the result.
+#[path = "lag.rs"]
+mod lag;
 use super::*;
 use crate::{
     LocalSource,
@@ -76,6 +78,33 @@ fn reduced<T>(result: Result<T>) -> Answer<T> {
 }
 
 pub(super) fn compare(reader: Reader, id: &str, after: &After, marker: &str) -> Measurement {
+    compare_lag(reader, id, after, marker, LAG_MS.unwrap_or(0))
+}
+
+impl LiveProbe {
+    #[allow(clippy::too_many_arguments)]
+    pub fn measure_with_lag(
+        self,
+        system: Arc<dyn System>,
+        home: &str,
+        engine: &str,
+        version: &str,
+        id: &str,
+        after: &After,
+        marker: &str,
+        lag_ms: u64,
+    ) -> Measurement {
+        compare_lag(
+            Reader::with_probe(system, home, engine, version, Some(self)),
+            id,
+            after,
+            marker,
+            lag_ms,
+        )
+    }
+}
+
+fn compare_lag(reader: Reader, id: &str, after: &After, marker: &str, lag_ms: u64) -> Measurement {
     let start = Instant::now();
     let mut report = Measurement::default();
     let scope = Scope {
@@ -106,30 +135,47 @@ pub(super) fn compare(reader: Reader, id: &str, after: &After, marker: &str) -> 
         let name = file(src.resolve("history"))?;
         sql::connect(&Path::new(&src.home).join(name)).map_err(|_| "database")
     };
-    let anchor = source.and_then(|src| {
-        let query = "SELECT EXISTS(SELECT 1 FROM thread_turns
-                     WHERE thread_id=? AND turn_id=? AND rollout_ordinal=?)";
-        let found: bool = baseline()?
-            .query_row(query, rusqlite::params![id, turn, after.ordinal], |row| {
-                row.get(0)
-            })
-            .map_err(|_| "database")?;
-        if !found {
-            return Err("anchor");
-        }
-        Ok(src)
+    let completed = baseline().and_then(|db| {
+        let row = sql::first(
+            &db,
+            "SELECT completed_at FROM thread_turns
+            WHERE thread_id=? AND turn_id=? AND rollout_ordinal=?",
+            &[
+                Param::Text(id),
+                Param::Text(turn),
+                Param::Int(after.ordinal),
+            ],
+        )
+        .map_err(|_| "database")?
+        .ok_or("anchor")?;
+        Ok(row.at(0).value())
     });
-    let suffix = Sample::get(
-        &reader,
-        "history",
-        &Scope {
-            after: Some(after.clone()),
-            ..scope.clone()
-        },
-        anchor,
-    );
+    let walk = source.ok().and_then(|s| s.observe_rollout(id));
+    let mut full = Sample::get(&reader, "history", &scope, source);
+    let walk = walk.filter(|w| source.is_ok_and(|s| w.unchanged(s, id)));
     let q = Sample::get(&reader, "queue", &scope, source);
-    let full = Sample::get(&reader, "history", &scope, source);
+    // A followed conversation is read in full and placed from the stored
+    // record. A later-turn question reuses this exact snapshot too.
+    let placed = (|| {
+        let db = std::mem::replace(&mut full.db, Err("history"))?;
+        let (db, latest, observation) = source?
+            .probe_decisions(LiveProbe, db, id, after, completed?, marker)
+            .map_err(|_| "anchor")?;
+        full.db = Ok(db);
+        Ok((latest, observation))
+    })();
+    if let Err(reason) = placed {
+        full.db = Err(reason);
+    }
+    let suffix = &full;
+    report.check("latest", full.cost, || {
+        let got = &placed.as_ref().map_err(|e| *e)?.0;
+        Ok(reduced(got.clone())? == file(source?.latest(id))?)
+    });
+    report.check("turn_observation", full.cost, || {
+        let got = &placed.as_ref().map_err(|e| *e)?.1;
+        Ok(reduced(got.clone())? == file(source?.turn_observation(id, turn, marker))?)
+    });
     let number = Value::from(after.ordinal);
     let anchored = || {
         let db = suffix.db()?;
@@ -251,12 +297,7 @@ pub(super) fn compare(reader: Reader, id: &str, after: &After, marker: &str) -> 
     for name in ["projection", "projections"] {
         report.check(name, full.cost, || {
             let db = full.db()?;
-            let query = "SELECT EXISTS(SELECT 1 FROM sqlite_master
-                       WHERE name='thread_history_projection_state')";
-            let present: bool = db.query_row(query, [], |r| r.get(0)).map_err(|_| "table")?;
-            if present {
-                return Err("projection");
-            }
+            let fresh = reduced(source?.documented_fresh(db, id, lag_ms, walk.as_ref()))?;
             let want = if name == "projection" {
                 file(source?.projection(id))?
             } else {
@@ -267,11 +308,11 @@ pub(super) fn compare(reader: Reader, id: &str, after: &After, marker: &str) -> 
                         .ok_or("database")?,
                 )?
             };
-            if want.get("table") == Some(&Value::Null) {
-                return Err("database");
+            match want.get("fresh") {
+                Some(Value::Bool(file)) => Ok(Some(*file) == fresh),
+                Some(Value::Null) => Ok(fresh.is_none()),
+                _ => Err("file_projection"),
             }
-            Ok(want.get("table") == Some(&Value::Bool(false))
-                && want.get("fresh") == Some(&Value::Null))
         });
     }
     report.check("reset_hint", suffix.cost, || {
@@ -302,7 +343,6 @@ pub(super) fn compare(reader: Reader, id: &str, after: &After, marker: &str) -> 
     });
     // These reads need facts which this representation intentionally cannot supply.
     for (name, reason) in [
-        ("latest", "stored_ordinal"),
         ("latest_failures", "stored_ordinal"),
         ("passed_over", "stored_ordinal"),
         ("passed_over_remembered", "stored_ordinal"),
@@ -312,7 +352,6 @@ pub(super) fn compare(reader: Reader, id: &str, after: &After, marker: &str) -> 
         ("progress", "missing_anchor"),
         ("later_turns", "missing_anchor"),
         ("queued_fingerprints", "words"),
-        ("turn_observation", "item_order"),
     ] {
         report.check(name, Cost::default(), || Err(reason));
     }

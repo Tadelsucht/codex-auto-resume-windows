@@ -15,8 +15,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const ID: &str = super::THREAD;
 const PRIVATE: &str = "private-iris-3793";
 mod compare;
+mod lag_case;
 mod probe;
 mod sqlite;
+#[cfg(feature = "soak-probe")]
+mod watch_case;
 
 #[derive(Default)]
 struct Clock(AtomicU64, std::sync::atomic::AtomicBool);
@@ -200,6 +203,7 @@ fn encode(value: Value) -> String {
 }
 
 pub(super) fn run() {
+    lag_case::run();
     probe::run();
     let world = super::World::new("nu12");
     let home = world.0.join("home");
@@ -230,6 +234,8 @@ pub(super) fn run() {
     assert!(read().is_err());
     assert_eq!(count("start"), 0);
     documented::set_on(true);
+    #[cfg(feature = "soak-probe")]
+    watch_case::run();
     let other = Scope {
         threads: vec!["90000000-0000-7000-8000-000000000002".into()],
         ..Scope::default()

@@ -364,9 +364,9 @@ pub(super) fn cases() {
             }),
             None,
             2,
-            5,
+            7,
         ),
-        (None, Some(1), 1, 4),
+        (None, Some(1), 1, 6),
     ] {
         let before = calls();
         let db = reader

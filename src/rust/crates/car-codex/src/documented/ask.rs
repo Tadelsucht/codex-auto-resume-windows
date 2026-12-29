@@ -42,7 +42,7 @@ pub(super) fn read(
     match kind.name {
         "queue" => {
             let mut seen = HashSet::new();
-            pages.list(READ_METHODS[2], None, LIMIT, |row| {
+            pages.list(READ_METHODS[2], None, LIMIT, false, |row| {
                 let key = reduce::uuid(row, "id")?;
                 if !seen.insert(key.to_owned()) {
                     return Err(Error::unavailable());
@@ -59,38 +59,53 @@ pub(super) fn read(
             let mut turns = Vec::new();
             let mut seen = HashSet::new();
             let count = scope.newest.map(|n| n as usize);
+            let mut keep = None;
+            let mut truncated = false;
             if count != Some(0) {
-                pages.list(
+                truncated = pages.list(
                     READ_METHODS[0],
                     None,
                     count.unwrap_or(LIMIT).min(LIMIT),
+                    false,
                     |row| {
                         let turn = reduce::turn(row)?;
-                        if !seen.insert(turn.id.clone()) {
+                        // Starts have only second resolution. Equal starts cannot
+                        // establish which failure came last.
+                        if turns
+                            .last()
+                            .is_some_and(|t: &reduce::Turn| t.start <= turn.start)
+                            || !seen.insert(turn.id.clone())
+                        {
                             return Err(Error::unavailable());
                         }
                         let anchor = after.is_some_and(|a| a.turn_id == turn.id);
                         turns.push(turn);
-                        Ok(anchor || count == Some(turns.len()))
+                        if anchor || count == Some(turns.len()) {
+                            keep = Some(turns.len());
+                        }
+                        Ok(keep.is_some())
                     },
                 )?;
             }
-            if after.is_some_and(|a| turns.last().is_none_or(|t| t.id != a.turn_id)) {
+            if after.is_some() && keep.is_none() {
                 return Err(Error::unavailable());
             }
             let mut items = HashSet::new();
-            for (index, turn) in turns.iter().rev().enumerate() {
+            let mut checked_items = false;
+            // Every returned row participates in the ordering proof. Only
+            // turns in the requested suffix need items or an ordinal.
+            let selected = &turns[..keep.unwrap_or(turns.len())];
+            for (index, turn) in selected.iter().rev().enumerate() {
                 let number = tables::ordinal(after, index as i64 + 1, 1)?;
                 let mut first = None;
-                pages.list(READ_METHODS[1], Some(&turn.id), 8, |row| {
-                    let item = match row.get("item") {
-                        Some(inner) if !row.contains_key("type") && row.contains_key("turnId") => {
-                            checked(inner, id, Some(&turn.id))?
-                        }
-                        Some(_) => return Err(Error::unavailable()),
-                        None => row,
-                    };
+                let mut last = None;
+                let initial = items.len();
+                pages.list(READ_METHODS[1], Some(&turn.id), 8, false, |row| {
+                    let item = item_row(row, id, &turn.id)?;
                     let key = reduce::item_id(item)?;
+                    if !checked_items {
+                        last = Some((key.to_owned(), reduce::text(item, "type")?.to_owned()));
+                    }
                     if !items.insert(key.to_owned()) {
                         return Err(Error::unavailable());
                     }
@@ -99,18 +114,52 @@ pub(super) fn read(
                     }
                     Ok(false)
                 })?;
+                // A single item has no ordering ambiguity. Check the first
+                // multi-item turn once for this engine walk, not every turn.
+                if !checked_items && items.len() - initial > 1 {
+                    let mut same = false;
+                    let more = pages.list(READ_METHODS[1], Some(&turn.id), 1, true, |row| {
+                        let item = item_row(row, id, &turn.id)?;
+                        let key = reduce::item_id(item)?;
+                        let kind = reduce::text(item, "type")?;
+                        same = last.as_ref().is_some_and(|(k, t)| k == key && t == kind);
+                        Ok(true)
+                    })?;
+                    if !same || !more {
+                        return Err(Error::unavailable());
+                    }
+                    checked_items = true;
+                }
                 tables::turn(&tx, id, turn, number, first)?;
+            }
+            if count != Some(0) {
+                let mut oldest = None;
+                let more = pages.list(READ_METHODS[0], None, 1, true, |row| {
+                    oldest = Some(reduce::turn(row)?);
+                    Ok(true)
+                })?;
+                let consistent = match (turns.last(), oldest) {
+                    (None, None) => !more,
+                    (Some(tail), Some(old)) if truncated => {
+                        more && old.start < tail.start && !seen.contains(&old.id)
+                    }
+                    (Some(tail), Some(old)) => more == (turns.len() > 1) && old == *tail,
+                    _ => false,
+                };
+                if !consistent {
+                    return Err(Error::unavailable());
+                }
             }
             // An offset cursor can repeat a row (checked above), a stable cursor
             // can skip a new head entirely. Fence the item reads too. With turns
             // appended at the head, either insertion changes this witness.
             if let Some(head) = turns.first() {
                 let mut same = false;
-                pages.list(READ_METHODS[0], None, 1, |row| {
+                let more = pages.list(READ_METHODS[0], None, 1, false, |row| {
                     same = reduce::turn(row)? == *head;
                     Ok(true)
                 })?;
-                if !same {
+                if !same || more != (truncated || turns.len() > 1) {
                     return Err(Error::unavailable());
                 }
             }
@@ -120,6 +169,16 @@ pub(super) fn read(
     tx.commit()?;
     db.execute_batch("PRAGMA query_only=ON")?;
     Ok(db)
+}
+
+fn item_row<'a>(row: &'a Map, id: &str, turn: &str) -> Result<&'a Map> {
+    match row.get("item") {
+        Some(inner) if !row.contains_key("type") && row.contains_key("turnId") => {
+            checked(inner, id, Some(turn))
+        }
+        Some(_) => Err(Error::unavailable()),
+        None => Ok(row),
+    }
 }
 
 fn checked<'a>(value: &'a Value, thread: &str, turn: Option<&str>) -> Result<&'a Map> {
@@ -147,13 +206,16 @@ struct Pages<'a> {
 }
 
 impl Pages<'_> {
+    // A visitor can stop at the end of this page. Return whether
+    // a cursor remains, so the caller can check the opposite endpoint.
     fn list(
         &mut self,
         method: &str,
         turn: Option<&str>,
         limit: usize,
+        opposite: bool,
         mut visit: impl FnMut(&Map) -> Result<bool>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let mut seen = HashSet::new();
         let mut cursor = None;
         while self.remaining > 0 {
@@ -167,9 +229,15 @@ impl Pages<'_> {
             }
             if let Some(id) = turn {
                 params.push(("turnId", Value::from(id)));
-                params.push(("sortDirection", Value::lit("asc")));
+                params.push((
+                    "sortDirection",
+                    Value::lit(if opposite { "desc" } else { "asc" }),
+                ));
             } else if method == READ_METHODS[0] {
-                params.push(("sortDirection", Value::lit("desc")));
+                params.push((
+                    "sortDirection",
+                    Value::lit(if opposite { "asc" } else { "desc" }),
+                ));
                 params.push(("itemsView", Value::lit("notLoaded")));
             }
             let result = (self.call)(method, object(params))?;
@@ -197,13 +265,15 @@ impl Pages<'_> {
                 }
                 _ => return Err(Error::unavailable()),
             }
-            for row in rows {
-                if visit(checked(row, self.thread, turn)?)? {
-                    return Ok(());
-                }
+            if opposite && rows.is_empty() && cursor.is_some() {
+                return Err(Error::unavailable());
             }
-            if cursor.is_none() {
-                return Ok(());
+            let mut stop = false;
+            for row in rows {
+                stop |= visit(checked(row, self.thread, turn)?)?;
+            }
+            if stop || cursor.is_none() {
+                return Ok(cursor.is_some());
             }
         }
         Err(Error::unavailable())

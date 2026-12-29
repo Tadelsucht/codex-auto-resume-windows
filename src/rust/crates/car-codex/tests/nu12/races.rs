@@ -1,21 +1,12 @@
 use super::*;
+#[path = "direction.rs"]
+mod direction;
 
 const NEW: &str = "90000000-0000-7000-8000-000000000003";
 const OLD: &str = "90000000-0000-7000-8000-000000000004";
 
 fn turns(ids: &[&str], more: bool) -> Value {
-    let rows = ids.iter().map(|id| loads(&format!(r#"{{"id":"{id}","status":"completed","startedAt":1780000000,"completedAt":1780000001,"error":null}}"#)).unwrap()).collect();
-    object(vec![
-        ("data", Value::Array(rows)),
-        (
-            "nextCursor",
-            if more {
-                Value::lit("next")
-            } else {
-                Value::Null
-            },
-        ),
-    ])
+    direction::listed(ids, more, false)
 }
 fn items(id: &str) -> Value {
     loads(&format!(r#"{{"data":[{{"id":"item-{id}","type":"userMessage","clientId":null,"content":[{{"type":"text","text":"{MARK}"}}]}}],"nextCursor":null}}"#)).unwrap()
@@ -52,6 +43,8 @@ fn newest_does_not_ask_old_items() {
             if let Some(id) = p.get("turnId") {
                 assert!(pyval::is(id, NEW));
                 items(NEW)
+            } else if pyval::is(&p["sortDirection"], "asc") {
+                turns(&[OLD], true)
             } else if p["limit"] == Value::from(1) {
                 turns(&[NEW], true)
             } else {
@@ -70,6 +63,8 @@ fn anchor_on_next_page_includes_its_own_items_and_no_older_turns() {
             let id = pyval::text(id).unwrap();
             asked.push(id.to_string());
             items(id)
+        } else if pyval::is(&p["sortDirection"], "asc") {
+            turns(&[OLD], true)
         } else if next {
             turns(&[OTHER, OLD], false)
         } else {
@@ -94,6 +89,8 @@ fn anchor_stops_even_when_many_more_pages_follow() {
         assert!(!next);
         if p.contains_key("turnId") {
             items(OTHER)
+        } else if pyval::is(&p["sortDirection"], "asc") {
+            turns(&[OLD], true)
         } else {
             turns(&[OTHER], true)
         }
@@ -118,6 +115,8 @@ fn moving(add_between_pages: bool, offset: bool) {
         if let Some(id) = p.get("turnId") {
             added = true;
             items(pyval::text(id).unwrap())
+        } else if pyval::is(&p["sortDirection"], "asc") {
+            turns(&[OTHER], true)
         } else if next {
             added = add_between_pages;
             if offset {
@@ -152,6 +151,8 @@ fn two_insertions_during_one_read_cannot_hide_a_new_turn() {
         if let Some(id) = p.get("turnId") {
             head = THREAD;
             items(pyval::text(id).unwrap())
+        } else if pyval::is(&p["sortDirection"], "asc") {
+            turns(&[OTHER], true)
         } else if next {
             head = OLD;
             turns(&[OTHER], false)
@@ -213,17 +214,19 @@ fn newest_across_two_pages_never_fetches_the_tail() {
             count += 1;
             if let Some(id) = p.get("turnId") {
                 items(pyval::text(id).unwrap())
+            } else if pyval::is(&p["sortDirection"], "asc") {
+                turns(&[OLD], true)
             } else if next {
-                let mut page = turns(&[OTHER, OLD], true).into_object().unwrap();
+                let mut page = turns(&[NEW, OTHER], true).into_object().unwrap();
                 page.insert("nextCursor".into(), Value::lit("older"));
                 Value::Object(page)
             } else {
-                turns(&[NEW], true)
+                turns(&[THREAD], true)
             }
         },
     )
     .unwrap();
-    assert_eq!(count, 5);
+    assert_eq!(count, 6);
     assert_eq!(
         db.query_row("SELECT count(*) FROM thread_turns", [], |r| r
             .get::<_, i64>(0))
