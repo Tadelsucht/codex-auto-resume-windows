@@ -374,10 +374,11 @@
       "commits": [
         "c4491df8c",
         "14687a4ca",
-        "6222efb0e"
+        "6222efb0e",
+        "69a260277"
       ],
-      "sha256": "5426fe1fac54599e80a3e34cee04e55968585fe287c9fde4971d37233943ddac",
-      "keeps": "every assertion is the tag's; two injections move (PATCH/LEDGER, c4491df8c): the internal failure is a stored record the store refuses whose bad value is the home's path, and a watcher still holding on is a test thread holding its mutex and stop event; on the Rust core the dashboard-part check (Store.history patched) and StartWatcherTests' bridge check (subprocess.Popen patched, the start refused by the launch guard) are skipped (W-d)",
+      "sha256": "09b858326a9c734cc2963c21afd97d33b0c88a6855b22cc14d6053f52a522d96",
+      "keeps": "every assertion is the tag's; two injections move (PATCH/LEDGER, c4491df8c): the internal failure is a stored record the store refuses whose bad value is the home's path, and a watcher still holding on is a test thread holding its mutex and stop event; on the Rust core the described settings are the reference's beside those rustdiff/rust_settings.py names, each at its place, and the dashboard-part check (Store.history patched) and StartWatcherTests' bridge check (subprocess.Popen patched, the start refused by the launch guard) are skipped (W-d)",
       "twin": "rust/crates/car-control/tests/twin_control_dashboard.rs (a refused finished record fails history and week; the Overview still answers with status and pending, history_error generic, no path) and rust/crates/car-control/tests/twin_bridge_start_watcher.rs (the bridge's start-watcher answers ok, started true, one start of the installation's own watcher recorded by a host that makes none)"
     },
     "tests/test_convergence.py": {
@@ -3691,9 +3692,10 @@
       "class": "W-i",
       "decision": "csharp1228",
       "commits": [
-        "6587077ac"
+        "6587077ac",
+        "69a260277"
       ],
-      "sha256": "0f36ffbb9659c3b478100341bc70705e7ed553a4bca6f75a6a1f7d67297cf908",
+      "sha256": "6e74b20c34d0361a6f8bb792273b0076e6847f2b431ccf3295efde2d7ffe09c9",
       "keeps": "csharp1228: Exercise the complete request matrix in car-window start tests and retain native sender, recipient and ordering checks alongside the private-desktop peer tests."
     },
     "tests/test_host_app.py": {
@@ -3897,9 +3899,10 @@
       "class": "W-i",
       "decision": "csharp1228",
       "commits": [
-        "2acbb7cd1"
+        "2acbb7cd1",
+        "69a260277"
       ],
-      "sha256": "d6d65fc0519348816c95d04e445f3de9f7e79f2654aa4056da493a232f3dced8",
+      "sha256": "ffde8d6bf9ee47652731d344d711b40de50a3b94b6d531f46d017f0bd1db0971",
       "keeps": "csharp1228: Follow native first-show filtering, deferred activation and shared handover constants, with all page acceptances and refusals exercised in car-window reopen tests."
     },
     "tests/test_edition_audit.py": {
