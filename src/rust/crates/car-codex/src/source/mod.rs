@@ -205,6 +205,8 @@ pub struct LocalSource {
     /// P18 (v0.6.16-beta.4): the kinds of conversation besides the app's `eligibility` takes up, set by the engine
     /// from its plug each tick; empty, the standard edition's always.
     pub session_kinds: BTreeSet<String>,
+    /// NU12b: who answers where a database cannot be read. None for everybody but the watcher.
+    documented: Option<Arc<dyn crate::documented::Tables>>,
 }
 
 impl LocalSource {
@@ -222,7 +224,17 @@ impl LocalSource {
             owners: Arc::default(),
             widened: BTreeSet::new(),
             session_kinds: BTreeSet::new(),
+            documented: None,
         })
+    }
+
+    /// This reader with a second way for the databases of its own home alone.
+    pub fn with_documented(
+        mut self,
+        by: Option<Arc<dyn crate::documented::Tables>>,
+    ) -> LocalSource {
+        self.documented = by;
+        self
     }
 
     fn os(&self) -> &dyn Os {

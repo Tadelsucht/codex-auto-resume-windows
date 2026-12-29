@@ -170,6 +170,17 @@ impl LocalSource {
         after_ordinal: &Value,
         marker: &str,
     ) -> Result<Vec<Map>> {
+        self.later_turns_after(thread_id, after_ordinal, None, marker)
+    }
+
+    /// [`Self::later_turns`] with the id of the turn that ordinal belongs to, where the caller's record holds it.
+    pub fn later_turns_after(
+        &self,
+        thread_id: &str,
+        after_ordinal: &Value,
+        _after_turn: Option<&str>,
+        marker: &str,
+    ) -> Result<Vec<Map>> {
         let chain = self.following(thread_id, marker)?;
         if !pyval::is_int(after_ordinal) {
             return Err(Error::source("Invalid ordinal"));

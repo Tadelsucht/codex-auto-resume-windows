@@ -433,6 +433,16 @@ impl LocalSource {
     /// whether a later turn exists, one completed, and a completed one recorded a final agent item - lifecycle
     /// columns only.
     pub fn progress(&self, thread_id: &str, after_ordinal: &Value) -> Result<Map> {
+        self.progress_after(thread_id, after_ordinal, None)
+    }
+
+    /// [`Self::progress`] with the id of the turn that ordinal belongs to.
+    pub fn progress_after(
+        &self,
+        thread_id: &str,
+        after_ordinal: &Value,
+        _after_turn: Option<&str>,
+    ) -> Result<Map> {
         let empty = || {
             obj(vec![
                 ("later_turn", Value::Bool(false)),
