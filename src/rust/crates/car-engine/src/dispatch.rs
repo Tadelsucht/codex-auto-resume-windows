@@ -265,9 +265,8 @@ impl Engine {
                 return Ok(());
             }
         }
-        let app = self.backend.app_for_thread(thread)?;
         // P16: wait for the app and the conversation unless the plug names a route.
-        let (route, loaded) = self.route(row, &app, &mut vector)?;
+        let (app, route, loaded) = self.route(row, thread, &mut vector)?;
         if !truthy(&app) && route.is_none() {
             let reason = self.no_app_reason();
             vector.set("thread_available", gate(WAIT, &reason));

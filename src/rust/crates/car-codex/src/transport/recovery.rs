@@ -72,9 +72,13 @@ impl Backend {
         missing
     }
 
+    fn lock_folder(&self) -> String {
+        winpath::join(&self.codex_home, "thread-writer-locks")
+    }
+
     fn lock_path(&self, thread_id: &str) -> String {
         winpath::path_str(&winpath::join(
-            &winpath::join(&self.codex_home, "thread-writer-locks"),
+            &self.lock_folder(),
             &format!("{thread_id}.lock"),
         ))
     }
@@ -105,7 +109,7 @@ impl Backend {
         {
             return Ok("unknown");
         }
-        let folder = winpath::join(&self.codex_home, "thread-writer-locks");
+        let folder = self.lock_folder();
         // A home without the folder has never said which conversation is open.
         if !std::path::Path::new(&folder).is_dir() {
             return Ok("unknown");
@@ -237,11 +241,17 @@ impl Backend {
     }
 
     pub fn recovery_identity(&mut self, thread: Option<&str>) -> Result<Value> {
+        self.app_with_writer(thread).map(|(app, _)| app)
+    }
+
+    /// The second result is true only when this very call proved the conversation loaded.
+    /// Hand it directly to the adjacent gate, never keep it on the shared backend.
+    pub fn app_with_writer(&mut self, thread: Option<&str>) -> Result<(Value, bool)> {
         if let Some(mut app) = self.app_identity()?
             && let Value::Object(map) = &mut app
         {
             map.insert("server".into(), Value::Null);
-            return Ok(app);
+            return Ok((app, false));
         }
         // A second home without a database holder, or several app roots,
         // must prove this very conversation.
@@ -249,16 +259,21 @@ impl Backend {
         let (Some(id), Some("unmatched"), Some(rows)) =
             (thread, self.app_look, self.rows.as_deref())
         else {
-            return Ok(Value::Null);
+            return Ok((Value::Null, false));
         };
         let Ok(mut app) = pairing::live_main(self.system.as_ref(), rows, || {
             canonical_uuid(id)?;
+            // Only multiple roots ask here. Without the folder, loaded cannot
+            // prove a writer even if we could choose a root.
+            if !std::path::Path::new(&self.lock_folder()).is_dir() {
+                return Ok(Vec::new());
+            }
             self.users(id)
         }) else {
-            return Ok(Value::Null);
+            return Ok((Value::Null, false));
         };
         if self.loaded(id, &app)? != "loaded" {
-            return Ok(Value::Null);
+            return Ok((Value::Null, false));
         }
         self.app_look = Some("matched");
         self.app_look_why = None;
@@ -267,7 +282,7 @@ impl Backend {
         if let Value::Object(map) = &mut app {
             map.insert("server".into(), Value::Null);
         }
-        Ok(app)
+        Ok((app, true))
     }
 }
 

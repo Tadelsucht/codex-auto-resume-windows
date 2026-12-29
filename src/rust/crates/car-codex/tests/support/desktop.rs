@@ -26,6 +26,7 @@ pub struct Stand {
     pub unlisted: Option<i64>,
     pub rows: Vec<Value>,
     pub reads: std::sync::atomic::AtomicUsize,
+    pub resource_log: Mutex<Option<Vec<Vec<String>>>>,
     pub holders: Mutex<Vec<i64>>,
     locks: Mutex<std::collections::BTreeMap<String, Holders>>,
     pub signed_engines: Vec<String>,
@@ -49,6 +50,7 @@ impl Stand {
             unlisted: None,
             rows,
             reads: Default::default(),
+            resource_log: Mutex::default(),
             holders: Mutex::new(holders.to_vec()),
             locks: Mutex::default(),
             signed_engines: Vec::new(),
@@ -103,6 +105,10 @@ impl System for Stand {
         Ok(rows)
     }
     fn resource_users(&self, paths: &[String]) -> Result<Vec<Value>> {
+        if let Some(log) = self.resource_log.lock().unwrap().as_mut() {
+            assert!(log.len() < 64);
+            log.push(paths.to_vec());
+        }
         self.reads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut users = Vec::new();

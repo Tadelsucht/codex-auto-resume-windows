@@ -26,6 +26,7 @@ pub const NOW: f64 = 1_790_000_000.0;
 pub struct World {
     pub calls: Rc<RefCell<Vec<String>>>,
     pub current: Rc<RefCell<Option<Row>>>,
+    pub receipt: Rc<RefCell<Option<Row>>>,
     pub extra_first: Vec<Row>,
     pub wake_test: bool,
     pub usage_reset: Option<f64>,
@@ -161,9 +162,18 @@ impl car_scheduler::Store for World {
             ("armed_at", Value::Float(NOW - 60.0)),
         ]))
     }
-    fn correlate(&self, _: &str, _: &str, _: f64, _: &Correlate) -> Py<bool> {
+    fn correlate(&self, _: &str, turn: &str, _: f64, options: &Correlate) -> Py<bool> {
         self.note("correlate");
-        Ok(Default::default())
+        let Some(receipt) = self.receipt.borrow().clone() else {
+            return Ok(false);
+        };
+        assert_eq!(s(&receipt, "turn_id"), turn);
+        self.current
+            .borrow_mut()
+            .as_mut()
+            .unwrap()
+            .insert("state".into(), options.state.as_str().into());
+        Ok(true)
     }
     fn release_withdrawn(&self, _: &str, _: f64, _: &Withdrawn) -> Py<bool> {
         self.note("release_withdrawn");
@@ -386,41 +396,6 @@ impl Store for World {
     fn early_check_taken(&self) -> Py<()> {
         self.note("early_check_taken");
         Ok(())
-    }
-}
-
-impl car_scheduler::Source for World {
-    fn marker_rows(&self, _: &str, _: &str) -> Py<Vec<Map>> {
-        self.note("marker_rows");
-        Ok(Default::default())
-    }
-    fn queued_rows(&self, _: &str, _: &str) -> Py<Vec<Map>> {
-        self.note("queued_rows");
-        Ok(Default::default())
-    }
-    fn queue_row(&self, _: &str, queue: &str, _: &str) -> Py<Map> {
-        self.note("queue_row");
-        if self.stored_queue.as_deref() == Some(queue) {
-            return Ok(row(vec![
-                ("exists", Value::Bool(true)),
-                ("has_marker", Value::Bool(true)),
-            ]));
-        }
-        Ok(Default::default())
-    }
-    fn later_turns(&self, _: &str, _: &Value, _: &str) -> Py<Vec<Map>> {
-        self.note("later_turns");
-        Ok(Default::default())
-    }
-    fn foreign_queued(&self, _: &str, _: &str) -> Py<i64> {
-        self.note("foreign_queued");
-        let saw = |name: &str| self.calls.borrow().iter().any(|s| s == name);
-        if saw("send") {
-            self.note("drained");
-        }
-        let opening = saw("opening") || saw("submission_guard");
-        let arrived = opening && self.during_preflight == Some("channel_queue");
-        Ok(i64::from(self.changed("queued") || arrived))
     }
 }
 
