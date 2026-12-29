@@ -446,6 +446,15 @@ impl Features {
     }
 }
 impl Page for Features {
+    fn draft_write(&self, tag: Key) -> bool {
+        crate::editor::SAVE.contains(&tag)
+    }
+    fn settle(&mut self, key: Key, composing: bool) -> Option<bool> {
+        if key != "compose" {
+            return None;
+        }
+        self.editor.as_mut()?.settle(composing)
+    }
     fn dirty(&self) -> bool {
         self.editor
             .as_ref()

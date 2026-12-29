@@ -73,9 +73,10 @@ fn open(
     root: &Path,
     mut request: Request,
     plug: &dyn WindowPlug,
-    view: View,
+    view: &View,
     mut opening_lock: Option<car_platform::sync::Mutex>,
     sample: Option<(Client, measure::Probe)>,
+    next_start: &mut Option<Request>,
 ) -> Drawn<i32> {
     let screens = Screens::now();
     let (ordinary, anchor) = placement::restore(root, &screens, &mut request, sample.is_some());
@@ -245,11 +246,9 @@ fn open(
     let (mut line, mut heard, mut actions) = (VecDeque::new(), VecDeque::new(), VecDeque::new());
     let failed = Cell::new(false);
     data.queued_row = request.row.clone();
-    data.stuck = if let View::Stuck(family) = view {
-        Some(family)
-    } else {
-        None
-    };
+    if let View::Stuck(family) = view {
+        data.stuck = Some(family.clone());
+    }
     let turn = || {
         if let Going::Over(code) = events::pump() {
             return Ok(Some(code));
@@ -302,6 +301,7 @@ fn open(
             placement::save(updates.ordinary_close(), follow.place, root, &window);
             return Ok(Some(0));
         }
+        let questioned = dialogs.reviewing();
         dialogs.step(
             &window,
             &mut surface,
@@ -380,8 +380,11 @@ fn open(
                     state.borrow_mut().shell.tree.change_all(Change::Look);
                     repaint = true
                 }
-                Event::Open(_) if dialogs.foreground_question(Window::come_forward) => {}
-                Event::Open(ask) => opens.queue(ask),
+                Event::Open(ask) => opens.receive(ask, || {
+                    dialogs.foreground_question(Window::come_forward)
+                        || questioned
+                        || dialogs.reviewing()
+                }),
                 Event::Woken => {
                     for request in access.take_requests() {
                         if !window.free() {
@@ -509,6 +512,7 @@ fn open(
             follow.record(&window, &state.borrow(), &data, plug)
         }) {
             placement::save(updates.ordinary_close(), follow.place, root, &window);
+            *next_start = opens.after_close(updates.ordinary_close());
             return Ok(Some(0));
         }
         follow.edits(pending);
@@ -517,7 +521,8 @@ fn open(
             note = surface.book.note();
             rebuild = true
         }
-        if opens.activate(window.stance(), window.free(), &surface.book, &mut data, ms) {
+        let free = window.free() && !dialogs.reviewing();
+        if opens.activate(window.stance(), free, &surface.book, &mut data, ms) {
             window.come_forward();
             rebuild = true;
         }

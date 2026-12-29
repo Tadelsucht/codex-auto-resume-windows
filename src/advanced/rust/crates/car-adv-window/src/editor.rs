@@ -1,5 +1,7 @@
 //! One draft per editor, and one dialog, which stays until it is saved or closed: Find and the file prompt are asked over it,
 //! and a refusal is said in it. Only accepting the editor can submit a draft.
+#[cfg(test)]
+mod during_save;
 use crate::{
     find::Sheet, lists::Shared, model::*, pictures::Image, schedule::result, work::Choices,
 };
@@ -281,7 +283,21 @@ struct Initial {
     times: i32,
     depends: bool,
     queue: bool,
-    pictures: usize,
+    pictures: Vec<Image>,
+}
+impl From<&Draft> for Initial {
+    fn from(d: &Draft) -> Self {
+        Self {
+            thread: d.thread.clone(),
+            words: d.words.clone(),
+            trigger: d.trigger.clone(),
+            hour: d.hour,
+            times: d.times,
+            depends: d.depends,
+            queue: d.queue,
+            pictures: d.images.clone(),
+        }
+    }
 }
 pub struct Editor {
     initial: Initial,
@@ -289,7 +305,7 @@ pub struct Editor {
     pub ui: crate::compose::Form,
     find: Option<Sheet>,
     finding: bool,
-    saving: Option<Key>,
+    saving: Option<(Key, Initial)>,
     /// Save was pressed: the page is called to do it.
     pub asked: bool,
     /// What the dialog is to be told of the answer it asked to give.
@@ -308,8 +324,11 @@ impl Editor {
             || d.times != was.times
             || d.depends != was.depends
             || d.queue != was.queue
-            || d.images.len() != was.pictures
-            || d.images.iter().any(|image| !image.said.contains_key("id"))
+            || !d
+                .images
+                .iter()
+                .map(|i| &i.said)
+                .eq(was.pictures.iter().map(|i| &i.said))
     }
     pub fn open(
         c: &Catalog,
@@ -319,16 +338,7 @@ impl Editor {
         out: &mut Vec<Effect>,
     ) -> Option<Self> {
         let d = Draft::new(c, prompts, names, edit)?;
-        let initial = Initial {
-            thread: d.thread.clone(),
-            words: d.words.clone(),
-            trigger: d.trigger.clone(),
-            hour: d.hour,
-            times: d.times,
-            depends: d.depends,
-            queue: d.queue,
-            pictures: d.images.len(),
-        };
+        let initial = Initial::from(&d);
         let draft = Rc::new(RefCell::new(d));
         let mut ui = crate::compose::Form::default();
         if !cfg!(test) {
@@ -351,9 +361,6 @@ impl Editor {
     pub fn route(&mut self, k: Key, s: &Session, e: Option<&Event>) {
         if k == "compose" {
             self.ui.route(s, e, &self.draft);
-            if let Some(taken) = self.settled.take() {
-                s.reviewed(taken)
-            }
             self.asked |= s.requested();
             if self.asked || self.draft.borrow().next.is_some() {
                 s.call()
@@ -364,6 +371,15 @@ impl Editor {
         {
             find.route(s, e)
         }
+    }
+    pub fn settle(&mut self, composing: bool) -> Option<bool> {
+        let ok = self.settled.take()?;
+        Some(
+            ok && !composing
+                && !self.dirty()
+                && !self.finding
+                && self.draft.borrow().next.is_none(),
+        )
     }
     pub fn handles(k: Key) -> bool {
         matches!(k, "compose" | "compose.pick" | "compose.find") || k == FIND || SAVE.contains(&k)
@@ -418,8 +434,38 @@ impl Editor {
         let mut draft = self.draft.borrow_mut();
         draft.error.clear();
         draft.saving = true;
-        self.saving = Some(cmd);
+        self.saving = Some((cmd, Initial::from(&*draft)));
         out.push(call(cmd, args, true))
+    }
+    // Continue on the returned revision. A changed destination needs its own
+    // add, since an edit cannot move a scheduled message between conversations.
+    fn rebase(&self, r: &Map, k: Key) {
+        let mut b = self.draft.borrow_mut();
+        if k == "advanced-steer" {
+            return;
+        }
+        if b.thread != self.initial.thread || b.trigger == "steer" {
+            b.request = car_platform::random::token_hex(16).ok();
+            return;
+        }
+        let id = int(r, "prompt");
+        if id > 0
+            && let Some(row) = maps(r, "prompts")
+                .find(|m| int(m, "prompt_id") == id && get(m, "thread_id") == self.initial.thread)
+        {
+            b.id = Some(id);
+            b.request = None;
+            b.revision = Some(Value::Object(row.clone()));
+            b.original = (
+                self.initial.trigger.clone(),
+                self.initial.hour,
+                row.get("due_at").cloned(),
+            );
+            b.had_images = !self.initial.pictures.is_empty();
+        } else if b.id.is_none() {
+            // A successful add may no longer be in the returned list.
+            b.request = car_platform::random::token_hex(16).ok();
+        }
     }
     pub fn receive(
         &mut self,
@@ -466,8 +512,8 @@ impl Editor {
                     self.find = Some(sheet)
                 }
             }
-            Message::Reply(k, answer) if self.saving == Some(k) => {
-                self.saving = None;
+            Message::Reply(k, answer) if self.saving.as_ref().is_some_and(|s| s.0 == k) => {
+                let (_, sent) = self.saving.take().unwrap();
                 self.draft.borrow_mut().saving = false;
                 let r = result(answer);
                 let done = yes(&r, "done");
@@ -487,6 +533,8 @@ impl Editor {
                     if self.closed {
                         return Finish::Saved(note);
                     }
+                    self.initial = sent;
+                    self.rebase(&r, k);
                     self.saved = Some(note);
                 } else {
                     if self.closed {
@@ -495,7 +543,7 @@ impl Editor {
                     let msg = self.draft.borrow().refusal(c, &r);
                     self.draft.borrow_mut().error = msg;
                 }
-                self.settled = Some(done)
+                self.settled = Some(done && !self.dirty())
             }
             _ => {}
         }

@@ -14,6 +14,8 @@ pub(super) struct Host {
     /// From the lowest to the one in front, which alone is answered.
     live: Vec<Live>,
     exit: Exit,
+    // Only tab names, at most one per dirty tab in this close attempt.
+    reviewed: Vec<Key>,
 }
 const EXIT: Key = "dashboard.close";
 #[derive(Default, PartialEq, Debug)]
@@ -22,11 +24,11 @@ enum Exit {
     Idle,
     /// Read edits, including any queued save reply, before deciding.
     Waiting,
+    /// Flush holds the close until a stopping command succeeds or cancels it.
+    Deferred,
     /// One request to the dialog pump, never stacked with another close.
     Ready,
     Asking(Key),
-    /// A second explicit close can leave even if a dialog cannot be created.
-    Failed,
 }
 struct Live {
     page: Key,
@@ -55,6 +57,7 @@ impl Host {
             Event::EndSession => return true,
             Event::Close if !installing && !self.prompting() => match self.exit {
                 Exit::Idle => {
+                    self.reviewed.clear();
                     if let Some(Live {
                         page,
                         key,
@@ -65,19 +68,17 @@ impl Host {
                     {
                         edit.complete(&own.session);
                         if edit.take_changed() {
+                            book.retry = None;
                             book.dialog(page, key, &own.session, None, data);
                         }
                     }
                     if book.stopping() && !book.dirty() && !book.writing_draft() && !book.composing
                     {
                         book.close = true;
+                        self.exit = Exit::Deferred;
                     } else {
                         self.exit = Exit::Waiting;
                     }
-                }
-                Exit::Failed => {
-                    self.exit = Exit::Idle;
-                    book.close = true;
                 }
                 Exit::Asking(_) => self.dismiss(),
                 _ => {}
@@ -85,6 +86,9 @@ impl Host {
             _ => {}
         }
         false
+    }
+    pub fn reviewing(&self) -> bool {
+        matches!(self.exit, Exit::Asking(_) | Exit::Ready)
     }
     fn question(&self) -> Option<&Session> {
         let Live {
@@ -110,6 +114,7 @@ impl Host {
     }
     // Judge after this turn's commands and replies. An installer always owns its close.
     pub fn review(&mut self, book: &mut Book, install: bool) {
+        book.check_retry();
         if self.exit == Exit::Idle {
             return;
         }
@@ -121,6 +126,17 @@ impl Host {
             self.dismiss();
             return;
         }
+        if self.exit == Exit::Deferred {
+            if !book.closes() {
+                self.exit = Exit::Idle;
+                return;
+            }
+            if !book.close {
+                return;
+            }
+            book.close = false;
+            self.exit = Exit::Waiting;
+        }
         if book.composing || book.stopping() || book.writing_draft() {
             return;
         }
@@ -129,7 +145,7 @@ impl Host {
         if self.exit == Exit::Waiting && self.live.iter().any(|l| l.page == "tools") {
             self.exit = Exit::Ready;
         } else if !book.dirty() {
-            book.close |= self.exit != Exit::Failed;
+            book.close = true;
             self.exit = Exit::Idle;
             self.dismiss();
         } else if self.exit == Exit::Waiting {
@@ -141,11 +157,19 @@ impl Host {
             return;
         };
         match answer {
-            ResultOf::Unavailable => self.exit = Exit::Failed,
-            ResultOf::Dialog(Outcome::Accept, _) if book.unsaved(d).is_none_or(|t| t.0 == page) => {
-                book.close = true
+            ResultOf::Unavailable => book.question_failed(),
+            ResultOf::Dialog(Outcome::Accept, _) => {
+                self.reviewed.push(page);
+                if book.next_unsaved(d, &self.reviewed).is_some() {
+                    self.exit = Exit::Waiting;
+                } else {
+                    book.close = true;
+                }
             }
-            _ => book.resume_edit(d),
+            _ => {
+                book.retry = None;
+                book.resume_edit(page, d)
+            }
         }
     }
     pub(super) fn edit_menu(&mut self, surface: &Surface<'_>) {
@@ -265,13 +289,16 @@ impl Host {
             }) if own.free() => (Some(*page), Under::Dialog(own)),
             _ if exit => {
                 // The owner could not take a dialog. Do not keep waking to retry.
-                self.exit = Exit::Failed;
+                self.exit = Exit::Idle;
+                surface.book.question_failed();
                 return;
             }
             _ => return,
         };
         let (page, key, ask) = if exit {
-            let Some((page, title)) = surface.book.unsaved(data) else {
+            let Some((page, title)) = surface.book.next_unsaved(data, &self.reviewed) else {
+                self.exit = Exit::Idle;
+                surface.book.close = true;
                 return;
             };
             self.exit = Exit::Asking(page);
@@ -304,6 +331,7 @@ impl Host {
                 .deliver(page, Message::Answered(key, ResultOf::Unavailable), data);
             return;
         };
+        surface.book.retry = None;
         self.live.push(Live {
             page,
             key,
