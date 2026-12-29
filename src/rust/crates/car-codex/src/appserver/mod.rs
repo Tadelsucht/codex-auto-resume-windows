@@ -1,4 +1,4 @@
-//! `codex/appserver.py`: the App Server, spoken to for exactly three things and closed again.
+//! `codex/appserver.py`: the finite App Server and the separate documented reader.
 //!
 //! A finite separate stdio server, opened for one call and shut: it reads the usage or deletes one queued message
 //! this product itself queued. `PROTOCOL_METHODS` is the whole of what it may be asked. The lines it writes are the
@@ -27,11 +27,14 @@ mod helper;
 mod input;
 mod oversize;
 mod reader;
+mod reads;
 mod wire;
 pub use helper::*;
 use input::Input;
 pub use oversize::*;
 pub use reader::*;
+pub use reads::READ_METHODS;
+pub(crate) use reads::ReadHelper;
 
 /// The only App Server methods the finite helper may call.
 pub const PROTOCOL_METHODS: [&str; 3] = [
@@ -253,6 +256,10 @@ pub struct Protocol<'a> {
 impl<'a> Protocol<'a> {
     /// `__enter__`: start the helper, say who we are, and check that it serves this home on Windows.
     pub fn open(backend: &'a mut Backend) -> Result<Protocol<'a>> {
+        Self::open_inner(backend, None)
+    }
+
+    fn open_inner(backend: &'a mut Backend, own: Option<&mut reads::Own>) -> Result<Protocol<'a>> {
         backend.compatible()?;
         let mut session = Protocol {
             backend,
@@ -264,7 +271,7 @@ impl<'a> Protocol<'a> {
             sequence: 0,
             refusal: None,
         };
-        match session.start() {
+        match session.start(own) {
             Ok(()) => Ok(session),
             Err(error) => {
                 if let Error::Adapter(code) = &error
@@ -279,7 +286,7 @@ impl<'a> Protocol<'a> {
         }
     }
 
-    fn start(&mut self) -> Result<()> {
+    fn start(&mut self, own: Option<&mut reads::Own>) -> Result<()> {
         let mut argv = self.backend.argv();
         argv.extend(["app-server".to_owned(), "--stdio".to_owned()]);
         let spawn = car_platform::spawn::Spawn::new(argv)
@@ -297,8 +304,9 @@ impl<'a> Protocol<'a> {
         if let Some(stdin) = child.stdin.take() {
             self.input.serve(stdin);
         }
+        let pid = child.id();
         self.process = Some(child);
-        let (send, receive) = sync_channel(RESPONSES);
+        let (send, receive) = sync_channel(if own.is_some() { 1 } else { RESPONSES });
         self.answers = Some(receive);
         if let Some(stdout) = stdout {
             let input = Arc::clone(&self.input);
@@ -306,7 +314,12 @@ impl<'a> Protocol<'a> {
                 inner: stdout,
                 closed: Arc::clone(&self.closed),
             };
-            self.reader = Some(spawn_reader(stdout, input, send));
+            self.reader = Some(if let Some(mark) = own {
+                mark.mark(system, pid)?;
+                spawn_reader(reads::stream(stdout), input, send)
+            } else {
+                spawn_reader(stdout, input, send)
+            });
         }
         let version = self.backend.product_version.clone();
         let params = object(vec![
