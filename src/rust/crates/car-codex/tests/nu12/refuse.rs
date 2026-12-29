@@ -11,12 +11,13 @@ fn scope() -> Scope {
     Scope {
         threads: vec![THREAD.into()],
         after: None,
+        newest: None,
     }
 }
 
 fn queue(page: &str) -> Result<Connection> {
     ask::read(kind("queue").unwrap(), &scope(), |method, _| {
-        assert_eq!(method, READ_METHODS[3]);
+        assert_eq!(method, READ_METHODS[2]);
         Ok(loads(page).unwrap())
     })
 }
@@ -124,7 +125,7 @@ fn history(after: Option<After>) -> Result<Connection> {
         kind("history").unwrap(),
         &Scope { after, ..scope() },
         |method, _| {
-            let row = if method == READ_METHODS[1] {
+            let row = if method == READ_METHODS[0] {
                 format!(
                     r#"{{"id":"{OTHER}","status":"completed","startedAt":1780000000,"completedAt":1780000001,"error":null}}"#
                 )
@@ -156,38 +157,6 @@ fn the_anchor_must_match_both_the_turn_and_its_ordinal() {
     assert!(history(Some(after)).is_err());
 }
 
-fn state(id: &str, drop: &str) -> Result<Connection> {
-    let mut row=loads(&format!(r#"{{"id":"{id}","source":"vscode","threadSource":"user","path":"rollout-{id}.jsonl","historyMode":"paginated","archived":false,"preview":"{PLANT}"}}"#)).unwrap().into_object().unwrap();
-    row.shift_remove(drop);
-    ask::read(kind("state").unwrap(), &scope(), |method, args| {
-        assert_eq!(method, READ_METHODS[0]);
-        let params = args.into_object().unwrap();
-        assert!(pyval::is(&params["threadId"], THREAD));
-        assert_eq!(params["includeTurns"], Value::Bool(false));
-        Ok(object(vec![("thread", Value::Object(row.clone()))]))
-    })
-}
-
-#[test]
-fn state_does_not_infer_a_missing_fact() {
-    state(THREAD, "preview").unwrap();
-    for field in [
-        "id",
-        "source",
-        "threadSource",
-        "path",
-        "historyMode",
-        "archived",
-    ] {
-        assert!(state(THREAD, field).is_err(), "{field}");
-    }
-}
-
-#[test]
-fn a_different_threads_facts_are_an_error() {
-    assert!(state(OTHER, "").is_err());
-}
-
 #[test]
 fn a_page_naming_a_different_thread_is_an_error() {
     assert!(
@@ -206,7 +175,7 @@ fn a_page_that_says_it_is_incomplete_is_an_error() {
 #[test]
 fn a_failed_turn_without_a_completion_cannot_disappear_from_detection() {
     let answer = ask::read(kind("history").unwrap(), &scope(), |method, _| {
-        let row = if method == READ_METHODS[1] {
+        let row = if method == READ_METHODS[0] {
             format!(
                 r#"{{"id":"{OTHER}","status":"failed","startedAt":1780000000,"completedAt":null,"error":{{"codexErrorInfo":"usageLimitExceeded","message":"{PLANT}"}}}}"#
             )
@@ -226,7 +195,7 @@ fn an_unread_tail_of_items_cannot_answer_marker_presence() {
         match calls {
             1=>Ok(loads(&format!(r#"{{"data":[{{"id":"{OTHER}","status":"failed","startedAt":1780000000,"completedAt":1780000002,"error":{{"message":"{PLANT}","codexErrorInfo":"usageLimitExceeded"}}}}],"nextCursor":null}}"#)).unwrap()),
             2=>{
-                assert_eq!(method,READ_METHODS[2]);
+                assert_eq!(method,READ_METHODS[1]);
                 Ok(loads(&format!(r#"{{"data":[{{"id":"item-1","type":"userMessage","clientId":null,"content":[{{"type":"text","text":"{PLANT}"}}]}}],"nextCursor":"more"}}"#)).unwrap())
             }
             3=>Err(Error::unavailable()),
@@ -242,7 +211,7 @@ fn duplicate_turn_ids_across_pages_are_an_error() {
     let mut pages = 0;
     assert!(ask::read(kind("history").unwrap(),&scope(),|method,_|{
         pages+=1;
-        assert_eq!(method,READ_METHODS[1]);
+        assert_eq!(method,READ_METHODS[0]);
         assert!(pages<=2);
         Ok(loads(&format!(r#"{{"data":[{{"id":"{OTHER}","status":"completed","startedAt":1780000000,"completedAt":1780000001,"error":null}}],"nextCursor":"{pages}"}}"#)).unwrap())
     }).is_err());
@@ -259,7 +228,7 @@ fn a_marker_on_a_later_page_is_not_missed() {
     let mut calls = 0;
     let db=ask::read(kind("queue").unwrap(),&scope(),|method,args|{
         calls+=1;
-        assert_eq!(method,READ_METHODS[3]);
+        assert_eq!(method,READ_METHODS[2]);
         let p=args.into_object().unwrap();
         if calls==1 {return Ok(loads(r#"{"data":[],"nextCursor":"more"}"#).unwrap());}
         assert!(pyval::is(&p["cursor"],"more"));
@@ -280,3 +249,10 @@ fn a_marker_on_a_later_page_is_not_missed() {
         MARK
     ));
 }
+#[test]
+fn state_is_never_available_even_if_the_server_would_answer() {
+    assert!(ask::read(kind("state").unwrap(), &scope(), |_, _| panic!()).is_err());
+}
+
+#[path = "races.rs"]
+mod races;

@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const ID: &str = super::THREAD;
 const PRIVATE: &str = "private-iris-3793";
 mod compare;
+mod probe;
 mod sqlite;
 
 #[derive(Default)]
@@ -44,7 +45,7 @@ impl System for Clock {
     fn monotonic(&self) -> f64 {
         let now = self.0.load(Ordering::SeqCst) as f64;
         if self.1.load(Ordering::SeqCst) && std::thread::current().name() == Some("read-idle") {
-            now + 60.
+            self.0.fetch_add(60, Ordering::SeqCst) as f64 + 60.
         } else {
             now
         }
@@ -100,8 +101,22 @@ pub(super) fn server(home: &Path) {
                 ),
             ])
         } else {
-            assert_eq!(pyval::text(&params["threadId"]), Some(ID));
+            if mode != "ok" {
+                assert_eq!(pyval::text(&params["threadId"]), Some(ID));
+            }
             match mode.as_str() {
+                "late" => {
+                    // Both calls are individually faster than the budget.
+                    let first = !params.contains_key("cursor");
+                    std::thread::sleep(std::time::Duration::from_secs(if first { 5 } else { 17 }));
+                    if first {
+                        println!(
+                            r#"{{"id":{},"result":{{"data":[],"nextCursor":"again"}}}}"#,
+                            encode(id.clone())
+                        );
+                        continue;
+                    }
+                }
                 "dies" if params.contains_key("cursor") => return,
                 "dies" => {
                     println!(
@@ -123,10 +138,18 @@ pub(super) fn server(home: &Path) {
                     print!(r#"{{"id":2,"result":{{"data":[]"#);
                     return;
                 }
+                "large" => {
+                    println!(
+                        r#"{{"id":{},"result":{{"data":[],"nextCursor":null,"private":"{}"}}}}"#,
+                        encode(id.clone()),
+                        PRIVATE.repeat(70_000)
+                    );
+                    continue;
+                }
                 "oversize" => {
                     println!(
                         r#"{{"id":2,"result":{{"data":[],"nextCursor":null,"private":"{}"}}}}"#,
-                        PRIVATE.repeat(70_000)
+                        PRIVATE.repeat(550_000)
                     );
                     return;
                 }
@@ -177,6 +200,7 @@ fn encode(value: Value) -> String {
 }
 
 pub(super) fn run() {
+    probe::run();
     let world = super::World::new("nu12");
     let home = world.0.join("home");
     let engine = world.0.join("bin/codex.exe");
@@ -199,12 +223,19 @@ pub(super) fn run() {
     let scope = Scope {
         threads: vec![ID.into()],
         after: None,
+        newest: None,
     };
     let read = || reader.tables(kind("queue").unwrap(), &scope);
     assert!(!documented::on());
     assert!(read().is_err());
     assert_eq!(count("start"), 0);
     documented::set_on(true);
+    let other = Scope {
+        threads: vec!["90000000-0000-7000-8000-000000000002".into()],
+        ..Scope::default()
+    };
+    assert!(reader.tables(kind("state").unwrap(), &scope).is_err());
+    assert_eq!(count("start"), 0);
     mode("ask");
     read().unwrap();
     assert_eq!(count("refused"), 1);
@@ -216,30 +247,37 @@ pub(super) fn run() {
     read().unwrap();
     assert_eq!(count("end"), 1, "helper still open at idle deadline");
     assert_eq!(count("start"), 2);
+    let sent = count("thread/queue/list");
     mode("refuse");
     for t in [120, 121, 122, 181, 182, 301, 302] {
         now(t);
         let error = read().unwrap_err();
         assert_eq!(error, Error::unavailable());
         assert!(!format!("{error:?} {error}").contains(PRIVATE));
-        assert!(pairing::own_pids().is_empty());
         assert_eq!(
-            count("start"),
+            count("thread/queue/list") - sent,
             match t {
-                120 => 2,
-                121 => 3,
-                122 | 181 => 4,
-                182 | 301 => 5,
-                _ => 6,
+                120 => 1,
+                121 => 2,
+                122 | 181 => 3,
+                182 | 301 => 4,
+                _ => 5,
             }
         );
+        if t <= 122 {
+            assert_eq!(count("start"), 2);
+        }
     }
+    mode("ok");
+    reader.tables(kind("queue").unwrap(), &other).unwrap();
+    now(541);
+    assert!(read().is_err());
+    assert_eq!(count("thread/queue/list") - sent, 6);
     now(542);
     mode("ok");
     read().unwrap();
     drop(reader);
-    assert_eq!(count("start"), 7);
-    assert_eq!(count("end"), 7);
+    assert_eq!(count("start"), count("end"));
     assert!(pairing::own_pids().is_empty());
     let fresh = || {
         Reader::new(
@@ -249,6 +287,29 @@ pub(super) fn run() {
             "test",
         )
     };
+    let timer = fresh();
+    mode("late");
+    let sent = count("thread/queue/list");
+    let started = std::time::Instant::now();
+    let late = timer.tables(kind("queue").unwrap(), &scope);
+    assert!(late.is_err());
+    assert!((19..=21).contains(&started.elapsed().as_secs()));
+    assert_eq!(count("thread/queue/list") - sent, 2);
+    mode("large");
+    timer.tables(kind("queue").unwrap(), &scope).unwrap();
+    drop(timer);
+    let bad = fresh();
+    mode("home");
+    for _ in 0..3 {
+        assert!(bad.tables(kind("queue").unwrap(), &scope).is_err());
+    }
+    let starts = count("start");
+    mode("ok");
+    assert!(bad.tables(kind("queue").unwrap(), &other).is_err());
+    assert_eq!(starts, count("start"));
+    now(602);
+    bad.tables(kind("queue").unwrap(), &other).unwrap();
+    drop(bad);
     for fault in ["home", "os", "dies", "cut", "oversize", "malformed"] {
         mode(fault);
         let reader = fresh();
@@ -261,6 +322,12 @@ pub(super) fn run() {
             _ => 1,
         };
         assert_eq!(count("thread/queue/list") - before, asked, "{fault}");
+        assert_eq!(
+            pairing::own_pids().len(),
+            usize::from(fault == "malformed"),
+            "{fault}"
+        );
+        drop(reader);
         assert!(pairing::own_pids().is_empty());
     }
     assert!(!format!("{:?}", car_codex::appserver::SAID.lock().unwrap()).contains(PRIVATE));

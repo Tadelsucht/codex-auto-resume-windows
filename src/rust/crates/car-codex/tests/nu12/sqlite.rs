@@ -1,4 +1,4 @@
-//! The four replies read the original SQLite generation, including words.
+//! The three replies read the original SQLite generation, including words.
 //! Only the test's detached, reduced rows ever go to the comparison generation.
 use super::*;
 use car_codex::paths::Kind;
@@ -16,14 +16,6 @@ fn open(home: &Path, name: &str, n: u32) -> Connection {
 pub(super) fn serve(home: &Path, n: u32, method: &str, p: &Map) -> Value {
     let thread = pyval::text(&p["threadId"]).unwrap();
     assert_eq!(thread, ID);
-    if method == "thread/read" {
-        assert_eq!(p["includeTurns"], Value::Bool(false));
-        return open(home,"state",n).query_row(
-            "SELECT json_object('thread',json_object('id',id,'archived',json(iif(archived,'true','false')),
-             'historyMode',history_mode,'source',source,'threadSource',thread_source,'path',rollout_path,
-             'preview',?2,'name',?2)) FROM threads WHERE id=?1",[thread,PRIVATE],|r|r.get::<_,String>(0))
-            .map(|s|loads(&s).unwrap()).unwrap();
-    }
     let (name,sql)=match method {
         "thread/turns/list"=>{
             assert_eq!(pyval::text(&p["sortDirection"]),Some("desc"));

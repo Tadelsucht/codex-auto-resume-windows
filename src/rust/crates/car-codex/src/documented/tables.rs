@@ -2,15 +2,13 @@
 // but never let normalize(), detect() or marker_facts() take one as a stored int.
 use super::{After, Kind, reduce};
 use crate::{Error, Result};
-use car_machine::json::{Map, Value};
+use car_machine::json::Map;
 use rusqlite::{Connection, params, types::Value as Cell};
 
 pub(super) fn new(kind: &Kind) -> Result<Connection> {
     let db = Connection::open_in_memory()?;
     db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY")?;
     db.execute_batch(match kind.name {
-        "state"=>"CREATE TABLE threads(id TEXT PRIMARY KEY,rollout_path TEXT,source TEXT,
-                  thread_source TEXT,archived INTEGER,history_mode TEXT)",
         "history"=>"CREATE TABLE thread_turns(thread_id TEXT,turn_id TEXT PRIMARY KEY,status TEXT,
                   error_json TEXT,started_at INTEGER,completed_at INTEGER,rollout_ordinal,first_user_item_id TEXT);
                   CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT PRIMARY KEY,item_type TEXT,item_json TEXT)",
@@ -18,43 +16,6 @@ pub(super) fn new(kind: &Kind) -> Result<Connection> {
         _=>return Err(Error::unavailable()),
     })?;
     Ok(db)
-}
-
-pub(super) fn state(db: &Connection, id: &str, row: &Map) -> Result<()> {
-    let Value::Bool(archived) = reduce::get(row, "archived")? else {
-        return Err(Error::unavailable());
-    };
-    let path = reduce::text(row, "path")?;
-    let source = reduce::text(row, "source")?;
-    let origin = match reduce::get(row, "threadSource")? {
-        Value::Null => None,
-        _ => Some(reduce::text(row, "threadSource")?),
-    };
-    let mode = reduce::text(row, "historyMode")?;
-    if reduce::text(row, "id")? != id
-        || !crate::paths::name_of(path).contains(id)
-        || crate::rollout::continued_id(id, &crate::paths::name_of(path)).is_some()
-        || !matches!(source, "vscode" | "cli" | "exec" | "appServer" | "unknown")
-        || origin.is_some_and(|s| {
-            !matches!(
-                s,
-                "user"
-                    | "chatgpt_handoff"
-                    | "subagent"
-                    | "guardian_review"
-                    | "memory_consolidation"
-                    | "agent_created_thread"
-            )
-        })
-        || mode != "paginated"
-    {
-        return Err(Error::unavailable());
-    }
-    db.execute(
-        "INSERT INTO threads VALUES(?,?,?,?,?,?)",
-        params![id, path, source, origin, archived, mode],
-    )?;
-    Ok(())
 }
 
 // The column has no affinity. SQLite would otherwise coerce 1.0 back to INTEGER.

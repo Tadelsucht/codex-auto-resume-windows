@@ -34,11 +34,17 @@ pub struct After {
 pub struct Scope {
     pub threads: Vec<String>,
     pub after: Option<After>,
+    /// A bounded history question without an anchor. None asks for all turns.
+    pub newest: Option<u32>,
 }
 
 /// Who answers instead of a database that cannot be read.
 pub trait Tables: Send + Sync {
     /// The tables of `kind` in memory, with the columns [`crate::paths::DB_KINDS`] names and rows for `scope` alone.
+    /// History with `after`: that turn and everything newer. Otherwise `newest`
+    /// limits history to that many newest turns. Leave both unset for all history.
+    /// Setting both is an error.
+    /// Queue always covers the whole conversation. State is unavailable.
     /// Anything refused, late, cut short or not read to its end is an error, never fewer rows.
     /// A caller needing a stored position, comparison anchor, delivery proof, queue id or
     /// fingerprint must also check [`require`] before passing this connection to the SQL.
@@ -53,28 +59,50 @@ mod refuse;
 mod tables;
 
 use crate::{appserver::ReadHelper, errors::Error, system::System, transport::Backend};
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
+    mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel},
+};
+use std::time::{Duration, Instant};
 
 const IDLE: f64 = 60.0;
+const BUDGET: Duration = Duration::from_secs(20);
 type Signature = (u64, u64);
 
+/// Explicit opt-in for the live comparison alone. Never changes the watcher switch.
+#[derive(Clone, Copy)]
+pub struct LiveProbe;
+
 /// One watcher home and engine file. Constructing a reader is inert.
-/// The caller does the schema check on this engine, replaces the reader
-/// when the file changes, and calls tables from a source read outside
-/// both the store write transaction and the launch guard.
+/// The caller replaces it on engine change and calls tables on the look
+/// thread outside the store write transaction and launch guard.
 pub struct Reader {
+    config: Arc<Config>,
+    worker: Mutex<Option<Worker>>,
+}
+
+struct Config {
     system: Arc<dyn System>,
     home: String,
     engine: String,
     version: String,
-    state: Arc<State>,
+    probe: Option<LiveProbe>,
+    calls: AtomicU64,
 }
 
 #[derive(Default)]
-struct State {
-    held: Mutex<Held>,
-    changed: Condvar,
+struct Retry {
+    failures: u32,
+    retry: f64,
+}
+impl Retry {
+    fn failed(&mut self, now: f64) {
+        self.failures = self.failures.saturating_add(1);
+        if self.failures >= 3 {
+            self.retry = now + (60_u32 << (self.failures - 3).min(4)).min(900) as f64;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -82,24 +110,37 @@ struct Held {
     engine: Option<Signature>,
     backend: Option<Backend>,
     helper: Option<ReadHelper>,
+    home: Retry,
+    conversations: indexmap::IndexMap<String, Retry>,
     last: f64,
-    failures: u32,
-    retry: f64,
-    timer: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Held {
-    fn failed(&mut self, now: f64) {
-        self.helper = None;
-        self.failures = self.failures.saturating_add(1);
-        if self.failures >= 3 {
-            self.retry = now + (60_u32 << (self.failures - 3).min(4)).min(900) as f64;
+    fn failed(&mut self, id: &str, now: f64) {
+        let mut retry = self.conversations.shift_remove(id).unwrap_or_default();
+        retry.failed(now);
+        if self.conversations.len() >= 64 {
+            self.conversations.shift_remove_index(0);
         }
+        self.conversations.insert(id.into(), retry);
     }
-
     fn idle(&self, now: f64) -> bool {
         !(0.0..IDLE).contains(&(now - self.last))
     }
+}
+
+type Answer<T> = std::result::Result<T, &'static str>;
+
+struct Job {
+    until: Instant,
+    kind: &'static Kind,
+    scope: Scope,
+    reply: SyncSender<Answer<Connection>>,
+}
+
+struct Worker {
+    jobs: SyncSender<Job>,
+    thread: std::thread::JoinHandle<()>,
 }
 
 impl Reader {
@@ -109,15 +150,31 @@ impl Reader {
         codex_exe: &str,
         product_version: &str,
     ) -> Self {
-        Self {
-            system,
-            home: codex_home.into(),
-            engine: codex_exe.into(),
-            version: product_version.into(),
-            state: Arc::default(),
-        }
+        Self::with_probe(system, codex_home, codex_exe, product_version, None)
     }
 
+    fn with_probe(
+        system: Arc<dyn System>,
+        home: &str,
+        engine: &str,
+        version: &str,
+        probe: Option<LiveProbe>,
+    ) -> Self {
+        Self {
+            config: Arc::new(Config {
+                system,
+                home: home.into(),
+                engine: engine.into(),
+                version: version.into(),
+                probe,
+                calls: AtomicU64::new(0),
+            }),
+            worker: Mutex::default(),
+        }
+    }
+}
+
+impl Config {
     fn signature(&self) -> Result<Signature> {
         use std::os::windows::fs::MetadataExt;
         let file = std::fs::metadata(&self.engine).map_err(|_| Error::unavailable())?;
@@ -127,8 +184,7 @@ impl Reader {
         ))
     }
 
-    fn read(&self, held: &mut Held, kind: &'static Kind, scope: &Scope) -> Result<Connection> {
-        ask::thread(scope)?;
+    fn open(&self, held: &mut Held, until: Instant) -> Result<Signature> {
         let stamp = self.signature()?;
         if *held.engine.get_or_insert(stamp) != stamp {
             return Err(Error::unavailable());
@@ -143,78 +199,148 @@ impl Reader {
                     &self.version,
                 )
             });
-            held.helper = Some(ReadHelper::open(backend)?);
-            if self.signature()? != stamp {
+            held.helper = Some(ReadHelper::open(backend, until, self.probe)?);
+            if self.signature()? != stamp || Instant::now() >= until {
                 return Err(Error::unavailable());
             }
         }
-        let helper = held.helper.as_mut().ok_or_else(Error::unavailable)?;
-        let db = ask::read(kind, scope, |method, params| helper.call(method, params))?;
-        if self.signature()? != stamp {
-            return Err(Error::unavailable());
+        Ok(stamp)
+    }
+
+    fn read(&self, held: &mut Held, job: &Job) -> Answer<Connection> {
+        let id = ask::thread(&job.scope).map_err(|_| "scope")?;
+        let now = self.system.monotonic();
+        if !now.is_finite()
+            || now < held.home.retry
+            || held.conversations.get(id).is_some_and(|r| now < r.retry)
+            || Instant::now() >= job.until
+        {
+            return Err("hold");
+        }
+        if held.idle(now) {
+            held.helper = None;
+        }
+        let stamp = self.open(held, job.until).ok();
+        let mut result = Err(Error::unavailable());
+        if let (Some(_), Some(helper)) = (stamp, held.helper.as_mut()) {
+            result = ask::read(job.kind, &job.scope, |method, args| {
+                if Instant::now() >= job.until {
+                    return Err(Error::unavailable());
+                }
+                self.calls.fetch_add(1, Ordering::Relaxed);
+                helper.call(method, args, job.until)
+            });
         }
         held.last = self.system.monotonic();
-        if held.timer.is_none() {
-            let state = self.state.clone();
-            let clock = self.system.clone();
-            held.timer = Some(
-                car_machine::stack::try_spawn_deep("read-idle", move || {
-                    let mut held = state.held.lock().unwrap_or_else(|e| e.into_inner());
-                    while held.helper.is_some() {
-                        let now = clock.monotonic();
-                        if held.idle(now) {
-                            held.helper = None;
-                            break;
-                        }
-                        let left = Duration::from_secs_f64(IDLE - (now - held.last));
-                        held = state
-                            .changed
-                            .wait_timeout(held, left)
-                            .unwrap_or_else(|e| e.into_inner())
-                            .0;
-                    }
-                    held.timer = None;
-                })
-                .map_err(|_| Error::unavailable())?,
-            );
+        if stamp.is_none() || self.signature().ok() != stamp {
+            held.home.failed(held.last);
+            held.helper = None;
+            return Err("open");
         }
-        Ok(db)
+        held.home = Retry::default();
+        let mut result = result.map_err(|e| {
+            if matches!(e, Error::Adapter(_)) {
+                "refused"
+            } else {
+                "incomplete"
+            }
+        });
+        if Instant::now() >= job.until || held.helper.as_ref().is_some_and(|h| h.broken) {
+            held.helper = None;
+            result = Err("stream");
+        }
+        if result.is_ok() {
+            held.conversations.shift_remove(id);
+        } else {
+            held.failed(id, held.last);
+        }
+        result
+    }
+
+    // One lazy worker replaces the idle timer. Its bounded mailbox lets the
+    // caller stop waiting even during process startup, file I/O or teardown.
+    fn serve(&self, jobs: Receiver<Job>) {
+        let mut held = Held::default();
+        loop {
+            let job = if held.helper.is_some() {
+                let now = self.system.monotonic();
+                if held.idle(now) {
+                    held.helper = None;
+                    continue;
+                }
+                match jobs.recv_timeout(Duration::from_secs_f64(IDLE - (now - held.last))) {
+                    Ok(job) => job,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                    Err(RecvTimeoutError::Timeout) => {
+                        held.helper = None;
+                        continue;
+                    }
+                }
+            } else {
+                let Ok(job) = jobs.recv() else { break };
+                job
+            };
+            let result = self.read(&mut held, &job);
+            let _ = job.reply.send(result);
+        }
     }
 }
 
 impl Tables for Reader {
     fn tables(&self, kind: &'static Kind, scope: &Scope) -> Result<Connection> {
-        let mut held = self.state.held.lock().map_err(|_| Error::unavailable())?;
-        let now = self.system.monotonic();
-        if !on() || !now.is_finite() || now < held.retry {
-            held.helper = None;
-            self.state.changed.notify_one();
-            return Err(Error::unavailable());
-        }
-        if held.idle(now) {
-            held.helper = None;
-        }
-        let result = self.read(&mut held, kind, scope);
-        if result.is_err() {
-            held.failed(self.system.monotonic());
-            self.state.changed.notify_one();
-        } else {
-            held.failures = 0;
-            held.retry = 0.0;
-        }
-        result.map_err(|_| Error::unavailable())
+        self.fetch(kind, scope).map_err(|_| Error::unavailable())
     }
 }
 
+impl Reader {
+    fn fetch(&self, kind: &'static Kind, scope: &Scope) -> Answer<Connection> {
+        let until = Instant::now() + BUDGET;
+        if (self.config.probe.is_none() && !on()) || !matches!(kind.name, "history" | "queue") {
+            return Err("scope");
+        }
+        ask::thread(scope).map_err(|_| "scope")?;
+        if let Some(at) = &scope.after
+            && (at.turn_id.len() > 128 || scope.newest.is_some())
+        {
+            return Err("scope");
+        }
+        let (reply, answer) = sync_channel(1);
+        let mut worker = self.worker.try_lock().map_err(|_| "busy")?;
+        if worker.is_none() {
+            let (jobs, rx) = sync_channel(1);
+            let config = self.config.clone();
+            let thread = car_machine::stack::try_spawn_deep("read-idle", move || config.serve(rx))
+                .map_err(|_| "busy")?;
+            *worker = Some(Worker { jobs, thread });
+        }
+        worker
+            .as_ref()
+            .ok_or("worker")?
+            .jobs
+            .try_send(Job {
+                until,
+                kind,
+                scope: scope.clone(),
+                reply,
+            })
+            .map_err(|_| "busy")?;
+        drop(worker);
+        match answer.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok(result) if Instant::now() < until => result,
+            _ => Err("timeout"),
+        }
+    }
+}
 impl Drop for Reader {
     fn drop(&mut self) {
-        let mut held = self.state.held.lock().unwrap_or_else(|e| e.into_inner());
-        held.helper = None;
-        let timer = held.timer.take();
-        drop(held);
-        self.state.changed.notify_one();
-        if let Some(timer) = timer {
-            let _ = timer.join();
+        if let Some(worker) = self
+            .worker
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            drop(worker.jobs);
+            let _ = worker.thread.join();
         }
     }
 }
@@ -259,4 +385,42 @@ pub fn require(db: &Connection, need: Need<'_>) -> Result<()> {
         Ok(true) => Ok(()),
         _ => Err(Error::unavailable()),
     }
+}
+
+mod measure;
+
+/// Content-free comparison of a watcher read with its file-backed answer.
+/// Reads sharing a table include the same fetch cost. Report totals count it once.
+#[derive(Debug)]
+pub struct Check {
+    pub status: &'static str,
+    pub reason: Option<&'static str>,
+    pub calls: u64,
+    pub milliseconds: u64,
+}
+
+#[derive(Debug, Default)]
+pub struct Measurement {
+    pub reads: std::collections::BTreeMap<&'static str, Check>,
+    pub calls: u64,
+    pub milliseconds: u64,
+}
+
+/// Run only at an explicit measurement request, even with the watcher switch off.
+/// The supplied system must describe the same home and engine as the file reader.
+/// Calls count the three list methods, excluding initialization. The elapsed
+/// time includes opening and closing the shared helper.
+#[allow(clippy::too_many_arguments)]
+pub fn measure(
+    probe: LiveProbe,
+    system: Arc<dyn System>,
+    home: &str,
+    engine: &str,
+    version: &str,
+    thread: &str,
+    after: &After,
+    marker: &str,
+) -> Measurement {
+    let reader = Reader::with_probe(system, home, engine, version, Some(probe));
+    measure::compare(reader, thread, after, marker)
 }
