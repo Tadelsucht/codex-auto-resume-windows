@@ -464,13 +464,10 @@ pub fn cancel(runtime: &dyn Context, prompt: &Value, asked: &Value) -> Result<Va
         return Ok(refused_here(Refusal::InvalidRequest, runtime));
     }
     let at = Value::Float(runtime.now());
-    let how = match call(
-        runtime,
-        "cancel_prompt",
-        std::slice::from_ref(prompt),
-        &[("at", at)],
-    ) {
-        Ok(how) => how,
+    let how = match super::resets::state(runtime, "cancel_prompt").and_then(|state| {
+        state.cancel_prompt_in(prompt, &at, || super::resets::codex_home(runtime).ok())
+    }) {
+        Ok(how) => text(how),
         Err(error) => return Ok(write_refusal(runtime, error)),
     };
     sweep(runtime);

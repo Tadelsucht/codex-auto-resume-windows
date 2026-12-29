@@ -183,9 +183,19 @@ pub(super) fn settle(db: &Connection, id: &Value, completed_only: bool) -> Resul
     } else {
         "state='held',reason='dependency_failed'"
     };
-    sql::exec(db,&format!("UPDATE prompts SET {change} WHERE depends=1 AND state='waiting'
-        AND prompt_id=(SELECT prompt_id FROM prompts WHERE thread_id=? AND position>? ORDER BY position LIMIT 1)"),
-        &[sql::get(&row,"thread_id").clone(),sql::get(&row,"position").clone()])?;
+    sql::exec(
+        db,
+        &format!(
+            "UPDATE prompts SET {change} WHERE depends=1 AND state='waiting'
+        AND prompt_id=(SELECT p.prompt_id FROM prompts p WHERE p.thread_id=?1 AND p.position>?2
+        AND {SAME_HOME} ORDER BY p.position LIMIT 1)"
+        ),
+        &[
+            sql::get(&row, "thread_id").clone(),
+            sql::get(&row, "position").clone(),
+            saved_home(db, id)?,
+        ],
+    )?;
     Ok(())
 }
 
@@ -209,6 +219,7 @@ pub(super) fn prune(db: &Connection, before: f64, limit: i64) -> Result<()> {
     for row in rows {
         sql::exec(db, "DELETE FROM prompts WHERE prompt_id=?", &row)?;
     }
+    prune_homes(db)?;
     sql::exec(
         db,
         "DELETE FROM options WHERE capability='prompt_queue' AND choice GLOB 'placing:*'
@@ -501,7 +512,8 @@ pub(super) fn stop_released(db: &Connection, key: &Value, now: f64) -> Result<()
 pub(super) const SELECT: &str = "SELECT p.*, c.state AS record_state, c.queue_id AS queue_id, c.withdraw AS withdraw, \
     c.created_at AS waiting_since,
     (SELECT group_concat(choice) FROM options WHERE capability='prompt_queue'
-     AND choice GLOB 'home:*' AND value=p.prompt_id) AS home_note FROM prompts p LEFT JOIN records c ON c.record_id = p.record_id";
+     AND choice >= 'home:'||p.prompt_id||':' AND choice < 'home:'||p.prompt_id||';'
+     AND value=p.prompt_id) AS home_note FROM prompts p LEFT JOIN records c ON c.record_id = p.record_id";
 
 pub(super) fn prompt_row(mut row: sql::Row) -> sql::Row {
     if row.get("home_note") == Some(&Value::Null) {
@@ -516,14 +528,54 @@ pub(super) fn prompt_row(mut row: sql::Row) -> sql::Row {
     row
 }
 
+// The two bounds use the options primary key for just this id's prefix.
+const SAME_HOME: &str = "(?3 IS NULL OR NOT EXISTS (
+    SELECT 1 FROM options WHERE capability='prompt_queue' AND value=p.prompt_id
+    AND choice >= 'home:'||p.prompt_id||':' AND choice < 'home:'||p.prompt_id||';'
+    AND choice != 'home:'||p.prompt_id||':'||?3))";
+
+// Keep positions unique across all homes. Only the earlier rows in this
+// home's queue can satisfy a dependency or delay a resumed occurrence.
+pub(super) fn has_before(
+    db: &Connection,
+    thread: &Value,
+    position: &Value,
+    home: &Value,
+    pending: bool,
+) -> Result<bool> {
+    sql::exists(
+        db,
+        &format!(
+            "SELECT 1 FROM prompts p WHERE p.thread_id=?1 AND p.position<?2
+         AND (NOT ?4 OR p.state IN ('waiting','ready','held'))
+         AND {SAME_HOME}"
+        ),
+        &[
+            thread.clone(),
+            position.clone(),
+            home.clone(),
+            sql::int(i64::from(pending)),
+        ],
+    )
+}
+
+pub(super) fn saved_home(db: &Connection, id: &Value) -> Result<Value> {
+    sql::scalar(
+        db,
+        "SELECT max(substr(choice,length('home:'||?1||':')+1)) FROM options
+         WHERE capability='prompt_queue' AND value=?1
+         AND choice >= 'home:'||?1||':' AND choice < 'home:'||?1||';'",
+        std::slice::from_ref(id),
+    )
+}
+
+fn digest(path: &str) -> String {
+    crate::profiles::digest(car_platform::paths::normcase(path).as_bytes())
+}
+
 // A home is its path. Replacing the directory at that path does not change the home.
 fn note(id: &Value, path: &str) -> String {
-    let path = car_platform::paths::normcase(path);
-    format!(
-        "home:{}:{}",
-        super::py::py_str(id),
-        crate::profiles::digest(path.as_bytes())
-    )
+    format!("home:{}:{}", super::py::py_str(id), digest(path))
 }
 
 impl super::AdvancedState {
@@ -580,9 +632,32 @@ fn save_home(db: &Connection, id: &Value, path: &str) -> Result<()> {
 }
 
 impl When {
+    pub(super) fn check_dependency(
+        &self,
+        db: &Connection,
+        thread: &Value,
+        position: &Value,
+        edit: Option<&Value>,
+    ) -> Result<()> {
+        if sql::truthy(&self.depends) {
+            let home = match edit {
+                Some(id) => saved_home(db, id)?,
+                None => {
+                    super::py::text(&self.home).map_or(Value::Null, |p| sql::string(&digest(p)))
+                }
+            };
+            if !has_before(db, thread, position, &home, false)? {
+                return Err(super::Error::refused(
+                    crate::vocabulary::Refusal::DependencyUnknown.as_str(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn save_home(&self, db: &Connection, id: &Value) -> Result<()> {
         if self.home != Value::Null {
-            // At most one note per pending prompt, even between history sweeps.
+            // Keep the home for as long as its row can be a predecessor.
             prune_homes(db)?;
             let path = super::py::text(&self.home)
                 .filter(|s| !s.is_empty())
@@ -593,7 +668,7 @@ impl When {
     }
 }
 
-// A completed row can predate home notes or have had its note pruned.
+// Older rows can lack a home note.
 pub fn same_queue(row: &sql::Row, other: &sql::Row) -> bool {
     fn home(row: &sql::Row) -> Option<&str> {
         let Value::Str(note) = row.get("home_note")? else {
@@ -616,7 +691,7 @@ pub(super) fn prune_homes(db: &Connection) -> Result<()> {
     sql::exec(
         db,
         "DELETE FROM options WHERE capability='prompt_queue' AND choice GLOB 'home:*'
-        AND value NOT IN (SELECT prompt_id FROM prompts WHERE state IN ('waiting','ready','held'))",
+        AND value NOT IN (SELECT prompt_id FROM prompts)",
         &[],
     )?;
     Ok(())

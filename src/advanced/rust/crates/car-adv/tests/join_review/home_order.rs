@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "dependencies.rs"]
+mod dependencies;
+
 fn add_here(runtime: &Runtime, words: &str) -> Value {
     let reply = ask(
         runtime,
