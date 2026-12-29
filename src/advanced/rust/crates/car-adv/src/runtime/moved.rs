@@ -350,6 +350,23 @@ impl Runtime {
         let Some(Some(moved)) = caught(moved)? else {
             return Ok(());
         };
+        self.told_moved(&moved, movement)
+    }
+
+    /// A scheduled message this edition ended unproven itself, because another home is driven: what follows is what
+    /// follows core's own word for one.
+    pub(super) fn unproven_unwatched(&self, mut row: crate::state::sql::Row) -> Py<()> {
+        row.insert(
+            "capability".into(),
+            Value::from(crate::engine::promptqueue::CAPABILITY),
+        );
+        row.insert("trip".into(), Value::Bool(true));
+        self.told_moved(&row, "unproven")
+    }
+
+    /// What follows a move the state has written: counted, kept as evidence, and the capability's trip or its Keep on.
+    fn told_moved(&self, moved: &crate::state::sql::Row, movement: &str) -> Py<()> {
+        let at = || Value::Float(self.now());
         let capability = moved.get("capability").cloned().unwrap_or(Value::Null);
         if let Some(code) = move_code(movement) {
             caught(
@@ -358,7 +375,7 @@ impl Runtime {
             )?;
         }
         if capability.as_str_value() == Some(crate::engine::promptqueue::CAPABILITY) {
-            self.after_turn_seen(&moved, movement);
+            self.after_turn_seen(moved, movement);
         }
         if car_machine::pyval::truthy(moved.get("trip").unwrap_or(&Value::Null))
             && let Some(capability) = capability.as_str_value()

@@ -313,6 +313,8 @@ pub struct Editor {
     find: Option<Sheet>,
     finding: bool,
     saving: Option<(Key, Initial)>,
+    /// What the last Save asked for: the row read after it is ours only while it says the same.
+    committed: Map,
     /// Save was pressed: the page is called to do it.
     pub asked: bool,
     /// What the dialog is to be told of the answer it asked to give.
@@ -359,6 +361,7 @@ impl Editor {
             find: None,
             finding: false,
             saving: None,
+            committed: Map::new(),
             asked: false,
             settled: None,
             saved: None,
@@ -452,6 +455,7 @@ impl Editor {
         draft.error.clear();
         draft.saving = true;
         self.saving = Some((cmd, Initial::from(&*draft)));
+        self.committed.clone_from(&args);
         out.push(call(cmd, args, true))
     }
     fn refresh(&self, draft: &mut Draft, out: &mut Vec<Effect>) {
@@ -480,7 +484,7 @@ impl Editor {
             b.id = Some(id);
             b.request = None;
             b.revision = None;
-            self.restore(&mut b, row);
+            self.restore(&mut b, row.filter(|m| self.committed_as(m)));
         }
     }
     fn returned<'a>(&self, r: &'a Map, id: i32) -> Option<&'a Map> {
@@ -489,6 +493,38 @@ impl Editor {
                 && get(m, "thread_id") == self.initial.thread
                 && m.contains_key("sent_count")
         })
+    }
+    /// Whether `row` still is what was saved here. Another writer's words or hour are never taken for our own. When it
+    /// falls due and how often it went move by themselves.
+    fn committed_as(&self, row: &Map) -> bool {
+        let asked = &self.committed;
+        let same = |k: &str, unsaid: Value| {
+            let (was, is) = (asked.get(k).unwrap_or(&unsaid), row.get(k));
+            is.is_none_or(|is| {
+                is == was
+                    || crate::joined::numeric(row, k)
+                        && crate::joined::numeric(asked, k)
+                        && number(row, k) == number(asked, k)
+            })
+        };
+        // A new picture has no id until it is kept.
+        let pictures = || {
+            let list = |m| maps(m, "images").map(|i| i.get("id")).collect::<Vec<_>>();
+            let (was, is) = (list(asked), list(row));
+            was.len() == is.len() && was.iter().zip(&is).all(|(a, b)| a.is_none() || a == b)
+        };
+        [
+            "words",
+            "trigger",
+            "at",
+            "every",
+            "while_running",
+            "depends",
+        ]
+        .iter()
+        .all(|k| same(k, Value::Null))
+            && same("occurrences", 1.into())
+            && (!row.contains_key("images") || pictures())
     }
     fn restore(&self, b: &mut Draft, row: Option<&Map>) {
         if let Some(row) = row {
@@ -545,15 +581,16 @@ impl Editor {
                 if b.saving && self.saving.is_none() && b.id.is_some() && b.revision.is_none() {
                     b.saving = false;
                     let r = result(answer);
-                    if yes(&r, "done")
-                        && let Some(id) = b.id
-                    {
-                        self.restore(&mut b, self.returned(&r, id));
-                    }
+                    let row =
+                        b.id.filter(|_| yes(&r, "done"))
+                            .and_then(|id| self.returned(&r, id));
+                    self.restore(&mut b, row.filter(|m| self.committed_as(m)));
                     b.error = if b.wrong_thread() {
                         c.w("refused.choice")
                     } else if b.revision.is_some() {
                         String::new()
+                    } else if row.is_some() {
+                        c.w("refused.choice")
                     } else if yes(&r, "done") {
                         c.w("refused.prompt_moved")
                     } else {

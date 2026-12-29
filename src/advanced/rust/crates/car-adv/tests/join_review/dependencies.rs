@@ -45,7 +45,7 @@ fn edit_checks_the_rows_home_even_when_another_is_driven() {
 }
 
 #[test]
-fn an_old_dependency_without_a_local_predecessor_does_not_wait() {
+fn a_missing_local_predecessor_never_authorizes_delivery() {
     two_homes("dep-old", |runtime| {
         runtime
             .state
@@ -55,10 +55,11 @@ fn an_old_dependency_without_a_local_predecessor_does_not_wait() {
                 Ok(())
             })
             .unwrap();
-        assert_eq!(watched(runtime).len(), 1);
-        let offered = runtime.records(&On).unwrap();
-        assert_eq!(offered.len(), 1);
-        assert_eq!(field(&offered[0], "words"), text("second one"));
+        assert!(watched(runtime).is_empty());
+        assert!(runtime.records(&On).unwrap().is_empty());
+        let row = runtime.state.prompt(&2.into()).unwrap().unwrap();
+        assert_eq!(row["state"], text("held"));
+        assert_eq!(row["reason"], text("dependency_failed"));
     });
 }
 
@@ -124,6 +125,65 @@ fn a_legacy_predecessor_counts_before_binding() {
         done(&dependent(runtime, None));
         let offered = runtime.records(&On).unwrap();
         assert_eq!(field(&offered[0], "words"), text("old"));
+        inuse::forget(&runtime.paths.home);
+    });
+}
+
+#[test]
+fn a_paused_first_scan_elsewhere_cannot_detach_a_legacy_dependency() {
+    for edit in [false, true] {
+        scratch(&format!("dep-scan-{edit}"), &["prompt_queue"], |runtime| {
+            drive(runtime, "First");
+            let old = legacy(runtime, "later");
+            runtime
+                .state
+                .change_prompt(
+                    &old,
+                    &[("due_at".into(), Value::Float(runtime.now() + 3600.))],
+                )
+                .unwrap();
+            let id = edit.then(|| add_here(runtime, "edit"));
+            done(&dependent(runtime, id));
+            drive(runtime, "Second");
+            assert!(runtime.records(&Paused).unwrap().is_empty());
+            drive(runtime, "First");
+            assert!(runtime.records(&On).unwrap().is_empty());
+            assert!(watched(runtime).is_empty());
+            assert!(
+                runtime
+                    .state
+                    .prompt(&old)
+                    .unwrap()
+                    .unwrap()
+                    .contains_key("home_note")
+            );
+            inuse::forget(&runtime.paths.home);
+        });
+    }
+}
+
+#[test]
+fn clearing_a_delivered_predecessor_frees_one_already_due() {
+    scratch("dep-due", &["prompt_queue"], |runtime| {
+        save(runtime);
+        let id = field(&dependent(runtime, None), "prompt");
+        let state = &runtime.state;
+        state
+            .writing(|db| {
+                db.execute_batch(
+                    "UPDATE prompts SET state='done',reason='delivered',words=NULL WHERE prompt_id=1;
+                     UPDATE prompts SET state='ready' WHERE prompt_id=2",
+                )
+                .unwrap();
+                Ok(())
+            })
+            .unwrap();
+        state
+            .clear_done(&Value::Array(vec![1.into()]), &generation(runtime))
+            .unwrap();
+        // Its next occurrence would otherwise be held for a message that arrived.
+        let row = state.prompt(&id).unwrap().unwrap();
+        assert_eq!(row["depends"], Value::Bool(false));
         inuse::forget(&runtime.paths.home);
     });
 }

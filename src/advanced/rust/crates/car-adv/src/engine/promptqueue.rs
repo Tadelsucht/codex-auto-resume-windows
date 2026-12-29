@@ -198,17 +198,23 @@ fn in_flight(row: &Row) -> bool {
     is(row.get("record_state"), RecordState::InFlight.as_str())
 }
 
-fn predecessor<'a>(queue: &'a [Row], row: &Row) -> Option<&'a Row> {
+/// Whether the one before let this message go: None while it is still to go itself. One that cannot be
+/// found is no permission.
+fn arrived(queue: &[Row], row: &Row) -> Option<bool> {
     if !sql::truthy(sql::get(row, "depends")) {
-        return None;
+        return Some(true);
     }
     let position = sql::get(row, "position");
-    queue.iter().rev().find(|other| {
+    let last = queue.iter().rev().find(|other| {
         matches!(
             car_machine::pyval::order(sql::get(other, "position"), position),
             Ok(Some(std::cmp::Ordering::Less))
         ) && same_queue(row, other)
-    })
+    });
+    match last {
+        Some(last) if state_in(last, &STILL_TO_GO) => None,
+        last => Some(last.is_some_and(|l| is(l.get("reason"), PromptReason::Delivered.as_str()))),
+    }
 }
 
 /// The picture channel: thread/queue/add with the words, then each copy as a localImage, under its client id.
@@ -442,14 +448,10 @@ impl PromptQueue {
             }
             return Ok(handed(&Value::Object(row.clone())));
         }
-        if let Some(last) = predecessor(queue, row) {
-            if state_in(last, &STILL_TO_GO) {
-                return Ok(None);
-            }
-            if !sql::py_eq(
-                sql::get(last, "reason"),
-                &word(PromptReason::Delivered.as_str()),
-            ) {
+        match arrived(queue, row) {
+            None => return Ok(None),
+            Some(true) => {}
+            Some(false) => {
                 self.change(
                     scoped,
                     row,
@@ -709,13 +711,7 @@ impl Code for PromptQueue {
                 if !on || matches!(words, Value::Null) || words_problem(words, long_on) {
                     continue;
                 }
-                if let Some(last) = predecessor(queue, row)
-                    && (state_in(last, &STILL_TO_GO)
-                        || !sql::py_eq(
-                            sql::get(last, "reason"),
-                            &word(PromptReason::Delivered.as_str()),
-                        ))
-                {
+                if arrived(queue, row) != Some(true) {
                     continue;
                 }
                 let due = match sql::get(row, "due_at") {

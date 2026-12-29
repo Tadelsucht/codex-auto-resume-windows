@@ -344,6 +344,9 @@ impl Bar {
                     let note = s.c.w(match k {
                         "advanced-reset-go-on" => "done.go_on",
                         "advanced-prompt-go-on" => "done.prompt_added",
+                        "advanced-prompt-cancel" if get(&r, "cancelled") == "withdraw_refused" => {
+                            "queue.state.refused"
+                        }
                         _ => "done.reset_cancelled",
                     });
                     self.note = Some((self.selection.clone(), note));
@@ -593,5 +596,28 @@ fn regression_joined_rows_refuse_a_missing_selection() {
             q.tree.get::<Label>(q.body).unwrap().name(),
             bar.shared.borrow().c.w(word)
         );
+    }
+}
+
+#[test]
+fn a_cancel_that_took_nothing_back_does_not_say_cancelled() {
+    for (how, word) in [
+        ("cancelled", "done.reset_cancelled"),
+        ("withdraw_refused", "queue.state.refused"),
+    ] {
+        let mut bar = Bar::new(true);
+        bar.shared.borrow_mut().c.words = crate::tests::english();
+        bar.selection = "prompt 1".into();
+        let said = fields([("done", true.into()), ("cancelled", how.into())]);
+        let answer = Ok(Reply::Ok(fields([("result", said.into())])));
+        bar.reply(
+            "advanced-prompt-cancel",
+            answer,
+            &Data::default(),
+            &mut vec![],
+        );
+        let word = bar.shared.borrow().c.w(word);
+        assert!(!word.is_empty());
+        assert_eq!(bar.note, Some(("prompt 1".into(), word)));
     }
 }

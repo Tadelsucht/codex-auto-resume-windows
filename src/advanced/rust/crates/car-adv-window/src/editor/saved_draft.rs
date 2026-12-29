@@ -114,3 +114,71 @@ fn lost_answer_reuses_the_add_token() {
     );
     assert_eq!(first, submit(&mut ed, &c));
 }
+
+#[test]
+fn a_reread_adopts_only_what_was_saved_here() {
+    let changes = [
+        ("", Value::Null),
+        ("words", "C".into()),
+        ("trigger", "recurring".into()),
+        ("at", 9.into()),
+        ("every", "day".into()),
+        ("occurrences", 2.into()),
+        ("while_running", "queue".into()),
+        ("depends", true.into()),
+        (
+            "images",
+            Value::Array(vec![fields([("id", "other".into())]).into()]),
+        ),
+    ];
+    for (field, value) in changes {
+        let (mut ed, mut c) = open(None);
+        c.words = crate::tests::english();
+        {
+            let mut b = ed.draft.borrow_mut();
+            b.trigger = "at_time".into();
+            b.hour = 11;
+            b.images = vec![Image::kept(&fields([("id", "own".into())])).unwrap()];
+        }
+        let sent = submit(&mut ed, &c);
+        ed.draft.borrow_mut().words = "B".into();
+        let (data, mut out) = (Data::default(), vec![]);
+        let mut tell = |ed: &mut Editor, tag, r: Map| {
+            let m = Message::Reply(tag, Ok(Reply::Ok(fields([("result", r.into())]))));
+            ed.receive(m, &c, None, &data, &mut out);
+        };
+        let saved = fields([("done", true.into()), ("prompt", 5.into())]);
+        tell(&mut ed, SAVE[1], saved);
+        let mut row = sent.clone();
+        for (k, v) in [
+            ("prompt_id", 5.into()),
+            ("sent_count", 0.into()),
+            ("every", Value::Null),
+            ("occurrences", 1.into()),
+            ("at", Value::Float(number(&sent, "at"))),
+        ] {
+            row.insert(k.into(), v);
+        }
+        if !field.is_empty() {
+            row.insert(field.into(), value);
+        }
+        row.insert("due_at".into(), row["at"].clone());
+        let rows = Value::Array(vec![row.into()]);
+        tell(
+            &mut ed,
+            REFRESH,
+            fields([("done", true.into()), ("prompts", rows)]),
+        );
+        let b = ed.draft.borrow();
+        assert_eq!(b.words, "B", "{field}");
+        let next = b.command(0., 1.into());
+        if field.is_empty() {
+            assert_eq!(b.error, "");
+            let next = next.unwrap().1;
+            assert_eq!(number(&next, "at"), number(&sent, "at"));
+        } else {
+            assert_eq!(b.error, c.w("refused.choice"), "{field}");
+            assert!(next.is_none(), "{field}");
+        }
+    }
+}
