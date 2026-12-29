@@ -128,6 +128,7 @@ impl Engine {
         {
             return false;
         }
+        self.source.discard_snapshot(&thread);
         let Ok(Some(latest)) = self.source.latest(&thread) else {
             return false;
         };
@@ -143,12 +144,31 @@ impl Engine {
                 .is_ok_and(|seen| !truthy(get(&seen, "history")) && !truthy(get(&seen, "queue")))
         };
         let marker = s(claim, "marker");
-        !matches!(get(&projection, "table"), Value::Bool(false))
-            && matches!(get(&projection, "fresh"), Value::Bool(true))
-            && clear(proof)
-            && (marker == proof || clear(&marker))
-            && refresh()
-            && self.source.foreign_queued(&thread, proof) == Ok(0)
+        let absent = || clear(proof) && (marker == proof || clear(&marker));
+        if matches!(get(&projection, "table"), Value::Bool(false))
+            || !matches!(get(&projection, "fresh"), Value::Bool(true))
+            || !absent()
+            || !refresh()
+        {
+            return false;
+        }
+        // After slow preparation (including usage), take an independent pair.
+        // Observe the queue first, so a transfer to history cannot fall between
+        // a stale history snapshot and an empty queue. Keep file-only costs.
+        let renew = self.source.history_fallback() || self.source.queue_read_only();
+        if renew {
+            self.source.discard_snapshot(&thread);
+        }
+        // foreign_queued excludes our own item. Check that item on the
+        // queue side too, before history: a working queue file can lose it
+        // to a turn while the helper is returning the new history snapshot.
+        let unqueued = |token: &str| {
+            self.source
+                .queued_rows(&thread, token)
+                .is_ok_and(|rows| rows.is_empty())
+        };
+        self.source.foreign_queued(&thread, proof) == Ok(0)
+            && (!renew || (unqueued(proof) && (marker == proof || unqueued(&marker)) && absent()))
             // A queued message can become the latest turn while we inspect the queue.
             && self.source.latest(&thread) == Ok(Some(latest))
             && self.source.projection(&thread) == Ok(projection)

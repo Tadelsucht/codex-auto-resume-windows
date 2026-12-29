@@ -22,6 +22,9 @@ impl Host for Engine {
         self.source.as_ref()
     }
     fn delete_queue(&self, thread_id: &str, queue_id: &str) -> Py<Value> {
+        if self.source.queue_read_only() {
+            return Ok(Value::Bool(false));
+        }
         self.backend.delete_queue(thread_id, queue_id)
     }
     fn option(&self, name: &str) -> f64 {

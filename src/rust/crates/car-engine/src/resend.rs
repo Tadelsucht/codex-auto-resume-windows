@@ -177,7 +177,7 @@ impl Engine {
         }
         if !self
             .source
-            .later_turns(thread, get(row, "ordinal"), &proof)?
+            .later_turns(thread, get(row, "ordinal"), text_of(row, "turn_id"), &proof)?
             .is_empty()
             || self.source.foreign_queued(thread, &proof)? != 0
         {

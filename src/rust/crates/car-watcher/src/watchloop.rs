@@ -560,67 +560,8 @@ fn new_reading(
     Some(reading)
 }
 
-/// `_between_ticks(stop, wake, engine, interval, last_tick)`: 'stop', 'wake' or None.
-fn between_ticks(
-    world: &mut dyn World,
-    state: &mut Loop,
-    wake: bool,
-    mut engine: Option<&mut Box<dyn TickEngine>>,
-    interval: f64,
-    last_tick: f64,
-) -> Fired {
-    let deadline = world.monotonic() + interval;
-    loop {
-        let line_due = world.numbers();
-        let remaining = deadline - world.monotonic();
-        if remaining <= 0.0 {
-            return Fired::Timeout;
-        }
-        let watching = guarded(|| {
-            let mut watching = match engine.as_deref_mut() {
-                Some(engine) => engine.watch_needed()?,
-                None => false,
-            };
-            watching = watching || state.homes.watch_needed()?;
-            Ok(watching)
-        })
-        .unwrap_or(false);
-        // A number line that falls due inside a long wait cuts it, and the wait goes on after it: the next tick comes
-        // when it would have come. While Codex's queue is watched the loop is here every second anyway.
-        let cut = line_due.filter(|due| !watching && *due < remaining);
-        let fired = world.wait_for(
-            wake,
-            if watching {
-                remaining.min(WATCH_SECONDS)
-            } else {
-                cut.unwrap_or(remaining)
-            },
-        );
-        if fired == Fired::Stop {
-            return Fired::Stop;
-        }
-        if fired == Fired::Wake {
-            crate::numbers::COUNTS.ran(crate::numbers::Work::Wake);
-            let gap = WAKE_COALESCE_SECONDS - (world.monotonic() - last_tick);
-            if gap > 0.0 && world.wait_for(false, gap) == Fired::Stop {
-                return Fired::Stop;
-            }
-            return Fired::Wake;
-        }
-        if cut.is_some() {
-            continue;
-        }
-        if !watching {
-            return Fired::Timeout;
-        }
-        if let Some(engine) = engine.as_deref_mut()
-            && let Err(failed) = guarded(|| engine.watch())
-        {
-            world.record_failure("watch", &failed);
-        }
-        state.homes.watch(world);
-    }
-}
+mod wait;
+use wait::between_ticks;
 
 /// The tick's own body: what the reference's one `try:` covers.
 fn tick_body(

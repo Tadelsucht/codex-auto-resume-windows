@@ -168,6 +168,9 @@ pub trait Store {
 
 /// What the watch reads of Codex (`LocalSource`'s methods).
 pub trait Source {
+    /// Add the saved turns this look may need, including a watch before the first tick.
+    fn recorded_turns(&self, _rows: &mut dyn Iterator<Item = &Map>) {}
+
     /// A native reader can compare the exact words, including after a restart.
     /// Older read adapters expose only the ids of queued messages.
     fn queue_fingerprints(&self) -> bool {
@@ -176,7 +179,14 @@ pub trait Source {
     fn marker_rows(&self, thread_id: &str, marker: &str) -> Py<Vec<Map>>;
     fn queued_rows(&self, thread_id: &str, marker: &str) -> Py<Vec<Map>>;
     fn queue_row(&self, thread_id: &str, queue_id: &str, marker: &str) -> Py<Map>;
-    fn later_turns(&self, thread_id: &str, after_ordinal: &Value, marker: &str) -> Py<Vec<Map>>;
+    /// Only the turn that supplied this ordinal can anchor a history read without database ordinals.
+    fn later_turns(
+        &self,
+        thread_id: &str,
+        after_ordinal: &Value,
+        after_turn: Option<&str>,
+        marker: &str,
+    ) -> Py<Vec<Map>>;
     fn foreign_queued(&self, thread_id: &str, marker: &str) -> Py<i64>;
 }
 

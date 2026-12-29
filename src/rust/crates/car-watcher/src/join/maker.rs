@@ -25,6 +25,7 @@ use crate::homes::{HeldLock, HomeBackend};
 use crate::watchloop::{RecoveryFacts, TickEngine};
 
 mod history;
+mod timed;
 
 /// v0.6.13: a minute, then twice as long each time, up to every 15 minutes.
 pub const ELSEWHERE_FIRST_WAIT: f64 = 60.0;
@@ -420,6 +421,7 @@ impl EngineMaker for Joined {
             Box::new(move || Ok(home_lock())),
             plug,
         )?;
+        let (source, timer) = timed::attach(source, &backend);
         let mut engine = Engine::new(
             Box::new(EngineStore(Rc::clone(store), None)),
             Box::new(CodexSource(source)),
@@ -432,7 +434,7 @@ impl EngineMaker for Joined {
         engine.awake = Some(car_platform::power::awake_seconds);
         engine.monotonic = Box::new(crate::clock::monotonic);
         engine.apply_policy(&Value::Object(values.clone()), Some(managed.clone()));
-        Ok(Box::new(Driven(engine)))
+        Ok(timed::drive(Driven(engine), timer))
     }
     fn engine_moved(&mut self) -> bool {
         let (Some(transport), Some(bound)) = (self.backend.borrow().clone(), &self.bound) else {
@@ -678,31 +680,4 @@ fn recovery_facts(
 }
 
 #[cfg(test)]
-mod served_tests {
-    use super::*;
-
-    struct Elsewhere(Vec<String>);
-
-    impl car_policy::plug::Plug for Elsewhere {
-        fn served_elsewhere(&self) -> Result<Vec<String>, car_policy::plug::HookFailed> {
-            Ok(self.0.clone())
-        }
-    }
-
-    /// Seat guardfix (coreport2's seam left): the watcher's own `engine_moved` takes the plug's engines where core's
-    /// pairing saw none, as the command line's does and v0.6.26 final's `_served_elsewhere` does.
-    #[test]
-    fn the_plugs_engines_are_taken_where_cores_pairing_saw_none() {
-        let plug = Guarded::new(Box::new(Elsewhere(vec![r"C:\plug\codex.exe".to_owned()])));
-        assert_eq!(
-            served_or_plugs(Vec::new(), &plug),
-            vec![r"C:\plug\codex.exe".to_owned()]
-        );
-        assert_eq!(
-            served_or_plugs(vec![r"C:\core\codex.exe".to_owned()], &plug),
-            vec![r"C:\core\codex.exe".to_owned()],
-            "core's own look comes first"
-        );
-        assert!(served_or_plugs(Vec::new(), &Guarded::null()).is_empty());
-    }
-}
+mod served_tests;

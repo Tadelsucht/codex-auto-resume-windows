@@ -21,9 +21,12 @@ pub fn record() -> Row {
 mod fixtures;
 use fixtures::{Clock, Paths};
 pub const NOW: f64 = 1_790_000_000.0;
+type After = (Value, Option<String>);
 
 #[derive(Clone, Default)]
 pub struct World {
+    pub after: Rc<RefCell<Option<After>>>,
+    pub latest_turn: Option<Row>,
     pub calls: Rc<RefCell<Vec<String>>>,
     pub current: Rc<RefCell<Option<Row>>>,
     pub receipt: Rc<RefCell<Option<Row>>>,
@@ -38,6 +41,7 @@ pub struct World {
     pub channel: bool,
     pub odd_settings: bool,
     pub failed: bool,
+    pub recorded_only: bool,
     pub markers_error: bool,
     pub observation_missing: bool,
     pub duplicate_proof: bool,
@@ -410,7 +414,7 @@ impl Source for World {
         {
             return Ok(None);
         }
-        let mut row = record();
+        let mut row = self.latest_turn.clone().unwrap_or_else(record);
         if self.changed("reprojected") && self.calls.borrow().iter().any(|s| s == "drained") {
             row.insert("ordinal".into(), Value::from(555));
         }
@@ -421,13 +425,20 @@ impl Source for World {
         }
         Ok(Some(row))
     }
-    fn progress(&self, _: &str, _: &Value) -> Py<Map> {
+    fn progress(&self, _: &str, ordinal: &Value, after_turn: Option<&str>) -> Py<Map> {
+        self.after
+            .replace(Some((ordinal.clone(), after_turn.map(str::to_owned))));
         self.note("progress");
         Ok(Default::default())
     }
+    fn history_fallback(&self) -> bool {
+        self.recorded_only
+    }
     fn latest_failures(&self, _: f64, _: &[&str], _: bool, _: bool) -> Py<Vec<Map>> {
         self.note("latest_failures");
-        if self.failed {
+        if self.recorded_only {
+            Err("SourceError")
+        } else if self.failed {
             Err("OSError")
         } else if let Some(age) = self.unknown_age {
             let mut failure = record();

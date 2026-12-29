@@ -42,6 +42,10 @@ fn set(words: &[&str]) -> BTreeSet<String> {
 pub struct CodexSource(pub LocalSource);
 
 impl car_scheduler::Source for CodexSource {
+    fn recorded_turns(&self, rows: &mut dyn Iterator<Item = &Map>) {
+        self.0.recorded_turns(rows);
+    }
+
     fn queue_fingerprints(&self) -> bool {
         true
     }
@@ -49,16 +53,23 @@ impl car_scheduler::Source for CodexSource {
         codex(LocalSource::marker_rows(&self.0, thread_id, marker))
     }
     fn queued_rows(&self, thread_id: &str, marker: &str) -> Py<Vec<Map>> {
-        codex(LocalSource::queued_fingerprints(&self.0, thread_id, marker))
+        codex(LocalSource::watched_queue(&self.0, thread_id, marker))
     }
     fn queue_row(&self, thread_id: &str, queue_id: &str, marker: &str) -> Py<Map> {
         codex(LocalSource::queue_row(&self.0, thread_id, queue_id, marker))
     }
-    fn later_turns(&self, thread_id: &str, after_ordinal: &Value, marker: &str) -> Py<Vec<Map>> {
-        codex(LocalSource::later_turns(
+    fn later_turns(
+        &self,
+        thread_id: &str,
+        after_ordinal: &Value,
+        after_turn: Option<&str>,
+        marker: &str,
+    ) -> Py<Vec<Map>> {
+        codex(LocalSource::later_turns_after(
             &self.0,
             thread_id,
             after_ordinal,
+            after_turn,
             marker,
         ))
     }
@@ -68,14 +79,36 @@ impl car_scheduler::Source for CodexSource {
 }
 
 impl Source for CodexSource {
+    fn discard_snapshot(&self, thread: &str) {
+        self.0.discard_snapshot(thread);
+    }
+
+    fn queue_read_only(&self) -> bool {
+        self.0.queue_read_only()
+    }
+
+    fn history_fallback(&self) -> bool {
+        self.0.history_fallback()
+    }
+
     fn latest(&self, thread_id: &str) -> Py<Option<Map>> {
         codex(LocalSource::latest(&self.0, thread_id))
     }
     fn gone(&self, thread_id: &str) -> Option<bool> {
         LocalSource::gone(&self.0, thread_id).ok()
     }
-    fn progress(&self, thread_id: &str, after_ordinal: &Value) -> Py<Map> {
-        codex(LocalSource::progress(&self.0, thread_id, after_ordinal))
+    fn progress(
+        &self,
+        thread_id: &str,
+        after_ordinal: &Value,
+        after_turn: Option<&str>,
+    ) -> Py<Map> {
+        codex(LocalSource::progress_after(
+            &self.0,
+            thread_id,
+            after_ordinal,
+            after_turn,
+        ))
     }
     fn latest_failures(
         &self,

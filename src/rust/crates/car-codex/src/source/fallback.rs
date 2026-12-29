@@ -1,0 +1,298 @@
+//! Only after a sustained break in this kind, for this reader's own home.
+use super::*;
+use crate::documented::{self, After, Scope};
+
+/// Borrow the inputs. A healthy read never builds a scope or lists sessions.
+pub(super) enum About<'a> {
+    DatabaseOnly,
+    Detection,
+    Thread(&'a str),
+    Chain(&'a [String]),
+    After(&'a [String], Option<&'a str>, &'a Value),
+}
+
+impl About<'_> {
+    fn scope(self) -> Option<Scope> {
+        let mut scope = Scope::default();
+        let id = match self {
+            Self::DatabaseOnly | Self::Detection => return None,
+            Self::Thread(id) => id,
+            Self::Chain([id]) => id.as_str(),
+            Self::After([id], Some(turn), ordinal) if is_uuid(turn) => {
+                let n = whole(ordinal)?;
+                if !(0..SPAN).contains(&n) {
+                    return None;
+                }
+                scope.after = Some(After {
+                    turn_id: turn.to_owned(),
+                    ordinal: i64::try_from(n).ok()?,
+                });
+                id.as_str()
+            }
+            // Split chains and ordinals without a known turn are unmeasured.
+            _ => return None,
+        };
+        if !is_uuid(id) {
+            return None;
+        }
+        scope.threads.push(id.to_owned());
+        Some(scope)
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Break {
+    since: f64,
+    looks: u8,
+    last_look: u64,
+    active: bool,
+    next_tick: f64,
+    next_watch: f64,
+    deferred: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Memory {
+    pub(super) look: Mutex<look::Look>,
+    pub(super) records: Mutex<survey::Records>,
+    cycle: std::sync::atomic::AtomicU64,
+    breaks: Mutex<[Break; DB_KINDS.len()]>,
+}
+
+impl Memory {
+    fn breaks(&self) -> std::sync::MutexGuard<'_, [Break; DB_KINDS.len()]> {
+        self.breaks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl LocalSource {
+    #[cfg(feature = "soak-probe")]
+    pub fn with_read_clock(
+        mut self,
+        clock: Arc<dyn Fn() -> f64 + Send + Sync>,
+        lag_ms: u64,
+    ) -> Self {
+        self.clock = Some(clock);
+        self.lag_ms = Some(lag_ms);
+        self
+    }
+
+    pub(super) fn read_clock(&self) -> f64 {
+        #[cfg(any(test, feature = "soak-probe"))]
+        if let Some(clock) = &self.clock {
+            return clock();
+        }
+        rollout::monotonic()
+    }
+
+    pub(super) fn reset_break(&self, slot: usize) {
+        if let Some(memory) = &self.fallback {
+            let mut held = memory.breaks();
+            if held[slot].active {
+                memory
+                    .look
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .repaired(slot);
+            }
+            held[slot] = Break::default();
+        }
+    }
+
+    pub fn history_fallback(&self) -> bool {
+        self.using_documented("history")
+    }
+
+    pub(super) fn using_documented(&self, kind: &str) -> bool {
+        self.fallback.as_ref().is_some_and(|memory| {
+            documented::on()
+                && DB_KINDS
+                    .iter()
+                    .zip(memory.breaks().iter())
+                    .any(|(spec, b)| spec.name == kind && b.active)
+        })
+    }
+
+    pub(super) fn alternative(
+        &self,
+        slot: usize,
+        about: About<'_>,
+        missing: bool,
+    ) -> Option<Result<look::Snapshot>> {
+        let by = self.documented.as_ref()?;
+        let memory = self.fallback.as_ref()?;
+        if !documented::on()
+            || DB_KINDS[slot].name == "state"
+            || matches!(about, About::DatabaseOnly)
+        {
+            return None;
+        }
+        let spec = crate::paths::kind(DB_KINDS[slot].name)?;
+        if missing {
+            let occupied = match spec.name {
+                "history" => true, // open_checked already checked for HistoryNotYet
+                _ => self.no_conversation() == Ok(false),
+            };
+            if !occupied {
+                self.reset_break(slot);
+                return None;
+            }
+        }
+        let now = self.read_clock();
+        {
+            let mut held = memory.breaks();
+            let broken = &mut held[slot];
+            if broken.looks == 0 || now < broken.since {
+                *broken = Break {
+                    since: now,
+                    ..Break::default()
+                };
+            }
+            let cycle = memory.cycle.load(std::sync::atomic::Ordering::Relaxed);
+            if cycle == 0 || broken.last_look != cycle {
+                broken.looks = broken.looks.saturating_add(1);
+                broken.last_look = cycle;
+            }
+            if broken.looks < 3 || now - broken.since < 60.0 {
+                return None;
+            }
+            if !broken.active {
+                broken.active = true;
+                broken.next_tick = now + 60.;
+                broken.next_watch = now + 5.;
+            }
+            if broken.deferred {
+                return None;
+            }
+        }
+        let tables = |scope: &Scope| {
+            let db = by.tables(spec, scope).map_err(|error| match error {
+                Error::Adapter("page_budget") if spec.name == "history" => error,
+                _ => Error::unavailable(),
+            })?;
+            // Even a count over the remaining columns can succeed on a partial table.
+            if !Self::schema_ok(&db, spec).unwrap_or(false) {
+                return Err(Error::unavailable());
+            }
+            Ok(db)
+        };
+        let mut scope = about.scope()?;
+        let id = &scope.threads[0];
+        // This snapshot also serves marker_presence and marker_rows. A resend
+        // can check a finished record absent from this look's anchors. Correlation
+        // must see duplicates and messages in older turns, including a marker
+        // that did not start its turn. No outstanding failure bounds those queries.
+        let after = scope.after.clone();
+        if spec.name == "history" {
+            let mut records = memory.records.lock().ok()?;
+            if !records.allowed(id) {
+                return Some(Err(Error::unavailable()));
+            }
+            if records.contains(id) {
+                scope.after = None;
+            }
+        }
+        let load = || {
+            let db = tables(&scope)?;
+            if spec.name == "history" {
+                memory
+                    .records
+                    .lock()
+                    .map_err(|_| Error::unavailable())?
+                    .place(&db, id)
+                    .map_err(|_| Error::unavailable())?;
+            }
+            Ok(db)
+        };
+        Some((|| {
+            let snapshot = if scope.after.is_none()
+                && memory.cycle.load(std::sync::atomic::Ordering::Relaxed) > 0
+            {
+                memory
+                    .look
+                    .lock()
+                    .map_err(|_| Error::unavailable())?
+                    .read(slot, id, now, load)?
+            } else {
+                Arc::new(Mutex::new(load()?))
+            };
+            if let Some(after) = &after {
+                let db = snapshot.lock().map_err(|_| Error::unavailable())?;
+                documented::require(&db, documented::Need::After(after))?;
+                let anchor = sql::query(
+                    &db,
+                    "SELECT rollout_ordinal FROM thread_turns WHERE thread_id=? AND turn_id=?",
+                    &[Param::Text(&scope.threads[0]), Param::Text(&after.turn_id)],
+                )
+                .map_err(|_| Error::unavailable())?;
+                if !matches!(anchor.as_slice(),[row] if row.at(0)==&Cell::Int(after.ordinal)) {
+                    return Err(Error::unavailable());
+                }
+            }
+            Ok(snapshot)
+        })())
+    }
+}
+
+impl LocalSource {
+    /// Start an engine tick or a between-tick queue watch. Only the second
+    /// path is paced. Each SQL call still tries the file first, even mid-minute.
+    pub fn begin_documented_look(&self, watch: bool) -> bool {
+        let Some(memory) = self.fallback.as_ref().filter(|_| documented::on()) else {
+            return true;
+        };
+        memory
+            .look
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .begin();
+        memory
+            .records
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .begin(watch);
+        memory
+            .cycle
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut held = memory.breaks();
+        if !held.iter().any(|b| b.active) {
+            return true;
+        }
+        let now = self.read_clock();
+        if watch && held.iter().any(|b| b.active && b.next_watch > now) {
+            return false;
+        }
+        // A look that needs both kinds must never catch alternating deadlines.
+        let defer_tick = held.iter().any(|b| b.active && now < b.next_tick);
+        for b in held.iter_mut().filter(|b| b.active) {
+            b.deferred = !watch && defer_tick;
+            if !b.deferred {
+                if !watch {
+                    b.next_tick = now + 60.;
+                }
+                b.next_watch = now + 5.;
+            }
+        }
+        true
+    }
+
+    /// Seconds to a full look (if any) and to a watch pass (only when needed).
+    /// No extra wake while the files read. The watcher takes the earliest home.
+    pub fn documented_wait(&self) -> Option<(Option<f64>, f64)> {
+        let memory = self.fallback.as_ref().filter(|_| documented::on())?;
+        let held = memory.breaks();
+        let active = DB_KINDS.iter().zip(held.iter()).filter(|(_, b)| b.active);
+        let watch = active.clone().map(|(_, b)| b.next_watch).reduce(f64::max)?;
+        let now = self.read_clock();
+        let tick = if active.clone().any(|(kind, _)| kind.name == "history") {
+            active
+                .map(|(_, b)| (b.next_tick - now).max(0.))
+                .reduce(f64::max)
+        } else {
+            None
+        };
+        Some((tick, (watch - now).max(0.)))
+    }
+}

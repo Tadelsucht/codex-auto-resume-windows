@@ -61,7 +61,7 @@ pub(super) fn duplicates<H: Host>(
             }
             stops::remember(host, &current, &queued)?;
         }
-        failed |= !delete(host, &current, &thread, get(item, "id"), false);
+        failed |= !delete(host, &current, &thread, ownership::deletion_id(item), false);
     }
     // Dispatch was released for deletion. Never push back a different claim.
     if failed
@@ -145,9 +145,12 @@ pub fn correlate<H: Host>(host: &mut H, row: &Row, found: &Map) -> Py<()> {
         .to_owned();
     // A split file's slot identifies it for life. Only later_turns is in time order.
     let proof = host.proof(row);
-    let turns = host
-        .watch_source()
-        .later_turns(&thread, get(row, "ordinal"), &proof)?;
+    let turns = host.watch_source().later_turns(
+        &thread,
+        get(row, "ordinal"),
+        text_of(row, "turn_id"),
+        &proof,
+    )?;
     let Some(at) = turns.iter().position(|turn| {
         text_of(turn, "turn_id") == Some(turn_id.as_str())
             && pyval::eq(get(turn, "ordinal"), ordinal)

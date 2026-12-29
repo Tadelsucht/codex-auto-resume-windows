@@ -224,7 +224,7 @@ impl LocalSource {
             })
             .max_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         let priority = label.as_ref().map_or("", |x| x.2);
-        let activity = self.with_db("history", |db| {
+        let activity = self.scan("history", |db| {
             Ok(sql::query(
                 db,
                 "SELECT thread_id,max(coalesce(completed_at,started_at)) AS recent
@@ -256,7 +256,7 @@ impl LocalSource {
             .map(|row| row.get("thread_id").param())
             .collect();
         let marks = vec!["?"; args.len()].join(",");
-        let state=self.with_db("state",|db| Ok(sql::query(db,&format!(
+        let state=self.with_db("state", About::DatabaseOnly,|db| Ok(sql::query(db,&format!(
             "SELECT id,rollout_path,source,thread_source,archived,history_mode FROM threads WHERE id IN ({marks})"),&args)?))?;
         let empty = BTreeSet::new();
         for row in &state {

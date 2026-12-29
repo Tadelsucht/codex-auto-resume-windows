@@ -184,7 +184,7 @@ impl LocalSource {
     }
 
     pub(super) fn thread_row(&self, thread_id: &str) -> Result<Option<Row>> {
-        self.with_db("state", |connection| {
+        self.with_db("state", About::Thread(thread_id), |connection| {
             Ok(sql::first(
                 connection,
                 "SELECT rollout_path,source,thread_source,archived,history_mode FROM threads WHERE id=?",

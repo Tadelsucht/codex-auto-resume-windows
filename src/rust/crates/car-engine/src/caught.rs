@@ -175,6 +175,10 @@ impl Store for Caught<dyn Store> {
 }
 
 impl car_scheduler::Source for Caught<dyn Source> {
+    fn recorded_turns(&self, rows: &mut dyn Iterator<Item = &Map>) {
+        self.0.recorded_turns(rows);
+    }
+
     fn queue_fingerprints(&self) -> bool {
         catch(|| self.0.queue_fingerprints()).unwrap_or(true)
     }
@@ -182,7 +186,7 @@ impl car_scheduler::Source for Caught<dyn Source> {
         fn marker_rows(thread_id: &str, marker: &str) -> Vec<Map>;
         fn queued_rows(thread_id: &str, marker: &str) -> Vec<Map>;
         fn queue_row(thread_id: &str, queue_id: &str, marker: &str) -> Map;
-        fn later_turns(thread_id: &str, after_ordinal: &Value, marker: &str) -> Vec<Map>;
+        fn later_turns(thread_id: &str, after_ordinal: &Value, after_turn: Option<&str>, marker: &str) -> Vec<Map>;
         fn foreign_queued(thread_id: &str, marker: &str) -> i64;
     }
 }
@@ -228,6 +232,18 @@ impl Drop for HeldProjections<'_> {
 }
 
 impl Source for Caught<dyn Source> {
+    fn discard_snapshot(&self, thread: &str) {
+        self.0.discard_snapshot(thread);
+    }
+
+    fn queue_read_only(&self) -> bool {
+        catch(|| self.0.queue_read_only()).unwrap_or(true)
+    }
+
+    fn history_fallback(&self) -> bool {
+        catch(|| self.0.history_fallback()).unwrap_or(false)
+    }
+
     fn projections<'a>(&'a self, ids: &'a [String]) -> Projections<'a> {
         Box::new(HeldProjections {
             source: self.0.as_ref(),
@@ -239,7 +255,7 @@ impl Source for Caught<dyn Source> {
 
     held_each! {
         fn latest(thread_id: &str) -> Option<Map>;
-        fn progress(thread_id: &str, after_ordinal: &Value) -> Map;
+        fn progress(thread_id: &str, after_ordinal: &Value, after_turn: Option<&str>) -> Map;
         fn latest_failures(since: f64, needs_you: &[&str], admissible: bool, shapes: bool) -> Vec<Map>;
         fn passed_over(since: f64, before: f64, known: &BTreeSet<String>) -> Map;
         fn passed_over_remembered(since: f64, before: f64, known: &BTreeSet<String>) -> Map;

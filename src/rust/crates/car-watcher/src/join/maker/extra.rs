@@ -181,6 +181,7 @@ impl Joined {
             Arc::new(Guarded::null()),
         )?;
         self.home_compatibility(&mut given, &backend, exe);
+        let (source, timer) = timed::attach(source, &backend);
         let mut engine = Engine::new(
             Box::new(EngineStore(Rc::clone(store), None)),
             Box::new(CodexSource(source)),
@@ -192,6 +193,6 @@ impl Joined {
         engine.awake = Some(car_platform::power::awake_seconds);
         engine.monotonic = Box::new(crate::clock::monotonic);
         engine.apply_policy(&Value::Object(values.clone()), Some(managed.clone()));
-        Ok(Box::new(Driven(engine)))
+        Ok(timed::drive(Driven(engine), timer))
     }
 }

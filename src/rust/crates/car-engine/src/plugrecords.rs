@@ -164,6 +164,13 @@ impl Engine {
                 "not_user_conversation",
             )));
         };
+        // A list position cannot disprove an identity kept only as an ordinal.
+        if matches!(get(latest, "ordinal"), Value::Null)
+            && self.source.history_fallback()
+            && !purpose_is(record, RecordPurpose::Message)?
+        {
+            return Err(Fault::from_class("SourceError"));
+        }
         let superseded = Some((RecordMove::Superseded, "identity", "latest_turn_changed"));
         if purpose_is(record, RecordPurpose::WrapUp)? {
             if !crate::py::eq(get(latest, "ordinal"), field(record, "ordinal")?)
@@ -179,9 +186,10 @@ impl Engine {
         let ordinal = field(record, "ordinal")?;
         if !crate::py::eq(get(latest, "ordinal"), ordinal)
             || !pyval::text(get(latest, "status")).is_some_and(|status| FINAL.contains(&status))
+            // A plug record carries an ordinal alone. The latest turn cannot supply its missing id.
             || !self
                 .source
-                .later_turns(thread, ordinal, text_field(record, "marker")?)?
+                .later_turns(thread, ordinal, None, text_field(record, "marker")?)?
                 .is_empty()
         {
             return Ok(superseded);
@@ -414,6 +422,7 @@ impl Engine {
                 now,
                 channel: carrier == Carrier::Channel,
                 opening: std::cell::Cell::new(carrier == Carrier::Channel),
+                check_age: Default::default(),
             };
             let words = Str::from(words.as_str());
             let sent = car_scheduler::caught(|| match &sender {
@@ -428,6 +437,7 @@ impl Engine {
             }
         };
         let _held = lock.as_ref().map(|lock| lock.lock());
+        self.source.discard_snapshot(&thread);
         if self.record_sent(carried, &response, &thread).is_err() {
             self.log(Some(&thread), "post_send_bookkeeping_failed", Value::Null);
         }
@@ -496,6 +506,7 @@ impl Engine {
         app: &Value,
     ) -> Result<Option<(RecordMove, &'static str, &'static str)>, Fault> {
         let thread = text_field(record, "thread_id")?.to_owned();
+        self.source.discard_snapshot(&thread);
         let now = self.now();
         let settings = self.store.settings()?;
         if !pyval::truthy(get(&settings, "enabled"))
@@ -633,7 +644,7 @@ impl Engine {
             .transpose()?;
         let held = exists || unreceipted.as_ref().is_some_and(|items| !items.is_empty());
         let deleted = self.pending_delete(record, held)?;
-        if held && self.take_back(record, replacing, unreceipted.as_deref())? {
+        if held && self.take_back(record, replacing, unreceipted.as_deref(), queued.as_ref())? {
             return Ok(());
         }
         // Neither a matching turn nor a history outage can veto the stop above.

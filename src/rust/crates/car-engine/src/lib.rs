@@ -499,13 +499,21 @@ impl Engine {
         storeview::StoreView::new(self.store.as_ref(), now, self.last_usage(), &self.home_key)
     }
 
+    pub fn collect(&mut self) -> Result<(), &'static str> {
+        self.collect_for_tick(&mut false)
+    }
+
     fn tick_recover(&mut self, now: f64) -> Py<()> {
-        if self.collect().is_err() {
-            self.detection_failed = Some(true);
-            self.log(None, "detection_unavailable_no_submission", Value::Null);
-            return Ok(());
+        let mut recorded_only = false;
+        let failed = self.collect_for_tick(&mut recorded_only).is_err();
+        self.detection_failed = Some(failed);
+        if failed {
+            if !recorded_only {
+                self.log(None, "detection_unavailable_no_submission", Value::Null);
+                return Ok(());
+            }
+            self.log(None, "detection_unavailable_recorded_only", Value::Null);
         }
-        self.detection_failed = Some(false);
         let due = self.records_of(UNSENT)?;
         // P12: how many sends may wait for their receipts at once - 1, one after another in this thread, unless the
         // plug answers 2 to 8. Every claim and look stays here; a worker only waits for a receipt, and every one is
