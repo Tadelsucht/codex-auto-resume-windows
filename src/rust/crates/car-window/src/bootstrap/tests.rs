@@ -281,8 +281,8 @@ if ([Console]::ReadLine() -ne 'go') {{ exit 8 }}
     if signal.is_err() {
         let _ = child.kill();
     }
-    child.stdout = Some(reader.join().unwrap());
     assert_eq!(signal.unwrap().unwrap(), *b"R");
+    child.stdout = Some(reader.join().unwrap());
     child.stdin.as_mut().unwrap().write_all(b"go\r\n").unwrap();
     follow(child, limit, Some(talk)).unwrap()
 }
