@@ -58,12 +58,13 @@ impl Engine {
     /// `engine._usage_cache = (at, reading)`: what a scenario puts there (tests/test_power.py, through the engine proxy).
     pub fn set_usage_cache(&mut self, cached: Option<(f64, Value)>) {
         self.usage_since = (self.monotonic)();
-        self.usage_image = cached.as_ref().and_then(|_| self.backend.usage_image());
+        *self.usage_image.get_mut() = cached.as_ref().and_then(|_| self.backend.usage_image());
         self.usage_cache = cached;
     }
 
     pub(crate) fn same_image(&self) -> bool {
-        self.usage_image.is_some() && self.backend.usage_image() == self.usage_image
+        let image = self.usage_image.borrow();
+        image.is_some() && self.backend.usage_image() == *image
     }
 
     /// `engine._loaded_cache`: each conversation's last `loaded` answer and when it was read.

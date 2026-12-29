@@ -93,10 +93,13 @@ impl<'a> SubmissionGuard<'a> {
         if age.max(elapsed) <= 15. {
             return true;
         }
-        if !e.backend.usage().is_ok_and(|r| matches!(r,Value::Object(ref map) if map.get("available")==Some(&Value::Bool(true)))) {
-            return false;
-        }
-        if !e.same_image() {
+        let allowed = e.backend.usage().is_ok_and(|r| {
+            matches!(r, Value::Object(ref map) if map.get("available") == Some(&Value::Bool(true)))
+        });
+        if !allowed || !e.same_image() {
+            // Every consumer of the cached reading requires its image.
+            // Revoke it for the entire engine, including later sends this tick.
+            e.usage_image.take();
             return false;
         }
         self.refreshed.set(Some((e.now(), (e.monotonic)())));

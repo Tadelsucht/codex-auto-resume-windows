@@ -74,7 +74,10 @@ impl Host for Engine {
                 .filter(|key| self.outages.contains_key(key) || self.own_sends.contains_key(key))
                 .collect();
             self.outages.retain(|key, _| keys.contains(key));
-            self.own_sends.retain(|key, _| keys.contains(key));
+            // Parked non-launches are deliberately absent from the watch.
+            self.own_sends.retain(|key, sent| {
+                keys.contains(key) || (sent.reserved.is_some() && self.refunds.contains_key(key))
+            });
         }
     }
     fn watch_offset(&mut self) -> &mut u64 {

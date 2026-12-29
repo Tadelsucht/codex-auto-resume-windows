@@ -359,7 +359,13 @@ impl LocalSource {
         about: About<'_>,
         body: impl FnOnce(&Connection, bool) -> Result<T>,
     ) -> Result<T> {
-        batch::ReadBatch::once(self).read_within(sql::BUSY_TIMEOUT, kind, None, about, body)
+        batch::ReadBatch::once(self).read_within(
+            sql::BUSY_TIMEOUT,
+            kind,
+            None,
+            about,
+            |db, observed| body(db, observed.is_some()),
+        )
     }
 
     /// `_db(kind)`: a read-only connection to the newest generation of one of `DB_KINDS`, for the length of `body`.

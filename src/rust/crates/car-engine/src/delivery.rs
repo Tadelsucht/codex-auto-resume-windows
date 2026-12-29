@@ -441,7 +441,14 @@ impl Engine {
             && self.own_sends.len() < crate::resend::REMEMBERED
             && let Some(at) = py::arithmetic(get(claim, "submitted_at"))
         {
-            self.own_sends.insert(key, (thread.clone(), at));
+            self.own_sends.insert(
+                key,
+                crate::resend::Original {
+                    thread: thread.clone(),
+                    at,
+                    reserved: None,
+                },
+            );
         }
         // Persist the no-resend state first. Diagnostic logging is not a prerequisite for it.
         self.transition(

@@ -217,6 +217,7 @@ impl Day {
                 [&thread],
             )
             .unwrap();
+        review::quiet_rollout(&root, &thread, BASE);
         let reads = Arc::new(Reads {
             root,
             deletes: AtomicUsize::new(0),

@@ -42,8 +42,8 @@ fn judge(document: &Value) -> Verdicts {
     }
     let offers = |method: &str| client.iter().any(|(name, _)| name == method.as_bytes());
     [
-        offers("thread/turns/list") && offers("thread/items/list"),
-        offers("thread/queue/list"),
+        offers(crate::appserver::READ_METHODS[0]) && offers(crate::appserver::READ_METHODS[1]),
+        offers(crate::appserver::READ_METHODS[2]),
     ]
     .map(|yes| if yes { PASS } else { FAIL })
 }

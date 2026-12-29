@@ -176,7 +176,7 @@ pub struct Engine {
     pub(crate) windows_languages: Box<dyn Fn() -> Vec<String>>,
     pub(crate) os: Arc<dyn Os + Send + Sync>,
     pub(crate) more_quiet: Vec<Value>,
-    pub(crate) usage_image: Option<seam::UsageImage>,
+    pub(crate) usage_image: std::cell::RefCell<Option<seam::UsageImage>>,
     pub(crate) usage_cache: Option<(f64, Value)>,
     pub monotonic: Box<dyn Fn() -> f64>,
     pub(crate) usage_since: f64,
@@ -202,7 +202,7 @@ pub struct Engine {
     pub(crate) schedule_said: Option<Answer<Alternative>>,
     pub(crate) announced: TextSet,
     pub(crate) lags: lags::Lags,
-    pub(crate) own_sends: HashMap<String, (String, f64)>,
+    pub(crate) own_sends: HashMap<String, resend::Original>,
     pub(crate) watching_since: f64,
     pub(crate) no_trace: indexed::Indexed,
     pub(crate) seen_queued: HashSet<String>,
@@ -356,7 +356,7 @@ impl Engine {
             windows_languages: given.windows_languages,
             os: given.os,
             more_quiet: Vec::new(),
-            usage_image: None,
+            usage_image: Default::default(),
             usage_cache: None,
             monotonic: {
                 let start = std::time::Instant::now();

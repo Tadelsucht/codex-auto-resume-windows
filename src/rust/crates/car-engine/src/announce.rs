@@ -141,11 +141,38 @@ impl Engine {
         Ok(())
     }
 
+    pub(crate) fn submitting(&mut self, row: &Row, resend: bool, at: f64) {
+        if resend {
+            let key = Self::key_of(row);
+            if let Some(sent) = self.own_sends.get_mut(&key)
+                && sent.reserved.is_none()
+                && sent.matches(row)
+            {
+                sent.reserved = Some(at);
+                self.notify_transition(row, "submitting");
+                return;
+            }
+        }
+        self.moved(row, "submitting");
+    }
+
     /// `moved(row, state)`: P14 - tell the plug that `row` has just moved to `state`. NULL is never told.
     pub fn moved(&mut self, row: &Row, state: &str) {
-        if state != "submission_unknown" && !self.own_sends.is_empty() {
-            self.own_sends.remove(&s(row, "interruption_id"));
+        if !self.own_sends.is_empty() {
+            let key = Self::key_of(row);
+            if state != "submission_unknown"
+                || self
+                    .own_sends
+                    .get(&key)
+                    .is_some_and(|s| s.reserved.is_some())
+            {
+                self.own_sends.remove(&key);
+            }
         }
+        self.notify_transition(row, state);
+    }
+
+    fn notify_transition(&self, row: &Row, state: &str) {
         if !self.plug.is_null() && text_of(row, "state") != Some(state) {
             self.plug.moved(&Value::Object(row.clone()), state);
         }
@@ -165,8 +192,24 @@ impl Engine {
             .store
             .refund_launch(before, stamp, target, reason, now, next)
         {
-            Ok(true) => self.moved(claim, target),
-            Ok(false) => (),
+            Ok(restored) => {
+                if target == "submission_unknown" {
+                    let key = Self::key_of(before);
+                    if let Some(sent) = self.own_sends.get_mut(&key)
+                        && sent.reserved.is_some()
+                        && sent.reserved == py::arithmetic(stamp)
+                    {
+                        if restored && sent.matches(before) {
+                            sent.reserved = None;
+                        } else {
+                            self.own_sends.remove(&key);
+                        }
+                    }
+                }
+                if restored {
+                    self.moved(claim, target);
+                }
+            }
             Err(e) => {
                 self.refunds.insert(
                     s(before, "interruption_id"),

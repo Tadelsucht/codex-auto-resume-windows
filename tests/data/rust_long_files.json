@@ -55,7 +55,7 @@
   "src/rust/crates/car-control/src/host.rs": 976,
   "src/rust/crates/car-control/src/mcp/tools.rs": 794,
   "src/rust/crates/car-control/src/ownreport/evidence.rs": 804,
-  "src/rust/crates/car-engine/src/dispatch.rs": 718,
+  "src/rust/crates/car-engine/src/dispatch.rs": 716,
   "src/rust/crates/car-host/src/abi.rs": 929,
   "src/rust/crates/car-machine/src/vocab_gen.rs": 964,
   "src/rust/crates/car-platform/src/kernel.rs": 806,
@@ -69,6 +69,5 @@
   "src/rust/crates/car-surface/src/popup/model.rs": 1220,
   "src/rust/crates/car-watcher/src/app.rs": 855,
   "src/rust/crates/car-watcher/src/checkup.rs": 1130,
-  "src/rust/crates/car-watcher/src/join/maker.rs": 708,
-  "src/rust/crates/car-watcher/src/watchloop.rs": 876
+  "src/rust/crates/car-watcher/src/watchloop.rs": 817
 }

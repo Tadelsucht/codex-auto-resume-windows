@@ -88,6 +88,11 @@ impl LocalSource {
     }
 
     pub(super) fn reset_break(&self, slot: usize) {
+        // Reading a rollout witness under the look lock consults state.
+        // State never switches, so it needs neither lock here.
+        if DB_KINDS[slot].name == "state" {
+            return;
+        }
         if let Some(memory) = &self.fallback {
             let mut held = memory.breaks();
             if held[slot].active {
@@ -195,6 +200,11 @@ impl LocalSource {
             }
         }
         let load = || {
+            let walk = if spec.name == "history" {
+                projections::begin(self, id)
+            } else {
+                None
+            };
             let db = tables(&scope)?;
             if spec.name == "history" {
                 memory
@@ -204,7 +214,7 @@ impl LocalSource {
                     .place(&db, id)
                     .map_err(|_| Error::unavailable())?;
             }
-            Ok(db)
+            Ok(look::Observed { db, walk })
         };
         Some((|| {
             let snapshot = if scope.after.is_none()
@@ -219,10 +229,11 @@ impl LocalSource {
                 Arc::new(Mutex::new(load()?))
             };
             if let Some(after) = &after {
-                let db = snapshot.lock().map_err(|_| Error::unavailable())?;
-                documented::require(&db, documented::Need::After(after))?;
+                let observed = snapshot.lock().map_err(|_| Error::unavailable())?;
+                let db = &observed.db;
+                documented::require(db, documented::Need::After(after))?;
                 let anchor = sql::query(
-                    &db,
+                    db,
                     "SELECT rollout_ordinal FROM thread_turns WHERE thread_id=? AND turn_id=?",
                     &[Param::Text(&scope.threads[0]), Param::Text(&after.turn_id)],
                 )

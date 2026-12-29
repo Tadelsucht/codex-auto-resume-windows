@@ -581,18 +581,16 @@ impl Engine {
             self.store.reserve_ledgered(&key, at, &claim, &self.plug)?;
         if !claimed {
             if !resend {
-                // a resend refused stays as it was
                 self.refused(current, refusing.as_deref(), reason.as_deref())?;
             }
             return Ok(());
         }
-        self.moved(current, "submitting");
+        self.submitting(current, resend, at);
         let (claim, mut problem) = self.presend_look(current, forced, at)?;
         if problem.is_none()
             && let Some(client) = &client
             && self.proof(&claim) != *client
         {
-            // Never sent under an id the watch would not look for (engine/delivery.rs).
             problem = Some((
                 "waiting_retry".into(),
                 "released_before_send".into(),
