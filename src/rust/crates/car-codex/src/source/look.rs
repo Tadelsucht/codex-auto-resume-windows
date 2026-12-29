@@ -11,19 +11,19 @@ pub(super) struct Look {
     answers: VecDeque<(usize, String, Snapshot)>,
     refused: BTreeSet<String>,
     // This alone survives a look. Never retain the failed answer or its text.
-    retries: indexmap::IndexMap<String, Retry>,
+    retries: [indexmap::IndexMap<String, Retry>; DB_KINDS.len()],
 }
 
 struct Retry {
     at: f64,
     seconds: f64,
-    pages: bool,
+    pages: Option<&'static str>,
 }
 
 impl Retry {
     fn reason(&self) -> Error {
-        if self.pages {
-            Error::source("history_page_budget")
+        if let Some(reason) = self.pages {
+            Error::source(reason)
         } else {
             Error::unavailable()
         }
@@ -37,9 +37,7 @@ impl Look {
     }
 
     pub(super) fn repaired(&mut self, slot: usize) {
-        if DB_KINDS[slot].name == "history" {
-            self.retries.clear();
-        }
+        self.retries[slot].clear();
         self.answers.retain(|(kind, _, _)| *kind != slot);
     }
 
@@ -50,8 +48,11 @@ impl Look {
         now: f64,
         load: impl FnOnce() -> Result<Connection>,
     ) -> Result<Snapshot> {
+        let retries = &mut self.retries[slot];
         if self.refused.len() >= 1024 || self.refused.contains(id) {
-            return Err(Error::unavailable());
+            return Err(retries
+                .get(id)
+                .map_or_else(Error::unavailable, Retry::reason));
         }
         if let Some((_, _, db)) = self
             .answers
@@ -61,22 +62,24 @@ impl Look {
             return Ok(db.clone());
         }
         let history = DB_KINDS[slot].name == "history";
-        if history
-            && let Some(wait) = self.retries.get(id)
+        if let Some(wait) = retries.get(id)
             && (0.0..wait.seconds).contains(&(now - wait.at))
         {
             return Err(wait.reason());
         }
         let result = load();
-        let previous = history.then(|| self.retries.shift_remove(id)).flatten();
+        if matches!(result, Err(Error::Adapter("deferred"))) {
+            return Err(Error::unavailable());
+        }
+        let previous = retries.shift_remove(id);
         let db = result.map_err(|error| {
             self.refused.insert(id.to_owned());
-            if !history {
+            let pages = matches!(error, Error::Adapter("page_budget"));
+            if !history && !pages {
                 return error;
             }
             // A complete walk can exceed the page or time allowance indefinitely.
             // Allow one ordinary retry on a transient failure, then back off.
-            let pages = matches!(error, Error::Adapter("page_budget"));
             let seconds = previous
                 .filter(|r| now >= r.at)
                 .map_or(if pages { 120.0 } else { 60.0 }, |r| {
@@ -85,13 +88,17 @@ impl Look {
             let wait = Retry {
                 at: now,
                 seconds,
-                pages,
+                pages: pages.then_some(if history {
+                    "history_page_budget"
+                } else {
+                    "queue_page_budget"
+                }),
             };
             let reason = wait.reason();
-            if self.retries.len() >= 1024 {
-                self.retries.shift_remove_index(0);
+            if retries.len() >= 1024 {
+                retries.shift_remove_index(0);
             }
-            self.retries.insert(id.to_owned(), wait);
+            retries.insert(id.to_owned(), wait);
             reason
         })?;
         let snapshot = Arc::new(Mutex::new(db));
@@ -105,6 +112,12 @@ impl Look {
 }
 
 impl LocalSource {
+    pub fn page_limit(&self, thread: &str) -> Option<&'static str> {
+        let memory = self.fallback.as_ref().filter(|_| crate::documented::on())?;
+        let held = memory.look.lock().ok()?;
+        held.retries.iter().find_map(|r| r.get(thread)?.pages)
+    }
+
     pub fn discard_snapshot(&self, thread: &str) {
         if let Some(memory) = &self.fallback {
             memory

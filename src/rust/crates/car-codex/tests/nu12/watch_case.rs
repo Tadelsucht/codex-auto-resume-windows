@@ -14,7 +14,7 @@ impl Tables for Answer {
     fn tables(&self, spec: &'static Kind, scope: &Scope) -> Result<Connection> {
         assert_eq!(spec.name, "history");
         assert_eq!(scope.threads, [ID]);
-        if self.calls.fetch_add(1, Ordering::SeqCst) == 3 {
+        if self.calls.fetch_add(1, Ordering::SeqCst) == 4 {
             std::fs::OpenOptions::new()
                 .append(true)
                 .open(
@@ -76,6 +76,9 @@ pub(super) fn run() {
         assert_eq!(got.is_ok(), t == 60);
     }
     assert!(source.history_fallback());
+    assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(false));
+    now.store(121, Ordering::SeqCst);
+    assert!(source.begin_documented_look(false));
     assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(true));
     let ids = [ID.to_owned()];
     let batched = || source.projections(&ids).next().unwrap().unwrap();
@@ -83,5 +86,8 @@ pub(super) fn run() {
     assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Null);
     assert_eq!(batched()["fresh"], Value::Bool(false));
     set(old);
+    assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(false));
+    now.store(182, Ordering::SeqCst);
+    assert!(source.begin_documented_look(false));
     assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(true));
 }

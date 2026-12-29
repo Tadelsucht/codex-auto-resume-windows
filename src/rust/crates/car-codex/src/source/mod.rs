@@ -39,6 +39,7 @@ mod look;
 mod survey;
 pub use batch::HistorySample;
 use fallback::About;
+pub use fallback::BreakHistory;
 mod chain;
 mod changes;
 use changes::{HistoryChange, Scan};
@@ -215,6 +216,7 @@ pub struct LocalSource {
     /// NU12b: who answers where a database cannot be read. None for everybody but the watcher.
     documented: Option<Arc<dyn crate::documented::Tables>>,
     fallback: Option<Arc<fallback::Memory>>,
+    quiet: Arc<Mutex<projections::Quiet>>,
     #[cfg(any(test, feature = "soak-probe"))]
     clock: Option<Arc<dyn Fn() -> f64 + Send + Sync>>,
     #[cfg(feature = "soak-probe")]
@@ -238,6 +240,7 @@ impl LocalSource {
             session_kinds: BTreeSet::new(),
             documented: None,
             fallback: None,
+            quiet: Arc::default(),
             #[cfg(any(test, feature = "soak-probe"))]
             clock: None,
             #[cfg(feature = "soak-probe")]

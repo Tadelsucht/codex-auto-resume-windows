@@ -240,6 +240,17 @@ impl Source for Caught<dyn Source> {
         catch(|| self.0.queue_read_only()).unwrap_or(true)
     }
 
+    fn deferred_watch(&self) -> Option<bool> {
+        catch(|| self.0.deferred_watch()).unwrap_or(Some(false))
+    }
+
+    fn documented_service(&self) -> (Option<String>, bool) {
+        catch(|| self.0.documented_service()).unwrap_or((None, true))
+    }
+    fn page_limit(&self, thread: &str) -> Option<&'static str> {
+        catch(|| self.0.page_limit(thread)).unwrap_or(None)
+    }
+
     fn history_fallback(&self) -> bool {
         catch(|| self.0.history_fallback()).unwrap_or(false)
     }

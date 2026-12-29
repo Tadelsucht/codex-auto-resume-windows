@@ -164,3 +164,110 @@ fn only_a_followed_in_progress_turn_can_be_treated_as_cut_off() {
         Some(false)
     );
 }
+
+fn monotonic(source: &mut LocalSource) -> impl Fn(u64) + use<> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let now = Arc::new(AtomicU64::new(100));
+    let value = now.clone();
+    source.clock = Some(Arc::new(move || value.load(Ordering::SeqCst) as f64));
+    move |n| now.store(n, Ordering::SeqCst)
+}
+
+fn write_old(home: &Home, n: usize) {
+    use std::time::{Duration, SystemTime};
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path(&home.0))
+        .unwrap();
+    file.set_len(n as u64).unwrap();
+    file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1700000001))
+        .unwrap();
+}
+
+#[test]
+fn a_changed_length_with_a_preserved_date_needs_a_new_interval() {
+    let (home, mut source, db) = setup();
+    let now = monotonic(&mut source);
+    write_old(&home, 4);
+    let fresh = || {
+        source
+            .documented_fresh(&db, ID, 5000, source.observe_rollout(ID).as_ref())
+            .unwrap()
+    };
+    let _ = fresh();
+    now(106);
+    assert_eq!(fresh(), Some(true));
+    write_old(&home, 8);
+    assert_eq!(fresh(), Some(false));
+    now(112);
+    assert_eq!(fresh(), Some(true));
+}
+
+#[test]
+fn waiting_during_the_walk_does_not_mature_a_first_observation() {
+    let (home, mut source, db) = setup();
+    let now = monotonic(&mut source);
+    write_old(&home, 4);
+    let early = source.observe_rollout(ID);
+    now(110);
+    assert_eq!(
+        source
+            .documented_fresh(&db, ID, 5000, early.as_ref())
+            .unwrap(),
+        Some(false)
+    );
+    assert_eq!(
+        source
+            .documented_fresh(&db, ID, 5000, source.observe_rollout(ID).as_ref())
+            .unwrap(),
+        Some(true)
+    );
+}
+
+#[test]
+fn ongoing_writes_and_a_reversed_clock_restart_the_wait() {
+    let (home, mut source, db) = setup();
+    let now = monotonic(&mut source);
+    let fresh = || {
+        source
+            .documented_fresh(&db, ID, 5000, source.observe_rollout(ID).as_ref())
+            .unwrap()
+    };
+    for t in 100..115 {
+        now(t);
+        write_old(&home, t as usize);
+        assert_eq!(fresh(), Some(false));
+    }
+    now(120);
+    assert_eq!(fresh(), Some(true));
+    now(105);
+    assert_ne!(fresh(), Some(true));
+    now(111);
+    assert_eq!(fresh(), Some(true));
+}
+
+#[test]
+fn wall_steps_cannot_establish_monotonic_age() {
+    use std::time::{Duration, SystemTime};
+    let (home, mut source, db) = setup();
+    let now = monotonic(&mut source);
+    write_old(&home, 4);
+    let wall = SystemTime::UNIX_EPOCH + Duration::from_secs(1700000100);
+    let _ = source.observe_at(ID, wall);
+    now(101);
+    let jump = source.observe_at(ID, wall + Duration::from_secs(3600));
+    assert_ne!(
+        source
+            .documented_fresh(&db, ID, 5000, jump.as_ref())
+            .unwrap(),
+        Some(true)
+    );
+    now(120);
+    let back = source.observe_at(ID, wall);
+    assert_ne!(
+        source
+            .documented_fresh(&db, ID, 5000, back.as_ref())
+            .unwrap(),
+        Some(true)
+    );
+}

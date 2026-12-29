@@ -1,5 +1,7 @@
 use super::*;
 use std::path::PathBuf;
+#[path = "../../../tests/nu12/service.rs"]
+mod service;
 struct Home(PathBuf, Option<(std::sync::MutexGuard<'static, ()>, bool)>);
 impl Drop for Home {
     fn drop(&mut self) {

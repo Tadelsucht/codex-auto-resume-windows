@@ -162,3 +162,49 @@ fn oldest_must_match_the_returned_tail_even_after_an_anchor() {
     );
     assert!(result.is_err());
 }
+
+// The first answer is ordered. Only a later turn puts our marker first.
+fn later_reversed(what: &str) -> Result<Connection> {
+    read(&scope(), |_, p| {
+        if let Some(v) = p.get("turnId") {
+            let turn = pyval::text(v).unwrap();
+            let reverse = pyval::is(&p["sortDirection"], "desc");
+            let ignore = turn == NEW;
+            let ids = if reverse {
+                vec![usize::from(!ignore)]
+            } else {
+                vec![0, 1]
+            };
+            let rows=ids.into_iter().map(|n|{
+                let typ=if n==0{what}else{"userMessage"};
+                let mark=if n==0 && what=="userMessage" {MARK}else{""};
+                loads(&format!(r#"{{"type":"{typ}","id":"item-{turn}-{n}","clientId":null,"content":[{{"type":"text","text":"{mark}"}}]}}"#)).unwrap()
+            }).collect();
+            object(vec![
+                ("data", Value::Array(rows)),
+                (
+                    "nextCursor",
+                    if reverse {
+                        Value::lit("more")
+                    } else {
+                        Value::Null
+                    },
+                ),
+            ])
+        } else if pyval::is(&p["sortDirection"], "asc") {
+            listed(&[OLD], true, false)
+        } else if p["limit"] == Value::from(1) {
+            listed(&[NEW], true, false)
+        } else {
+            listed(&[NEW, OLD], false, false)
+        }
+    })
+}
+#[test]
+fn a_later_reversed_marker_cannot_be_the_initiating_message() {
+    assert!(later_reversed("userMessage").is_err());
+}
+#[test]
+fn progress_before_a_foreign_message_requires_its_own_proof() {
+    assert!(later_reversed("agentMessage").is_err());
+}

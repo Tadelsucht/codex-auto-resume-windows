@@ -34,3 +34,32 @@ fn hold_ends_at_the_deadline_and_oldest_failure_is_evicted() {
     assert_eq!(held.conversations.len(), 64);
     assert!(!held.conversations.contains_key("a"));
 }
+
+#[test]
+fn cold_checks_share_the_worker_deadline_and_cannot_start_a_late_helper() {
+    use std::sync::atomic::AtomicBool;
+    let checked = Arc::new(AtomicBool::new(false));
+    let seen = checked.clone();
+    let caller = std::thread::current().id();
+    let reader = Reader::configured(
+        Arc::new(crate::system::Platform::new()),
+        "absent",
+        "absent",
+        "test",
+        Some(LiveProbe),
+        Some(Box::new(move |_| {
+            seen.store(std::thread::current().id() != caller, Ordering::SeqCst);
+            Err(Error::unavailable())
+        })),
+    );
+    let scope = Scope {
+        threads: vec!["0a1b2c3d-0001-7000-8000-00000000000a".to_owned()],
+        ..Scope::default()
+    };
+    let kind = crate::paths::kind("history").unwrap();
+    assert!(reader.tables_until(kind, &scope, Instant::now()).is_err());
+    assert!(reader.worker.lock().unwrap().is_none());
+    assert!(reader.tables(kind, &scope).is_err());
+    assert!(checked.load(Ordering::SeqCst));
+    assert_eq!(reader.config.calls.load(Ordering::Relaxed), 0);
+}

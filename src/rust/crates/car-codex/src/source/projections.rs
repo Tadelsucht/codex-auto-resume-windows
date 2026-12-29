@@ -83,6 +83,7 @@ pub(super) enum Projection {
 mod decisions;
 #[path = "../documented/witness.rs"]
 mod witness;
+pub(super) use witness::Quiet;
 // A snapshot already in Look may predate the rollout observation.
 // Only a known history break can incur the cost of a fresh walk.
 pub(super) fn begin(source: &LocalSource, id: &str) -> Option<witness::Walk> {

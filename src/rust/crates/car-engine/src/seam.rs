@@ -310,6 +310,19 @@ pub trait Source: car_scheduler::Source {
         false
     }
 
+    /// A full history look was intentionally put off. Some says whether
+    /// the shorter queue watch is due instead.
+    fn deferred_watch(&self) -> Option<bool> {
+        None
+    }
+
+    fn documented_service(&self) -> (Option<String>, bool) {
+        (None, false)
+    }
+    fn page_limit(&self, _thread: &str) -> Option<&'static str> {
+        None
+    }
+
     /// Detection cannot list new failures, but a recorded turn can still be checked.
     fn history_fallback(&self) -> bool {
         false
