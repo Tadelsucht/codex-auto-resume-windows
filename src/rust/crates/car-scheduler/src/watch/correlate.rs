@@ -64,7 +64,7 @@ pub(super) fn duplicates<H: Host>(
             }
             stops::remember(host, &current, &queued)?;
         }
-        delete(host, &current, &thread, get(item, "id"), false);
+        delete(host, &current, &thread, ownership::deletion_id(item), false);
     }
     Ok(())
 }

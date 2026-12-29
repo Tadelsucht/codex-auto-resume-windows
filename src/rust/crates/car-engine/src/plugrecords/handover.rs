@@ -16,6 +16,7 @@ pub(super) struct RecordGuard<'a> {
     pub(super) now: f64,
     pub(super) channel: bool,
     pub(super) opening: std::cell::Cell<bool>,
+    pub(super) check_age: std::cell::Cell<bool>,
 }
 
 impl LaunchGuard for RecordGuard<'_> {
@@ -38,7 +39,14 @@ impl LaunchGuard for RecordGuard<'_> {
                             key == &Str::from("status") || self.latest.get(key) == Some(value)
                         }))
             },
-            || true,
+            || {
+                // Keep the requirement through consent even if a file starts
+                // reading again during the independent queue/history check.
+                if self.engine.source.history_fallback() || self.engine.source.queue_read_only() {
+                    self.check_age.set(true);
+                }
+                true
+            },
         )
     }
 
@@ -66,7 +74,13 @@ impl LaunchGuard for RecordGuard<'_> {
         self.engine
             .store
             .record_guard(&record, &self.engine.plug, self.now, &mut |permitted| {
-                body(self.engine.launch_now(permitted))
+                // The ordinary submission guard checks usage under final consent
+                // too. No helper or file read belongs inside this transaction.
+                let current = !self.check_age.get()
+                    || self
+                        .engine
+                        .usage_fresh(self.engine.now(), (self.engine.monotonic)());
+                body(current && self.engine.launch_now(permitted))
             })
     }
 }

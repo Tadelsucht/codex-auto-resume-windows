@@ -168,7 +168,10 @@ impl LocalSource {
             }
         }
         let tables = |scope: &Scope| {
-            let db = by.tables(spec, scope).map_err(|_| Error::unavailable())?;
+            let db = by.tables(spec, scope).map_err(|error| match error {
+                Error::Adapter("page_budget") if spec.name == "history" => error,
+                _ => Error::unavailable(),
+            })?;
             // Even a count over the remaining columns can succeed on a partial table.
             if !Self::schema_ok(&db, spec).unwrap_or(false) {
                 return Err(Error::unavailable());
@@ -177,13 +180,20 @@ impl LocalSource {
         };
         let mut scope = about.scope()?;
         let id = &scope.threads[0];
-        // A marker may precede even the oldest surviving record. Always
-        // request the entire list for a followed conversation.
-        let after = if spec.name == "history" && memory.records.lock().ok()?.contains(id) {
-            scope.after.take()
-        } else {
-            scope.after.clone()
-        };
+        // This snapshot also serves marker_presence and marker_rows. A resend
+        // can check a finished record absent from this look's anchors. Correlation
+        // must see duplicates and messages in older turns, including a marker
+        // that did not start its turn. No outstanding failure bounds those queries.
+        let after = scope.after.clone();
+        if spec.name == "history" {
+            let mut records = memory.records.lock().ok()?;
+            if !records.allowed(id) {
+                return Some(Err(Error::unavailable()));
+            }
+            if records.contains(id) {
+                scope.after = None;
+            }
+        }
         let load = || {
             let db = tables(&scope)?;
             if spec.name == "history" {
@@ -204,7 +214,7 @@ impl LocalSource {
                     .look
                     .lock()
                     .map_err(|_| Error::unavailable())?
-                    .read(slot, id, load)?
+                    .read(slot, id, now, load)?
             } else {
                 Arc::new(Mutex::new(load()?))
             };
@@ -233,8 +243,16 @@ impl LocalSource {
         let Some(memory) = self.fallback.as_ref().filter(|_| documented::on()) else {
             return true;
         };
-        *memory.look.lock().unwrap_or_else(|p| p.into_inner()) = look::Look::default();
-        *memory.records.lock().unwrap_or_else(|p| p.into_inner()) = survey::Records::default();
+        memory
+            .look
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .begin();
+        memory
+            .records
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .begin(watch);
         memory
             .cycle
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);

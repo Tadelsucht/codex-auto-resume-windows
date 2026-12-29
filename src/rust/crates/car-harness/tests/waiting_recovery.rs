@@ -35,18 +35,24 @@ const H: &str = "thread_history_2.sqlite";
 const Q: &str = "queue_2.sqlite";
 const RESET: f64 = BASE + 3600.;
 
+type Hook = Box<dyn FnOnce() + Send>;
+
 struct Reads {
     root: PathBuf,
+    deletes: AtomicUsize,
     claimed: AtomicUsize,
     calls: Mutex<Vec<(String, String)>>,
     fault: Mutex<Option<(usize, Fault)>>,
     bad: Mutex<String>,
+    after: Mutex<Option<(usize, Hook)>>,
+    usage: Mutex<Option<Hook>>,
 }
 #[derive(Clone, Copy)]
 enum Fault {
     Dead,
     Late,
     Half,
+    Pages,
 }
 
 impl Reads {
@@ -96,6 +102,7 @@ impl Tables for Reads {
             && at == n
         {
             match fault {
+                Fault::Pages => return Err(Error::Adapter("page_budget")),
                 Fault::Dead => return Err(Error::Os),
                 Fault::Late => return Err(Error::unavailable()),
                 Fault::Half => {
@@ -138,6 +145,10 @@ impl Tables for Reads {
                 FROM desktop.thread_items WHERE thread_id=?1 ORDER BY rollout_ordinal",(id,car_machine::vocab_gen::domain_ids::MARKER_PREFIX))?;
         }
         db.execute_batch("DETACH desktop; PRAGMA query_only=ON")?;
+        let mut hook = self.after.lock().unwrap();
+        if hook.as_ref().is_some_and(|(at, _)| *at == n) {
+            hook.take().unwrap().1();
+        }
         Ok(db)
     }
 }
@@ -151,9 +162,13 @@ impl Backend for Desktop {
         self.0.loaded(id, app)
     }
     fn usage(&self) -> Py<Value> {
+        if let Some(hook) = self.1.usage.lock().unwrap().take() {
+            hook();
+        }
         self.0.usage()
     }
     fn delete_queue(&self, id: &str, key: &str) -> Py<Value> {
+        self.1.deletes.fetch_add(1, SeqCst);
         self.0.delete_queue(id, key)
     }
     fn send(&self, id: &str, prompt: &Str, guard: &dyn LaunchGuard) -> Py<Value> {
@@ -204,10 +219,13 @@ impl Day {
             .unwrap();
         let reads = Arc::new(Reads {
             root,
+            deletes: AtomicUsize::new(0),
             claimed: AtomicUsize::new(0),
             calls: Mutex::default(),
             fault: Mutex::default(),
             bad: Mutex::default(),
+            after: Mutex::default(),
+            usage: Mutex::default(),
         });
         let clock = world.clock.clone();
         let source = LocalSource::new(Arc::new(PolicyOs), reads.root.to_str().unwrap(), None)
@@ -380,7 +398,7 @@ fn helper_half() {
     fault(Fault::Half)
 }
 fn fault(fault: Fault) {
-    for n in 1..=6 {
+    for n in 1..=8 {
         let mut d = Day::warm();
         d.reads.clear();
         *d.reads.fault.lock().unwrap() = Some((n, fault));
@@ -552,7 +570,7 @@ impl Day {
     }
 }
 #[test]
-fn three_independent_snapshots_including_final_preparation() {
+fn final_check_reads_queue_then_history_again() {
     let mut d = Day::warm();
     d.tick(3700.);
     assert_eq!(d.sends(), 1);
@@ -562,9 +580,11 @@ fn three_independent_snapshots_including_final_preparation() {
             .iter()
             .map(|x| x.1.as_str())
             .collect::<Vec<_>>(),
-        ["history", "queue", "history", "queue", "history", "queue"]
+        [
+            "history", "queue", "history", "queue", "history", "queue", "queue", "history"
+        ]
     );
-    assert_eq!(d.reads.claimed.load(SeqCst), 4);
+    assert_eq!(d.reads.claimed.load(SeqCst), 6);
     d.once();
 }
 
@@ -665,3 +685,6 @@ fn no_deletion_without_original_words() {
 
 #[path = "waiting_recovery/restart.rs"]
 mod restart;
+
+#[path = "waiting_recovery/review.rs"]
+mod review;

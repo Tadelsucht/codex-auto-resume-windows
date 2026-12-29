@@ -15,7 +15,9 @@ impl LocalSource {
 use crate::documented::{self, After, Need};
 use std::collections::BTreeMap;
 
-const MAX_RECORDS: usize = 1024;
+const MAX_THREADS: usize = 1024;
+// A 512-page walk cannot include more than 480 distinct turns.
+const MAX_ANCHORS: usize = 480;
 
 #[derive(PartialEq)]
 struct Anchor {
@@ -26,9 +28,11 @@ struct Anchor {
 
 #[derive(Default)]
 pub(super) struct Records {
-    entries: BTreeMap<String, Vec<Anchor>>,
-    count: usize,
-    overflow: bool,
+    entries: BTreeMap<String, Option<Vec<Anchor>>>,
+    cursor: [String; 2],
+    lane: usize,
+    omitted: bool,
+    used: bool,
 }
 
 impl LocalSource {
@@ -64,23 +68,9 @@ impl LocalSource {
                 completed: row.get("completed_at").cloned().unwrap_or(Value::Null),
             };
             let mut records = memory.records.lock().unwrap_or_else(|p| p.into_inner());
-            if records
-                .entries
-                .get(&thread)
-                .is_some_and(|v| v.contains(&anchor))
-            {
+            if !records.add(&thread, anchor) {
                 continue;
             }
-            if records.count == MAX_RECORDS {
-                records.overflow = true;
-                break;
-            }
-            records.count += 1;
-            records
-                .entries
-                .entry(thread.clone())
-                .or_default()
-                .push(anchor);
             drop(records);
             self.discard_snapshot(&thread);
         }
@@ -88,19 +78,74 @@ impl LocalSource {
 }
 
 impl Records {
+    // Choose the next bounded group in cyclic id order, independent of
+    // store order. Short ticks without a read cannot skip a group's turn.
+    pub(super) fn begin(&mut self, watch: bool) {
+        if self.omitted
+            && self.used
+            && let Some(last) = self.last()
+        {
+            self.cursor[self.lane] = last;
+        }
+        self.lane = usize::from(watch);
+        self.entries.clear();
+        self.omitted = false;
+        self.used = false;
+    }
+
+    fn last(&self) -> Option<String> {
+        self.entries
+            .range(..=self.cursor[self.lane].clone())
+            .next_back()
+            .or_else(|| self.entries.last_key_value())
+            .map(|(id, _)| id.clone())
+    }
+
+    fn add(&mut self, id: &str, anchor: Anchor) -> bool {
+        let group = self
+            .entries
+            .entry(id.to_owned())
+            .or_insert_with(|| Some(Vec::new()));
+        let Some(anchors) = group else {
+            return false;
+        };
+        if anchors.contains(&anchor) {
+            return false;
+        }
+        if anchors.len() == MAX_ANCHORS {
+            *group = None;
+        } else {
+            anchors.push(anchor);
+        }
+        if self.entries.len() > MAX_THREADS
+            && let Some(last) = self.last()
+        {
+            self.entries.remove(&last);
+            self.omitted = true;
+            return last != id;
+        }
+        true
+    }
+
     pub(super) fn contains(&self, id: &str) -> bool {
-        self.overflow || self.entries.contains_key(id)
+        self.entries.contains_key(id)
+    }
+
+    pub(super) fn allowed(&mut self, id: &str) -> bool {
+        self.used = true;
+        match self.entries.get(id) {
+            Some(group) => group.is_some(),
+            None => !self.omitted,
+        }
     }
 
     /// The reader returns a complete conversation, oldest first in ordinal order.
-    /// Only exact matches can become INTEGERs. The other positions stay REAL,
-    /// usable for comparisons within this read but never for a new interruption.
+    /// Only exact matches become integers. Other positions stay local to the read.
     pub(super) fn place(&self, db: &Connection, id: &str) -> Result<()> {
-        if self.overflow {
-            return Err(Error::unavailable());
-        }
-        let Some(anchors) = self.entries.get(id) else {
-            return Ok(());
+        let anchors = match self.entries.get(id) {
+            Some(Some(group)) => group,
+            None if !self.omitted => return Ok(()),
+            _ => return Err(Error::unavailable()),
         };
         let mut ordered: Vec<_> = anchors.iter().collect();
         ordered.sort_by_key(|a| a.ordinal);

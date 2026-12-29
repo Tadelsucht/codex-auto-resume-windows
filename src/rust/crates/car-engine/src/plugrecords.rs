@@ -422,6 +422,7 @@ impl Engine {
                 now,
                 channel: carrier == Carrier::Channel,
                 opening: std::cell::Cell::new(carrier == Carrier::Channel),
+                check_age: Default::default(),
             };
             let words = Str::from(words.as_str());
             let sent = car_scheduler::caught(|| match &sender {
@@ -643,7 +644,7 @@ impl Engine {
             .transpose()?;
         let held = exists || unreceipted.as_ref().is_some_and(|items| !items.is_empty());
         let deleted = self.pending_delete(record, held)?;
-        if held && self.take_back(record, replacing, unreceipted.as_deref())? {
+        if held && self.take_back(record, replacing, unreceipted.as_deref(), queued.as_ref())? {
             return Ok(());
         }
         // Neither a matching turn nor a history outage can veto the stop above.

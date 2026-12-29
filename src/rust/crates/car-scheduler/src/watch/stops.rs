@@ -216,7 +216,7 @@ pub(super) fn returned_checked<H: Host>(
     let Some((failed, _)) = deleting(host, &key_of(row), &mut dispatch, |host| {
         let mut failed = false;
         for item in queued {
-            failed |= !delete(host, row, &thread, get(item, "id"), strict);
+            failed |= !delete(host, row, &thread, ownership::deletion_id(item), strict);
         }
         failed
     })?
@@ -310,7 +310,10 @@ pub(super) fn guard<H: Host>(
     {
         return Ok(()); // the last delete failed; the next one is paced
     }
-    let ids: Vec<Value> = queued.iter().map(|item| get(item, "id").clone()).collect();
+    let ids: Vec<Value> = queued
+        .iter()
+        .map(|item| ownership::deletion_id(item).clone())
+        .collect();
     withdraw_checked(host, row, &ids, &reason, false, dispatch)
 }
 

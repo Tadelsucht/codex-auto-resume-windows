@@ -141,6 +141,9 @@ impl LocalSource {
                         ("id", queue_id),
                         ("client_id", if ids::is_client_id(&client) { client } else { Value::Null }),
                     ]);
+                    if documented && matches!(words, Words::IfAvailable) {
+                        item.insert("read_only".into(), Value::Bool(true));
+                    }
                     if fingerprint {
                         item.insert("words_hash".into(), crate::payload::queue_words_hash(&payload));
                     }
@@ -158,16 +161,16 @@ impl LocalSource {
         if !is_uuid(queue_id) {
             return Err(Error::source("Invalid queue identity"));
         }
-        let row = self.with_origin("queue", About::Thread(thread_id), |connection,documented| {
+        let (row, reduced) = self.with_origin("queue", About::Thread(thread_id), |connection,documented| {
             check(connection,documented,marker)?;
             if documented {require(connection,Need::QueueId(queue_id))?;}
-            Ok(sql::first(
+            Ok((sql::first(
                 connection,
                 "SELECT instr(payload_json,?)>0 AS has_marker FROM queued_items WHERE thread_id=? AND id=?",
                 &[Param::Text(marker), Param::Text(thread_id), Param::Text(queue_id)],
-            )?)
+            )?,documented))
         })?;
-        Ok(obj(vec![
+        let mut result = obj(vec![
             ("exists", Value::Bool(row.is_some())),
             (
                 "has_marker",
@@ -176,7 +179,11 @@ impl LocalSource {
                         .is_some_and(|each| each.get("has_marker").truthy()),
                 ),
             ),
-        ]))
+        ]);
+        if reduced {
+            result.insert("read_only".into(), Value::Bool(true));
+        }
+        Ok(result)
     }
 
     /// `foreign_queued(thread_id, marker)`: how many items on this thread's queue are not ours. A number only.
