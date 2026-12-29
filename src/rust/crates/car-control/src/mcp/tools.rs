@@ -56,7 +56,9 @@ fn yes(on: bool) -> Value {
 /// `QUIET_AND_TIERS[name]`: what the quiet hours, the tiers and the guards do, for a model choosing a value.
 fn quiet_and_tiers(name: &str) -> Option<String> {
     let fixed = match name {
-        "allow_agent_created_threads" => "Allow recovery of agent-created desktop conversations regardless of the turn trigger. Other eligibility and recovery checks still apply.",
+        "allow_agent_created_threads" => {
+            "Allow recovery of agent-created desktop conversations regardless of the turn trigger. Other eligibility and recovery checks still apply."
+        }
         "quiet_hours_start" => {
             "When quiet hours start, local time, or off (the default: none). A recovery that falls due in them waits until they end; nothing else changes."
         }
