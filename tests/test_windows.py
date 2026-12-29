@@ -58,6 +58,21 @@ class UsageTests(unittest.TestCase):
             value["rateLimitsByLimitId"]["codex"]["rateLimitReachedType"] = flag
             self.assertIs(w.parse_usage(value)["available"], False)
 
+    def test_included_usage_can_resume_when_the_spend_limit_is_reached(self):
+        value = self.snapshot(primary=2, secondary=0)
+        value["rateLimitsByLimitId"]["codex"]["spendControlReached"] = True
+        self.assertIs(w.parse_usage(value)["available"], False)
+        value["ordinaryUsageAllowed"] = True
+        self.assertIs(w.parse_usage(value)["available"], True)
+        value["rateLimitsByLimitId"]["codex"]["rateLimitReachedType"] = "workspace_owner_usage_limit_reached"
+        self.assertIs(w.parse_usage(value)["available"], False)
+
+    def test_reported_denial_or_unknown_permission_cannot_be_overridden_by_free_windows(self):
+        for permission, expected in ((False, False), (None, None), ("true", None)):
+            with self.subTest(permission=permission):
+                value = dict(self.snapshot(), ordinaryUsageAllowed=permission)
+                self.assertIs(w.parse_usage(value)["available"], expected)
+
     def test_missing_or_malformed_safe_unknown(self):
         for value in (None, [], {}, {"rateLimits": {}}, self.snapshot(primary=True),
                       self.snapshot(primary=float("nan")), self.snapshot(first_reset="1788645827"),
