@@ -131,9 +131,14 @@ processes it starts use Codex's own stored sign-in. The exception is the advance
 account cards. They share sealed copies of `auth.json` and can replace that file when you switch
 accounts (*Saved Codex accounts*, under *The advanced edition*).
 
-**Never opens for writing**: a Codex database, rollout or configuration file. If a Codex database uses SQLite's write-ahead log, SQLite may still update the shared-memory index file (`-shm`) beside it while reading.
-Only while a Codex database cannot be read, the tool asks the Codex App Server for the affected conversation information, history or queue one conversation at a time and checks the reply in memory without saving, logging or displaying message text.
-Codex's state changes when the product asks official Codex interfaces to act: `codex queue` (add one message), `thread/queue/delete` (withdraw that same message), and
+Only while the history or queue database cannot be read, the tool asks the Codex App Server for
+that history or queue one conversation at a time through `thread/turns/list`, `thread/items/list`
+or `thread/queue/list` and checks the reply in memory without saving, logging or displaying message text.
+
+**Never opens for writing**: a Codex database, rollout or configuration file. If a Codex database
+uses SQLite's write-ahead log, SQLite may still update the shared-memory index file (`-shm`) beside
+it while reading. Codex's state changes when the product asks official Codex interfaces to act:
+`codex queue` (add one message), `thread/queue/delete` (withdraw that same message), and
 `codex plugin` / `codex plugin marketplace` at install and uninstall (register, refresh or remove
 this product's plugin and marketplace). The advanced edition asks for more, each only while
 the capability that uses it is on, and only the methods that capability declares (the advanced core's
@@ -676,7 +681,7 @@ edition - and the setup window says so first; it offers a box, off unless ticked
 - **The marker-free continuation.** It departs from A2 (one channel only, `codex queue`), A4 (every
   continuation carries its marker, and counts as delivered only when the marker is found), B3
   (Codex's state changes only through `codex queue`, `thread/queue/delete` and the plugin commands)
-  and B4 (the app server only reads usage, withdraws a queued message or supplies data from an unreadable database). The
+  and B4 (the app server only reads usage, withdraws a queued message or supplies history or queue data when its database cannot be read). The
   continuation's words go without the marker, added to the conversation's queue through `codex
   app-server --stdio`'s `thread/queue/add` under a client id derived from the interruption, and
   delivery is proven by that id alone. A send it cannot prove - the app server refuses, does not

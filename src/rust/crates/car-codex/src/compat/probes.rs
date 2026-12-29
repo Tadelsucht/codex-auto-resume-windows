@@ -46,6 +46,13 @@ fn columns(connection: &rusqlite::Connection, table: &str) -> rusqlite::Result<V
 
 /// `source_checks(source)`: E6/E7 and the two directories, through a read-only connection; column names only.
 pub fn source_checks(system: &dyn System, home: &str) -> Map {
+    inspect(home, |path| system.resolve(path)).0
+}
+
+// Keep absence separate from a failed open. Both say UNAVAILABLE on the wire.
+// Reuse the same listing and state query, including their errors, for this report.
+fn inspect(home: &str, mut resolve: impl FnMut(&str) -> Option<String>) -> (Map, [bool; 2]) {
+    let mut absent = [false; 2];
     let mut checks = Map::new();
     for name in [
         "state_schema",
@@ -58,7 +65,7 @@ pub fn source_checks(system: &dyn System, home: &str) -> Map {
         put(&mut checks, name, UNAVAILABLE);
     }
     if !Path::new(home).is_dir() {
-        return checks;
+        return (checks, absent);
     }
     // Whether the newest state database holds a conversation: None unknown (not read, or the read failed), Some(false)
     // none, Some(true) some (v0.6.26 final: three-way, as the reference's None / False / True).
@@ -72,6 +79,13 @@ pub fn source_checks(system: &dyn System, home: &str) -> Map {
         let outcome = (|| -> std::result::Result<bool, ()> {
             let Some(path) = crate::paths::newest_generation(&os, home, kind).map_err(|_| ())?
             else {
+                if threads == Some(true)
+                    && let Some(i) = super::standing::READ_CHECKS
+                        .iter()
+                        .position(|&(db, _)| db == check)
+                {
+                    absent[i] = true;
+                }
                 if kind == "history" && threads == Some(false) {
                     // v0.6.26 final: Codex makes its history with the first conversation it saves, so a home whose
                     // newest state database was read and holds none has no history yet - "not yet", as a lock folder
@@ -82,7 +96,7 @@ pub fn source_checks(system: &dyn System, home: &str) -> Map {
                 return Ok(false);
             };
             let tables = crate::paths::kind(kind).ok_or(())?.tables;
-            let resolved = system.resolve(&path).ok_or(())?;
+            let resolved = resolve(&path).ok_or(())?;
             let connection = sql::connect(Path::new(&resolved)).map_err(|_| ())?;
             let mut missing = false;
             for (table, required) in tables {
@@ -142,7 +156,7 @@ pub fn source_checks(system: &dyn System, home: &str) -> Map {
         };
         put(&mut checks, name, word);
     }
-    checks
+    (checks, absent)
 }
 
 /// `LocalSource(codex_home).home`: the home as the source reader holds it (`rollout._safe_path`), or the text where

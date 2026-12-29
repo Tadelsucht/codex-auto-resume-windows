@@ -260,7 +260,6 @@
   "compat.route.app_server": "Server aplikasi Codex (codex queue berubah)",
   "compat.route.meaning": "Jalur pengiriman: bagaimana pesan lanjutan sampai ke Codex. Server aplikasi Codex dipakai hanya bila versi Codex ini tidak lagi menyediakan codex queue seperti cara produk ini menjalankannya; setiap pesan lanjutan tetap membawa penandanya dan hanya dihitung bila penandanya ditemukan.",
   "compat.read.documented": "Karena basis data Codex berubah, aplikasi membaca {what} melalui Codex sendiri.",
-  "compat.read.state": "informasi percakapan",
   "compat.read.history": "riwayat",
   "compat.read.queue": "antrean",
   "compat.route.queue": "codex queue",

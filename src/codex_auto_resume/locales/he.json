@@ -260,7 +260,6 @@
   "compat.route.app_server": "שרת האפליקציה של Codex (codex queue השתנה)",
   "compat.route.meaning": "נתיב שליחה: איך הודעות ההמשך מגיעות אל Codex. שרת האפליקציה של Codex משמש רק כאשר גרסת Codex הזו כבר לא מציעה את codex queue בצורה שבה המוצר הזה מפעיל אותו; כל הודעת המשך עדיין נושאת את הסימון שלה ונספרת רק כשהסימון נמצא.",
   "compat.read.documented": "מסד הנתונים של Codex השתנה, ולכן היישום קורא את {what} דרך Codex עצמו.",
-  "compat.read.state": "פרטי השיחות",
   "compat.read.history": "ההיסטוריה",
   "compat.read.queue": "התור",
   "compat.route.queue": "codex queue",

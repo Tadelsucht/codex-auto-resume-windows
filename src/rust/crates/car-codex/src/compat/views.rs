@@ -11,8 +11,8 @@ use car_machine::vocab_gen::compat_model as words;
 use super::cache::{Cache, read_cache, sources_of};
 use super::files::{load_bundled, path_digest, product_version, read_capped, signature};
 use super::probes::{
-    self, api_checks, candidate_paths, discover, engine_from_backend, engine_from_discovery,
-    served_engines, source_checks,
+    self, api_checks, candidate_paths, discover, documented_checks, engine_from_backend,
+    engine_from_discovery, served_engines,
 };
 use super::report::{build_report, unusable_view, validate_report, view_of};
 use super::reported;
@@ -361,11 +361,11 @@ pub fn live_report(
     }
     let (bundled, bundled_state) = load_bundled(&registry.bundled, &product);
     let cache = read_cache(&registry.cache_file, bundled.as_ref(), &product, now);
-    let mut other = source_checks(
+    let mut other = documented_checks(
         registry.system.as_ref(),
         &super::probes::source_home(codex_home),
+        backend.as_deref(),
     );
-    super::probes::documented_checks(&mut other, backend.as_deref());
     for (key, value) in api_checks(registry.system.as_ref()) {
         other.insert(key, value);
     }

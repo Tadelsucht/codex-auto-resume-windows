@@ -96,28 +96,38 @@ pub const ACCEPTED_CHECKS: [(&str, &str); 4] = [
 /// stay the tag's), as GF1 kept its words. Made only where `codex queue --help` ran and no longer offers the flags.
 pub const QUEUE_ADD_CHECK: &str = "protocol_queue_add_method";
 /// A database check and the read that can stand in for that one check.
-pub const READ_CHECKS: [(&str, &str); 3] = [
-    ("state_schema", "documented_state_read"),
+pub const READ_CHECKS: [(&str, &str); 2] = [
     ("history_schema", "documented_history_read"),
     ("queue_schema", "documented_queue_read"),
 ];
-pub const BETA_CHECKS: [&str; 4] = [
-    QUEUE_ADD_CHECK,
-    READ_CHECKS[0].1,
-    READ_CHECKS[1].1,
-    READ_CHECKS[2].1,
-];
+pub const BETA_CHECKS: [&str; 3] = [QUEUE_ADD_CHECK, READ_CHECKS[0].1, READ_CHECKS[1].1];
 
 pub(super) fn failed(checks: &Map, key: &str) -> bool {
     checks.get(key).is_some_and(|v| pyval::is(v, FAIL))
 }
 
+pub(super) fn needs_read(checks: &Map, key: &str) -> bool {
+    checks
+        .get(key)
+        .is_some_and(|v| pyval::is(v, FAIL) || pyval::is(v, UNAVAILABLE))
+}
+
 fn read_instead(checks: &Map, key: &str) -> bool {
-    crate::documented::on()
-        && failed(checks, key)
-        && READ_CHECKS
-            .iter()
-            .any(|&(db, read)| key == db && checks.get(read).is_some_and(|v| pyval::is(v, PASS)))
+    if !crate::documented::on() || !needs_read(checks, key) {
+        return false;
+    }
+    // Documented history uses the measured lag for freshness. An isolated
+    // projection failure on readable history still blocks the capability.
+    let db = if key == "projection_table" {
+        "history_schema"
+    } else {
+        key
+    };
+    READ_CHECKS.iter().any(|&(schema, read)| {
+        db == schema
+            && needs_read(checks, schema)
+            && checks.get(read).is_some_and(|v| pyval::is(v, PASS))
+    })
 }
 
 /// Whether `checks` accept the engine by A2's second way: `queue_flags` FAIL and `protocol_queue_add_method` PASS.

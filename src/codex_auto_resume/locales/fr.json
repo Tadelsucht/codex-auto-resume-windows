@@ -260,7 +260,6 @@
   "compat.route.app_server": "Serveur d'application de Codex (codex queue a changé)",
   "compat.route.meaning": "Voie d'envoi : comment les relances parviennent à Codex. Le serveur d'application de Codex n'est utilisé que lorsque cette version de Codex n'offre plus codex queue comme ce produit la pilote ; chaque relance porte toujours son marqueur et ne compte que si le marqueur est retrouvé.",
   "compat.read.documented": "La base de données de Codex a changé. L’application lit donc {what} directement via Codex.",
-  "compat.read.state": "les informations sur les conversations",
   "compat.read.history": "l’historique",
   "compat.read.queue": "la file d’attente",
   "compat.route.queue": "codex queue",

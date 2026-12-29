@@ -133,7 +133,8 @@ fn documented_read_explains_only_a_failed_database_with_a_working_alternative() 
                     v.insert("checks".into(), Value::Object(checks));
                     let report = read(&v);
                     let mut expected = base.legend.clone();
-                    if db == "FAIL" && verdict == "PASS" {
+                    if kind != "state" && matches!(db, "FAIL" | "UNAVAILABLE") && verdict == "PASS"
+                    {
                         expected.push_str("\r\n");
                         expected.push_str(&w.field(
                             "compat.read.documented",

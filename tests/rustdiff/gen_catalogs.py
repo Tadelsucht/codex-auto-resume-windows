@@ -74,7 +74,7 @@ AMENDED += MEMNOW_WORDS
 SORT_WORDS = ("sort.ascending", "sort.descending", "sort.default")
 AMENDED += SORT_WORDS
 # Diagnostics names only the kinds read through Codex while their own database checks fail.
-READ_WORDS = ("compat.read.documented", "compat.read.state", "compat.read.history", "compat.read.queue")
+READ_WORDS = ("compat.read.documented", "compat.read.history", "compat.read.queue")
 AMENDED += READ_WORDS
 
 

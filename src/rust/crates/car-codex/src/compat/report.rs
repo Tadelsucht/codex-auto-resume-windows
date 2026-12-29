@@ -17,11 +17,11 @@ use super::standing::{
 
 /// Carry a beta verdict only beside the failure it was asked about.
 fn beta_checks(given: &Map, checks: &mut Map) {
-    use super::standing::{READ_CHECKS, failed};
+    use super::standing::{READ_CHECKS, failed, needs_read};
     for (db, name) in std::iter::once(("queue_flags", BETA_CHECKS[0]))
         .chain(READ_CHECKS.into_iter().filter(|_| crate::documented::on()))
     {
-        if failed(checks, db)
+        if (failed(checks, db) || (name != BETA_CHECKS[0] && needs_read(checks, db)))
             && let Some(result) = given.get(name)
             && (pyval::in_tuple(result, words::RESULTS)
                 || (name != BETA_CHECKS[0] && pyval::is(result, UNKNOWN)))

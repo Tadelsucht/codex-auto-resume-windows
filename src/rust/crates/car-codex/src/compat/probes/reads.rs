@@ -1,35 +1,46 @@
 use super::super::standing::{READ_CHECKS, UNKNOWN, failed};
 use super::*;
 
-type Verdicts = [&'static str; 3];
+type Verdicts = [&'static str; 2];
 
-pub(in crate::compat) fn documented_checks(checks: &mut Map, backend: Option<&Backend>) {
-    add(checks, crate::documented::on(), || {
-        backend.and_then(verdicts).unwrap_or([UNKNOWN; 3])
+pub(in crate::compat) fn documented_checks(
+    system: &dyn System,
+    home: &str,
+    backend: Option<&Backend>,
+) -> Map {
+    let (mut checks, absent) = inspect(home, |path| system.resolve(path));
+    add(&mut checks, absent, crate::documented::on(), || {
+        backend.and_then(verdicts).unwrap_or([UNKNOWN; 2])
     });
+    checks
 }
 
-fn add(checks: &mut Map, enabled: bool, ask: impl FnOnce() -> Verdicts) {
-    if !enabled || !READ_CHECKS.iter().any(|&(db, _)| failed(checks, db)) {
+fn add(checks: &mut Map, absent: [bool; 2], enabled: bool, ask: impl FnOnce() -> Verdicts) {
+    if !enabled {
         return;
     }
-    for ((db, read), result) in READ_CHECKS.into_iter().zip(ask()) {
-        if failed(checks, db) {
-            put(checks, read, result);
+    let mut needed = absent;
+    for ((db, _), want) in READ_CHECKS.into_iter().zip(&mut needed) {
+        *want |= failed(checks, db);
+    }
+    if needed.contains(&true) {
+        for (((_, read), want), result) in READ_CHECKS.into_iter().zip(needed).zip(ask()) {
+            if want {
+                put(checks, read, result);
+            }
         }
     }
 }
 
 fn judge(document: &Value) -> Verdicts {
     let Ok(client) = crate::schema::offered(document, "ClientRequest") else {
-        return [UNKNOWN; 3];
+        return [UNKNOWN; 2];
     };
     if !crate::schema::whole(&client) {
-        return [UNKNOWN; 3];
+        return [UNKNOWN; 2];
     }
     let offers = |method: &str| client.iter().any(|(name, _)| name == method.as_bytes());
     [
-        offers("thread/read"),
         offers("thread/turns/list") && offers("thread/items/list"),
         offers("thread/queue/list"),
     ]
@@ -77,7 +88,7 @@ fn verdicts(backend: &Backend) -> Option<Verdicts> {
     let answers = CACHE.try_lock().ok()?.get(exe, at, || {
         crate::schema::ask_schema_with(backend, judge)
             .1
-            .unwrap_or([UNKNOWN; 3])
+            .unwrap_or([UNKNOWN; 2])
     });
     (stamp(exe).ok()?? == at).then_some(answers)
 }
@@ -93,9 +104,9 @@ mod tests {
         for n in 0..32 {
             for exe in ["one", "two"] {
                 let expected = if exe == "one" {
-                    [UNKNOWN; 3]
+                    [UNKNOWN; 2]
                 } else {
-                    [PASS; 3]
+                    [PASS; 2]
                 };
                 assert_eq!(cache.get(exe, (5, n), || expected), expected);
                 assert_eq!(cache.get(exe, (5, n), || panic!("asked again")), expected);
@@ -106,7 +117,7 @@ mod tests {
 
     #[test]
     fn only_failed_databases_ask_and_all_share_one_answer() {
-        for mask in 0..8 {
+        for mask in 0..4 {
             let mut checks = Map::new();
             for (i, (db, _)) in READ_CHECKS.iter().enumerate() {
                 put(
@@ -116,11 +127,11 @@ mod tests {
                 );
             }
             let before = checks.clone();
-            add(&mut checks, false, || panic!("disabled"));
+            add(&mut checks, [false; 2], false, || panic!("disabled"));
             assert_eq!(checks, before);
             let mut asked = 0;
-            let answers = [PASS, FAIL, UNKNOWN];
-            add(&mut checks, true, || {
+            let answers = [PASS, FAIL];
+            add(&mut checks, [false; 2], true, || {
                 asked += 1;
                 answers
             });
@@ -134,21 +145,20 @@ mod tests {
         for other in [NOT_APPLICABLE, UNAVAILABLE, UNKNOWN] {
             let mut checks = Map::new();
             put(&mut checks, "history_schema", other);
-            add(&mut checks, true, || panic!("not a failure"));
+            add(&mut checks, [false; 2], true, || panic!("not a failure"));
             assert_eq!(checks.len(), 1);
         }
     }
 
     #[test]
     fn every_read_must_be_offered_by_a_whole_client_schema() {
-        assert_eq!(judge(&Value::Null), [UNKNOWN; 3]);
+        assert_eq!(judge(&Value::Null), [UNKNOWN; 2]);
         let reads = [
-            "thread/read",
             "thread/turns/list",
             "thread/items/list",
             "thread/queue/list",
         ];
-        for missing in 0..=4 {
+        for missing in 0..=3 {
             let mut names = vec!["initialize", "thread/resume", "turn/start"];
             for (i, method) in reads.iter().enumerate() {
                 if i != missing {
@@ -169,11 +179,15 @@ mod tests {
                     .replace("METHODS", &methods),
             )
             .unwrap();
-            let mut expected = [PASS; 3];
-            if missing < 4 {
-                expected[[0, 1, 1, 2][missing]] = FAIL;
+            let mut expected = [PASS; 2];
+            if missing < 3 {
+                expected[[0, 0, 1][missing]] = FAIL;
             }
             assert_eq!(judge(&schema), expected);
         }
     }
 }
+
+#[cfg(test)]
+#[path = "missing.rs"]
+mod missing;
