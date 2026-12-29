@@ -73,6 +73,9 @@ fn engine(args: &[String]) {
     }
     let exe = std::env::current_exe().unwrap();
     let mode = std::fs::read_to_string(exe.with_file_name("mode")).unwrap();
+    if mode == "nu12" {
+        return nu12::server(Path::new(&std::env::var_os("CODEX_HOME").unwrap()));
+    }
     let home = std::env::var("CODEX_HOME").unwrap().replace('\\', "\\\\");
     let mut stdout = std::io::stdout().lock();
     let mut lines = std::io::stdin().lines();
@@ -193,6 +196,8 @@ fn a_server_without_a_home_is_refused(world: World) -> bool {
     met == Some(Error::Adapter("protocol_home_mismatch"))
 }
 
+mod nu12;
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args
@@ -201,6 +206,7 @@ fn main() {
     {
         return engine(&args);
     }
+    nu12::run();
     type Check = fn(World) -> bool;
     let checks: [(&str, Check); 3] = [
         ("nohome", a_server_without_a_home_is_refused),
