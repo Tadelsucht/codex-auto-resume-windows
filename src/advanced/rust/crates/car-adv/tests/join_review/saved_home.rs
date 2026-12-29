@@ -221,3 +221,45 @@ fn a_failed_second_note_rolls_back_both_and_retries_next_look() {
         inuse::forget(&runtime.paths.home);
     });
 }
+
+#[test]
+fn two_starts_read_the_same_unbound_rows_but_only_one_home_commits() {
+    scratch("race-home", &["prompt_queue"], |runtime| {
+        let state = &runtime.state;
+        let a = legacy(runtime, "a");
+        let b = legacy(runtime, "b");
+        state
+            .change_prompt(&b, &[("state".into(), text("held"))])
+            .unwrap();
+        let other = car_adv_store::state::AdvancedState::new(
+            state.paths.clone(),
+            state.registry.clone(),
+            Box::new(|| 0.),
+            state.tokens.clone(),
+        );
+        drive(runtime, "First");
+        let (_, first) = inuse::told(Some(&runtime.paths.home)).unwrap();
+        // Both connections see the old rows. The other gets the write lock first.
+        state
+            .watched_prompts(|| {
+                other.watched_prompts(|| Some(first.clone())).unwrap();
+                Some("D:/Second".to_owned())
+            })
+            .unwrap();
+        for id in [&a, &b] {
+            let row = state.prompt(id).unwrap().unwrap();
+            assert!(row.contains_key("home_note"));
+            assert!(car_adv_store::state::prompts::matches_home(&row, || Some(
+                first.clone()
+            )));
+        }
+        assert!(runtime.records(&Paused).unwrap().is_empty());
+        state.cancel_prompt(&a, &Value::Null).unwrap();
+        assert!(runtime.records(&On).unwrap().is_empty());
+        assert_eq!(state.prompt(&b).unwrap().unwrap()["state"], text("held"));
+        inuse::forget(&runtime.paths.home);
+    });
+}
+
+#[path = "home_order.rs"]
+mod home_order;

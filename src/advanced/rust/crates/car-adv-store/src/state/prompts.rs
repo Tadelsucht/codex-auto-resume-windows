@@ -76,9 +76,8 @@ fn ends(movement: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-/// `_prompt(row)`: a prompt's row with its flags as booleans.
-pub use super::prompt_save::matches_home;
 use super::prompt_save::{SELECT, prompt_row};
+pub use super::prompt_save::{matches_home, same_queue};
 
 /// The keywords of `add_prompt` and `edit_prompt` beside the words and the trigger.
 #[derive(Clone, Debug)]
@@ -800,6 +799,9 @@ impl AdvancedState {
                     std::slice::from_ref(record_id),
                 )?;
             } else if movement == "waiting" {
+                if py::is_word(gate, &["usage"]) && py::is_word(reason, &["usage_recheck_failed"]) {
+                    super::prompt_save::refund_image(connection, record_id)?;
+                }
                 paced_wait(connection, record_id, gate, reason, now)?;
                 let (gate, reason) = (gate_word(gate)?, gate_word(reason)?);
                 if !(py_eq(sql::get(&row, "gate"), &gate) && py_eq(sql::get(&row, "gate_reason"), &reason)) {

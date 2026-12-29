@@ -453,6 +453,36 @@ pub(super) fn stop_series(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Only the guard can report a changed image on a reserved occurrence. Undo
+/// that reservation's spend and pace, leaving the release and cancellation to P14.
+pub(super) fn refund_image(db: &Connection, key: &Value) -> Result<()> {
+    let args = std::slice::from_ref(key);
+    let Some(row) = sql::first(
+        db,
+        "SELECT r.thread_id,r.claimed_at FROM records r
+        JOIN prompts p USING(record_id) WHERE r.record_id=? AND r.state='in_flight'
+        AND r.claims>0 AND p.sent_at IS NULL AND p.state='ready'",
+        args,
+    )?
+    else {
+        return Ok(());
+    };
+    sql::exec(
+        db,
+        "DELETE FROM spend WHERE spend_id=(SELECT max(spend_id) FROM spend
+        WHERE capability='prompt_queue' AND interruption_id IS NULL AND thread_id=? AND at=?)",
+        &row,
+    )?;
+    sql::exec(
+        db,
+        "UPDATE records SET claims=claims-1, claimed_at=CASE WHEN claims>1 THEN
+        (SELECT max(at) FROM spend WHERE capability='prompt_queue' AND thread_id=records.thread_id
+         AND at<records.claimed_at) END WHERE record_id=?",
+        args,
+    )?;
+    Ok(())
+}
+
 pub(super) fn stop_released(db: &Connection, key: &Value, now: f64) -> Result<()> {
     let args = [Value::Float(now), key.clone()];
     sql::exec(
@@ -514,7 +544,7 @@ impl super::AdvancedState {
 
     /// Bind the entire backlog before offering even its first occurrence. BEGIN IMMEDIATE
     /// serializes competing starts. Only rows still missing a note under that lock qualify.
-    pub fn bind_prompt_homes(&self, home: &str) -> Result<()> {
+    fn bind_prompt_homes(&self, home: &str) -> Result<()> {
         if home.is_empty() {
             return Err(super::Error::stale());
         }
@@ -561,6 +591,17 @@ impl When {
         }
         Ok(())
     }
+}
+
+// A completed row can predate home notes or have had its note pruned.
+pub fn same_queue(row: &sql::Row, other: &sql::Row) -> bool {
+    fn home(row: &sql::Row) -> Option<&str> {
+        let Value::Str(note) = row.get("home_note")? else {
+            return None;
+        };
+        Some(note.as_str()?.rsplit_once(':')?.1)
+    }
+    home(other).is_none_or(|other| home(row) == Some(other))
 }
 
 /// Until a watcher binds a legacy row, the dashboard has no mismatch to show.

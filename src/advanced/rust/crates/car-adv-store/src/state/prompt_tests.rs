@@ -668,3 +668,6 @@ fn an_older_editor_can_remove_or_replace_the_picture() {
         }
     }
 }
+
+#[path = "prompt_refund.rs"]
+mod prompt_refund;

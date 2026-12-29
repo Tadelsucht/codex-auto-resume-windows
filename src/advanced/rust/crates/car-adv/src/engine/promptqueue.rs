@@ -11,6 +11,7 @@ use super::emptyreply::{enabled, thread_key, word};
 use super::markerfree::{Open, no_session, send, text_input};
 use crate::capabilities::{Binding, Code, Raised, Said, Spoke};
 use crate::state::errors::Result as StateResult;
+use crate::state::prompts::{matches_home, same_queue};
 use crate::state::scoped::Scoped;
 use crate::state::sql::{self, Row};
 use crate::vocabulary::{
@@ -35,13 +36,8 @@ pub fn after_turn_outcome(row: &Row, movement: &str) -> Option<crate::proof::Out
         "unproven" => Outcome::Unknown,
         _ => return None,
     };
-    let after_turn = sql::py_eq(
-        sql::get(row, "trigger"),
-        &word(PromptTrigger::AfterTurn.as_str()),
-    ) || sql::py_eq(
-        sql::get(row, "while_running"),
-        &word(WhileRunning::Queue.as_str()),
-    );
+    let after_turn = is(row.get("trigger"), PromptTrigger::AfterTurn.as_str())
+        || is(row.get("while_running"), WhileRunning::Queue.as_str());
     after_turn.then_some(outcome)
 }
 
@@ -172,7 +168,10 @@ pub(crate) fn could_go(row: &Row, queue: &[Row]) -> Result<f64, ()> {
             car_machine::pyval::order(sql::get(other, "position"), position),
             Ok(Some(std::cmp::Ordering::Less))
         );
-        if before && !matches!(sql::get(other, "finished_at"), Value::Null) {
+        if before
+            && same_queue(row, other)
+            && !matches!(sql::get(other, "finished_at"), Value::Null)
+        {
             latest = latest.max(number(sql::get(other, "finished_at"))?);
         }
     }
@@ -194,6 +193,24 @@ fn state_in(row: &Row, states: &[PromptState]) -> bool {
 }
 
 const STILL_TO_GO: [PromptState; 3] = [PromptState::Waiting, PromptState::Ready, PromptState::Held];
+
+fn in_flight(row: &Row) -> bool {
+    is(row.get("record_state"), RecordState::InFlight.as_str())
+}
+
+// Explicit dependencies still refer to the saved predecessor, even across a home change.
+fn predecessor<'a>(queue: &'a [Row], row: &Row) -> Option<&'a Row> {
+    if !sql::truthy(sql::get(row, "depends")) {
+        return None;
+    }
+    let position = sql::get(row, "position");
+    queue.iter().rev().find(|other| {
+        matches!(
+            car_machine::pyval::order(sql::get(other, "position"), position),
+            Ok(Some(std::cmp::Ordering::Less))
+        )
+    })
+}
 
 /// The picture channel: thread/queue/add with the words, then each copy as a localImage, under its client id.
 pub struct ImageChannel {
@@ -275,10 +292,7 @@ impl PromptQueue {
 
     /// `holds_for_turn(paths, row)`: a prompt that waits while a turn runs, held now (unknown holds).
     fn holds_for_turn(&self, row: &Row) -> bool {
-        if !sql::py_eq(
-            sql::get(row, "while_running"),
-            &word(WhileRunning::Wait.as_str()),
-        ) {
+        if !is(row.get("while_running"), WhileRunning::Wait.as_str()) {
             return false;
         }
         (self.running)(sql::get(row, "thread_id")) != Some(false)
@@ -286,10 +300,7 @@ impl PromptQueue {
 
     /// `_held_for_turn(handle, row)`: as `holds_for_turn`, its reason saying so where the turn is known to run.
     fn held_for_turn(&self, scoped: &Scoped<'_>, row: &Row) -> StateResult<bool> {
-        if !sql::py_eq(
-            sql::get(row, "while_running"),
-            &word(WhileRunning::Wait.as_str()),
-        ) {
+        if !is(row.get("while_running"), WhileRunning::Wait.as_str()) {
             return Ok(false);
         }
         let running = (self.running)(sql::get(row, "thread_id"));
@@ -328,30 +339,45 @@ impl PromptQueue {
         now: f64,
         long_on: bool,
     ) -> Result<Option<Value>, ()> {
-        let Some(row) = queue.iter().find(|row| state_in(row, &STILL_TO_GO)) else {
-            return Ok(None);
-        };
-        let prompt_id = sql::get(row, "prompt_id").clone();
-        if !here(&self.paths, row)
-            || state_in(row, &[PromptState::Held])
-            || sql::py_eq(
-                sql::get(row, "record_state"),
-                &word(RecordState::InFlight.as_str()),
-            )
+        let mut local = None;
+        let home = std::cell::OnceCell::new();
+        for (i, row) in queue
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| state_in(r, &STILL_TO_GO))
         {
+            let Some(path) = home.get_or_init(|| crate::codex::home::codex_home(&self.paths).ok())
+            else {
+                return Err(());
+            };
+            if !row.contains_key("home_note") {
+                continue;
+            }
+            if matches_home(row, || Some(path.clone())) {
+                local.get_or_insert(row);
+            } else if !in_flight(row)
+                && !state_in(row, &[PromptState::Held])
+                && !queue[..i]
+                    .iter()
+                    .any(|p| state_in(p, &STILL_TO_GO) && same_queue(row, p))
+                && could_go(row, queue).is_ok_and(|at| now - at >= DUE_FOR)
+            {
+                let _ = self.expired(scoped, row, now);
+            }
+        }
+        let Some(row) = local else { return Ok(None) };
+        let prompt_id = sql::get(row, "prompt_id").clone();
+        if state_in(row, &[PromptState::Held]) || in_flight(row) {
             return Ok(None);
         }
         match enabled(view, thread) {
             None => return Err(()),
             Some(false) => {
                 scoped.handle().prompts_writing().map_err(|_| ())?;
+                let reason = word(PromptReason::ConversationOff.as_str());
                 scoped
                     .state
-                    .end_prompts(
-                        &word(PromptReason::ConversationOff.as_str()),
-                        thread,
-                        &Value::Null,
-                    )
+                    .end_prompts(&reason, thread, &Value::Null)
                     .map_err(|_| ())?;
                 return Ok(None);
             }
@@ -382,7 +408,7 @@ impl PromptQueue {
             // edited, and no broken series may block its successors past this deadline.
             let blocked = queue
                 .iter()
-                .filter(|p| state_in(p, &STILL_TO_GO))
+                .filter(|p| state_in(p, &STILL_TO_GO) && same_queue(row, p))
                 .nth(1)
                 .is_some();
             if (blocked || state_in(row, &[PromptState::Ready]))
@@ -417,34 +443,25 @@ impl PromptQueue {
             }
             return Ok(handed(&Value::Object(row.clone())));
         }
-        if car_machine::pyval::truthy(sql::get(row, "depends")) {
-            let position = sql::get(row, "position");
-            let last = queue.iter().rev().find(|other| {
-                matches!(
-                    car_machine::pyval::order(sql::get(other, "position"), position),
-                    Ok(Some(std::cmp::Ordering::Less))
+        if let Some(last) = predecessor(queue, row) {
+            if state_in(last, &STILL_TO_GO) {
+                return Ok(None);
+            }
+            if !sql::py_eq(
+                sql::get(last, "reason"),
+                &word(PromptReason::Delivered.as_str()),
+            ) {
+                self.change(
+                    scoped,
+                    row,
+                    &[
+                        ("state", word(PromptState::Held.as_str())),
+                        ("reason", word(PromptReason::DependencyFailed.as_str())),
+                    ],
                 )
-            });
-            if let Some(last) = last {
-                if state_in(last, &STILL_TO_GO) {
-                    return Ok(None);
-                }
-                if !sql::py_eq(
-                    sql::get(last, "reason"),
-                    &word(PromptReason::Delivered.as_str()),
-                ) {
-                    self.change(
-                        scoped,
-                        row,
-                        &[
-                            ("state", word(PromptState::Held.as_str())),
-                            ("reason", word(PromptReason::DependencyFailed.as_str())),
-                        ],
-                    )
-                    .map_err(|_| ())?;
-                    let _ = scoped.count(&word("held"));
-                    return Ok(None);
-                }
+                .map_err(|_| ())?;
+                let _ = scoped.count(&word("held"));
+                return Ok(None);
             }
         }
         let mut due = match sql::get(row, "due_at") {
@@ -622,17 +639,10 @@ fn column_int(row: &Row, name: &str) -> Result<i64, ()> {
     }
 }
 
-/// Each conversation's rows, in the order its first row comes.
-fn by_thread(rows: Vec<Row>) -> Vec<(Value, Vec<Row>)> {
-    let mut found: Vec<(Value, Vec<Row>)> = Vec::new();
-    for row in rows {
-        let thread = sql::get(&row, "thread_id").clone();
-        match found.iter_mut().find(|(held, _)| sql::py_eq(held, &thread)) {
-            Some((_, queue)) => queue.push(row),
-            None => found.push((thread, vec![row])),
-        }
-    }
-    found
+// The store orders by thread_id, then position.
+fn by_thread(rows: &[Row]) -> impl Iterator<Item = (&Value, &[Row])> {
+    rows.chunk_by(|a, b| sql::py_eq(sql::get(a, "thread_id"), sql::get(b, "thread_id")))
+        .map(|q| (sql::get(&q[0], "thread_id"), q))
 }
 
 impl Code for PromptQueue {
@@ -655,8 +665,8 @@ impl Code for PromptQueue {
             self.sweep(scoped, &rows);
             let long_on = scoped.armed(&word(LONG));
             let mut found = Vec::new();
-            for (thread, queue) in by_thread(rows) {
-                if let Ok(Some(record)) = self.first(scoped, view, &thread, &queue, now, long_on) {
+            for (thread, queue) in by_thread(&rows) {
+                if let Ok(Some(record)) = self.first(scoped, view, thread, queue, now, long_on) {
                     found.push(record);
                 }
             }
@@ -682,48 +692,32 @@ impl Code for PromptQueue {
             let now = scoped.now();
             let long_on = scoped.armed(&word(LONG));
             let mut found = Vec::new();
-            for (thread, queue) in by_thread(rows) {
-                let Some(row) = queue
-                    .iter()
-                    .find(|row| state_in(row, &[PromptState::Waiting, PromptState::Ready]))
-                else {
+            for (thread, queue) in by_thread(&rows) {
+                let Some(row) = queue.iter().find(|row| {
+                    state_in(row, &[PromptState::Waiting, PromptState::Ready])
+                        && here(&self.paths, row)
+                }) else {
                     continue;
                 };
-                if sql::py_eq(
-                    sql::get(row, "record_state"),
-                    &word(RecordState::InFlight.as_str()),
-                ) {
+                if in_flight(row) {
                     continue;
                 }
-                let on = match enabled(view, &thread) {
+                let on = match enabled(view, thread) {
                     Some(on) => on,
                     None => return Err(Raised::new("Exception")),
                 };
                 let words = sql::get(row, "words");
-                if !on
-                    || !here(&self.paths, row)
-                    || matches!(words, Value::Null)
-                    || words_problem(words, long_on)
-                {
+                if !on || matches!(words, Value::Null) || words_problem(words, long_on) {
                     continue;
                 }
-                if car_machine::pyval::truthy(sql::get(row, "depends")) {
-                    let position = sql::get(row, "position");
-                    let last = queue.iter().rev().find(|other| {
-                        matches!(
-                            car_machine::pyval::order(sql::get(other, "position"), position),
-                            Ok(Some(std::cmp::Ordering::Less))
-                        )
-                    });
-                    if let Some(last) = last
-                        && (state_in(last, &STILL_TO_GO)
-                            || !sql::py_eq(
-                                sql::get(last, "reason"),
-                                &word(PromptReason::Delivered.as_str()),
-                            ))
-                    {
-                        continue;
-                    }
+                if let Some(last) = predecessor(queue, row)
+                    && (state_in(last, &STILL_TO_GO)
+                        || !sql::py_eq(
+                            sql::get(last, "reason"),
+                            &word(PromptReason::Delivered.as_str()),
+                        ))
+                {
+                    continue;
                 }
                 let due = match sql::get(row, "due_at") {
                     Value::Null => now,
@@ -788,5 +782,5 @@ mod ntc_tests;
 
 pub(crate) fn here(paths: &Paths, row: &Row) -> bool {
     row.contains_key("home_note")
-        && crate::state::prompts::matches_home(row, || crate::codex::home::codex_home(paths).ok())
+        && matches_home(row, || crate::codex::home::codex_home(paths).ok())
 }
