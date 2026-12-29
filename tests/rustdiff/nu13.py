@@ -101,7 +101,8 @@ SETUP = ("installer.step.codex_wait", "installer.steps.codex_wait", "installer.d
          # seat inst (v0.6.28, issue #80): the Finish page names a program a security program may have taken
          "installer.done.blocked",
          # v0.6.30: an install held back by unsaved settings, said by the Dashboard.
-         "installer.done.unsaved")
+         "installer.done.unsaved",
+         "dashboard.close.unsaved", "dashboard.close.keep", "dashboard.close.discard")
 # Seat hist76: History's filter row (gen_catalogs.HISTORY_WORDS).
 HISTORY = ("history.filter.all_conversations", "history.filter.all_kinds", "history.filter.all_outcomes",
            "history.filter.clear", "history.filter.day", "history.filter.none",

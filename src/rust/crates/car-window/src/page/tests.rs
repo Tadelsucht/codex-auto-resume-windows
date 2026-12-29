@@ -105,7 +105,9 @@ fn lifecycle_neither_install_starts_over_a_draft_or_closes_it() {
         assert!(book.setup.is_none(), "{key}");
         assert_eq!(
             *said.borrow(),
-            format!("You have unsaved changes in {title}. Save or discard them, then try again."),
+            format!(
+                "You have unsaved changes on the {title} page. Save or discard them, then try again."
+            ),
             "{key}"
         );
         book.effects.push_back((page, Effect::Close));

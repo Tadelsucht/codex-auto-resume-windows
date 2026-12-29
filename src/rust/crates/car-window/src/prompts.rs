@@ -61,43 +61,59 @@ pub fn careful(locale: &str, key: Key, body: String, affirm: &str) -> Effect {
 }
 
 fn question(locale: &str, key: Key, body: String, affirm: Option<&str>, careful: bool) -> Effect {
-    let close = word(locale, "action.close");
-    let cancel = word(locale, "action.cancel");
-    let accept = affirm.map(str::to_owned);
     Effect::Ask(
         key,
-        Ask::Dialog(Box::new(move |setter, m, room, skin| {
-            let answer = match &accept {
-                None => dialog::Answer::Notice,
-                Some(accept) => dialog::Answer::Question {
-                    accept,
-                    cancel: if !careful && accept.eq_ignore_ascii_case(&cancel) {
-                        &close
-                    } else {
-                        &cancel
-                    },
-                    weight: if careful {
-                        Weight::Plain
-                    } else {
-                        Weight::Primary
-                    },
-                    start_on_cancel: false,
-                },
-            };
-            Dialog::build(
-                Prompt {
-                    title: "Codex Auto Resume",
-                    close: &close,
-                    body: &body,
-                    answer,
-                },
-                setter,
-                m,
-                room.flow,
-                skin,
-            )
-        })),
+        buttons(locale, body, affirm, careful, word(locale, "action.cancel")),
     )
+}
+
+pub(crate) fn close_question(locale: &str, page: &str) -> Ask {
+    let body = word(locale, "dashboard.close.unsaved").replace(
+        "{page}",
+        &car_words::l10n::embedded(&car_machine::json::Value::from(page), locale),
+    );
+    buttons(
+        locale,
+        body,
+        Some(&word(locale, "dashboard.close.discard")),
+        true,
+        word(locale, "dashboard.close.keep"),
+    )
+}
+fn buttons(locale: &str, body: String, affirm: Option<&str>, careful: bool, cancel: String) -> Ask {
+    let close = word(locale, "action.close");
+    let accept = affirm.map(str::to_owned);
+    Ask::Dialog(Box::new(move |setter, m, room, skin| {
+        let answer = match &accept {
+            None => dialog::Answer::Notice,
+            Some(accept) => dialog::Answer::Question {
+                accept,
+                cancel: if !careful && accept.eq_ignore_ascii_case(&cancel) {
+                    &close
+                } else {
+                    &cancel
+                },
+                weight: if careful {
+                    Weight::Plain
+                } else {
+                    Weight::Primary
+                },
+                start_on_cancel: false,
+            },
+        };
+        Dialog::build(
+            Prompt {
+                title: "Codex Auto Resume",
+                close: &close,
+                body: &body,
+                answer,
+            },
+            setter,
+            m,
+            room.flow,
+            skin,
+        )
+    }))
 }
 pub fn report(locale: &str, a: &Answer, out: &mut Vec<Effect>) {
     if matches!(a, Ok(Reply::Ok(_))) {
@@ -163,5 +179,75 @@ pub fn watcher(locale: &str, m: &Message, data: &Data, out: &mut Vec<Effect>) {
             out.push(say(locale, "failed", body, None))
         }
         _ => {}
+    }
+}
+
+#[test]
+fn closeask_layout() {
+    use car_platform::ui::{
+        Drawing, Pixels,
+        frame::Bounds,
+        text::{Reading, Typesetter},
+    };
+    use car_ui::{
+        layout::Flow,
+        paint::Skin,
+        theme::{Appearance, Design, TextSize, Theme},
+        tree::Room,
+    };
+    let drawing = Drawing::new().unwrap();
+    let skin = Skin::new(&drawing, Theme::new(Appearance::Light, Design::Soft, None));
+    for &locale in car_words::l10n::LOCALES {
+        let flow = Flow::of(locale);
+        let setter = Typesetter::new(
+            &drawing,
+            locale,
+            if flow == Flow::RightToLeft {
+                Reading::RightToLeft
+            } else {
+                Reading::LeftToRight
+            },
+        );
+        for dpi in [1f32, 1.5, 2.25] {
+            for size in [1., 2.25] {
+                let text = TextSize::new(size);
+                let _fonts = text.dashboard();
+                let scale = dpi * text.factor();
+                let room = Room {
+                    width: (1000. * scale) as i32,
+                    height: (618. * scale) as i32,
+                    scale,
+                    flow,
+                };
+                let m = crate::page::measure(&setter, room);
+                for key in ["nav.settings", "diag.tools", "nav.pending", "nav.history"] {
+                    let page = word(locale, key);
+                    let Ask::Dialog(make) = close_question(locale, &page) else {
+                        panic!()
+                    };
+                    let mut d = make(&setter, m, room, &skin).unwrap();
+                    d.fit(&setter, m, Pixels::new(0, 0, room.width, room.height))
+                        .unwrap();
+                    let body = d.tree.widget(d.body).unwrap().said().name.to_string();
+                    assert!(
+                        !page.is_empty() && body.contains(&page),
+                        "{locale} {key} {body}"
+                    );
+                    assert_eq!(d.default, d.cancel);
+                    let card = d.tree.pixels(d.card);
+                    for id in [d.accept.unwrap(), d.cancel.unwrap()] {
+                        let at = d.tree.pixels(id);
+                        assert!(
+                            at.x >= card.x
+                                && at.right() <= card.right()
+                                && at.bottom() <= card.bottom(),
+                            "{locale} {at:?} {card:?}"
+                        );
+                    }
+                    let issues = car_ui::audit::audit("close", &d.tree, &skin, m, flow);
+                    assert!(issues.is_empty(), "{locale} {scale} {issues:?}");
+                }
+            }
+        }
     }
 }
