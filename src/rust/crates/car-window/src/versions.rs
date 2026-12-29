@@ -397,8 +397,8 @@ impl Versions {
     /// The setup window has closed.
     fn installed(&mut self, answer: ResultOf, d: &Data, out: &mut Vec<Effect>) {
         let ResultOf::Setup(ended) = answer else {
-            // It could not be shown, so nothing was started.
-            let why = words::headline(-1);
+            // It was held back, or could not be shown, so nothing was started.
+            let why = answer.not_opened();
             out.push(prompts::say(
                 &self.locale,
                 "report",

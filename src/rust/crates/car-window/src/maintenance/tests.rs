@@ -454,13 +454,16 @@ fn each_ending_of_the_setup_window_has_its_card_and_its_next_step() {
     ));
     // The window gone before its run ended, and one that could not be shown.
     for (answer, said) in [
-        (ResultOf::Setup(Ended::default()), 0),
-        (ResultOf::Unavailable, 1),
+        (ResultOf::Setup(Ended::default()), None),
+        (ResultOf::Unavailable, Some("installer.done.not_started")),
+        (ResultOf::Unsaved, Some("installer.done.unsaved")),
     ] {
         let mut p = Page::new();
         offered(&mut p);
         let out = p.send(Message::Answered("install", answer));
-        assert_eq!(out.len(), said);
+        let shown: Vec<_> = out.into_iter().map(crate::prompts::body).collect();
+        let said = said.map(|key| crate::hero::word("en", key));
+        assert_eq!(shown, said.into_iter().collect::<Vec<_>>());
         assert!(!p.work.busy() && !p.work.installing());
     }
 }

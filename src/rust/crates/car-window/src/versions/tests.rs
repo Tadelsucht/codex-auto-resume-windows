@@ -545,10 +545,12 @@ fn handover_failure_timeout_and_shutdown_each_have_one_ending() {
         assert_eq!(take_close(), close);
     }
     // The window gone before its run ended says that it goes on; one that never opened says that nothing was started.
-    for (answer, refresh) in [
-        (ResultOf::Setup(Ended::default()), true),
-        (ResultOf::Unavailable, false),
+    for (answer, said) in [
+        (ResultOf::Setup(Ended::default()), "diag.update_running"),
+        (ResultOf::Unavailable, "installer.done.not_started"),
+        (ResultOf::Unsaved, "installer.done.unsaved"),
     ] {
+        let refresh = said == "diag.update_running";
         let mut h = Harness::default();
         let mut p = Fake::default().prepared(&mut h);
         p.finish(ResultOf::Dialog(Action::Accept, None), &h.data, &mut h.out);
@@ -557,12 +559,7 @@ fn handover_failure_timeout_and_shutdown_each_have_one_ending() {
         assert_eq!(matches!(h.out.last(), Some(Effect::AfterChange)), refresh);
         assert!(matches!(h.out[0], Effect::Ask("report", _)));
         assert_eq!(h.out.len(), 1 + usize::from(refresh));
-        if refresh {
-            assert_eq!(
-                prompts::body(h.out.remove(0)),
-                word("en", "diag.update_running")
-            );
-        }
+        assert_eq!(prompts::body(h.out.remove(0)), word("en", said));
         assert!(!p.reopen() && !take_close());
     }
 }

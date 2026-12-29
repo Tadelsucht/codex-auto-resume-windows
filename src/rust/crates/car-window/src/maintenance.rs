@@ -310,11 +310,11 @@ impl Maintenance {
             dashboard, taken, ..
         }) = answer
         else {
-            // It could not be shown, so nothing was started: the release is still there to install.
+            // Held back or not shown, so nothing was started: the release is still there to install.
             let version = job.version.clone();
             self.installing = None;
             self.fact(w.field("diag.update_available", "version", &version));
-            return tell(w, w.s("installer.done.not_started"), out);
+            return tell(w, w.s(answer.not_opened()), out);
         };
         // Without a result the window closed before its run: the bootstrap may still be at work.
         let result = job
