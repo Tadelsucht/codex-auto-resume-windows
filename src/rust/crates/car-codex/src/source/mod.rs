@@ -451,4 +451,26 @@ mod tests {
         assert_eq!(owners.get(&key(4), 1e6 + 2.0), None);
         assert!(owners.get(&key(5), 1e6 + 2.0).is_some());
     }
+
+    #[test]
+    fn the_last_turns_taken_are_kept_for_so_many_conversations() {
+        let home = std::env::temp_dir();
+        let source = LocalSource::new(
+            Arc::new(crate::system::PolicyOs),
+            home.to_str().unwrap(),
+            None,
+        )
+        .unwrap();
+        let name = |number: usize| format!("thread-{number}");
+        for number in 0..OWNERS_HELD + 5 {
+            source.accepted(&name(number), "turn");
+            // A conversation that takes another turn is kept once, as the newest.
+            source.accepted(&name(0), &format!("turn-{number}"));
+        }
+        let owners = source.owners.lock().unwrap();
+        assert_eq!(owners.accepted.len(), OWNERS_HELD);
+        assert!(owners.accepted.contains_key(&name(0)));
+        assert!(!owners.accepted.contains_key(&name(5)));
+        assert!(owners.accepted.contains_key(&name(6)));
+    }
 }

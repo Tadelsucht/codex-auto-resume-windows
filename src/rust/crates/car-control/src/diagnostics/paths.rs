@@ -298,8 +298,12 @@ fn leads(chars: &[char], at: usize) -> bool {
     at < chars.len() && (lead(chars, at).is_some() || web(chars, at).is_some())
 }
 
-/// `thread/queue/add`, or `3/5`: words of [`METHOD`] alone, or numbers alone.
+/// `thread/queue/add`, or `3/5`: words of [`METHOD`] alone, or numbers alone; or `codex queue`'s two options, as the
+/// watcher's own log names them together.
 fn said_by_codex(chars: &[char]) -> bool {
+    if chars.iter().copied().eq("--thread/--message".chars()) {
+        return true;
+    }
     let mut each = chars.split(|c| *c == '/');
     each.clone().all(|word| {
         METHOD

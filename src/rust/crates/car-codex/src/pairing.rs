@@ -734,7 +734,7 @@ pub fn package_engines(system: &dyn System) -> Result<Vec<String>> {
         if [&path, &resolved].iter().all(|each| {
             package_file(system, each)
                 && engine_row(system, &object(vec![("path", Value::from(each.as_str()))]))
-                && !main_place(system, each)
+                && !manifest::may_be_main(system, each)
         }) {
             engines.push(resolved);
         }

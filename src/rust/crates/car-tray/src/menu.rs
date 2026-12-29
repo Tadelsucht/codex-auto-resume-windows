@@ -52,7 +52,15 @@ pub fn items(
             word("menu.pending", "Show what is waiting ({n})").replace("{n}", &waiting.to_string()),
         ))
     }
-    if !flag(snapshot, "unavailable") && matches!(get(snapshot, "enabled"), Value::Bool(_)) {
+    // Before the first reading, and while the state cannot be read, there is nothing to pause or resume. A reading that
+    // does not name it is of a watcher that is on.
+    let known = match snapshot {
+        Value::Object(read) => read
+            .get("enabled")
+            .is_none_or(|enabled| matches!(enabled, Value::Bool(_))),
+        _ => false,
+    };
+    if known && !flag(snapshot, "unavailable") && !flag(snapshot, "unread") {
         result.push(item(
             2,
             if paused(snapshot) {

@@ -26,7 +26,8 @@ fn scratch_handover() {
             None,
         )
         .unwrap();
-        let exe = env::temp_dir()
+        // The bootstrap says a path in whole names, whatever TEMP is spelled with.
+        let exe = car_platform::setup::temp()
             .join(format!("codex-auto-resume-{}", start.token()))
             .join("unpacked/setup.exe");
         fs::create_dir_all(exe.parent().unwrap()).unwrap();

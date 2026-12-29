@@ -225,6 +225,7 @@ fn wide_value(buffer: &[u16]) -> String {
 /// AdapterError only off Windows; a Windows without the two calls, before 8, is not one this product runs on).
 pub fn package_roots(family: &str) -> Vec<String> {
     family_packages(family, false)
+        .unwrap_or_default()
         .into_iter()
         .map(|each| each.root)
         .collect()
@@ -258,15 +259,14 @@ impl PackageRecord {
 }
 
 /// Seat nufix (NUR-N1): [`package_roots`] with each package's full name and origin - the same two calls, and
-/// `GetStagedPackageOrigin` for each full name. Nothing is opened, read or started.
-pub fn package_records(family: &str) -> Vec<PackageRecord> {
+/// `GetStagedPackageOrigin` for each full name. Nothing is opened, read or started. None where Windows could not say.
+pub fn package_records(family: &str) -> Option<Vec<PackageRecord>> {
     family_packages(family, true)
 }
 
-fn family_packages(family: &str, origins: bool) -> Vec<PackageRecord> {
+fn family_packages(family: &str, origins: bool) -> Option<Vec<PackageRecord>> {
     let name: Vec<u16> = family.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut count: u32 = 0;
-    let mut length: u32 = 0;
+    let (mut count, mut length) = (0u32, 0u32);
     let mut found = Vec::new();
     // SAFETY: the size query passes no buffers and two counts of this frame; then `names` holds `count` pointers and
     // `buffer` `length` units, the sizes the first call asked for (the call writes no more than the counts it is given
@@ -277,7 +277,7 @@ fn family_packages(family: &str, origins: bool) -> Vec<PackageRecord> {
         let first =
             GetPackagesByPackageFamily(pcwstr(&name), &raw mut count, None, &raw mut length, None);
         if first.0 != ERROR_INSUFFICIENT_BUFFER || count == 0 || length == 0 {
-            return found;
+            return (first.0 == 0).then_some(found);
         }
         let mut names: Vec<PWSTR> = vec![PWSTR::null(); count as usize];
         let mut buffer: Vec<u16> = vec![0; length as usize];
@@ -289,7 +289,7 @@ fn family_packages(family: &str, origins: bool) -> Vec<PackageRecord> {
             Some(PWSTR(buffer.as_mut_ptr())),
         );
         if second.0 != 0 {
-            return found;
+            return None;
         }
         for each in names.iter().take(count as usize) {
             if each.is_null() {
@@ -309,12 +309,9 @@ fn family_packages(family: &str, origins: bool) -> Vec<PackageRecord> {
             let value = wide_value(&path);
             if answered.0 == 0 && !value.is_empty() {
                 let mut origin = PackageOrigin(-1);
-                if origins {
-                    // `each` is the NUL-terminated full name above; `origin` is this frame's.
-                    let said = GetStagedPackageOrigin(PCWSTR(each.0), &raw mut origin);
-                    if said.0 != 0 {
-                        origin = PackageOrigin(-1);
-                    }
+                // `each` is the NUL-terminated full name above; `origin` is this frame's.
+                if origins && GetStagedPackageOrigin(PCWSTR(each.0), &raw mut origin).0 != 0 {
+                    origin = PackageOrigin(-1);
                 }
                 let full_name = PCWSTR(each.0).to_string().unwrap_or_default();
                 found.push(PackageRecord {
@@ -325,7 +322,8 @@ fn family_packages(family: &str, origins: bool) -> Vec<PackageRecord> {
             }
         }
     }
-    found
+    // Packages it counted and not one folder it would name: nothing is known of where they are.
+    (!found.is_empty()).then_some(found)
 }
 
 /// `[A-Za-z0-9.\-]{1,64}_[a-z0-9]{13}\Z`.

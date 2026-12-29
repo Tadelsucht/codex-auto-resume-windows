@@ -255,8 +255,13 @@ impl System for Platform {
         Ok(car_platform::kernel::package_roots(family))
     }
 
+    /// While the real-engine guard is on this PC's package manager is not asked, as a Windows that could not say.
     fn package_records(&self, family: &str) -> Result<Vec<PackageRecord>> {
+        if cfg!(test) || car_platform::realengine::switched() {
+            return Err(Error::Os);
+        }
         Ok(car_platform::kernel::package_records(family)
+            .ok_or(Error::Os)?
             .into_iter()
             .map(|each| PackageRecord {
                 name: each.name().to_owned(),

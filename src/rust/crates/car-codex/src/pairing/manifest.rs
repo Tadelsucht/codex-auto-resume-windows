@@ -291,9 +291,18 @@ pub fn main_place(system: &dyn System, path: &str) -> bool {
     if resource(path) || !package_file(system, path) {
         return false;
     }
-    main(system, path).unwrap_or_else(|| {
-        main_slot(system, path)
-            || package_parts(system, &points(path))
-                .is_some_and(|(_, rest)| components(rest).is_some_and(|parts| parts.len() == 1))
-    })
+    main(system, path).unwrap_or_else(|| historical(system, path))
+}
+
+/// Directly in the package's `app` folder or in its own.
+fn historical(system: &dyn System, path: &str) -> bool {
+    main_slot(system, path)
+        || package_parts(system, &points(path))
+            .is_some_and(|(_, rest)| components(rest).is_some_and(|parts| parts.len() == 1))
+}
+
+/// No engine is taken from a place the main may be in: the registered application's or, where no manifest names one,
+/// every historical place.
+pub(super) fn may_be_main(system: &dyn System, path: &str) -> bool {
+    main_place(system, path) || (!lookup(system, path).knows(path) && historical(system, path))
 }

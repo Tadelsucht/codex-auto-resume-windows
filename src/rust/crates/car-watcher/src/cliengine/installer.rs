@@ -41,7 +41,7 @@ fn newest_in_bin() -> Option<String> {
 
 /// Exactly one package of the app's name and family, from the Store, with its engine, signed as the watcher wants it.
 fn store_engine() -> Option<String> {
-    let package = store_package(package_records(&codex_app_family()), package_status_ok)?;
+    let package = store_package(package_records(&codex_app_family())?, package_status_ok)?;
     let engine = format!("{}\\app\\resources\\codex.exe", package.root);
     (PathBuf::from(&engine).is_file()
         && !realengine::refused(false, &engine)

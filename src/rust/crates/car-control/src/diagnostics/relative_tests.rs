@@ -81,6 +81,12 @@ fn reports_hide_whole_relative_names_and_keep_the_error() {
             "thread/queue/add refused (-32600), try 3/5",
             "thread/queue/add refused (-32600), try 3/5",
         ),
+        (
+            "passes its local checks (`codex queue` still offers --thread/--message).",
+            "passes its local checks (`codex queue` still offers --thread/--message).",
+        ),
+        ("--thread/--message/Ana", "<path>"),
+        ("--thread/--file", "<path>"),
         ("read/write failed", "read/write failed"),
         (
             "account/rateLimits/read: timed out",
