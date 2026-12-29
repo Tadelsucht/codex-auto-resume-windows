@@ -775,12 +775,10 @@ impl Code for PromptQueue {
     }
 }
 
-/// `make(paths)`: the capability's code with no session and no turn history known here (every waiting prompt held).
 pub fn make(paths: &Paths) -> Option<Box<dyn Code>> {
     make_with(paths, no_session(), Arc::new(|_| None))
 }
 
-/// `PromptQueue(paths, session=...)` with an entry point's or a test's own session and turn history.
 pub fn make_with(paths: &Paths, open: Open, running: TurnRunning) -> Option<Box<dyn Code>> {
     Some(Box::new(PromptQueue::new(paths.clone(), open, running)))
 }
@@ -789,5 +787,6 @@ pub fn make_with(paths: &Paths, open: Open, running: TurnRunning) -> Option<Box<
 mod ntc_tests;
 
 pub(crate) fn here(paths: &Paths, row: &Row) -> bool {
-    crate::state::prompts::matches_home(row, || crate::codex::home::codex_home(paths).ok())
+    row.contains_key("home_note")
+        && crate::state::prompts::matches_home(row, || crate::codex::home::codex_home(paths).ok())
 }

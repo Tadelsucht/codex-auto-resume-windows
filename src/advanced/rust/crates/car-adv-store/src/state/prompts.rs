@@ -818,16 +818,7 @@ impl AdvancedState {
 
     /// `prompts_in_flight()`: every prompt whose occurrence is in flight.
     pub fn prompts_in_flight(&self) -> Result<Vec<Row>> {
-        Ok(self
-            .prompts(&Value::Null, &Value::Bool(true))?
-            .into_iter()
-            .filter(|row| {
-                py::is_word(
-                    sql::get(row, "record_state"),
-                    &[RecordState::InFlight.as_str()],
-                )
-            })
-            .collect())
+        self.watched_prompts(|| None)
     }
 
     /// `release_unlaunched_prompts(after, at=None)`.

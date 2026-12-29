@@ -486,6 +486,7 @@ pub(super) fn prompt_row(mut row: sql::Row) -> sql::Row {
     row
 }
 
+// A home is its path. Replacing the directory at that path does not change the home.
 fn note(id: &Value, path: &str) -> String {
     let path = car_platform::paths::normcase(path);
     format!(
@@ -493,6 +494,59 @@ fn note(id: &Value, path: &str) -> String {
         super::py::py_str(id),
         crate::profiles::digest(path.as_bytes())
     )
+}
+
+impl super::AdvancedState {
+    /// Reuse the in-flight scan, including on a paused look. A failed write leaves
+    /// unbound rows ineligible until the next ordinary scan. Never retry in this look.
+    pub fn watched_prompts(&self, home: impl FnOnce() -> Option<String>) -> Result<Vec<sql::Row>> {
+        let pending = || self.prompts(&Value::Null, &Value::Bool(true));
+        let mut rows = pending()?;
+        if rows.iter().any(|row| !row.contains_key("home_note"))
+            && let Some(home) = home()
+            && self.bind_prompt_homes(&home).is_ok()
+        {
+            rows = pending()?;
+        }
+        rows.retain(|row| super::py::is_word(sql::get(row, "record_state"), &["in_flight"]));
+        Ok(rows)
+    }
+
+    /// Bind the entire backlog before offering even its first occurrence. BEGIN IMMEDIATE
+    /// serializes competing starts. Only rows still missing a note under that lock qualify.
+    pub fn bind_prompt_homes(&self, home: &str) -> Result<()> {
+        if home.is_empty() {
+            return Err(super::Error::stale());
+        }
+        self.transaction(false, |db| {
+            let Some(db) = db else { return Ok(()) };
+            let ids = sql::tuples(
+                db,
+                "SELECT prompt_id FROM prompts p
+                WHERE state IN ('waiting','ready','held') AND NOT EXISTS
+                (SELECT 1 FROM options WHERE capability='prompt_queue'
+                 AND choice GLOB 'home:*' AND value=p.prompt_id) LIMIT ?",
+                &[sql::int(super::prompts::PROMPTS_LIMIT as i64 + 1)],
+            )?;
+            if ids.len() > super::prompts::PROMPTS_LIMIT {
+                return Err(super::Error::stale());
+            }
+            prune_homes(db)?;
+            for id in ids {
+                save_home(db, &id[0], home)?;
+            }
+            Ok(())
+        })
+    }
+}
+
+fn save_home(db: &Connection, id: &Value, path: &str) -> Result<()> {
+    sql::exec(
+        db,
+        "INSERT INTO options(capability,choice,value) VALUES ('prompt_queue',?,?)",
+        &[sql::string(&note(id, path)), id.clone()],
+    )?;
+    Ok(())
 }
 
 impl When {
@@ -503,17 +557,13 @@ impl When {
             let path = super::py::text(&self.home)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(super::Error::stale)?;
-            sql::exec(
-                db,
-                "INSERT INTO options(capability,choice,value) VALUES ('prompt_queue',?,?)",
-                &[sql::string(&note(id, path)), id.clone()],
-            )?;
+            save_home(db, id, path)?;
         }
         Ok(())
     }
 }
 
-/// Rows saved by older versions have no note and need no lookup.
+/// Until a watcher binds a legacy row, the dashboard has no mismatch to show.
 pub fn matches_home(row: &sql::Row, current: impl FnOnce() -> Option<String>) -> bool {
     let Some(saved) = row.get("home_note") else {
         return true;
