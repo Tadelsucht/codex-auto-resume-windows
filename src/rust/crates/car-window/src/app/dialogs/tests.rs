@@ -374,6 +374,7 @@ fn a_turn_of_the_wheel_over_a_box_is_not_the_pages_too() {
 
 mod closeask {
     use super::*;
+    mod deferred;
     struct Draft(bool);
     impl Page for Draft {
         fn build(&mut self, _: &mut crate::page::View<'_>) {}
@@ -383,6 +384,12 @@ mod closeask {
         fn receive(&mut self, m: Message, _: &Data, out: &mut Vec<Effect>) {
             match m {
                 Message::Press("undo") => self.0 = false,
+                Message::Press("edit") => self.0 = true,
+                Message::Press("disarm") => out.push(Effect::Call(
+                    "power-disarm",
+                    crate::bridge::Call::read("power-disarm"),
+                    crate::page::Work::Action,
+                )),
                 Message::Press("write") => out.push(Effect::Call(
                     "save",
                     crate::bridge::Call::read("conversation-message"),
