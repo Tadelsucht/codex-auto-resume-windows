@@ -13,6 +13,11 @@ pub(super) struct Checked {
     version: Option<((u32, u64), i64, i64)>,
 }
 
+pub(super) enum Opened {
+    File(Checked),
+    Documented(look::Snapshot),
+}
+
 enum Refusal {
     Missing,
     Schema,
@@ -30,6 +35,30 @@ impl Refusal {
 }
 
 impl LocalSource {
+    pub(super) fn open_for_read(
+        &self,
+        index: usize,
+        wait: Duration,
+        selected: Option<&str>,
+        about: About<'_>,
+    ) -> Result<Opened> {
+        let kind = DB_KINDS[index].name;
+        match self.open_checked(kind, wait, selected) {
+            Ok(file) => Ok(Opened::File(file)),
+            Err(why) => {
+                if matches!(why, Refusal::Missing | Refusal::Schema) {
+                    if let Some(db) =
+                        self.alternative(index, about, matches!(why, Refusal::Missing))
+                    {
+                        return db.map(Opened::Documented);
+                    }
+                } else {
+                    self.reset_break(index);
+                }
+                Err(why.error(kind))
+            }
+        }
+    }
     pub(super) fn discover(&self, kind: &str) -> Result<Option<String>> {
         newest_generation(self.os(), &self.home, kind).map_err(|_| Error::unavailable())
     }
@@ -117,6 +146,10 @@ impl LocalSource {
 }
 
 impl Checked {
+    pub(super) fn into_connection(self) -> Connection {
+        self.db
+    }
+
     fn version(&self) -> Option<((u32, u64), i64, i64)> {
         let read = |sql: &str| {
             self.db
@@ -208,24 +241,12 @@ impl<'a> ReadBatch<'a> {
                 held
             }
             None => {
-                let mut fresh = match self.source.open_checked(kind, wait, selected) {
-                    Ok(file) => file,
-                    Err(why) => {
-                        if matches!(why, Refusal::Missing | Refusal::Schema) {
-                            if let Some(db) = self.source.alternative(
-                                index,
-                                about,
-                                matches!(why, Refusal::Missing),
-                            ) {
-                                // Never cache the answer against the broken file's stamp.
-                                let snapshot = db?;
-                                let db = snapshot.try_lock().map_err(|_| Error::unavailable())?;
-                                return Self::answer(body(&db.db, Some(&db)));
-                            }
-                        } else {
-                            self.source.reset_break(index);
-                        }
-                        return Err(why.error(kind));
+                let mut fresh = match self.source.open_for_read(index, wait, selected, about)? {
+                    Opened::File(file) => file,
+                    Opened::Documented(snapshot) => {
+                        // Never cache the answer against the broken file's stamp.
+                        let db = snapshot.try_lock().map_err(|_| Error::unavailable())?;
+                        return Self::answer(body(&db.db, Some(&db)));
                     }
                 };
                 if self.reuse {

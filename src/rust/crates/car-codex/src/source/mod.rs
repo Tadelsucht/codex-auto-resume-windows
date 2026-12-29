@@ -44,6 +44,7 @@ mod chain;
 mod changes;
 use changes::{HistoryChange, Scan};
 mod failed;
+mod launch;
 mod projections;
 mod reader;
 pub use reader::watch_reader;
@@ -217,6 +218,7 @@ pub struct LocalSource {
     documented: Option<Arc<dyn crate::documented::Tables>>,
     fallback: Option<Arc<fallback::Memory>>,
     quiet: Arc<Mutex<projections::Quiet>>,
+    launch: launch::History,
     #[cfg(any(test, feature = "soak-probe"))]
     clock: Option<Arc<dyn Fn() -> f64 + Send + Sync>>,
     #[cfg(feature = "soak-probe")]
@@ -241,6 +243,7 @@ impl LocalSource {
             documented: None,
             fallback: None,
             quiet: Arc::default(),
+            launch: Default::default(),
             #[cfg(any(test, feature = "soak-probe"))]
             clock: None,
             #[cfg(feature = "soak-probe")]
@@ -362,13 +365,23 @@ impl LocalSource {
         about: About<'_>,
         body: impl FnOnce(&Connection, bool) -> Result<T>,
     ) -> Result<T> {
-        batch::ReadBatch::once(self).read_within(
-            sql::BUSY_TIMEOUT,
-            kind,
-            None,
-            about,
-            |db, observed| body(db, observed.is_some()),
-        )
+        self.with_observed(kind, about, |db, observed| body(db, observed.is_some()))
+    }
+
+    /// The same, with the walk that belongs to a documented answer. The last look before a launch asks its own answer.
+    fn with_observed<T>(
+        &self,
+        kind: &str,
+        about: About<'_>,
+        body: impl FnOnce(&Connection, Option<&look::Observed>) -> Result<T>,
+    ) -> Result<T> {
+        if kind == "history"
+            && self.fallback.is_some()
+            && let Some(history) = self.launch.current()?
+        {
+            return history.read(about, body);
+        }
+        batch::ReadBatch::once(self).read_within(sql::BUSY_TIMEOUT, kind, None, about, body)
     }
 
     /// `_db(kind)`: a read-only connection to the newest generation of one of `DB_KINDS`, for the length of `body`.

@@ -45,22 +45,25 @@ pub type Call = Box<dyn FnOnce(&dyn LaunchGuard) -> Py<Value> + Send>;
 pub struct SubmissionGuard<'a> {
     pub engine: &'a Engine,
     pub key: String,
-    refreshed: std::cell::Cell<Option<(f64, f64)>>,
+    usage: LaunchUsage,
     local_refusal: std::cell::Cell<bool>,
-    check: Option<(&'a Map, &'a Value)>,
+    claim: &'a Map,
+    app: Option<&'a Value>,
 }
 
 impl<'a> SubmissionGuard<'a> {
     pub(crate) fn new(
         engine: &'a Engine,
         key: String,
-        check: Option<(&'a Map, &'a Value)>,
+        claim: &'a Map,
+        app: Option<&'a Value>,
     ) -> Self {
         Self {
             engine,
             key,
-            check,
-            refreshed: Default::default(),
+            claim,
+            app,
+            usage: Default::default(),
             local_refusal: Default::default(),
         }
     }
@@ -75,11 +78,29 @@ impl<'a> SubmissionGuard<'a> {
         }
         response
     }
+}
+
+#[derive(Default)]
+pub(crate) struct LaunchUsage {
+    refreshed: std::cell::Cell<Option<(f64, f64)>>,
+}
+
+impl LaunchUsage {
+    pub(crate) fn fresh(&self, engine: &Engine, now: f64) -> bool {
+        let elapsed = (engine.monotonic)();
+        match self.refreshed.get() {
+            None => engine.usage_fresh(now, elapsed),
+            Some((at, since)) => {
+                (0.0..=30.).contains(&(now - at))
+                    && (0.0..=30.).contains(&(elapsed - since))
+                    && engine.same_image()
+            }
+        }
+    }
 
     // Reserve enough of the 30-second reading for the short final queue
     // and turn checks. A wake or a backwards clock needs a new tick.
-    fn refresh(&self) -> bool {
-        let e = self.engine;
+    pub(crate) fn refresh(&self, e: &Engine) -> bool {
         let Some((at, _)) = e.usage_cache.as_ref() else {
             return false;
         };
@@ -90,7 +111,9 @@ impl<'a> SubmissionGuard<'a> {
         if !valid(age) || !valid(elapsed) || !e.same_image() {
             return false;
         }
-        if age.max(elapsed) <= 15. {
+        // Leave room for a full twenty-second walk and the queue reads.
+        let reuse = if e.documented_reads() { 5. } else { 15. };
+        if age.max(elapsed) <= reuse {
             return true;
         }
         let allowed = e.backend.usage().is_ok_and(|r| {
@@ -108,28 +131,45 @@ impl<'a> SubmissionGuard<'a> {
 }
 
 impl Engine {
+    pub(crate) fn documented_reads(&self) -> bool {
+        self.source.history_fallback() || self.source.queue_read_only()
+    }
+
     // A9, A11, A18. The process and database reads can block. Do them after
     // transport preparation but outside the store lock that serializes consent.
     pub(crate) fn launch_current(
         &self,
         claim: &Map,
-        app: &Value,
+        app: Option<&Value>,
         proof: &str,
-        valid: impl FnOnce(&Map) -> bool,
+        mut valid: impl FnMut(&Map) -> bool,
         refresh: impl FnOnce() -> bool,
     ) -> bool {
         use crate::py::{eq, get, s, truthy};
         let thread = s(claim, "thread_id");
-        if !self
-            .backend
-            .app_for_thread(&thread)
-            .is_ok_and(|id| eq(&id, app))
-            || !self
+        // An unloaded route has its own holder predicate. Its conversation
+        // still needs the same independent check after opening.
+        if let Some(app) = app
+            && (!self
                 .backend
-                .loaded(&thread, app)
-                .is_ok_and(|loaded| car_machine::pyval::is(&loaded, "loaded"))
+                .app_for_thread(&thread)
+                .is_ok_and(|id| eq(&id, app))
+                || !self
+                    .backend
+                    .loaded(&thread, app)
+                    .is_ok_and(|loaded| car_machine::pyval::is(&loaded, "loaded")))
         {
             return false;
+        }
+        if self.documented_reads() {
+            return refresh()
+                && self
+                    .source
+                    .launch_clear(&thread, proof, &s(claim, "marker"), &mut valid)
+                && (self.home_lock)() == Ok(true);
+        }
+        if app.is_none() {
+            return refresh();
         }
         self.source.discard_snapshot(&thread);
         let Ok(Some(latest)) = self.source.latest(&thread) else {
@@ -155,43 +195,24 @@ impl Engine {
         {
             return false;
         }
-        // After slow preparation (including usage), take an independent pair.
-        // Observe the queue first, so a transfer to history cannot fall between
-        // a stale history snapshot and an empty queue. Keep file-only costs.
-        let renew = self.source.history_fallback() || self.source.queue_read_only();
-        if renew {
-            self.source.discard_snapshot(&thread);
-        }
-        // foreign_queued excludes our own item. Check that item on the
-        // queue side too, before history: a working queue file can lose it
-        // to a turn while the helper is returning the new history snapshot.
-        let unqueued = |token: &str| {
-            self.source
-                .queued_rows(&thread, token)
-                .is_ok_and(|rows| rows.is_empty())
-        };
         self.source.foreign_queued(&thread, proof) == Ok(0)
-            && (!renew || (unqueued(proof) && (marker == proof || unqueued(&marker)) && absent()))
             // A queued message can become the latest turn while we inspect the queue.
             && self.source.latest(&thread) == Ok(Some(latest))
             && self.source.projection(&thread) == Ok(projection)
+            // A switch during file reads needs the witnessed path next time.
+            && !self.documented_reads()
             && (self.home_lock)() == Ok(true)
     }
 }
 
 impl LaunchGuard for SubmissionGuard<'_> {
     fn prepared(&self) -> bool {
-        let ready = self.check.map_or_else(
-            || self.refresh(),
-            |(claim, app)| {
-                self.engine.launch_current(
-                    claim,
-                    app,
-                    &self.engine.proof(claim),
-                    |latest| self.engine.valid_latest(claim, latest.clone()) == Ok(true),
-                    || self.refresh(),
-                )
-            },
+        let ready = self.engine.launch_current(
+            self.claim,
+            self.app,
+            &self.engine.proof(self.claim),
+            |latest| self.engine.valid_latest(self.claim, latest.clone()) == Ok(true),
+            || self.usage.refresh(self.engine),
         );
         self.local_refusal.set(!ready);
         ready
@@ -218,15 +239,7 @@ impl LaunchGuard for SubmissionGuard<'_> {
                     self.local_refusal.set(true);
                     return body(false);
                 }
-                let elapsed = (self.engine.monotonic)();
-                let fresh = match self.refreshed.get() {
-                    None => self.engine.usage_fresh(now, elapsed),
-                    Some((at, since)) => {
-                        (0.0..=30.).contains(&(now - at))
-                            && (0.0..=30.).contains(&(elapsed - since))
-                            && self.engine.same_image()
-                    }
-                };
+                let fresh = self.usage.fresh(self.engine, now);
                 self.local_refusal.set(!fresh);
                 body(fresh)
             });

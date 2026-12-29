@@ -230,7 +230,7 @@ impl Engine {
         };
         unlock();
         let response = {
-            let guard = crate::launches::SubmissionGuard::new(self, key.clone(), None);
+            let guard = crate::launches::SubmissionGuard::new(self, key.clone(), &claim, None);
             let authorized = || -> Py<bool> {
                 Ok(guard.prepared()
                     && (self.home_lock)()?

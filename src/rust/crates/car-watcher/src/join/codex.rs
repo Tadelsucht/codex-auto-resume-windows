@@ -79,6 +79,16 @@ impl car_scheduler::Source for CodexSource {
 }
 
 impl Source for CodexSource {
+    fn launch_clear(
+        &self,
+        id: &str,
+        proof: &str,
+        marker: &str,
+        valid: &mut dyn FnMut(&Map) -> bool,
+    ) -> bool {
+        self.0.launch_clear(id, proof, marker, valid) == Ok(true)
+    }
+
     fn discard_snapshot(&self, thread: &str) {
         self.0.discard_snapshot(thread);
     }

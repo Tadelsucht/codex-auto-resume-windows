@@ -232,6 +232,16 @@ impl Drop for HeldProjections<'_> {
 }
 
 impl Source for Caught<dyn Source> {
+    fn launch_clear(
+        &self,
+        id: &str,
+        proof: &str,
+        marker: &str,
+        valid: &mut dyn FnMut(&Map) -> bool,
+    ) -> bool {
+        catch(|| self.0.launch_clear(id, proof, marker, valid)).unwrap_or(false)
+    }
+
     fn discard_snapshot(&self, thread: &str) {
         self.0.discard_snapshot(thread);
     }
