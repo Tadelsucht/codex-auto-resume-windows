@@ -231,7 +231,7 @@ impl State {
             said += " · ";
             said += &c.fill("queue.images", "n", n);
         }
-        joined(
+        let mut row = joined(
             "message",
             format!("prompt {}", int(m, "prompt_id")),
             code,
@@ -245,7 +245,13 @@ impl State {
                 String::new(),
             ],
             said,
-        )
+        );
+        if get(m, "trigger") != "after_turn"
+            && let Some(at) = m.get("due_at")
+        {
+            row.insert("eligible_at".into(), at.clone());
+        }
+        row
     }
     fn timed(&self, m: &Map, w: &Words<'_>, steer: bool) -> (f64, Map) {
         let c = &self.c;
