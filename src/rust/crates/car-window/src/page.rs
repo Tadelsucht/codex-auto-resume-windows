@@ -56,7 +56,7 @@ pub enum ResultOf {
     Setup(Ended),
     Unavailable,
     /// The install was held back: it closes this window, and something in it is not saved.
-    Unsaved,
+    Unsaved(String),
     /// Not an answer: the dialog is open still, and calls its page (`Session::call`).
     Called,
 }
@@ -182,6 +182,10 @@ pub trait Page {
     }
     fn dirty(&self) -> bool {
         false
+    }
+    /// A draft in an extension belongs to the tab that hosts it.
+    fn draft_tab(&self) -> Option<(Key, String)> {
+        None
     }
     fn awaiting_row(&self, _generation: u64) -> bool {
         false
@@ -373,9 +377,6 @@ impl Book {
         self.pending
             .values()
             .any(|p| p.page == "settings" && matches!(p.tag, "save" | "startup.read" | "startup"))
-    }
-    pub fn dirty(&self) -> bool {
-        self.pages.values().any(|p| p.dirty())
     }
     /// The window that is up says it best; around it, the page that asked for it does.
     pub(crate) fn installation(&self) -> Installation {
@@ -654,10 +655,7 @@ impl Book {
                 }
                 Effect::Refresh => d.f5(),
                 Effect::Close => self.close = !self.dirty(),
-                Effect::Setup(key, _) if self.dirty() => {
-                    self.deliver(k, Message::Answered(key, ResultOf::Unsaved), d)
-                }
-                Effect::Setup(key, setup) => self.setup = Some((k, key, setup)),
+                Effect::Setup(key, setup) => self.offer_setup(k, key, setup, d),
                 Effect::Supplements => d.diagnostics(),
                 Effect::AfterChange => d.after_change(),
                 Effect::Opened => {

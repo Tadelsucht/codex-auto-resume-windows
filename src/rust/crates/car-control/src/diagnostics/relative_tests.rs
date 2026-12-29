@@ -124,3 +124,30 @@ fn reports_hide_whole_relative_names_and_keep_the_error() {
         assert_eq!(redact.report_text(line), expected, "{line}");
     }
 }
+
+#[test]
+fn truncated_operation_is_safe() {
+    let r = Redactor {
+        key: vec![0; 16],
+        user: None,
+    };
+    let line = r#"{"error":"open Acme Clients/Report.txt failed"}"#;
+    for end in 0..=line.len() {
+        r.report_text(&line[..end]);
+    }
+}
+
+#[test]
+fn quoted_folder_punctuation() {
+    let r = Redactor {
+        key: vec![0; 16],
+        user: None,
+    };
+    for symbol in ",;[]+=&'(){}#\x60".chars() {
+        for slash in ['/', '\\'] {
+            let line =
+                format!(r#"open "Acme{symbol}Clients{slash}Project.docx Alice Smith.txt" failed"#);
+            assert_eq!(r.report_text(&line), r#"open "<path>" failed"#, "{line}");
+        }
+    }
+}

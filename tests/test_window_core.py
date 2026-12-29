@@ -109,7 +109,17 @@ class SourceTests(unittest.TestCase):
                 self.skipTest("git could not compare with the seat's base: " + base.stderr.decode(errors="replace")[-200:])
             self.assertEqual((ROOT / consumer).read_bytes().replace(b"\r\n", b"\n"), base.stdout, consumer)
 
-        done = subprocess.run(["git", "diff", "--quiet", "65c2b0e5f", "--", "tests/golden/bridge"], cwd=ROOT,
+        # The tab with unsaved changes supplies its own title. Pin every other byte of the reply.
+        strings = "tests/golden/bridge/strings.json"
+        prior = subprocess.run(["git", "show", "65c2b0e5f:" + strings], cwd=ROOT, capture_output=True,
+                               timeout=60, creationflags=NO_WINDOW, check=True).stdout
+        old = b'"installer.done.unsaved": "You have unsaved changes in Settings.'
+        self.assertEqual(prior.count(old), 1)
+        expected = prior.replace(old, old.replace(b"Settings", b"{page}"))
+        self.assertEqual((ROOT / strings).read_bytes().replace(b"\r\n", b"\n"), expected)
+
+        done = subprocess.run(["git", "diff", "--quiet", "65c2b0e5f", "--", "tests/golden/bridge",
+                               ":(exclude)" + strings], cwd=ROOT,
                               capture_output=True, timeout=60, creationflags=NO_WINDOW)
         if done.returncode not in (0, 1):
             self.skipTest("git could not compare with the seat's base: " + done.stderr.decode(errors="replace")[-200:])

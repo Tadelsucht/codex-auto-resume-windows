@@ -699,7 +699,7 @@
   "installer.done.plugin_left": "Codex nie odpowiedział w ciągu {minutes} minut, więc wtyczka może być w nim nadal zarejestrowana i wskazywać usunięty folder. Gdy Codex znów odpowie, usuń wtyczkę w Codex albo uruchom dwa polecenia z dziennika poniżej.",
   "installer.done.blocked": "Program zabezpieczający na tym komputerze mógł zatrzymać lub usunąć {file}. Dziennik poniżej mówi, czy coś zostało zmienione i gdzie przeczytać więcej.",
   "installer.done.not_started": "Nie udało się uruchomić instalatora.",
-  "installer.done.unsaved": "W Ustawieniach są niezapisane zmiany. Zapisz je lub odrzuć, a potem spróbuj ponownie.",
+  "installer.done.unsaved": "Na stronie „{page}” są niezapisane zmiany. Zapisz je lub odrzuć, a potem spróbuj ponownie.",
   "installer.done.open": "Otwórz Dashboard",
   "installer.done.previous_running": "Poprzedni monitor wciąż kończy to, co robił. Gdy się zatrzyma, uruchom monitor z okna Dashboard.",
   "installer.done.read_log": "Dziennik poniżej pokazuje, co zgłosił instalator.",

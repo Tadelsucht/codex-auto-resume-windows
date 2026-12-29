@@ -194,3 +194,30 @@ fn literal_labels_cannot_mask_a_destination() {
     }
     assert_ne!(sheet.rows[0].cells, sheet.rows[2].cells);
 }
+
+#[test]
+fn scheduled_draft_holds_install_only_while_changed() {
+    let mut bar = crate::schedule::Bar::new(true);
+    bar.shared.replace(ready());
+    send(&mut bar, &Data::default(), Message::Press("schedule.add"));
+    let draft = bar.shared.borrow().composing.borrow().upgrade().unwrap();
+    assert!(!bar.dirty());
+    draft.borrow_mut().words = "edited".into();
+    assert!(bar.dirty());
+    assert_eq!(bar.draft_tab().unwrap().1, "Pending");
+    draft.borrow_mut().words.clear();
+    assert!(!bar.dirty());
+    draft.borrow_mut().queue = true;
+    assert!(bar.dirty());
+}
+
+#[test]
+fn scheduled_draft_on_feature_page_holds_install() {
+    let mut f = feature("prompt_queue", "advanced-prompts", r#"{"done":true}"#);
+    send(&mut f, &Data::default(), Message::Press("queue.add"));
+    let draft = f.editor.as_ref().unwrap().draft.clone();
+    assert!(!f.dirty());
+    draft.borrow_mut().words = "edited".into();
+    assert!(f.dirty());
+    assert_eq!(f.draft_tab().unwrap().1, f.c.w("nav"));
+}

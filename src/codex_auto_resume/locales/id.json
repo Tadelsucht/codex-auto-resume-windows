@@ -699,7 +699,7 @@
   "installer.done.plugin_left": "Codex tidak menjawab dalam {minutes} menit, jadi plugin mungkin masih terdaftar di sana dan menunjuk ke folder yang sudah dihapus. Saat Codex menjawab lagi, hapus plugin di Codex, atau jalankan dua perintah di log di bawah ini.",
   "installer.done.blocked": "Program keamanan di PC ini mungkin telah menghentikan atau menghapus {file}. Log di bawah ini menyebutkan apakah ada yang berubah dan di mana membaca selengkapnya.",
   "installer.done.not_started": "Penginstal tidak dapat dimulai.",
-  "installer.done.unsaved": "Ada perubahan yang belum disimpan di Pengaturan. Simpan atau buang perubahan itu, lalu coba lagi.",
+  "installer.done.unsaved": "Ada perubahan yang belum disimpan di {page}. Simpan atau buang perubahan itu, lalu coba lagi.",
   "installer.done.open": "Buka Dasbor",
   "installer.done.previous_running": "Pemantau sebelumnya masih menyelesaikan pekerjaannya. Setelah berhenti, mulai pemantau dari Dasbor.",
   "installer.done.read_log": "Log di bawah ini adalah yang dilaporkan penginstal.",

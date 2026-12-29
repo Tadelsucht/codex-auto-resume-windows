@@ -699,7 +699,7 @@
   "installer.done.plugin_left": "Codex 未在 {minutes} 分鐘內回應，因此外掛程式可能仍在其中註冊，並指向已移除的資料夾。Codex 再次回應後，請在 Codex 中移除該外掛程式，或執行下方記錄檔中的兩個命令。",
   "installer.done.blocked": "此電腦上的安全性程式可能已阻止或移除 {file}。是否有任何變更以及在哪裡了解更多，請看下方記錄檔。",
   "installer.done.not_started": "無法啟動安裝程式。",
-  "installer.done.unsaved": "「設定」中有尚未儲存的變更。請先儲存或捨棄變更，然後再試一次。",
+  "installer.done.unsaved": "「{page}」中有尚未儲存的變更。請先儲存或捨棄變更，然後再試一次。",
   "installer.done.open": "開啟儀表板",
   "installer.done.previous_running": "先前的監看程式仍在處理手邊的工作。待其停止後，請在儀表板中啟動監看程式。",
   "installer.done.read_log": "下方的記錄檔是安裝程式輸出的內容。",

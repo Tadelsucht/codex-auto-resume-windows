@@ -699,7 +699,7 @@
   "installer.done.plugin_left": "Codex n'a pas répondu en {minutes} minutes : le plugin y est donc peut-être encore enregistré et pointe vers le dossier supprimé. Quand Codex répondra de nouveau, retirez le plugin dans Codex, ou lancez les deux commandes du journal ci-dessous.",
   "installer.done.blocked": "Un programme de sécurité de ce PC a peut-être arrêté ou supprimé {file}. Le journal ci-dessous indique si quelque chose a été modifié et où en savoir plus.",
   "installer.done.not_started": "Le programme d'installation n'a pas pu démarrer.",
-  "installer.done.unsaved": "Des modifications ne sont pas enregistrées dans Paramètres. Enregistrez-les ou annulez-les, puis réessayez.",
+  "installer.done.unsaved": "Des modifications ne sont pas enregistrées dans « {page} ». Enregistrez-les ou annulez-les, puis réessayez.",
   "installer.done.open": "Ouvrir le Tableau de bord",
   "installer.done.previous_running": "Le surveillant précédent termine encore ce qu'il faisait. Une fois qu'il s'est arrêté, lancez le surveillant depuis le Tableau de bord.",
   "installer.done.read_log": "Le journal ci-dessous est ce que le programme d'installation a indiqué.",

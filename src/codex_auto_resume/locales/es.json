@@ -699,7 +699,7 @@
   "installer.done.plugin_left": "Codex no respondió en {minutes} minutos, así que el plugin puede seguir registrado allí y apuntar a la carpeta eliminada. Cuando Codex vuelva a responder, quita el plugin en Codex o ejecuta los dos comandos del registro de abajo.",
   "installer.done.blocked": "Es posible que un programa de seguridad de este PC haya detenido o eliminado {file}. El registro de abajo indica si se cambió algo y dónde leer más.",
   "installer.done.not_started": "No se pudo iniciar el instalador.",
-  "installer.done.unsaved": "Hay cambios sin guardar en Configuración. Guárdalos o descártalos y vuelve a intentarlo.",
+  "installer.done.unsaved": "Hay cambios sin guardar en {page}. Guárdalos o descártalos y vuelve a intentarlo.",
   "installer.done.open": "Abrir el Panel",
   "installer.done.previous_running": "El monitor anterior sigue terminando lo que estaba haciendo. Cuando se haya detenido, inicia el monitor desde el Panel.",
   "installer.done.read_log": "El registro de abajo es lo que dijo el instalador.",

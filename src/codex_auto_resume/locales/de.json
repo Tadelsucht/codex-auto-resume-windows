@@ -699,7 +699,7 @@
   "installer.done.plugin_left": "Codex hat nicht innerhalb von {minutes} Minuten geantwortet, daher ist das Plugin dort möglicherweise weiter registriert und verweist auf den entfernten Ordner. Sobald Codex wieder antwortet, entfernen Sie das Plugin in Codex oder führen Sie die beiden Befehle im Protokoll unten aus.",
   "installer.done.blocked": "Möglicherweise hat ein Sicherheitsprogramm auf diesem PC {file} gestoppt oder entfernt. Das Protokoll unten sagt, ob etwas geändert wurde und wo Sie mehr lesen können.",
   "installer.done.not_started": "Das Installationsprogramm konnte nicht gestartet werden.",
-  "installer.done.unsaved": "In den Einstellungen gibt es nicht gespeicherte Änderungen. Speichern oder verwerfen Sie sie und versuchen Sie es dann erneut.",
+  "installer.done.unsaved": "Auf der Seite „{page}“ gibt es nicht gespeicherte Änderungen. Speichern oder verwerfen Sie sie und versuchen Sie es dann erneut.",
   "installer.done.open": "Dashboard öffnen",
   "installer.done.previous_running": "Der bisherige Watcher beendet noch, was er gerade tat. Sobald er angehalten hat, starten Sie den Watcher im Dashboard.",
   "installer.done.read_log": "Das Protokoll unten zeigt, was das Installationsprogramm gemeldet hat.",
