@@ -259,7 +259,7 @@
   "compat.route": "Küldési út",
   "compat.route.app_server": "A Codex alkalmazáskiszolgálója (a codex queue megváltozott)",
   "compat.route.meaning": "Küldési út: hogyan jutnak el a folytatások a Codexhez. A Codex alkalmazáskiszolgálóját csak akkor használja a program, ha a Codex ezen verziója már nem úgy kínálja a codex queue-t, ahogyan ez a termék használja; minden folytatás továbbra is viseli a jelölőjét, és csak akkor számít, ha a jelölőt megtalálják.",
-  "compat.read.documented": "A Codex adatbázisa megváltozott, ezért az alkalmazás közvetlenül a Codextől kéri le a következő adatokat: {what}",
+  "compat.read.documented": "A Codex adatbázisa megváltozott. A már várakozó helyreállításokhoz az alkalmazás közvetlenül a Codextől kérheti le a következő adatokat: {what}",
   "compat.read.history": "előzmények",
   "compat.read.queue": "várólista",
   "compat.route.queue": "codex queue",

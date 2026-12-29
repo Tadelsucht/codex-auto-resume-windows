@@ -259,7 +259,7 @@
   "compat.route": "Via de envio",
   "compat.route.app_server": "Servidor do aplicativo do Codex (o codex queue mudou)",
   "compat.route.meaning": "Via de envio: como as continuações chegam ao Codex. O servidor do aplicativo do Codex só é usado quando esta versão do Codex deixa de oferecer o codex queue do jeito que este produto o usa; cada continuação continua levando sua marca e só conta quando a marca é encontrada.",
-  "compat.read.documented": "Como o banco de dados do Codex mudou, o aplicativo lê {what} pelo próprio Codex.",
+  "compat.read.documented": "O banco de dados do Codex mudou. Para as recuperações que já estão aguardando, o aplicativo pode ler {what} pelo próprio Codex.",
   "compat.read.history": "o histórico",
   "compat.read.queue": "a fila",
   "compat.route.queue": "codex queue",

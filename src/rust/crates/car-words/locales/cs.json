@@ -259,7 +259,7 @@
   "compat.route": "Cesta odesílání",
   "compat.route.app_server": "Aplikační server Codexu (codex queue se změnilo)",
   "compat.route.meaning": "Cesta odesílání: jak pokračování doputují ke Codexu. Aplikační server Codexu se používá jen tehdy, když tato verze Codexu už nenabízí codex queue tak, jak ho tento produkt používá; každé pokračování stále nese svou značku a počítá se jen tehdy, když se značka najde.",
-  "compat.read.documented": "Databáze Codexu se změnila, proto se přes samotný Codex načítá {what}.",
+  "compat.read.documented": "Databáze Codexu se změnila. Pro obnovení, která už čekají, může aplikace přes samotný Codex načíst: {what}.",
   "compat.read.history": "historie",
   "compat.read.queue": "fronta",
   "compat.route.queue": "codex queue",

@@ -154,7 +154,7 @@ class SourceTests(unittest.TestCase):
         route = next(row for row in expected.splitlines(keepends=True) if b'"compat.route.meaning":' in row)
         self.assertEqual(expected.count(route), 1)
         added = (
-            b'          "compat.read.documented": "Codex\'s database changed, so this is read by asking Codex itself: {what}",\n'
+            b'          "compat.read.documented": "Codex\'s database changed. For recoveries already waiting, the app can ask Codex itself for this: {what}",\n'
             b'          "compat.read.history": "history",\n'
             b'          "compat.read.queue": "queue",\n'
         )

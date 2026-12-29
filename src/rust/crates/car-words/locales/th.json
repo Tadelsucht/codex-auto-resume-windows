@@ -259,7 +259,7 @@
   "compat.route": "เส้นทางการส่ง",
   "compat.route.app_server": "เซิร์ฟเวอร์ของแอป Codex (codex queue เปลี่ยนไป)",
   "compat.route.meaning": "เส้นทางการส่ง: ข้อความให้ทำต่อไปถึง Codex ได้อย่างไร จะใช้เซิร์ฟเวอร์ของแอป Codex ก็ต่อเมื่อ Codex เวอร์ชันนี้ไม่มี codex queue ในแบบที่ผลิตภัณฑ์นี้ใช้อีกต่อไป ข้อความให้ทำต่อทุกข้อความยังคงมีเครื่องหมายของตัวเอง และจะนับก็ต่อเมื่อพบเครื่องหมายนั้น",
-  "compat.read.documented": "เนื่องจากฐานข้อมูลของ Codex เปลี่ยนไป แอปจึงอ่าน{what}ผ่าน Codex โดยตรง",
+  "compat.read.documented": "ฐานข้อมูลของ Codex เปลี่ยนไป สำหรับการกู้คืนที่รออยู่แล้ว แอปสามารถอ่าน{what}ผ่าน Codex โดยตรงได้",
   "compat.read.history": "ประวัติ",
   "compat.read.queue": "คิว",
   "compat.route.queue": "codex queue",

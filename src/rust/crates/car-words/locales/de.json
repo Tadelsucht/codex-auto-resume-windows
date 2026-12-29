@@ -259,7 +259,7 @@
   "compat.route": "Sendeweg",
   "compat.route.app_server": "App-Server von Codex (codex queue hat sich geändert)",
   "compat.route.meaning": "Sendeweg: wie Fortsetzungen Codex erreichen. Der App-Server von Codex wird nur benutzt, wenn diese Codex-Version codex queue nicht mehr so anbietet, wie dieses Produkt es ansteuert; jede Fortsetzung trägt weiterhin ihre Markierung und zählt nur, wenn die Markierung gefunden wird.",
-  "compat.read.documented": "Die Codex-Datenbank hat sich geändert. Die App fragt daher direkt bei Codex nach: {what}",
+  "compat.read.documented": "Die Codex-Datenbank hat sich geändert. Für bereits wartende Wiederherstellungen kann die App direkt bei Codex nachfragen: {what}",
   "compat.read.history": "Verlauf",
   "compat.read.queue": "Warteschlange",
   "compat.route.queue": "codex queue",

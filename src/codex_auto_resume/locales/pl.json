@@ -259,7 +259,7 @@
   "compat.route": "Droga wysyłania",
   "compat.route.app_server": "Serwer aplikacji Codex (codex queue się zmieniło)",
   "compat.route.meaning": "Droga wysyłania: jak kontynuacje docierają do Codex. Serwer aplikacji Codex jest używany tylko wtedy, gdy ta wersja Codex nie oferuje już codex queue tak, jak używa go ten produkt; każda kontynuacja nadal niesie swój znacznik i liczy się tylko wtedy, gdy znacznik zostanie znaleziony.",
-  "compat.read.documented": "Baza danych Codex się zmieniła, więc aplikacja pobiera te dane bezpośrednio z Codex: {what}",
+  "compat.read.documented": "Baza danych Codex się zmieniła. Dla odzyskiwań, które już oczekują, aplikacja może pobrać te dane bezpośrednio z Codex: {what}",
   "compat.read.history": "historia",
   "compat.read.queue": "kolejka",
   "compat.route.queue": "codex queue",
