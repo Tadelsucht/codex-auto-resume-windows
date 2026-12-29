@@ -228,7 +228,7 @@ impl Report {
                 lines.push(w.field(
                     "compat.read.documented",
                     "what",
-                    &w.s(&format!("compat.read.{kind}")),
+                    w.s(&format!("compat.read.{kind}")),
                 ));
             }
         }

@@ -139,7 +139,7 @@ fn documented_read_explains_only_a_failed_database_with_a_working_alternative() 
                         expected.push_str(&w.field(
                             "compat.read.documented",
                             "what",
-                            &w.s(&format!("compat.read.{kind}")),
+                            w.s(&format!("compat.read.{kind}")),
                         ));
                     }
                     assert_eq!(report.legend, expected, "{kind} {locale} {db} {verdict}");
