@@ -114,9 +114,7 @@ impl Draft {
             } else {
                 None
             },
-            revision: edit
-                .filter(|m| m.contains_key("sent_count"))
-                .map(|m| Value::Object(m.clone())),
+            revision: edit.map(|m| Value::Object(m.clone())),
             original: (trigger.into(), hour, r.get("due_at").cloned()),
             trigger: trigger.into(),
             steer: edit.is_none()
@@ -174,6 +172,9 @@ impl Draft {
         }
         self.error = refused.map_or_else(String::new, |k| self.image_word(c, k));
     }
+    fn wrong_thread(&self) -> bool {
+        matches!(&self.revision, Some(Value::Object(old)) if get(old, "thread_id") != self.thread)
+    }
     pub fn ready(&self) -> bool {
         !self.words.trim().is_empty()
             && !self.thread.is_empty()
@@ -185,6 +186,9 @@ impl Draft {
         }
         let mut a = Map::new();
         if let Some(id) = self.id {
+            if self.revision.is_none() || self.wrong_thread() {
+                return None;
+            }
             a.insert("prompt".into(), id.into());
         } else {
             a.insert("thread_id".into(), self.thread.clone().into());
@@ -229,7 +233,9 @@ impl Draft {
         if let Some(id) = &self.request {
             a.insert("request_id".into(), id.clone().into());
         }
-        if let Some(old) = &self.revision {
+        if let Some(old @ Value::Object(row)) = &self.revision
+            && row.contains_key("sent_count")
+        {
             a.insert("revision".into(), old.clone());
         }
         a.insert("depends".into(), self.depends.into());
@@ -274,6 +280,7 @@ pub const SAVE: [Key; 3] = [
 ];
 /// Find's read, by a name of its own: the page may be reading the same for a picker of its own.
 pub const FIND: Key = "compose.conversations";
+const REFRESH: Key = "compose.prompts";
 // Only user-editable values. Refreshes of the choices and preview are not edits.
 struct Initial {
     thread: String,
@@ -382,13 +389,16 @@ impl Editor {
         )
     }
     pub fn handles(k: Key) -> bool {
-        matches!(k, "compose" | "compose.pick" | "compose.find") || k == FIND || SAVE.contains(&k)
+        matches!(
+            k,
+            "compose" | "compose.pick" | "compose.find" | FIND | REFRESH
+        ) || SAVE.contains(&k)
     }
     /// What was pressed in the dialog, which is open still.
     fn called(&mut self, c: &Catalog, d: &Data, out: &mut Vec<Effect>) {
         let step = self.draft.borrow_mut().next.take();
         match step {
-            Some(Step::Find) if !self.finding => {
+            Some(Step::Find) if !self.finding && self.draft.borrow().id.is_none() => {
                 self.finding = true;
                 let mut read = call("advanced-conversations", Map::new(), false);
                 if let Effect::Call(tag, ..) = &mut read {
@@ -428,6 +438,13 @@ impl Editor {
             self.draft.borrow().command(d.now, c.generation())
         };
         let Some((cmd, args)) = command else {
+            let mut draft = self.draft.borrow_mut();
+            if draft.id.is_some() && draft.revision.is_none() && !draft.saving {
+                self.refresh(&mut draft, out);
+            }
+            if draft.wrong_thread() {
+                draft.error = c.w("refused.choice");
+            }
             self.settled = Some(false);
             return;
         };
@@ -437,6 +454,12 @@ impl Editor {
         self.saving = Some((cmd, Initial::from(&*draft)));
         out.push(call(cmd, args, true))
     }
+    fn refresh(&self, draft: &mut Draft, out: &mut Vec<Effect>) {
+        draft.saving = true;
+        if let Effect::Call(_, read, work) = call("advanced-prompts", Map::new(), false) {
+            out.push(Effect::Call(REFRESH, read, work));
+        }
+    }
     // Continue on the returned revision. A changed destination needs its own
     // add, since an edit cannot move a scheduled message between conversations.
     fn rebase(&self, r: &Map, k: Key) {
@@ -444,17 +467,31 @@ impl Editor {
         if k == "advanced-steer" {
             return;
         }
-        if b.thread != self.initial.thread || b.trigger == "steer" {
-            b.request = car_platform::random::token_hex(16).ok();
-            return;
-        }
         let id = int(r, "prompt");
-        if id > 0
-            && let Some(row) = maps(r, "prompts")
-                .find(|m| int(m, "prompt_id") == id && get(m, "thread_id") == self.initial.thread)
-        {
+        if id > 0 {
+            let row = self.returned(r, id);
+            if b.id.is_none()
+                && row.is_some()
+                && (b.thread != self.initial.thread || b.trigger == "steer")
+            {
+                b.request = car_platform::random::token_hex(16).ok();
+                return;
+            }
             b.id = Some(id);
             b.request = None;
+            b.revision = None;
+            self.restore(&mut b, row);
+        }
+    }
+    fn returned<'a>(&self, r: &'a Map, id: i32) -> Option<&'a Map> {
+        maps(r, "prompts").find(|m| {
+            int(m, "prompt_id") == id
+                && get(m, "thread_id") == self.initial.thread
+                && m.contains_key("sent_count")
+        })
+    }
+    fn restore(&self, b: &mut Draft, row: Option<&Map>) {
+        if let Some(row) = row {
             b.revision = Some(Value::Object(row.clone()));
             b.original = (
                 self.initial.trigger.clone(),
@@ -462,9 +499,6 @@ impl Editor {
                 row.get("due_at").cloned(),
             );
             b.had_images = !self.initial.pictures.is_empty();
-        } else if b.id.is_none() {
-            // A successful add may no longer be in the returned list.
-            b.request = car_platform::random::token_hex(16).ok();
         }
     }
     pub fn receive(
@@ -492,7 +526,9 @@ impl Editor {
             }
             Message::Answered("compose.find", answer) => {
                 let found = self.find.take();
-                if matches!(answer, ResultOf::Dialog(Outcome::Accept, _))
+                let can_find = self.draft.borrow().id.is_none();
+                if can_find
+                    && matches!(answer, ResultOf::Dialog(Outcome::Accept, _))
                     && let Some(pair) = found.and_then(Sheet::picked)
                 {
                     if let Some(s) = shared {
@@ -504,9 +540,30 @@ impl Editor {
                     draft.found = true;
                 }
             }
+            Message::Reply(REFRESH, answer) => {
+                let mut b = self.draft.borrow_mut();
+                if b.saving && self.saving.is_none() && b.id.is_some() && b.revision.is_none() {
+                    b.saving = false;
+                    let r = result(answer);
+                    if yes(&r, "done")
+                        && let Some(id) = b.id
+                    {
+                        self.restore(&mut b, self.returned(&r, id));
+                    }
+                    b.error = if b.wrong_thread() {
+                        c.w("refused.choice")
+                    } else if b.revision.is_some() {
+                        String::new()
+                    } else if yes(&r, "done") {
+                        c.w("refused.prompt_moved")
+                    } else {
+                        c.schedule_error(&r)
+                    };
+                }
+            }
             Message::Reply(FIND, answer) => {
                 self.finding = false;
-                if !self.closed {
+                if !self.closed && self.draft.borrow().id.is_none() {
                     let sheet = Sheet::find(c, &result(answer));
                     out.push(car_window::prompts::over(sheet.ask(c, "compose.find")));
                     self.find = Some(sheet)
@@ -535,6 +592,12 @@ impl Editor {
                     }
                     self.initial = sent;
                     self.rebase(&r, k);
+                    if self.dirty() {
+                        let mut b = self.draft.borrow_mut();
+                        if b.id.is_some() && b.revision.is_none() {
+                            self.refresh(&mut b, out);
+                        }
+                    }
                     self.saved = Some(note);
                 } else {
                     if self.closed {

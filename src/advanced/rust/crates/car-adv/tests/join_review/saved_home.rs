@@ -263,3 +263,6 @@ fn two_starts_read_the_same_unbound_rows_but_only_one_home_commits() {
 
 #[path = "home_order.rs"]
 mod home_order;
+
+#[path = "foreign_flight.rs"]
+mod foreign_flight;

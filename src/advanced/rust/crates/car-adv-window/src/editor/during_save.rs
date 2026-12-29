@@ -40,6 +40,9 @@ fn answer(ed: &mut Editor, c: &Catalog, k: Key, done: bool) {
     ));
     assert!(!ed.draft.borrow().saving);
 }
+#[path = "saved_draft.rs"]
+mod saved_draft;
+
 #[test]
 fn unchanged_closes_and_refusal_keeps_later_text() {
     for done in [true, false] {

@@ -198,7 +198,6 @@ fn in_flight(row: &Row) -> bool {
     is(row.get("record_state"), RecordState::InFlight.as_str())
 }
 
-// Explicit dependencies still refer to the saved predecessor, even across a home change.
 fn predecessor<'a>(queue: &'a [Row], row: &Row) -> Option<&'a Row> {
     if !sql::truthy(sql::get(row, "depends")) {
         return None;
@@ -208,7 +207,7 @@ fn predecessor<'a>(queue: &'a [Row], row: &Row) -> Option<&'a Row> {
         matches!(
             car_machine::pyval::order(sql::get(other, "position"), position),
             Ok(Some(std::cmp::Ordering::Less))
-        )
+        ) && same_queue(row, other)
     })
 }
 

@@ -58,10 +58,12 @@ impl Runtime {
             })? {
                 flying.push(crate::engine::continued::handed(&Value::Object(row)));
             }
-            let prompts = read("prompts_in_flight", &|| {
-                self.state
-                    .watched_prompts(|| crate::codex::home::codex_home(&self.paths).ok())
-            })?;
+            let home = std::cell::OnceCell::new();
+            let current = || {
+                home.get_or_init(|| crate::codex::home::codex_home(&self.paths).ok())
+                    .clone()
+            };
+            let prompts = read("prompts_in_flight", &|| self.state.watched_prompts(current))?;
             if prompts.iter().any(|row| {
                 let none = |name: &str| matches!(crate::state::sql::get(row, name), Value::Null);
                 none("sent_at") && !none("launching_at")
@@ -69,11 +71,20 @@ impl Runtime {
                 // Where the state refuses, the next look asks again.
                 let _ = self.state.settle_launched_prompts();
             }
-            for row in prompts
-                .into_iter()
-                .filter(|row| crate::engine::promptqueue::here(&self.paths, row))
-            {
-                flying.push(crate::engine::promptqueue::handed(&Value::Object(row)));
+            for row in prompts {
+                if !row.contains_key("home_note") || current().is_none() {
+                    continue;
+                }
+                if crate::state::prompts::matches_home(&row, current) {
+                    flying.push(crate::engine::promptqueue::handed(&Value::Object(row)));
+                } else if let Some(sent) = row.get("sent_at").and_then(number) {
+                    // No queue or history query in the other home. The next ordinary
+                    // look retries a failed write, including when watching only.
+                    let at = self.now();
+                    if at - sent >= crate::engine::promptqueue::DUE_FOR {
+                        let _ = self.state.finish_unwatched(row, at);
+                    }
+                }
             }
             // v0.6.19: the chat's messages in flight - none taken back in a queue the forced stop paused (v0.6.26, M1).
             for row in read("chats_in_flight", &|| self.state.chats_in_flight())? {
