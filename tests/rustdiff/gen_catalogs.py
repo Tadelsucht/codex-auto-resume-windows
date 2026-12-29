@@ -48,6 +48,8 @@ SETUP_WORDS += ("installer.done.blocked",)
 # v0.6.30: what the Dashboard says when it holds an install back because Settings is not saved, right after
 # installer.done.not_started, which it said until then. The Dashboard alone says it.
 SETUP_WORDS += ("installer.done.unsaved",)
+# The Dashboard asks before closing with unsaved changes.
+SETUP_WORDS += ("dashboard.close.unsaved", "dashboard.close.keep", "dashboard.close.discard")
 AMENDED += SETUP_WORDS
 # Seat hist76 (v0.6.27-beta.8; DECISIONS.md "Discussion #76 goes into beta.8"): History's filter row - its three "all"
 # choices, Clear filters, the last day's range and the line for a list the filters have emptied - added to every catalog

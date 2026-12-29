@@ -39,7 +39,7 @@ fn lifecycle_hidden_dialog_waits_for_visibility_after_its_first_frame() {
 pub(super) struct Own {
     first: bool,
     pub(super) text: f32,
-    editing: Option<Box<editing::Editing>>,
+    pub(super) editing: Option<Box<editing::Editing>>,
     pub session: Rc<Session>,
     floats: Box<crate::app::floating::Floating>,
     pub(super) mail: Rc<RefCell<Mail>>,

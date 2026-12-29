@@ -62,6 +62,22 @@ class SourceTests(unittest.TestCase):
             with self.subTest(obsolete=obsolete):
                 self.assertFalse(obsolete in builder, obsolete)
 
+    def test_close_and_setup_name_the_unsaved_page_alike(self):
+        from codex_auto_resume import l10n
+        for locale in l10n.available():
+            with self.subTest(locale):
+                words = l10n._read(locale)
+                setup = words["installer.done.unsaved"]
+                if locale == "en":
+                    self.assertIn("on the {page} page", setup)
+                if locale == "ko":
+                    self.assertIn("'{page}' 페이지에", setup)
+                question = words["dashboard.close.unsaved"]
+                self.assertEqual(question.count("{page}"), 1)
+                prefix = re.split(r"[.。]| บันทึก", setup, maxsplit=1)[0]
+                self.assertTrue(question.startswith(prefix))
+                self.assertNotEqual(words["dashboard.close.keep"], words["dashboard.close.discard"])
+
     def test_the_wire_the_window_reads_is_untouched(self):
         """D12: the replies are the bridge's, byte for byte; the consumer-fields test is the reference's and unchanged."""
         # From 0622dbeb3 (S6.3): the consumer-field scan leaves the host's surfaces out, which read the core's events
@@ -115,7 +131,15 @@ class SourceTests(unittest.TestCase):
                                timeout=60, creationflags=NO_WINDOW, check=True).stdout
         old = b'"installer.done.unsaved": "You have unsaved changes in Settings.'
         self.assertEqual(prior.count(old), 1)
-        expected = prior.replace(old, old.replace(b"Settings", b"{page}"))
+        expected = prior.replace(old, old.replace(b"in Settings.", b"on the {page} page."), 1)
+        anchor = b'          "installer.done.open": "Open the Dashboard",'
+        for line in (
+            b'"dashboard.close.unsaved": "You have unsaved changes on the {page} page. Close without saving?",',
+            b'"dashboard.close.keep": "Keep editing",',
+            b'"dashboard.close.discard": "Close without saving",',
+        ):
+            self.assertEqual(expected.count(anchor), 1)
+            expected = expected.replace(anchor, b"          " + line + b"\n" + anchor, 1)
         self.assertEqual((ROOT / strings).read_bytes().replace(b"\r\n", b"\n"), expected)
 
         done = subprocess.run(["git", "diff", "--quiet", "65c2b0e5f", "--", "tests/golden/bridge",
