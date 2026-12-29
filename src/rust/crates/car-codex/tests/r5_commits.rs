@@ -341,9 +341,23 @@ fn a_database_locked_for_a_second_is_answered_after_it() {
                 ),
             }
             let waited = begin.elapsed();
-            eprintln!("{name} {read}: answered after {waited:?}");
-            assert!(waited < Duration::from_millis(2900), "{name} {read}");
             freed.join().unwrap();
+            // Listing also resolves all 24 conversations. Measure that work on the same
+            // files without contention, after checking the cold, locked answer above.
+            let unlocked = if read == "listing" {
+                let start = Instant::now();
+                let found = listed(&reader, &ids);
+                let elapsed = start.elapsed();
+                assert_eq!(found, Some((0..MANY).map(|n| bit(n, 0)).collect()));
+                elapsed
+            } else {
+                Duration::ZERO
+            };
+            eprintln!("{name} {read}: answered after {waited:?}, unlocked {unlocked:?}");
+            assert!(
+                waited.saturating_sub(unlocked) < Duration::from_millis(2900),
+                "{name} {read}"
+            );
             let rest = batch.map(fresh).collect::<Vec<_>>();
             assert_eq!(
                 rest,
