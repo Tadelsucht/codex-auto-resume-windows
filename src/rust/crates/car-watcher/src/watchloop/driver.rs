@@ -5,6 +5,10 @@ use super::{Map, Res, Value};
 pub trait TickEngine: crate::waking::Sleeper + crate::afterwork::Activity {
     fn exchange_refunds(&mut self, _held: &mut car_engine::announce::Refunds) {}
     fn tick(&mut self) -> Res<()>;
+    /// The next full look and the queue interval for a home using documented reads.
+    fn documented_wait(&self) -> Option<(Option<f64>, f64)> {
+        None
+    }
     fn watch_needed(&mut self) -> Res<bool>;
     fn watch(&mut self) -> Res<()>;
     /// Reconcile one claim, or the outgoing plug's watch-only batch for None.

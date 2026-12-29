@@ -1,6 +1,7 @@
 //! One turn's lifecycle: stalled_turns, turn_observation, progress, item counts, markers, projection, activity.
 
 use super::*;
+use projections::Projection;
 
 impl LocalSource {
     /// `stalled_turns(since, quiet_seconds, now)`: conversations whose latest turn is still in progress and recorded
@@ -16,33 +17,44 @@ impl LocalSource {
         if !epoch(since)? || !pyval::is_int(quiet_seconds) || !quiet_ok {
             return Err(Error::source("Invalid stall window"));
         }
-        let rows = self.with_db("history", |connection| {
-            let columns = sql::columns(connection, "thread_items")?;
-            if !columns.iter().any(|each| each == "created_at_ms") {
-                return Ok(Vec::new());
-            }
-            // `now - quiet_seconds` is asked only once the items are known to carry a time.
-            let limit = pyval::minus(now, quiet_seconds)?;
-            let bound = match (now, quiet_seconds) {
-                (Value::Int(each), Value::Int(quiet)) => match (each.as_i64(), quiet.as_i64()) {
-                    (Some(now), Some(quiet)) => now
-                        .checked_sub(quiet)
-                        .map_or(Param::Real(limit), Param::Int),
+        let window = Window::new(Purpose::Stalled, since);
+        let rows = self.with_origin(
+            "history",
+            About::Window(&window),
+            |connection, documented| {
+                let columns = sql::columns(connection, "thread_items")?;
+                if !columns.iter().any(|each| each == "created_at_ms") {
+                    return if documented {
+                        Err(Error::unavailable())
+                    } else {
+                        Ok(Vec::new())
+                    };
+                }
+                // `now - quiet_seconds` is asked only once the items are known to carry a time.
+                let limit = pyval::minus(now, quiet_seconds)?;
+                let bound = match (now, quiet_seconds) {
+                    (Value::Int(each), Value::Int(quiet)) => {
+                        match (each.as_i64(), quiet.as_i64()) {
+                            (Some(now), Some(quiet)) => now
+                                .checked_sub(quiet)
+                                .map_or(Param::Real(limit), Param::Int),
+                            _ => Param::Real(limit),
+                        }
+                    }
                     _ => Param::Real(limit),
-                },
-                _ => Param::Real(limit),
-            };
-            Ok(sql::query(
-                connection,
-                "SELECT t.thread_id,t.turn_id,t.started_at,\
+                };
+                Ok(sql::query(
+                    connection,
+                    "SELECT t.thread_id,t.turn_id,t.started_at,\
                  (SELECT max(i.created_at_ms) FROM thread_items i WHERE i.thread_id=t.thread_id \
                  AND i.turn_id=t.turn_id) AS last_item_ms FROM thread_turns t \
                  WHERE t.status='inProgress' AND t.started_at>=? AND t.started_at<=? \
                  AND NOT EXISTS (SELECT 1 FROM thread_turns n \
                  WHERE n.thread_id=t.thread_id AND n.rollout_ordinal>t.rollout_ordinal)",
-                &[number_param(since), bound],
-            )?)
-        })?;
+                    &[number_param(since), bound],
+                )?)
+            },
+        )?;
         let mut found = Vec::new();
         for row in &rows {
             let (thread, turn, started) = (
@@ -82,7 +94,7 @@ impl LocalSource {
                 ]));
             }
         }
-        Ok(found)
+        window.finish(self, found, &mut 0, &mut 0)
     }
 
     /// `turn_observation(thread_id, turn_id, marker)`: what happened in one exact turn, content-free: progress is an
@@ -93,7 +105,7 @@ impl LocalSource {
         if !is_uuid(turn_id) {
             return Err(Error::source("Invalid turn identity"));
         }
-        self.with_db("history", |connection| {
+        self.with_db("history", About::Chain(&chain), |connection| {
             let mut parameters = texts(&chain);
             parameters.push(Param::Text(turn_id));
             let turn = sql::first(
@@ -227,7 +239,7 @@ impl LocalSource {
         }
         let outcome = (|| -> Result<bool> {
             let chain = self.ids(thread_id)?;
-            self.with_db("history", |connection| {
+            self.with_db("history", About::Chain(&chain), |connection| {
                 let mut parameters = texts(&chain);
                 parameters.push(Param::Text(turn_id));
                 parameters.extend(PROGRESS_ITEM_TYPES.iter().map(|each| Param::Text(each)));
@@ -269,7 +281,7 @@ impl LocalSource {
         ordered.push(("other".to_owned(), 0));
         let outcome = (|| -> Result<Vec<Row>> {
             let chain = self.ids(thread_id)?;
-            self.with_db("history", |connection| {
+            self.with_db("history", About::Chain(&chain), |connection| {
                 let mut parameters = texts(&chain);
                 parameters.push(Param::Text(turn_id));
                 Ok(sql::query(
@@ -326,7 +338,7 @@ impl LocalSource {
             .filter(|marker| proof(marker) && !chain.contains(marker) && marker.as_str() != turn_id)
             .collect();
         let mut found = Vec::new();
-        self.with_db("history", |connection| {
+        self.with_db("history", About::Chain(&chain), |connection| {
             for marker in &wanted {
                 let mut parameters = texts(&chain);
                 parameters.push(Param::Text(turn_id));
@@ -358,7 +370,7 @@ impl LocalSource {
     /// got there first.
     pub fn marker_presence(&self, thread_id: &str, marker: &str) -> Result<Map> {
         let chain = self.following(thread_id, marker)?;
-        let history = self.with_db("history", |connection| {
+        let history = self.with_db("history", About::Chain(&chain), |connection| {
             let mut parameters = texts(&chain);
             parameters.push(Param::Text(marker));
             let row = sql::first(
@@ -371,7 +383,7 @@ impl LocalSource {
             )?;
             Ok(row.map_or(Cell::Null, |each| each.at(0).clone()))
         })?;
-        let queue = self.with_db("queue", |connection| {
+        let queue = self.with_db("queue", About::Thread(thread_id), |connection| {
             let row = sql::first(
                 connection,
                 "SELECT count(*) FROM queued_items WHERE thread_id=? AND instr(payload_json,?)>0",
@@ -393,7 +405,7 @@ impl LocalSource {
         if !is_uuid(thread_id) {
             return Ok(answer(Value::Null, Value::Null));
         }
-        let outcome = (|| -> Result<(Option<Row>, bool, Option<String>)> {
+        let outcome = (|| -> Result<Projection> {
             // The current file's projection: a split's newest id.
             let turns = self.ids(thread_id)?.last().cloned().unwrap_or_default();
             self.project_current(thread_id, &turns)
@@ -401,34 +413,40 @@ impl LocalSource {
         Self::projection_result(outcome)
     }
 
-    pub(super) fn project_current(
-        &self,
-        thread_id: &str,
-        turns: &str,
-    ) -> Result<(Option<Row>, bool, Option<String>)> {
-        let (row, table) = self.with_db("history", |connection| {
+    pub(super) fn project_current(&self, thread_id: &str, turns: &str) -> Result<Projection> {
+        let scope = if thread_id == turns {
+            About::Thread(turns)
+        } else {
+            About::DatabaseOnly
+        };
+        let mut result = self.with_origin("history", scope, |connection,documented| {
+            if documented {
+                return projections::documented(connection, turns);
+            }
             if !batch::projection_table(connection)? {
-                return Ok((None, false));
+                return Ok(Projection::File(None, false,None));
             }
             let query = "SELECT next_rollout_byte_offset FROM thread_history_projection_state WHERE thread_id=?";
-            Ok((sql::first(connection, query, &[Param::Text(turns)])?, true))
+            Ok(Projection::File(sql::first(connection, query, &[Param::Text(turns)])?, true,None))
         })?;
-        if !table {
-            return Ok((None, false, None));
+        if let Projection::File(_, true, path) = &mut result {
+            *path = self.rollout_path(thread_id)?;
         }
-        Ok((row, true, self.rollout_path(thread_id)?))
+        Ok(result)
     }
 
-    pub(super) fn projection_result(
-        outcome: Result<(Option<Row>, bool, Option<String>)>,
-    ) -> Result<Map> {
+    pub(super) fn projection_result(outcome: Result<Projection>) -> Result<Map> {
         let answer = |table: Value, fresh: Value| obj(vec![("table", table), ("fresh", fresh)]);
         let (row, table, path) = match outcome {
             Err(Error::Source(_) | Error::Sqlite | Error::Os | Error::Python("ValueError")) => {
                 return Ok(answer(Value::Null, Value::Null));
             }
             Err(other) => return Err(other),
-            Ok(found) => found,
+            Ok(Projection::Documented(fresh)) => {
+                // A missing file table is a distinct legacy answer. Unknown lag must hold the gate.
+                return Ok(answer(Value::Null, fresh.map_or(Value::Null, Value::Bool)));
+            }
+            Ok(Projection::File(row, table, path)) => (row, table, path),
         };
         if !table {
             return Ok(answer(Value::Bool(false), Value::Null));
@@ -497,7 +515,7 @@ impl LocalSource {
             .collect();
         type Read = (Vec<(Cell, Cell)>, Vec<Row>);
         let read = (|| -> Result<Read> {
-            let offsets = self.with_db("history", |connection| {
+            let offsets = self.activity_db(Purpose::Offsets, now, recent, threads, |connection| {
                 if !batch::projection_table(connection)? {
                     return Ok(None);
                 }
@@ -515,13 +533,14 @@ impl LocalSource {
             let Some(offsets) = offsets else {
                 return Err(Error::Python("NoTable"));
             };
-            let conversations = self.with_db("state", |connection| {
-                Ok(sql::query(
-                    connection,
-                    "SELECT id,rollout_path FROM threads",
-                    &[],
-                )?)
-            })?;
+            let conversations =
+                self.activity_db(Purpose::Conversations, now, recent, threads, |connection| {
+                    Ok(sql::query(
+                        connection,
+                        "SELECT id,rollout_path FROM threads",
+                        &[],
+                    )?)
+                })?;
             Ok((offsets, conversations))
         })();
         let (offsets, conversations) = match read {
@@ -601,7 +620,7 @@ impl LocalSource {
             return Ok(found);
         }
         let mut running = None;
-        if let Ok(rows) = self.with_db("history", |connection| {
+        if let Ok(rows) = self.activity_db(Purpose::Running, now, booted, threads, |connection| {
             Ok(sql::query(
                 connection,
                 "SELECT t.started_at FROM thread_turns t WHERE t.status='inProgress' \
@@ -620,7 +639,7 @@ impl LocalSource {
             Str::from("running"),
             running.map_or(Value::Null, Value::from),
         );
-        let queued = self.with_db("queue", |connection| {
+        let queued = self.activity_db(Purpose::Queued, now, booted, threads, |connection| {
             let kept = sql::columns(connection, "queued_items")?
                 .iter()
                 .any(|each| each == "created_at_ms");

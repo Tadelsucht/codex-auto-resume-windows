@@ -42,3 +42,6 @@ pub trait Tables: Send + Sync {
     /// Anything refused, late, cut short or not read to its end is an error, never fewer rows.
     fn tables(&self, kind: &'static Kind, scope: &Scope) -> Result<Connection>;
 }
+
+/// No documented turn list proves freshness until the projection lag has been measured.
+pub const LAG_MS: Option<u64> = None;
