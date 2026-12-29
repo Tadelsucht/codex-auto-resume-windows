@@ -110,6 +110,37 @@ fn keyboard_and_row_menu_survive_reordering() {
 }
 
 #[test]
+fn a_key_held_with_control_over_a_heading_reaches_no_row() {
+    matrix(false, |layout, _, _| {
+        let mut d = data("pending");
+        d.snapshot.as_mut().unwrap().pending = Part::Got(vec![row(2), row(0), row(1)]);
+        let mut b = Book::default();
+        let mut s = mount(layout, &d, &mut b);
+        let id = s.nodes.id(LIST).unwrap();
+        s.nodes.focused = Some(id);
+        let v = view(&mut s, &d, layout);
+        let at = table::at(&v, id);
+        v.tree.change::<List>(id, |l| {
+            l.focus_heading(at, 0);
+            Some(Change::Look)
+        });
+        let mut held = key(32);
+        let car_platform::ui::window::Event::Key(k) = &mut held else {
+            unreachable!()
+        };
+        k.held.control = true;
+        let before = list(&s).selected().unwrap().key.clone();
+        assert!(!b.input(&held, Some(LIST), &mut view(&mut s, &d, layout)));
+        b.flush(&mut d, 0);
+        assert!(d.drain().is_empty());
+        assert_eq!(list(&s).selected().unwrap().key, before);
+        // Out of the headings the same key is the row's.
+        b.input(&key(27), Some(LIST), &mut view(&mut s, &d, layout));
+        assert!(b.input(&held, Some(LIST), &mut view(&mut s, &d, layout)));
+    })
+}
+
+#[test]
 fn spoken_direction_and_scrolled_row_survive_a_heading_press() {
     use car_ui::list::providers::Providers;
     matrix(false, |layout, _, _| {
