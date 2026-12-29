@@ -221,10 +221,10 @@ pub(super) fn prune(db: &Connection, before: f64, limit: i64) -> Result<()> {
 pub(super) fn current(db: &Connection, row: &sql::Row) -> Result<bool> {
     let stored = sql::one(
         db,
-        &format!("{} WHERE p.prompt_id=?", super::prompts::SELECT),
+        &format!("{} WHERE p.prompt_id=?", SELECT),
         std::slice::from_ref(sql::get(row, "prompt_id")),
     )?;
-    Ok(stored.is_some_and(|stored| super::prompts::prompt_row(stored) == *row))
+    Ok(stored.is_some_and(|stored| prompt_row(stored) == *row))
 }
 
 impl super::AdvancedState {
@@ -411,7 +411,7 @@ impl When {
         else {
             return Err(super::Error::stale());
         };
-        let row = super::prompts::prompt_row(row);
+        let row = prompt_row(row);
         for key in [
             "words",
             "trigger",
@@ -464,6 +464,69 @@ pub(super) fn stop_released(db: &Connection, key: &Value, now: f64) -> Result<()
         db,
         "UPDATE prompts SET state='cancelled', words=NULL, reason='by_person', finished_at=? WHERE record_id=?",
         &args,
+    )?;
+    Ok(())
+}
+
+pub(super) const SELECT: &str = "SELECT p.*, c.state AS record_state, c.queue_id AS queue_id, c.withdraw AS withdraw, \
+    c.created_at AS waiting_since,
+    (SELECT group_concat(choice) FROM options WHERE capability='prompt_queue'
+     AND choice GLOB 'home:*' AND value=p.prompt_id) AS home_note FROM prompts p LEFT JOIN records c ON c.record_id = p.record_id";
+
+pub(super) fn prompt_row(mut row: sql::Row) -> sql::Row {
+    if row.get("home_note") == Some(&Value::Null) {
+        row.shift_remove("home_note");
+    }
+    let depends = sql::truthy(sql::get(&row, "depends"));
+    row.insert(sql::key("depends"), Value::Bool(depends));
+    if row.contains_key("withdraw") {
+        let withdraw = sql::truthy(sql::get(&row, "withdraw"));
+        row.insert(sql::key("withdraw"), Value::Bool(withdraw));
+    }
+    row
+}
+
+fn note(id: &Value, path: &str) -> String {
+    let path = car_platform::paths::normcase(path);
+    format!(
+        "home:{}:{}",
+        super::py::py_str(id),
+        crate::profiles::digest(path.as_bytes())
+    )
+}
+
+impl When {
+    pub(super) fn save_home(&self, db: &Connection, id: &Value) -> Result<()> {
+        if self.home != Value::Null {
+            // At most one note per pending prompt, even between history sweeps.
+            prune_homes(db)?;
+            let path = super::py::text(&self.home)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(super::Error::stale)?;
+            sql::exec(
+                db,
+                "INSERT INTO options(capability,choice,value) VALUES ('prompt_queue',?,?)",
+                &[sql::string(&note(id, path)), id.clone()],
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// Rows saved by older versions have no note and need no lookup.
+pub fn matches_home(row: &sql::Row, current: impl FnOnce() -> Option<String>) -> bool {
+    let Some(saved) = row.get("home_note") else {
+        return true;
+    };
+    current().is_some_and(|home| *saved == sql::string(&note(sql::get(row, "prompt_id"), &home)))
+}
+
+pub(super) fn prune_homes(db: &Connection) -> Result<()> {
+    sql::exec(
+        db,
+        "DELETE FROM options WHERE capability='prompt_queue' AND choice GLOB 'home:*'
+        AND value NOT IN (SELECT prompt_id FROM prompts WHERE state IN ('waiting','ready','held'))",
+        &[],
     )?;
     Ok(())
 }

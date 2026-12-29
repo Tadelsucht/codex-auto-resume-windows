@@ -87,13 +87,16 @@ impl<'a> SubmissionGuard<'a> {
         let age = e.now() - at;
         let elapsed = (e.monotonic)() - since;
         let valid = |seconds| (0.0..e.options.delivery_timeout_seconds).contains(&seconds);
-        if !valid(age) || !valid(elapsed) {
+        if !valid(age) || !valid(elapsed) || !e.same_image() {
             return false;
         }
         if age.max(elapsed) <= 15. {
             return true;
         }
         if !e.backend.usage().is_ok_and(|r| matches!(r,Value::Object(ref map) if map.get("available")==Some(&Value::Bool(true)))) {
+            return false;
+        }
+        if !e.same_image() {
             return false;
         }
         self.refreshed.set(Some((e.now(), (e.monotonic)())));
@@ -198,6 +201,7 @@ impl LaunchGuard for SubmissionGuard<'_> {
                     Some((at, since)) => {
                         (0.0..=30.).contains(&(now - at))
                             && (0.0..=30.).contains(&(elapsed - since))
+                            && self.engine.same_image()
                     }
                 };
                 self.local_refusal.set(!fresh);

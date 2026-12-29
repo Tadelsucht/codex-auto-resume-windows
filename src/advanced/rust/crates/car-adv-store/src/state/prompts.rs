@@ -77,15 +77,8 @@ fn ends(movement: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// `_prompt(row)`: a prompt's row with its flags as booleans.
-pub(super) fn prompt_row(mut row: Row) -> Row {
-    let depends = sql::truthy(sql::get(&row, "depends"));
-    row.insert(sql::key("depends"), Value::Bool(depends));
-    if row.contains_key("withdraw") {
-        let withdraw = sql::truthy(sql::get(&row, "withdraw"));
-        row.insert(sql::key("withdraw"), Value::Bool(withdraw));
-    }
-    row
-}
+pub use super::prompt_save::matches_home;
+use super::prompt_save::{SELECT, prompt_row};
 
 /// The keywords of `add_prompt` and `edit_prompt` beside the words and the trigger.
 #[derive(Clone, Debug)]
@@ -101,6 +94,7 @@ pub struct When {
     pub request: Value,
     pub revision: Value,
     pub pictures: Value,
+    pub home: Value,
 }
 
 impl Default for When {
@@ -117,12 +111,10 @@ impl Default for When {
             request: Value::Null,
             revision: Value::Null,
             pictures: Value::Null,
+            home: Value::Null,
         }
     }
 }
-
-pub(super) const SELECT: &str = "SELECT p.*, c.state AS record_state, c.queue_id AS queue_id, c.withdraw AS withdraw, \
-    c.created_at AS waiting_since FROM prompts p LEFT JOIN records c ON c.record_id = p.record_id";
 
 fn pending_words() -> Vec<Value> {
     sql::words(PENDING)
@@ -198,6 +190,7 @@ impl AdvancedState {
                     string(running),
                 ],
             )?;
+            when.save_home(connection, &int(id))?;
             when.saved(connection, &int(id))?;
             Ok(id)
         })
@@ -627,6 +620,7 @@ impl AdvancedState {
                     &parameters,
                 )?;
             }
+            super::prompt_save::prune_homes(connection)?;
             Ok(deleted as i64)
         })?;
         let mut found = Row::new();

@@ -398,6 +398,13 @@ pub trait LaunchGuard {
     }
 }
 
+/// A backend without an executable (such as a script) has no image.
+#[derive(PartialEq)]
+pub enum UsageImage {
+    Script,
+    File((String, u64, u64)),
+}
+
 /// The Codex processes: `codex queue`, the App Server's queue delete, the loaded-thread inventory and the usage probe
 /// (`codex/transport.py` `Backend`, S3.3's). The defaults are what `getattr(backend, name, default)` reads of a backend
 /// without that attribute.
@@ -419,6 +426,9 @@ pub trait Backend {
     }
     /// `loaded(thread_id, app_identity)`: "loaded", "notLoaded", "elsewhere" or "unknown".
     fn loaded(&self, thread_id: &str, app_identity: &Value) -> Py<Value>;
+    fn usage_image(&self) -> Option<UsageImage> {
+        Some(UsageImage::Script)
+    }
     /// `usage()`: `{"available", "reset_at", "limit_type", "reason"}`.
     fn usage(&self) -> Py<Value>;
     /// A known routing refusal should not spend a daily claim. Recheck at launch.
@@ -482,6 +492,9 @@ impl<T: Backend + ?Sized> Backend for std::sync::Arc<T> {
     }
     fn loaded(&self, thread_id: &str, app_identity: &Value) -> Py<Value> {
         (**self).loaded(thread_id, app_identity)
+    }
+    fn usage_image(&self) -> Option<UsageImage> {
+        (**self).usage_image()
     }
     fn usage(&self) -> Py<Value> {
         (**self).usage()

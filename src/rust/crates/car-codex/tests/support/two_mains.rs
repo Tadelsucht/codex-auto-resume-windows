@@ -143,6 +143,22 @@ pub fn check(home: &Path, path: &str, updated: &str) {
     for i in 0..257 {
         std::fs::remove_file(folder.join(format!("other-{i}"))).unwrap();
     }
+    // The preferred conversation closed. The only remaining lock still
+    // proves the same writer, even when the ordinary executable is gone.
+    stand.set_lock(lock, vec![]);
+    stand.set_lock(&unrelated.to_string_lossy(), vec![(41, 180)]);
+    std::fs::remove_file(lock).unwrap();
+    let remaining = car_codex::compat::probes::recorded_recovery(
+        (stand.as_ref(), home),
+        None,
+        |_| (Ok(()), Value::Null),
+        Some((&hint, backend.writer_for(&hint))),
+        &|_| None,
+        &config,
+    );
+    assert_eq!(remaining.0.0.unwrap().to_lowercase(), hint);
+    std::fs::write(lock, []).unwrap();
+    stand.set_lock(lock, vec![(41, 180)]);
     std::fs::remove_file(unrelated).unwrap();
     let mut other = Backend::new(stand.clone(), home, updated, true, "test");
     assert_eq!(other.recovery_identity(Some(THREAD)).unwrap(), selected);

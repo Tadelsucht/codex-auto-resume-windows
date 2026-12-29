@@ -115,7 +115,7 @@ pub(crate) fn discover(
     home: &str,
     thread: Option<&str>,
 ) -> Option<String> {
-    if let Some(thread) = thread {
+    let remembered = |thread: &str| {
         // The previous writer is a hint only. Reprove this exact lock, its
         // live main and writer without enumerating unrelated conversations.
         crate::transport::canonical_uuid(thread).ok()?;
@@ -130,9 +130,12 @@ pub(crate) fn discover(
             system.resource_users(std::slice::from_ref(&lock))
         })
         .ok()?;
-        return super::conversation_writer(system, rows, &main, &lock)
+        super::conversation_writer(system, rows, &main, &lock)
             .ok()?
-            .0;
+            .0
+    };
+    if let Some(image) = thread.and_then(remembered) {
+        return Some(image);
     }
     let mains = app_mains(system, rows).ok()?;
     let app = match mains.len() {

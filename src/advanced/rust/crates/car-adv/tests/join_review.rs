@@ -434,5 +434,8 @@ fn a_picture_mismatch_survives_a_day_and_a_words_only_edit() {
     });
 }
 
+#[path = "join_review/saved_home.rs"]
+mod saved_home;
+
 #[path = "join_review/legacy_picture.rs"]
 mod legacy_picture;
