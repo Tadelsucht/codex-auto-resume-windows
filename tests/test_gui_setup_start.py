@@ -55,7 +55,9 @@ TELLS = handover.STAND_IN.replace("static class Program\n{\n", r"""static class 
 DIRECT = r"""
 function global:Start-Process {
     param([string]$FilePath, [string[]]$ArgumentList, [string]$WorkingDirectory, [switch]$PassThru)
-    if (-not $PassThru -or (Get-FileHash -LiteralPath $FilePath).Hash -ne (Get-FileHash -LiteralPath $env:CAR_PROGRAM).Hash) {
+    # .NET, as the bootstrap's own Get-Sha256: Get-FileHash is not there in every PowerShell environment.
+    $same = [Linq.Enumerable]::SequenceEqual([byte[]][IO.File]::ReadAllBytes($FilePath), [byte[]][IO.File]::ReadAllBytes($env:CAR_PROGRAM))
+    if (-not $PassThru -or -not $same) {
         throw 'unexpected setup'
     }
     $info = New-Object Diagnostics.ProcessStartInfo($FilePath, ($ArgumentList -join ' '))

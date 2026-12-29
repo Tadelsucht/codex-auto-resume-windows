@@ -532,10 +532,12 @@ class WindowStartTests(unittest.TestCase):
     def test_the_scan_finds_the_windows_starts(self):
         self.assertEqual({name for name, text in self.sources.items() if "SystemStarter" in text}, {
             "car-installer/src/contracts.rs", "car-installer/src/carrier/tests.rs", "car-installer/src/dashboard.rs",
-            "car-installer/src/install.rs", "car-installer/src/remove.rs", "car-installer/src/start.rs",
-            "car-window/src/app/replacement.rs", "car-window/src/bootstrap.rs", "car-window/src/bootstrap/tests.rs",
-            "car-window/src/bridge/process.rs", "car-window/src/maintenance/worker.rs",
+            "car-installer/src/install.rs", "car-installer/src/remove.rs",
+            "car-window/src/app/replacement.rs", "car-window/src/bootstrap.rs", "car-window/src/bootstrap/scratch.rs",
+            "car-window/src/bootstrap/tests.rs", "car-window/src/bridge/process.rs", "car-window/src/maintenance/worker.rs",
         })
+        # The scratch host starts test_gui_setup_start's stand-in, and no build that ships holds it.
+        self.assertIn("#[cfg(test)]\nmod scratch;", self.sources["car-window/src/bootstrap.rs"].replace("\r\n", "\n"))
 
     def test_the_window_starts_no_interpreter_and_no_c_sharp_launcher_is_left(self):
         for name, source in self.sources.items():
@@ -561,7 +563,7 @@ class WindowStartTests(unittest.TestCase):
     def test_the_window_reaches_no_other_process_api(self):
         for name, source in self.sources.items():
             with self.subTest(name):
-                if name in ("car-adv-window/src/ledger_tests/window.rs", "car-adv-window/src/work_tests/waits.rs"):
+                if name == "car-adv-window/src/ledger_tests/window.rs":
                     # The memory test runs itself in an isolated process.
                     self.assertEqual(source.count("Command::new"), 1)
                     self.assertIn("Command::new(std::env::current_exe().unwrap())", source)
@@ -673,7 +675,12 @@ class SetupStartTests(unittest.TestCase):
         self.assertIn("Spawn::new(args).with_program_quoted().with_cwd(home)", dashboard)
         self.assertRegex(dashboard, r"SystemStarter\s*\.launch\(start\)")
         start = _read("src/rust/crates/car-installer/src/start.rs")
-        self.assertIn("SystemStarter.launch(spawn)", start)
+        # The one-shot agreement is handed its starter, and the window hands it the platform's.
+        self.assertNotIn("SystemStarter", start)
+        self.assertIn("let mut child = launch(spawn)", start)
+        window = _read("src/rust/crates/car-window/src/bootstrap.rs")
+        self.assertRegex(window, r"self\.start\.start\(\s*said,[^;]*?\|plan\| \{\s*#\[cfg\(test\)\]\s*if let Some\(stub\) = &self\.stand_in \{"
+                                 r"\s*return scratch::launch_stub\(plan, stub\);\s*\}\s*SystemStarter\.launch\(plan\)\s*\}")
 
     def test_its_build_gets_no_window(self):
         self.assertTrue(self.no_window)

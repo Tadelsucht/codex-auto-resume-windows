@@ -89,11 +89,20 @@ def all_that_differs(workspace, ran) -> tuple[dict, dict]:
     return tuple({name: answer.get(name, "<none>") for name in differ} for answer in answers)
 
 
+def in_outline(workspace, ran) -> tuple[dict, dict]:
+    """What a run came to, for two sides of which one stopped before it began: the exit code, stdout, the calls by name in
+    the order they first came, and the files that only this side left."""
+    left = [set(files) for _, _, _, files, _, _ in ran]
+    return tuple({"code": code, "stdout": out.decode("utf-8", "replace").replace(str(workspace), "<workspace>"),
+                  "calls": list(dict.fromkeys(call[0] for call in calls)), "files": sorted(left[at] - left[1 - at])}
+                 for at, (code, out, _, _, _, calls) in enumerate(ran))
+
+
 class CliBase(ActingBase):
     def run_cli(self, argv, *, kind="acts", world=None, tune=None, mode="dispatch", label="", stdin=b"", tree=None,
-                meant="", compare_enable=None):
+                meant="", told=all_that_differs, compare_enable=None):
         """`meant`: the case's name in the intended differences, for a run whose whole answer is meant to be another: all
-        that differs is held to the entry at once (`all_that_differs`), and the rest is the same as everywhere."""
+        that differs is held to the entry at once (`told`), and the rest is the same as everywhere."""
         ran = []
         for side in ("reference", "rust"):
             workspace = self.workspace(kind, tune)
@@ -116,7 +125,7 @@ class CliBase(ActingBase):
         (code, out, err, files, state, calls), (code2, out2, err2, files2, state2, calls2) = ran
         label = label or " ".join(str(each) for each in argv)
         if meant:
-            intended.held(self, meant, *all_that_differs(workspace, ran), label)
+            intended.held(self, meant, *told(workspace, ran), label)
             COUNTS["runs"] += 1
             return out
         self.assertEqual(out2.decode("utf-8", "replace"), out.decode("utf-8", "replace"),
@@ -397,8 +406,11 @@ class SetupDiff(CliBase):
             (["uninstall"], {"watcher_running": True}, None),
         ]
         for argv, world, tune in cases:
+            # F7: a Run value whose program is not there names no installation, so setup goes on.
+            stale = argv == ["setup"] and "watcher-launcher.py" in world.get("startup_value", "")
             with self.subTest(argv=argv, world=world):
-                self.run_cli(argv, world=world, tune=tune)
+                self.run_cli(argv, world=world, tune=tune, told=in_outline,
+                             meant="setup where the sign-in value's program is gone" if stale else "")
         for kind in ("fresh", "empty"):
             for argv in (["claim-home"], ["verify-home"], ["pending"], ["watcher-running"]):
                 with self.subTest(kind=kind, argv=argv):

@@ -718,8 +718,9 @@ class WiringTests(unittest.TestCase):
 
 class FrontTests(unittest.TestCase):
     def test_a_window_opened_by_the_user_comes_forward(self):
-        app = native("car-window", "app.rs")
-        self.assertRegex(app, r"else if request\.front\(false\) \{\s*window\.come_forward\(\)")
+        self.assertIn("show(&window, &request, behind);", native("car-window", "app.rs"))
+        show = native("car-window", "app/opening.rs").split("pub(super) fn show(", 1)[1].split("pub(super) fn motion(", 1)[0]
+        self.assertRegex(show, r"else if request\.front\(false\) \{\s*window\.come_forward\(\)")
         self.assertIn("live.native.handle.come_forward()", native("car-installer", "live.rs"))
         peer = native("car-platform", "ui/peer.rs").split("fn come_forward(", 1)[1].split("fn forward(", 1)[0]
         self.assertIn("ShowWindow(window, SW_RESTORE)", peer)

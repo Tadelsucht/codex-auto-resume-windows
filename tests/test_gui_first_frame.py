@@ -33,7 +33,7 @@ class SourceTests(unittest.TestCase):
         start = app.index("probe.as_ref().map(|_| Instant::now())")
         self.assertLess(start, app.index("let setter = setter("))
         self.assertLess(app.index("crate::pages::needed("), app.index("measure::font_elapsed("))
-        self.assertLess(app.index("return p.frames("), app.index("window.show("))
+        self.assertLess(app.index("return p.frames("), app.index("show(&window, &request, behind);"))
         probe = (WINDOW / "app/measure.rs").read_text(encoding="utf-8")
         self.assertIn("ownnumbers::creation()", probe)
         self.assertIn("self.before + self.start.elapsed()", probe)

@@ -12,6 +12,6 @@ class NativeTests(unittest.TestCase):
         source = (ROOT / "car-window/src/app/scene.rs").read_text(encoding="utf-8")
         self.assertIn("if delayed { &data.page } else { target }, By::Pointer", source)
         shell = (ROOT / "car-window/src/app.rs").read_text(encoding="utf-8")
-        self.assertLess(shell.index("initial.open_focus("), shell.index("window.show("))
+        self.assertLess(shell.index("initial.open_focus("), shell.index("show(&window, &request, behind);"))
         keys = (ROOT / "car-ui/src/dialog/keys.rs").read_text(encoding="utf-8")
         self.assertIn("self.focus(clock, id, By::Pointer)", keys.split("pub fn activation(", 1)[1].split("fn repair(", 1)[0])

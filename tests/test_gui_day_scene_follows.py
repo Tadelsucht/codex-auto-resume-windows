@@ -32,7 +32,11 @@ class SceneWiringTests(unittest.TestCase):
         self.assertRegex(app, r"Event::Seen\(seen\) => \{\s*quiet\.unseen = !seen;\s*"
                               r"state\.borrow\(\)\.clock\.set_motion\(Motion::of\(quiet\)\)")
         self.assertIn("quiet.animations_off = !desktop::animations()", app)
-        self.assertIn("battery_saver: car_platform::presence::battery_saver()", app)
+        self.assertIn("let mut quiet = motion(&prefs);", app)
+        opening = (WINDOW / "app/opening.rs").read_text(encoding="utf-8")
+        motion = opening.split("pub(super) fn motion(", 1)[1].split("pub(super) fn stamp(", 1)[0]
+        self.assertIn("battery_saver: car_platform::presence::battery_saver()", motion)
+        self.assertIn("animations_off: !desktop::animations()", motion)
         self.assertIn("Around::Power) => replacement::battery(", app)
         tick = app.split("if due {")[-1].split("data.preview_due", 1)[0]
         self.assertIn("replacement::battery(", tick)

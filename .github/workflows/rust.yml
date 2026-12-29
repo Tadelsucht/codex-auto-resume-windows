@@ -335,12 +335,14 @@ jobs:
         shell: bash
         run: rustup toolchain install
       - name: Build both workspaces (release, the checked flags) and the advanced proxy's server
-        # As the package job builds them, and advserve (car-adv's example), which the advanced proxy's pipe starts, and
+        # As the package job builds them, surface_probe (car-tray's example), which draws for the old tray tests
+        # (tests/rustdiff/surfacehost.py), advserve (car-adv's example), which the advanced proxy's pipe starts, and
         # the advanced lane's car-core-stub (car-adv-bin's example: the stub with the advanced edition's plug).
         shell: bash
         run: |
           (cd src/rust && . tools/rustflags.sh release && cargo build --release --locked)
           (cd src/advanced/rust && . tools/rustflags.sh release && cargo build --release --locked)
+          (cd src/rust && . tools/rustflags.sh release && cargo build --release --locked -p car-tray --example surface_probe)
           (cd src/advanced/rust && . tools/rustflags.sh release && cargo build --release --locked -p car-adv --example advserve)
           (cd src/advanced/rust && . tools/rustflags.sh release && cargo build --release --locked -p car-adv-bin --example car-core-stub)
       - name: Keep the binaries for the lanes
@@ -352,6 +354,7 @@ jobs:
             src/rust/target/release/*.dll
             src/advanced/rust/target/release/*.exe
             src/advanced/rust/target/release/*.dll
+            src/rust/target/release/examples/surface_probe.exe
             src/advanced/rust/target/release/examples/advserve.exe
             src/advanced/rust/target/release/examples/car-core-stub.exe
           retention-days: 7

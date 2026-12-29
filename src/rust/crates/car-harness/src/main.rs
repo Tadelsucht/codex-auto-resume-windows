@@ -197,6 +197,12 @@ fn main() {
 }
 
 fn run() {
+    // Where a diff names a folder for it, a registry of this process's own: setup looks there for another installation,
+    // and a developer's PC has one.
+    if let Err(reason) = car_platform::registry::private_for_this_process() {
+        eprintln!("car-harness: {reason}");
+        std::process::exit(2);
+    }
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.first().map(String::as_str) {
         Some("serve") => std::process::exit(serve()),

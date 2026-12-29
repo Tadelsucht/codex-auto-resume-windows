@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 
 ROOT = Path(__file__).resolve().parents[2]
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -13,10 +14,15 @@ CALLS: dict = {}
 
 
 def executable() -> Path:
+    """The probe: the one named, the one the rust-build job built with the release programs, else built here. rust_lanes.py
+    asks before its tests start: an icon waits five seconds for its first words, and a first build takes a minute."""
     if os.environ.get("CODEX_AR_SURFACE_EXE"):
         return Path(os.environ["CODEX_AR_SURFACE_EXE"])
     workspace = ROOT / "src" / "rust"
     target = Path(os.environ.get("CARGO_TARGET_DIR") or workspace / "target").resolve()
+    ready = target / "release" / "examples" / "surface_probe.exe"
+    if os.environ.get("GITHUB_ACTIONS") == "true" and ready.is_file():
+        return ready
     subprocess.run(["cargo", "build", "--locked", "-j", "3", "-p", "car-tray",
                     "--example", "surface_probe", "--target-dir", str(target)],
                    cwd=workspace, check=True, timeout=600, creationflags=NO_WINDOW)
@@ -27,9 +33,14 @@ class Serve:
     """The probe as one process the run shares: `ask(name, **fields)` writes a line and reads the answer's. Ended with the run."""
 
     def __init__(self):
-        self.process = None
+        self.process, self.lock = None, threading.Lock()
 
     def ask(self, name: str, **fields):
+        """One question at a time: a window's own thread asks beside the test's."""
+        with self.lock:
+            return self._ask(name, fields)
+
+    def _ask(self, name: str, fields: dict):
         import atexit
         CALLS[name] = CALLS.get(name, 0) + 1
         if self.process is None:

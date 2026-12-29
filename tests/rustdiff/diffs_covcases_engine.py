@@ -82,6 +82,10 @@ ONLY = tuple(each for each in os.environ.get("CODEX_AR_COVCASES_ONLY", "").split
 # so the Rust side's driver (the checkout's src) holds it as the product does, and any difference it makes in a trace
 # is held to intended.json like every other.
 DECIDED = {
+    # J10 (STANDARDS; the maintainer, 2026-12-28): a retry and a reset say that every safety check still applies, and a
+    # settings reset that the saved message and the pending recoveries are kept. No scenario of this family reads a reply.
+    "src/codex_auto_resume/control/actions.py": "J10 (maintainer, 2026-12-28): the words of the replies to a retry and a reset",
+    "src/codex_auto_resume/mcp/tools.py": "J10 (maintainer, 2026-12-28): the description of restore_default_settings",
     "src/codex_auto_resume/data/reported.json": "the counts of the reports people send, written whenever one is filed, and "
                                                 "the words that say by which tool (moved to scripts/build, 2026-12-25): no code",
     # Names, paths and addresses in the diagnostics file: no case of this family reads it (its own differences are held by

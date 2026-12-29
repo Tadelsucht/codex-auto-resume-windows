@@ -19,7 +19,13 @@ class SourceTests(unittest.TestCase):
 
     def test_opening_uses_saved_bounds_or_pointer_and_takes_late_words(self):
         app = (WINDOW / "app.rs").read_text(encoding="utf-8")
-        self.assertIn("screens.of(request.bounds.unwrap_or_else(desktop::pointer))", app)
+        self.assertIn("placement::restore(root, &screens, &mut request, sample.is_some())", app)
+        self.assertIn("screens.of(anchor.unwrap_or_else(desktop::pointer))", app)
+        placement = (WINDOW / "app/placement.rs").read_text(encoding="utf-8")
+        restore = placement.split("pub(super) fn restore(", 1)[1].split("\n}", 1)[0]
+        # Bounds asked for are the ones used; an ordinary start opens where the last ordinary close left it.
+        self.assertRegex(restore, r"if !ordinary\(request, probe\) \{\s*return \(false, request\.bounds\);")
+        self.assertIn("(true, saved.map(|place| place.bounds))", restore)
         self.assertIn("initial_data(&client, Duration::from_secs(5))", app)
         self.assertIn("follow.late_words(&data)", app)
         self.assertIn("drawn_at(monitor.dpi, factor)", app)

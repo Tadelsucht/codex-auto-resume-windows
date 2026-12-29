@@ -87492,21 +87492,6 @@
   "family": "diffs_mcp",
   "test": "ToolsDiff.test_homes_and_policies",
   "cases": {
-   "home acts [nu13]": {
-    "reference": {
-     "catalog_entries": 0,
-     "compatible_sentence": 0,
-     "local": []
-    },
-    "rust": {
-     "catalog_entries": 0,
-     "compatible_sentence": 0,
-     "local": [
-      "unavailable",
-      "unavailable"
-     ]
-    }
-   },
    "home golden [nu13]": {
     "reference": {
      "catalog_entries": 0,
@@ -87538,81 +87523,6 @@
     }
    },
    "home fresh [nu13]": {
-    "reference": {
-     "catalog_entries": 0,
-     "compatible_sentence": 0,
-     "local": []
-    },
-    "rust": {
-     "catalog_entries": 0,
-     "compatible_sentence": 0,
-     "local": [
-      "unavailable",
-      "unavailable"
-     ]
-    }
-   },
-   "managed {'disable_auto_resume': True} [nu13]": {
-    "reference": {
-     "catalog_entries": 0,
-     "compatible_sentence": 0,
-     "local": []
-    },
-    "rust": {
-     "catalog_entries": 0,
-     "compatible_sentence": 0,
-     "local": [
-      "unavailable",
-      "unavailable"
-     ]
-    }
-   },
-   "managed {'force_observe_only': True, 'max_recovery_attempts': 1} [nu13]": {
-    "reference": {
-     "catalog_entries": 0,
-     "compatible_sentence": 0,
-     "local": []
-    },
-    "rust": {
-     "catalog_entries": 0,
-     "compatible_sentence": 0,
-     "local": [
-      "unavailable",
-      "unavailable"
-     ]
-    }
-   },
-   "managed {'disable_power_action': True} [nu13]": {
-    "reference": {
-     "catalog_entries": 0,
-     "compatible_sentence": 0,
-     "local": []
-    },
-    "rust": {
-     "catalog_entries": 0,
-     "compatible_sentence": 0,
-     "local": [
-      "unavailable",
-      "unavailable"
-     ]
-    }
-   },
-   "managed {'quiet_hours': [{'start': '22:00', 'end': '07:00'}]} [nu13]": {
-    "reference": {
-     "catalog_entries": 0,
-     "compatible_sentence": 0,
-     "local": []
-    },
-    "rust": {
-     "catalog_entries": 0,
-     "compatible_sentence": 0,
-     "local": [
-      "unavailable",
-      "unavailable"
-     ]
-    }
-   },
-   "garbage settings [nu13]": {
     "reference": {
      "catalog_entries": 0,
      "compatible_sentence": 0,
@@ -87806,200 +87716,6 @@
    }
   },
   "summary": "A stream that carries the compatibility view (the `compat` block of `status`, the bridge's and the MCP server's) carries the NU13 `local` object ({state, recovered, failed, neither, last_day}) beside `reported`, where v0.6.26's view has none; the stream is v0.6.26's to the byte once those objects are taken out (tests/rustdiff/nu13.py), and each case's rust value counts the objects' states."
- },
- {
-  "id": "NU13-status-local-covhost-plug-tools-and-calls",
-  "source": {
-   "file": "DECISIONS.md",
-   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
-  },
-  "family": "diffs_covhost",
-  "test": "SurfacePlugDiff.test_a_plugs_tools_and_calls_at_the_mcp_server",
-  "cases": {
-   "a plug's tool answers echo [nu13]": {
-    "reference": {
-     "local": [],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    },
-    "rust": {
-     "local": [
-      "unavailable"
-     ],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    }
-   },
-   "a plug's tool answers a refusal [nu13]": {
-    "reference": {
-     "local": [],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    },
-    "rust": {
-     "local": [
-      "unavailable"
-     ],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    }
-   },
-   "a plug's tool answers a long refusal [nu13]": {
-    "reference": {
-     "local": [],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    },
-    "rust": {
-     "local": [
-      "unavailable"
-     ],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    }
-   },
-   "a plug's tool answers a blank refusal [nu13]": {
-    "reference": {
-     "local": [],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    },
-    "rust": {
-     "local": [
-      "unavailable"
-     ],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    }
-   },
-   "a plug's tool answers a refusal that is no text [nu13]": {
-    "reference": {
-     "local": [],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    },
-    "rust": {
-     "local": [
-      "unavailable"
-     ],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    }
-   },
-   "a plug's tool answers a long summary [nu13]": {
-    "reference": {
-     "local": [],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    },
-    "rust": {
-     "local": [
-      "unavailable"
-     ],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    }
-   },
-   "a plug's tool answers a summary without data [nu13]": {
-    "reference": {
-     "local": [],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    },
-    "rust": {
-     "local": [
-      "unavailable"
-     ],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    }
-   },
-   "a plug's tool answers data not a dict [nu13]": {
-    "reference": {
-     "local": [],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    },
-    "rust": {
-     "local": [
-      "unavailable"
-     ],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    }
-   },
-   "a plug's tool answers a summary that is no text [nu13]": {
-    "reference": {
-     "local": [],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    },
-    "rust": {
-     "local": [
-      "unavailable"
-     ],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    }
-   },
-   "a plug's tool answers an empty answer [nu13]": {
-    "reference": {
-     "local": [],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    },
-    "rust": {
-     "local": [
-      "unavailable"
-     ],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    }
-   },
-   "a plug's tool answers a list [nu13]": {
-    "reference": {
-     "local": [],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    },
-    "rust": {
-     "local": [
-      "unavailable"
-     ],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    }
-   },
-   "a plug's tool answers a word [nu13]": {
-    "reference": {
-     "local": [],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    },
-    "rust": {
-     "local": [
-      "unavailable"
-     ],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    }
-   },
-   "a plug's tool answers the hook raises [nu13]": {
-    "reference": {
-     "local": [],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    },
-    "rust": {
-     "local": [
-      "unavailable"
-     ],
-     "catalog_entries": 0,
-     "compatible_sentence": 0
-    }
-   }
-  },
-  "summary": "The MCP server's get_status, asked beside a plug's own tools, carries NU13's `local` object in its compat view (here {\"state\": \"unavailable\"}, no tally in the scratch home) where v0.6.26 had none; the stream is v0.6.26's to the byte once it is taken out (tests/rustdiff/nu13.py)."
  },
  {
   "id": "NU11-route-report",
@@ -909237,5 +908953,1321 @@
    "heading order th": {"reference": [null, null, null], "rust": ["เรียงจากน้อยไปมาก", "เรียงจากมากไปน้อย", "ลำดับเริ่มต้น"]}
   },
   "summary": "The window review found that the heading arrow alone conveyed sort order. UI Automation now exposes ascending, descending and default order in each catalog language."
+ },
+ {
+  "id": "J10-every-action",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_bridge_acting",
+  "test": "ActionsDiff.test_every_action_over_every_key",
+  "cases": {
+   "every action, watcher True / line 35": {
+    "reference": {
+     "id": 35,
+     "reply": {
+      "ok": true,
+      "result": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run",
+       "state": "waiting_backoff"
+      }
+     }
+    },
+    "rust": {
+     "id": 35,
+     "reply": {
+      "ok": true,
+      "result": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies",
+       "state": "waiting_backoff"
+      }
+     }
+    }
+   },
+   "every action, watcher False / line 3": {
+    "reference": {
+     "id": 3,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "the watcher is not running, so usage was not checked; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "not_running",
+       "woke": false
+      }
+     }
+    },
+    "rust": {
+     "id": 3,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "the watcher is not running, so usage was not checked; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "not_running",
+       "woke": false
+      }
+     }
+    }
+   },
+   "every action, watcher False / line 35": {
+    "reference": {
+     "id": 35,
+     "reply": {
+      "ok": true,
+      "result": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run",
+       "state": "waiting_backoff"
+      }
+     }
+    },
+    "rust": {
+     "id": 35,
+     "reply": {
+      "ok": true,
+      "result": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies",
+       "state": "waiting_backoff"
+      }
+     }
+    }
+   }
+  },
+  "summary": "J10: the note of a retry or a reset says that every safety check still applies."
+ },
+ {
+  "id": "J10-retry-now",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_bridge_acting",
+  "test": "ActionsDiff.test_retry_now_and_what_stops_reading_usage",
+  "cases": {
+   "retry-now: not running / line 1": {
+    "reference": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "the watcher is not running, so usage was not checked; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "not_running",
+       "woke": false
+      }
+     }
+    },
+    "rust": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "the watcher is not running, so usage was not checked; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "not_running",
+       "woke": false
+      }
+     }
+    }
+   },
+   "retry-now: not running / line 4": {
+    "reference": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "the watcher is not running, so usage was not checked; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "not_running",
+       "woke": false
+      }
+     }
+    },
+    "rust": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "the watcher is not running, so usage was not checked; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "not_running",
+       "woke": false
+      }
+     }
+    }
+   },
+   "retry-now: paused / line 2": {
+    "reference": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: recovery is paused; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "paused",
+       "woke": true
+      }
+     }
+    },
+    "rust": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: recovery is paused; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "paused",
+       "woke": true
+      }
+     }
+    }
+   },
+   "retry-now: paused / line 5": {
+    "reference": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: recovery is paused; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "paused",
+       "woke": true
+      }
+     }
+    },
+    "rust": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: recovery is paused; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "paused",
+       "woke": true
+      }
+     }
+    }
+   },
+   "retry-now: paused by an administrator / line 1": {
+    "reference": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: recovery is paused; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "paused",
+       "woke": true
+      }
+     }
+    },
+    "rust": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: recovery is paused; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "paused",
+       "woke": true
+      }
+     }
+    }
+   },
+   "retry-now: paused by an administrator / line 4": {
+    "reference": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: recovery is paused; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "paused",
+       "woke": true
+      }
+     }
+    },
+    "rust": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: recovery is paused; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "paused",
+       "woke": true
+      }
+     }
+    }
+   },
+   "retry-now: observe only / line 2": {
+    "reference": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: Observe only is on; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "observe_only",
+       "woke": true
+      }
+     }
+    },
+    "rust": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: Observe only is on; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "observe_only",
+       "woke": true
+      }
+     }
+    }
+   },
+   "retry-now: observe only / line 5": {
+    "reference": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: Observe only is on; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "observe_only",
+       "woke": true
+      }
+     }
+    },
+    "rust": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: Observe only is on; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "observe_only",
+       "woke": true
+      }
+     }
+    }
+   },
+   "retry-now: offline / line 2": {
+    "reference": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: Windows reports no internet; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "offline",
+       "woke": true
+      }
+     }
+    },
+    "rust": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: Windows reports no internet; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "offline",
+       "woke": true
+      }
+     }
+    }
+   },
+   "retry-now: offline / line 5": {
+    "reference": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: Windows reports no internet; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "offline",
+       "woke": true
+      }
+     }
+    },
+    "rust": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: Windows reports no internet; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "offline",
+       "woke": true
+      }
+     }
+    }
+   },
+   "retry-now: the conversation off / line 2": {
+    "reference": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: recovery is off for this conversation; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "conversation_off",
+       "woke": true
+      }
+     }
+    },
+    "rust": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: recovery is off for this conversation; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "conversation_off",
+       "woke": true
+      }
+     }
+    }
+   },
+   "retry-now: the conversation off / line 5": {
+    "reference": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: recovery is off for this conversation; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "conversation_off",
+       "woke": true
+      }
+     }
+    },
+    "rust": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "usage was not checked: recovery is off for this conversation; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "conversation_off",
+       "woke": true
+      }
+     }
+    }
+   },
+   "retry-now: the wake raises / line 1": {
+    "reference": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "the watcher is not running, so usage was not checked; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "not_running",
+       "woke": false
+      }
+     }
+    },
+    "rust": {
+     "id": 20,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "the watcher is not running, so usage was not checked; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "not_running",
+       "woke": false
+      }
+     }
+    }
+   },
+   "retry-now: the wake raises / line 4": {
+    "reference": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "the watcher is not running, so usage was not checked; it waits for the reset Codex gave",
+       "state": "waiting_reset",
+       "usage_check": "not_running",
+       "woke": false
+      }
+     }
+    },
+    "rust": {
+     "id": 23,
+     "reply": {
+      "ok": true,
+      "result": {
+       "eligible_at": 1800002540.0,
+       "interruption_id": "7777777777777777777777777777777777777777777777777777777777777777",
+       "note": "the watcher is not running, so usage was not checked; it waits for the reset Codex gave; every safety check still applies",
+       "state": "waiting_reset",
+       "usage_check": "not_running",
+       "woke": false
+      }
+     }
+    }
+   }
+  },
+  "summary": "J10: whatever stopped the reading of usage, the note of a retry says that every safety check still applies."
+ },
+ {
+  "id": "J10-mcp-homes",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_mcp",
+  "test": "ToolsDiff.test_homes_and_policies",
+  "cases": {
+   "home acts / line 9": {
+    "reference": {
+     "id": 9,
+     "jsonrpc": "2.0",
+     "result": {
+      "content": [
+       {
+        "text": "Attempts restored; it is waiting again. Nothing was sent. Note: automatic recovery is off for this conversation; switch it on for this recovery to run.",
+        "type": "text"
+       }
+      ],
+      "structuredContent": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run",
+       "state": "waiting_backoff"
+      }
+     }
+    },
+    "rust": {
+     "id": 9,
+     "jsonrpc": "2.0",
+     "result": {
+      "content": [
+       {
+        "text": "Attempts restored; it is waiting again. Nothing was sent. Note: automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies.",
+        "type": "text"
+       }
+      ],
+      "structuredContent": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies",
+       "state": "waiting_backoff"
+      }
+     }
+    }
+   },
+   "managed {'disable_auto_resume': True} / line 9": {
+    "reference": {
+     "id": 9,
+     "jsonrpc": "2.0",
+     "result": {
+      "content": [
+       {
+        "text": "Attempts restored; it is waiting again. Nothing was sent. Note: automatic recovery is off for this conversation; switch it on for this recovery to run.",
+        "type": "text"
+       }
+      ],
+      "structuredContent": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run",
+       "state": "waiting_backoff"
+      }
+     }
+    },
+    "rust": {
+     "id": 9,
+     "jsonrpc": "2.0",
+     "result": {
+      "content": [
+       {
+        "text": "Attempts restored; it is waiting again. Nothing was sent. Note: automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies.",
+        "type": "text"
+       }
+      ],
+      "structuredContent": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies",
+       "state": "waiting_backoff"
+      }
+     }
+    }
+   },
+   "managed {'force_observe_only': True, 'max_recovery_attempts': 1} / line 9": {
+    "reference": {
+     "id": 9,
+     "jsonrpc": "2.0",
+     "result": {
+      "content": [
+       {
+        "text": "Attempts restored; it is waiting again. Nothing was sent. Note: automatic recovery is off for this conversation; switch it on for this recovery to run.",
+        "type": "text"
+       }
+      ],
+      "structuredContent": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run",
+       "state": "waiting_backoff"
+      }
+     }
+    },
+    "rust": {
+     "id": 9,
+     "jsonrpc": "2.0",
+     "result": {
+      "content": [
+       {
+        "text": "Attempts restored; it is waiting again. Nothing was sent. Note: automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies.",
+        "type": "text"
+       }
+      ],
+      "structuredContent": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies",
+       "state": "waiting_backoff"
+      }
+     }
+    }
+   },
+   "managed {'disable_power_action': True} / line 9": {
+    "reference": {
+     "id": 9,
+     "jsonrpc": "2.0",
+     "result": {
+      "content": [
+       {
+        "text": "Attempts restored; it is waiting again. Nothing was sent. Note: automatic recovery is off for this conversation; switch it on for this recovery to run.",
+        "type": "text"
+       }
+      ],
+      "structuredContent": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run",
+       "state": "waiting_backoff"
+      }
+     }
+    },
+    "rust": {
+     "id": 9,
+     "jsonrpc": "2.0",
+     "result": {
+      "content": [
+       {
+        "text": "Attempts restored; it is waiting again. Nothing was sent. Note: automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies.",
+        "type": "text"
+       }
+      ],
+      "structuredContent": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies",
+       "state": "waiting_backoff"
+      }
+     }
+    }
+   },
+   "managed {'quiet_hours': [{'start': '22:00', 'end': '07:00'}]} / line 9": {
+    "reference": {
+     "id": 9,
+     "jsonrpc": "2.0",
+     "result": {
+      "content": [
+       {
+        "text": "Attempts restored; it is waiting again. Nothing was sent. Note: automatic recovery is off for this conversation; switch it on for this recovery to run.",
+        "type": "text"
+       }
+      ],
+      "structuredContent": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run",
+       "state": "waiting_backoff"
+      }
+     }
+    },
+    "rust": {
+     "id": 9,
+     "jsonrpc": "2.0",
+     "result": {
+      "content": [
+       {
+        "text": "Attempts restored; it is waiting again. Nothing was sent. Note: automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies.",
+        "type": "text"
+       }
+      ],
+      "structuredContent": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies",
+       "state": "waiting_backoff"
+      }
+     }
+    }
+   },
+   "garbage settings / line 9": {
+    "reference": {
+     "id": 9,
+     "jsonrpc": "2.0",
+     "result": {
+      "content": [
+       {
+        "text": "Attempts restored; it is waiting again. Nothing was sent. Note: automatic recovery is off for this conversation; switch it on for this recovery to run.",
+        "type": "text"
+       }
+      ],
+      "structuredContent": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run",
+       "state": "waiting_backoff"
+      }
+     }
+    },
+    "rust": {
+     "id": 9,
+     "jsonrpc": "2.0",
+     "result": {
+      "content": [
+       {
+        "text": "Attempts restored; it is waiting again. Nothing was sent. Note: automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies.",
+        "type": "text"
+       }
+      ],
+      "structuredContent": {
+       "interruption_id": "9999999999999999999999999999999999999999999999999999999999999999",
+       "note": "automatic recovery is off for this conversation; switch it on for this recovery to run; every safety check still applies",
+       "state": "waiting_backoff"
+      }
+     }
+    }
+   }
+  },
+  "summary": "J10: the answer to a budget reset says that every safety check still applies."
+ },
+ {
+  "id": "J10-description-plug-tools",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "v0.6.29, the defects of the bug hunt (the maintainer, 2026-12-22: every defect found is fixed in v0.6.29)"
+  },
+  "family": "diffs_covhost",
+  "test": "SurfacePlugDiff.test_a_plugs_tools_and_calls_at_the_mcp_server",
+  "cases": {
+   "tools/list with a plug's tools / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   },
+   "a plug that defers / line 1": {
+    "reference": {
+     "$sha256": "61e23361b547ac92811f19b4670faf2429c4c78468cbdfd6467b59c375186213"
+    },
+    "rust": {
+     "$sha256": "fe94969804a4b13c71f0efef6d8f617fc3ed465dbdd259d6848c89d3c53929a7"
+    }
+   },
+   "a plug whose tools raise / line 1": {
+    "reference": {
+     "$sha256": "61e23361b547ac92811f19b4670faf2429c4c78468cbdfd6467b59c375186213"
+    },
+    "rust": {
+     "$sha256": "fe94969804a4b13c71f0efef6d8f617fc3ed465dbdd259d6848c89d3c53929a7"
+    }
+   },
+   "tools that are no list / line 1": {
+    "reference": {
+     "$sha256": "61e23361b547ac92811f19b4670faf2429c4c78468cbdfd6467b59c375186213"
+    },
+    "rust": {
+     "$sha256": "fe94969804a4b13c71f0efef6d8f617fc3ed465dbdd259d6848c89d3c53929a7"
+    }
+   },
+   "a plug's tool answers echo / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   },
+   "a plug's tool answers a refusal / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   },
+   "a plug's tool answers a long refusal / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   },
+   "a plug's tool answers a blank refusal / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   },
+   "a plug's tool answers a refusal that is no text / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   },
+   "a plug's tool answers a long summary / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   },
+   "a plug's tool answers a summary without data / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   },
+   "a plug's tool answers data not a dict / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   },
+   "a plug's tool answers a summary that is no text / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   },
+   "a plug's tool answers an empty answer / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   },
+   "a plug's tool answers a list / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   },
+   "a plug's tool answers a word / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   },
+   "a plug's tool answers the hook raises / line 1": {
+    "reference": {
+     "$sha256": "1098aa1f665ee755508607cf9b5750ccd25a10225bb9ce132b9b13cff94c486f"
+    },
+    "rust": {
+     "$sha256": "f5957bd7e458b7f3af9148932d44216ce7dce22913169b98e5acb69f6f741e6d"
+    }
+   }
+  },
+  "summary": "J10: the description of restore_default_settings says that the saved message and the pending recoveries are kept."
+ },
+ {
+  "id": "NU13-status-local-mcp-homes-lines",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_mcp",
+  "test": "ToolsDiff.test_homes_and_policies",
+  "cases": {
+   "home acts / line 1 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "home acts / line 2 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "managed {'disable_auto_resume': True} / line 1 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "managed {'disable_auto_resume': True} / line 2 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "managed {'force_observe_only': True, 'max_recovery_attempts': 1} / line 1 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "managed {'force_observe_only': True, 'max_recovery_attempts': 1} / line 2 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "managed {'disable_power_action': True} / line 1 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "managed {'disable_power_action': True} / line 2 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "managed {'quiet_hours': [{'start': '22:00', 'end': '07:00'}]} / line 1 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "managed {'quiet_hours': [{'start': '22:00', 'end': '07:00'}]} / line 2 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "garbage settings / line 1 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "garbage settings / line 2 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   }
+  },
+  "summary": "The compatibility view carries NU13's `local` object beside `reported`, where v0.6.26's has none (a stream with J10's words is judged line by line, so each line that carries the object is named)."
+ },
+ {
+  "id": "NU13-status-local-covhost-plug-lines",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_covhost",
+  "test": "SurfacePlugDiff.test_a_plugs_tools_and_calls_at_the_mcp_server",
+  "cases": {
+   "a plug's tool answers echo / line 6 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "a plug's tool answers a refusal / line 6 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "a plug's tool answers a long refusal / line 6 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "a plug's tool answers a blank refusal / line 6 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "a plug's tool answers a refusal that is no text / line 6 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "a plug's tool answers a long summary / line 6 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "a plug's tool answers a summary without data / line 6 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "a plug's tool answers data not a dict / line 6 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "a plug's tool answers a summary that is no text / line 6 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "a plug's tool answers an empty answer / line 6 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "a plug's tool answers a list / line 6 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "a plug's tool answers a word / line 6 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   },
+   "a plug's tool answers the hook raises / line 6 [nu13]": {
+    "reference": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": []
+    },
+    "rust": {
+     "catalog_entries": 0,
+     "compatible_sentence": 0,
+     "local": [
+      "unavailable"
+     ]
+    }
+   }
+  },
+  "summary": "get_status, asked beside a plug's own tools, carries NU13's `local` object, where v0.6.26 had none (a stream with J10's words is judged line by line, so each line that carries the object is named)."
+ },
+ {
+  "id": "F7-sign-in-value-of-nothing",
+  "source": {
+   "file": "AUDIT-v0628.md",
+   "text": "2026-12-28, F7: setup refuses only where another installation is positively there"
+  },
+  "family": "diffs_cli",
+  "test": "SetupDiff.test_every_command",
+  "cases": {
+   "setup where the sign-in value's program is gone": {
+    "reference": {
+     "calls": [
+      "startup_read"
+     ],
+     "code": 1,
+     "files": [],
+     "stdout": "Another auto-resume installation is already registered to start at sign-in. Running two watchers could resume the same task twice, so setup stopped. Remove the other installation first, then run setup again.\r\n  \"C:\\other\\pythonw.exe\" \"C:\\other\\watcher-launcher.py\" run\r\n"
+    },
+    "rust": {
+     "calls": [
+      "startup_read",
+      "register_aumid",
+      "shortcut_install",
+      "install_protocol",
+      "startup_install",
+      "addremove_register",
+      "watcher_running",
+      "launch",
+      "poll",
+      "sleep"
+     ],
+     "code": 2,
+     "files": [
+      "home/.owned-by-codex-auto-resume",
+      "home/codex-auto-resume.ico",
+      "home/logs/auto-resume.log",
+      "home/runtime.json"
+     ],
+     "stdout": "Codex Auto Resume is ready to be configured.\r\n\r\nDefault behavior:\r\n  ✓ Resume after a usage-limit reset\r\n  ✓ Resume only the exact interrupted task\r\n  ✓ Wait until usage becomes available\r\n  ✓ Do not resume when state is uncertain\r\n\r\nAuto resume is set up, but the watcher could not be confirmed running. Open the Dashboard, or run `doctor`, to check.\r\nIt will also start automatically when you sign in to Windows.\r\n\r\nstate: <workspace>\\home\r\n"
+    }
+   }
+  },
+  "summary": "A sign-in value whose program is gone names no other installation, so setup goes on, where v0.6.26 stopped."
  }
 ]

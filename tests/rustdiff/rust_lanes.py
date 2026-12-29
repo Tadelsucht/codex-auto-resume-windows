@@ -106,6 +106,11 @@ def parts_module():
     return deal.parts_module()
 
 
+def surface_probe() -> Path:
+    """The program that draws for the old tray tests, there before any of them starts (surfacehost.py)."""
+    return _load("rustdiff_surfacehost", HERE / "surfacehost.py").executable()
+
+
 def suites(lane: str) -> tuple:
     """The suites this lane runs on Rust, each with test_parts' own environment for it: tests/ alone, as the lane's edition."""
     parts = parts_module()
@@ -720,6 +725,7 @@ def main(argv=None) -> int:
         return 1
     if args.proxy:
         return run_proxy(part, args.report, args.reference_python, args.seconds, args.reach, args.outcomes)
+    os.environ["CODEX_AR_SURFACE_EXE"] = str(surface_probe())
     if args.files:
         if part or args.seconds:
             parser.error("--files runs the files named, not a part")
