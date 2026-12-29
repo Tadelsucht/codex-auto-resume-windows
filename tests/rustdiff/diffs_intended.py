@@ -207,7 +207,7 @@ class Nu13Parts(unittest.TestCase):
         self.assertEqual(made, {"local": [], "catalog_entries": len(nu13.ADDED), "compatible_sentence": 1,
                                 "moved_words": len(nu13.MOVED), "setup_words": len(nu13.SETUP), "maker_sentence": 1,
                                 "history_words": len(nu13.HISTORY), "logs76_words": len(nu13.LOGS76), "memnow_words": len(nu13.MEMNOW),
-                                "weekly_sentence": 1})
+                                "read_words": len(nu13.READ_WORDS), "weekly_sentence": 1})
 
     def test_every_catalog_is_the_tags_once_the_saved_resets_sentence_is_put_back(self):
         # Seat resetname: the sentence changed in every language, once in each catalog and under a count of its own.
@@ -257,7 +257,7 @@ class Nu13Parts(unittest.TestCase):
         self.assertEqual(kinds, {"catalog_entries": len(nu13.ADDED), "moved_words": len(nu13.MOVED),
                                  "setup_words": len(nu13.SETUP), "history_words": len(nu13.HISTORY),
                                  "logs76_words": len(nu13.LOGS76), "memnow_words": len(nu13.MEMNOW),
-                                 "sort_words": len(nu13.SORT)})
+                                 "read_words": len(nu13.READ_WORDS), "sort_words": len(nu13.SORT)})
         per = sum(kinds.values())
         judged = []
 

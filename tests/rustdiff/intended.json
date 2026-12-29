@@ -910269,5 +910269,3921 @@
    }
   },
   "summary": "A sign-in value whose program is gone names no other installation, so setup goes on, where v0.6.26 stopped."
+ },
+ {
+  "id": "NU12b-words-auditleft-the-strings-answer-in-every-language",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_auditleft",
+  "test": "O4WordsDiff.test_the_strings_answer_in_every_language",
+  "cases": {
+   "strings en [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings ko [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings ja [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings zh-CN [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings zh-TW [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings es [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings de [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings fr [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings pt-BR [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings ru [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings it [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings tr [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings pl [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings uk [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings vi [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings id [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings ar [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings he [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings fa [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings cs [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings hu [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings th [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-bridge-commands-a-huge-home",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_bridge_commands",
+  "test": "DamagedDiff.test_a_huge_home",
+  "cases": {
+   "1,500 records [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-bridge-commands-no-home-and-no-state",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_bridge_commands",
+  "test": "DamagedDiff.test_no_home_and_no_state",
+  "cases": {
+   "fresh, watcher True [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "fresh, watcher False [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "fresh, watcher None [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "empty, watcher True [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "empty, watcher False [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "empty, watcher None [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-bridge-commands-older-watchers-states",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_bridge_commands",
+  "test": "DamagedDiff.test_older_watchers_states",
+  "cases": {
+   "v0.6.10 under the install lock=True [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "v0.6.10 under the install lock=False [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "v0.6.13 under the install lock=True [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "v0.6.13 under the install lock=False [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-bridge-commands-settings-files",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_bridge_commands",
+  "test": "DamagedDiff.test_settings_files",
+  "cases": {
+   "garbage [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "empty [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "a list [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "null [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "a folder [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "missing [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "nested 100 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "nested 100000 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "huge [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "NaN [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "a lone surrogate [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "wrong types [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "an older config_version [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "a newer config_version [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "unknown fields [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "not UTF-8 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "a byte order mark [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-bridge-commands-states-of-other-schemas",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_bridge_commands",
+  "test": "DamagedDiff.test_states_of_other_schemas",
+  "cases": {
+   "schema 6, unmarked [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "schema 99 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "schema 0 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "schema 4 of the golden installation [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-bridge-commands-states-that-cannot-be-opened",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_bridge_commands",
+  "test": "DamagedDiff.test_states_that_cannot_be_opened",
+  "cases": {
+   "garbage [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "empty file [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "a header only [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-bridge-commands-the-one-shot-form",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_bridge_commands",
+  "test": "EdgesDiff.test_the_one_shot_form",
+  "cases": {
+   "one-shot ['strings'] [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-bridge-commands-every-golden-case",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_bridge_commands",
+  "test": "GoldenCasesDiff.test_every_golden_case",
+  "cases": {
+   "strings (watcher running) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "strings (watcher not running) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-bridge-commands-languages-and-environment",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_bridge_commands",
+  "test": "WorldDiff.test_languages_and_environment",
+  "cases": {
+   "world {\"languages\": [\"ko-KR\"]} [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 12
+    }
+   },
+   "world {\"languages\": [\"ja\", \"en\"]} [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 12
+    }
+   },
+   "world {\"languages\": [\"zh-Hant-TW\"]} [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 12
+    }
+   },
+   "world {\"languages\": [\"pt-BR\"]} [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 12
+    }
+   },
+   "world {\"languages\": [\"xx-YY\"]} [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 12
+    }
+   },
+   "world {\"languages\": []} [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 12
+    }
+   },
+   "world {\"environ\": {\"CODEX_AUTO_RESUME_LANG\": \"de\"}} [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 12
+    }
+   },
+   "world {\"environ\": {\"CODEX_AUTO_RESUME_LANG\": \" fr \"}} [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 12
+    }
+   },
+   "world {\"environ\": {\"LANG\": \"ru_RU.UTF-8\"}} [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 12
+    }
+   },
+   "world {\"environ\": {\"LANG\": \"es_ES.UTF-8\", \"LC_ALL\": \"C\"}} [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 12
+    }
+   },
+   "world {\"environ\": {\"LANG\": \"ar_SA.UTF-8\"}, \"languages\": [\"he\"]} [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 12
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-leaves-words-catalogs",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_leaves_words",
+  "test": "CatalogsDiff.test_catalogs",
+  "cases": {
+   "catalogs#77d8d0e49a69 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#78a0576fb0d6 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#1b5a3f182593 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#25dde3a33835 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#908d8b5227cf [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#87f8a698b5a8 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#ff6db795aa64 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#c39126e086f7 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#e7e3a4c3442d [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#1704516d4337 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#667a2d87c02d [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#e57cf0807083 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#bcc683c8f678 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#491d4ddec8a8 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#de4e818697c6 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#0e8e2430b28a [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#8688a0fbc361 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#894e4a0ae1bf [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#33e30b3c3a89 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#6b061a70a169 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#20d839c76675 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#95ce0b37a109 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#5c6245a00a97 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#820575cb7e4d [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#a909eee0ac79 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#802a0fd58485 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#8736d0ff04a9 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#d7028969f9fa [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#b036b6127dfa [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#c01e38164d31 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#8c79ebafe5ed [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#a58c70674c0d [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#af05fc84786e [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#b2716c7579a6 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#302dec598ecf [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#9ba2adbabd2e [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#d1d1f8e09107 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#f03420b72004 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#fee2253a8713 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#4567007c8791 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#8ddb998e8cbb [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#9a867a4ba893 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#a0a4cf42887a [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#d416bb6b9378 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "catalogs#f3214cf00432 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-mcp-pieces-and-pages",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_mcp",
+  "test": "PanelDiff.test_pieces_and_pages",
+  "cases": {
+   "page {} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"light\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"dark\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"Dark\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"soft\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"classic\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"still\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\", \"theme\": \"dark\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.25} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.5} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 2.25} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 3} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": true} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": \"2\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 0.5} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.001} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": null} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Segoe UI\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Malgun Gothic\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"  \"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Some Face\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": {\"note\": \"</script><b>\", \"settings\": {\"theme\": \"dark\"}}} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": null} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"birthday\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"new_year\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"christmas\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"seollal\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"chuseok\"} (world 0) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"light\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"dark\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"Dark\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"soft\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"classic\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"still\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\", \"theme\": \"dark\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.25} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.5} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 2.25} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 3} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": true} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": \"2\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 0.5} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.001} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": null} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Segoe UI\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Malgun Gothic\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"  \"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Some Face\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": {\"note\": \"</script><b>\", \"settings\": {\"theme\": \"dark\"}}} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": null} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"birthday\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"new_year\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"christmas\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"seollal\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"chuseok\"} (world 1) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"light\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"dark\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"Dark\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"soft\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"classic\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"still\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\", \"theme\": \"dark\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.25} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.5} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 2.25} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 3} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": true} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": \"2\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 0.5} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.001} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": null} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Segoe UI\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Malgun Gothic\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"  \"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Some Face\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": {\"note\": \"</script><b>\", \"settings\": {\"theme\": \"dark\"}}} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": null} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"birthday\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"new_year\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"christmas\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"seollal\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"chuseok\"} (world 2) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"light\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"dark\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"Dark\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"soft\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"classic\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"still\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\", \"theme\": \"dark\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.25} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.5} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 2.25} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 3} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": true} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": \"2\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 0.5} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.001} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": null} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Segoe UI\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Malgun Gothic\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"  \"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Some Face\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": {\"note\": \"</script><b>\", \"settings\": {\"theme\": \"dark\"}}} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": null} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"birthday\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"new_year\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"christmas\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"seollal\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"chuseok\"} (world 3) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"light\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"dark\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"Dark\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"soft\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"classic\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"still\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\", \"theme\": \"dark\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.25} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.5} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 2.25} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 3} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": true} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": \"2\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 0.5} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.001} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": null} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Segoe UI\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Malgun Gothic\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"  \"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Some Face\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": {\"note\": \"</script><b>\", \"settings\": {\"theme\": \"dark\"}}} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": null} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"birthday\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"new_year\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"christmas\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"seollal\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"chuseok\"} (world 4) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"light\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"dark\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"Dark\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"soft\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"classic\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"still\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\", \"theme\": \"dark\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.25} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.5} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 2.25} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 3} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": true} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": \"2\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 0.5} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.001} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": null} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Segoe UI\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Malgun Gothic\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"  \"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Some Face\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": {\"note\": \"</script><b>\", \"settings\": {\"theme\": \"dark\"}}} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": null} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"birthday\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"new_year\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"christmas\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"seollal\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"chuseok\"} (world 5) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"light\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"dark\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"Dark\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"soft\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"classic\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"still\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\", \"theme\": \"dark\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.25} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.5} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 2.25} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 3} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": true} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": \"2\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 0.5} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.001} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": null} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Segoe UI\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Malgun Gothic\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"  \"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Some Face\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": {\"note\": \"</script><b>\", \"settings\": {\"theme\": \"dark\"}}} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": null} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"birthday\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"new_year\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"christmas\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"seollal\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"chuseok\"} (world 6) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"light\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"dark\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"theme\": \"Dark\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"soft\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"classic\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"still\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"design\": \"plain\", \"theme\": \"dark\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.25} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.5} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 2.25} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 3} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": true} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": \"2\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 0.5} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"text\": 1.001} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": null} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Segoe UI\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Malgun Gothic\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"  \"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"face\": \"Some Face\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": {\"note\": \"</script><b>\", \"settings\": {\"theme\": \"dark\"}}} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"data\": null} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"birthday\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"new_year\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"christmas\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"seollal\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "page {\"day\": \"chuseok\"} (world 7) [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-mcp-resource-read",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_mcp",
+  "test": "PanelDiff.test_resource_read",
+  "cases": {
+   "resources/read 0 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 6
+    }
+   },
+   "resources/read 1 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 6
+    }
+   },
+   "resources/read 2 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 6
+    }
+   },
+   "resources/read 3 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 6
+    }
+   },
+   "resources/read 4 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 6
+    }
+   },
+   "resources/read 5 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 6
+    }
+   },
+   "resources/read 6 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 6
+    }
+   },
+   "resources/read 7 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 6
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-surface-popup-tray",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_surface_popup",
+  "test": "TrayDiff.test_tray",
+  "cases": {
+   "tray#97ff81907302 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#72bf3a09ba32 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#4c8e6e7fc04b [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#ef528e18d4f3 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#7e33edcc10aa [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#51a222fd3420 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#b73285663805 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#53d5ce3adff7 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#a2c4027b1a34 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#45ed5ed0dc52 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#be863bead12f [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#cddf02b79b7c [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#1ffd117d7980 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#8b950631b8d3 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#ae51a441a16f [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#907f0f833fbd [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#86e8ddec15cd [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#c7b95eb1f40b [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#662e5548c410 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#9565218e767f [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#1afc6df92427 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#1d72f6225fc3 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#01d58a37ae2f [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#f92fa8bd1a06 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#05a1abd7e121 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#af8b9bcd0ea1 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#b316367c800b [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#64c0a9026aa5 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 6
+    }
+   },
+   "tray#4bcdab027d48 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#c501fea265f2 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#07a5ea7d2c19 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#3292021da28a [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#e4ce42f5950d [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#ed7de7d12f84 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#9fb9688cc3ee [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#84ce382c2e85 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#0683adddfcff [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#e0690874eb0d [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#c5bc6e476699 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#53837114108d [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#b15420eedd4d [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#b33557d196e3 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#83d1c9bdb379 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#74f432990212 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#25b41e4e4da1 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#992ed6882da8 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#6b05eef6a4f2 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#ae5a6ea5113a [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#daf9e6d6fda5 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#0dca41c114b4 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#88f40c128528 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#bfeea07565bd [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#8181198cdb4e [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#81a7ad2330b7 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#a831bf9e030b [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#b2467336420e [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#d9e72557a754 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#73bf77daacfa [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#6f3fc442a6ad [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#3aab6754a36a [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#afbff28cedfc [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#987cc7d4ce6e [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#7c241113abe5 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#e5b3408dc565 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#cf4ef2c66a74 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#029ea8d9c70f [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#f7f33a2ed73e [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#865fc43e3d9e [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#aa9d1413655d [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#5f80cf9603f8 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#178731a014be [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#4932ac0ae9d0 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#888c21591eb4 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#0cea5ad964d5 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "tray#21e2eabd82cc [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "NU12b-words-surface-popup-words",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "NU11-NU13 move into v0.6.27 (maintainer, 2026-12-04 ~05:10)"
+  },
+  "family": "diffs_surface_popup",
+  "test": "WordsDiff.test_words",
+  "cases": {
+   "popup-words#2e169c14299d [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#ff6dc29d87f7 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#73153d63da6c [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#617474c0fea3 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#162328a6055e [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#f4c6fd6a5b71 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#fdb0f893483e [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#970dccbc7261 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#69be745d4e83 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#04a382f611fb [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#431368a6fc78 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#1a1337c0a0c2 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#54d2bde9ebc1 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#657fcf5bdd1a [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#9561c62b1c18 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#8ddd18433258 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#487d08213af4 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#bc19d7765c5a [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#4caf596c97bc [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#89608050ce8d [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#b0b2304b9ac7 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#e9a64e0997a9 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#93dc5a678853 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#b1de3561cda6 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#b784ffa7e12f [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#9d8981718f1f [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#0af908109c80 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   },
+   "popup-words#9012012f6e55 [nu12b]": {
+    "reference": {
+     "read_words": 0
+    },
+    "rust": {
+     "read_words": 3
+    }
+   }
+  },
+  "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
  }
 ]

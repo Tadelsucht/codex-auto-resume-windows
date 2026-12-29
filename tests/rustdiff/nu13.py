@@ -80,7 +80,7 @@ from pathlib import Path
 import re
 import sys
 
-from rustdiff.gen_catalogs import SORT_WORDS as SORT
+from rustdiff.gen_catalogs import READ_WORDS, SORT_WORDS as SORT
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCALES = ROOT / "src" / "codex_auto_resume" / "locales"
@@ -238,9 +238,10 @@ def take_out(got: str, want=None) -> tuple[str, dict]:
             states += [each[0] for each in found]
             got = pattern.sub("", got)
     sorting = dict.fromkeys(SORT, 0)
+    reads = dict.fromkeys(READ_WORDS, 0)
     entries = compatible = moved = setup = maker = history = logs76 = memnow = weekly = 0
     for ours, old in pairs():
-        for key in ADDED + MOVED + SETUP + HISTORY + LOGS76 + MEMNOW + SORT:
+        for key in ADDED + MOVED + SETUP + HISTORY + LOGS76 + MEMNOW + SORT + READ_WORDS:
             value = ours.get(key)
             if value is None:
                 continue
@@ -267,6 +268,8 @@ def take_out(got: str, want=None) -> tuple[str, dict]:
                                         history += count
                                     elif key in LOGS76:
                                         logs76 += count
+                                    elif key in READ_WORDS:
+                                        reads[key] += count
                                     elif key in SORT:
                                         sorting[key] += count
                                     elif key in MEMNOW:
@@ -289,6 +292,8 @@ def take_out(got: str, want=None) -> tuple[str, dict]:
                                             history += count
                                         elif key in LOGS76:
                                             logs76 += count
+                                        elif key in READ_WORDS:
+                                            reads[key] += count
                                         elif key in SORT:
                                             sorting[key] += count
                                         elif key in MEMNOW:
@@ -302,11 +307,13 @@ def take_out(got: str, want=None) -> tuple[str, dict]:
         got = box[0]
     # The exact translations are held by O4WordsDiff. Each whole catalog already
     # counted under memnow must carry each heading status exactly once.
+    if any(n != memnow for n in reads.values()):
+        raise AssertionError(("documented reads per catalog", reads, memnow))
     if any(n != memnow for n in sorting.values()):
         raise AssertionError(("heading statuses per catalog", sorting, memnow))
     return got, {"local": states, "catalog_entries": entries, "compatible_sentence": compatible, "moved_words": moved,
                  "setup_words": setup, "maker_sentence": maker, "history_words": history, "logs76_words": logs76,
-                 "memnow_words": memnow, "weekly_sentence": weekly}
+                 "memnow_words": memnow, "read_words": sum(reads.values()), "weekly_sentence": weekly}
 
 
 def reviewed() -> dict:
@@ -401,6 +408,7 @@ def judge(test, label: str, made: dict) -> None:
              ("makerword", NO_MAKER, {"maker_sentence": made.pop("maker_sentence")}),
              ("hist76", NO_HISTORY, {"history_words": made.pop("history_words", 0)}),
              ("logs76", NO_LOGS76, {"logs76_words": made.pop("logs76_words", 0)}),
+             ("nu12b", {"read_words": 0}, {"read_words": made.pop("read_words", 0)}),
              ("memnow", NO_MEMNOW, {"memnow_words": made.pop("memnow_words", 0)}),
              ("resetname", NO_WEEKLY, {"weekly_sentence": made.pop("weekly_sentence", 0)})]
     if made != NOTHING:
@@ -421,6 +429,7 @@ def added_per_catalog() -> dict | None:
                  "setup_words": sum(key in SETUP for key in added), "history_words": sum(key in HISTORY for key in added),
                  "logs76_words": sum(key in LOGS76 for key in added),
                  "memnow_words": sum(key in MEMNOW for key in added),
+                 "read_words": sum(key in READ_WORDS for key in added),
                  "sort_words": sum(key in SORT for key in added)}
         if sum(kinds.values()) != len(added) or any(key not in ours for key in old) or found not in (None, kinds):
             return None
@@ -444,6 +453,7 @@ def settle_counts(test, label: str, counts) -> bool:
                         "moved_words": kinds["moved_words"] * times, "setup_words": kinds["setup_words"] * times,
                         "maker_sentence": 0, "history_words": kinds["history_words"] * times,
                         "logs76_words": kinds["logs76_words"] * times,
+                        "read_words": kinds["read_words"] * times,
                         "memnow_words": kinds["memnow_words"] * times, "weekly_sentence": 0})
     return True
 

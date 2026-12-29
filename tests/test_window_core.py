@@ -116,6 +116,15 @@ class SourceTests(unittest.TestCase):
         old = b'"installer.done.unsaved": "You have unsaved changes in Settings.'
         self.assertEqual(prior.count(old), 1)
         expected = prior.replace(old, old.replace(b"Settings", b"{page}"))
+        # The documented read and its three names follow the send route.
+        route = next(row for row in expected.splitlines(keepends=True) if b'"compat.route.meaning":' in row)
+        self.assertEqual(expected.count(route), 1)
+        added = (
+            b'          "compat.read.documented": "Codex\'s database changed, so this is read by asking Codex itself: {what}",\n'
+            b'          "compat.read.history": "history",\n'
+            b'          "compat.read.queue": "queue",\n'
+        )
+        expected = expected.replace(route, route + added)
         self.assertEqual((ROOT / strings).read_bytes().replace(b"\r\n", b"\n"), expected)
 
         done = subprocess.run(["git", "diff", "--quiet", "65c2b0e5f", "--", "tests/golden/bridge",
