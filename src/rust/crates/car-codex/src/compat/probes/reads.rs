@@ -1,5 +1,6 @@
 use super::super::standing::{READ_CHECKS, UNKNOWN, failed};
 use super::*;
+use crate::appserver::READ_METHODS;
 use std::time::{Duration, Instant};
 
 type Verdicts = [&'static str; 2];
@@ -41,11 +42,8 @@ fn judge(document: &Value) -> Verdicts {
         return [UNKNOWN; 2];
     }
     let offers = |method: &str| client.iter().any(|(name, _)| name == method.as_bytes());
-    [
-        offers("thread/turns/list") && offers("thread/items/list"),
-        offers("thread/queue/list"),
-    ]
-    .map(|yes| if yes { PASS } else { FAIL })
+    let [turns, items, queue] = READ_METHODS;
+    [offers(turns) && offers(items), offers(queue)].map(|yes| if yes { PASS } else { FAIL })
 }
 
 // One attempt across homes. Only an inconclusive schema expires, on demand.
