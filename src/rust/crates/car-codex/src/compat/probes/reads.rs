@@ -1,5 +1,6 @@
 use super::super::standing::{READ_CHECKS, UNKNOWN, failed};
 use super::*;
+use std::time::{Duration, Instant};
 
 type Verdicts = [&'static str; 2];
 
@@ -47,24 +48,46 @@ fn judge(document: &Value) -> Verdicts {
     .map(|yes| if yes { PASS } else { FAIL })
 }
 
-// Keep only three verdicts, including an unsuccessful attempt, per checked engine stamp.
+// One attempt across homes. Only an inconclusive schema expires, on demand.
+const RETRY: Duration = Duration::from_secs(20 * 60);
+
+struct Entry {
+    exe: String,
+    stamp: (u64, u64),
+    answers: Verdicts,
+    asked: Instant,
+}
+
 #[derive(Default)]
-struct Cache(Vec<(String, (u64, u64), Verdicts)>);
+struct Cache(Vec<Entry>);
 
 impl Cache {
-    fn get(&mut self, exe: &str, stamp: (u64, u64), ask: impl FnOnce() -> Verdicts) -> Verdicts {
-        if let Some((_, _, answers)) = self
-            .0
-            .iter()
-            .find(|(path, at, _)| path == exe && *at == stamp)
-        {
-            return *answers;
+    fn get(
+        &mut self,
+        exe: &str,
+        stamp: (u64, u64),
+        now: Instant,
+        ask: impl FnOnce() -> Verdicts,
+    ) -> Verdicts {
+        if let Some(entry) = self.0.iter_mut().find(|e| e.exe == exe && e.stamp == stamp) {
+            if entry.answers.contains(&UNKNOWN)
+                && now.saturating_duration_since(entry.asked) >= RETRY
+            {
+                entry.answers = ask();
+                entry.asked = now;
+            }
+            return entry.answers;
         }
         let answers = ask();
         if self.0.len() >= 16 {
             self.0.remove(0);
         }
-        self.0.push((exe.to_owned(), stamp, answers));
+        self.0.push(Entry {
+            exe: exe.to_owned(),
+            stamp,
+            answers,
+            asked: now,
+        });
         answers
     }
 }
@@ -85,7 +108,7 @@ pub(crate) fn verdicts(backend: &Backend) -> Option<Verdicts> {
     {
         return None;
     }
-    let answers = CACHE.try_lock().ok()?.get(exe, at, || {
+    let answers = CACHE.try_lock().ok()?.get(exe, at, Instant::now(), || {
         crate::schema::ask_schema_with(backend, judge)
             .1
             .unwrap_or([UNKNOWN; 2])
@@ -99,8 +122,10 @@ mod tests {
     use car_machine::compat::loads;
 
     #[test]
-    fn one_attempt_per_engine_stamp_even_if_unavailable() {
+    fn only_unknown_retries_after_twenty_minutes_per_engine_stamp() {
         let mut cache = Cache::default();
+        let start = Instant::now();
+        let due = start + Duration::from_secs(1200);
         for n in 0..32 {
             for exe in ["one", "two"] {
                 let expected = if exe == "one" {
@@ -108,8 +133,27 @@ mod tests {
                 } else {
                     [PASS; 2]
                 };
-                assert_eq!(cache.get(exe, (5, n), || expected), expected);
-                assert_eq!(cache.get(exe, (5, n), || panic!("asked again")), expected);
+                assert_eq!(cache.get(exe, (5, n), start, || expected), expected);
+                assert_eq!(
+                    cache.get(exe, (5, n), due - Duration::from_nanos(1), || panic!(
+                        "asked again"
+                    )),
+                    expected
+                );
+                let settled = if exe == "one" { [PASS, FAIL] } else { expected };
+                assert_eq!(
+                    cache.get(exe, (5, n), due, || {
+                        assert_eq!(exe, "one");
+                        settled
+                    }),
+                    settled
+                );
+                assert_eq!(
+                    cache.get(exe, (5, n), due + Duration::from_secs(86400), || panic!(
+                        "definitive"
+                    )),
+                    settled
+                );
                 assert!(cache.0.len() <= 16);
             }
         }

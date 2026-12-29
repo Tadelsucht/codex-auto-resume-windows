@@ -112,8 +112,22 @@ pub(super) fn needs_read(checks: &Map, key: &str) -> bool {
         .is_some_and(|v| pyval::is(v, FAIL) || pyval::is(v, UNAVAILABLE))
 }
 
-fn read_instead(checks: &Map, key: &str) -> bool {
+fn read_instead(checks: &Map, capability: &str, key: &str) -> bool {
     if !crate::documented::on() || !needs_read(checks, key) {
+        return false;
+    }
+    // Only recorded turns. The reduced history has no reset byte offset,
+    // and a queue listing cannot establish ownership for withdrawal.
+    if !matches!(
+        (capability, key),
+        (
+            "recovery_turn_tracking",
+            "history_schema" | "queue_schema" | "projection_table"
+        ) | (
+            "outcome_observation" | "transient_classification",
+            "history_schema"
+        ) | ("projection_freshness", "projection_table")
+    ) {
         return false;
     }
     // Documented history uses the measured lag for freshness. An isolated
@@ -361,7 +375,7 @@ pub fn evaluate(checks: &Map, version: &Value, sources: &[Source<'_>]) -> Map {
         let results: Vec<&Value> = needed
             .iter()
             .map(|check| {
-                if (routed && *check == "queue_flags") || read_instead(checks, check) {
+                if (routed && *check == "queue_flags") || read_instead(checks, name, check) {
                     &TAKEN
                 } else {
                     checks.get(*check).unwrap_or(&MISSING)

@@ -30,7 +30,7 @@ pub struct Helper {
     process: Option<Child>,
     pub(super) input: Arc<Input>,
     pub(super) answers: Option<Receiver<Map>>,
-    reader: Option<Pump>,
+    reader: Option<Reader>,
     closed: Arc<AtomicBool>,
     pub(super) sequence: i64,
 }
