@@ -21,6 +21,9 @@ use crate::sql;
 use crate::system::{PolicyOs, System};
 use crate::transport::Backend;
 
+mod reads;
+pub(super) use reads::documented_checks;
+
 fn put(map: &mut Map, key: &str, value: &str) {
     map.insert(Str::from(key), Value::from(value));
 }

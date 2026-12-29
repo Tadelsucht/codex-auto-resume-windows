@@ -73,6 +73,9 @@ AMENDED += MEMNOW_WORDS
 # UI Automation ItemStatus for sortable column headings.
 SORT_WORDS = ("sort.ascending", "sort.descending", "sort.default")
 AMENDED += SORT_WORDS
+# Diagnostics names only the kinds read through Codex while their own database checks fail.
+READ_WORDS = ("compat.read.documented", "compat.read.state", "compat.read.history", "compat.read.queue")
+AMENDED += READ_WORDS
 
 
 def apart_from_amended(name: str, wanted: bytes, tagged: bytes) -> list[str]:

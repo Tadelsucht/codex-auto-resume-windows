@@ -334,11 +334,11 @@ pub fn live_report(
     } else {
         None
     };
-    let backend = match backend {
+    let mut backend = match backend {
         Some(backend) => Some(backend),
         None => found.as_mut(),
     };
-    let (mut engine_checks, engine) = match backend {
+    let (mut engine_checks, engine) = match backend.as_deref_mut() {
         Some(backend) => engine_from_backend(backend),
         None => {
             let count =
@@ -365,6 +365,7 @@ pub fn live_report(
         registry.system.as_ref(),
         &super::probes::source_home(codex_home),
     );
+    super::probes::documented_checks(&mut other, backend.as_deref());
     for (key, value) in api_checks(registry.system.as_ref()) {
         other.insert(key, value);
     }

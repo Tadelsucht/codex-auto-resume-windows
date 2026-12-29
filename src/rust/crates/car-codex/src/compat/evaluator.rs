@@ -203,6 +203,7 @@ impl Evaluator {
                 self.registry.system.as_ref(),
                 &super::probes::source_home(&self.codex_home),
             );
+            super::probes::documented_checks(&mut other, backend.as_deref());
             for (key, value) in api_checks(self.registry.system.as_ref()) {
                 other.insert(key, value);
             }

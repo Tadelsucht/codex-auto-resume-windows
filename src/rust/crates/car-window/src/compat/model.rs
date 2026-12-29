@@ -219,6 +219,17 @@ impl Report {
                 lines.push(w.s(key))
             }
         }
+        for kind in ["state", "history", "queue"] {
+            if text(checks, &format!("{kind}_schema")) == Some("FAIL")
+                && text(checks, &format!("documented_{kind}_read")) == Some("PASS")
+            {
+                lines.push(w.field(
+                    "compat.read.documented",
+                    "what",
+                    &w.s(&format!("compat.read.{kind}")),
+                ));
+            }
+        }
         r.legend = lines.join("\r\n");
         r
     }
