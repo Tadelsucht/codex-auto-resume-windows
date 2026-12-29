@@ -78,7 +78,8 @@ fn reduced<T>(result: Result<T>) -> Answer<T> {
 }
 
 pub(super) fn compare(reader: Reader, id: &str, after: &After, marker: &str) -> Measurement {
-    compare_lag(reader, id, after, marker, LAG_MS.unwrap_or(0))
+    // What the rows say is compared here. How long they lag behind is measured apart, with looks of its own.
+    compare_lag(reader, id, after, marker, 0)
 }
 
 impl LiveProbe {

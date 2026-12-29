@@ -365,9 +365,12 @@ Codex의 상태를 바꿔야 할 때는 Codex 자신의 인터페이스를 통�
 복구를 위해 시작하는 모든 프로세스는 이 PC에서, 이미 설치되어 있는 Codex를 대상으로 실행됩니다:
 
 - 공식 `codex` 바이너리 — 대화를 이어 가기 위한 `codex queue`, 그리고 사용량을 읽고 자기가 넣어 둔 큐
-  항목을 자기가 지우기 위한 `codex app-server --stdio`. App Server에 보내는 요청은 `initialize`,
+  항목을 자기가 지우기 위한 `codex app-server --stdio`. 평소 App Server에 보내는 요청은 `initialize`,
   `account/rateLimits/read`, `thread/queue/delete`뿐이고, 여기에 핸드셰이크를 마치는 `initialized` 알림을
-  더 보냅니다. 서버가 거꾸로 보내오는 요청은 모두 거절합니다;
+  더 보냅니다. 서버가 거꾸로 보내오는 요청은 모두 거절합니다.
+  Codex의 기록이나 대기열 데이터베이스를 읽을 수 없는 동안에만 `thread/turns/list`, `thread/items/list`,
+  `thread/queue/list` 중 필요한 요청으로 해당 기록이나 대기열을 Codex에 직접 묻고, 답은 메모리에서 확인한 뒤
+  마커와 데이터베이스에서 읽을 정보만 남기고 나머지는 곧바로 버립니다;
 - 기대하는 인터페이스를 다루고 있는지 확인하기 위한 짧은 `codex --version`, `codex queue --help` 프로브;
 - 알림을 띄우기 위한 Windows PowerShell. `System32` 아래의
   전체 경로로 실행하고, 고정된 스크립트만 씁니다. 재시작 관리자는 PowerShell을 거치지 않고 직접

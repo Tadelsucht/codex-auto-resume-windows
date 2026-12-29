@@ -401,12 +401,30 @@ fn latest_cannot_move_a_made_ordinal_into_a_record() {
     assert!(detect(&Value::Object(latest)).unwrap().is_none());
 }
 #[test]
-fn unmeasured_lag_is_unknown_even_in_a_batch() {
+fn a_file_is_believed_only_after_it_stood_still_for_the_measured_lag_even_in_a_batch() {
     let (home, source, fake) = ready();
     home.eligible();
+    let written = |ago| {
+        let file = std::fs::File::options()
+            .append(true)
+            .open(home.session(ID))
+            .unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(ago))
+            .unwrap();
+    };
+    written(600);
     wait(&fake, || source.marker_rows(ID, &marker()));
+    let fresh = || source.projection(ID).unwrap()["fresh"].clone();
+    assert_eq!(fresh(), Value::Bool(false), "seen once");
+    fake.now.store(60 + 15, Relaxed);
+    assert_eq!(fresh(), Value::Bool(false), "not longer than the lag");
+    fake.now.store(60 + 16, Relaxed);
+    assert_eq!(fresh(), Value::Bool(true));
+    written(300);
+    assert_eq!(fresh(), Value::Bool(false), "written again");
+    fake.calls.lock().unwrap().clear();
     let single = source.projection(ID).unwrap();
-    assert_eq!(single["fresh"], Value::Null);
+    assert_eq!(single["fresh"], Value::Bool(false));
     assert_eq!(single["table"], Value::Null);
     let batch = source
         .projections(&[ID.to_string()])

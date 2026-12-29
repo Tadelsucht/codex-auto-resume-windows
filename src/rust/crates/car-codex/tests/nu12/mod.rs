@@ -22,6 +22,8 @@ mod sqlite;
 mod watch_case;
 
 pub(super) fn run() {
+    // The live comparison never needs the switch.
+    documented::set_on(false);
     lag_case::run();
     probe::run();
     let world = super::World::new("nu12");
@@ -49,7 +51,7 @@ pub(super) fn run() {
         newest: None,
     };
     let read = || reader.tables(kind("queue").unwrap(), &scope);
-    assert!(!documented::on());
+    documented::set_on(false);
     assert!(read().is_err());
     assert_eq!(count("start"), 0);
     documented::set_on(true);

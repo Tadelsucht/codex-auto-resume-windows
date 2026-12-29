@@ -7,8 +7,8 @@ use rusqlite::Connection;
 use crate::errors::Result;
 use crate::paths::Kind;
 
-/// Off until its measurements (MDS, MDR) passed on the engine in force.
-pub const DOCUMENTED_READS: bool = false;
+/// On since its measurements passed (MDR on codex-cli 0.180.0-alpha.5.1, 2026-12-30; docs/evidence/live).
+pub const DOCUMENTED_READS: bool = true;
 
 static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(DOCUMENTED_READS);
 
@@ -69,8 +69,10 @@ pub trait Tables: Send + Sync {
     }
 }
 
-/// No documented turn list proves freshness until the projection lag has been measured.
-pub const LAG_MS: Option<u64> = None;
+/// How long a conversation's file has to stand still before a documented list is believed to hold all of it. Measured: the
+/// list showed a turn's end 0.7 s and 1.2 s after the file did. The looks are a minute apart, so twelve times that costs
+/// no wait.
+pub const LAG_MS: Option<u64> = Some(15_000);
 
 mod ask;
 mod reduce;

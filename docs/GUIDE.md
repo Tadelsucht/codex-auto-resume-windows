@@ -1873,7 +1873,9 @@ redacted JSON bundle to a path you choose (ids replaced by aliases; paths, the W
 and anything shaped like an e-mail address removed); it sends nothing and refuses to overwrite an
 existing file. What it asks Codex to do, through official interfaces: queue one continuation
 message for one exact thread (`codex queue`), and withdraw that same queued message if it has
-to (the App Server's `thread/queue/delete`). Installing asks the `codex` CLI to register this
+to (the App Server's `thread/queue/delete`). Only while Codex's history or queue database cannot be read, it
+also asks the App Server for the history or the queue of a conversation whose recovery is waiting, to read and
+nothing else. Installing asks the `codex` CLI to register this
 plugin and its local marketplace, and a marketplace already registered under this product's
 name (`codex-auto-resume-windows`) is repointed at this installation. Installing also asks
 Codex to refresh marketplaces. The v0.5.7 installer refreshes every Git marketplace you have
