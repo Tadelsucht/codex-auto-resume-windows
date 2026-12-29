@@ -189,6 +189,8 @@ pub fn watch<H: Host>(host: &mut H) -> Py<()> {
     let mut rows = host
         .records_with(WATCHED_STATES)
         .map_err(|fault| fault.class())?;
+    host.watch_source()
+        .recorded_turns(&mut rows.iter().map(|r| r.to_row()));
     host.retain_watch_failures(&rows);
     if !rows.is_empty() {
         let offset = host.watch_offset();

@@ -4,14 +4,6 @@ use super::*;
 
 mod identity;
 
-fn number_at_least(value: &Value, cutoff: f64) -> bool {
-    match number_param(value) {
-        Param::Int(n) => n as f64 >= cutoff,
-        Param::Real(n) => n >= cutoff,
-        _ => false,
-    }
-}
-
 impl LocalSource {
     /// `latest_failures(since, needs_you, admissible, shapes)`: every conversation's latest turn that failed since
     /// `since` and that this product would recover (`detect`). `needs_you` (v0.6.11) adds those of these categories,
@@ -31,31 +23,17 @@ impl LocalSource {
         if !epoch(since)? {
             return Err(Error::source("Invalid detection start timestamp"));
         }
-        // The minute self-check has its own rolling cutoff, independent of detection.
-        let purpose = if admissible && shapes && needs_you.is_empty() {
-            Purpose::Report
-        } else {
-            Purpose::Failures
-        };
-        let window = Window::new(purpose, since);
-        let (rows, documented) = self.with_origin(
-            "history",
-            About::Window(&window),
-            |connection, documented| {
-                Ok((
-                    sql::query(
-                        connection,
-                        "SELECT t.thread_id,t.turn_id,t.status,t.started_at,t.completed_at,\
+        let rows = self.with_db("history", About::Detection, |connection| {
+            Ok(sql::query(
+                connection,
+                "SELECT t.thread_id,t.turn_id,t.status,t.started_at,t.completed_at,\
                  t.rollout_ordinal,t.error_json FROM thread_turns t \
                  WHERE t.status='failed' AND t.completed_at>=? \
                  AND NOT EXISTS (SELECT 1 FROM thread_turns n \
                  WHERE n.thread_id=t.thread_id AND n.rollout_ordinal>t.rollout_ordinal)",
-                        &[number_param(since)],
-                    )?,
-                    documented,
-                ))
-            },
-        )?;
+                &[number_param(since)],
+            )?)
+        })?;
         let mut result = Vec::new();
         let mut candidates = batch::Candidates::new(&rows);
         for (position, row) in rows.iter().enumerate() {
@@ -70,36 +48,13 @@ impl LocalSource {
                 && why.is_none()
             {
                 let placed = rollout::placed(&dict, &Value::from(owner.as_str()), index);
-                if let Some(mut found) = judge(&placed, needs_you, admissible, shapes)? {
-                    if documented {
-                        // The store requires a real ordinal. Never offer a list position or its derived identity.
-                        found.insert("ordinal".into(), Value::Null);
-                        let key = ids::interruption_id(
-                            &found["thread_id"],
-                            &found["turn_id"],
-                            &found["completed_at"],
-                            &Value::Null,
-                            &Value::from(""),
-                        )?;
-                        found.insert("interruption_id".into(), Value::from(key));
-                    }
+                if let Some(found) = judge(&placed, needs_you, admissible, shapes)? {
                     if let Some(turn) = row.get("turn_id").text() {
                         self.accepted(&owner, turn);
                     }
                     result.push(found);
                 }
             }
-        }
-        let mut result = window.finish(self, result, &mut 0, &mut 0)?;
-        if documented {
-            // A rolling cutoff can move past earlier answers before the last page.
-            let cutoff = pyval::minus(since, &Value::from(0))?;
-            for entry in &result {
-                if !epoch(&entry["completed_at"])? {
-                    return Err(Error::unavailable());
-                }
-            }
-            result.retain(|entry| number_at_least(&entry["completed_at"], cutoff));
         }
         Ok(result)
     }
@@ -168,14 +123,7 @@ impl LocalSource {
             return Err(Error::source("Invalid detection start timestamp"));
         }
         let newest = newest.filter(|each| *each != 0);
-        let purpose = match scan {
-            _ if newest.is_some() || every_status => Purpose::Newest,
-            Scan::Plain => Purpose::Passed,
-            Scan::Check => Purpose::Check,
-            Scan::Remember => Purpose::Remember,
-        };
-        let window = Window::new(purpose, before);
-        let rows = self.with_db("history", About::Window(&window), |connection| {
+        let rows = self.scan("history", |connection| {
             let ending = if newest.is_some() {
                 " AND NOT EXISTS (SELECT 1 FROM thread_turns n WHERE n.thread_id=t.thread_id AND n.rollout_ordinal\
                  >t.rollout_ordinal) ORDER BY coalesce(t.completed_at,t.started_at) DESC"
@@ -311,17 +259,6 @@ impl LocalSource {
             }
             found.push(Value::Object(entry));
         }
-        if window.paged() {
-            let entries = found
-                .into_iter()
-                .map(|v| v.into_object().map_err(|_| Error::unavailable()))
-                .collect::<Result<_>>()?;
-            found = window
-                .finish(self, entries, &mut seen, &mut unchecked)?
-                .into_iter()
-                .map(Value::Object)
-                .collect();
-        }
         Ok(obj(vec![
             ("seen", Value::from(seen)),
             ("passed", Value::Array(found)),
@@ -376,7 +313,7 @@ impl LocalSource {
             )
         })();
         let (rows, last) = match outcome {
-            Err(error) if self.using_documented("history") || self.using_documented("state") => {
+            Err(error) if self.history_fallback() => {
                 return Err(error);
             }
             Err(Error::Source(_) | Error::Sqlite | Error::Os | Error::Python("ValueError")) => {

@@ -168,6 +168,9 @@ pub trait Store {
 
 /// What the watch reads of Codex (`LocalSource`'s methods).
 pub trait Source {
+    /// Add the saved turns this look may need, including a watch before the first tick.
+    fn recorded_turns(&self, _rows: &mut dyn Iterator<Item = &Map>) {}
+
     /// A native reader can compare the exact words, including after a restart.
     /// Older read adapters expose only the ids of queued messages.
     fn queue_fingerprints(&self) -> bool {

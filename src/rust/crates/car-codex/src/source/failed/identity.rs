@@ -36,7 +36,7 @@ impl LocalSource {
         if wanted.is_empty() {
             return found;
         }
-        let read = self.with_db("state", About::Many(&wanted), |connection| {
+        let read = self.with_db("state", About::DatabaseOnly, |connection| {
             let columns = sql::columns(connection, "threads")?;
             for thread in &wanted {
                 if let Ok(labels) = blank_unread(identity_in(connection, &columns, thread)) {

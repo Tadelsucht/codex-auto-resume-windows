@@ -69,7 +69,7 @@ impl Cache {
     }
 }
 
-fn verdicts(backend: &Backend) -> Option<Verdicts> {
+pub(crate) fn verdicts(backend: &Backend) -> Option<Verdicts> {
     use crate::compat::files::stamp;
     static CACHE: std::sync::Mutex<Cache> = std::sync::Mutex::new(Cache(Vec::new()));
     let checked = backend.last_checks()?;

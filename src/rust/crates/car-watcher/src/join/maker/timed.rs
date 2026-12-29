@@ -7,18 +7,16 @@ use car_codex::documented::{self, Tables};
 use car_codex::source::LocalSource;
 
 /// Integration point for the measured reader, bound to this home's backend.
-fn reader(_backend: &Arc<Transport>) -> Option<Arc<dyn Tables>> {
-    None
+fn reader(backend: &Arc<Transport>) -> Arc<dyn Tables> {
+    car_codex::source::watch_reader(&backend.0)
 }
 
 pub(super) fn attach(
     source: LocalSource,
     backend: &Arc<Transport>,
 ) -> (LocalSource, Option<LocalSource>) {
-    if documented::on()
-        && let Some(by) = reader(backend)
-    {
-        let source = source.with_documented(Some(by));
+    if documented::on() {
+        let source = source.with_documented(Some(reader(backend)));
         return (source.clone(), Some(source));
     }
     (source, None)
@@ -118,5 +116,79 @@ impl Activity for Timed {
     }
     fn follow_option(&self) -> Option<Value> {
         self.engine.follow_option()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use car_codex::system::{Platform, PolicyOs};
+    use car_store::session::connect;
+    use std::fs;
+
+    struct Home(std::path::PathBuf, bool);
+    impl Drop for Home {
+        fn drop(&mut self) {
+            documented::set_on(self.1);
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn one_inert_binding_per_engine_and_no_ordinary_look_starts_it() {
+        let dir = Home(
+            std::env::temp_dir().join(format!("car-inert-{}", std::process::id())),
+            documented::on(),
+        );
+        fs::create_dir(&dir.0).unwrap();
+        let home = dir.0.to_str().unwrap();
+        for spec in &car_codex::paths::DB_KINDS {
+            let db = connect(&dir.0.join(format!("{}1.sqlite", spec.prefix))).unwrap();
+            for (name, columns) in spec.tables {
+                db.execute_batch(&format!("CREATE TABLE {name}({})", columns.join(",")))
+                    .unwrap();
+            }
+        }
+        let system: Arc<dyn System> = Arc::new(Platform::new());
+        let make = |exe| {
+            Arc::new(Transport::new(Codex::new(
+                system.clone(),
+                home,
+                exe,
+                false,
+                "test",
+            )))
+        };
+        let source = || LocalSource::new(Arc::new(PolicyOs), home, None).unwrap();
+        let backend = make("absent-a");
+        documented::set_on(false);
+        assert!(attach(source(), &backend).1.is_none());
+        assert_eq!(Arc::weak_count(&backend.0), 0);
+        documented::set_on(true);
+        let (source_a, timer) = attach(source(), &backend);
+        let timer = timer.expect("watcher gave its engine a reader");
+        for _ in 0..12 {
+            timer.begin_documented_look(false);
+            assert!(
+                source_a
+                    .latest_failures(&Value::from(1700000000), &BTreeSet::new(), false, false)
+                    .unwrap()
+                    .is_empty()
+            );
+            assert_eq!(timer.documented_wait(), None);
+            assert_eq!(Arc::weak_count(&backend.0), 1);
+            assert_eq!(Arc::strong_count(&backend.0), 1);
+            assert_eq!(
+                Arc::strong_count(&system),
+                2,
+                "no helper backend or reader opened"
+            );
+        }
+        let next = make("absent-b");
+        let second = attach(source(), &next);
+        assert!(second.1.is_some());
+        assert_eq!(Arc::weak_count(&next.0), 1);
+        drop((source_a, timer));
+        assert_eq!(Arc::weak_count(&backend.0), 0);
     }
 }

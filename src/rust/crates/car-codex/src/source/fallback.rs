@@ -5,19 +5,17 @@ use crate::documented::{self, After, Scope};
 /// Borrow the inputs. A healthy read never builds a scope or lists sessions.
 pub(super) enum About<'a> {
     DatabaseOnly,
-    Window(&'a Window<'a>),
+    Detection,
     Thread(&'a str),
     Chain(&'a [String]),
     After(&'a [String], Option<&'a str>, &'a Value),
-    Many(&'a BTreeSet<&'a str>),
-    Selected(&'a [Row]),
 }
 
 impl About<'_> {
     fn scope(self) -> Option<Scope> {
         let mut after = None;
         let threads = match self {
-            Self::DatabaseOnly => return None,
+            Self::DatabaseOnly | Self::Detection => return None,
             Self::Thread(id) => vec![id.to_owned()],
             Self::Chain([id]) => vec![id.clone()],
             Self::After([id], Some(turn), ordinal) if is_uuid(turn) => {
@@ -31,11 +29,6 @@ impl About<'_> {
                 });
                 vec![id.clone()]
             }
-            Self::Many(ids) if ids.len() <= 20 => ids.iter().map(|id| (*id).to_owned()).collect(),
-            Self::Selected(rows) if rows.len() <= 20 => rows
-                .iter()
-                .map(|row| row.get("thread_id").text().map(str::to_owned))
-                .collect::<Option<_>>()?,
             // Split chains and ordinals without a known turn are unmeasured.
             _ => return None,
         };
@@ -57,8 +50,9 @@ struct Break {
 
 #[derive(Default)]
 pub(super) struct Memory {
+    pub(super) look: Mutex<look::Look>,
+    pub(super) records: Mutex<survey::Records>,
     cycle: std::sync::atomic::AtomicU64,
-    pub(super) rounds: survey::Rounds,
     breaks: Mutex<[Break; DB_KINDS.len()]>,
 }
 
@@ -71,8 +65,19 @@ impl Memory {
 }
 
 impl LocalSource {
-    fn read_clock(&self) -> f64 {
-        #[cfg(test)]
+    #[cfg(feature = "soak-probe")]
+    pub fn with_read_clock(
+        mut self,
+        clock: Arc<dyn Fn() -> f64 + Send + Sync>,
+        lag_ms: u64,
+    ) -> Self {
+        self.clock = Some(clock);
+        self.lag_ms = Some(lag_ms);
+        self
+    }
+
+    pub(super) fn read_clock(&self) -> f64 {
+        #[cfg(any(test, feature = "soak-probe"))]
         if let Some(clock) = &self.clock {
             return clock();
         }
@@ -83,10 +88,18 @@ impl LocalSource {
         if let Some(memory) = &self.fallback {
             let mut held = memory.breaks();
             if held[slot].active {
-                memory.rounds.reset(DB_KINDS[slot].name);
+                memory
+                    .look
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .repaired(slot);
             }
             held[slot] = Break::default();
         }
+    }
+
+    pub fn history_fallback(&self) -> bool {
+        self.using_documented("history")
     }
 
     pub(super) fn using_documented(&self, kind: &str) -> bool {
@@ -104,20 +117,20 @@ impl LocalSource {
         slot: usize,
         about: About<'_>,
         missing: bool,
-    ) -> Option<Result<Connection>> {
+    ) -> Option<Result<look::Snapshot>> {
         let by = self.documented.as_ref()?;
         let memory = self.fallback.as_ref()?;
-        if !documented::on() || matches!(about, About::DatabaseOnly) {
+        if !documented::on()
+            || DB_KINDS[slot].name == "state"
+            || matches!(about, About::DatabaseOnly)
+        {
             return None;
         }
         let spec = crate::paths::kind(DB_KINDS[slot].name)?;
         if missing {
             let occupied = match spec.name {
                 "history" => true, // open_checked already checked for HistoryNotYet
-                "state" => self.has_sessions(),
-                _ => self
-                    .no_conversation()
-                    .map_or_else(|_| self.has_sessions(), |empty| !empty),
+                _ => self.no_conversation() == Ok(false),
             };
             if !occupied {
                 self.reset_break(slot);
@@ -159,20 +172,42 @@ impl LocalSource {
             }
             Ok(db)
         };
-        if let About::Window(window) = about {
-            return Some(
-                window
-                    .open(self, tables, &memory.rounds)
-                    .map_err(|e| match e {
-                        Error::Source(_) => e,
-                        _ => Error::unavailable(),
-                    }),
-            );
-        }
-        let scope = about.scope()?;
-        Some((|| {
+        let mut scope = about.scope()?;
+        let id = &scope.threads[0];
+        // A marker may precede even the oldest surviving record. Always
+        // request the entire list for a followed conversation.
+        let after = if spec.name == "history" && memory.records.lock().ok()?.contains(id) {
+            scope.after.take()
+        } else {
+            scope.after.clone()
+        };
+        let load = || {
             let db = tables(&scope)?;
-            if let Some(after) = &scope.after {
+            if spec.name == "history" {
+                memory
+                    .records
+                    .lock()
+                    .map_err(|_| Error::unavailable())?
+                    .place(&db, id)
+                    .map_err(|_| Error::unavailable())?;
+            }
+            Ok(db)
+        };
+        Some((|| {
+            let snapshot = if scope.after.is_none()
+                && memory.cycle.load(std::sync::atomic::Ordering::Relaxed) > 0
+            {
+                memory
+                    .look
+                    .lock()
+                    .map_err(|_| Error::unavailable())?
+                    .read(slot, id, load)?
+            } else {
+                Arc::new(Mutex::new(load()?))
+            };
+            if let Some(after) = &after {
+                let db = snapshot.lock().map_err(|_| Error::unavailable())?;
+                documented::require(&db, documented::Need::After(after))?;
                 let anchor = sql::query(
                     &db,
                     "SELECT rollout_ordinal FROM thread_turns WHERE thread_id=? AND turn_id=?",
@@ -183,7 +218,7 @@ impl LocalSource {
                     return Err(Error::unavailable());
                 }
             }
-            Ok(db)
+            Ok(snapshot)
         })())
     }
 }
@@ -195,6 +230,8 @@ impl LocalSource {
         let Some(memory) = self.fallback.as_ref().filter(|_| documented::on()) else {
             return true;
         };
+        *memory.look.lock().unwrap_or_else(|p| p.into_inner()) = look::Look::default();
+        *memory.records.lock().unwrap_or_else(|p| p.into_inner()) = survey::Records::default();
         memory
             .cycle
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -206,22 +243,14 @@ impl LocalSource {
         if watch && held.iter().any(|b| b.active && b.next_watch > now) {
             return false;
         }
-        for (kind, b) in DB_KINDS
-            .iter()
-            .zip(held.iter_mut())
-            .filter(|(_, b)| b.active)
-        {
-            // A queued item needs the marker in history and its owner in
-            // state too. A watch pass does not postpone the next full look.
-            b.deferred = if watch || kind.name == "queue" {
-                now < b.next_watch
-            } else {
-                now < b.next_tick
-            };
-            if !watch && !b.deferred {
-                b.next_tick = now + 60.;
-            }
-            if now >= b.next_watch {
+        // A look that needs both kinds must never catch alternating deadlines.
+        let defer_tick = held.iter().any(|b| b.active && now < b.next_tick);
+        for b in held.iter_mut().filter(|b| b.active) {
+            b.deferred = !watch && defer_tick;
+            if !b.deferred {
+                if !watch {
+                    b.next_tick = now + 60.;
+                }
                 b.next_watch = now + 5.;
             }
         }
@@ -236,10 +265,13 @@ impl LocalSource {
         let active = DB_KINDS.iter().zip(held.iter()).filter(|(_, b)| b.active);
         let watch = active.clone().map(|(_, b)| b.next_watch).reduce(f64::max)?;
         let now = self.read_clock();
-        let tick = active
-            .filter(|(kind, _)| kind.name != "queue")
-            .map(|(_, b)| (b.next_tick - now).max(0.))
-            .reduce(f64::min);
+        let tick = if active.clone().any(|(kind, _)| kind.name == "history") {
+            active
+                .map(|(_, b)| (b.next_tick - now).max(0.))
+                .reduce(f64::max)
+        } else {
+            None
+        };
         Some((tick, (watch - now).max(0.)))
     }
 }

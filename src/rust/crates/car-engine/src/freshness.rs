@@ -519,6 +519,8 @@ impl Engine {
             RecordState::WithdrawnUnconfirmed,
         ]);
         let rows = self.records_of(&states)?;
+        self.source
+            .recorded_turns(&mut rows.iter().map(|rec| rec.row()));
         self.for_open_kept(&rows);
         let threads: std::collections::BTreeSet<String> =
             rows.iter().map(|rec| rec.thread().to_owned()).collect();

@@ -359,6 +359,9 @@ impl Engine {
             self.record_told(record, RecordMove::HandedOver, None)?;
             return Ok(true);
         }
+        if self.source.queue_read_only() {
+            return Ok(false);
+        }
         if replacing && !self.plug.resumes_after_pause(&id) {
             // The outgoing store may have discarded the only copy of these words.
             // Let Codex finish them and refuse the replacement in the meantime.

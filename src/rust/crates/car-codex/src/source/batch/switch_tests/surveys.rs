@@ -19,32 +19,19 @@ fn files(home: &Home, n: usize) -> Vec<String> {
         .collect()
 }
 #[test]
-fn all_45_once_newest_first_nothing_on_partial_round() {
+fn no_listing_even_after_three_pages_would_have_fit() {
     let (home, source, fake) = ready();
     home.conversation();
     let ids = files(&home, 46);
     wait(&fake, || failures(&source));
     assert!(failures(&source).is_err());
     assert!(failures(&source).is_err());
-    assert_eq!(failures(&source), Ok(vec![]));
-    let calls = fake.calls.lock().unwrap();
-    assert_eq!(
-        calls
-            .iter()
-            .map(|(_, s)| s.threads.len())
-            .collect::<Vec<_>>(),
-        [20, 20, 5]
-    );
-    assert_eq!(
-        calls
-            .iter()
-            .flat_map(|(_, s)| s.threads.clone())
-            .collect::<Vec<_>>(),
-        ids[1..].iter().rev().cloned().collect::<Vec<_>>()
-    );
+    assert_eq!(failures(&source), Err(LocalSource::unsupported("history")));
+    assert_eq!(ids.len(), 46);
+    assert!(fake.calls.lock().unwrap().is_empty());
 }
 #[test]
-fn a_failure_on_page_one_is_still_there_on_page_three() {
+fn no_invented_identity_even_for_a_visible_failure() {
     let (home, source, fake) = ready();
     home.eligible();
     files(&home, 45);
@@ -52,15 +39,11 @@ fn a_failure_on_page_one_is_still_there_on_page_three() {
     wait(&fake, || failures(&source));
     assert!(failures(&source).is_err());
     assert!(failures(&source).is_err());
-    let rows = failures(&source).unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["thread_id"], Value::from(ID));
-    assert_eq!(rows[0]["ordinal"], Value::Null);
-    assert_eq!(rows[0]["category"], Value::from(failures::USAGE_LIMIT));
-    assert!(detect(&Value::Object(rows[0].clone())).unwrap().is_none());
+    assert_eq!(failures(&source), Err(LocalSource::unsupported("history")));
+    assert!(fake.calls.lock().unwrap().is_empty());
 }
 #[test]
-fn a_refused_page_does_not_advance_the_cursor() {
+fn a_recovered_helper_cannot_answer_a_global_scan() {
     let (home, source, fake) = ready();
     home.conversation();
     files(&home, 25);
@@ -69,13 +52,11 @@ fn a_refused_page_does_not_advance_the_cursor() {
     fake.refuse.store(true, Relaxed);
     assert!(failures(&source).is_err());
     fake.refuse.store(false, Relaxed);
-    assert!(failures(&source).unwrap().is_empty());
-    let calls = fake.calls.lock().unwrap();
-    assert_eq!(calls.len(), 3);
-    assert_eq!(calls[1].1, calls[2].1);
+    assert_eq!(failures(&source), Err(LocalSource::unsupported("history")));
+    assert!(fake.calls.lock().unwrap().is_empty());
 }
 #[test]
-fn passed_and_stalls_have_their_own_windows() {
+fn passed_and_stalls_both_require_the_file() {
     let (home, source, fake) = ready();
     home.conversation();
     files(&home, 25);
@@ -97,27 +78,22 @@ fn passed_and_stalls_have_their_own_windows() {
         &Value::from(1700000500),
     );
     assert!(stalled.is_err(), "no documented item times");
-    let all = passed().unwrap();
-    assert!(matches!(&all["passed"],Value::Array(rows) if rows.len()==24));
-    assert_eq!(
-        fake.calls
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(_, s)| s.threads.len())
-            .collect::<Vec<_>>(),
-        [20, 4, 4]
-    );
+    assert_eq!(passed(), Err(LocalSource::unsupported("history")));
+    assert!(fake.calls.lock().unwrap().is_empty());
 }
 #[test]
-fn a_missing_state_file_with_rollouts_can_switch() {
+fn a_missing_state_file_with_rollouts_cannot_switch() {
     let (home, source, fake) = ready();
     home.session(ID);
     wait(&fake, || source.thread_row(ID));
-    assert!(source.thread_row(ID).unwrap().is_some());
+    assert_eq!(
+        source.thread_row(ID).unwrap_err(),
+        LocalSource::unsupported("state")
+    );
+    assert!(fake.calls.lock().unwrap().is_empty());
 }
 #[test]
-fn activity_keeps_old_requested_ids_and_never_claims_an_idle_partial() {
+fn activity_with_old_requested_ids_never_claims_an_idle_partial() {
     let (home, source, fake) = ready();
     home.conversation();
     home.make("thread_history",&format!("{HISTORY}; CREATE TABLE thread_history_projection_state(thread_id,next_rollout_byte_offset)"));
@@ -136,10 +112,7 @@ fn activity_keeps_old_requested_ids_and_never_claims_an_idle_partial() {
         fake.now.store(t, Relaxed);
         assert_eq!(check()["queued"], Value::Null);
     }
-    let calls = fake.calls.lock().unwrap();
-    assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].0, "queue");
-    assert_eq!(calls[0].1.threads.len(), 20);
+    assert!(fake.calls.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -149,15 +122,15 @@ fn a_narrower_window_never_asks_about_expired_files() {
     let ids = files(&home, 30);
     wait(&fake, || failures(&source));
     assert!(failures(&source).is_err());
-    let _ = source.latest_failures(&Value::from(1700000020), &BTreeSet::new(), false, false);
-    let calls = fake.calls.lock().unwrap();
+    assert_eq!(ids.len(), 30);
     assert_eq!(
-        calls[1].1.threads,
-        ids[21..].iter().rev().cloned().collect::<Vec<_>>()
+        source.latest_failures(&Value::from(1700000020), &BTreeSet::new(), false, false),
+        Err(LocalSource::unsupported("history"))
     );
+    assert!(fake.calls.lock().unwrap().is_empty());
 }
 #[test]
-fn a_split_before_the_window_does_not_block_today() {
+fn a_split_before_the_window_cannot_authorize_a_listing() {
     let (home, source, fake) = ready();
     home.conversation();
     home.session(ID);
@@ -169,18 +142,18 @@ fn a_split_before_the_window_does_not_block_today() {
         .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1600000000))
         .unwrap();
     wait(&fake, || failures(&source));
-    assert_eq!(failures(&source), Ok(vec![]));
-    assert_eq!(fake.calls.lock().unwrap()[0].1.threads, [ID]);
+    assert_eq!(failures(&source), Err(LocalSource::unsupported("history")));
+    assert!(fake.calls.lock().unwrap().is_empty());
 }
 #[test]
-fn boot_margin_is_in_the_activity_scope() {
+fn even_a_short_queue_since_boot_is_unknown() {
     let (home, source, fake) = ready();
     home.conversation();
     home.make("thread_history",&format!("{HISTORY}; CREATE TABLE thread_history_projection_state(thread_id,next_rollout_byte_offset)"));
-    let ids = files(&home, 9);
+    files(&home, 9);
     for t in [0, 30, 60] {
         fake.now.store(t, Relaxed);
-        source
+        let result = source
             .activity(
                 &[],
                 &Value::from(1700000024),
@@ -188,15 +161,13 @@ fn boot_margin_is_in_the_activity_scope() {
                 &Value::from(1700000005),
             )
             .unwrap();
+        assert_eq!(result["queued"], Value::Null);
     }
-    assert_eq!(
-        fake.calls.lock().unwrap()[0].1.threads,
-        ids[1..].iter().rev().cloned().collect::<Vec<_>>()
-    );
+    assert!(fake.calls.lock().unwrap().is_empty());
 }
 
 #[test]
-fn widening_a_window_cannot_hide_an_earlier_failure_on_the_first_page() {
+fn widening_a_window_never_returns_a_partial_answer() {
     let (home, source, fake) = ready();
     home.eligible();
     for i in 0..30 {
@@ -216,9 +187,8 @@ fn widening_a_window_cannot_hide_an_earlier_failure_on_the_first_page() {
     assert!(narrow().is_err());
     // All candidate files remain in both windows, but the SQL now covers more turns.
     assert!(failures(&source).is_err());
-    let answers = failures(&source).unwrap();
-    assert_eq!(answers.len(), 1);
-    assert_eq!(answers[0]["turn_id"], Value::from(FAILED));
+    assert_eq!(failures(&source), Err(LocalSource::unsupported("history")));
+    assert!(fake.calls.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -231,7 +201,7 @@ fn unavailable_file_scope_keeps_the_original_refusal() {
 }
 
 #[test]
-fn missing_item_times_still_let_the_next_look_visit_the_tail() {
+fn missing_item_times_cannot_trigger_any_page() {
     let (home, source, fake) = ready();
     home.conversation();
     files(&home, 26);
@@ -247,12 +217,26 @@ fn missing_item_times_still_let_the_next_look_visit_the_tail() {
                 .is_err()
         );
     }
-    let calls = fake.calls.lock().unwrap();
-    assert_eq!(
-        calls
-            .iter()
-            .map(|(_, s)| s.threads.len())
-            .collect::<Vec<_>>(),
-        [20, 5]
-    );
+    assert!(fake.calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn power_cannot_assume_a_quiet_history() {
+    let (home, source, fake) = ready();
+    home.eligible();
+    home.make("queue", QUEUE);
+    wait(&fake, || failures(&source));
+    for _ in 0..3 {
+        let result = source
+            .activity(
+                &[],
+                &Value::from(1700000024),
+                &Value::from(24),
+                &Value::from(1700000005),
+            )
+            .unwrap();
+        assert_eq!(result["history"], Value::Null);
+        assert_eq!(result["running"], Value::Null);
+    }
+    assert!(fake.calls.lock().unwrap().is_empty());
 }

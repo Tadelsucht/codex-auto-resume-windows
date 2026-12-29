@@ -304,6 +304,17 @@ pub type Projections<'a> = Box<dyn Iterator<Item = Py<Map>> + 'a>;
 
 /// The engine's reader of Codex: `LocalSource`'s methods the engine calls, beyond the watch's.
 pub trait Source: car_scheduler::Source {
+    fn discard_snapshot(&self, _thread: &str) {}
+
+    fn queue_read_only(&self) -> bool {
+        false
+    }
+
+    /// Detection cannot list new failures, but a recorded turn can still be checked.
+    fn history_fallback(&self) -> bool {
+        false
+    }
+
     /// One reading per conversation, in order, for the tick's first look.
     /// A final check before a send always uses a new scalar reading.
     fn projections<'a>(&'a self, thread_ids: &'a [String]) -> Projections<'a> {

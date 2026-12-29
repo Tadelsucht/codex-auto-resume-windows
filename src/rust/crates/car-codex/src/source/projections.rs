@@ -79,8 +79,11 @@ pub(super) enum Projection {
     Documented(Option<bool>),
 }
 
-pub(super) fn documented(db: &Connection, id: &str) -> Result<Projection> {
-    let Some(lag) = crate::documented::LAG_MS else {
+pub(super) fn documented(_source: &LocalSource, db: &Connection, id: &str) -> Result<Projection> {
+    let lag = crate::documented::LAG_MS;
+    #[cfg(feature = "soak-probe")]
+    let lag = _source.lag_ms.or(lag);
+    let Some(lag) = lag else {
         return Ok(Projection::Documented(None));
     };
     let rows = sql::query(
@@ -92,6 +95,12 @@ pub(super) fn documented(db: &Connection, id: &str) -> Result<Projection> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|_| Error::unavailable())?
         .as_secs_f64();
+    #[cfg(feature = "soak-probe")]
+    let now = if _source.clock.is_some() {
+        _source.read_clock()
+    } else {
+        now
+    };
     Ok(Projection::Documented(older_than(&rows, now, lag)?))
 }
 

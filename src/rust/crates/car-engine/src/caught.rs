@@ -175,6 +175,10 @@ impl Store for Caught<dyn Store> {
 }
 
 impl car_scheduler::Source for Caught<dyn Source> {
+    fn recorded_turns(&self, rows: &mut dyn Iterator<Item = &Map>) {
+        self.0.recorded_turns(rows);
+    }
+
     fn queue_fingerprints(&self) -> bool {
         catch(|| self.0.queue_fingerprints()).unwrap_or(true)
     }
@@ -228,6 +232,18 @@ impl Drop for HeldProjections<'_> {
 }
 
 impl Source for Caught<dyn Source> {
+    fn discard_snapshot(&self, thread: &str) {
+        self.0.discard_snapshot(thread);
+    }
+
+    fn queue_read_only(&self) -> bool {
+        catch(|| self.0.queue_read_only()).unwrap_or(true)
+    }
+
+    fn history_fallback(&self) -> bool {
+        catch(|| self.0.history_fallback()).unwrap_or(false)
+    }
+
     fn projections<'a>(&'a self, ids: &'a [String]) -> Projections<'a> {
         Box::new(HeldProjections {
             source: self.0.as_ref(),

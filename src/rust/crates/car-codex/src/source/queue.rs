@@ -1,6 +1,20 @@
 //! Following our own continuation: the marker rows, the queued rows, foreign queued turns and `later_turns`.
 
 use super::*;
+use crate::documented::{Need, require};
+
+fn check(db: &Connection, documented: bool, marker: &str) -> Result<()> {
+    if documented {
+        require(db, Need::Marker(marker))?;
+    }
+    Ok(())
+}
+
+enum Words {
+    Omit,
+    Required,
+    IfAvailable,
+}
 
 impl LocalSource {
     // ------------------------------------------------------------------------------------------------------
@@ -38,7 +52,8 @@ impl LocalSource {
     pub fn marker_rows(&self, thread_id: &str, marker: &str) -> Result<Vec<Map>> {
         let chain = self.following(thread_id, marker)?;
         let mut found = Vec::new();
-        self.with_db("history", About::Chain(&chain), |connection| {
+        self.with_origin("history", About::Chain(&chain), |connection, documented| {
+            check(connection,documented,marker)?;
             let mut parameters = texts(&chain);
             parameters.push(Param::Text(marker));
             sql::visit(
@@ -60,7 +75,13 @@ impl LocalSource {
                         .and_then(|id| chain.iter().position(|each| each == id))
                         .ok_or(Error::Python("ValueError"))?;
                     let placed = rollout::placed(&row.dict(), &Value::from(thread_id), index);
-                    if let Some((one, repeated)) = payload::marker_evidence(&placed, marker)? {
+                    if let Some((mut one, repeated)) = payload::marker_evidence(&placed, marker)? {
+                        // A list position can correlate this receipt within the
+                        // same observation. It is never a stored interruption id.
+                        if documented && let Cell::Real(n) = row.get("rollout_ordinal") {
+                            one.insert("ordinal".into(),Value::Float(*n));
+                            one.insert("first_unset".into(),Value::Bool(row.get("first_unset").truthy()));
+                        }
                         if repeated && found.is_empty() {
                             found.push(one.clone());
                         }
@@ -75,18 +96,30 @@ impl LocalSource {
 
     /// `queued_rows(thread_id, marker)`: our own queued items: ids and client ids only.
     pub fn queued_rows(&self, thread_id: &str, marker: &str) -> Result<Vec<Map>> {
-        self.queued_items(thread_id, marker, false)
+        self.queued_items(thread_id, marker, Words::Omit)
     }
 
     /// The watch also compares the one text item with what it sent. No
     /// message content leaves this reader, even if the marker survived an edit.
     pub fn queued_fingerprints(&self, thread_id: &str, marker: &str) -> Result<Vec<Map>> {
-        self.queued_items(thread_id, marker, true)
+        self.queued_items(thread_id, marker, Words::Required)
     }
 
-    fn queued_items(&self, thread_id: &str, marker: &str, fingerprint: bool) -> Result<Vec<Map>> {
+    /// A reduced row can be followed but never authorizes deletion.
+    pub fn watched_queue(&self, thread_id: &str, marker: &str) -> Result<Vec<Map>> {
+        self.queued_items(thread_id, marker, Words::IfAvailable)
+    }
+
+    pub fn queue_read_only(&self) -> bool {
+        self.using_documented("queue")
+    }
+
+    fn queued_items(&self, thread_id: &str, marker: &str, words: Words) -> Result<Vec<Map>> {
         Self::identity_of(thread_id, marker)?;
-        self.with_db("queue", About::Thread(thread_id), |connection| {
+        self.with_origin("queue", About::Thread(thread_id), |connection,documented| {
+            check(connection,documented,marker)?;
+            if documented && matches!(words,Words::Required) { require(connection,Need::QueueFingerprint)?; }
+            let fingerprint = !documented && !matches!(words,Words::Omit);
             let rows = sql::query(
                 connection,
                 "SELECT id,payload_json FROM queued_items WHERE thread_id=? AND instr(payload_json,?)>0",
@@ -125,7 +158,9 @@ impl LocalSource {
         if !is_uuid(queue_id) {
             return Err(Error::source("Invalid queue identity"));
         }
-        let row = self.with_db("queue", About::Thread(thread_id), |connection| {
+        let row = self.with_origin("queue", About::Thread(thread_id), |connection,documented| {
+            check(connection,documented,marker)?;
+            if documented {require(connection,Need::QueueId(queue_id))?;}
             Ok(sql::first(
                 connection,
                 "SELECT instr(payload_json,?)>0 AS has_marker FROM queued_items WHERE thread_id=? AND id=?",
@@ -147,7 +182,8 @@ impl LocalSource {
     /// `foreign_queued(thread_id, marker)`: how many items on this thread's queue are not ours. A number only.
     pub fn foreign_queued(&self, thread_id: &str, marker: &str) -> Result<i64> {
         Self::identity_of(thread_id, marker)?;
-        self.with_db("queue", About::Thread(thread_id), |connection| {
+        self.with_origin("queue", About::Thread(thread_id), |connection,documented| {
+            check(connection,documented,marker)?;
             let row = sql::first(
                 connection,
                 "SELECT count(*) FROM queued_items WHERE thread_id=? AND instr(payload_json,?)=0",
@@ -186,10 +222,11 @@ impl LocalSource {
             return Err(Error::source("Invalid ordinal"));
         }
         let (condition, values) = Self::after(&chain, after_ordinal, "t.")?;
-        let rows = self.with_db(
+        let rows = self.with_origin(
             "history",
             About::After(&chain, after_turn, after_ordinal),
-            |connection| {
+            |connection, documented| {
+                check(connection, documented, marker)?;
                 let mut parameters = vec![Param::Text(marker)];
                 parameters.extend(values.iter().copied());
                 Ok(sql::query(

@@ -35,15 +35,17 @@ use crate::workspace;
 
 mod batch;
 mod fallback;
+mod look;
 mod survey;
 pub use batch::HistorySample;
 use fallback::About;
-use survey::{Purpose, Window};
 mod chain;
 mod changes;
 use changes::{HistoryChange, Scan};
 mod failed;
 mod projections;
+mod reader;
+pub use reader::watch_reader;
 mod queue;
 mod turns;
 mod written;
@@ -213,8 +215,10 @@ pub struct LocalSource {
     /// NU12b: who answers where a database cannot be read. None for everybody but the watcher.
     documented: Option<Arc<dyn crate::documented::Tables>>,
     fallback: Option<Arc<fallback::Memory>>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "soak-probe"))]
     clock: Option<Arc<dyn Fn() -> f64 + Send + Sync>>,
+    #[cfg(feature = "soak-probe")]
+    lag_ms: Option<u64>,
 }
 
 impl LocalSource {
@@ -234,8 +238,10 @@ impl LocalSource {
             session_kinds: BTreeSet::new(),
             documented: None,
             fallback: None,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "soak-probe"))]
             clock: None,
+            #[cfg(feature = "soak-probe")]
+            lag_ms: None,
         })
     }
 

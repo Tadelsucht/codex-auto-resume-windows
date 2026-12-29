@@ -23,6 +23,7 @@ use crate::transport::Backend;
 
 mod reads;
 pub(super) use reads::documented_checks;
+pub(crate) use reads::verdicts;
 
 fn put(map: &mut Map, key: &str, value: &str) {
     map.insert(Str::from(key), Value::from(value));

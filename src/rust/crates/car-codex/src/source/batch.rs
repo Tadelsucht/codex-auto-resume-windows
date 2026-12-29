@@ -61,13 +61,6 @@ impl LocalSource {
                         if kind == "history" {
                             match self.no_conversation() {
                                 Ok(true) => Refusal::NotYet,
-                                Err(_)
-                                    if self.documented.is_some()
-                                        && crate::documented::on()
-                                        && self.has_sessions() =>
-                                {
-                                    Refusal::Missing
-                                }
                                 Err(_) => Refusal::Unreadable(Self::unsupported(kind)),
                                 Ok(false) => Refusal::Missing,
                             }
@@ -225,7 +218,9 @@ impl<'a> ReadBatch<'a> {
                                 matches!(why, Refusal::Missing),
                             ) {
                                 // Never cache the answer against the broken file's stamp.
-                                return Self::answer(body(&db?, true));
+                                let snapshot = db?;
+                                let db = snapshot.try_lock().map_err(|_| Error::unavailable())?;
+                                return Self::answer(body(&db, true));
                             }
                         } else {
                             self.source.reset_break(index);

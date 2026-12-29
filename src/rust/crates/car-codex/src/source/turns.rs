@@ -17,44 +17,33 @@ impl LocalSource {
         if !epoch(since)? || !pyval::is_int(quiet_seconds) || !quiet_ok {
             return Err(Error::source("Invalid stall window"));
         }
-        let window = Window::new(Purpose::Stalled, since);
-        let rows = self.with_origin(
-            "history",
-            About::Window(&window),
-            |connection, documented| {
-                let columns = sql::columns(connection, "thread_items")?;
-                if !columns.iter().any(|each| each == "created_at_ms") {
-                    return if documented {
-                        Err(Error::unavailable())
-                    } else {
-                        Ok(Vec::new())
-                    };
-                }
-                // `now - quiet_seconds` is asked only once the items are known to carry a time.
-                let limit = pyval::minus(now, quiet_seconds)?;
-                let bound = match (now, quiet_seconds) {
-                    (Value::Int(each), Value::Int(quiet)) => {
-                        match (each.as_i64(), quiet.as_i64()) {
-                            (Some(now), Some(quiet)) => now
-                                .checked_sub(quiet)
-                                .map_or(Param::Real(limit), Param::Int),
-                            _ => Param::Real(limit),
-                        }
-                    }
+        let rows = self.scan("history", |connection| {
+            let columns = sql::columns(connection, "thread_items")?;
+            if !columns.iter().any(|each| each == "created_at_ms") {
+                return Ok(Vec::new());
+            }
+            // `now - quiet_seconds` is asked only once the items are known to carry a time.
+            let limit = pyval::minus(now, quiet_seconds)?;
+            let bound = match (now, quiet_seconds) {
+                (Value::Int(each), Value::Int(quiet)) => match (each.as_i64(), quiet.as_i64()) {
+                    (Some(now), Some(quiet)) => now
+                        .checked_sub(quiet)
+                        .map_or(Param::Real(limit), Param::Int),
                     _ => Param::Real(limit),
-                };
-                Ok(sql::query(
-                    connection,
-                    "SELECT t.thread_id,t.turn_id,t.started_at,\
+                },
+                _ => Param::Real(limit),
+            };
+            Ok(sql::query(
+                connection,
+                "SELECT t.thread_id,t.turn_id,t.started_at,\
                  (SELECT max(i.created_at_ms) FROM thread_items i WHERE i.thread_id=t.thread_id \
                  AND i.turn_id=t.turn_id) AS last_item_ms FROM thread_turns t \
                  WHERE t.status='inProgress' AND t.started_at>=? AND t.started_at<=? \
                  AND NOT EXISTS (SELECT 1 FROM thread_turns n \
                  WHERE n.thread_id=t.thread_id AND n.rollout_ordinal>t.rollout_ordinal)",
-                    &[number_param(since), bound],
-                )?)
-            },
-        )?;
+                &[number_param(since), bound],
+            )?)
+        })?;
         let mut found = Vec::new();
         for row in &rows {
             let (thread, turn, started) = (
@@ -94,7 +83,7 @@ impl LocalSource {
                 ]));
             }
         }
-        window.finish(self, found, &mut 0, &mut 0)
+        Ok(found)
     }
 
     /// `turn_observation(thread_id, turn_id, marker)`: what happened in one exact turn, content-free: progress is an
@@ -105,7 +94,10 @@ impl LocalSource {
         if !is_uuid(turn_id) {
             return Err(Error::source("Invalid turn identity"));
         }
-        self.with_db("history", About::Chain(&chain), |connection| {
+        self.with_origin("history", About::Chain(&chain), |connection, documented| {
+            if documented {
+                crate::documented::require(connection,crate::documented::Need::Marker(marker))?;
+            }
             let mut parameters = texts(&chain);
             parameters.push(Param::Text(turn_id));
             let turn = sql::first(
@@ -145,9 +137,15 @@ impl LocalSource {
                 }
             }
             // Only observation orders items. Older histories can still support detection and labels.
-            if !sql::columns(connection, "thread_items")?.iter().any(|name| name == "rollout_ordinal") {
+            // The private table receives one INSERT per item in ascending page
+            // order, without deletes. Its rowid orders items even across pages.
+            let position = if documented {
+                "rowid"
+            } else if sql::columns(connection, "thread_items")?.iter().any(|name| name == "rollout_ordinal") {
+                "rollout_ordinal"
+            } else {
                 return Err(Error::Sqlite);
-            }
+            };
             let progress_marks = vec!["?"; PROGRESS_ITEM_TYPES.len()].join(",");
             let mut parameters = vec![
                 Param::Text(&turns),
@@ -171,7 +169,7 @@ impl LocalSource {
                     "SELECT count(*), EXISTS(SELECT 1 FROM thread_items WHERE thread_id=? AND turn_id=? AND item_type='userMessage' \
                      AND instr(item_json,?)>0), EXISTS(SELECT 1 FROM thread_items p WHERE thread_id=? AND turn_id=? AND item_type \
                      IN ({progress_marks}) AND NOT EXISTS(SELECT 1 FROM thread_items WHERE thread_id=? AND turn_id=? AND item_type='userMessage' \
-                     AND instr(item_json,?)=0 AND coalesce(rollout_ordinal<=p.rollout_ordinal,1))) FROM thread_items WHERE \
+                     AND instr(item_json,?)=0 AND coalesce({position}<=p.{position},1))) FROM thread_items WHERE \
                      thread_id=? AND turn_id=? AND item_type='userMessage' AND instr(item_json,?)=0"
                 ),
                 &parameters,
@@ -183,7 +181,9 @@ impl LocalSource {
                 counted.at(2).clone(),
             );
             let ordinal = turn.get("rollout_ordinal").cloned().unwrap_or(Value::Null);
-            let (after, values) = if pyval::is_int(&ordinal) {
+            let (after, values) = if documented && let Value::Float(n) = &ordinal {
+                ("thread_id=? AND rollout_ordinal>?".into(),vec![Param::Text(&turns),Param::Real(*n)])
+            } else if pyval::is_int(&ordinal) {
                 Self::after(&chain, &ordinal, "")?
             } else {
                 ("0".to_owned(), Vec::new())
@@ -338,8 +338,14 @@ impl LocalSource {
             .filter(|marker| proof(marker) && !chain.contains(marker) && marker.as_str() != turn_id)
             .collect();
         let mut found = Vec::new();
-        self.with_db("history", About::Chain(&chain), |connection| {
+        self.with_origin("history", About::Chain(&chain), |connection, documented| {
             for marker in &wanted {
+                if documented {
+                    crate::documented::require(
+                        connection,
+                        crate::documented::Need::Marker(marker),
+                    )?;
+                }
                 let mut parameters = texts(&chain);
                 parameters.push(Param::Text(turn_id));
                 parameters.push(Param::Text(marker));
@@ -370,20 +376,28 @@ impl LocalSource {
     /// got there first.
     pub fn marker_presence(&self, thread_id: &str, marker: &str) -> Result<Map> {
         let chain = self.following(thread_id, marker)?;
-        let history = self.with_db("history", About::Chain(&chain), |connection| {
-            let mut parameters = texts(&chain);
-            parameters.push(Param::Text(marker));
-            let row = sql::first(
-                connection,
-                &format!(
-                    "SELECT count(*) FROM thread_items WHERE {} AND instr(item_json,?)>0",
-                    of(&chain, "thread_id")
-                ),
-                &parameters,
-            )?;
-            Ok(row.map_or(Cell::Null, |each| each.at(0).clone()))
-        })?;
-        let queue = self.with_db("queue", About::Thread(thread_id), |connection| {
+        let history =
+            self.with_origin("history", About::Chain(&chain), |connection, documented| {
+                if documented {
+                    crate::documented::require(
+                        connection,
+                        crate::documented::Need::Marker(marker),
+                    )?;
+                }
+                let mut parameters = texts(&chain);
+                parameters.push(Param::Text(marker));
+                let row = sql::first(
+                    connection,
+                    &format!(
+                        "SELECT count(*) FROM thread_items WHERE {} AND instr(item_json,?)>0",
+                        of(&chain, "thread_id")
+                    ),
+                    &parameters,
+                )?;
+                Ok(row.map_or(Cell::Null, |each| each.at(0).clone()))
+            })?;
+        let queue = self.with_origin("queue", About::Thread(thread_id), |connection,documented| {
+            if documented {crate::documented::require(connection,crate::documented::Need::Marker(marker))?;}
             let row = sql::first(
                 connection,
                 "SELECT count(*) FROM queued_items WHERE thread_id=? AND instr(payload_json,?)>0",
@@ -421,7 +435,7 @@ impl LocalSource {
         };
         let mut result = self.with_origin("history", scope, |connection,documented| {
             if documented {
-                return projections::documented(connection, turns);
+                return projections::documented(self, connection, turns);
             }
             if !batch::projection_table(connection)? {
                 return Ok(Projection::File(None, false,None));
@@ -515,7 +529,7 @@ impl LocalSource {
             .collect();
         type Read = (Vec<(Cell, Cell)>, Vec<Row>);
         let read = (|| -> Result<Read> {
-            let offsets = self.activity_db(Purpose::Offsets, now, recent, threads, |connection| {
+            let offsets = self.scan("history", |connection| {
                 if !batch::projection_table(connection)? {
                     return Ok(None);
                 }
@@ -533,14 +547,13 @@ impl LocalSource {
             let Some(offsets) = offsets else {
                 return Err(Error::Python("NoTable"));
             };
-            let conversations =
-                self.activity_db(Purpose::Conversations, now, recent, threads, |connection| {
-                    Ok(sql::query(
-                        connection,
-                        "SELECT id,rollout_path FROM threads",
-                        &[],
-                    )?)
-                })?;
+            let conversations = self.scan("state", |connection| {
+                Ok(sql::query(
+                    connection,
+                    "SELECT id,rollout_path FROM threads",
+                    &[],
+                )?)
+            })?;
             Ok((offsets, conversations))
         })();
         let (offsets, conversations) = match read {
@@ -620,7 +633,7 @@ impl LocalSource {
             return Ok(found);
         }
         let mut running = None;
-        if let Ok(rows) = self.activity_db(Purpose::Running, now, booted, threads, |connection| {
+        if let Ok(rows) = self.scan("history", |connection| {
             Ok(sql::query(
                 connection,
                 "SELECT t.started_at FROM thread_turns t WHERE t.status='inProgress' \
@@ -639,7 +652,7 @@ impl LocalSource {
             Str::from("running"),
             running.map_or(Value::Null, Value::from),
         );
-        let queued = self.activity_db(Purpose::Queued, now, booted, threads, |connection| {
+        let queued = self.scan("queue", |connection| {
             let kept = sql::columns(connection, "queued_items")?
                 .iter()
                 .any(|each| each == "created_at_ms");

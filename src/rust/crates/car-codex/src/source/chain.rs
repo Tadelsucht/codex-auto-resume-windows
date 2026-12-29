@@ -455,13 +455,18 @@ impl LocalSource {
             })?;
         match row {
             Some(row) => {
-                let placed = rollout::placed(
+                let mut placed = rollout::placed(
                     &row.dict(),
                     &Value::from(thread_id),
                     self.slot(&chain, index)?,
                 );
+                let provisional = documented && !self.recorded(thread_id, &row);
+                if provisional {
+                    // Normalize the status and times independently of the list position.
+                    placed.insert("rollout_ordinal".into(), Value::from(0));
+                }
                 let mut latest = normalize(&Value::Object(placed))?;
-                if documented && let Some(turn) = &mut latest {
+                if provisional && let Some(turn) = &mut latest {
                     turn.insert("ordinal".into(), Value::Null);
                 }
                 Ok(latest)

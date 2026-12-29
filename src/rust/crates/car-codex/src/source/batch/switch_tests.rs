@@ -261,17 +261,17 @@ fn clones_share_three_looks_and_repair_resets_immediately() {
     assert_eq!(fake.calls.lock().unwrap().len(), 1);
 }
 #[test]
-fn a_changed_state_column_switches_only_state() {
+fn a_changed_state_column_cannot_switch() {
     let (home, source, fake) = ready();
     home.make("state", "CREATE TABLE threads(id)");
     home.make("queue", QUEUE);
     wait(&fake, || source.thread_row(ID));
     assert_eq!(
-        source.thread_row(ID).unwrap().unwrap().get("archived"),
-        &Cell::Int(1)
+        source.thread_row(ID).unwrap_err(),
+        LocalSource::unsupported("state")
     );
     assert_eq!(source.foreign_queued(ID, &marker()), Ok(0));
-    assert_eq!(fake.calls.lock().unwrap()[0].0, "state");
+    assert!(fake.calls.lock().unwrap().is_empty());
 }
 #[test]
 fn a_refused_marker_read_never_reports_zero() {
@@ -449,7 +449,8 @@ fn minute_look_survives_shorter_ticks_and_stops_at_repair() {
         source.latest_failures(&Value::from(1700000000), &BTreeSet::new(), false, false)
     };
     wait(&fake, look);
-    assert!(look().unwrap().is_empty());
+    assert_eq!(look(), Err(LocalSource::unsupported("history")));
+    assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Null);
     assert_eq!(source.documented_wait().unwrap().0, Some(60.0));
     for t in [65, 90, 119] {
         fake.now.store(t, Relaxed);
@@ -457,7 +458,8 @@ fn minute_look_survives_shorter_ticks_and_stops_at_repair() {
         assert_eq!(source.documented_wait().unwrap().0, Some(120.0 - t as f64));
     }
     fake.now.store(120, Relaxed);
-    assert!(look().unwrap().is_empty());
+    assert_eq!(look(), Err(LocalSource::unsupported("history")));
+    assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Null);
     assert_eq!(fake.calls.lock().unwrap().len(), 2);
     home.make("thread_history", HISTORY);
     assert!(look().unwrap().is_empty());
@@ -581,4 +583,74 @@ fn resolving_a_good_file_restarts_the_clock() {
     db.execute_batch("ALTER TABLE queued_items DROP COLUMN payload_json")
         .unwrap();
     assert!(read().is_err());
+}
+
+#[test]
+fn only_a_queue_watch_can_read_again_after_five_seconds() {
+    let (home, source, fake) = ready();
+    home.conversation();
+    let read = || source.foreign_queued(ID, &marker());
+    wait(&fake, read);
+    source.begin_documented_look(false);
+    assert_eq!(read(), Ok(1));
+    fake.now.store(66, Relaxed);
+    source.begin_documented_look(false);
+    assert!(read().is_err());
+    assert_eq!(fake.calls.lock().unwrap().len(), 1);
+    assert!(source.begin_documented_look(true));
+    assert_eq!(read(), Ok(1));
+    fake.now.store(120, Relaxed);
+    source.begin_documented_look(false);
+    assert_eq!(read(), Ok(1));
+    assert_eq!(fake.calls.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn two_anchors_must_stand_in_the_recorded_order() {
+    let (home, source, fake) = ready();
+    home.eligible();
+    wait(&fake, || source.latest(ID));
+    let record = |id: &str, ordinal: i64, end: i64| {
+        obj(vec![
+            ("thread_id", Value::from(ID)),
+            ("turn_id", Value::from(id)),
+            ("ordinal", Value::from(ordinal)),
+            ("completed_at", Value::from(end)),
+        ])
+    };
+    let first = record(FAILED, 900, 1700000001);
+    let last = record(PERSON, 932, 1700000003);
+    source.recorded_turns(&mut [&last, &first].into_iter());
+    assert_eq!(
+        source.latest(ID).unwrap().unwrap()["ordinal"],
+        Value::from(932)
+    );
+    let wrong = record(PERSON, 890, 1700000003);
+    source.recorded_turns(&mut [&first, &wrong].into_iter());
+    assert!(source.latest(ID).is_err());
+    assert!(source.marker_rows(ID, &marker()).is_err());
+    assert!(
+        source
+            .later_turns_after(ID, &Value::from(900), Some(FAILED), &marker())
+            .is_err()
+    );
+}
+
+#[test]
+fn a_later_turn_has_a_status_but_no_storable_identity() {
+    let (home, source, fake) = ready();
+    home.eligible();
+    wait(&fake, || source.latest(ID));
+    let first = obj(vec![
+        ("thread_id", Value::from(ID)),
+        ("turn_id", Value::from(FAILED)),
+        ("ordinal", Value::from(900)),
+        ("completed_at", Value::from(1700000001)),
+    ]);
+    source.recorded_turns(&mut [&first].into_iter());
+    let latest = source.latest(ID).unwrap().unwrap();
+    assert_eq!(latest["turn_id"], Value::from(PERSON));
+    assert_eq!(latest["status"], Value::from("completed"));
+    assert_eq!(latest["ordinal"], Value::Null);
+    assert!(detect(&Value::Object(latest)).unwrap().is_none());
 }

@@ -114,6 +114,8 @@ impl Engine {
             );
             return Ok((claim, back));
         };
+        self.source.recorded_turns(&mut std::iter::once(&claim));
+        self.source.discard_snapshot(&s(&claim, "thread_id"));
         let problem = match self.presend_problem_replaced.as_mut() {
             Some(replaced) => replaced(Some(&claim), forced),
             None => self.presend_problem(Some(&claim), forced),
@@ -344,6 +346,7 @@ impl Engine {
         let outcome_is = |word: &str| text(&outcome) == Some(word);
         // Before anything that can fail: the words were sent or were not, whatever the store says next.
         self.finish_once_words(&key, outcome_is("not_started"));
+        self.source.discard_snapshot(&thread);
         let reserved = self.settlement_row(&key, claim, response)?;
         if crate::rec::state_of(&reserved) != Some(RecordState::Submitting) {
             return Ok(()); // The queue watch has already settled this claim.

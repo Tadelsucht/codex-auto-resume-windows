@@ -128,6 +128,7 @@ impl Engine {
         {
             return false;
         }
+        self.source.discard_snapshot(&thread);
         let Ok(Some(latest)) = self.source.latest(&thread) else {
             return false;
         };
