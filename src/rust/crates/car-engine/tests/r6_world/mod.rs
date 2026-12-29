@@ -27,6 +27,7 @@ pub struct World {
     pub calls: Rc<RefCell<Vec<String>>>,
     pub current: Rc<RefCell<Option<Row>>>,
     pub extra_first: Vec<Row>,
+    pub home_key: String,
     pub wake_test: bool,
     pub usage_reset: Option<f64>,
     pub explode: bool,
@@ -56,15 +57,6 @@ pub struct World {
 }
 
 impl World {
-    fn changed(&self, name: &str) -> bool {
-        self.during_preflight == Some(name) && self.calls.borrow().iter().any(|call| call == "send")
-    }
-
-    fn note(&self, name: &str) {
-        self.calls.borrow_mut().push(name.to_owned());
-        assert!(!self.explode, "{name}");
-    }
-
     #[allow(dead_code)]
     pub fn engine(&self) -> Engine {
         let clock = self.clone();
@@ -105,7 +97,7 @@ impl World {
                     network.note("connectivity");
                     Ok(Value::Null)
                 })),
-                home_key: String::new(),
+                home_key: self.home_key.clone(),
                 open_store: false,
                 once_words: Some(Box::new(self.clone())),
                 draw: Box::new(|| 0.0),
@@ -186,7 +178,10 @@ impl car_scheduler::Store for World {
         } else {
             "records_where"
         });
-        assert_eq!(home_key, (!self.wake_test).then_some(""));
+        assert_eq!(
+            home_key,
+            (!self.wake_test).then_some(self.home_key.as_str())
+        );
         let extra = if states == [WAITING, WATCHED].concat() {
             self.extra_first.as_slice()
         } else {
@@ -279,17 +274,13 @@ impl Store for World {
     }
     fn release_claim(
         &self,
-        _: &str,
+        key: &str,
         target: &str,
         reason: &str,
-        _: f64,
-        _: Option<f64>,
+        now: f64,
+        next: Option<f64>,
     ) -> Py<bool> {
-        if self.changed("daemon") {
-            assert_eq!((target, reason), ("waiting_for_app", "engine_incompatible"));
-        }
-        self.note("release_claim");
-        Ok(Default::default())
+        self.release(key, target, reason, now, next)
     }
     fn claimed_on_thread(&self, _: &str) -> Py<Vec<Row>> {
         self.note("claimed_on_thread");

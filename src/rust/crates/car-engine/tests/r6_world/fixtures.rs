@@ -47,3 +47,47 @@ impl Os for Paths {
         Ok(text.to_vec())
     }
 }
+
+impl World {
+    pub(super) fn changed(&self, name: &str) -> bool {
+        self.during_preflight == Some(name) && self.calls.borrow().iter().any(|call| call == "send")
+    }
+
+    pub(super) fn note(&self, name: &str) {
+        self.calls.borrow_mut().push(name.to_owned());
+        assert!(!self.explode, "{name}");
+    }
+
+    pub(super) fn release(
+        &self,
+        _: &str,
+        target: &str,
+        reason: &str,
+        _: f64,
+        _: Option<f64>,
+    ) -> Py<bool> {
+        if self.changed("daemon") {
+            assert_eq!((target, reason), ("waiting_for_app", "engine_incompatible"));
+        }
+        self.note("release_claim");
+        if self.during_preflight == Some("busy_refund") {
+            if self
+                .calls
+                .borrow()
+                .iter()
+                .filter(|call| *call == "release_claim")
+                .count()
+                == 1
+            {
+                return Err("StoreError");
+            }
+            self.current
+                .borrow_mut()
+                .as_mut()
+                .unwrap()
+                .insert("state".into(), target.into());
+            return Ok(true);
+        }
+        Ok(Default::default())
+    }
+}

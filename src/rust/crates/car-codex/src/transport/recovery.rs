@@ -3,6 +3,15 @@
 use super::*;
 use car_platform::paths::normcase;
 
+#[derive(Default)]
+pub(super) struct Writer {
+    hint: Option<(String, f64)>,
+    thread: Option<String>,
+    // Round-robin over due blocked conversations, one lock per backoff.
+    after: Option<String>,
+    candidate: Option<String>,
+}
+
 // Only a veto survives a look. Permission always needs a fresh read.
 // The server on recovery_identity is deliberately null. Use the fresh pairing.
 pub(super) struct LockCheck {
@@ -124,12 +133,12 @@ impl Backend {
                 Err(Error::Adapter("desktop_main_missing_or_ambiguous")) => Vec::new(),
                 result => result?,
             };
-            self.writer_hint = (!descendants
+            self.writer.hint = (!descendants
                 .iter()
                 .any(|p| p.to_lowercase() == path.to_lowercase()))
             .then(|| (path.clone(), system.monotonic()));
-            if self.require_holder {
-                self.writer_thread = Some(thread_id.into());
+            if self.require_holder || self.writer.hint.is_some() {
+                self.writer.thread = Some(thread_id.into());
             }
             self.served_elsewhere = vec![path];
             return Ok("unknown");
@@ -165,10 +174,35 @@ impl Backend {
         Ok("unknown")
     }
 
+    /// A single thread to recheck, only for the build it identified.
+    pub fn writer_for(&self, image: &str) -> Option<&str> {
+        let (path, _) = self.writer.hint.as_ref()?;
+        if normcase(path) != normcase(image) {
+            return None;
+        }
+        self.writer.thread.as_deref()
+    }
+
+    pub fn seek_writer(&mut self, thread: &str) {
+        if self.require_holder && !self.named_engine && canonical_uuid(thread).is_ok() {
+            let after = self.writer.after.as_deref().unwrap_or("");
+            if self
+                .writer
+                .candidate
+                .as_deref()
+                .is_none_or(|old| (thread <= after, thread) < (old <= after, old))
+            {
+                self.writer.candidate = Some(thread.to_owned());
+            }
+        }
+    }
+
     // A later home-wide look may lose the path. Keep one thread to ask
     // about again, never the answer that it was loaded.
     pub fn home_writer_pending(&self) -> bool {
-        self.writer_thread.is_some() || self.served_elsewhere.len() == 1
+        self.writer.candidate.is_some()
+            || self.writer.thread.is_some()
+            || self.served_elsewhere.len() == 1
     }
 
     /// Reprove the exact lock, or the desktop engine holding this home's databases.
@@ -178,21 +212,28 @@ impl Backend {
         }
         let system = self.system.as_ref();
         let rows = pairing::inventory(system).ok()?;
-        let writer = self.writer_thread.as_ref().and_then(|thread| {
-            let lock = self.lock_path(thread);
-            let main = pairing::live_main(system, &rows, || {
-                system.resource_users(std::slice::from_ref(&lock))
-            })
-            .ok()?;
-            pairing::conversation_writer(system, &rows, &main, &lock)
-                .ok()?
-                .0
-        });
+        let blocked = self.writer.candidate.take();
+        if blocked.is_some() {
+            self.writer.after.clone_from(&blocked);
+        }
+        let writer = blocked
+            .as_ref()
+            .or(self.writer.thread.as_ref())
+            .and_then(|thread| {
+                let lock = self.lock_path(thread);
+                let main = pairing::live_main(system, &rows, || {
+                    system.resource_users(std::slice::from_ref(&lock))
+                })
+                .ok()?;
+                pairing::conversation_writer(system, &rows, &main, &lock)
+                    .ok()?
+                    .0
+            });
         let path = if let Some(path) = writer.as_ref() {
             path
         } else {
             let [hint] = self.served_elsewhere.as_slice() else {
-                self.writer_thread = None;
+                self.writer.thread = None;
                 return None;
             };
             pairing::bind_desktop(system, &rows, hint, &self.codex_home, true, &mut Map::new())
@@ -222,7 +263,7 @@ impl Backend {
 
     // Keep a writer's build across other looks until engine_moved takes it.
     pub(super) fn retain_writer(&mut self, mut previous: Vec<String>) {
-        if let Some((path, at)) = &self.writer_hint
+        if let Some((path, at)) = &self.writer.hint
             && previous.iter().any(|p| normcase(p) == normcase(path))
             && (0.0..=pairing::INVENTORY_SECONDS).contains(&(self.system.monotonic() - at))
         {

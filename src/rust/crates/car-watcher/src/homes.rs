@@ -11,10 +11,9 @@ use car_store::Store;
 
 use crate::fail::{Fault, Res, guarded};
 use crate::waking::Sleeper;
-use crate::watchloop::{Adapter, TickEngine, World};
+use crate::watchloop::{Adapter, TickEngine, World, replace};
 
-/// How often a home that could not be watched is tried again, and how often a watched one is asked whether the
-/// ChatGPT app runs on it.
+/// Retry interval for unavailable homes and home-wide app checks.
 pub const RETRY_SECONDS: f64 = 600.0;
 pub const REMOVED: &str = "home_removed";
 
@@ -27,7 +26,6 @@ pub(crate) fn default_home(store: &Store, path: &str) -> Res<String> {
     Ok(key)
 }
 
-/// A home's lock, held.
 pub trait HeldLock {
     /// The folder's identity, as `HomeLock.identity` reads it.
     fn identity(&self) -> Option<String>;
@@ -35,7 +33,6 @@ pub trait HeldLock {
     fn exit(&mut self);
 }
 
-/// A home's backend, as the homes ask it.
 pub trait HomeBackend {
     fn refresh(&mut self, _now: f64, _rebuild: &mut dyn FnMut() -> Res<()>) -> Res<()> {
         Ok(())
@@ -339,8 +336,8 @@ impl Homes {
             self.exe = Some(exe.clone());
             for run in &mut self.runs {
                 run.backend = app.home_backend(&run.path, exe)?;
-                run.engine =
-                    app.home_engine(store, &run.path, exe, &run.key, Rc::clone(&run.lock))?;
+                let new = app.home_engine(store, &run.path, exe, &run.key, Rc::clone(&run.lock))?;
+                replace(&mut run.engine, new);
                 run.engine.set_retiring(run.retiring);
                 run.engine.set_removal_pending(self.saved.busy);
             }
@@ -352,8 +349,9 @@ impl Homes {
                     && let Some(exe) = &self.exe
                 {
                     run.backend.refresh(now, &mut || {
-                        run.engine =
+                        let new =
                             app.home_engine(store, &run.path, exe, key, Rc::clone(&run.lock))?;
+                        replace(&mut run.engine, new);
                         run.other_home = false;
                         run.asked_at = f64::NEG_INFINITY;
                         Ok(())

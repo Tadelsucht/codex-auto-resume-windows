@@ -111,6 +111,39 @@ pub fn check(home: &Path, path: &str, updated: &str) {
     assert_eq!(chosen, hint);
     assert_eq!(choose(Some(updated)), hint);
     assert_eq!(choose(Some(&hint.replace('\\', "/"))), hint);
+    // Keep this backend and its actual hint across both rediscoveries.
+    let again = || {
+        car_codex::compat::probes::recorded_recovery(
+            (stand.as_ref(), home),
+            None,
+            |_: &str| (Ok(()), Value::Null),
+            Some((&hint, backend.writer_for(&hint))),
+            &|name| (name == "LOCALAPPDATA").then(|| home.to_owned()),
+            &config,
+        )
+        .0
+        .0
+        .unwrap()
+        .to_lowercase()
+    };
+    let folder = Path::new(home).join("thread-writer-locks");
+    let unrelated = folder.join("0a1b2c3d-0001-7000-8000-000000000002.lock");
+    std::fs::write(&unrelated, []).unwrap();
+    stand.set_lock(&unrelated.to_string_lossy(), vec![(20, 120)]);
+    let mixed = again();
+    stand.set_lock(&unrelated.to_string_lossy(), vec![]);
+    for i in 0..257 {
+        std::fs::write(folder.join(format!("other-{i}")), []).unwrap();
+    }
+    let full = again();
+    assert_eq!([mixed, full], [hint.clone(), hint.clone()]);
+    stand.set_lock(lock, vec![(41, 181)]);
+    assert_eq!(again(), ordinary.to_string_lossy().to_lowercase());
+    stand.set_lock(lock, vec![(41, 180)]);
+    for i in 0..257 {
+        std::fs::remove_file(folder.join(format!("other-{i}"))).unwrap();
+    }
+    std::fs::remove_file(unrelated).unwrap();
     let mut other = Backend::new(stand.clone(), home, updated, true, "test");
     assert_eq!(other.recovery_identity(Some(THREAD)).unwrap(), selected);
     rows.push(row(30, 1, &next, 151, true));
