@@ -172,9 +172,6 @@ pub enum Unloaded {
     Queued(Alternative),
 }
 
-/// P14's word for a second send that core claimed and proved never left.
-pub const RESEND_RETURNED: &str = "resend_returned";
-
 /// Every hook core calls, each answering as core would with no plug at all.
 ///
 /// [`NullPlug`] is this trait's defaults and nothing more. An edition's plug overrides only the hooks its

@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use car_adv::plug::AdvancedPlug;
 use car_adv_policy::arming::ArmRequest;
 use car_machine::json::{Map, Value};
-use car_policy::classify::gates::{Limits, PASS, RESEND, Vector, gate};
-use car_policy::plug::{Alternative, Answer, Guarded, Point, RESEND_RETURNED};
+use car_policy::classify::gates::{Limits, PASS, RESEND, RESEND_RETURNED, Vector, gate};
+use car_policy::plug::{Alternative, Answer, Guarded, Point};
 use car_store::claims::Claim;
 
 const NOW: f64 = 1_788_628_000.0;

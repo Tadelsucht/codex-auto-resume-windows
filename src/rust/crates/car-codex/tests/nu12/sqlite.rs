@@ -1,82 +1,8 @@
 //! The three replies read the original SQLite generation, including words.
 //! Only the test's detached, reduced rows ever go to the comparison generation.
+use super::script::open;
 use super::*;
-use car_codex::paths::Kind;
 use rusqlite::{Connection, params};
-use std::path::PathBuf;
-
-pub(super) fn file(home: &Path, spec: &Kind, n: u32) -> PathBuf {
-    home.join(format!("{}{n}.sqlite", spec.prefix))
-}
-
-fn open(home: &Path, name: &str, n: u32) -> Connection {
-    Connection::open(file(home, kind(name).unwrap(), n)).unwrap()
-}
-
-pub(super) fn serve(home: &Path, n: u32, method: &str, p: &Map) -> Value {
-    let thread = pyval::text(&p["threadId"]).unwrap();
-    assert_eq!(thread, ID);
-    let (name,sql)=match method {
-        "thread/turns/list"=>{
-            assert!(matches!(pyval::text(&p["sortDirection"]),Some("desc"|"asc")));
-            assert_eq!(pyval::text(&p["itemsView"]),Some("notLoaded"));
-            ("history","SELECT json_object('id',turn_id,'startedAt',started_at,'completedAt',completed_at,
-             'status',status,'error',json(error_json)) FROM thread_turns WHERE thread_id=?1
-             ORDER BY rollout_ordinal DESC LIMIT ?2 OFFSET ?3")
-        }
-        "thread/items/list"=>{
-            assert!(matches!(pyval::text(&p["sortDirection"]),Some("asc"|"desc")));
-            ("history","SELECT item_json FROM thread_items WHERE thread_id=?1 AND turn_id=?4 ORDER BY rowid LIMIT ?2 OFFSET ?3")
-        }
-        "thread/queue/list"=>("queue","SELECT json_object('id',id,'input',json_extract(payload_json,'$.UserInput.content'),
-            'clientUserMessageId',json_extract(payload_json,'$.UserInput.client_id')) FROM queued_items
-            WHERE thread_id=?1 ORDER BY rowid LIMIT ?2 OFFSET ?3"),
-        _=>panic!()
-    };
-    let offset: usize = p
-        .get("cursor")
-        .map(|v| pyval::text(v).unwrap().parse().unwrap())
-        .unwrap_or(0);
-    let Value::Int(limit) = &p["limit"] else {
-        panic!()
-    };
-    assert!((1..=16).contains(&limit.as_i64().unwrap()));
-    let limit = limit.as_i64().unwrap().min(2);
-    let db = open(home, name, n);
-    let sql = match (method, p.get("sortDirection").and_then(pyval::text)) {
-        ("thread/turns/list", Some("asc")) => {
-            assert_eq!(limit, 1);
-            sql.replace("ordinal DESC", "ordinal ASC")
-        }
-        ("thread/items/list", Some("desc")) => {
-            assert_eq!(limit, 1);
-            sql.replace("BY rowid", "BY rowid DESC")
-        }
-        _ => sql.to_owned(),
-    };
-    let mut stmt = db.prepare(&sql).unwrap();
-    let mut rows = if let Some(turn) = p.get("turnId") {
-        stmt.query(params![
-            thread,
-            limit + 1,
-            offset as i64,
-            pyval::text(turn).unwrap()
-        ])
-    } else {
-        stmt.query(params![thread, limit + 1, offset as i64])
-    }
-    .unwrap();
-    let mut data = Vec::new();
-    let mut cursor = Value::Null;
-    while let Some(row) = rows.next().unwrap() {
-        if data.len() == limit as usize {
-            cursor = Value::from((offset + data.len()).to_string().as_str());
-            break;
-        }
-        data.push(loads(&row.get::<_, String>(0).unwrap()).unwrap());
-    }
-    object(vec![("data", Value::Array(data)), ("nextCursor", cursor)])
-}
 
 pub(super) const MARK: &str = "[codex-auto-resume:0123456789abcdef]";
 pub(super) const SECOND: &str = "[codex-auto-resume:fedcba9876543210]";

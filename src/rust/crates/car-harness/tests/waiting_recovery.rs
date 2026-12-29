@@ -28,12 +28,10 @@ use std::{
 };
 use world::{BASE, World};
 
-const HISTORY: &str = "thread_history_1.sqlite";
-const QUEUE: &str = "queue_1.sqlite";
+#[path = "waiting_recovery/fixture.rs"]
+mod fixture;
+use fixture::*;
 const MISSING: &str = "moved.sqlite";
-const H: &str = "thread_history_2.sqlite";
-const Q: &str = "queue_2.sqlite";
-const RESET: f64 = BASE + 3600.;
 
 type Hook = Box<dyn FnOnce() + Send>;
 
@@ -206,18 +204,7 @@ impl Day {
             &|_, _, _| Arc::new(Guarded::null()),
         );
         let thread = world.new_conversation();
-        let root = world.codex(|db| {
-            db.fail_usage(&thread, BASE, RESET);
-            db.root.clone()
-        });
-        Connection::open(root.join(HISTORY))
-            .unwrap()
-            .execute(
-                "UPDATE thread_turns SET rollout_ordinal=900 WHERE thread_id=?",
-                [&thread],
-            )
-            .unwrap();
-        review::quiet_rollout(&root, &thread, BASE);
+        let root = seed(&world, &thread, RESET);
         let reads = Arc::new(Reads {
             root,
             deletes: AtomicUsize::new(0),
@@ -228,11 +215,7 @@ impl Day {
             after: Mutex::default(),
             usage: Mutex::default(),
         });
-        let clock = world.clock.clone();
-        let source = LocalSource::new(Arc::new(PolicyOs), reads.root.to_str().unwrap(), None)
-            .unwrap()
-            .with_documented(Some(reads.clone()))
-            .with_read_clock(Arc::new(move || clock.now()), 1000);
+        let source = fixture::source(&world, &reads.root, reads.clone());
         world.engine.source = Box::new(CodexSource(source.clone()));
         world.engine.backend = Box::new(Desktop(world.sim.clone(), reads.clone()));
         source.begin_documented_look(false);
@@ -252,11 +235,8 @@ impl Day {
         let mut day = Self::new();
         for file in files {
             match *file {
-                MISSING=>day.reads.move_file(HISTORY,MISSING),
-                H=>Connection::open(day.reads.root.join(H)).unwrap().execute_batch("CREATE TABLE thread_turns(thread_id,turn_id,status,error_json,started_at,completed_at,rollout_ordinal);
-                CREATE TABLE thread_items(thread_id,turn_id,item_id,item_type,item_json)").unwrap(),
-                Q=>Connection::open(day.reads.root.join(Q)).unwrap().execute_batch("CREATE TABLE queued_items(id,thread_id)").unwrap(),
-                _=>unreachable!()
+                MISSING => day.reads.move_file(HISTORY, MISSING),
+                file => break_file(&day.reads.root, file),
             }
         }
         for _ in 0..3 {

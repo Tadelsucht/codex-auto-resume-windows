@@ -1,8 +1,8 @@
 //! `Runtime.moved` (P14) and its tripwires (`runtime.py`).
 
 use car_machine::json::Value;
-use car_policy::classify::gates::{PASS, decode_gates};
-use car_policy::plug::{Point, RESEND_RETURNED};
+use car_policy::classify::gates::{PASS, RESEND_RETURNED, decode_gates};
+use car_policy::plug::Point;
 
 use super::ask::{StrValue, own_record};
 use super::{
