@@ -429,9 +429,12 @@ pub fn withdraw_reason<H: Host>(host: &mut H, row: &Row) -> Py<Reason> {
         return take(&reason);
     }
     // v0.6.16-beta.3: a turn a wrap-up of this product's started is not someone else's (persons_turns).
-    let later = host
-        .watch_source()
-        .later_turns(&thread, get(row, "ordinal"), &marker)?;
+    let later = host.watch_source().later_turns(
+        &thread,
+        get(row, "ordinal"),
+        text_of(row, "turn_id"),
+        &marker,
+    )?;
     let turns = host.persons_turns(&thread, later);
     let undetermined = turns
         .iter()
@@ -549,7 +552,12 @@ fn settle<H: Host>(host: &mut H, row: &Row, held: stops::Dispatch<'_>) -> Py<()>
     if has_value(RELEASABLE_WITHDRAWALS, &reason) {
         let later = !host
             .watch_source()
-            .later_turns(&thread, get(row, "ordinal"), &marker)?
+            .later_turns(
+                &thread,
+                get(row, "ordinal"),
+                text_of(row, "turn_id"),
+                &marker,
+            )?
             .is_empty();
         let target = host.waiting_state(row)?;
         let proofs = Withdrawn {

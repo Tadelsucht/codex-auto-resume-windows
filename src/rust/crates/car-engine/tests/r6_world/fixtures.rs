@@ -67,7 +67,15 @@ impl car_scheduler::Source for World {
         }
         Ok(Default::default())
     }
-    fn later_turns(&self, _: &str, _: &Value, _: &str) -> Py<Vec<Map>> {
+    fn later_turns(
+        &self,
+        _: &str,
+        ordinal: &Value,
+        after_turn: Option<&str>,
+        _: &str,
+    ) -> Py<Vec<Map>> {
+        self.after
+            .replace(Some((ordinal.clone(), after_turn.map(str::to_owned))));
         self.note("later_turns");
         Ok(self.receipt.borrow().iter().cloned().collect())
     }

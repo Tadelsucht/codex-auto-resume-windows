@@ -26,10 +26,12 @@ impl Engine {
             return Ok(false);
         }
         let proof = self.proof(row);
-        let Ok(turns) = self
-            .source
-            .later_turns(&s(row, "thread_id"), get(row, "ordinal"), &proof)
-        else {
+        let Ok(turns) = self.source.later_turns(
+            &s(row, "thread_id"),
+            get(row, "ordinal"),
+            text_of(row, "turn_id"),
+            &proof,
+        ) else {
             return Ok(false);
         };
         Ok(!turns.is_empty()

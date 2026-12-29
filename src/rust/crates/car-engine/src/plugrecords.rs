@@ -179,9 +179,10 @@ impl Engine {
         let ordinal = field(record, "ordinal")?;
         if !crate::py::eq(get(latest, "ordinal"), ordinal)
             || !pyval::text(get(latest, "status")).is_some_and(|status| FINAL.contains(&status))
+            // A plug record carries an ordinal alone. The latest turn cannot supply its missing id.
             || !self
                 .source
-                .later_turns(thread, ordinal, text_field(record, "marker")?)?
+                .later_turns(thread, ordinal, None, text_field(record, "marker")?)?
                 .is_empty()
         {
             return Ok(superseded);

@@ -54,11 +54,18 @@ impl car_scheduler::Source for CodexSource {
     fn queue_row(&self, thread_id: &str, queue_id: &str, marker: &str) -> Py<Map> {
         codex(LocalSource::queue_row(&self.0, thread_id, queue_id, marker))
     }
-    fn later_turns(&self, thread_id: &str, after_ordinal: &Value, marker: &str) -> Py<Vec<Map>> {
-        codex(LocalSource::later_turns(
+    fn later_turns(
+        &self,
+        thread_id: &str,
+        after_ordinal: &Value,
+        after_turn: Option<&str>,
+        marker: &str,
+    ) -> Py<Vec<Map>> {
+        codex(LocalSource::later_turns_after(
             &self.0,
             thread_id,
             after_ordinal,
+            after_turn,
             marker,
         ))
     }
@@ -74,8 +81,18 @@ impl Source for CodexSource {
     fn gone(&self, thread_id: &str) -> Option<bool> {
         LocalSource::gone(&self.0, thread_id).ok()
     }
-    fn progress(&self, thread_id: &str, after_ordinal: &Value) -> Py<Map> {
-        codex(LocalSource::progress(&self.0, thread_id, after_ordinal))
+    fn progress(
+        &self,
+        thread_id: &str,
+        after_ordinal: &Value,
+        after_turn: Option<&str>,
+    ) -> Py<Map> {
+        codex(LocalSource::progress_after(
+            &self.0,
+            thread_id,
+            after_ordinal,
+            after_turn,
+        ))
     }
     fn latest_failures(
         &self,

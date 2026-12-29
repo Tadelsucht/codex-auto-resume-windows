@@ -76,7 +76,11 @@ impl Engine {
     pub fn supersede_reason(&mut self, row: &Row) -> (String, String) {
         let progress = self
             .source
-            .progress(&s(row, "thread_id"), get(row, "ordinal"))
+            .progress(
+                &s(row, "thread_id"),
+                get(row, "ordinal"),
+                text_of(row, "turn_id"),
+            )
             .unwrap_or_default();
         if truthy(get(&progress, "later_turn")) && !self.only_wrap_ups_after(row) {
             return ("superseded_by_user".into(), "later_turn_exists".into());
@@ -95,10 +99,12 @@ impl Engine {
             return false;
         }
         let proof = self.proof(row);
-        let Ok(later) = self
-            .source
-            .later_turns(&thread, get(row, "ordinal"), &proof)
-        else {
+        let Ok(later) = self.source.later_turns(
+            &thread,
+            get(row, "ordinal"),
+            text_of(row, "turn_id"),
+            &proof,
+        ) else {
             return false;
         };
         !later.is_empty() && self.persons_turns(&thread, later).is_empty()
@@ -244,7 +250,10 @@ impl Engine {
                 last = row;
             }
         }
-        let Ok(progress) = self.source.progress(&thread, get(last, "ordinal")) else {
+        let Ok(progress) =
+            self.source
+                .progress(&thread, get(last, "ordinal"), text_of(last, "turn_id"))
+        else {
             return Ok(Value::Null); // unreadable progress is not evidence of failure
         };
         if truthy(get(&progress, "assistant_reply")) || truthy(get(&progress, "later_completed")) {

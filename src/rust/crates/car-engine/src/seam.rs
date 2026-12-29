@@ -317,7 +317,9 @@ pub trait Source: car_scheduler::Source {
     fn gone(&self, _thread_id: &str) -> Option<bool> {
         Some(true)
     }
-    fn progress(&self, thread_id: &str, after_ordinal: &Value) -> Py<Map>;
+    /// As in later_turns, the id and ordinal must come from the same turn.
+    fn progress(&self, thread_id: &str, after_ordinal: &Value, after_turn: Option<&str>)
+    -> Py<Map>;
     /// `latest_failures(since, needs_you=..., admissible=..., shapes=...)`.
     fn latest_failures(
         &self,

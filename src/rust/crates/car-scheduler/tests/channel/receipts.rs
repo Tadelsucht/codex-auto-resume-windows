@@ -70,7 +70,7 @@ impl Source for World {
             ("has_marker", Value::Bool(found == Some(true))),
         ]))
     }
-    fn later_turns(&self, _: &str, _: &Value, _: &str) -> Py<Vec<Map>> {
+    fn later_turns(&self, _: &str, _: &Value, _: Option<&str>, _: &str) -> Py<Vec<Map>> {
         if self.unreadable.get() {
             return Err("OSError");
         }
