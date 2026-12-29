@@ -17,7 +17,7 @@ use super::resets::{
 use crate::images::{self, ImageError, MOST_BYTES, MOST_IMAGES};
 use crate::state::Error;
 use crate::state::prompts::{COMPLETED, PENDING, PER_CONVERSATION, PROMPTS_LIMIT};
-use crate::vocabulary::{Measurement, PromptState, Refusal};
+use crate::vocabulary::{Measurement, PromptReason, PromptState, Refusal};
 
 pub const CAPABILITY: &str = "prompt_queue";
 pub const SHOWN: &[&str] = &[
@@ -152,7 +152,10 @@ pub fn view(runtime: &dyn Context) -> Value {
             && !crate::state::prompts::matches_home(row, || super::resets::codex_home(runtime).ok())
         {
             item.insert("gate_reason".into(), text("other_home"));
-            item.insert("reason".into(), text("other_home"));
+            // What Cancel could not take back is said before where it is.
+            if !is(&get(row, "reason"), PromptReason::WithdrawRefused.as_str()) {
+                item.insert("reason".into(), text("other_home"));
+            }
             item.insert("reason_key".into(), text("homes.state.other_home"));
         }
         item.insert(Str::new("words"), get(row, "words"));

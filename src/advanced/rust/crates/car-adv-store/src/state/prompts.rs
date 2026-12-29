@@ -425,7 +425,8 @@ impl AdvancedState {
         })
     }
 
-    /// `cancel_prompt(prompt_id, at=None)`: "cancelled", or "withdrawing" for an occurrence already in Codex's queue.
+    /// `cancel_prompt(prompt_id, at=None)`: "cancelled", or "withdrawing" for an occurrence already in Codex's queue -
+    /// "withdraw_refused" where that is the queue of a home that is not driven now.
     pub fn cancel_prompt(&self, prompt_id: &Value, at: &Value) -> Result<&'static str> {
         self.cancel_prompt_in(prompt_id, at, || None)
     }
@@ -448,10 +449,6 @@ impl AdvancedState {
                 .map(prompt_row).ok_or_else(invalid)?;
             let in_flight = py::is_word(sql::get(&row, "record_state"), &[RecordState::InFlight.as_str()]);
             if in_flight && !matches!(sql::get(&row, "sent_at"), Value::Null) {
-                if home().is_some_and(|path| !matches_home(&row, || Some(path))) {
-                    finish(connection, row, PromptReason::Unknown, now)?;
-                    return Ok("cancelled");
-                }
                 // Codex may already have taken this one. The rest are cancelled either way.
                 sql::exec(connection, "UPDATE prompts SET occurrences=sent_count+1 WHERE prompt_id=? AND sent_count<occurrences",
                     std::slice::from_ref(prompt_id))?;
@@ -460,6 +457,13 @@ impl AdvancedState {
                     "UPDATE records SET withdraw=1 WHERE record_id=? AND state=?",
                     &[sql::get(&row, "record_id").clone(), string(RecordState::InFlight.as_str())],
                 )?;
+                // Nobody asks the Codex of another home: it may still run this one, so the row stays and says so.
+                // The request stands for when that home is driven again.
+                if home().is_some_and(|path| !matches_home(&row, || Some(path))) {
+                    let refused = PromptReason::WithdrawRefused.as_str();
+                    sql::exec(connection, "UPDATE prompts SET reason=? WHERE prompt_id=?", &[string(refused), prompt_id.clone()])?;
+                    return Ok(refused);
+                }
                 return Ok("withdrawing");
             }
             if !matches!(sql::get(&row, "launching_at"), Value::Null) {

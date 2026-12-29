@@ -77,13 +77,46 @@ fn an_absent_home_ends_unproven_after_a_day_even_while_paused() {
 }
 
 #[test]
-fn cancel_ends_a_foreign_hand_over_at_once() {
-    scratch("flight-cancel", &["prompt_queue"], |runtime| {
-        handed_over(runtime, 30);
-        drive(runtime, "Second");
-        assert_eq!(cancel(runtime), text("cancelled"));
-        ended(runtime);
-    });
+fn cancel_keeps_a_foreign_hand_over_in_sight_until_its_home_gives_it_back() {
+    for back in [false, true] {
+        scratch(
+            &format!("flight-cancel-{back}"),
+            &["prompt_queue"],
+            |runtime| {
+                handed_over(runtime, 30);
+                drive(runtime, "Second");
+                // Codex there may still run it: no word of a cancellation, and the row stays.
+                assert_eq!(cancel(runtime), text("withdraw_refused"));
+                let list = ask(runtime, "advanced-prompts", Map::new());
+                let Value::Array(ref rows) = field(&list, "prompts") else {
+                    panic!("{list:?}")
+                };
+                assert_eq!(field(&rows[0], "state"), text("ready"));
+                assert_eq!(field(&rows[0], "in_codex"), Value::Bool(true));
+                assert_eq!(field(&rows[0], "reason"), text("withdraw_refused"));
+                assert_eq!(field(&rows[0], "gate_reason"), text("other_home"));
+                assert_eq!(field(&rows[0], "occurrences"), 1.into(), "no later one");
+                assert!(runtime.records(&Paused).unwrap().is_empty());
+                if back {
+                    drive(runtime, "First");
+                    let watch = runtime.records(&Paused).unwrap();
+                    assert_eq!(field(&watch[0], "withdraw"), Value::Bool(true));
+                    inuse::forget(&runtime.paths.home);
+                } else {
+                    runtime
+                        .state
+                        .writing(|db| {
+                            db.execute_batch("UPDATE prompts SET sent_at=unixepoch()-86401")
+                                .unwrap();
+                            Ok(())
+                        })
+                        .unwrap();
+                    assert!(runtime.records(&Paused).unwrap().is_empty());
+                    ended(runtime);
+                }
+            },
+        );
+    }
 }
 
 #[test]
