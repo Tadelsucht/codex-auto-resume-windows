@@ -434,6 +434,12 @@ impl Engine {
                 row_pairs(vec![("retry_count", retry), ("submitted_at", Value::Null)]),
             );
         }
+        if !self.plug.is_null()
+            && self.own_sends.len() < crate::resend::REMEMBERED
+            && let Some(at) = py::arithmetic(get(claim, "submitted_at"))
+        {
+            self.own_sends.insert(key, (thread.clone(), at));
+        }
         // Persist the no-resend state first. Diagnostic logging is not a prerequisite for it.
         self.transition(
             &reserved,

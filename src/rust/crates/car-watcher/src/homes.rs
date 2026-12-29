@@ -114,6 +114,9 @@ pub struct Homes {
     /// sent to and not cancelled, until each one is back.
     lost: std::collections::BTreeSet<String>,
     exe: Option<String>,
+    // At most one retry per open home. Never run an old permission cache
+    // against a replacement executable.
+    failed: std::collections::BTreeMap<String, refresh::Retry>,
 }
 
 /// Every engine of one watcher as `Waking` tells them of a sleep: the default home's holds what fell due in every home,
@@ -330,33 +333,12 @@ impl Homes {
         }
         self.finish_retiring(app, store)?;
         let exe = guarded(|| Ok(app.default_codex_exe())).unwrap_or(None);
-        if let Some(exe) = &exe
-            && Some(exe) != self.exe.as_ref()
-        {
-            self.exe = Some(exe.clone());
-            for run in &mut self.runs {
-                run.backend = app.home_backend(&run.path, exe)?;
-                let new = app.home_engine(store, &run.path, exe, &run.key, Rc::clone(&run.lock))?;
-                replace(&mut run.engine, new);
-                run.engine.set_retiring(run.retiring);
-                run.engine.set_removal_pending(self.saved.busy);
-            }
+        if let Some(exe) = &exe {
+            self.refresh_runs(app, store, exe, now)?;
         }
         for (key, (path, alias)) in &wanted {
             if let Some(run) = self.runs.iter_mut().find(|run| &run.key == key) {
                 run.alias = alias.clone();
-                if !run.retiring
-                    && let Some(exe) = &self.exe
-                {
-                    run.backend.refresh(now, &mut || {
-                        let new =
-                            app.home_engine(store, &run.path, exe, key, Rc::clone(&run.lock))?;
-                        replace(&mut run.engine, new);
-                        run.other_home = false;
-                        run.asked_at = f64::NEG_INFINITY;
-                        Ok(())
-                    })?;
-                }
                 run.engine.set_retiring(run.retiring);
                 run.engine.set_removal_pending(self.saved.busy);
                 if now - run.asked_at >= RETRY_SECONDS {
@@ -376,7 +358,15 @@ impl Homes {
                 continue;
             }
             put(&mut self.tried, key, now);
-            let state = self.start(app, store, key, path, alias, exe.as_deref())?;
+            let state = match guarded(|| self.start(app, store, key, path, alias, exe.as_deref())) {
+                Ok(state) => state,
+                Err(error) if error.is_newer() => return Err(error),
+                Err(error) => {
+                    app.record_failure("other Codex homes", &error);
+                    self.activity_failed = true;
+                    "unavailable"
+                }
+            };
             put(&mut self.states, key, state);
         }
         self.states.retain(|(key, _)| find(&wanted, key).is_some());
@@ -491,6 +481,10 @@ impl Homes {
         first: &mut dyn FnMut(&dyn HomesApp, &mut Homes) -> Res<()>,
     ) -> Res<()> {
         for index in 0..self.runs.len() {
+            if self.failed.contains_key(&self.runs[index].key) {
+                self.activity_failed = true;
+                continue;
+            }
             first(&*app, self)?;
             if let Err(failed) = guarded(|| self.runs[index].engine.tick()) {
                 self.activity_failed = true;
@@ -562,6 +556,7 @@ impl Homes {
             let state = match self.runs.iter().find(|run| run.key == key) {
                 None => find(&self.states, &key).copied().unwrap_or("unavailable"),
                 Some(run) if run.retiring => "retiring",
+                Some(_) if self.failed.contains_key(&key) => "unavailable",
                 Some(run) if run.other_home => "other_home",
                 Some(_) => "watched",
             };
@@ -694,4 +689,5 @@ mod power_tests {
     }
 }
 
+mod refresh;
 mod retiring;

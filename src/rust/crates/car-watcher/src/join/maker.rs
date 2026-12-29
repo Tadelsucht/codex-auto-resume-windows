@@ -30,19 +30,7 @@ mod history;
 pub const ELSEWHERE_FIRST_WAIT: f64 = 60.0;
 pub const ELSEWHERE_LONGEST_WAIT: f64 = 15.0 * 60.0;
 
-/// `_file_stamp(path)`: (size, write time in ns), or None when nothing stands there.
-type Stamp = Option<(u64, u128)>;
-
-fn file_stamp(path: &str) -> Stamp {
-    let meta = std::fs::metadata(path).ok()?;
-    let modified = meta
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_nanos();
-    Some((meta.len(), modified))
-}
+use crate::enginemoved::{Stamp, file_stamp};
 
 /// The stamp as the layout file keeps it (`[size, mtime_ns]`, or null).
 fn stamp_value(stamp: Stamp) -> Value {
@@ -89,6 +77,8 @@ pub struct Joined {
     system: Option<Arc<dyn System>>,
     backend: Rc<RefCell<Option<Arc<Transport>>>>,
     backend_stamp: Stamp,
+    last_exe: Option<String>,
+    discovery_failed: bool,
     history: history::Watch,
     discovery: Vec<(String, Value)>,
     elsewhere_seen: BTreeSet<(String, (u64, u128))>,
@@ -145,6 +135,7 @@ impl Joined {
         let system = self.system();
         let found = self.discover(&system, &bound);
         self.bound = Some(bound);
+        self.discovery_failed = found.is_err();
         if found.is_err() {
             self.elsewhere_seen.clear();
         }
@@ -183,6 +174,7 @@ impl Joined {
             car_config::codex::DiscoverError::Config(error) => Fault::named("ConfigError", error.0),
             car_config::codex::DiscoverError::Check(msg) => Fault::named("AdapterError", msg),
         })?;
+        self.last_exe = Some(exe.clone());
         let mut backend = Codex::new(Arc::clone(system), &bound.codex_home, &exe, false, &version);
         backend.named_engine = Self::named(bound);
         backend.compatible().map_err(|error| codex_failed(&error))?;
@@ -388,6 +380,13 @@ fn engine_state(state: Option<&str>, backend: Option<&Arc<Transport>>) -> String
 }
 
 impl EngineMaker for Joined {
+    fn failed_stamp(&self) -> Stamp {
+        self.last_exe
+            .as_deref()
+            .or_else(|| self.bound.as_ref()?.codex_exe.as_deref())
+            .or_else(|| self.discovery.first().map(|(p, _)| p.as_str()))
+            .and_then(file_stamp)
+    }
     fn unmatched(&self) -> Option<&'static str> {
         self.backend.borrow().as_ref()?.recent_unmatched()
     }
@@ -430,6 +429,7 @@ impl EngineMaker for Joined {
         engine.default_home_key = key;
         engine.word_wait = self.word_wait.clone();
         engine.reconciliation_log = Some(bound.log.reconciliation());
+        engine.awake = Some(car_platform::power::awake_seconds);
         engine.monotonic = Box::new(crate::clock::monotonic);
         engine.apply_policy(&Value::Object(values.clone()), Some(managed.clone()));
         Ok(Box::new(Driven(engine)))
@@ -526,11 +526,17 @@ impl EngineMaker for Joined {
         )
     }
     fn codex_exe(&mut self) -> Option<String> {
+        if self.discovery_failed {
+            return None;
+        }
         let transport = self.backend().ok()?;
         let exe = held(&transport).codex_exe.clone();
         Some(exe)
     }
     fn app_identity(&mut self) -> Res<Value> {
+        if self.discovery_failed {
+            return Ok(Value::Null);
+        }
         let transport = self.backend()?;
         let found = held(&transport).app_identity();
         found
@@ -561,34 +567,7 @@ impl EngineMaker for Joined {
         values: &Map,
         managed: &Managed,
     ) -> Res<Box<dyn TickEngine>> {
-        let backend = match self.homes.get(path) {
-            Some(found) => Arc::clone(found),
-            None => {
-                self.home_backend(path, exe)?;
-                Arc::clone(&self.homes[path])
-            }
-        };
-        let bound = self.bound()?;
-        let source = self.source(bound, path)?;
-        let mut given = self.given(
-            bound,
-            path,
-            key,
-            Box::new(move || Ok(lock.borrow().held())),
-            Arc::new(Guarded::null()),
-        )?;
-        self.home_compatibility(&mut given, &backend, exe);
-        let mut engine = Engine::new(
-            Box::new(EngineStore(Rc::clone(store), None)),
-            Box::new(CodexSource(source)),
-            Box::new(backend),
-            given,
-        );
-        engine.word_wait = self.word_wait.clone();
-        engine.reconciliation_log = Some(bound.log.reconciliation());
-        engine.monotonic = Box::new(crate::clock::monotonic);
-        engine.apply_policy(&Value::Object(values.clone()), Some(managed.clone()));
-        Ok(Box::new(Driven(engine)))
+        self.build_home(store, path, exe, key, lock, (values, managed))
     }
 }
 

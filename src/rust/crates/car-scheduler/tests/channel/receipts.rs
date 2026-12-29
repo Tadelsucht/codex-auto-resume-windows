@@ -564,3 +564,15 @@ fn history_outage_does_not_hide_a_queue_error_on_pause() {
     core.at(3.);
     assert_eq!(core.world.deleted.get(), 1);
 }
+
+#[test]
+fn slow_duplicate_cleanup_waits_after_each_failed_try() {
+    let mut core = conflicting(true);
+    core.world.duration.set(25.);
+    core.at(1.);
+    assert_eq!(get(&core.row(), "next_retry_at"), &Value::Float(T0 + 36.));
+    core.at(10.);
+    assert_eq!(core.world.deleted.get(), 1);
+    core.at(11.);
+    assert_eq!(core.world.deleted.get(), 2);
+}

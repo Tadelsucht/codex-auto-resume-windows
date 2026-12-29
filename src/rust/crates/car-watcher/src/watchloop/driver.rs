@@ -87,7 +87,34 @@ impl super::Loop {
         if let Some(mut old) = engine.take() {
             old.exchange_refunds(&mut self.refunds);
         }
-        let mut built = self.build(std::time::Instant::now, || {
+        let retry = &mut self.build_retry;
+        retry.skipped = false;
+        retry.running = None;
+        if retry.due.is_some() {
+            world.refresh_waiting(store);
+            let running = world
+                .settings_good()
+                .then(|| world.app_runs() == Some(true));
+            retry.running = running;
+            let replaced = world.failed_stamp() != retry.stamp;
+            if replaced {
+                // A source or lock failure may have left the earlier backend cached.
+                world.engine_moved();
+            }
+            if retry.wake
+                || running == Some(true) && !retry.was_running
+                || retry.settings
+                    != Some((
+                        world.personal_settings(),
+                        world.managed(),
+                        world.settings_good(),
+                    ))
+                || replaced
+            {
+                retry.due = None;
+            }
+        }
+        let mut built = retry.build(world, |world| {
             let built = super::guarded(|| world.engine(store));
             world.compatibility_tick();
             built
@@ -96,35 +123,112 @@ impl super::Loop {
         *engine = Some(built);
         Ok(())
     }
-    fn build<T>(
+
+    pub(super) fn neighbors(
         &mut self,
-        clock: impl Fn() -> std::time::Instant,
-        make: impl FnOnce() -> Res<T>,
-    ) -> Res<T> {
-        use crate::join::maker::{ELSEWHERE_FIRST_WAIT, ELSEWHERE_LONGEST_WAIT};
-        if self.build_retry.is_some_and(|(due, _)| clock() < due) {
-            return Err(super::Fault::named("Unreadable", ""));
+        world: &mut dyn super::World,
+        store: &std::rc::Rc<car_store::Store>,
+        mut waking: Option<&mut super::Waking>,
+    ) -> Res<()> {
+        if self.homes.runs.is_empty() && super::Homes::configured(world).is_empty() {
+            // The wake listener must also work before the very first engine exists.
+            if let Some(waking) = waking {
+                waking.before(None, &world.values(), &|line| world.info(line))?;
+            }
+            return Ok(());
         }
-        let result = make();
-        self.build_retry = result.is_err().then(|| {
-            let wait = self.build_retry.map_or(ELSEWHERE_FIRST_WAIT, |(_, last)| {
-                (last * 2.).min(ELSEWHERE_LONGEST_WAIT)
-            });
-            (clock() + std::time::Duration::from_secs_f64(wait), wait)
-        });
-        result
+        if !self.build_retry.skipped {
+            world.refresh_waiting(store);
+        }
+        self.homes
+            .apply_policy(&world.personal_settings(), &world.managed());
+        self.homes.look(world, store, &mut |world, homes| {
+            // Any one engine can hold work across all homes after sleep.
+            let Some(waking) = waking.as_deref_mut() else {
+                return Ok(());
+            };
+            waking
+                .before(Some(homes), &world.values(), &|line| world.info(line))
+                .map(|_| ())
+        })
     }
 }
+pub(super) fn before(
+    world: &dyn super::HomesApp,
+    waking: Option<&mut super::Waking>,
+    default: &mut dyn TickEngine,
+    homes: &mut super::Homes,
+) -> Res<()> {
+    let Some(waking) = waking else { return Ok(()) };
+    let mut every = crate::homes::EveryHome { default, homes };
+    waking
+        .before(Some(&mut every), &world.values(), &|line| world.info(line))
+        .map(|_| ())
+}
 
+#[derive(Default)]
+pub(super) struct Retry {
+    due: Option<(f64, f64)>,
+    pub(super) skipped: bool,
+    pub(super) running: Option<bool>,
+    pub(super) was_running: bool,
+    pub(super) wake: bool,
+    settings: Option<(Value, car_policy::settings::managed::Managed, bool)>,
+    stamp: Option<(u64, u128)>,
+}
+impl Retry {
+    fn build<T>(
+        &mut self,
+        world: &mut dyn super::World,
+        make: impl FnOnce(&mut dyn super::World) -> Res<T>,
+    ) -> Res<T> {
+        let result = self.try_build(world, |w| w.monotonic(), |w| make(w));
+        if result.is_err() && !self.skipped {
+            self.settings = Some((
+                world.personal_settings(),
+                world.managed(),
+                world.settings_good(),
+            ));
+            self.stamp = world.failed_stamp();
+        }
+        result
+    }
+    fn try_build<T, C: ?Sized>(
+        &mut self,
+        ctx: &mut C,
+        clock: impl Fn(&mut C) -> f64,
+        make: impl FnOnce(&mut C) -> Res<T>,
+    ) -> Res<T> {
+        self.skipped = self.due.is_some_and(|(due, _)| clock(ctx) < due);
+        if self.skipped {
+            return Err(super::Fault::named("Unreadable", ""));
+        }
+        let result = make(ctx);
+        if result.is_err() {
+            self.failed(clock(ctx));
+        } else {
+            *self = Self::default();
+        }
+        result
+    }
+    fn failed(&mut self, now: f64) {
+        use crate::join::maker::{ELSEWHERE_FIRST_WAIT, ELSEWHERE_LONGEST_WAIT};
+        let wait = self.due.map_or(ELSEWHERE_FIRST_WAIT, |(_, last)| {
+            (last * 2.).min(ELSEWHERE_LONGEST_WAIT)
+        });
+        self.due = Some((now + wait, wait));
+    }
+}
 #[test]
 fn failed_construction_backs_off_until_a_success() {
     let mut state = super::Loop::new();
-    let start = std::time::Instant::now();
+
     let mut calls = Vec::new();
     for t in (0..=1810).step_by(5) {
-        let _ = state.build(
-            || start + std::time::Duration::from_secs(t),
-            || {
+        let _ = state.build_retry.try_build(
+            &mut (),
+            |_| t as f64,
+            |_| {
                 calls.push(t);
                 if t == 1800 {
                     Ok(())
@@ -135,4 +239,38 @@ fn failed_construction_backs_off_until_a_success() {
         );
     }
     assert_eq!(calls, [0, 60, 180, 420, 900, 1800, 1805]);
+}
+
+impl crate::waking::Sleeper for super::Homes {
+    fn watch_wake(&mut self, pending: crate::waking::WakeCheck) {
+        for run in &mut self.runs {
+            run.engine.watch_wake(pending.clone());
+        }
+    }
+    fn after_sleep(&mut self, since: f64, slept: f64, woke: f64) -> Res<()> {
+        if let Some((first, others)) = self.runs.split_first_mut() {
+            for run in others {
+                run.engine.woken();
+            }
+            first.engine.after_sleep(since, slept, woke)?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn enabled(
+    world: &dyn super::World,
+    store: &car_store::Store,
+    last_enabled: &mut Option<bool>,
+) -> Res<()> {
+    let enabled = store.settings_facts()?.enabled;
+    if Some(enabled) != *last_enabled {
+        world.info(if enabled {
+            "auto-resume is enabled"
+        } else {
+            "auto-resume is disabled (kill switch active; no submissions)"
+        });
+        *last_enabled = Some(enabled);
+    }
+    Ok(())
 }

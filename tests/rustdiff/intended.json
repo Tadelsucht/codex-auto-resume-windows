@@ -910269,5 +910269,45 @@
    }
   },
   "summary": "A sign-in value whose program is gone names no other installation, so setup goes on, where v0.6.26 stopped."
+ },
+ {
+  "id": "RVF2-5-default-rebuild-attempts",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "Tests Rust-centred - TESTS-RUST-DESIGN answers (maintainer, 2026-12-06 ~06:10 KST)"
+  },
+  "family": "diffs_watcher_loop",
+  "test": "WatchLoopDiff.test_loop_traces",
+  "cases": {
+   "no engine yet last tick": {
+    "reference": 1,
+    "rust": 0
+   },
+   "no engine yet": {
+    "reference": {
+     "$sha256": "738238c9b0b3babae60e9d8920d4428e2150c2f36490c36aad24dfeb6fa854bb"
+    },
+    "rust": {
+     "$sha256": "489d3d80525d8b75eba54b882cf298626d77add463c1f73837c4bc9aaedaaf74"
+    }
+   },
+   "engine missing self-check": {
+    "reference": {
+     "$sha256": "2ed27b9d9a8e9c35d74bf531c3c0db0c847c281ad4b2ce45f1169c2677afaca6"
+    },
+    "rust": {
+     "$sha256": "091d6f4b85ddc50a7412fd2b2fb8c35da9ba8bd147bb4b3000fed8a6a56c3a56"
+    }
+   },
+   "engine missing": {
+    "reference": {
+     "$sha256": "66c78ee0a33bc53f62eb6ffb0a219b150acf7002aa0b41da3767312e31bcd636"
+    },
+    "rust": {
+     "$sha256": "55e374b5d3a48c12326ccd23e77a5f387d074a60e1fc3645d0d70094864b8b2d"
+    }
+   }
+  },
+  "summary": "RVF2 finding 5 requires real attempts. At a 30-second poll the first retry is at 60 seconds, so both scripts have tried twice and the watcher cannot report three failed attempts."
  }
 ]

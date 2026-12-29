@@ -14,7 +14,7 @@ use car_store::Store;
 use crate::afterwork::AfterWork;
 use crate::fail::{Fault, Res, guarded};
 use crate::health::Health;
-use crate::homes::{EveryHome, Homes, HomesApp};
+use crate::homes::{Homes, HomesApp};
 use crate::waking::Waking;
 
 pub(crate) mod all_wait;
@@ -100,6 +100,13 @@ pub trait World: crate::homes::HomesApp {
     /// `Store(state_dir, migrate=True, check=True)`, and the schema it was upgraded from.
     fn open_store(&mut self) -> Res<(Rc<Store>, Option<i64>)>;
     fn engine_moved(&mut self) -> bool;
+    fn awake_seconds(&self) -> Option<f64> {
+        None
+    }
+    fn failed_stamp(&self) -> Option<(u64, u128)> {
+        None
+    }
+    fn refresh_waiting(&mut self, _store: &Store) {}
     fn engine(&mut self, store: &Rc<Store>) -> Res<Box<dyn TickEngine>>;
     fn compatibility_tick(&mut self);
     /// Adopt edits, update engines and persist Observe only and the administrator's pause.
@@ -165,7 +172,7 @@ pub trait World: crate::homes::HomesApp {
 }
 
 pub struct Loop {
-    build_retry: Option<(std::time::Instant, f64)>,
+    build_retry: driver::Retry,
     refunds: car_engine::announce::Refunds,
     reading_kept: Option<Value>,
     judge: Option<impossible::Judge>,
@@ -186,7 +193,7 @@ impl Default for Loop {
 impl Loop {
     pub fn new() -> Loop {
         Loop {
-            build_retry: None,
+            build_retry: Default::default(),
             refunds: Default::default(),
             reading_kept: None,
             judge: None,
@@ -630,8 +637,11 @@ fn tick_body(
         return Err(Fault::named("StateFromNewerVersion", "newer schema"));
     }
     let building = engine.is_none() || world.engine_moved();
-    if building {
-        state.rebuild(world, store, engine)?;
+    if building && let Err(error) = state.rebuild(world, store, engine) {
+        if !error.is_newer() && world.settings_good() {
+            state.neighbors(world, store, waking)?;
+        }
+        return Err(error);
     }
     let engine = engine.as_mut().expect("built above");
     let reload = Reload {
@@ -645,32 +655,18 @@ fn tick_body(
         world.refresh_settings(Some(reload));
         world.compatibility_tick();
     }
-    let enabled = store.settings_facts()?.enabled;
-    if Some(enabled) != *last_enabled {
-        world.info(if enabled {
-            "auto-resume is enabled"
-        } else {
-            "auto-resume is disabled (kill switch active; no submissions)"
-        });
-        *last_enabled = Some(enabled);
-    }
-    // Before any gate runs: what fell due during a long sleep waits for a person first.
-    let mut slept_first = |world: &dyn HomesApp, engine: &mut dyn TickEngine, homes: &mut Homes| {
-        let Some(waking) = waking.as_deref_mut() else {
-            return Ok(());
-        };
-        let default = engine;
-        let mut every = EveryHome { default, homes };
-        let log = |line: &str| world.info(line);
-        let held = waking.before(Some(&mut every), &world.values(), &log);
-        held.map(|_| ())
-    };
-    slept_first(world, &mut **engine, &mut state.homes)?;
+    driver::enabled(world, store, last_enabled)?;
+    driver::before(
+        world,
+        waking.as_deref_mut(),
+        &mut **engine,
+        &mut state.homes,
+    )?;
     engine.tick()?;
     #[cfg(feature = "soak-probe")]
     crate::probe::after_tick(&engine.probe_sizes(), store);
     state.homes.look(world, store, &mut |world, homes| {
-        slept_first(world, &mut **engine, homes)
+        driver::before(world, waking.as_deref_mut(), &mut **engine, homes)
     })
 }
 
@@ -830,7 +826,9 @@ fn run_loop(
         if let Some(afterwork) = &afterwork {
             interval = afterwork.cap(interval);
         }
-        if between_ticks(world, state, wake, engine.as_mut(), interval, last_tick) == Fired::Stop {
+        let fired = between_ticks(world, state, wake, engine.as_mut(), interval, last_tick);
+        state.build_retry.wake = fired == Fired::Wake;
+        if fired == Fired::Stop {
             world.info("stop requested; watcher exiting");
             end = Some("clean");
             break;
