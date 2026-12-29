@@ -76,3 +76,20 @@ fn a_changed_form_does_not_replace_a_real_due_cause() {
     assert_eq!(wait["count"], Value::from(1));
     assert_eq!(notices, ["all_wait"]);
 }
+
+#[test]
+fn unrelated_activity_does_not_cover_a_first_label() {
+    let h = Home::new("label-current");
+    h.write("vscode", "future", "Codex Desktop", "paginated", 0);
+    activity(&h, "Codex Desktop", "completed", NOW - 30);
+    let s = h.source();
+    let since = (NOW - 86400) as f64;
+    let run = || {
+        let rows = s
+            .passed_over_remembered(since, since, &Default::default())
+            .unwrap();
+        Home::watch(&h.0, NOW, rows["passed"].clone(), &[60, 60], true, true)
+    };
+    assert_eq!(run(), (Value::Null, vec!["unknown_label".into()]));
+    assert_eq!(run(), (Value::Null, vec![]));
+}

@@ -82,7 +82,10 @@ impl Draft {
         let thread = if edit.is_some() {
             let id = text(r, "thread_id")?;
             if !names.iter().any(|p| p.0 == id) {
-                names.push((id.into(), id.chars().take(8).collect()))
+                crate::lists::add_conversation(
+                    &mut names,
+                    (id.into(), id.chars().take(8).collect()),
+                )
             }
             id.into()
         } else {
