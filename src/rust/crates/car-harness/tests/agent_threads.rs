@@ -16,14 +16,21 @@ fn fixture(name: &str) -> World {
 fn failure(w: &mut World, trigger: &str, age: f64) -> String {
     let id = w.new_conversation();
     w.codex(|h| {
-        h.fail_usage(&id, BASE-age, BASE+60.);
-        Connection::open(h.root.join("state_5.sqlite")).unwrap().execute("UPDATE threads SET thread_source='agent_created_thread' WHERE id=?", [&id]).unwrap();
-        let db=Connection::open(h.root.join("thread_history_1.sqlite")).unwrap();
-        let turn:String=db.query_row("SELECT turn_id FROM thread_turns WHERE thread_id=?", [&id], |r|r.get(0)).unwrap();
-        let path=h.root.join(format!("sessions/rollout-{id}.jsonl"));
-        let data=std::fs::read_to_string(&path).unwrap().replace("\"user\"","\"agent_created_thread\"");
-        let (head,rest)=data.split_once('\n').unwrap();
-        let start=serde_json::json!({"type":"event_msg","payload":{"type":"task_started","turn_id":turn,"turn_attribution":{"turn_trigger":trigger}}});
+        h.fail_usage(&id, BASE - age, BASE + 60.);
+        Connection::open(h.root.join("state_5.sqlite"))
+            .unwrap()
+            .execute("UPDATE threads SET thread_source='agent_created_thread' WHERE id=?", [&id])
+            .unwrap();
+        let db = Connection::open(h.root.join("thread_history_1.sqlite")).unwrap();
+        let turn: String = db.query_row(
+            "SELECT turn_id FROM thread_turns WHERE thread_id=?", [&id], |r| r.get(0),
+        ).unwrap();
+        let path = h.root.join(format!("sessions/rollout-{id}.jsonl"));
+        let data = std::fs::read_to_string(&path).unwrap().replace("\"user\"", "\"agent_created_thread\"");
+        let (head, rest) = data.split_once('\n').unwrap();
+        let start = serde_json::json!({"type":"event_msg","payload":{
+            "type":"task_started","turn_id":turn,"turn_attribution":{"turn_trigger":trigger}
+        }});
         let data=format!("{head}\n{start}\n{rest}");
         std::fs::write(path,&data).unwrap();
         db.execute("UPDATE thread_turns SET rollout_end_byte_offset=? WHERE thread_id=?",rusqlite::params![data.len() as i64,id]).unwrap();
@@ -58,6 +65,33 @@ fn discovery_respects_arming() {
     w.tick(960.);
     assert_eq!(w.sim.sends.load(Ordering::SeqCst), 1);
 }
+#[test]
+fn only_agent_created_desktop_threads_in_this_home() {
+    let mut w = fixture("scope87");
+    switch(&mut w, true);
+    let goal = failure(&mut w, "goal", 0.);
+    let archived = failure(&mut w, "queue", 0.);
+    w.codex(|h| h.archive(&archived));
+    let terminal = failure(&mut w, "queue", 0.);
+    w.codex(|h| {
+        Connection::open(h.root.join("state_5.sqlite"))
+            .unwrap()
+            .execute("UPDATE threads SET source='cli' WHERE id=?", [&terminal])
+            .unwrap();
+    });
+    let mut other = fixture("other87");
+    // Generate distinct ids, as the two fixture generators start at the same id.
+    for _ in 0..20 {
+        other.new_conversation();
+    }
+    let elsewhere = failure(&mut other, "queue", 0.);
+    w.tick(1.);
+    assert!(!w.record(&goal).is_empty());
+    for excluded in [archived, terminal, elsewhere] {
+        assert!(w.record(&excluded).is_empty());
+    }
+}
+
 #[test]
 fn withdrawing_permission() {
     for when in [
