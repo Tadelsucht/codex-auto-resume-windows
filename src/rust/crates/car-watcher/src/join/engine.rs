@@ -65,6 +65,9 @@ impl crate::afterwork::Activity for Driven {
 }
 
 impl TickEngine for Driven {
+    fn exchange_refunds(&mut self, held: &mut car_engine::announce::Refunds) {
+        self.0.exchange_refunds(held);
+    }
     fn tick(&mut self) -> Res<()> {
         py(self.0.tick())
     }

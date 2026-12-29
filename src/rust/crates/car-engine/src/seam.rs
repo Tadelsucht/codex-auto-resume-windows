@@ -404,6 +404,10 @@ pub trait LaunchGuard {
 pub trait Backend {
     /// `app_identity()`: the app's process identity, or `None` (`Value::Null`).
     fn app_identity(&self) -> Py<Value>;
+    /// Offer a conversation for a later writer lookup. Never prepare or send here.
+    fn seek_writer(&self, _thread_id: &str) -> Py<()> {
+        Ok(())
+    }
     /// A home may need its own writer lock to establish which app serves it.
     fn app_for_thread(&self, _thread_id: &str) -> Py<Value> {
         self.app_identity()
@@ -466,6 +470,9 @@ pub type WorkerSend =
 impl<T: Backend + ?Sized> Backend for std::sync::Arc<T> {
     fn app_identity(&self) -> Py<Value> {
         (**self).app_identity()
+    }
+    fn seek_writer(&self, thread_id: &str) -> Py<()> {
+        (**self).seek_writer(thread_id)
     }
     fn app_for_thread(&self, thread_id: &str) -> Py<Value> {
         (**self).app_for_thread(thread_id)

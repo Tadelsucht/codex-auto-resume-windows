@@ -171,19 +171,12 @@ impl Engine {
         }
         let compatibility = (self.engine_state)()?;
         let compatibility = py::text(&compatibility).unwrap_or_default();
-        vector.set(
-            "engine_compatible",
-            if matches!(
-                compatibility,
-                "verified" | "checked" | "structurally_compatible"
-            ) {
-                gate(PASS, "ok")
-            } else if matches!(compatibility, "incompatible" | "failed_here") {
-                gate(BLOCK, "engine_incompatible")
-            } else {
-                gate(UNKNOWN, "engine_unknown")
-            },
-        );
+        let status = match compatibility {
+            "verified" | "checked" | "structurally_compatible" => gate(PASS, "ok"),
+            "incompatible" | "failed_here" => gate(BLOCK, "engine_incompatible"),
+            _ => gate(UNKNOWN, "engine_unknown"),
+        };
+        vector.set("engine_compatible", status);
         vector.set(
             "single_owner",
             if (self.home_lock)()? {
@@ -195,6 +188,9 @@ impl Engine {
         let others = self.store.others_in_flight(thread, key)?;
         vector.set("submission_safe", gate_submission_safe(row, others));
         if !is_pass(&vector, "engine_compatible") {
+            if permitted && !self.home_key.is_empty() && is_pass(&vector, "single_owner") {
+                let _ = self.backend.seek_writer(thread);
+            }
             let reason = reason_of(&vector, "engine_compatible");
             return self.wait(row, "waiting_for_app", Some(&reason), poll, &mut vector);
         }

@@ -92,6 +92,7 @@ pub struct Joined {
     history: history::Watch,
     discovery: Vec<(String, Value)>,
     elsewhere_seen: BTreeSet<(String, (u64, u128))>,
+    elsewhere_thread: Option<String>,
     elsewhere_due: f64,
     elsewhere_wait: f64,
     compat: Rc<RefCell<Option<car_codex::compat::evaluator::Evaluator>>>,
@@ -168,7 +169,7 @@ impl Joined {
             (system.as_ref(), &bound.codex_home),
             bound.codex_exe.as_deref(),
             compatible,
-            preferred,
+            preferred.map(|path| (path, self.elsewhere_thread.as_deref())),
             &env,
             &config,
         );
@@ -457,6 +458,9 @@ impl EngineMaker for Joined {
             } else {
                 self.elsewhere_wait = (self.elsewhere_wait * 2.0).min(ELSEWHERE_LONGEST_WAIT);
             }
+            self.elsewhere_thread = elsewhere
+                .first()
+                .and_then(|(path, _)| held(&transport).writer_for(path).map(str::to_owned));
             self.elsewhere_seen = elsewhere;
             self.elsewhere_due = now + self.elsewhere_wait;
             log.info("the ChatGPT app runs its Codex server from another official Codex engine than the one found earlier; looking for it again");
@@ -546,18 +550,7 @@ impl EngineMaker for Joined {
         )
     }
     fn home_backend(&mut self, path: &str, exe: &str) -> Res<Box<dyn HomeBackend>> {
-        let version = Self::version(self.bound()?);
-        let system = self.system();
-        let mut backend = Codex::new(system, path, exe, true, &version);
-        backend.named_engine = self
-            .backend
-            .borrow()
-            .as_ref()
-            .is_some_and(|default| held(default).named_engine);
-        let transport = Arc::new(Transport::new(backend));
-        self.homes.retain(|_, t| Arc::strong_count(t) > 1);
-        self.homes.insert(path.to_owned(), Arc::clone(&transport));
-        Ok(Box::new(self.home_transport(transport)))
+        self.make_home_backend(path, exe)
     }
     fn home_engine(
         &mut self,

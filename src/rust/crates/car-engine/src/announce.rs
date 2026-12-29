@@ -38,7 +38,16 @@ pub(crate) struct Refund {
     retry: f64,
 }
 
+/// Move-only proof held by one home across an engine change. No reader,
+/// usage permission or transport is carried with it.
+#[derive(Default)]
+pub struct Refunds(std::collections::HashMap<String, Refund>);
+
 impl Engine {
+    pub fn exchange_refunds(&mut self, held: &mut Refunds) {
+        std::mem::swap(&mut self.refunds, &mut held.0);
+    }
+
     // ----------------------------------------------------------------- helpers
     /// `transition(row, state, reason, delay=..., event=..., **extra)`.
     pub fn transition(

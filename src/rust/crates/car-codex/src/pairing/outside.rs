@@ -109,7 +109,31 @@ pub(super) fn writer(
 /// Only discovery needs to find a first image without a thread ID. Ask about
 /// one bounded batch of canonical lock names, never their contents. Multiple
 /// writers cannot select a build. Every actual recovery proves its own lock.
-pub(crate) fn discover(system: &dyn System, rows: &[Value], home: &str) -> Option<String> {
+pub(crate) fn discover(
+    system: &dyn System,
+    rows: &[Value],
+    home: &str,
+    thread: Option<&str>,
+) -> Option<String> {
+    if let Some(thread) = thread {
+        // The previous writer is a hint only. Reprove this exact lock, its
+        // live main and writer without enumerating unrelated conversations.
+        crate::transport::canonical_uuid(thread).ok()?;
+        let path = std::path::Path::new(home)
+            .join("thread-writer-locks")
+            .join(format!("{thread}.lock"));
+        if !path.symlink_metadata().ok()?.is_file() {
+            return None;
+        }
+        let lock = path.to_str()?.to_owned();
+        let main = live_main(system, rows, || {
+            system.resource_users(std::slice::from_ref(&lock))
+        })
+        .ok()?;
+        return super::conversation_writer(system, rows, &main, &lock)
+            .ok()?
+            .0;
+    }
     let mains = app_mains(system, rows).ok()?;
     let app = match mains.len() {
         0 => return None,

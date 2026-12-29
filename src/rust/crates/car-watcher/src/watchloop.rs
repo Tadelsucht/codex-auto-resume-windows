@@ -57,38 +57,9 @@ pub enum Fired {
 pub struct Adapter(pub String);
 
 /// The engine as the loop drives it (car-engine's `Engine` in the product, a script in a test).
-pub trait TickEngine: crate::waking::Sleeper + crate::afterwork::Activity {
-    fn tick(&mut self) -> Res<()>;
-    fn watch_needed(&mut self) -> Res<bool>;
-    fn watch(&mut self) -> Res<()>;
-    /// Reconcile one claim, or the outgoing plug's watch-only batch for None.
-    fn handover(&mut self, _row: Option<&Map>, _until: std::time::Instant) -> bool {
-        false
-    }
-    /// `engine.last_usage()`: (when, windows) of the last reading, or None.
-    fn last_usage(&mut self) -> Res<Option<(Value, Value)>>;
-    fn detection_failed(&self) -> Option<bool>;
-    fn handed_waits(&self) -> Map;
-    fn version_seen(&self) -> Value {
-        Value::Null
-    }
-    fn reset_grace(&self) -> f64 {
-        0.
-    }
-
-    fn apply_policy(&mut self, values: &Value, managed: &car_policy::settings::managed::Managed);
-    fn set_retiring(&mut self, retiring: bool);
-    fn set_removal_pending(&mut self, _pending: bool) {}
-    fn latest_failures(&mut self, since: f64) -> Res<Vec<Value>>;
-    fn passed_over(&mut self, _since: f64) -> Res<Vec<Value>> {
-        Ok(Vec::new())
-    }
-    /// The soak probe's look (feature `soak-probe`): each long-lived collection's size, by name.
-    #[cfg(feature = "soak-probe")]
-    fn probe_sizes(&self) -> Vec<(&'static str, usize)> {
-        Vec::new()
-    }
-}
+pub use driver::TickEngine;
+mod driver;
+pub(crate) use driver::replace;
 
 /// Engines and state that receive a policy reload.
 pub struct Reload<'a> {
@@ -194,6 +165,7 @@ pub trait World: crate::homes::HomesApp {
 }
 
 pub struct Loop {
+    refunds: car_engine::announce::Refunds,
     reading_kept: Option<Value>,
     judge: Option<impossible::Judge>,
     judged_at: f64,
@@ -213,6 +185,7 @@ impl Default for Loop {
 impl Loop {
     pub fn new() -> Loop {
         Loop {
+            refunds: Default::default(),
             reading_kept: None,
             judge: None,
             judged_at: 0.0,
@@ -656,10 +629,15 @@ fn tick_body(
     }
     let building = engine.is_none() || world.engine_moved();
     if building {
-        *engine = None;
+        // Keep the receipts even if construction fails for several ticks.
+        if let Some(mut old) = engine.take() {
+            old.exchange_refunds(&mut state.refunds);
+        }
         let built = guarded(|| world.engine(store));
         world.compatibility_tick();
-        *engine = Some(built?);
+        let mut built = built?;
+        built.exchange_refunds(&mut state.refunds);
+        *engine = Some(built);
     }
     let engine = engine.as_mut().expect("built above");
     let reload = Reload {

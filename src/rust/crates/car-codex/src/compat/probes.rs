@@ -415,7 +415,7 @@ pub fn recorded_recovery(
     desktop: (&dyn System, &str),
     explicit: Option<&str>,
     probe: impl Fn(&str) -> (std::result::Result<(), String>, Value),
-    previous: Option<&str>,
+    previous: Option<(&str, Option<&str>)>,
     env: car_config::winpath::Env,
     config: &car_config::Os,
 ) -> (Choice, Discovery) {
@@ -453,7 +453,7 @@ pub fn discover_for_recovery(
         desktop,
         explicit,
         |path, _| compatible(path),
-        previous,
+        previous.map(|path| (path, None)),
         env,
         config,
     )
@@ -463,10 +463,12 @@ fn recover(
     desktop: (&dyn System, &str),
     explicit: Option<&str>,
     probe: impl Fn(&str, bool) -> std::result::Result<(), String>,
-    previous: Option<&str>,
+    previous: Option<(&str, Option<&str>)>,
     env: car_config::winpath::Env,
     config: &car_config::Os,
 ) -> Choice {
+    let thread = previous.and_then(|(_, thread)| thread);
+    let previous = previous.map(|(path, _)| path);
     let ordinary = ordinary_recovery(
         desktop,
         explicit,
@@ -486,7 +488,7 @@ fn recover(
     }
     let (system, home) = desktop;
     if let Ok(rows) = pairing::inventory(system)
-        && let Some(image) = pairing::outside::discover(system, &rows, home)
+        && let Some(image) = pairing::outside::discover(system, &rows, home, thread)
         && (ordinary.0.is_err() || previous.is_some_and(|hint| normcase(hint) == normcase(&image)))
     {
         let check = |path: &str| {

@@ -260,6 +260,11 @@ impl Backend for Transport {
             .map_err(|error| error.class())
     }
 
+    fn seek_writer(&self, thread_id: &str) -> Py<()> {
+        self.held().seek_writer(thread_id);
+        Ok(())
+    }
+
     fn app_for_thread(&self, thread_id: &str) -> Py<Value> {
         self.held()
             .recovery_identity(Some(thread_id))
