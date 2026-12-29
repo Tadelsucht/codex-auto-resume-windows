@@ -375,27 +375,7 @@ impl LocalSource {
     /// only: checked just before a send, a copy already there means another installation derived the same marker and
     /// got there first.
     pub fn marker_presence(&self, thread_id: &str, marker: &str) -> Result<Map> {
-        let chain = self.following(thread_id, marker)?;
-        let history =
-            self.with_origin("history", About::Chain(&chain), |connection, documented| {
-                if documented {
-                    crate::documented::require(
-                        connection,
-                        crate::documented::Need::Marker(marker),
-                    )?;
-                }
-                let mut parameters = texts(&chain);
-                parameters.push(Param::Text(marker));
-                let row = sql::first(
-                    connection,
-                    &format!(
-                        "SELECT count(*) FROM thread_items WHERE {} AND instr(item_json,?)>0",
-                        of(&chain, "thread_id")
-                    ),
-                    &parameters,
-                )?;
-                Ok(row.map_or(Cell::Null, |each| each.at(0).clone()))
-            })?;
+        let history = self.history_marker(thread_id, marker)?;
         let queue = self.with_origin("queue", About::Thread(thread_id), |connection,documented| {
             if documented {crate::documented::require(connection,crate::documented::Need::Marker(marker))?;}
             let row = sql::first(
@@ -409,6 +389,26 @@ impl LocalSource {
             ("history", history.value()),
             ("queue", queue.value()),
         ]))
+    }
+
+    pub(super) fn history_marker(&self, thread_id: &str, marker: &str) -> Result<Cell> {
+        let chain = self.following(thread_id, marker)?;
+        self.with_origin("history", About::Chain(&chain), |connection, documented| {
+            if documented {
+                crate::documented::require(connection, crate::documented::Need::Marker(marker))?;
+            }
+            let mut parameters = texts(&chain);
+            parameters.push(Param::Text(marker));
+            let row = sql::first(
+                connection,
+                &format!(
+                    "SELECT count(*) FROM thread_items WHERE {} AND instr(item_json,?)>0",
+                    of(&chain, "thread_id")
+                ),
+                &parameters,
+            )?;
+            Ok(row.map_or(Cell::Null, |each| each.at(0).clone()))
+        })
     }
 
     /// `projection(thread_id)`: whether Codex's history tables have caught up with the conversation's file: the
@@ -436,7 +436,7 @@ impl LocalSource {
         let walk = projections::begin(self, thread_id);
         let mut result = self.with_origin("history", scope, |connection,documented| {
             if documented {
-                return projections::documented(self, connection, turns, walk);
+                return projections::documented(self, connection, turns, walk.as_ref());
             }
             if !batch::projection_table(connection)? {
                 return Ok(Projection::File(None, false,None));

@@ -101,7 +101,7 @@ pub(super) fn documented(
     source: &LocalSource,
     db: &Connection,
     id: &str,
-    walk: Option<witness::Walk>,
+    walk: Option<&witness::Walk>,
 ) -> Result<Projection> {
     let lag = crate::documented::LAG_MS;
     #[cfg(feature = "soak-probe")]
@@ -109,12 +109,9 @@ pub(super) fn documented(
     let Some(lag) = lag else {
         return Ok(Projection::Documented(None));
     };
-    Ok(Projection::Documented(source.documented_fresh(
-        db,
-        id,
-        lag,
-        walk.as_ref(),
-    )?))
+    Ok(Projection::Documented(
+        source.documented_fresh(db, id, lag, walk)?,
+    ))
 }
 
 impl LocalSource {

@@ -688,3 +688,6 @@ mod restart;
 
 #[path = "waiting_recovery/review.rs"]
 mod review;
+
+#[path = "waiting_recovery/launch.rs"]
+mod launch;

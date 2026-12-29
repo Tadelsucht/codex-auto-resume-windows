@@ -304,6 +304,18 @@ pub type Projections<'a> = Box<dyn Iterator<Item = Py<Map>> + 'a>;
 
 /// The engine's reader of Codex: `LocalSource`'s methods the engine calls, beyond the watch's.
 pub trait Source: car_scheduler::Source {
+    /// Only a reader able to keep the whole decision on one witnessed
+    /// history can authorize launch while either file is unavailable.
+    fn launch_clear(
+        &self,
+        _id: &str,
+        _proof: &str,
+        _marker: &str,
+        _valid: &mut dyn FnMut(&Map) -> bool,
+    ) -> bool {
+        false
+    }
+
     fn discard_snapshot(&self, _thread: &str) {}
 
     fn queue_read_only(&self) -> bool {

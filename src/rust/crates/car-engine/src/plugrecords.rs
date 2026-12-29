@@ -423,6 +423,8 @@ impl Engine {
                 channel: carrier == Carrier::Channel,
                 opening: std::cell::Cell::new(carrier == Carrier::Channel),
                 check_age: Default::default(),
+                usage: Default::default(),
+                idle: Default::default(),
             };
             let words = Str::from(words.as_str());
             let sent = car_scheduler::caught(|| match &sender {

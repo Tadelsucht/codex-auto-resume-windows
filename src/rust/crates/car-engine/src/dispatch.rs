@@ -615,8 +615,7 @@ impl Engine {
         };
         self.log(Some(&thread), "queue_submission_started", Value::Null);
         let claimed_thread = s(&claim, "thread_id");
-        if self.pooling {
-            // Its receipt is waited for on a worker, and settled by the pool (engine/launches.rs).
+        if self.pooling && !self.documented_reads() {
             let slot = self.held_slot.take();
             self.pooling = false;
             let call: crate::launches::Call = match sender {
@@ -644,8 +643,8 @@ impl Engine {
         }
         drop(held);
         let response = {
-            let check = route.is_none().then_some((&claim, app));
-            let guard = SubmissionGuard::new(self, key.clone(), check);
+            let app = route.is_none().then_some(app);
+            let guard = SubmissionGuard::new(self, key, &claim, app);
             let words = Str::from(words.as_str());
             let sent = car_scheduler::caught(|| match &sender {
                 Sender::Backend => self.backend.send(&claimed_thread, &words, &guard),

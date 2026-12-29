@@ -55,7 +55,7 @@
   "src/rust/crates/car-control/src/host.rs": 976,
   "src/rust/crates/car-control/src/mcp/tools.rs": 794,
   "src/rust/crates/car-control/src/ownreport/evidence.rs": 804,
-  "src/rust/crates/car-engine/src/dispatch.rs": 718,
+  "src/rust/crates/car-engine/src/dispatch.rs": 717,
   "src/rust/crates/car-host/src/abi.rs": 929,
   "src/rust/crates/car-machine/src/vocab_gen.rs": 964,
   "src/rust/crates/car-platform/src/kernel.rs": 806,

@@ -43,6 +43,7 @@ mod chain;
 mod changes;
 use changes::{HistoryChange, Scan};
 mod failed;
+mod launch;
 mod projections;
 mod reader;
 pub use reader::watch_reader;
@@ -215,6 +216,7 @@ pub struct LocalSource {
     /// NU12b: who answers where a database cannot be read. None for everybody but the watcher.
     documented: Option<Arc<dyn crate::documented::Tables>>,
     fallback: Option<Arc<fallback::Memory>>,
+    launch: launch::History,
     #[cfg(any(test, feature = "soak-probe"))]
     clock: Option<Arc<dyn Fn() -> f64 + Send + Sync>>,
     #[cfg(feature = "soak-probe")]
@@ -238,6 +240,7 @@ impl LocalSource {
             session_kinds: BTreeSet::new(),
             documented: None,
             fallback: None,
+            launch: Default::default(),
             #[cfg(any(test, feature = "soak-probe"))]
             clock: None,
             #[cfg(feature = "soak-probe")]
@@ -359,6 +362,12 @@ impl LocalSource {
         about: About<'_>,
         body: impl FnOnce(&Connection, bool) -> Result<T>,
     ) -> Result<T> {
+        if kind == "history"
+            && self.fallback.is_some()
+            && let Some(history) = self.launch.current()?
+        {
+            return history.read(about, body);
+        }
         batch::ReadBatch::once(self).read_within(sql::BUSY_TIMEOUT, kind, None, about, body)
     }
 
