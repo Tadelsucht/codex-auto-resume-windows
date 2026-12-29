@@ -6,7 +6,6 @@ fn separate_allow_lists_before_any_write() {
     assert_eq!(
         READ_METHODS,
         [
-            "thread/read",
             "thread/turns/list",
             "thread/items/list",
             "thread/queue/list"
@@ -27,11 +26,11 @@ fn separate_allow_lists_before_any_write() {
     let input = Arc::new(Input::default());
     input.serve(pipe.clone());
     let deadline = Instant::now() + Duration::from_secs(3);
-    for method in PROTOCOL_METHODS
-        .into_iter()
-        .chain(ROUTE_METHODS)
-        .chain(["thread/list", "thread/read "])
-    {
+    for method in PROTOCOL_METHODS.into_iter().chain(ROUTE_METHODS).chain([
+        "thread/read",
+        "thread/list",
+        "thread/read ",
+    ]) {
         let result = send(&input, 1, method, Value::Null, deadline);
         assert!(pipe.0.lock().unwrap().is_empty(), "{method}");
         assert_eq!(result, Err(Error::Adapter("protocol_method_not_allowed")));
@@ -41,7 +40,7 @@ fn separate_allow_lists_before_any_write() {
     }
     input.close();
     input.finish(JOIN_SECONDS);
-    assert_eq!(pipe.0.lock().unwrap().split(|b| *b == b'\n').count(), 5);
+    assert_eq!(pipe.0.lock().unwrap().split(|b| *b == b'\n').count(), 4);
 }
 
 #[test]
@@ -75,8 +74,7 @@ fn refusal_never_exposes_error_text() {
 }
 
 fn first(line: &[u8]) -> std::io::Result<Message> {
-    let mut input = TextReader::new(stream(Cursor::new(line)));
-    next_message(&mut input, &mut |_| panic!("no line is logged"))
+    frame(&mut Cursor::new(line)).map(Message::Value)
 }
 
 #[test]
@@ -95,7 +93,7 @@ fn even_a_complete_object_needs_a_newline() {
 fn a_line_over_limit_cannot_answer_or_log_anything() {
     let line = format!(
         "{{\"method\":\"private\",\"data\":\"{}\"}}\n",
-        "x".repeat(LINE_LIMIT)
+        "x".repeat(READ_BYTES)
     );
     assert!(first(line.as_bytes()).is_err());
 }
@@ -103,4 +101,24 @@ fn a_line_over_limit_cannot_answer_or_log_anything() {
 #[test]
 fn invalid_utf8_cannot_hide_a_marker() {
     assert!(first(b"{\"id\":2,\"result\":\"\xff\"}\n").is_err());
+}
+#[test]
+fn a_bounded_large_read_page_is_delivered_whole() {
+    let mut line = b"{\"id\":2,\"result\":{\"data\":[]}}".to_vec();
+    line.resize(8 * 1024 * 1024 - 1, b' ');
+    line.push(b'\n');
+    assert!(matches!(first(&line), Ok(Message::Value(_))));
+    line.insert(0, b' ');
+    assert!(first(&line).is_err());
+}
+
+#[test]
+fn a_large_frame_leaves_no_page_sized_buffer_on_the_idle_helper() {
+    let mut line = b"{\"id\":2,\"result\":{}}".to_vec();
+    line.resize(READ_BYTES - 1, b' ');
+    line.extend_from_slice(b"\n{\"id\":3,\"result\":{}}\n");
+    let mut input = pages(Cursor::new(&line));
+    assert_eq!(frame(&mut input).unwrap()["id"], Value::from(2));
+    assert!(input.capacity() <= 64 * 1024);
+    assert_eq!(frame(&mut input).unwrap()["id"], Value::from(3));
 }

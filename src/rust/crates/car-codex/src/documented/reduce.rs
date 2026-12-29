@@ -44,6 +44,7 @@ pub(super) fn encode(value: &Value) -> Result<String> {
     to_string(value, &Default::default()).map_err(|_| Error::unavailable())
 }
 
+#[derive(PartialEq, Eq)]
 pub(super) struct Turn {
     pub id: String,
     pub status: String,

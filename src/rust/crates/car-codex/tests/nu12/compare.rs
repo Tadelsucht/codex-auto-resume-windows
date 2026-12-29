@@ -178,6 +178,7 @@ fn compare(home: &Path, reader: &Reader, g: u32, status: &str, tag: Option<&str>
     let mut scope = Scope {
         threads: vec![ID.into()],
         after: None,
+        newest: None,
     };
     let first = turn(1);
     let later = original
@@ -186,7 +187,7 @@ fn compare(home: &Path, reader: &Reader, g: u32, status: &str, tag: Option<&str>
     let progress = original
         .progress_after(ID, &Value::from(START), Some(&first))
         .unwrap();
-    for spec in &DB_KINDS {
+    for spec in DB_KINDS.iter().filter(|spec| spec.name != "state") {
         scope.after = if spec.name == "history" {
             after.clone()
         } else {
@@ -222,7 +223,7 @@ fn compare(home: &Path, reader: &Reader, g: u32, status: &str, tag: Option<&str>
                 db.query_row("SELECT count(*) FROM thread_turns", [], |r| r
                     .get::<_, i64>(0))
                     .unwrap(),
-                n
+                1
             );
             if n == 1 {
                 assert!(require(&db, Need::StoredOrdinals).is_ok());
@@ -252,6 +253,12 @@ fn compare(home: &Path, reader: &Reader, g: u32, status: &str, tag: Option<&str>
         });
         let history = kind("history").unwrap();
         let db = reader.tables(history, &scope).unwrap();
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM thread_turns", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            n
+        );
         assert!(require(&db, Need::StoredOrdinals).is_err());
         copy(&db, &file(home, history, g + 2));
         let got = reduced
@@ -326,6 +333,60 @@ pub(super) fn cases() {
         Some(r#"{"httpConnectionFailed":{"httpStatusCode":403,"retryAfterSeconds":42}}"#),
         1,
     );
+    // A full walk could not fit the page cap. Neither scoped question
+    // touches the old turn with a marker quoted in an agent message.
+    g += 3;
+    create(&home, g, "completed", None, 701);
+    std::fs::write(home.join("mode"), g.to_string()).unwrap();
+    let spec = kind("history").unwrap();
+    Connection::open(file(&home, spec, g))
+        .unwrap()
+        .execute(
+            "UPDATE thread_items SET item_type='agentMessage',item_json=? WHERE turn_id=?",
+            [
+                format!(r#"{{"id":"bad","type":"agentMessage","text":"{MARK}"}}"#),
+                turn(1),
+            ],
+        )
+        .unwrap();
+    let calls = || {
+        std::fs::read_to_string(home.join("calls"))
+            .unwrap()
+            .lines()
+            .filter(|s| s.ends_with("/list"))
+            .count()
+    };
+    for (after, newest, rows, budget) in [
+        (
+            Some(After {
+                turn_id: turn(700),
+                ordinal: START + 699,
+            }),
+            None,
+            2,
+            5,
+        ),
+        (None, Some(1), 1, 4),
+    ] {
+        let before = calls();
+        let db = reader
+            .tables(
+                spec,
+                &Scope {
+                    threads: vec![ID.into()],
+                    after,
+                    newest,
+                },
+            )
+            .unwrap();
+        assert_eq!(calls() - before, budget);
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM thread_turns", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            rows
+        );
+    }
     drop(reader);
     assert!(pairing::own_pids().is_empty());
     println!("SQLite and documented reads agree for all mapped questions");

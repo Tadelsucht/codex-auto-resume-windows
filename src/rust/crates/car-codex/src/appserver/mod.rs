@@ -29,6 +29,15 @@ mod oversize;
 mod reader;
 mod reads;
 mod wire;
+
+enum Pump {
+    Finite(Reader),
+    Pages {
+        done: Receiver<()>,
+        thread: std::thread::JoinHandle<()>,
+    },
+}
+
 pub use helper::*;
 use input::Input;
 pub use oversize::*;
@@ -245,7 +254,7 @@ pub struct Protocol<'a> {
     process: Option<Child>,
     input: Arc<Input>,
     answers: Option<Receiver<Map>>,
-    reader: Option<Reader>,
+    reader: Option<Pump>,
     /// `process.stdout.close()`, as the reader sees it.
     closed: Arc<AtomicBool>,
     sequence: i64,
@@ -261,6 +270,9 @@ impl<'a> Protocol<'a> {
 
     fn open_inner(backend: &'a mut Backend, own: Option<&mut reads::Own>) -> Result<Protocol<'a>> {
         backend.compatible()?;
+        if own.as_ref().is_some_and(|o| Instant::now() >= o.deadline) {
+            return Err(Error::unavailable());
+        }
         let mut session = Protocol {
             backend,
             process: None,
@@ -287,6 +299,7 @@ impl<'a> Protocol<'a> {
     }
 
     fn start(&mut self, own: Option<&mut reads::Own>) -> Result<()> {
+        let until = own.as_ref().map(|o| o.deadline);
         let mut argv = self.backend.argv();
         argv.extend(["app-server".to_owned(), "--stdio".to_owned()]);
         let spawn = car_platform::spawn::Spawn::new(argv)
@@ -316,9 +329,9 @@ impl<'a> Protocol<'a> {
             };
             self.reader = Some(if let Some(mark) = own {
                 mark.mark(system, pid)?;
-                spawn_reader(reads::stream(stdout), input, send)
+                reads::spawn(stdout, input, send)?
             } else {
-                spawn_reader(stdout, input, send)
+                Pump::Finite(spawn_reader(stdout, input, send))
             });
         }
         let version = self.backend.product_version.clone();
@@ -335,7 +348,10 @@ impl<'a> Protocol<'a> {
                 object(vec![("experimentalApi", Value::Bool(true))]),
             ),
         ]);
-        let response = self.call("initialize", Some(params))?;
+        let response = match until {
+            Some(end) => self.exchange_until(PROTOCOL_METHODS[0], Some(params), Some(end))?,
+            None => self.call("initialize", Some(params))?,
+        };
         let reply = wire::InitializeReply::decode(&response)?;
         let home = reply.home()?;
         // A server that does not say its home names no home, whatever folder this process was started in.
@@ -357,7 +373,7 @@ impl<'a> Protocol<'a> {
         }
         self.input.write_line(
             &object(vec![("method", Value::lit("initialized"))]),
-            Some(Instant::now() + Duration::from_secs_f64(CALL_SECONDS)),
+            Some(until.unwrap_or_else(|| Instant::now() + Duration::from_secs_f64(CALL_SECONDS))),
         )?;
         note(self.backend, "initialize", "ok");
         Ok(())
@@ -411,6 +427,15 @@ impl<'a> Protocol<'a> {
 
     /// `_call(method, params)`: one request, and its answer within CALL_SECONDS.
     fn exchange(&mut self, method: &str, params: Option<Value>) -> Result<Value> {
+        self.exchange_until(method, params, None)
+    }
+
+    fn exchange_until(
+        &mut self,
+        method: &str,
+        params: Option<Value>,
+        until: Option<Instant>,
+    ) -> Result<Value> {
         self.refusal = None;
         self.sequence += 1;
         let sequence = Value::from(self.sequence);
@@ -422,6 +447,10 @@ impl<'a> Protocol<'a> {
         }
         let unavailable = Error::Adapter("protocol_unavailable");
         let deadline = Instant::now() + Duration::from_secs_f64(CALL_SECONDS);
+        let deadline = until.map_or(deadline, |end| end.min(deadline));
+        if until.is_some() && Instant::now() >= deadline {
+            return Err(unavailable);
+        }
         self.input.asks(self.sequence);
         let request = Value::Object(request);
         if self.input.write_line(&request, Some(deadline)).is_err() {
@@ -478,7 +507,7 @@ impl<'a> Protocol<'a> {
 fn shut(
     process: &mut Option<Child>,
     input: &Input,
-    reader: &mut Option<Reader>,
+    reader: &mut Option<Pump>,
     closed: &AtomicBool,
     answers: &mut Option<Receiver<Map>>,
 ) {
@@ -492,11 +521,20 @@ fn shut(
     }
     input.finish(JOIN_SECONDS);
     if let Some(reader) = reader.take() {
-        let _ = reader
-            .done
-            .recv_timeout(Duration::from_secs_f64(JOIN_SECONDS));
+        let done = match &reader {
+            Pump::Finite(reader) => &reader.done,
+            Pump::Pages { done, .. } => done,
+        };
+        let _ = done.recv_timeout(Duration::from_secs_f64(JOIN_SECONDS));
         closed.store(true, Ordering::SeqCst);
-        let _ = reader.join();
+        match reader {
+            Pump::Finite(reader) => {
+                let _ = reader.join();
+            }
+            Pump::Pages { thread, .. } => {
+                let _ = thread.join();
+            }
+        }
     }
     *answers = None;
 }
