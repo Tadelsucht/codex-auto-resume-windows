@@ -66,7 +66,10 @@ impl Runtime {
                 // Where the state refuses, the next look asks again.
                 let _ = self.state.settle_launched_prompts();
             }
-            for row in prompts {
+            for row in prompts
+                .into_iter()
+                .filter(|row| crate::engine::promptqueue::here(&self.paths, row))
+            {
                 flying.push(crate::engine::promptqueue::handed(&Value::Object(row)));
             }
             // v0.6.19: the chat's messages in flight - none taken back in a queue the forced stop paused (v0.6.26, M1).

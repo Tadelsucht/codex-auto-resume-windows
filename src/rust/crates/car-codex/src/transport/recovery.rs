@@ -29,6 +29,12 @@ fn created(row: &Value) -> Option<u64> {
 }
 
 impl Backend {
+    /// The last checked image. Never reopen it just to compare a reading.
+    pub fn usage_image(&self) -> Option<(String, u64, u64)> {
+        self.version_signature
+            .map(|(size, modified)| (self.codex_exe.clone(), size, modified))
+    }
+
     /// `app_unmatched_reason`.
     pub fn app_unmatched_reason(&self) -> &'static str {
         if self.app_look_why == Some("named_engine") {

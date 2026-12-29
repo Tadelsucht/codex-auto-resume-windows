@@ -357,7 +357,8 @@ fn unknown_labels(engine: &mut dyn TickEngine, store: &Store, now: f64, home: &s
                     .get("completed_at")
                     .and_then(|v| car_machine::pytext::to_float(v).ok())
                     .unwrap_or(0.);
-                if time > at {
+                // Source priority uses max_by, which keeps the last tie.
+                if time >= at {
                     at = time;
                     latest = Some(m);
                 }

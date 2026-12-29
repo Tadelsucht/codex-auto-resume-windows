@@ -250,6 +250,15 @@ fn results(kept: &[(String, (String, u64))]) -> Value {
 }
 
 impl Backend for Transport {
+    fn usage_image(&self) -> Option<car_engine::seam::UsageImage> {
+        // Consent can hold the store lock here. Contention cannot grant permission.
+        self.0
+            .try_lock()
+            .ok()?
+            .usage_image()
+            .map(car_engine::seam::UsageImage::File)
+    }
+
     fn queue_ready(&self) -> bool {
         self.held().queue_ready()
     }

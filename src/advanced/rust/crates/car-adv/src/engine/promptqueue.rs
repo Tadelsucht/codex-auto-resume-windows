@@ -1,14 +1,4 @@
-//! `prompt_queue`'s code (seat S7.2e1b; `engine/promptqueue.py`): a person's queued messages go after the current turn,
-//! at a time or on a schedule, in order, each once - at P2; a message with pictures goes by its own channel (P5, P15).
-//!
-//! At P2, each conversation's first prompt still to go alone is eligible: cancelled where its conversation is off or its
-//! words would not go; held where the one it depends on ended undelivered; made due (an occurrence, a record of its own)
-//! and handed with its words; a series' missed occurrences caught up once; one not sent a day after it could go used as
-//! expired; one that waits while a turn runs not handed while the conversation's latest turn is in progress.
-//!
-//! Its seams: the session of the picture channel ([`super::markerfree::Open`]) and [`TurnRunning`]
-//! (`turn_in_progress(paths, thread)`, `codex/turns.py` of the watcher's home). The pictures are the product's own copies
-//! in `paths.advanced_dir` (`crate::images`).
+//! Offer only the first eligible message per conversation and only in the saved home.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -342,7 +332,8 @@ impl PromptQueue {
             return Ok(None);
         };
         let prompt_id = sql::get(row, "prompt_id").clone();
-        if state_in(row, &[PromptState::Held])
+        if !here(&self.paths, row)
+            || state_in(row, &[PromptState::Held])
             || sql::py_eq(
                 sql::get(row, "record_state"),
                 &word(RecordState::InFlight.as_str()),
@@ -709,7 +700,11 @@ impl Code for PromptQueue {
                     None => return Err(Raised::new("Exception")),
                 };
                 let words = sql::get(row, "words");
-                if !on || matches!(words, Value::Null) || words_problem(words, long_on) {
+                if !on
+                    || !here(&self.paths, row)
+                    || matches!(words, Value::Null)
+                    || words_problem(words, long_on)
+                {
                     continue;
                 }
                 if car_machine::pyval::truthy(sql::get(row, "depends")) {
@@ -792,3 +787,7 @@ pub fn make_with(paths: &Paths, open: Open, running: TurnRunning) -> Option<Box<
 
 #[cfg(test)]
 mod ntc_tests;
+
+pub(crate) fn here(paths: &Paths, row: &Row) -> bool {
+    crate::state::prompts::matches_home(row, || crate::codex::home::codex_home(paths).ok())
+}

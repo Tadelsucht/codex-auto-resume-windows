@@ -176,6 +176,7 @@ pub struct Engine {
     pub(crate) windows_languages: Box<dyn Fn() -> Vec<String>>,
     pub(crate) os: Arc<dyn Os + Send + Sync>,
     pub(crate) more_quiet: Vec<Value>,
+    pub(crate) usage_image: Option<seam::UsageImage>,
     pub(crate) usage_cache: Option<(f64, Value)>,
     pub monotonic: Box<dyn Fn() -> f64>,
     pub(crate) usage_since: f64,
@@ -351,6 +352,7 @@ impl Engine {
             windows_languages: given.windows_languages,
             os: given.os,
             more_quiet: Vec::new(),
+            usage_image: None,
             usage_cache: None,
             monotonic: {
                 let start = std::time::Instant::now();

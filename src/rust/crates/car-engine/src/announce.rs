@@ -43,6 +43,31 @@ pub(crate) struct Refund {
 #[derive(Default)]
 pub struct Refunds(std::collections::HashMap<String, Refund>);
 
+impl Refunds {
+    /// Only restore the original reservations. No polling, notifications
+    /// or plug callbacks during shutdown, and no wait for the retry time.
+    pub fn flush(
+        &self,
+        store: &dyn crate::seam::Store,
+        until: std::time::Instant,
+        now: impl Fn() -> f64,
+    ) {
+        for r in self.0.values() {
+            if std::time::Instant::now() >= until {
+                break;
+            }
+            let _ = store.refund_launch(
+                &r.before,
+                get(&r.claim, "submitted_at"),
+                &r.target,
+                &r.reason,
+                now(),
+                r.retry,
+            );
+        }
+    }
+}
+
 impl Engine {
     pub fn exchange_refunds(&mut self, held: &mut Refunds) {
         std::mem::swap(&mut self.refunds, &mut held.0);

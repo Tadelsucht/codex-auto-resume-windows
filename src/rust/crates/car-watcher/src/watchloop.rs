@@ -165,6 +165,7 @@ pub trait World: crate::homes::HomesApp {
 }
 
 pub struct Loop {
+    build_retry: Option<(std::time::Instant, f64)>,
     refunds: car_engine::announce::Refunds,
     reading_kept: Option<Value>,
     judge: Option<impossible::Judge>,
@@ -185,6 +186,7 @@ impl Default for Loop {
 impl Loop {
     pub fn new() -> Loop {
         Loop {
+            build_retry: None,
             refunds: Default::default(),
             reading_kept: None,
             judge: None,
@@ -629,15 +631,7 @@ fn tick_body(
     }
     let building = engine.is_none() || world.engine_moved();
     if building {
-        // Keep the receipts even if construction fails for several ticks.
-        if let Some(mut old) = engine.take() {
-            old.exchange_refunds(&mut state.refunds);
-        }
-        let built = guarded(|| world.engine(store));
-        world.compatibility_tick();
-        let mut built = built?;
-        built.exchange_refunds(&mut state.refunds);
-        *engine = Some(built);
+        state.rebuild(world, store, engine)?;
     }
     let engine = engine.as_mut().expect("built above");
     let reload = Reload {
@@ -867,6 +861,7 @@ fn run_loop(
     }
     if !once && end == Some("clean") {
         flush_receipts(world, state);
+        state.stop_refunds(&mut engine, &store);
     }
     if icon {
         world.stop_tray();

@@ -52,13 +52,18 @@ impl Engine {
 
     /// `engine._usage_cache`: the time and the reading this engine reuses, if any.
     pub fn usage_cached(&self) -> Option<(f64, Value)> {
-        self.usage_cache.clone()
+        self.usage_cache.clone().filter(|_| self.same_image())
     }
 
     /// `engine._usage_cache = (at, reading)`: what a scenario puts there (tests/test_power.py, through the engine proxy).
     pub fn set_usage_cache(&mut self, cached: Option<(f64, Value)>) {
         self.usage_since = (self.monotonic)();
+        self.usage_image = cached.as_ref().and_then(|_| self.backend.usage_image());
         self.usage_cache = cached;
+    }
+
+    pub(crate) fn same_image(&self) -> bool {
+        self.usage_image.is_some() && self.backend.usage_image() == self.usage_image
     }
 
     /// `engine._loaded_cache`: each conversation's last `loaded` answer and when it was read.
@@ -112,6 +117,7 @@ impl Engine {
                 .usage_cache
                 .as_ref()
                 .is_some_and(|(at, _)| (0.0..=30.0).contains(&(now - at)))
+            && self.same_image()
     }
 
     // History may report only whole seconds. A cache entry from the same
@@ -286,6 +292,9 @@ impl Engine {
     /// `last_usage()`: the last usage reading this engine made that had windows, as (time, windows).
     pub fn last_usage(&self) -> Option<(f64, Vec<Value>)> {
         let (at, read) = self.usage_cache.as_ref()?;
+        if !self.same_image() {
+            return None;
+        }
         windows_of(read)
             .ok()
             .flatten()

@@ -139,13 +139,15 @@ impl Joined {
         if let Some(found) = self.backend.borrow().as_ref() {
             return Ok(Arc::clone(found));
         }
+        let Some(bound) = self.bound.take() else {
+            return Err(Fault::named("EngineNotJoined", "not bound"));
+        };
         let system = self.system();
-        let bound = self
-            .bound
-            .take()
-            .ok_or_else(|| Fault::named("EngineNotJoined", "not bound"))?;
         let found = self.discover(&system, &bound);
         self.bound = Some(bound);
+        if found.is_err() {
+            self.elsewhere_seen.clear();
+        }
         found
     }
 
@@ -160,16 +162,16 @@ impl Joined {
         };
         let env = |name: &str| std::env::var(name).ok();
         let config = car_config::Os::here(false, Arc::new(crate::app::Probe));
+        let thread = self.elsewhere_thread.take();
         let preferred = self
             .elsewhere_seen
             .first()
-            .filter(|_| self.elsewhere_seen.len() == 1)
-            .map(|p| p.0.as_str());
+            .filter(|_| self.elsewhere_seen.len() == 1);
         let ((chosen, asked), record) = car_codex::compat::probes::recorded_recovery(
             (system.as_ref(), &bound.codex_home),
             bound.codex_exe.as_deref(),
             compatible,
-            preferred.map(|path| (path, self.elsewhere_thread.as_deref())),
+            preferred.map(|(path, _)| (path.as_str(), thread.as_deref())),
             &env,
             &config,
         );
@@ -179,16 +181,13 @@ impl Joined {
         }
         let exe = chosen.map_err(|error| match error {
             car_config::codex::DiscoverError::Config(error) => Fault::named("ConfigError", error.0),
-            car_config::codex::DiscoverError::Check(message) => {
-                Fault::named("AdapterError", message)
-            }
+            car_config::codex::DiscoverError::Check(msg) => Fault::named("AdapterError", msg),
         })?;
         let mut backend = Codex::new(Arc::clone(system), &bound.codex_home, &exe, false, &version);
         backend.named_engine = Self::named(bound);
         backend.compatible().map_err(|error| codex_failed(&error))?;
         let engine_version = backend.engine_version.clone();
-        // NU11: an engine accepted on the second route says so, and the data in force can lift it no higher than
-        // COMPATIBLE (the evaluator's own cap, `acting_for`); every other engine is as before.
+        // NU11: acting_for caps the second route at COMPATIBLE.
         let app_server = backend.last_route() == Some(car_codex::transport::Route::AppServer);
         let word = crate::cliengine::word_on(
             &registry_of(bound, Arc::clone(system)).bundled,

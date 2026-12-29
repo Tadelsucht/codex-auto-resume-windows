@@ -148,6 +148,13 @@ pub fn view(runtime: &dyn Context) -> Value {
             continue;
         }
         let mut item = shown(row, SHOWN);
+        if pending
+            && !crate::state::prompts::matches_home(row, || super::resets::codex_home(runtime).ok())
+        {
+            item.insert("gate_reason".into(), text("other_home"));
+            item.insert("reason".into(), text("other_home"));
+            item.insert("reason_key".into(), text("homes.state.other_home"));
+        }
         item.insert(Str::new("words"), get(row, "words"));
         let in_flight = is(&get(row, "record_state"), "in_flight");
         let sent = !matches!(get(row, "sent_at"), Value::Null);
@@ -392,6 +399,7 @@ pub fn add(runtime: &dyn Context, argument: &Map) -> Result<Value> {
     {
         return Ok(refused_here(Refusal::PromptRefused, runtime));
     }
+    let home = super::resets::codex_home(runtime)?;
     let asked = argument
         .get("images")
         .cloned()
@@ -401,6 +409,7 @@ pub fn add(runtime: &dyn Context, argument: &Map) -> Result<Value> {
         Err(word) => return Ok(refused(&word, Some(runtime))),
     };
     let mut keywords = schedule(argument);
+    keywords.push(("saved_home", text(&home)));
     keywords.push(("held", Value::Bool(!chosen.is_empty())));
     keywords.push(("request_id", arg(argument, "request_id")));
     keywords.push((

@@ -45,6 +45,10 @@ struct App {
     mode: &'static str,
 }
 impl Port for App {
+    fn usage_image(&self) -> Option<car_engine::seam::UsageImage> {
+        self.transport.usage_image()
+    }
+
     fn app_identity(&self) -> Py<Value> {
         self.transport.app_identity()
     }
@@ -61,8 +65,9 @@ impl Port for App {
         self.transport.loaded(THREAD, app)
     }
     fn usage(&self) -> Py<Value> {
+        self.transport.0.lock().unwrap().compatible().unwrap();
         let mut answer = self.world.usage()?;
-        if self.mode == "cache"
+        if matches!(self.mode, "cache" | "late")
             && self.now.get() > NOW
             && let Value::Object(map) = &mut answer
         {
@@ -143,7 +148,7 @@ impl HomesApp for App {
         engine.clock = Box::new(move || now.get());
         let elapsed = self.now.clone();
         engine.monotonic = Box::new(move || elapsed.get() - NOW);
-        if self.mode == "cache" && self.now.get() == NOW {
+        if matches!(self.mode, "cache" | "late") && self.now.get() == NOW {
             engine.usage().unwrap();
         }
         if self.mode == "blocked" {
@@ -163,6 +168,8 @@ impl HomesApp for App {
 }
 pub(super) fn check() {
     assert!(run("refund"));
+    assert!(run("stop"));
+    assert!(run("late"), "replacement after sync reused the old reading");
     let cache = run("cache");
     let writer = run("blocked");
     assert_eq!(
@@ -233,7 +240,7 @@ fn run(mode: &'static str) -> bool {
     record.insert("home_key".into(), app.world.home_key.as_str().into());
     let mut homes = Homes::new();
     homes.sync(&mut app, &store).unwrap();
-    if mode == "cache" {
+    if matches!(mode, "cache" | "late") {
         app.now.set(NOW + 4.);
         homes.sync(&mut app, &store).unwrap();
         assert_eq!(
@@ -245,6 +252,10 @@ fn run(mode: &'static str) -> bool {
                 .count(),
             1
         );
+        app.now.set(NOW + 5.);
+        if mode == "late" {
+            homes.sync(&mut app, &store).unwrap();
+        }
         use std::io::Write;
         fs::OpenOptions::new()
             .append(true)
@@ -252,8 +263,9 @@ fn run(mode: &'static str) -> bool {
             .unwrap()
             .write_all(&[0])
             .unwrap();
-        app.now.set(NOW + 5.);
-        homes.sync(&mut app, &store).unwrap();
+        if mode == "cache" {
+            homes.sync(&mut app, &store).unwrap();
+        }
         app.world.current.replace(Some(record));
         homes.runs[0].engine.tick().unwrap();
         let calls = app.world.calls.borrow();
@@ -291,6 +303,15 @@ fn run(mode: &'static str) -> bool {
             .count()
     };
     assert_eq!(releases(), 1, "{:?}", app.world.calls);
+    if mode == "stop" {
+        let mut state = car_watcher::watchloop::Loop::new();
+        state.homes = homes;
+        state.flush_refunds(None, &app.world);
+        state.homes.close(&mut app);
+        assert_eq!(releases(), 2);
+        assert_eq!(app.starts.get(), 0);
+        return app.world.current.borrow().as_ref().unwrap()["state"] != Value::from("submitting");
+    }
     assert!(!homes.runs[0].engine.watch_needed().unwrap());
     assert!(
         app.transport.0.lock().unwrap().home_writer_pending(),

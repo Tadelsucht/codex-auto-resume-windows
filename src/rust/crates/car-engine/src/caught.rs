@@ -292,6 +292,9 @@ impl Backend for Caught<dyn Backend> {
         fn delete_queue(thread_id: &str, queue_id: &str) -> Value;
     }
 
+    fn usage_image(&self) -> Option<crate::seam::UsageImage> {
+        catch(|| self.0.usage_image()).ok().flatten()
+    }
     fn queue_ready(&self) -> bool {
         catch(|| self.0.queue_ready()).unwrap_or(false)
     }
