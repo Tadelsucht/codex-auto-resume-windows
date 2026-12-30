@@ -49,7 +49,7 @@ def write(folder: Path, name: str, text: str) -> Path:
 
 class WhatADocumentIsTests(unittest.TestCase):
     def test_the_list_is_short_and_pictures_and_evidence_are_not_on_it(self):
-        for path in ("README.md", "docs/GUIDE.ko.md", "docs/evidence/community/README.md", "skills/codex-auto-resume/SKILL.md",
+        for path in ("README.md", "docs/GUIDE.ko.md", "docs/evidence/README.md", "skills/codex-auto-resume/SKILL.md",
                      "scripts/ko_branch.json", "src/advanced/ko_branch.json", "scripts/release.json",
                      "tests/data/durations.json", "tests/data/rust_durations.json"):
             self.assertTrue(documents.is_document(path), path)

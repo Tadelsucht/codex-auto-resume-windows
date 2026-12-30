@@ -360,8 +360,9 @@ def main(argv=None) -> int:
         failed = 0
         for workspace, crate, words in rust_readers():
             print("%s: cargo test -p %s %s" % (workspace, crate, words), flush=True)
-            failed += bool(subprocess.run(["cargo", "test", "--locked", "-p", crate, *words.split()],
-                                          cwd=str(ROOT / workspace), creationflags=NO_WINDOW).returncode)
+            # The streams by name: a child started with no console window does not get this one's otherwise.
+            failed += bool(subprocess.run(["cargo", "test", "--locked", "-p", crate, *words.split()], cwd=str(ROOT / workspace),
+                                          stdout=sys.stdout, stderr=sys.stderr, creationflags=NO_WINDOW).returncode)
         return 1 if failed else 0
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     try:

@@ -1108,8 +1108,8 @@
         "68f499ad4",
         "e37289382"
       ],
-      "sha256": "b938206f311e69a7f1e05b10469b5482541c5627c0ac5aeae32079f32298ee68",
-      "keeps": "every tag check of the release workflow; the tests before publishing are the call of rust.yml and the rest (--release-rest), the build needs [rust, test], the publish job still needs the build (the commits before 68f499ad4 under first-beta-release); from the switch (B) MIN_PYTHON is the policy's minimum and no tested line is below it; and (seat diffci, 2026-12-07) the release also calls rustdiff.yml and the publish job needs [build, rustdiff]",
+      "sha256": "90d0b848b9f4df5655f25ba55d279f47d44f801f22e4f3476acb0e652a5e416f",
+      "keeps": "every tag check of the release workflow; the tests before publishing are the call of rust.yml and the rest (--release-rest), the build needs [rust, test], the publish job still needs the build (the commits before 68f499ad4 under first-beta-release); from the switch (B) MIN_PYTHON is the policy's minimum and no tested line is below it; and (seat diffci, 2026-12-07) the release also calls rustdiff.yml and the publish job needs [build, rustdiff]; and (maintainer, 2026-12-31) the publish job also needs the advanced edition's simulated days, long-days.yml called or found green on the tagged commit",
       "also": [
         "maintainerword"
       ],
