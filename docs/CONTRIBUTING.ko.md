@@ -63,6 +63,17 @@ CI는 Rust 코어를 돌립니다. `.github/workflows/test.yml`은 `dev`와 `mai
 돌립니다. fork에서 온 풀 리퀘스트도 이 모두를 읽기 전용 토큰으로, 비밀값 없이, 캐시를 쓰지 않고 돌립니다. `rust.yml`은
 Rust 작업 브랜치에 푸시할 때 혼자서도 돕니다.
 
+무엇이 무엇을 기다리는지는 이렇습니다. 빌드 작업 셋이 나란히 돌고, 그 결과를 하나로 합친 Rust 빌드를 테스트의 모든 부분이
+받아 씁니다. 혼자서 한 시간이 넘는 고급판의 모의 24일은 `.github/workflows/long-days.yml`이 `dev`와 `main`에 푸시할 때마다 따로
+돌립니다. 릴리스는 태그한 커밋에서 이 실행이 초록불이었는지 묻고, 없으면 직접 24일을 돌립니다.
+
+문서만 바꾼 푸시는 짧게 돕니다. 문서란 `*.md`, 두 `ko_branch.json`, `scripts/release.json`의 해시, 걸린 시간을 적은 표
+둘이며, 그림과 증거 파일은 아닙니다. test.yml의 첫 작업이 바로 앞 커밋이 아니라, 전체 실행이 초록불이었던 가장 가까운 커밋과
+견줍니다. 그러면 패키지 작업과 문서를 읽는 테스트만 두 트리에서, 그 커밋의 빌드로 돕니다. 그 테스트는
+`tests/rustdiff/documents.py`가 테스트의 글에서 찾아냅니다. 찾지 못한 테스트가 문서를 열면 전체 실행이 실패하며, 그런 테스트에는
+`READS_DOCUMENTS = True`를 적습니다. 그 밖의 변경, 풀 리퀘스트, 손으로 한 실행, 읽을 수 없는 답은 모두 전체를 돌립니다. 작업
+목록의 끝에는 `whole run`이나 `documents only`가 남고, 릴리스는 전체 실행만 테스트한 것으로 칩니다.
+
 diff 묶음(`tests/rustdiff/run.py`. 입력마다 마지막 Python 릴리스인 v0.6.26과 Rust 빌드에 똑같이 넣어 보고 두 답이 같은지
 확인합니다)은 `.github/workflows/rustdiff.yml`이 돌립니다. `dev`에서 매주 목요일 02:00(한국 시간, UTC로는 수요일
 17:00)과 손으로 실행할 때마다 돌고, 모든 릴리스 실행에서도 돌며, 릴리스의 게시 작업은 그 결과를 기다립니다.
@@ -89,10 +100,14 @@ Windows에서 `CODEX_AR_LIVE=1`을 설정하지 않는 한 건너뜁니다.
 | --- | --- |
 | `rust` | 두 작업 공간의 서식, clippy, 크레이트 자체 테스트, cargo-deny와 크레이트 그래프 검사 |
 | `rebuild`, `package` | 바이트까지 같은지 보는 재빌드. 두 압축 파일과 설치 마법사, 설치 프로그램의 증명 |
+| `builds`, `rust-build` | 세 부분으로 나눈 Rust 빌드와, 그것을 받아 쓰는 모든 작업을 위해 합친 것 |
+| `fast-check` | 오래 걸리는 내구 검사. 긴 단계 둘이 한 작업에 들어가지 않습니다 |
+| `long-days.yml` | 고급판의 모의 24일 |
 | `rust-core` | `tests/`의 모든 파일을 Rust 코어에서, 표준판으로 한 번 고급판으로 한 번 |
 | `rust-proxy` | `src/advanced/tests/` 중 고급판 프록시로 통과하는 파일을, 하나하나 Python 기준과 나란히 |
 | `test.yml`의 `rest`, `release.yml`의 `test` | `src/advanced/tests/` 중 위의 어느 작업도 돌리지 않는 파일을 Python 코어로 |
 | `test.yml`의 `tooling` | 도구 자체의 테스트를 가장 새 Python으로 |
+| `test.yml`의 `documents`, `documents-rust` | 짧은 실행에서, 문서를 읽는 테스트 |
 | `rustdiff.yml` | v0.6.26과 비교하는 diff 묶음 |
 
 나머지(`rest`)는 목록이 아니라 계산입니다. `tests/rustdiff/rust_lanes.py`가 예전 릴리스 레인의 모든 파일에서 Rust 작업이
