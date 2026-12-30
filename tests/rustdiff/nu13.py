@@ -238,6 +238,7 @@ def take_out(got: str, want=None) -> tuple[str, dict]:
         if found:
             states += [each[0] for each in found]
             got = pattern.sub("", got)
+    pages = got.count("window.__CODEX_AUTO_RESUME_CATALOGS__=")
     sorting = dict.fromkeys(SORT + AGENT_WORDS, 0)
     reads = dict.fromkeys(READ_WORDS, 0)
     entries = compatible = moved = setup = maker = history = logs76 = memnow = weekly = 0
@@ -310,7 +311,9 @@ def take_out(got: str, want=None) -> tuple[str, dict]:
     # counted under memnow must carry each heading status exactly once.
     if any(n != memnow for n in reads.values()):
         raise AssertionError(("documented reads per catalog", reads, memnow))
-    if any(n != memnow for n in sorting.values()):
+    # A panel page also carries every language's words for itself, and a setting's label is one of them.
+    labels = pages * len(pairs())
+    if any(n != memnow + (labels if key in AGENT_WORDS and key.startswith("field.") else 0) for key, n in sorting.items()):
         raise AssertionError(("heading statuses per catalog", sorting, memnow))
     return got, {"local": states, "catalog_entries": entries, "compatible_sentence": compatible, "moved_words": moved,
                  "setup_words": setup, "maker_sentence": maker, "history_words": history, "logs76_words": logs76,
