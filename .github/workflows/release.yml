@@ -138,13 +138,14 @@ jobs:
                           and run["head_repository"]["full_name"] == repo and run["event"] == "push"
                           and run["path"] == f".github/workflows/{file}"
                           and run["status"] == "completed" and run["conclusion"] == "success"):
-                      # A run whose jobs were skipped is green too: the job that did the work must have passed.
-                      if not needed or [job["conclusion"] for job in ask(f"runs/{run['id']}/jobs?per_page=100")["jobs"]
+                      # A run whose jobs were skipped is green too, and so is one of a push that changed only documents: the
+                      # job that says the work was done must have passed.
+                      if [job["conclusion"] for job in ask(f"runs/{run['id']}/jobs?per_page=100")["jobs"]
                                         if job["name"] == needed] == ["success"]:
                           return True
               return False
 
-          for output, file, needed in [("reuse", "test.yml", None), ("days", "long-days.yml", "days")]:
+          for output, file, needed in [("reuse", "test.yml", "whole run"), ("days", "long-days.yml", "days")]:
               try:
                   found = passed(file, needed)
               except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):

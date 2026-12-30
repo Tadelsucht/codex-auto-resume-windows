@@ -479,13 +479,13 @@ class TheRefreshWorkflowTests(unittest.TestCase):
         self.assertIn(GUARD, self.write)
 
     def test_the_token_is_only_where_python_never_runs(self):
-        for block, names in ((self.measure, ("Read the run's seconds",)), (self.write, ("Commit to dev and test it",))):
+        for block, names in ((self.measure, ("Ask whether it was a whole run", "Read the run's seconds")), (self.write, ("Commit to dev and test it",))):
             for name in names:
                 step = re.search(r"      - name: %s\n(.*?)(?=\n      - |\n\n|\Z)" % re.escape(name), block, re.S).group(1)
                 self.assertIn("secrets.GITHUB_TOKEN", step)
                 for code in ("python", ".py", "unittest", "pip install", "eval", "scripts/"):
                     self.assertNotIn(code, step)
-        self.assertEqual(self.source.count("secrets.GITHUB_TOKEN"), 2)
+        self.assertEqual(self.source.count("secrets.GITHUB_TOKEN"), 3)
         self.assertNotIn("actions/checkout", self.write)
 
     def test_it_reads_what_rust_yml_keeps_and_deals_as_many_parts_as_rust_yml_runs(self):

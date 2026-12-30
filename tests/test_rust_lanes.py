@@ -69,7 +69,8 @@ class TheLanesInRustYmlTests(unittest.TestCase):
         for name in ("builds", "rust-build", "rust-core", "rust-proxy"):
             with self.subTest(job=name):
                 self.assertIn(name, self.jobs)
-                self.assertEqual(_if(self.jobs[name]), GUARD)
+                # And never in the short run of a push that changed only documents (tests/test_documents.py).
+                self.assertEqual(_if(self.jobs[name]), GUARD + " && !inputs.documents")
         for name in ("rust-core", "rust-proxy"):
             with self.subTest(job=name):
                 self.assertRegex(self.jobs[name], r"(?m)^    needs: rust-build\s*$")
@@ -378,11 +379,11 @@ class MainViewTests(unittest.TestCase):
             with self.subTest(job=name):
                 job = self.jobs[name]
                 self.assertRegex(job, r"(?m)^    needs: rust-build\s*$")
-                self.assertEqual(_if(job), GUARD + " && inputs.main_view")
+                self.assertEqual(_if(job), GUARD + " && !inputs.documents && inputs.main_view")
                 for values, runs in (({"inputs.main_view": True}, True), ({"inputs.main_view": False}, False),
                                      ({"inputs.main_view": None}, False),
                                      ({"inputs.main_view": True, "github.repository": "someone/fork"}, False)):
-                    self.assertEqual(bool(conditions.evaluate(_if(job), dict({"github.repository": PUBLIC}, **values))),
+                    self.assertEqual(bool(conditions.evaluate(_if(job), dict({"github.repository": PUBLIC, "inputs.documents": None}, **values))),
                                      runs, values)
                 taken = _step(job, "Take the Rust build")
                 self.assertIn("name: rust-release-build", taken)
@@ -393,7 +394,7 @@ class MainViewTests(unittest.TestCase):
                 self.assertNotIn("secrets.", job)
         on = re.search(r"(?ms)^on:\n(.*?)(?=^\S)", _text()).group(1)
         call = on[on.index("  workflow_call:\n"):]
-        for name in ("gate", "main_view"):
+        for name in ("gate", "documents", "main_view"):
             self.assertRegex(call, r"(?m)^      %s:\n(?:        .*\n)*?        type: boolean\n" % name)
             self.assertRegex(call, r"(?m)^      %s:\n(?:        .*\n)*?        default: false\n" % name)
 
@@ -581,7 +582,7 @@ class ReleaseCallTests(unittest.TestCase):
             self.assertIn(name, _needs(gate))
         # Every lane runs on a fresh release. test_release_reuse varies every dependency on both paths.
         values = {"github.repository": PUBLIC, "inputs.release": True, "inputs.reuse": False,
-                  "inputs.main_view": None, "cancelled()": False}
+                  "inputs.main_view": None, "inputs.documents": None, "cancelled()": False}
         values.update({f"needs.{name}.result": "success" for name in _needs(gate)})
         for name, block in jobs.items():
             self.assertEqual(bool(conditions.evaluate(_if(block), values)), name not in MAIN_VIEW, name)

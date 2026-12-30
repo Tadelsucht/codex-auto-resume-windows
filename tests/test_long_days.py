@@ -213,7 +213,7 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(changed):
                 self.assertTrue(conditions.evaluate(without, self.values(**changed)))
         # And the job's own look inside the run: without it a run that skipped the days would be an answer.
-        looked = 'if not needed or [job["conclusion"]'
+        looked = 'if [job["conclusion"]'
         self.assertIn(looked, lookup())
         skipped = {LookupTests.LIST: {"workflow_runs": [run("long-days.yml")]}, LookupTests.JOBS: {"jobs": []}}
         self.assertEqual(found(skipped), set())

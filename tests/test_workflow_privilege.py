@@ -368,7 +368,9 @@ class ForkPullRequestTests(unittest.TestCase):
         on = source[source.index("\non:"):source.index("\npermissions:")]
         self.assertRegex(on, r"(?m)^  pull_request:\s*$")
         self.assertRegex(source, r"(?m)^permissions:\n  contents: read\n")
-        self.assertEqual(re.findall(r"(?m)^ *permissions:", source), ["permissions:"])
+        # One job reads the list of runs besides, on a fork's pull request too, where the token still writes nothing.
+        self.assertEqual(re.findall(r"(?m)^ *permissions:", source), ["permissions:", "    permissions:"])
+        self.assertIn("    permissions:\n      contents: read\n      actions: read\n    outputs:\n", job(source, "decide"))
         self.assertNotIn("secrets", source)
         self.assertNotRegex(source, r"(?m)^\s+[a-z-]+: write\s*$")
         call = job(source, "rust")
