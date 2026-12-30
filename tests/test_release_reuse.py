@@ -1,4 +1,7 @@
-"""Run the release's lookup with a local answer and exercise both paths through its gates."""
+"""Run the release's lookup with a local answer and exercise both paths through its gates.
+
+The path without an answer is the usual one: a promotion changes only documents, so main's push has a short run and the
+release does everything itself. The other is taken only where main's own push had a whole run."""
 import json
 import os
 from pathlib import Path
@@ -77,7 +80,8 @@ subprocess.check_output = answer
                 self.assertFalse(accepts(json.dumps({"workflow_runs": [good | change]})))
         for raw in ["error", "{", "{}", '{"workflow_runs":[]}', '{"workflow_runs":[{}]}']:
             self.assertFalse(accepts(raw))
-        # A push that changed only documents ran only the tests that read one (test.yml's `decide`): green, and not this.
+        # A push that changed only documents ran only the tests that read one (test.yml's `decide`): green, and not this. A
+        # promotion is such a push, so this is what a release usually meets.
         green = json.dumps({"workflow_runs": [good]})
         short = json.dumps({"jobs": [{"name": "documents only", "conclusion": "success"}, {"name": "whole run", "conclusion": "skipped"}]})
         for jobs in (short, '{"jobs":[]}', "{", json.dumps({"jobs": [{"name": "whole run", "conclusion": "failure"}]})):

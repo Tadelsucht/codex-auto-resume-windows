@@ -3,7 +3,8 @@
 * DaysTests - long-days.yml runs exactly the days, on every push to dev and main, by hand and in a release's call; a run that
   has begun is never cut, by a newer push or by anything else.
 * LookupTests - release.yml's `previous`, run on made-up lists of runs: only main's own green push run on exactly the tagged
-  commit, in which the job `days` itself passed, is an answer.
+  commit, in which the job `days` itself passed, is an answer. The days take well over an hour, so a tag put on soon after
+  the push finds none, and the release runs them.
 * ReleaseTests - publish waits for the days: they passed in this run, or `previous` found them. Each condition is also read
   with that part taken out, and then lets a release without them through: so it is that part which stops it."""
 from __future__ import annotations

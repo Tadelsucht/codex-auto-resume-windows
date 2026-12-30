@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       reuse:
-        description: "The release verified a successful test.yml push to main at this commit."
+        description: "The release found a green whole run of test.yml, by main's own push, on this commit (rare: a promotion's run is short)."
         type: boolean
         default: false
       ref:

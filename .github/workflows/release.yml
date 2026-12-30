@@ -108,6 +108,11 @@ jobs:
   # No checkout. Two questions about exactly the tagged commit, each answered alone: did main's push run "tests" pass on it,
   # and did main's push run "long days"? A missing output (no run, one still running, red or cancelled, or an answer that
   # cannot be read) means this run does it itself. An explicit ref can move, so it is never asked about.
+  #
+  # Expect no answer to the first after a promotion. It takes dev's tree without the Korean documents (scripts/promote.py), so
+  # main's push changes only documents, its run is the short one and `whole run` is skipped: this run then does all of it,
+  # which is the safe side. The first is answered only where main's own push had a whole run, the second only where the days,
+  # well over an hour, had ended before the tag.
   previous:
     if: ${{ github.event.repository.private != true }}
     permissions:
@@ -246,7 +251,8 @@ jobs:
       ref: ${{ github.event.inputs.ref || github.sha }}
 
   # The twenty-four simulated days, which left rust.yml's fast check for a workflow of their own (long-days.yml). Where main's
-  # push run of it passed on exactly this commit (`previous`), they are not run a third time; anywhere else they run here.
+  # push run of it had passed on exactly this commit before the tag (`previous`), they are not run a third time; anywhere else
+  # they run here.
   # Beside `build`, as the diffs: nothing is published before they have passed.
   long-days:
     needs: previous
