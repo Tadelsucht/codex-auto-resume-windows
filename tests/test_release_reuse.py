@@ -44,6 +44,8 @@ class ReuseTests(unittest.TestCase):
 def answer(command, **options):
     repo, sha = os.environ['GITHUB_REPOSITORY'], os.environ['GITHUB_SHA']
     assert command[:2] == ['gh', 'api']
+    if '/long-days.yml/runs?' in command[2]:
+        raise subprocess.CalledProcessError(1, command)     # its own question (tests/test_long_days.py)
     assert command[2].startswith(f'repos/{repo}/actions/workflows/test.yml/runs?')
     assert all(field in command[2] for field in ('head_sha=' + sha, 'branch=main', 'event=push'))
     if os.environ['ANSWER'] == 'error':

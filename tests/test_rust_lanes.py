@@ -571,8 +571,9 @@ class ReleaseCallTests(unittest.TestCase):
         build = jobs["build"]
         self.assertIn("rust", _needs(build))
         self.assertIn("test", _needs(build))
-        # publish waits for the build and the rustdiff call (seat diffci; tests/test_rust_diff_ci.py ReleaseTests).
-        self.assertEqual(_needs(jobs["publish"]), ["build", "rustdiff"])
+        # publish waits for the build, the rustdiff call (tests/test_rust_diff_ci.py ReleaseTests) and the long days
+        # (tests/test_long_days.py), which `previous` may have found on main.
+        self.assertEqual(_needs(jobs["publish"]), ["previous", "build", "rustdiff", "long-days"])
 
         def builds(rust, tested, test="success", private=False, cancelled=False):
             return bool(conditions.evaluate(_if(build), {

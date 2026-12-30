@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 # Every workflow, named: a new one is looked at here before anything else.
 KNOWN = ["codex-early.yml", "community-file.yml", "community-report.yml", "durations.yml", "ko-watch.yml",
-         "python-lanes.yml", "release.yml", "rerun-once.yml", "rust-durations.yml", "rust.yml", "rustdiff.yml",
+         "long-days.yml", "python-lanes.yml", "release.yml", "rerun-once.yml", "rust-durations.yml", "rust.yml", "rustdiff.yml",
          "sync-ko.yml", "test.yml"]
 
 
@@ -80,7 +80,7 @@ class WorkflowPrivilegeTests(unittest.TestCase):
         # And the suite's parts, which run the same repository code before it: the Rust jobs rust.yml runs for the
         # release (`rust`, a call: its token is the caller job's, never more) and the rest of the release lane (`test`);
         # and the diff families' call (`rustdiff`, seat diffci), which runs the Rust builds against the v0.6.26 tag.
-        for name in ("rust", "test", "rustdiff", "build"):
+        for name in ("rust", "test", "rustdiff", "long-days", "build"):
             with self.subTest(name):
                 runs_code = job(text("release.yml"), name)
                 self.assertIn("contents: read", runs_code)
@@ -88,7 +88,7 @@ class WorkflowPrivilegeTests(unittest.TestCase):
                     self.assertNotIn(grant, runs_code)
                 self.assertNotIn("secrets.", runs_code, "the %s job needs no secret at all" % name)
                 self.assertNotIn("secrets: inherit", runs_code)
-        for workflow in ("rust.yml", "rustdiff.yml"):
+        for workflow in ("rust.yml", "rustdiff.yml", "long-days.yml"):
             with self.subTest(workflow):
                 called = text(workflow)
                 self.assertRegex(called, r"(?m)^permissions:\n  contents: read\n")

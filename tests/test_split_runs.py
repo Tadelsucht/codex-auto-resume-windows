@@ -1114,7 +1114,7 @@ class WorkflowPartsTests(unittest.TestCase):
     def test_a_dev_run_fits_the_jobs_github_runs_at_once(self):
         """GitHub runs at most 40 jobs at once for this account. Until beta.3 a dev push started test.yml's 36 and
         rust.yml's 23 at once; from then one run, every job of it at once if need be: rust.yml's (but its release gate)
-        with main's view, the rest on both trees and the tooling job - 40 with the fast check's three."""
+        with main's view, the rest on both trees and the tooling job."""
         rust = workflow("rust.yml")
 
         def parts_of(name):
@@ -1129,12 +1129,13 @@ class WorkflowPartsTests(unittest.TestCase):
         jobs = re.findall(r"(?m)^  ([a-z-]+):\s*$", rust[rust.index("\njobs:\n"):])
         called = {name: parts_of(name) for name in jobs if name != "release-gate"}
         self.assertEqual(called, {"rust": 2, "rebuild": 1, "package": 1, "rust-build": 1, "rust-core": 14,
-                                  "rust-proxy": 3, "rust-main-view": 7, "rust-main-view-proxy": 3, "fast-check": 3})
+                                  "rust-proxy": 3, "rust-main-view": 7, "rust-main-view-proxy": 3, "fast-check": 2})
         tooling = job(self.source, "tooling")
         versions = re.search(r'(?m)^        python-version: \[([^\]]+)\]\s*$', tooling).group(1).split(",")
         own = 2 * declared_parts(self.rest) + len(versions)
-        self.assertEqual((sum(called.values()), own), (35, 5))
-        self.assertLessEqual(sum(called.values()) + own, 40)
+        self.assertEqual((sum(called.values()), own), (34, 5))
+        # And the same push starts the long days (long-days.yml), one job beside it.
+        self.assertLessEqual(sum(called.values()) + own + 1, 40)
 
     def test_the_future_python_runs_the_tooling_job_too(self):
         """When python_support.json names a next Python, its lane is one `include` entry of the tooling job; while it is
