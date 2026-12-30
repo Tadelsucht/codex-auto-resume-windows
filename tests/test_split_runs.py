@@ -229,6 +229,28 @@ def declared_parts(text: str, edition: str | None = None, python: str | None = N
     return wanted
 
 
+def waited_for(text: str) -> list:
+    """The jobs a job's `needs` names."""
+    found = re.search(r"(?m)^    needs: (.+?)\s*$", text)
+    return re.findall(r"[A-Za-z0-9_-]+", found.group(1)) if found else []
+
+
+def most_at_once(counts: dict, waits: dict) -> int:
+    """The most jobs that can be running at one moment: the heaviest set none of which waits for another of it."""
+    def before(name):
+        found = set()
+        for each in waits.get(name, ()):
+            found |= {each} | before(each)
+        return found
+    ahead = {name: before(name) for name in counts}
+    best = 0
+    for size in range(1, len(counts) + 1):
+        for some in itertools.combinations(counts, size):
+            if not any(one in ahead[other] for one in some for other in some):
+                best = max(best, sum(counts[name] for name in some))
+    return best
+
+
 def documented_counts() -> set[int]:
     """The part counts CONTRIBUTING.md tells a contributor to run on their own machine."""
     text = (ROOT / "docs" / "CONTRIBUTING.md").read_text(encoding="utf-8")
@@ -1114,7 +1136,8 @@ class WorkflowPartsTests(unittest.TestCase):
     def test_a_dev_run_fits_the_jobs_github_runs_at_once(self):
         """GitHub runs at most 40 jobs at once for this account. Until beta.3 a dev push started test.yml's 36 and
         rust.yml's 23 at once; from then one run, every job of it at once if need be: rust.yml's (but its release gate)
-        with main's view, the rest on both trees and the tooling job."""
+        with main's view, the rest on both trees and the tooling job, and the long days (long-days.yml) the same push
+        starts beside it. A job never runs beside one it waits for."""
         rust = workflow("rust.yml")
 
         def parts_of(name):
@@ -1129,13 +1152,24 @@ class WorkflowPartsTests(unittest.TestCase):
         jobs = re.findall(r"(?m)^  ([a-z-]+):\s*$", rust[rust.index("\njobs:\n"):])
         called = {name: parts_of(name) for name in jobs if name != "release-gate"}
         self.assertEqual(called, {"rust": 2, "rebuild": 1, "package": 1, "rust-build": 1, "rust-core": 14,
-                                  "rust-proxy": 3, "rust-main-view": 7, "rust-main-view-proxy": 3, "fast-check": 2})
+                                  "rust-proxy": 3, "rust-main-view": 7, "rust-main-view-proxy": 3, "fast-check": 4})
         tooling = job(self.source, "tooling")
         versions = re.search(r'(?m)^        python-version: \[([^\]]+)\]\s*$', tooling).group(1).split(",")
         own = 2 * declared_parts(self.rest) + len(versions)
-        self.assertEqual((sum(called.values()), own), (34, 5))
-        # And the same push starts the long days (long-days.yml), one job beside it.
-        self.assertLessEqual(sum(called.values()) + own + 1, 40)
+        self.assertEqual((sum(called.values()), own), (36, 5))
+        counts = dict(called, rest=2 * declared_parts(self.rest), tooling=len(versions), days=1)
+        waits = {name: waited_for(job(rust, name)) for name in called}
+        waits.update(rest=waited_for(self.rest), tooling=waited_for(tooling), days=[])
+        self.assertEqual(waited_for(job(workflow("long-days.yml"), "days")), [])
+        self.assertLessEqual(most_at_once(counts, waits), 40)
+
+    def test_the_most_at_once_leaves_out_only_what_cannot_be(self):
+        counts = {"build": 1, "lanes": 7, "alone": 2, "after": 3}
+        self.assertEqual(most_at_once(counts, dict.fromkeys(counts, [])), 13)
+        self.assertEqual(most_at_once(counts, {"build": [], "lanes": ["build"], "alone": [], "after": ["lanes"]}), 9)
+        self.assertEqual(most_at_once(counts, {"build": [], "lanes": ["build"], "alone": [], "after": ["build"]}), 12)
+        self.assertEqual(waited_for("\n    needs: [one, rust-build]\n    if: x\n"), ["one", "rust-build"])
+        self.assertEqual(waited_for("\n    needs: rust-build\n"), ["rust-build"])
 
     def test_the_future_python_runs_the_tooling_job_too(self):
         """When python_support.json names a next Python, its lane is one `include` entry of the tooling job; while it is
@@ -1154,7 +1188,7 @@ class WorkflowPartsTests(unittest.TestCase):
         self.assertEqual(sorted(re.findall(r"(?m)^\s+if: (.+?)\s*$", self.rest)),
                          ["always()", "always()", "matrix.tree == 'main'"], "no other step is left out of a part")
         tooling = job(self.source, "tooling")
-        self.assertEqual(re.findall(r"(?m)^\s+if: (.+?)\s*$", tooling), ["always()"])
+        self.assertEqual(re.findall(r"(?m)^\s+if: (.+?)\s*$", tooling), ["${{ !cancelled() }}", "always()"])
         self.assertIn("python -m compileall -q src tests scripts advanced", step(tooling, "Compile all sources"))
         # The CLI smoke runs once per edition, in rust-core's first part (tests/test_rust_lanes.py RustSmokeTests).
         self.assertNotIn("CLI smoke test", self.source)

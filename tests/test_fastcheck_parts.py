@@ -62,6 +62,13 @@ class FastCheckPartsTests(unittest.TestCase):
         self.assertEqual(sorted(together), sorted([(step.part, step.edition, step.name) for step in whole] + HERE))
         self.assertEqual({part for part, _edition, _name in together} | set(ELSEWHERE), set(fastcheck.PARTS))
 
+    def test_no_job_runs_two_of_the_long_steps(self):
+        """Each took 19 to 74 minutes in run 52759810459, so two in one job are the hour and more this list was cut for."""
+        long = ("repeat_days", "soak --short", "repeat_engine")
+        for name, line in self.runs.items():
+            with self.subTest(name):
+                self.assertEqual(len([step for _part, _edition, step in asked(line) if step in long]), 1)
+
     def test_a_plain_cargo_test_leaves_out_only_what_these_jobs_run(self):
         together = {(edition, name) for line in self.runs.values() for _part, edition, name in asked(line)}
         for edition, where in fastcheck.WORKSPACE.items():

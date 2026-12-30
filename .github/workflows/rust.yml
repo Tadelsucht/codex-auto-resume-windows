@@ -233,7 +233,9 @@ jobs:
           path: ~/.cargo/bin/cargo-vet.exe
           key: ${{ steps.vet-cache.outputs.cache-primary-key }}
 
+  # After rust-build: it is never the last to end, and the runners the longer jobs need are not its to take first.
   rebuild:
+    needs: rust-build
     if: github.repository == 'songyb111-gachon/codex-auto-resume-windows'
     # The standard binaries do not depend on the advanced folder: build them from an archive with it and one without,
     # in two different folders, and compare the bytes (PLAN.md 1.1, the edition audit's check (e)).
@@ -693,25 +695,26 @@ jobs:
     # the `rust` job's cargo test, its window half in rust-core's suite. But for the advanced engine's events (repeat_engine):
     # they took 48 minutes of that job's 60 (runs 51671199256, 51673363186), files opened and closed more than anything
     # computed, so they run here since v0.6.29.
-    # In three jobs since v0.6.29-beta.3: in one, sixteen days of each edition took 114 and 115 minutes, and twice more than
-    # 120 (runs 51513953526, 51513944808, 51495487750). Each part names what it runs; together they run all of
-    # it but the rest of `actions`, once (tests/test_fastcheck_parts.py). Twenty-four days take the advanced edition about 48
-    # minutes, 22 more than sixteen (reckoned from run 51910954288): a day grows with the recoveries kept. The tray's real
-    # windows on a desktop of their own, and the leaks planted in them, go with the standard edition's: about eight minutes,
-    # and an account runs forty jobs at once (tests/test_split_runs.py). The Dashboard's and the setup window's go with them.
-    # The advanced edition's pages go with its days, no longer with its rest: they take 49 minutes, 73 where readings are
-    # doubted, and an action doubted to the end is measured once more, which for the longest one is as long again (run
-    # 52155075803 was cut in it at 150 minutes, run 52155060368 on the same commit was through at 142). Four hours hold
-    # that; an ordinary run of the longest job is two.
+    # The advanced edition's days are not here: they take 75 minutes alone and run beside `tests`, in long-days.yml, which a
+    # release asks for by itself. What is left is dealt into four jobs by the seconds of run 52759810459, each 40 to 47
+    # minutes with its builds: the standard edition's days with its past (24 + 7), the standard edition's soak with every
+    # window step (19 + 17), the advanced engine's events with its past (29 + 9), the advanced edition's soak with its pages
+    # and windows (19 + 11). In two jobs they took 83 and 73. Each part names what it runs; together with the long days they
+    # run all of it but the rest of `actions`, once (tests/test_fastcheck_parts.py). The time limit is far above that
+    # because the advanced edition's pages take 7 minutes, but 49 to 73 where readings are doubted, and an action doubted to
+    # the end is measured once more, which for the longest one is as long again (run 52155075803 was cut in it at 150
+    # minutes, run 52155060368 on the same commit was through at 142).
     runs-on: windows-latest
     timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
-        part: [standard, advanced-rest]
+        part: [standard-days, standard-real, advanced-engine, advanced-real]
         include:
-          - {part: standard, runs: --edition standard --part past --part days --part real --step repeat_tray --step repeatrust-tray --step repeat_dashboard --step repeat_setup --step repeatrust-windows}
-          - {part: advanced-rest, runs: --edition advanced --part past --part real --step repeat_engine --step repeat_advanced --step repeatrust-windows}
+          - {part: standard-days, runs: --edition standard --part past --part days}
+          - {part: standard-real, runs: --edition standard --part real --step repeat_tray --step repeatrust-tray --step repeat_dashboard --step repeat_setup --step repeatrust-windows}
+          - {part: advanced-engine, runs: --edition advanced --part past --step repeat_engine}
+          - {part: advanced-real, runs: --edition advanced --part real --step repeat_advanced --step repeatrust-windows}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -64,7 +64,7 @@ class DaysTests(unittest.TestCase):
         self.assertEqual(condition(days), "github.repository == '%s'" % REPO)
         self.assertNotRegex(days, r"(?m)^    name:", "release.yml finds the job by its key")
         for name in ("test.yml", "rust.yml"):
-            self.assertNotIn("long-days", text(name))
+            self.assertNotIn("long-days", re.sub(r"(?m)^\s*#.*$", "", text(name)))
         for line in re.findall(r"(?m)^          - \{part: [a-z-]+, runs: (.+)\}$", job("rust.yml", "fast-check")):
             self.assertFalse("--edition advanced" in line and "--part days" in line, line)
 

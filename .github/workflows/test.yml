@@ -106,7 +106,11 @@ jobs:
   # release bundles, to the patch; this one compiles every source of the repository and runs the tools' own tests
   # (scripts/test_parts.py TOOLING) on the newest release of the newest line, so a Python that breaks the runner or the
   # tools is seen when it comes out. scripts/python_support.json names the line (tests/test_python_support.py).
+  # After `rest`, whatever it answered: both are short, and a job that is still waiting for another takes no runner from the
+  # long ones. That is the one thing a workflow decides about its order: GitHub promises none among jobs that are ready.
   tooling:
+    needs: rest
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
