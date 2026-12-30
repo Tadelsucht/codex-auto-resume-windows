@@ -914247,5 +914247,542 @@
    }
   },
   "summary": "Each catalog carries three more Diagnostics strings for reading through Codex when its database changes. The comparison checks the exact sentence and two names once per catalog."
+ },
+ {
+  "id": "PR86-ordinary-usage-of-another-kind",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "PR #86 is taken: Codex's own word on ordinary usage decides (the maintainer, 2026-12-29)"
+  },
+  "family": "diffs_advcodex_readers",
+  "test": "ReadersDiff.test_pure",
+  "cases": {
+   "pure#8dc828779574": {
+    "reference": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#97edaa2ae8a4": {
+    "reference": {
+     "ok": {
+      "credits": 0,
+      "expiry_known": true,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": 0,
+      "expiry_known": true,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#ca2c43e0809c": {
+    "reference": {
+     "ok": {
+      "credits": null,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": null,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#0ced7289edbf": {
+    "reference": {
+     "ok": {
+      "credits": null,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": null,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#294b157f80e2": {
+    "reference": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#4973d1f23c67": {
+    "reference": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": true,
+      "nearest_expiry": 1788628050,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": true,
+      "nearest_expiry": 1788628050,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#7ad1b94b309c": {
+    "reference": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": true,
+      "nearest_expiry": 1788628005,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": true,
+      "nearest_expiry": 1788628005,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#ffcb6e2104e8": {
+    "reference": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#cde22b0e5c45": {
+    "reference": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#d45deec576ac": {
+    "reference": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#441227c20643": {
+    "reference": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#b173259a817f": {
+    "reference": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": true,
+      "nearest_expiry": 4102444800,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": true,
+      "nearest_expiry": 4102444800,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#c03782a58547": {
+    "reference": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": 2,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#4bf35d06a8ae": {
+    "reference": {
+     "ok": {
+      "credits": null,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": null,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   },
+   "pure#8586840dd0f0": {
+    "reference": {
+     "ok": {
+      "credits": null,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": [
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "primary",
+        "window_minutes": 300
+       },
+       {
+        "bucket": "legacy",
+        "reset_at": 1788628600,
+        "used_percent": 50,
+        "window": "secondary",
+        "window_minutes": 10080
+       }
+      ]
+     }
+    },
+    "rust": {
+     "ok": {
+      "credits": null,
+      "expiry_known": false,
+      "nearest_expiry": null,
+      "ordinary_usage_allowed": null,
+      "windows": null
+     }
+    }
+   }
+  },
+  "summary": "Where Codex answers `ordinaryUsageAllowed` with a value that is neither true, false nor null, the usage reading is unknown, so nothing is sent on it; v0.6.26 does not know the field and gives the windows. The credits are read alike."
  }
 ]
