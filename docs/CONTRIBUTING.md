@@ -67,8 +67,11 @@ program run through install, status and uninstall in a scratch home; and the sui
 seven parts per edition, beside the advanced proxy's files in four - and, where the tree is not main's
 already, the standard lane and the proxy again on main's tree. Beside it, test.yml runs on the Python
 core only the release lane's files no Rust job runs ([Which job runs which tests](#which-job-runs-which-tests)), on both trees, and one
-tooling job on the newest Python. A pull request from a fork runs all of it with a read-only token, no
-secret and no cache written. `rust.yml` also runs by itself on a push to the Rust work branches.
+tooling job on the newest Python. A pull request from a fork runs what this paragraph names, with a read-only
+token, no secret and no cache written. It does not run the advanced edition's twenty-four simulated days, which
+only a push to `dev` or `main` and a release run, nor `rustdiff.yml`, which compares the Rust core with the
+Python one every week and in a release: a green pull request says nothing about either. `rust.yml` also runs by
+itself on a push to the Rust work branches.
 
 What waits for what: three build jobs run beside each other and are joined into the one Rust build every
 suite part takes. The advanced edition's twenty-four simulated days, over an hour by themselves, are
