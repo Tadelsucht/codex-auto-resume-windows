@@ -14,6 +14,8 @@ ADDITIONS = (
 DESCRIPTION = ("Allow recovery of agent-created desktop conversations regardless of "
                "the turn trigger. Other eligibility and recovery checks still apply.")
 
+BUNDLE = b'{\r\n "format": "codex-auto-resume-diagnostics/1",\r\n'
+
 
 def _check(actual, required):
     if actual != required:
@@ -64,6 +66,25 @@ def saved(data: bytes) -> bytes:
     return data
 
 
+def bundle(data: bytes) -> bytes:
+    """A diagnostics bundle holds the settings map one level deep, as its writer indents it."""
+    for name, default, before, _, _ in ADDITIONS:
+        right = ("\r\n  %s: " % json.dumps(before)).encode()
+        extra = ("\r\n  %s: %s," % (json.dumps(name), json.dumps(default))).encode()
+        lefts = [("\r\n  %s: %s," % (json.dumps("start_with_codex"), json.dumps(flag))).encode() for flag in (True, False)]
+        _check(sum(data.count(left + extra + right) for left in lefts), data.count(right))
+        data = data.replace(extra + right, right)
+    return data
+
+
+def without(values: dict) -> dict:
+    """A full settings map whose keys were sorted: the rest of it, each addition there at its default."""
+    values = dict(values)
+    for name, default, _, _, _ in ADDITIONS:
+        _check(name in values and values.pop(name) is default, True)
+    return values
+
+
 def known(values: dict) -> dict:
     """A full settings map of the reference as the Rust core holds it: what it lacks, at its default and in its place."""
     result = {}
@@ -80,6 +101,8 @@ def files(made, initial):
     for path, data in made.items():
         if path.endswith("config/settings.json") and initial.get(path) != data:
             made[path] = saved(data)
+        elif data.startswith(BUNDLE) and initial.get(path) != data:
+            made[path] = bundle(data)
 
 
 def answer(case, got):
