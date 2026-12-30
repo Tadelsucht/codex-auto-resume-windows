@@ -1,7 +1,7 @@
 """The advanced edition's twenty-four simulated days have a workflow of their own, and a release still asks for them.
 
-* DaysTests - long-days.yml runs exactly the days, on every push to dev and main, by hand and in a release's call; a newer
-  push stands in for an older one and a release's call is never cut.
+* DaysTests - long-days.yml runs exactly the days, on every push to dev and main, by hand and in a release's call; a run that
+  has begun is never cut, by a newer push or by anything else.
 * LookupTests - release.yml's `previous`, run on made-up lists of runs: only main's own green push run on exactly the tagged
   commit, in which the job `days` itself passed, is an answer.
 * ReleaseTests - publish waits for the days: they passed in this run, or `previous` found them. Each condition is also read
@@ -68,15 +68,15 @@ class DaysTests(unittest.TestCase):
         for line in re.findall(r"(?m)^          - \{part: [a-z-]+, runs: (.+)\}$", job("rust.yml", "fast-check")):
             self.assertFalse("--edition advanced" in line and "--part days" in line, line)
 
-    def test_a_newer_push_takes_over_and_a_release_is_never_cut(self):
+    def test_a_run_that_has_begun_is_never_cut_and_a_release_waits_for_no_push(self):
         found = re.search(r"(?m)^concurrency:\n  group: (.+)\n  cancel-in-progress: (.+)$", text("long-days.yml"))
-        for release, ref, group, cut in ((None, "refs/heads/dev", "long-days-refs/heads/dev", True),
-                                         (None, "refs/heads/main", "long-days-refs/heads/main", True),
-                                         (True, "refs/tags/v1", "long-days-release-refs/tags/v1", False)):
+        self.assertEqual(found.group(2), "false")
+        for release, ref, group in ((None, "refs/heads/dev", "long-days-refs/heads/dev"),
+                                    (None, "refs/heads/main", "long-days-refs/heads/main"),
+                                    (True, "refs/tags/v1", "long-days-release-refs/tags/v1")):
             values = {"inputs.release": release, "github.ref": ref}
             self.assertEqual(re.sub(r"\$\{\{(.*?)\}\}", lambda each: str(conditions.evaluate(each.group(1), values)),
                                     found.group(1)), group)
-            self.assertIs(conditions.evaluate(found.group(2), values), cut)
 
     def test_its_word_is_said_only_when_the_days_passed(self):
         gate = job("long-days.yml", "release-gate")
