@@ -147,6 +147,7 @@ pub fn self_check(value: &Value, started_at: &Value) -> Py<Value> {
 /// Only reasons with a public explanation can reach a surface.
 pub fn wait_key(cause: &str) -> Option<String> {
     match cause {
+        "conversation_unreadable" => Some("pending.unavailable".into()),
         "engine_missing" | "history_unreadable" | "locks_unread" | "stale_database"
         | "held_elsewhere" | "usage_protocol" => Some(format!("selfcheck.{cause}")),
         "engine_incompatible"

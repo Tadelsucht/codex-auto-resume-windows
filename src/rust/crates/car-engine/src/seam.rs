@@ -304,6 +304,53 @@ pub type Projections<'a> = Box<dyn Iterator<Item = Py<Map>> + 'a>;
 
 /// The engine's reader of Codex: `LocalSource`'s methods the engine calls, beyond the watch's.
 pub trait Source: car_scheduler::Source {
+    /// Only a reader able to keep the whole decision on one witnessed
+    /// history can authorize launch while either file is unavailable.
+    /// `queued` is set where the conversation's queue held anything.
+    fn launch_clear(
+        &self,
+        _id: &str,
+        _proof: &str,
+        _marker: &str,
+        _valid: &mut dyn FnMut(&Map) -> bool,
+        _queued: &mut bool,
+    ) -> bool {
+        false
+    }
+
+    fn discard_snapshot(&self, _thread: &str) {}
+
+    /// Whether a waiting conversation's file stands still, seen without a question to Codex.
+    fn watch_rollout(&self, _thread: &str) {}
+
+    /// The last look before a send begins: where Codex is asked, with time of its own.
+    fn begin_last_look(&self) {}
+
+    /// The next part of a tick begins: where Codex is asked, with time and an order of its own.
+    fn begin_next_part(&self) {}
+
+    fn queue_read_only(&self) -> bool {
+        false
+    }
+
+    /// A full history look was intentionally put off. Some says whether
+    /// the shorter queue watch is due instead.
+    fn deferred_watch(&self) -> Option<bool> {
+        None
+    }
+
+    fn documented_service(&self) -> (Option<String>, bool) {
+        (None, false)
+    }
+    fn page_limit(&self, _thread: &str) -> Option<&'static str> {
+        None
+    }
+
+    /// Detection cannot list new failures, but a recorded turn can still be checked.
+    fn history_fallback(&self) -> bool {
+        false
+    }
+
     /// One reading per conversation, in order, for the tick's first look.
     /// A final check before a send always uses a new scalar reading.
     fn projections<'a>(&'a self, thread_ids: &'a [String]) -> Projections<'a> {
@@ -317,7 +364,9 @@ pub trait Source: car_scheduler::Source {
     fn gone(&self, _thread_id: &str) -> Option<bool> {
         Some(true)
     }
-    fn progress(&self, thread_id: &str, after_ordinal: &Value) -> Py<Map>;
+    /// As in later_turns, the id and ordinal must come from the same turn.
+    fn progress(&self, thread_id: &str, after_ordinal: &Value, after_turn: Option<&str>)
+    -> Py<Map>;
     /// `latest_failures(since, needs_you=..., admissible=..., shapes=...)`.
     fn latest_failures(
         &self,
@@ -398,18 +447,37 @@ pub trait LaunchGuard {
     }
 }
 
+/// A backend without an executable (such as a script) has no image.
+#[derive(PartialEq)]
+pub enum UsageImage {
+    Script,
+    File((String, u64, u64)),
+}
+
 /// The Codex processes: `codex queue`, the App Server's queue delete, the loaded-thread inventory and the usage probe
 /// (`codex/transport.py` `Backend`, S3.3's). The defaults are what `getattr(backend, name, default)` reads of a backend
 /// without that attribute.
 pub trait Backend {
     /// `app_identity()`: the app's process identity, or `None` (`Value::Null`).
     fn app_identity(&self) -> Py<Value>;
+    /// Offer a conversation for a later writer lookup. Never prepare or send here.
+    fn seek_writer(&self, _thread_id: &str) -> Py<()> {
+        Ok(())
+    }
     /// A home may need its own writer lock to establish which app serves it.
     fn app_for_thread(&self, _thread_id: &str) -> Py<Value> {
         self.app_identity()
     }
+    /// Also say whether identifying the app just proved this thread loaded.
+    /// Only for an immediate loaded check. Launch still asks independently.
+    fn app_with_writer(&self, thread_id: &str) -> Py<(Value, bool)> {
+        Ok((self.app_for_thread(thread_id)?, false))
+    }
     /// `loaded(thread_id, app_identity)`: "loaded", "notLoaded", "elsewhere" or "unknown".
     fn loaded(&self, thread_id: &str, app_identity: &Value) -> Py<Value>;
+    fn usage_image(&self) -> Option<UsageImage> {
+        Some(UsageImage::Script)
+    }
     /// `usage()`: `{"available", "reset_at", "limit_type", "reason"}`.
     fn usage(&self) -> Py<Value>;
     /// A known routing refusal should not spend a daily claim. Recheck at launch.
@@ -462,11 +530,20 @@ impl<T: Backend + ?Sized> Backend for std::sync::Arc<T> {
     fn app_identity(&self) -> Py<Value> {
         (**self).app_identity()
     }
+    fn seek_writer(&self, thread_id: &str) -> Py<()> {
+        (**self).seek_writer(thread_id)
+    }
     fn app_for_thread(&self, thread_id: &str) -> Py<Value> {
         (**self).app_for_thread(thread_id)
     }
+    fn app_with_writer(&self, thread_id: &str) -> Py<(Value, bool)> {
+        (**self).app_with_writer(thread_id)
+    }
     fn loaded(&self, thread_id: &str, app_identity: &Value) -> Py<Value> {
         (**self).loaded(thread_id, app_identity)
+    }
+    fn usage_image(&self) -> Option<UsageImage> {
+        (**self).usage_image()
     }
     fn usage(&self) -> Py<Value> {
         (**self).usage()

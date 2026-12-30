@@ -17,7 +17,7 @@ use super::resets::{
 use crate::images::{self, ImageError, MOST_BYTES, MOST_IMAGES};
 use crate::state::Error;
 use crate::state::prompts::{COMPLETED, PENDING, PER_CONVERSATION, PROMPTS_LIMIT};
-use crate::vocabulary::{Measurement, PromptState, Refusal};
+use crate::vocabulary::{Measurement, PromptReason, PromptState, Refusal};
 
 pub const CAPABILITY: &str = "prompt_queue";
 pub const SHOWN: &[&str] = &[
@@ -148,6 +148,16 @@ pub fn view(runtime: &dyn Context) -> Value {
             continue;
         }
         let mut item = shown(row, SHOWN);
+        if pending
+            && !crate::state::prompts::matches_home(row, || super::resets::codex_home(runtime).ok())
+        {
+            item.insert("gate_reason".into(), text("other_home"));
+            // What Cancel could not take back is said before where it is.
+            if !is(&get(row, "reason"), PromptReason::WithdrawRefused.as_str()) {
+                item.insert("reason".into(), text("other_home"));
+            }
+            item.insert("reason_key".into(), text("homes.state.other_home"));
+        }
         item.insert(Str::new("words"), get(row, "words"));
         let in_flight = is(&get(row, "record_state"), "in_flight");
         let sent = !matches!(get(row, "sent_at"), Value::Null);
@@ -392,6 +402,7 @@ pub fn add(runtime: &dyn Context, argument: &Map) -> Result<Value> {
     {
         return Ok(refused_here(Refusal::PromptRefused, runtime));
     }
+    let home = super::resets::codex_home(runtime)?;
     let asked = argument
         .get("images")
         .cloned()
@@ -401,6 +412,7 @@ pub fn add(runtime: &dyn Context, argument: &Map) -> Result<Value> {
         Err(word) => return Ok(refused(&word, Some(runtime))),
     };
     let mut keywords = schedule(argument);
+    keywords.push(("saved_home", text(&home)));
     keywords.push(("held", Value::Bool(!chosen.is_empty())));
     keywords.push(("request_id", arg(argument, "request_id")));
     keywords.push((
@@ -455,13 +467,10 @@ pub fn cancel(runtime: &dyn Context, prompt: &Value, asked: &Value) -> Result<Va
         return Ok(refused_here(Refusal::InvalidRequest, runtime));
     }
     let at = Value::Float(runtime.now());
-    let how = match call(
-        runtime,
-        "cancel_prompt",
-        std::slice::from_ref(prompt),
-        &[("at", at)],
-    ) {
-        Ok(how) => how,
+    let how = match super::resets::state(runtime, "cancel_prompt").and_then(|state| {
+        state.cancel_prompt_in(prompt, &at, || super::resets::codex_home(runtime).ok())
+    }) {
+        Ok(how) => text(how),
         Err(error) => return Ok(write_refusal(runtime, error)),
     };
     sweep(runtime);

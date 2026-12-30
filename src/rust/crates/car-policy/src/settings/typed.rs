@@ -45,6 +45,7 @@ impl Settings {
 
     getters!(bool;
         notifications, show_tray, notification_card, start_with_codex, reduce_motion,
+        allow_agent_created_threads,
         recover_usage_limit, recover_network_transient, recover_timeout,
         recover_rate_limit_transient, recover_server_5xx, recover_stream_interrupted,
         notify_interruption, notify_starting, notify_result, notify_stopped, notify_needs_you,
