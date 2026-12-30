@@ -603,7 +603,13 @@ fn quoted_folder(chars: &[char], at: usize) -> Option<usize> {
         let c = chars[i];
         c.is_control() || (c == quote && closes(folder, i, Some('/'))) || "/\\\"<>|:".contains(c)
     });
-    (separator(chars, end) && chars[from..end].iter().any(|c| !name(*c))).then_some(end + 1)
+    if !separator(chars, end) || chars[from..end].iter().all(|c| name(*c)) {
+        return None;
+    }
+    // JSON inside a string: the backslash writes out a quote that opens (`"{\"mail\"`), and no folder ends there.
+    let quoted = is(chars, run(chars, end, LONGEST, |c| c == '\\'), '"') && is(chars, end, '\\');
+    let opens = before(chars, end).is_some_and(|c| blank(c) || "{[(,=".contains(c));
+    (!(quoted && opens)).then_some(end + 1)
 }
 
 /// Every path, whole, and whom a web address signs in as. One inside a JSON string ends with it.

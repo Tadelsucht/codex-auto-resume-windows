@@ -151,3 +151,34 @@ fn quoted_folder_punctuation() {
         }
     }
 }
+
+#[test]
+fn json_inside_a_string_is_no_folder() {
+    let r = Redactor {
+        key: vec![0; 16],
+        user: None,
+    };
+    for (line, expected) in [
+        // What opens the inner JSON stays, and what it says is read as its own text.
+        (
+            r#"{"detail":"{\"mail\":\"alice\u0040example.org\"}"}"#,
+            r#"{"detail":"{\"mail\":\"<email>\"}"}"#,
+        ),
+        (
+            r#"{"detail":"refused [{\"code\":5}, \"later\"]"}"#,
+            r#"{"detail":"refused [{\"code\":5}, \"later\"]"}"#,
+        ),
+        (
+            r#"{"detail":"{\"at\":\"Acme (old)\\North\"}"}"#,
+            r#"{"detail":"{\"at\":\"<path>\"}"}"#,
+        ),
+        (
+            r#"{"detail":"{\"at\":\"Acme (old)/North\"}"}"#,
+            r#"{"detail":"{\"at\":\"<path>\"}"}"#,
+        ),
+        // A folder that ends in its own separator is still one.
+        (r#"open "Acme (old)\" failed"#, r#"open "<path>\" failed"#),
+    ] {
+        assert_eq!(r.report_text(line), expected, "{line}");
+    }
+}
