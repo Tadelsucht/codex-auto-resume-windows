@@ -106,8 +106,18 @@ impl Runtime {
             Ok(flying)
         })();
         // Told even where a later read above was refused: these rows are not seen again.
-        for row in unproven {
-            self.unproven_unwatched(row)?;
+        // A scheduled message this edition ended unproven itself, because another home is driven: what follows is what
+        // follows core's own word for one.
+        for mut row in unproven {
+            let capability = Value::from(PROMPT_QUEUE);
+            let at = Value::Float(self.now());
+            caught(
+                self.state
+                    .counted(&capability, &Value::from("unknown"), &at),
+            )?;
+            row.insert("capability".into(), capability);
+            row.insert("trip".into(), Value::Bool(true));
+            self.follow_move(&row, "unproven");
         }
         let flying = caught(flying)?.unwrap_or_default();
         // P2's eight: the longest in flight first, from a place that moves on each tick when there are more than core
