@@ -914784,5 +914784,2922 @@
    }
   },
   "summary": "Where Codex answers `ordinaryUsageAllowed` with a value that is neither true, false nor null, the usage reading is unknown, so nothing is sent on it; v0.6.26 does not know the field and gives the windows. The credits are read alike."
+ },
+ {
+  "id": "V0630-scheduled-message-home",
+  "source": {
+   "file": "DECISIONS.md",
+   "text": "v0.6.30 takes everything that was put off, the defects found on the way included (the maintainer, 2026-12-28)"
+  },
+  "family": "diffs_advturns_cont",
+  "test": "AdvTurnsContDiff.test_scenarios",
+  "cases": {
+   "prompts_after_turn_in_order advanced.sqlite": {
+    "reference": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "armed",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       "0.155.0",
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "armed",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800000000.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       3,
+       1800000000.0,
+       "prompt_queue",
+       "queue.delivered",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       4,
+       1800000000.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       null,
+       "after_turn",
+       null,
+       null,
+       1,
+       1,
+       null,
+       0,
+       0,
+       "done",
+       "delivered",
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       1800000000.0,
+       "queue"
+      ],
+      [
+       2,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "Then the docs.",
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       1,
+       1,
+       "ready",
+       null,
+       "0000000000000000000000000000000000000000000000000000000000000002",
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       null,
+       "queue"
+      ],
+      [
+       3,
+       "0a1b2c3d-0001-7000-8000-000000000002",
+       null,
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "cancelled",
+       "conversation_off",
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       1800000000.0,
+       "queue"
+      ],
+      [
+       4,
+       "0a1b2c3d-0001-7000-8000-000000000003",
+       null,
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "cancelled",
+       "too_long",
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       1800000000.0,
+       "queue"
+      ],
+      [
+       5,
+       "0a1b2c3d-0001-7000-8000-000000000004",
+       null,
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "cancelled",
+       "too_long",
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       1800000000.0,
+       "queue"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [
+      [
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "finished",
+       1800000000.0,
+       null,
+       0,
+       1800000000.0,
+       null,
+       0
+      ],
+      [
+       "0000000000000000000000000000000000000000000000000000000000000002",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "waiting",
+       1800000000.0,
+       null,
+       0,
+       null,
+       null,
+       0
+      ]
+     ],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [
+      [
+       "prompt_queue",
+       "due",
+       20833,
+       2
+      ],
+      [
+       "prompt_queue",
+       "delivered",
+       20833,
+       1
+      ]
+     ],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    },
+    "rust": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "armed",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       "0.155.0",
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "armed",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800000000.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       3,
+       1800000000.0,
+       "prompt_queue",
+       "queue.delivered",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       4,
+       1800000000.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [
+      [
+       "prompt_queue",
+       "home:1:<home>",
+       1
+      ],
+      [
+       "prompt_queue",
+       "home:2:<home>",
+       2
+      ],
+      [
+       "prompt_queue",
+       "home:3:<home>",
+       3
+      ],
+      [
+       "prompt_queue",
+       "home:4:<home>",
+       4
+      ],
+      [
+       "prompt_queue",
+       "home:5:<home>",
+       5
+      ]
+     ],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       null,
+       "after_turn",
+       null,
+       null,
+       1,
+       1,
+       null,
+       0,
+       0,
+       "done",
+       "delivered",
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       1800000000.0,
+       "queue"
+      ],
+      [
+       2,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "Then the docs.",
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       1,
+       1,
+       "ready",
+       null,
+       "0000000000000000000000000000000000000000000000000000000000000002",
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       null,
+       "queue"
+      ],
+      [
+       3,
+       "0a1b2c3d-0001-7000-8000-000000000002",
+       null,
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "cancelled",
+       "conversation_off",
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       1800000000.0,
+       "queue"
+      ],
+      [
+       4,
+       "0a1b2c3d-0001-7000-8000-000000000003",
+       null,
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "cancelled",
+       "too_long",
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       1800000000.0,
+       "queue"
+      ],
+      [
+       5,
+       "0a1b2c3d-0001-7000-8000-000000000004",
+       null,
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "cancelled",
+       "too_long",
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       1800000000.0,
+       "queue"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [
+      [
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "finished",
+       1800000000.0,
+       null,
+       0,
+       1800000000.0,
+       null,
+       0
+      ],
+      [
+       "0000000000000000000000000000000000000000000000000000000000000002",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "waiting",
+       1800000000.0,
+       null,
+       0,
+       null,
+       null,
+       0
+      ]
+     ],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [
+      [
+       "prompt_queue",
+       "due",
+       20833,
+       2
+      ],
+      [
+       "prompt_queue",
+       "delivered",
+       20833,
+       1
+      ]
+     ],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    }
+   },
+   "prompts_dependency_failed advanced.sqlite": {
+    "reference": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "armed",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       "0.155.0",
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "armed",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800000000.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       3,
+       1800000000.0,
+       "prompt_queue",
+       "queue.held",
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       null,
+       "after_turn",
+       null,
+       null,
+       1,
+       1,
+       null,
+       0,
+       0,
+       "done",
+       "superseded",
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       1800000000.0,
+       "queue"
+      ],
+      [
+       2,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "Then this.",
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       1,
+       1,
+       "held",
+       "dependency_failed",
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       null,
+       "queue"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [
+      [
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "finished",
+       1800000000.0,
+       null,
+       0,
+       1800000000.0,
+       null,
+       0
+      ]
+     ],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [
+      [
+       "prompt_queue",
+       "due",
+       20833,
+       1
+      ],
+      [
+       "prompt_queue",
+       "held",
+       20833,
+       1
+      ]
+     ],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    },
+    "rust": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "armed",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       "0.155.0",
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "armed",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800000000.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       3,
+       1800000000.0,
+       "prompt_queue",
+       "queue.held",
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [
+      [
+       "prompt_queue",
+       "home:1:<home>",
+       1
+      ],
+      [
+       "prompt_queue",
+       "home:2:<home>",
+       2
+      ]
+     ],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       null,
+       "after_turn",
+       null,
+       null,
+       1,
+       1,
+       null,
+       0,
+       0,
+       "done",
+       "superseded",
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       1800000000.0,
+       "queue"
+      ],
+      [
+       2,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "Then this.",
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       1,
+       1,
+       "held",
+       "dependency_failed",
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       null,
+       "queue"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [
+      [
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "finished",
+       1800000000.0,
+       null,
+       0,
+       1800000000.0,
+       null,
+       0
+      ]
+     ],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [
+      [
+       "prompt_queue",
+       "due",
+       20833,
+       1
+      ],
+      [
+       "prompt_queue",
+       "held",
+       20833,
+       1
+      ]
+     ],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    }
+   },
+   "prompts_at_a_time_then_expired advanced.sqlite": {
+    "reference": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "armed",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       "0.155.0",
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "armed",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800000600.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       3,
+       1800087000.0,
+       "prompt_queue",
+       "queue.expired",
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000005",
+       null,
+       "at_time",
+       1800000600.0,
+       null,
+       1,
+       1,
+       null,
+       0,
+       0,
+       "done",
+       "expired",
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       null,
+       null,
+       1800000000.0,
+       1800000600.0,
+       null,
+       null,
+       1800087000.0,
+       "queue"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [
+      [
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000005",
+       "cancelled",
+       1800000600.0,
+       null,
+       0,
+       1800087000.0,
+       null,
+       0
+      ]
+     ],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [
+      [
+       "prompt_queue",
+       "due",
+       20833,
+       1
+      ],
+      [
+       "prompt_queue",
+       "expired",
+       20834,
+       1
+      ]
+     ],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    },
+    "rust": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "armed",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       "0.155.0",
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "armed",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800000600.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       3,
+       1800087000.0,
+       "prompt_queue",
+       "queue.expired",
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [
+      [
+       "prompt_queue",
+       "home:1:<home>",
+       1
+      ]
+     ],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000005",
+       null,
+       "at_time",
+       1800000600.0,
+       null,
+       1,
+       1,
+       null,
+       0,
+       0,
+       "done",
+       "expired",
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       null,
+       null,
+       1800000000.0,
+       1800000600.0,
+       null,
+       null,
+       1800087000.0,
+       "queue"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [
+      [
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000005",
+       "cancelled",
+       1800000600.0,
+       null,
+       0,
+       1800087000.0,
+       null,
+       0
+      ]
+     ],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [
+      [
+       "prompt_queue",
+       "due",
+       20833,
+       1
+      ],
+      [
+       "prompt_queue",
+       "expired",
+       20834,
+       1
+      ]
+     ],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    }
+   },
+   "prompts_recurring_caught_up_and_expired advanced.sqlite": {
+    "reference": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "armed",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       "0.155.0",
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "armed",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800259900.0,
+       "prompt_queue",
+       "queue.missed",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       3,
+       1800259900.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       4,
+       1800259900.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       5,
+       1800432600.0,
+       "prompt_queue",
+       "queue.expired",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       6,
+       1800432600.0,
+       "prompt_queue",
+       "queue.expired",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       7,
+       1802592600.0,
+       "prompt_queue",
+       "queue.missed",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       8,
+       1802592600.0,
+       "prompt_queue",
+       "queue.missed",
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000006",
+       null,
+       "recurring",
+       1800000600.0,
+       "day",
+       5,
+       5,
+       null,
+       0,
+       0,
+       "done",
+       "missed",
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800346200.0,
+       null,
+       null,
+       1802592600.0,
+       "queue"
+      ],
+      [
+       2,
+       "0a1b2c3d-0001-7000-8000-000000000007",
+       null,
+       "recurring",
+       1800000600.0,
+       "week",
+       2,
+       2,
+       null,
+       0,
+       0,
+       "done",
+       "missed",
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800605400.0,
+       null,
+       null,
+       1802592600.0,
+       "queue"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [
+      [
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000006",
+       "cancelled",
+       1800259800.0,
+       null,
+       0,
+       1800432600.0,
+       null,
+       0
+      ],
+      [
+       "0000000000000000000000000000000000000000000000000000000000000002",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000007",
+       "cancelled",
+       1800000600.0,
+       null,
+       0,
+       1800432600.0,
+       null,
+       0
+      ]
+     ],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [
+      [
+       "prompt_queue",
+       "missed",
+       20836,
+       1
+      ],
+      [
+       "prompt_queue",
+       "due",
+       20836,
+       2
+      ],
+      [
+       "prompt_queue",
+       "expired",
+       20838,
+       2
+      ],
+      [
+       "prompt_queue",
+       "missed",
+       20863,
+       2
+      ]
+     ],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    },
+    "rust": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "armed",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       "0.155.0",
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "armed",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800259900.0,
+       "prompt_queue",
+       "queue.missed",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       3,
+       1800259900.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       4,
+       1800259900.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       5,
+       1800432600.0,
+       "prompt_queue",
+       "queue.expired",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       6,
+       1800432600.0,
+       "prompt_queue",
+       "queue.expired",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       7,
+       1802592600.0,
+       "prompt_queue",
+       "queue.missed",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       8,
+       1802592600.0,
+       "prompt_queue",
+       "queue.missed",
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [
+      [
+       "prompt_queue",
+       "home:1:<home>",
+       1
+      ],
+      [
+       "prompt_queue",
+       "home:2:<home>",
+       2
+      ]
+     ],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000006",
+       null,
+       "recurring",
+       1800000600.0,
+       "day",
+       5,
+       5,
+       null,
+       0,
+       0,
+       "done",
+       "missed",
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800346200.0,
+       null,
+       null,
+       1802592600.0,
+       "queue"
+      ],
+      [
+       2,
+       "0a1b2c3d-0001-7000-8000-000000000007",
+       null,
+       "recurring",
+       1800000600.0,
+       "week",
+       2,
+       2,
+       null,
+       0,
+       0,
+       "done",
+       "missed",
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800605400.0,
+       null,
+       null,
+       1802592600.0,
+       "queue"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [
+      [
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000006",
+       "cancelled",
+       1800259800.0,
+       null,
+       0,
+       1800432600.0,
+       null,
+       0
+      ],
+      [
+       "0000000000000000000000000000000000000000000000000000000000000002",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000007",
+       "cancelled",
+       1800000600.0,
+       null,
+       0,
+       1800432600.0,
+       null,
+       0
+      ]
+     ],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [
+      [
+       "prompt_queue",
+       "missed",
+       20836,
+       1
+      ],
+      [
+       "prompt_queue",
+       "due",
+       20836,
+       2
+      ],
+      [
+       "prompt_queue",
+       "expired",
+       20838,
+       2
+      ],
+      [
+       "prompt_queue",
+       "missed",
+       20863,
+       2
+      ]
+     ],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    }
+   },
+   "prompts_wait_while_a_turn_runs advanced.sqlite": {
+    "reference": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "armed",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       "0.155.0",
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "armed",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800000600.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       3,
+       1800000600.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       4,
+       1800000600.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       5,
+       1800173400.0,
+       "prompt_queue",
+       "queue.expired",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       6,
+       1800173400.0,
+       "prompt_queue",
+       "queue.expired",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       7,
+       1800173400.0,
+       "prompt_queue",
+       "queue.expired",
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000008",
+       null,
+       "at_time",
+       1800000600.0,
+       null,
+       1,
+       1,
+       null,
+       0,
+       0,
+       "done",
+       "expired",
+       "0000000000000000000000000000000000000000000000000000000000000002",
+       null,
+       null,
+       1800000000.0,
+       1800000600.0,
+       null,
+       null,
+       1800173400.0,
+       "wait"
+      ],
+      [
+       2,
+       "0a1b2c3d-0001-7000-8000-000000000009",
+       null,
+       "at_time",
+       1800000600.0,
+       null,
+       1,
+       1,
+       null,
+       0,
+       0,
+       "done",
+       "expired",
+       "0000000000000000000000000000000000000000000000000000000000000003",
+       null,
+       null,
+       1800000000.0,
+       1800000600.0,
+       null,
+       null,
+       1800173400.0,
+       "wait"
+      ],
+      [
+       3,
+       "0a1b2c3d-0001-7000-8000-000000000010",
+       null,
+       "at_time",
+       1800000600.0,
+       null,
+       1,
+       1,
+       null,
+       0,
+       0,
+       "done",
+       "expired",
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       null,
+       null,
+       1800000000.0,
+       1800000600.0,
+       null,
+       null,
+       1800173400.0,
+       "wait"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [
+      [
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000010",
+       "cancelled",
+       1800000600.0,
+       null,
+       0,
+       1800173400.0,
+       null,
+       0
+      ],
+      [
+       "0000000000000000000000000000000000000000000000000000000000000002",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000008",
+       "cancelled",
+       1800000600.0,
+       null,
+       0,
+       1800173400.0,
+       null,
+       0
+      ],
+      [
+       "0000000000000000000000000000000000000000000000000000000000000003",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000009",
+       "cancelled",
+       1800000600.0,
+       null,
+       0,
+       1800173400.0,
+       null,
+       0
+      ]
+     ],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [
+      [
+       "prompt_queue",
+       "due",
+       20833,
+       3
+      ],
+      [
+       "prompt_queue",
+       "expired",
+       20835,
+       3
+      ]
+     ],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    },
+    "rust": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "armed",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       "0.155.0",
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "armed",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800000600.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       3,
+       1800000600.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       4,
+       1800000600.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       5,
+       1800173400.0,
+       "prompt_queue",
+       "queue.expired",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       6,
+       1800173400.0,
+       "prompt_queue",
+       "queue.expired",
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       7,
+       1800173400.0,
+       "prompt_queue",
+       "queue.expired",
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [
+      [
+       "prompt_queue",
+       "home:1:<home>",
+       1
+      ],
+      [
+       "prompt_queue",
+       "home:2:<home>",
+       2
+      ],
+      [
+       "prompt_queue",
+       "home:3:<home>",
+       3
+      ]
+     ],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000008",
+       null,
+       "at_time",
+       1800000600.0,
+       null,
+       1,
+       1,
+       null,
+       0,
+       0,
+       "done",
+       "expired",
+       "0000000000000000000000000000000000000000000000000000000000000002",
+       null,
+       null,
+       1800000000.0,
+       1800000600.0,
+       null,
+       null,
+       1800173400.0,
+       "wait"
+      ],
+      [
+       2,
+       "0a1b2c3d-0001-7000-8000-000000000009",
+       null,
+       "at_time",
+       1800000600.0,
+       null,
+       1,
+       1,
+       null,
+       0,
+       0,
+       "done",
+       "expired",
+       "0000000000000000000000000000000000000000000000000000000000000003",
+       null,
+       null,
+       1800000000.0,
+       1800000600.0,
+       null,
+       null,
+       1800173400.0,
+       "wait"
+      ],
+      [
+       3,
+       "0a1b2c3d-0001-7000-8000-000000000010",
+       null,
+       "at_time",
+       1800000600.0,
+       null,
+       1,
+       1,
+       null,
+       0,
+       0,
+       "done",
+       "expired",
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       null,
+       null,
+       1800000000.0,
+       1800000600.0,
+       null,
+       null,
+       1800173400.0,
+       "wait"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [
+      [
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000010",
+       "cancelled",
+       1800000600.0,
+       null,
+       0,
+       1800173400.0,
+       null,
+       0
+      ],
+      [
+       "0000000000000000000000000000000000000000000000000000000000000002",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000008",
+       "cancelled",
+       1800000600.0,
+       null,
+       0,
+       1800173400.0,
+       null,
+       0
+      ],
+      [
+       "0000000000000000000000000000000000000000000000000000000000000003",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000009",
+       "cancelled",
+       1800000600.0,
+       null,
+       0,
+       1800173400.0,
+       null,
+       0
+      ]
+     ],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [
+      [
+       "prompt_queue",
+       "due",
+       20833,
+       3
+      ],
+      [
+       "prompt_queue",
+       "expired",
+       20835,
+       3
+      ]
+     ],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    }
+   },
+   "prompts_watched_say_what_would_go advanced.sqlite": {
+    "reference": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "shadow",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       null,
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "watched",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800000000.0,
+       "prompt_queue",
+       "would_have",
+       null,
+       null,
+       "records",
+       "records"
+      ],
+      [
+       3,
+       1800000000.0,
+       "prompt_queue",
+       "would_have",
+       null,
+       null,
+       "records",
+       "records"
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "Run the tests next.",
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "waiting",
+       null,
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       null,
+       "queue"
+      ],
+      [
+       2,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "Then this.",
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       1,
+       1,
+       "waiting",
+       null,
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       null,
+       "queue"
+      ],
+      [
+       3,
+       "0a1b2c3d-0001-7000-8000-000000000002",
+       "Run the tests next.",
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "waiting",
+       null,
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       null,
+       "queue"
+      ],
+      [
+       4,
+       "0a1b2c3d-0001-7000-8000-000000000008",
+       "Run the tests next.",
+       "at_time",
+       1800000600.0,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "waiting",
+       null,
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000600.0,
+       null,
+       null,
+       null,
+       "wait"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    },
+    "rust": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "shadow",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       null,
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "watched",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800000000.0,
+       "prompt_queue",
+       "would_have",
+       null,
+       null,
+       "records",
+       "records"
+      ],
+      [
+       3,
+       1800000000.0,
+       "prompt_queue",
+       "would_have",
+       null,
+       null,
+       "records",
+       "records"
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [
+      [
+       "prompt_queue",
+       "home:1:<home>",
+       1
+      ],
+      [
+       "prompt_queue",
+       "home:2:<home>",
+       2
+      ],
+      [
+       "prompt_queue",
+       "home:3:<home>",
+       3
+      ],
+      [
+       "prompt_queue",
+       "home:4:<home>",
+       4
+      ]
+     ],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "Run the tests next.",
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "waiting",
+       null,
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       null,
+       "queue"
+      ],
+      [
+       2,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "Then this.",
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       1,
+       1,
+       "waiting",
+       null,
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       null,
+       "queue"
+      ],
+      [
+       3,
+       "0a1b2c3d-0001-7000-8000-000000000002",
+       "Run the tests next.",
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "waiting",
+       null,
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       null,
+       "queue"
+      ],
+      [
+       4,
+       "0a1b2c3d-0001-7000-8000-000000000008",
+       "Run the tests next.",
+       "at_time",
+       1800000600.0,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "waiting",
+       null,
+       null,
+       null,
+       null,
+       1800000000.0,
+       1800000600.0,
+       null,
+       null,
+       null,
+       "wait"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    }
+   },
+   "prompts_no_pictures_no_channel advanced.sqlite": {
+    "reference": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "armed",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       "0.155.0",
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "armed",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800000000.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "Run the tests next.",
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "ready",
+       null,
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       null,
+       "queue"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [
+      [
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "waiting",
+       1800000000.0,
+       null,
+       0,
+       null,
+       null,
+       0
+      ]
+     ],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [
+      [
+       "prompt_queue",
+       "due",
+       20833,
+       1
+      ]
+     ],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    },
+    "rust": {
+     "account_seen": [],
+     "admissions": [],
+     "arming": [
+      [
+       "prompt_queue",
+       "armed",
+       1800000000.0,
+       "dashboard",
+       null,
+       3,
+       "0.155.0",
+       "unmeasured"
+      ]
+     ],
+     "chat_messages": [],
+     "continuations": [],
+     "credit_spends": [],
+     "feed": [],
+     "headless_runs": [],
+     "hook_claims": [],
+     "journal": [
+      [
+       1,
+       1800000000.0,
+       "prompt_queue",
+       "armed",
+       null,
+       "dashboard",
+       null,
+       null
+      ],
+      [
+       2,
+       1800000000.0,
+       "prompt_queue",
+       "queue.due",
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "keep_going": [],
+     "meta": [
+      [
+       1,
+       1,
+       24
+      ]
+     ],
+     "meter": [],
+     "opens": [],
+     "options": [
+      [
+       "prompt_queue",
+       "home:1:<home>",
+       1
+      ]
+     ],
+     "outbox": [],
+     "overrides": [],
+     "prompts": [
+      [
+       1,
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "Run the tests next.",
+       "after_turn",
+       null,
+       null,
+       1,
+       0,
+       null,
+       0,
+       0,
+       "ready",
+       null,
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       null,
+       null,
+       1800000000.0,
+       1800000000.0,
+       null,
+       null,
+       null,
+       "queue"
+      ]
+     ],
+     "readings": [
+      [
+       1,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "records": [
+      [
+       "0000000000000000000000000000000000000000000000000000000000000001",
+       "prompt_queue",
+       "0a1b2c3d-0001-7000-8000-000000000001",
+       "waiting",
+       1800000000.0,
+       null,
+       0,
+       null,
+       null,
+       0
+      ]
+     ],
+     "remote": [],
+     "reset_rules": [],
+     "restarts": [],
+     "rules": [],
+     "sampler": [
+      [
+       "prompt_queue",
+       "due",
+       20833,
+       1
+      ]
+     ],
+     "samples": [],
+     "spend": [],
+     "steers": [],
+     "token_days": [],
+     "token_files": [],
+     "usage_samples": [],
+     "windows": [],
+     "wordings": []
+    }
+   }
+  },
+  "summary": "A scheduled message keeps a note of the Codex home it was written for, so that it never goes out in another home; v0.6.26 keeps none. Every other row is equal, and older versions pass the note over."
  }
 ]

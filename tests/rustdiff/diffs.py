@@ -223,7 +223,7 @@ class ShimRoutes(Base):
                 home = profile / "HOME"
                 self.assertEqual(done.returncode, 0, done.stderr[-2000:])
                 self.assertIn(b"main=bridge", done.stderr)
-                self.assertEqual(canonical(done.stdout, home), golden_line("defaults"))
+                self.assertEqual(canonical(rust_settings.wire(done.stdout), home), golden_line("defaults"))
                 self.assertTrue((home / "config" / "settings.json").is_file())
         RECORD.append("shim: controlcli.main ran car-core-stub through tests/sitecustomize.py and test_parts' lane")
 
