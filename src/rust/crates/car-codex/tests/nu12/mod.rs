@@ -120,7 +120,8 @@ pub(super) fn run() {
     let started = std::time::Instant::now();
     let late = timer.tables(kind("queue").unwrap(), &scope);
     assert!(late.is_err());
-    assert!((19..=21).contains(&started.elapsed().as_secs()));
+    let took = started.elapsed();
+    assert!((19..=21).contains(&took.as_secs()), "{took:?}");
     assert_eq!(count("thread/queue/list") - sent, 2);
     mode("large");
     timer.tables(kind("queue").unwrap(), &scope).unwrap();

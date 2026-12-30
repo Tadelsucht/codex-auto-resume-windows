@@ -14,7 +14,7 @@ impl Tables for Answer {
     fn tables(&self, spec: &'static Kind, scope: &Scope) -> Result<Connection> {
         assert_eq!(spec.name, "history");
         assert_eq!(scope.threads, [ID]);
-        if self.calls.fetch_add(1, Ordering::SeqCst) == 4 {
+        if self.calls.fetch_add(1, Ordering::SeqCst) == 3 {
             std::fs::OpenOptions::new()
                 .append(true)
                 .open(

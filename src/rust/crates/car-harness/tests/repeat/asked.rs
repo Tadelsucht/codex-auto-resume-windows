@@ -85,6 +85,11 @@ fn round(world: &mut World, file: &str, mode: &str) {
             .unwrap();
         world.tick(1.);
         assert_eq!(world.state(ID).0, "waiting_reset");
+        // The person keeps this conversation back: whatever the edition would send early, it only waits here.
+        world
+            .store
+            .set_thread_enabled(ID, false, "user", Some(world.clock.now()))
+            .unwrap();
         fixture::break_file(&root, file);
     }
     let key = world.record(ID);

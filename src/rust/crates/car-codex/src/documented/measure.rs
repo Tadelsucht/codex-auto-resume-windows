@@ -151,6 +151,13 @@ fn compare_lag(reader: Reader, id: &str, after: &After, marker: &str, lag_ms: u6
         .ok_or("anchor")?;
         Ok(row.at(0).value())
     });
+    // As the product does it: a file is believed only once two looks, further apart than the lag, saw it stand still.
+    if (1..=60_000).contains(&lag_ms)
+        && let Ok(source) = source
+    {
+        source.watch_rollout(id);
+        std::thread::sleep(std::time::Duration::from_millis(lag_ms + 1000));
+    }
     let walk = source.ok().and_then(|s| s.observe_rollout(id));
     let mut full = Sample::get(&reader, "history", &scope, source);
     let walk = walk.filter(|w| source.is_ok_and(|s| w.unchanged(s, id)));
