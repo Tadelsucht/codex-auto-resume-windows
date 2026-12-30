@@ -114,6 +114,7 @@ class ReadersTests(unittest.TestCase):
             "tests/test_says_so.py": "READS_DOCUMENTS = True\n",
             "tests/test_prose.py": '"""Reads docs/GUIDE.md, it says."""\n# README.md\nX = 1\n',
             "tests/test_nothing.py": "import plain_helper\n",
+            "tests/test_through_a_test.py": "from test_names import TEXT\n",
             "tests/reading_helper.py": 'PATH = "README.md"\n',
             "tests/plain_helper.py": "PATH = 'src/x.py'\n",
             "scripts/tool.py": 'PATH = "CHANGELOG.md"\n',
@@ -124,7 +125,13 @@ class ReadersTests(unittest.TestCase):
     def test_a_module_is_found_by_its_text_its_helpers_or_its_own_word(self):
         self.assertEqual(documents.readers(self.root), {
             "tests/test_names.py", "tests/test_folder.py", "tests/test_table.py", "tests/test_lists.py", "tests/test_through.py",
+            "tests/test_through_a_test.py",
             "tests/test_starts.py", "tests/test_says_so.py", "src/advanced/tests/test_advanced_names.py"})
+
+    def test_what_the_first_run_on_github_found_stays_found(self):
+        """Modules whose documents are opened by what they load: the guard named the first in a run, the rest were tried."""
+        self.assertLessEqual({"tests/test_rustdiff_soak.py", "tests/test_release_tags.py", "tests/test_release_unread_modules.py",
+                              "tests/test_smoke_archive.py"}, documents.readers())
 
     def test_a_rust_source_is_found_where_it_names_one_and_reaches_the_repository(self):
         crates = "src/rust/crates/"

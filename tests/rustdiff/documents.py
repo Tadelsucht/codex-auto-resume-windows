@@ -131,10 +131,10 @@ def helpers(root: Path = ROOT) -> dict:
 @functools.lru_cache(maxsize=None)
 def readers(root: Path = ROOT) -> frozenset:
     """Every test module that reads a document, `<suite>/<name>`: its own text names one or lists the tree, or it loads a
-    helper or tool whose text does."""
-    known = helpers(root)
-    return frozenset("%s/%s" % (suite, path.name) for suite in SUITES for path in sorted((root / suite).glob("test_*.py"))
-                     if source(path)[0] or source(path)[2] & set(known))
+    helper, a tool or another test module whose text does."""
+    modules = [(suite, path) for suite in SUITES for path in sorted((root / suite).glob("test_*.py"))]
+    known = {*helpers(root), *(path.stem for _suite, path in modules if source(path)[0])}
+    return frozenset("%s/%s" % (suite, path.name) for suite, path in modules if source(path)[0] or source(path)[2] & known)
 
 
 # --- the Rust tests that read one -------------------------------------------------------------------------------------
