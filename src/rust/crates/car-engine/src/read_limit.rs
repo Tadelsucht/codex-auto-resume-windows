@@ -3,10 +3,27 @@ use crate::{
     Engine, Rec, UNSENT,
     py::{get, row, text_of},
 };
-use car_machine::pyval::Py;
+use car_machine::{json::Value, pyval::Py};
 use car_policy::classify::gates::{BLOCK, decode_gates, gate};
 
+/// The conversation a record of the edition's names.
+pub(crate) fn conversation(record: &Value) -> Option<&str> {
+    match record {
+        Value::Object(record) => text_of(record, "thread_id"),
+        _ => None,
+    }
+}
+
 impl Engine {
+    /// Where the last look ran out of time, this one goes on: by conversation, from the one after the last it served.
+    pub(crate) fn in_turn<T>(&self, items: &mut [T], thread: impl Fn(&T) -> &str) {
+        if let (Some(last), _) = self.source.documented_service() {
+            items.sort_by(|a, b| thread(a).cmp(thread(b)));
+            let first = items.partition_point(|item| thread(item) <= last.as_str());
+            items.rotate_left(first);
+        }
+    }
+
     pub(crate) fn note_limit(&self, rec: &Rec, reason: &str) -> Py<()> {
         if !matches!(reason, "history_page_budget" | "queue_page_budget") {
             return Ok(());

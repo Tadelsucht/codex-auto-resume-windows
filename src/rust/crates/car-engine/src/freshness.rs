@@ -510,15 +510,6 @@ impl Engine {
         }
     }
 
-    /// Where the last look ran out of time, this one goes on: by conversation, from the one after the last it served.
-    pub(crate) fn in_turn<T>(&self, items: &mut [T], thread: impl Fn(&T) -> &str) {
-        if let (Some(last), _) = self.source.documented_service() {
-            items.sort_by(|a, b| thread(a).cmp(thread(b)));
-            let first = items.partition_point(|item| thread(item) <= last.as_str());
-            items.rotate_left(first);
-        }
-    }
-
     /// `observe_projections()`: look at the history of every thread with something pending.
     pub fn observe_projections(&mut self) -> Py<()> {
         let mut states = UNSENT.to_vec();

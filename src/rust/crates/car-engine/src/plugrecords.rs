@@ -12,6 +12,7 @@ use car_policy::classify::power;
 use car_policy::plug::{RecordMove, RecordPurpose, Sender};
 
 use crate::py::{get, text_of, with};
+use crate::read_limit::conversation;
 use crate::recordchannel::Carrier;
 use crate::{Engine, Rec};
 use handover::RecordGuard;
@@ -99,15 +100,11 @@ impl Engine {
         let Ok(mut records) = records else {
             return;
         };
-        self.in_turn(&mut records, |record| match record {
-            Value::Object(record) => text_of(record, "thread_id").unwrap_or_default(),
-            _ => "",
+        self.in_turn(&mut records, |record| {
+            conversation(record).unwrap_or_default()
         });
         for record in records {
-            let thread = match &record {
-                Value::Object(record) => text_of(record, "thread_id").map(str::to_owned),
-                _ => None,
-            };
+            let thread = conversation(&record).map(str::to_owned);
             let carried = match record.into_object() {
                 Ok(record) => self.plug_record(record),
                 _ => Err(Fault::from_class("TypeError")),
