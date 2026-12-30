@@ -1613,7 +1613,7 @@ The first beta of v0.6.30. In both editions one notice names the reason when eve
 does not know is waited out. The advanced edition's list of features sorts by its headings. The C# sources are gone, and most of the
 restructuring is in.
 
-### v0.6.30 🚧 — The final after one beta
+### v0.6.30 ✅ — The final after one beta
 
 The final reads the conversations that already have a recovery waiting through Codex itself when its files change shape. It can recover
 conversations an agent made, if you turn that on, and it says why an update cannot start. The waiting recoveries and the log sort by
@@ -1959,7 +1959,7 @@ The first beta: a sorted list of advanced features, and one word when every reco
 
         ↓
 
-v0.6.30  🚧 In development
+v0.6.30  ✅ Released
 Recoveries go on through changes in Codex, and the app says what holds them back
 
         ↓
