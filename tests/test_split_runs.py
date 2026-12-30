@@ -1145,18 +1145,20 @@ class WorkflowPartsTests(unittest.TestCase):
             listed = re.search(r"(?m)^\s*part: \[([^\]]+)\]\s*$", block)
             editions = re.search(r"(?m)^\s*edition: \[([^\]]+)\]\s*$", block)
             workspaces = re.search(r"(?m)^\s*workspace: \[([^\]]+)\]\s*$", block)
+            builds = re.search(r"(?m)^\s*build: \[([^\]]+)\]\s*$", block)
             count = len(listed.group(1).split(",")) if listed else 1
             count *= len(editions.group(1).split(",")) if editions else 1
+            count *= len(builds.group(1).split(",")) if builds else 1
             return count * (len(workspaces.group(1).split(",")) if workspaces else 1)
 
         jobs = re.findall(r"(?m)^  ([a-z-]+):\s*$", rust[rust.index("\njobs:\n"):])
         called = {name: parts_of(name) for name in jobs if name != "release-gate"}
-        self.assertEqual(called, {"rust": 2, "rebuild": 1, "package": 1, "rust-build": 1, "rust-core": 14,
+        self.assertEqual(called, {"rust": 2, "rebuild": 1, "package": 1, "builds": 3, "rust-build": 1, "rust-core": 14,
                                   "rust-proxy": 3, "rust-main-view": 7, "rust-main-view-proxy": 3, "fast-check": 4})
         tooling = job(self.source, "tooling")
         versions = re.search(r'(?m)^        python-version: \[([^\]]+)\]\s*$', tooling).group(1).split(",")
         own = 2 * declared_parts(self.rest) + len(versions)
-        self.assertEqual((sum(called.values()), own), (36, 5))
+        self.assertEqual((sum(called.values()), own), (39, 5))
         counts = dict(called, rest=2 * declared_parts(self.rest), tooling=len(versions), days=1)
         waits = {name: waited_for(job(rust, name)) for name in called}
         waits.update(rest=waited_for(self.rest), tooling=waited_for(tooling), days=[])

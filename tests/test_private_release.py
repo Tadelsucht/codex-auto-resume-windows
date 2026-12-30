@@ -313,8 +313,9 @@ class EveryOtherWorkflowStaysInThePublicRepositoryTests(unittest.TestCase):
         among them - and test.yml builds nothing of its own."""
         build = _step(_jobs("rust.yml")["rust-build"], "Keep the binaries for the lanes")
         self.assertIn("src/rust/target/release/*.exe", build)
-        made = _step(_jobs("rust.yml")["rust-build"], "Build both workspaces (release, the checked flags) and the advanced "
-                                                     "proxy's server")
+        self.assertRegex(_jobs("rust.yml")["rust-build"], r"(?m)^    needs: builds\s*$")
+        made = _step(_jobs("rust.yml")["builds"], "Build both workspaces (release, the checked flags) and the advanced "
+                                                 "proxy's server")
         self.assertIn("(cd src/rust && . tools/rustflags.sh release && cargo build --release --locked)", made)
         for job in ("rust-core", "rust-proxy", "rust-main-view", "rust-main-view-proxy"):
             with self.subTest(job=job):
