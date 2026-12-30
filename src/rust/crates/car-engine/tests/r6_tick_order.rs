@@ -80,12 +80,19 @@ fn retiring() {
 }
 #[test]
 fn recorded_after_detection_failure() {
+    // Codex is asked then: a record still to be sent is read by its own look alone.
     tick(
         "recorded",
-        &SENDING.replace(
-            "passed_over log.failed_turns_seen",
-            "log.detection_unavailable_recorded_only",
-        ),
+        &SENDING
+            .replace(
+                "passed_over log.failed_turns_seen",
+                "log.detection_unavailable_recorded_only",
+            )
+            .replacen(
+                "records.first projection clock clock",
+                "records.first clock",
+                1,
+            ),
     );
 }
 #[test]

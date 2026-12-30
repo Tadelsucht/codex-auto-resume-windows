@@ -247,6 +247,18 @@ impl Source for Caught<dyn Source> {
         self.0.discard_snapshot(thread);
     }
 
+    fn watch_rollout(&self, thread: &str) {
+        self.0.watch_rollout(thread);
+    }
+
+    fn begin_last_look(&self) {
+        self.0.begin_last_look();
+    }
+
+    fn begin_next_part(&self) {
+        self.0.begin_next_part();
+    }
+
     fn queue_read_only(&self) -> bool {
         catch(|| self.0.queue_read_only()).unwrap_or(true)
     }

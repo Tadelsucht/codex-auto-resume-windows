@@ -319,6 +319,7 @@ fn both_columns() {
 fn later_person() {
     let mut d = Day::broken(&[H]);
     d.world.codex(|db| db.complete(&d.thread, BASE + 100.));
+    launch::age(&d.source.rollout_path(&d.thread).unwrap().unwrap());
     d.due();
     assert_eq!(d.sends(), 0);
     assert_eq!(d.state(), "superseded_by_user");

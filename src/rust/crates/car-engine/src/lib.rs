@@ -468,15 +468,15 @@ impl Engine {
         if self.observe_projections().is_err() {
             self.log(None, "projection_check_unavailable", Value::Null);
         }
-        if self.source.documented_service().1 {
-            return Ok(());
+        // Where Codex is asked, each part of the look has time of its own: what was sent, what is due, and what the
+        // edition adds. Time used up ends its own part and never keeps a due record waiting.
+        if !self.source.documented_service().1 {
+            self.watch()?;
         }
-        self.watch()?;
-        if self.source.documented_service().1 {
-            return Ok(());
+        if !self.source.documented_service().1 {
+            self.observe_all()?;
+            self.watch_resent()?; // v0.6.14: a resend found twice; nothing for the standard edition
         }
-        self.observe_all()?;
-        self.watch_resent()?; // v0.6.14: a resend found twice; nothing for the standard edition
         self.prune_once_words(); // v0.6.16-beta.3
         // v0.6.15-beta: a Codex home taken out of Settings only watches what it sent until that settles.
         if self.retiring {
@@ -530,11 +530,8 @@ impl Engine {
             self.log(None, "detection_unavailable_recorded_only", Value::Null);
         }
         let mut due = self.records_of(UNSENT)?;
-        if let (Some(last), _) = self.source.documented_service() {
-            due.sort_by(|a, b| a.thread().cmp(b.thread()));
-            let first = due.partition_point(|r| r.thread() <= last.as_str());
-            due.rotate_left(first);
-        }
+        self.source.begin_next_part();
+        self.in_turn(&mut due, |rec| rec.thread());
         // P12: how many sends may wait for their receipts at once - 1, one after another in this thread, unless the
         // plug answers 2 to 8. Every claim and look stays here; a worker only waits for a receipt, and every one is
         // joined and settled before the tick goes on (engine/launches.rs).
@@ -570,9 +567,10 @@ impl Engine {
                 self.settle_launch(current.row(), &claim, &response, false)
             });
         }
-        if self.source.documented_service().1 || self.interrupted(false) {
+        if self.interrupted(false) {
             return Ok(());
         }
+        self.source.begin_next_part();
         // v0.6.14: what the watch found no trace of, put to the plug for one more send (P7).
         if !self.plug.is_null() {
             self.resend_uncertain();

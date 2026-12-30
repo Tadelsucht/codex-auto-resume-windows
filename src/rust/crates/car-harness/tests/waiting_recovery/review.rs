@@ -283,16 +283,13 @@ fn final_transfer_from_file_queue_during_history_read() {
 }
 
 #[test]
-fn waiting_cost_is_one_history_walk_per_minute() {
+fn waiting_asks_codex_nothing_until_the_record_is_due() {
     let mut d = Day::warm();
     for _ in 0..4 {
         d.tick(60.);
     }
     assert_eq!(d.sends(), 0);
-    assert_eq!(
-        d.reads.calls(),
-        vec![(d.thread.clone(), "history".to_owned()); 4]
-    );
+    assert_eq!(d.reads.calls(), vec![]);
 }
 
 #[test]

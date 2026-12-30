@@ -46,6 +46,11 @@ impl LocalSource {
         self.observe_at(id, SystemTime::now())
     }
 
+    /// A conversation not asked about yet: whether its file stands still is seen without asking Codex anything.
+    pub fn watch_rollout(&self, id: &str) {
+        let _ = self.observe_rollout(id);
+    }
+
     pub(super) fn observe_at(&self, id: &str, start: SystemTime) -> Option<Walk> {
         let before = stamp(self, id).filter(|s| s.written <= start);
         let observed = self.read_clock();

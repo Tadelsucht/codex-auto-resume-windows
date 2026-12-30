@@ -116,6 +116,7 @@ impl Engine {
         };
         self.source.recorded_turns(&mut std::iter::once(&claim));
         self.source.discard_snapshot(&s(&claim, "thread_id"));
+        self.source.begin_last_look();
         let problem = match self.presend_problem_replaced.as_mut() {
             Some(replaced) => replaced(Some(&claim), forced),
             None => self.presend_problem(Some(&claim), forced),

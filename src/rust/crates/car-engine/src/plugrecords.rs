@@ -96,9 +96,13 @@ impl Engine {
             let view = self.view(now);
             self.plug.records(&view)
         };
-        let Ok(records) = records else {
+        let Ok(mut records) = records else {
             return;
         };
+        self.in_turn(&mut records, |record| match record {
+            Value::Object(record) => text_of(record, "thread_id").unwrap_or_default(),
+            _ => "",
+        });
         for record in records {
             let thread = match &record {
                 Value::Object(record) => text_of(record, "thread_id").map(str::to_owned),
@@ -509,6 +513,7 @@ impl Engine {
     ) -> Result<Option<(RecordMove, &'static str, &'static str)>, Fault> {
         let thread = text_field(record, "thread_id")?.to_owned();
         self.source.discard_snapshot(&thread);
+        self.source.begin_last_look();
         let now = self.now();
         let settings = self.store.settings()?;
         if !pyval::truthy(get(&settings, "enabled"))

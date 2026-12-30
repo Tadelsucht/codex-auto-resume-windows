@@ -320,6 +320,15 @@ pub trait Source: car_scheduler::Source {
 
     fn discard_snapshot(&self, _thread: &str) {}
 
+    /// Whether a waiting conversation's file stands still, seen without a question to Codex.
+    fn watch_rollout(&self, _thread: &str) {}
+
+    /// The last look before a send begins: where Codex is asked, with time of its own.
+    fn begin_last_look(&self) {}
+
+    /// The next part of a tick begins: where Codex is asked, with time and an order of its own.
+    fn begin_next_part(&self) {}
+
     fn queue_read_only(&self) -> bool {
         false
     }

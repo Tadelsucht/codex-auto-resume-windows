@@ -93,13 +93,24 @@ impl LocalSource {
     }
 }
 
+/// One allowance after another: a full look has one for each of its parts, and the last look before a send has its own.
 #[derive(Default)]
 struct Budget {
     start: Option<(f64, std::time::Instant)>,
     watch: bool,
+    /// Whose list began this allowance. Only that conversation has had the whole of it.
+    first: Option<String>,
     last: Option<String>,
-    resume: Option<String>,
+    /// The conversation asked about before `last`.
+    prior: Option<String>,
+    /// `last` was cut short though it never had a whole allowance: the next look begins with it.
+    cut: bool,
+    part: usize,
+    resume: [Option<String>; PARTS],
 }
+
+/// What was sent, what is due, and what the edition adds.
+const PARTS: usize = 3;
 
 impl Budget {
     fn spent(&mut self, source: &LocalSource) -> bool {
@@ -112,9 +123,22 @@ impl Budget {
             return false;
         }
         if !self.watch {
-            self.resume = self.last.clone();
+            self.resume[self.part] = if self.cut { &self.prior } else { &self.last }.clone();
         }
         true
+    }
+
+    fn renew(&mut self) {
+        self.start = None;
+        self.first = None;
+        self.cut = false;
+    }
+
+    fn asks(&mut self, thread: &str) {
+        self.first.get_or_insert_with(|| thread.to_owned());
+        if self.last.as_deref() != Some(thread) {
+            self.prior = self.last.replace(thread.to_owned());
+        }
     }
 }
 
@@ -164,8 +188,9 @@ impl LocalSource {
                 // Keep any deadline already started for this tick.
                 if !held.iter().enumerate().any(|(i, b)| i != slot && b.active) {
                     let mut budget = memory.budget.lock().unwrap_or_else(|p| p.into_inner());
-                    budget.resume = None;
+                    budget.resume = Default::default();
                     budget.last = None;
+                    budget.prior = None;
                 }
             }
             held[slot] = Break::default();
@@ -252,17 +277,20 @@ impl LocalSource {
                     .start
                     .get_or_insert_with(|| (self.read_clock(), until))
                     .1;
-                budget.last = Some(scope.threads[0].clone());
+                budget.asks(&scope.threads[0]);
             }
             let result = by.tables_until(spec, scope, until);
-            if timed
-                && memory
-                    .budget
-                    .lock()
-                    .map_err(|_| Error::unavailable())?
-                    .spent(self)
-            {
-                return Err(Error::unavailable());
+            if timed {
+                let mut budget = memory.budget.lock().map_err(|_| Error::unavailable())?;
+                if budget.spent(self) {
+                    if budget.first.as_deref() == Some(scope.threads[0].as_str()) {
+                        return Err(Error::unavailable());
+                    }
+                    // It had only what the others left: no reason to put it off, and it comes first next time.
+                    budget.cut = true;
+                    budget.spent(self);
+                    return Err(Error::Adapter("deferred"));
+                }
             }
             let db = result.map_err(|error| match error {
                 Error::Adapter("page_budget") => error,
@@ -347,9 +375,11 @@ impl LocalSource {
         };
         {
             let mut b = memory.budget.lock().unwrap_or_else(|p| p.into_inner());
-            b.start = None;
+            b.renew();
             b.last = None;
+            b.prior = None;
             b.watch = watch;
+            b.part = 0;
         }
         memory
             .look
@@ -387,10 +417,22 @@ impl LocalSource {
     }
 
     /// The last look before a send has an allowance of its own: the look that found the send due has spent the tick's.
-    pub(super) fn begin_last_look(&self) {
+    pub fn begin_last_look(&self) {
         if let Some(memory) = &self.fallback {
             let mut budget = memory.budget.lock().unwrap_or_else(|p| p.into_inner());
-            budget.start = None;
+            budget.renew();
+        }
+    }
+
+    /// The next part of a full look begins, with an allowance and an order of its own: the conversations of one part
+    /// never use up what another part needs.
+    pub fn begin_next_part(&self) {
+        if let Some(memory) = &self.fallback {
+            let mut budget = memory.budget.lock().unwrap_or_else(|p| p.into_inner());
+            budget.renew();
+            budget.last = None;
+            budget.prior = None;
+            budget.part = (budget.part + 1).min(PARTS - 1);
         }
     }
 
@@ -405,7 +447,7 @@ impl LocalSource {
             if budget.watch {
                 None
             } else {
-                budget.resume.clone()
+                budget.resume[budget.part].clone()
             },
             spent,
         )

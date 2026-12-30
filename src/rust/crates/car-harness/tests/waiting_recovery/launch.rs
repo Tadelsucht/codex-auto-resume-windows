@@ -3,7 +3,8 @@ use super::*;
 use car_policy::plug::{Alternative, Answer, Hook as PlugResult, Plug, Route, Unloaded};
 use std::time::{Duration, SystemTime};
 
-fn age(path: &str) {
+/// The person wrote a minute ago: a file just written is not believed yet.
+pub(super) fn age(path: &str) {
     fs::File::options()
         .write(true)
         .open(path)

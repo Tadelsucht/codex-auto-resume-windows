@@ -510,6 +510,15 @@ impl Engine {
         }
     }
 
+    /// Where the last look ran out of time, this one goes on: by conversation, from the one after the last it served.
+    pub(crate) fn in_turn<T>(&self, items: &mut [T], thread: impl Fn(&T) -> &str) {
+        if let (Some(last), _) = self.source.documented_service() {
+            items.sort_by(|a, b| thread(a).cmp(thread(b)));
+            let first = items.partition_point(|item| thread(item) <= last.as_str());
+            items.rotate_left(first);
+        }
+    }
+
     /// `observe_projections()`: look at the history of every thread with something pending.
     pub fn observe_projections(&mut self) -> Py<()> {
         let mut states = UNSENT.to_vec();
@@ -523,8 +532,17 @@ impl Engine {
         self.source
             .recorded_turns(&mut rows.iter().map(|rec| rec.row()));
         self.for_open_kept(&rows);
-        let threads: std::collections::BTreeSet<String> =
-            rows.iter().map(|rec| rec.thread().to_owned()).collect();
+        // Where Codex is asked, only what was sent: a record still to be sent is read by its own look once it is due, and
+        // until then only its file is watched.
+        let asked = self.source.history_fallback();
+        let mut threads = std::collections::BTreeSet::new();
+        for rec in &rows {
+            if asked && rec.state().is_some_and(|state| UNSENT.contains(&state)) {
+                self.source.watch_rollout(rec.thread());
+            } else {
+                threads.insert(rec.thread().to_owned());
+            }
+        }
         // Settle may already see a caught-up projection. Record the first
         // observation on each releasable withdrawal before another look.
         let mut withdrawals: HashMap<&str, Vec<&str>> = HashMap::new();
@@ -564,10 +582,7 @@ impl Engine {
             // Only this first look can share rows. Fold before asking for
             // the next item and drop the iterator before watch begins.
             let mut ids: Vec<_> = threads.into_iter().collect();
-            if let (Some(last), _) = self.source.documented_service() {
-                let first = ids.partition_point(|id| id <= &last);
-                ids.rotate_left(first);
-            }
+            self.in_turn(&mut ids, |id| id);
             for (id, reading) in ids.iter().zip(self.source.projections(&ids)) {
                 remember(id, self.lags.fold(id, &reading, self.clock.as_ref()))?;
                 if self.source.documented_service().1 {

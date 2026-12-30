@@ -107,9 +107,11 @@ fn a_user_turn_after_claim_stops_the_launch() {
     let mut d = Day::warm();
     let sim = d.world.sim.clone();
     let thread = d.thread.clone();
+    let file = d.source.rollout_path(&thread).unwrap().unwrap();
     d.world.engine.log_sink = Box::new(move |_, event, _| {
         if event == "queue_submission_started" {
             sim.home().complete(&thread, RESET + 70.);
+            launch::age(&file);
         }
     });
     d.due();
