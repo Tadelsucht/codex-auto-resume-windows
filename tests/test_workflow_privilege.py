@@ -388,8 +388,10 @@ class ForkPullRequestTests(unittest.TestCase):
                     block = source[found.start():found.end()]
                     self.assertIn("        if: github.event_name != 'pull_request'", block, found.group(1))
         rust = text("rust.yml")
-        self.assertEqual(len(re.findall(r"uses: actions/cache/save@", rust)),
+        # One restore more than saves: rust-tests reads what the `rust` job keeps (tests/test_cargo_parts.py).
+        self.assertEqual(len(re.findall(r"uses: actions/cache/save@", rust)) + 1,
                          len(re.findall(r"uses: actions/cache/restore@", rust)))
+        self.assertNotIn("actions/cache/save@", job(rust, "rust-tests"))
         self.assertGreater(len(re.findall(r"uses: actions/cache/restore@", rust)), 0)
 
 

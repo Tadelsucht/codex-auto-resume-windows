@@ -98,7 +98,7 @@ Windows에서 `CODEX_AR_LIVE=1`을 설정하지 않는 한 건너뜁니다.
 
 | 작업 | 돌리는 것 |
 | --- | --- |
-| `rust` | 두 작업 공간의 서식, clippy, 크레이트 자체 테스트, cargo-deny와 크레이트 그래프 검사 |
+| `rust`, `rust-tests` | 두 작업 공간의 서식, clippy, 크레이트 자체 테스트, cargo-deny와 크레이트 그래프 검사. 표준판 작업 공간의 테스트는 두 부분으로 (`tests/rustdiff/cargo_parts.py`) |
 | `rebuild`, `package` | 바이트까지 같은지 보는 재빌드. 두 압축 파일과 설치 마법사, 설치 프로그램의 증명 |
 | `builds`, `rust-build` | 세 부분으로 나눈 Rust 빌드와, 그것을 받아 쓰는 모든 작업을 위해 합친 것 |
 | `fast-check` | 오래 걸리는 내구 검사. 긴 단계 둘이 한 작업에 들어가지 않습니다 |

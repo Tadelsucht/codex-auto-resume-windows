@@ -86,7 +86,7 @@ jobs:
     # of it).
     if: github.repository == 'songyb111-gachon/codex-auto-resume-windows' && !inputs.documents
     runs-on: windows-latest
-    # The whole suite takes 42 to 53 minutes with a warm cache; from an empty one it met 60 in its last part (run 52510941961).
+    # About 28 minutes with a warm cache, of which the lint and the first builds are eight; from an empty one it is longer.
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -193,13 +193,13 @@ jobs:
       - name: cargo test
         if: ${{ !inputs.reuse }}
         # The four release-only checks run against the packed programs, in the package job. Every test program runs, whatever
-        # one before it did: a run names all that is wrong, not the first of it.
+        # one before it did: a run names all that is wrong, not the first of it. The standard workspace's are in two parts,
+        # this one and the job `rust-tests` (tests/rustdiff/cargo_parts.py).
         run: |
           if [ "${{ matrix.workspace }}" = src/rust ]; then
-            host=car-host
-          else
-            host=car-adv-host
+            exec python ../../tests/rustdiff/cargo_parts.py --part 1
           fi
+          host=car-adv-host
           failed=0
           cargo test --locked --no-fail-fast --workspace --exclude "$host" || failed=$?
           cargo test --locked --no-fail-fast -p "$host" -- --skip the_release_dll_has_no_panic_wire --skip the_release_dll_has_no_soak_probe || failed=$?
@@ -236,6 +236,51 @@ jobs:
         with:
           path: ~/.cargo/bin/cargo-vet.exe
           key: ${{ steps.vet-cache.outputs.cache-primary-key }}
+
+  # The standard workspace's other tests, beside the job above: the test targets of car-harness, repeat_engine's ten minutes
+  # among them, and two of car-codex's. In one job they and the rest took 52 minutes and alone set the end of a run
+  # (52759810459). tests/rustdiff/cargo_parts.py deals them, names every target once and says why the cut is by target and
+  # never by crate. The lint, cargo-deny, cargo-vet and the graph check are the job's above, once for the workspace.
+  rust-tests:
+    if: github.repository == 'songyb111-gachon/codex-auto-resume-windows' && !inputs.documents && !inputs.reuse
+    runs-on: windows-latest
+    # About 28 minutes with a warm cache.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        working-directory: src/rust
+        shell: bash
+        run: |
+          rustup toolchain install
+          rustc -Vv
+          cargo -V
+
+      # The job above's, by its key and its paths. Only that one saves it.
+      - name: Restore the registry and the target folder
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/bin/cargo-deny.exe
+            src/rust/target
+          key: rust-src/rust-${{ hashFiles('src/rust/Cargo.lock', 'src/advanced/rust/Cargo.lock', 'src/rust/rust-toolchain.toml') }}-deny${{ env.CARGO_DENY_VERSION }}
+
+      - name: Build flags (no profile path, reproducible)
+        working-directory: src/rust
+        shell: bash
+        run: |
+          . tools/rustflags.sh
+          echo "RUSTFLAGS=$RUSTFLAGS" >> "$GITHUB_ENV"
+
+      - name: cargo test, the second part
+        shell: bash
+        run: python tests/rustdiff/cargo_parts.py --part 2
 
   # After rust-build: it is never the last to end, and the runners the longer jobs need are not its to take first.
   rebuild:
@@ -739,7 +784,7 @@ jobs:
     # What stands in for the 24-hour run (v0.6.28, tests/fastcheck.py): each edition's twenty-four simulated days on the
     # watcher's own heap, the growths of the past put back and found again, and nineteen minutes of the real host and core with a day's
     # events, the light drawn. The fourth part, everything done again and again, runs where it always did: its Rust half in
-    # the `rust` job's cargo test, its window half in rust-core's suite. But for the advanced engine's events (repeat_engine):
+    # the `rust-tests` job's cargo test, its window half in rust-core's suite. But for the advanced engine's events (repeat_engine):
     # they took 48 minutes of that job's 60 (runs 51671199256, 51673363186), files opened and closed more than anything
     # computed, so they run here since v0.6.29.
     # The advanced edition's days are not here: they take 75 minutes alone and run beside `tests`, in long-days.yml, which a
@@ -797,8 +842,8 @@ jobs:
   # matrix; release.yml's build asks for it, so a call whose jobs were all skipped (a fork, where the guard is false) is not
   # taken for a tested one. Outside a release's call it is skipped and starts no runner. It runs nothing of the repository's.
   release-gate:
-    if: github.repository == 'songyb111-gachon/codex-auto-resume-windows' && inputs.release && !cancelled() && needs.rust.result == 'success' && needs.rebuild.result == 'success' && needs.package.result == 'success' && needs.builds.result == 'success' && needs.rust-build.result == 'success' && needs.rust-core.result == 'success' && needs.rust-proxy.result == 'success' && needs.fast-check.result == (inputs.reuse && 'skipped' || 'success')
-    needs: [rust, rebuild, package, builds, rust-build, rust-core, rust-proxy, fast-check]
+    if: github.repository == 'songyb111-gachon/codex-auto-resume-windows' && inputs.release && !cancelled() && needs.rust.result == 'success' && needs.rust-tests.result == (inputs.reuse && 'skipped' || 'success') && needs.rebuild.result == 'success' && needs.package.result == 'success' && needs.builds.result == 'success' && needs.rust-build.result == 'success' && needs.rust-core.result == 'success' && needs.rust-proxy.result == 'success' && needs.fast-check.result == (inputs.reuse && 'skipped' || 'success')
+    needs: [rust, rust-tests, rebuild, package, builds, rust-build, rust-core, rust-proxy, fast-check]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

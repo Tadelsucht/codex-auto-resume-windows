@@ -509,7 +509,7 @@ class RunTests(unittest.TestCase):
         for name in re.findall(r"(?m)^  ([a-z-]+):\s*$", source[source.index("\njobs:\n"):]):
             values = {"github.repository": REPO, "inputs.release": None, "inputs.reuse": None, "inputs.main_view": True,
                       "cancelled()": False, "inputs.documents": True}
-            values.update({"needs.%s.result" % each: "success" for each in ("rust", "rebuild", "package", "builds", "rust-build",
+            values.update({"needs.%s.result" % each: "success" for each in ("rust", "rust-tests", "rebuild", "package", "builds", "rust-build",
                                                                             "rust-core", "rust-proxy", "fast-check")})
             with self.subTest(name):
                 self.assertEqual(bool(conditions.evaluate(condition(job("rust.yml", name)), values)), name == "package")

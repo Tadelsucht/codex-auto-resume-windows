@@ -128,8 +128,8 @@ subprocess.check_output = answer
         for reuse in (False, True):
             inputs = {"github.repository": REPO, "inputs.release": True, "inputs.reuse": reuse, "cancelled()": False,
                       "inputs.documents": None}
-            for name in ("rust", "rebuild", "package", "builds", "rust-build", "rust-core", "rust-proxy", "fast-check"):
-                expected = not reuse or name != "fast-check"
+            for name in ("rust", "rust-tests", "rebuild", "package", "builds", "rust-build", "rust-core", "rust-proxy", "fast-check"):
+                expected = not reuse or name not in ("fast-check", "rust-tests")
                 self.assertEqual(runs(job("rust.yml", name), inputs), expected, name)
                 inputs[f"needs.{name}.result"] = "success" if expected else "skipped"
             self.assertTrue(runs(gate, inputs))

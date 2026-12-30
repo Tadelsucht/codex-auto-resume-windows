@@ -109,7 +109,7 @@ no suite can make - a real install, a real interruption, a real send - are the p
 
 | Job | What it runs |
 | --- | --- |
-| `rust` | formatting, clippy, the crates' own tests and cargo-deny in both workspaces, and the crate graph check |
+| `rust`, `rust-tests` | formatting, clippy, the crates' own tests and cargo-deny in both workspaces, and the crate graph check; the standard workspace's tests in two parts (`tests/rustdiff/cargo_parts.py`) |
 | `rebuild`, `package` | the byte-for-byte rebuild; both archives and setup programs, and the installer's proofs |
 | `builds`, `rust-build` | the Rust build in three parts, and the parts joined for every job that takes it |
 | `fast-check` | the long endurance steps, no two of the long ones in one job |

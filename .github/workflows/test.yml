@@ -87,6 +87,8 @@ jobs:
     timeout-minutes: 150
     strategy:
       fail-fast: false
+      # Three of the four at once: they are short and end long before the last lane, so the fourth's runner goes to a build.
+      max-parallel: 3
       matrix:
         tree: [dev, main]
         # PARTS below is the length of this list, release.yml's `test` job's count; tests/test_split_runs.py holds them.

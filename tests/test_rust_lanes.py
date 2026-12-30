@@ -578,7 +578,7 @@ class ReleaseCallTests(unittest.TestCase):
         # Every job but main's view (test.yml's alone, MainViewTests) is one the release's word waits for.
         self.assertEqual(sorted(_needs(gate)), sorted(name for name in jobs if name != "release-gate"
                                                      and name not in MAIN_VIEW))
-        for name in ("rust", "rebuild", "package", "builds", "rust-build", "rust-core", "rust-proxy"):
+        for name in ("rust", "rust-tests", "rebuild", "package", "builds", "rust-build", "rust-core", "rust-proxy"):
             self.assertIn(name, _needs(gate))
         # Every lane runs on a fresh release. test_release_reuse varies every dependency on both paths.
         values = {"github.repository": PUBLIC, "inputs.release": True, "inputs.reuse": False,
