@@ -102,6 +102,7 @@ pub(super) fn run() {
     set(old);
     next(361);
     assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(false));
-    next(421);
+    // The wait has to be past, not only reached.
+    next(422);
     assert_eq!(source.projection(ID).unwrap()["fresh"], Value::Bool(true));
 }

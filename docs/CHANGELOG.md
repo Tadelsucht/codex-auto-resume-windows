@@ -2,7 +2,7 @@
 
 ## v0.6.30 — Recoveries go on through changes in Codex, and the app says what holds them back
 
-> **Know at once when something cannot go on.** If every recovery waits for the same reason, or an update cannot start, the app says why and what to do. Recoveries get through more of what Codex changes under them, and in the advanced edition a click on a heading sorts the list of features.
+> **Know at once when something cannot go on.** If every recovery waits for the same reason, or an update cannot start, the app says why and what to do. Recoveries get through more changes in Codex. In the advanced edition, a click on a heading sorts the features.
 
 **Kind:** New features · Bug fixes · Under the hood
 
