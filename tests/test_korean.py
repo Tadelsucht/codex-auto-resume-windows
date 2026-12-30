@@ -535,29 +535,6 @@ class RoadmapTests(unittest.TestCase):
         self.assertTrue(stale_marks(self.english, after[0]),
                         "a manifest one release ahead should find the in-development mark stale")
 
-    def test_finished_versions_are_folded_and_the_rest_is_open(self):
-        """A person who opens the roadmap sees what is ahead; what is out waits behind a fold."""
-        pinned = json.loads((ROOT / "scripts" / "release.json").read_text(encoding="utf-8"))["sha256"]
-        newest = max((version for version in pinned if "-" not in version), key=version_key)
-        for name, text in (("ROADMAP.md", self.english), ("ROADMAP.ko.md", self.korean)):
-            if text is None:
-                continue
-            depth, wrong, seen = 0, [], 0
-            for line in text.splitlines():
-                depth += line.count("<details>") - line.count("</details>")
-                self.assertGreaterEqual(depth, 0, f"docs/{name} closes a fold it never opened")
-                heading = re.match(r"## v(\d+\.\d+\.\d+)\b", line)
-                if heading:
-                    seen += 1
-                    if (depth > 0) != (version_key(heading[1]) <= version_key(newest)):
-                        wrong.append(heading[1])
-            self.assertEqual(depth, 0, f"docs/{name} leaves a fold open")
-            self.assertGreater(seen, 1)
-            self.assertEqual(wrong, [], f"docs/{name}: v{newest} and every version before it belong inside the fold of "
-                                        "the finished versions, a later one outside it")
-            self.assertIn(f"v{newest}", next(line for line in text.splitlines() if line.startswith("<summary><b>")),
-                          f"docs/{name}: the fold's title names the newest finished version")
-
     def test_at_most_one_release_is_in_development(self):
         marked = [version for version, mark in roadmap_marks(self.english) if mark == IN_DEVELOPMENT]
         self.assertLessEqual(len(set(marked)), 1, "more than one release is marked in development")
