@@ -1683,8 +1683,8 @@ python src/auto_resume.py uninstall --keep-logs
 
 코드로 강제하는 설계 규칙:
 
-- **네트워크 코드 없음.** 복구 런타임은 스스로 연결을 열지 않습니다. Rust 코어의 유일한 네트워크
-  요청은 car-platform의 WinHTTP 호출이며, 그것을 부르는 것은 고급판의 courier뿐입니다. 그리고 Rust 코어가
+- **네트워크 코드 없음.** 복구 런타임은 스스로 연결을 열지 않습니다. Rust 코어에서 네트워크에
+  닿는 것은 고급판의 쿠리어뿐이며, HTTPS는 Windows의 WinHTTP로, 메일은 SMTP로 보냅니다. 그리고 Rust 코어가
   옮겨 온 Python 엔진에서는 `src/`나 `scripts/` 아래에서 git이 추적하는 Python 파일에 `socket`, `ssl`,
   `http`, `urllib.request` 같은 흔한 네트워킹 모듈을 import하는 줄이 생기면 테스트가 실패합니다.
   무엇이 무엇을 거쳐 네트워크에 닿는지는 [개인정보](#개인정보)에 있습니다.
@@ -1737,7 +1737,7 @@ python src/auto_resume.py uninstall --keep-logs
 이 프로젝트로 전송되는 것은 없습니다. 텔레메트리, 분석, 크래시 리포트, 자동 업데이트 확인, 자동 호환성
 데이터 새로 받기가 없으며, 그것을 받을 이 프로젝트의 서버도 없습니다. 이 도구 자체는 프롬프트, 어시스턴트 응답, 도구 입출력,
 파일 내용, 계정 식별자, 자격 증명, 오류 본문 중 어느 것도 어디로도 전송하지 않습니다. 복구
-런타임인 Rust 코어는 표준판에서 네트워크 요청을 하지 않으며, 그 유일한 요청은 고급판 courier의 것입니다. 그
+런타임인 Rust 코어는 표준판에서 네트워크 요청을 하지 않으며, 요청을 하는 것은 고급판의 쿠리어뿐입니다. 그
 코어가 옮겨 온 Python 엔진(`src/`, `scripts/*.py`)에서는 git이 추적하는 Python 파일에 `socket`, `ssl`,
 `http`, `urllib.request` 같은 흔한 네트워킹 모듈을 import하는 줄이 생기면 테스트가 실패합니다.
 

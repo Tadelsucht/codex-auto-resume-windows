@@ -905,7 +905,11 @@ and is never offered: the product is no longer Python.
   (api.telegram.org) or an SMTP server. It says what happened, the task's place in Pending
   (`task 3`), the failure's category word and the time, and the edition - never a conversation's
   title or words, a project, a path, an id, an error's text or an account. Each service sees this PC's
-  address and the courier's User-Agent. With *Show OpenAI's service status* on, the courier reads
+  address, and those reached over HTTPS the courier's User-Agent. An SMTP server is also told this
+  computer's name in the greeting that opens the connection: its full DNS name where Windows has one,
+  else its Windows name. On port 465 the connection is encrypted before that greeting; on port 587 the
+  greeting, name included, goes first and unencrypted, and the sign-in and the message only once the
+  connection is encrypted. With *Show OpenAI's service status* on, the courier reads
   status.openai.com's public summary while a recovery waits for a usage limit or a connection failure,
   and keeps two words and a count; that page sees this PC's address and the time. The addresses,
   tokens and passwords you type are kept in Windows Credential Manager, never in a file, a log or
@@ -1055,12 +1059,13 @@ and is never offered: the product is no longer Python.
 - **Measurements.** The harness that measures whether a capability's route can work on this Codex
   (`measure`) is in the edition's archive and runs only when a person asks for it over the
   Dashboard's bridge, whether or not any capability is on, and on a conversation they name where it
-  needs one. Each run opens one app server session limited to the methods that measurement
-  declares, and some of them send the conversation words this product wrote, which then reach
+  needs one. A measurement that asks Codex something opens one app server session limited to the
+  methods it declares; the others open none. Some send the conversation words this product wrote, which then reach
   OpenAI through Codex, under your account, as any turn does: M6 starts a model turn there itself,
-  asking Codex to run `whoami`; M2b and M7 queue *Reply with the single word: ok.* and `/compact`,
+  asking Codex to run `whoami`; M4 starts one with *Reply with the single word: ok.* and a model
+  that does not exist, so that it fails; M2b and M7 queue *Reply with the single word: ok.* and `/compact`,
   which the app runs as a turn once it takes them; M2 and M2b set the conversation's goal active,
-  which Codex may then carry on. MA reads the account's state from Codex, and keeps only that it
+  which Codex may then carry on. Others among them send to a throwaway conversation in the same way. MA reads the account's state from Codex, and keeps only that it
   could. MP1 reads the list of the Codex home's MCP servers, which Codex starts to answer it as the
   app does when it starts, and keeps only how many there were and whether this product's panel is
   among them as Codex shows it. A record is written only where a source checkout's `docs/evidence/live/` is, and holds
@@ -1091,7 +1096,8 @@ instead, as all your Codex conversations do.
 
 **The services you choose for push notices**, in the advanced edition, once you turn *Send notices
 to your phone or inbox* on: the ntfy topic, the webhook, the Telegram bot or the e-mail server you
-set up, each sent only the short closed message described under *What the courier sends*, above. **Telegram**, once you turn
+set up, each sent only the short closed message described under *What the courier sends*, above, and an e-mail server
+this computer's name with it. **Telegram**, once you turn
 *Control recovery from Telegram* on as well: the commands your paired chat sends and the closed answers, described above.
 
 **Other marketplace hosts**, through Codex's marketplace refresh at install: a surviving

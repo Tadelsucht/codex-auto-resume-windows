@@ -1888,8 +1888,8 @@ entry to name; uninstalling removes the entry, only while it names this installa
 
 Design rules enforced in code:
 
-- **No network code.** The recovery runtime opens no connection of its own. The Rust core's only
-  network request is car-platform's WinHTTP call, which only the advanced edition's courier makes; and
+- **No network code.** The recovery runtime opens no connection of its own. In the Rust core only the
+  advanced edition's courier reaches the network, over HTTPS through Windows' WinHTTP and, for e-mail, over SMTP; and
   in the Python engine it was ported from, a test fails if an import line in a tracked Python file under
   `src/` or `scripts/` names one of the common networking modules (`socket`, `ssl`, `http`,
   `urllib.request` and others). What does reach the network, and through what, is listed under [Privacy](#privacy).
@@ -1947,7 +1947,7 @@ Nothing is sent to this project: there is no telemetry, analytics, crash reporti
 update check or automatic compatibility refresh, and no server of this project's to receive
 them. The tool itself transmits none of your prompts, the assistant's replies, tool input or
 output, file contents, account identifiers, credentials or error text anywhere. The recovery runtime, the Rust core,
-makes no network request in the standard edition: its only one is the advanced edition's courier's. In the
+makes no network request in the standard edition: only the advanced edition's courier makes any. In the
 Python engine it was ported from (`src/`, `scripts/*.py`), a test fails if an import line in a tracked
 Python file names one of the common networking modules (`socket`, `ssl`, `http`, `urllib.request` and
 others).
