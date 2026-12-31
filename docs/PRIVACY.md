@@ -146,9 +146,11 @@ include conversation UUIDs, recovery counts and local paths.
 This is a property of the code rather than a policy: from v0.6.27 the watcher is the Rust core,
 and the standard edition's binaries carry no networking code - they import no networking library,
 and the core's only HTTPS code is called by the advanced edition's courier alone - so the
-watcher opens no connection of its own. The Python sources under `src/` and `scripts/*.py`, the
-reference the core is tested against, import no networking module either, and a test fails if an
-import statement names one. The connections it causes go through the official
+watcher opens no connection of its own. The Python sources under `src/`, the
+reference the core is tested against, import no networking module either, but for the advanced
+edition's courier, and a test fails if an import statement names one. The same test reads
+`scripts/*.py`, where one file may: `codex_early.py`, a check of new Codex versions that runs on
+GitHub and is in no release. The connections it causes go through the official
 Codex binary.
 
 ## Installing it
@@ -242,8 +244,8 @@ and its DLLs) kept the Python Software Foundation's signature, and two Visual C+
 Microsoft's.
 
 The watcher itself contacts no GitHub host. In the standard edition the code that reaches the network is the
-PowerShell installer. The Rust core imports no networking library, and a test fails if any
-module under `src/` or `scripts/*.py` imports a networking module. The update check and the compatibility refresh are that same installer,
+PowerShell installer. The Rust core imports no networking library, and a test keeps
+networking modules out of the Python sources, with the exceptions given above. The update check and the compatibility refresh are that same installer,
 run by a button rather than on a schedule, and never by the watcher. A Codex
 process, including one this tool starts, may refresh Git marketplaces of its own accord;
 that is Codex's behaviour, and once installing has
@@ -1059,7 +1061,7 @@ and is never offered: the product is no longer Python.
 - **Measurements.** The harness that measures whether a capability's route can work on this Codex
   (`measure`) is in the edition's archive and runs only when a person asks for it over the
   Dashboard's bridge, whether or not any capability is on, and on a conversation they name where it
-  needs one. A measurement that asks Codex something opens one app server session limited to the
+  needs one. A measurement that asks Codex something opens an app server session of its own, limited to the
   methods it declares; the others open none. Some send the conversation words this product wrote, which then reach
   OpenAI through Codex, under your account, as any turn does: M6 starts a model turn there itself,
   asking Codex to run `whoami`; M4 starts one with *Reply with the single word: ok.* and a model
