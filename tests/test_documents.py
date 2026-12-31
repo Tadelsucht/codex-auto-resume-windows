@@ -110,6 +110,11 @@ class ReadersTests(unittest.TestCase):
             "tests/test_lists.py": 'run(["git", "ls-files", "-z"])\n',
             "tests/test_lists_sources.py": 'run(["git", "ls-files", "-z", "--", "src/gui"])\n',
             "tests/test_through.py": "import reading_helper\n",
+            "tests/test_picks.py": 'FOUND = [path for path in walk() if path.suffix in (".py", ".json")]\n',
+            "tests/test_picks_sources.py": 'FOUND = [path for path in walk() if path.suffix in (".py", ".cs")]\n',
+            "tests/test_own_records.py": 'FOUND = [path for path in home.iterdir() if path.suffix in (".json", ".jsonl")]\n',
+            "tests/test_two_tools_away.py": "import outer_tool\n",
+            "tests/test_plain_tool.py": "import plain_tool\n",
             "tests/test_starts.py": 'run([sys.executable, "scripts/tool.py"])\n',
             "tests/test_says_so.py": "READS_DOCUMENTS = True\n",
             "tests/test_prose.py": '"""Reads docs/GUIDE.md, it says."""\n# README.md\nX = 1\n',
@@ -118,6 +123,9 @@ class ReadersTests(unittest.TestCase):
             "tests/reading_helper.py": 'PATH = "README.md"\n',
             "tests/plain_helper.py": "PATH = 'src/x.py'\n",
             "scripts/tool.py": 'PATH = "CHANGELOG.md"\n',
+            "scripts/between.py": "from tool import PATH\n",
+            "scripts/outer_tool.py": "import between\n",
+            "scripts/plain_tool.py": "import plain_helper\n",
             "src/advanced/tests/test_advanced_names.py": 'X = "SKILL.md"\n',
         }.items():
             write(self.root, name, text)
@@ -125,13 +133,15 @@ class ReadersTests(unittest.TestCase):
     def test_a_module_is_found_by_its_text_its_helpers_or_its_own_word(self):
         self.assertEqual(documents.readers(self.root), {
             "tests/test_names.py", "tests/test_folder.py", "tests/test_table.py", "tests/test_lists.py", "tests/test_through.py",
-            "tests/test_through_a_test.py",
+            "tests/test_through_a_test.py", "tests/test_picks.py", "tests/test_two_tools_away.py",
             "tests/test_starts.py", "tests/test_says_so.py", "src/advanced/tests/test_advanced_names.py"})
 
-    def test_what_the_first_run_on_github_found_stays_found(self):
-        """Modules whose documents are opened by what they load: the guard named the first in a run, the rest were tried."""
-        self.assertLessEqual({"tests/test_rustdiff_soak.py", "tests/test_release_tags.py", "tests/test_release_unread_modules.py",
-                              "tests/test_smoke_archive.py"}, documents.readers())
+    def test_what_the_first_runs_on_github_found_stays_found(self):
+        """Every module the guard named in the first two whole runs: what each opens, something it loads or picks up opens."""
+        self.assertLessEqual({"tests/test_%s.py" % name for name in (
+            "rustdiff_soak", "smoke_archive", "reported_counts", "release_unread_modules", "release_tags", "network_allow_list",
+            "motion_press_keeps_hover", "install_motion_own_still", "install_motion_clock", "gui_setup_start",
+            "bootstrap_dashboard_start")}, documents.readers())
 
     def test_a_rust_source_is_found_where_it_names_one_and_reaches_the_repository(self):
         crates = "src/rust/crates/"

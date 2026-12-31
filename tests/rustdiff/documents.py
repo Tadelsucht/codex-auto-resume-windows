@@ -62,6 +62,8 @@ NAMES = re.compile(r"[\w)}*%]\.md\b|^\.md$|\bREADME\b|\bCHANGELOG\b|\brelease\.j
 # And a list of the repository's files, whose reader then opens them all - but where it asks for the sources alone.
 LISTS = "ls-files"
 SOURCES = "src"
+# Or the kinds of files it picks out of a folder, JSON among them: it then opens the tables and release.json in its way.
+KIND = re.compile(r"\*?\.[a-z0-9]+$")
 SCRIPT = re.compile(r"([A-Za-z_]\w*)\.py\b")
 SAYS_SO = "READS_DOCUMENTS"
 
@@ -104,6 +106,17 @@ def _lists(tree) -> bool:
     return listed > narrow
 
 
+def _picks(tree) -> bool:
+    """Whether a source picks files by several kinds, `.json` one of them (`path.suffix in (".py", ".json")`)."""
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            words = [each.value for each in node.elts if isinstance(each, ast.Constant) and isinstance(each.value, str)]
+            kinds = {word.lstrip("*") for word in words if KIND.match(word)}
+            if ".json" in kinds and len(kinds) == len(words) and kinds - {".json", ".jsonl"}:
+                return True
+    return False
+
+
 @functools.lru_cache(maxsize=None)
 def source(path: Path) -> tuple:
     """(whether the source names a document, whether it says so itself, the stems of the sources it loads) of a .py file."""
@@ -114,24 +127,30 @@ def source(path: Path) -> tuple:
     loads = _imports(tree)
     for text in strings:
         loads.update(SCRIPT.findall(text))
-    return says or _lists(tree) or any(NAMES.search(text) for text in strings), says, frozenset(loads)
+    return says or _lists(tree) or _picks(tree) or any(NAMES.search(text) for text in strings), says, frozenset(loads)
 
 
 @functools.lru_cache(maxsize=None)
 def helpers(root: Path = ROOT) -> dict:
-    """{stem: path} of the repository's own tools and test helpers that name a document."""
-    found = {}
+    """{stem: path} of the repository's own tools and test helpers that name a document, and of the tools that load one of
+    them, however many lie between: a tool that asks another for the version has read scripts/release.json. A test helper
+    counts by its own text alone: nearly all of them load the few every test has, whose documents they never ask for."""
+    found, tools = {}, {}
     for folder in ("scripts", "tests", "src/advanced/tests"):
         for path in sorted((root / folder).rglob("*.py")):
             if not path.name.startswith("test_") and source(path)[0]:
                 found.setdefault(path.stem, path)
+            elif folder == "scripts":
+                tools[path.stem] = path
+    while more := {stem: path for stem, path in tools.items() if stem not in found and source(path)[2] & set(found)}:
+        found.update(more)
     return found
 
 
 @functools.lru_cache(maxsize=None)
 def readers(root: Path = ROOT) -> frozenset:
-    """Every test module that reads a document, `<suite>/<name>`: its own text names one or lists the tree, or it loads a
-    helper, a tool or another test module whose text does."""
+    """Every test module that reads a document, `<suite>/<name>`: its own text names one, lists the tree or picks its JSON
+    files, or it loads a helper, a tool or another test module whose text does."""
     modules = [(suite, path) for suite in SUITES for path in sorted((root / suite).glob("test_*.py"))]
     known = {*helpers(root), *(path.stem for _suite, path in modules if source(path)[0])}
     return frozenset("%s/%s" % (suite, path.name) for suite, path in modules if source(path)[0] or source(path)[2] & known)
